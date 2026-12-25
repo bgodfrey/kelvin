@@ -46,12 +46,7 @@ fn dxf_units() {
     assert_eq!(importer.shapes()[0].base.end.x - importer.shapes()[0].base.start.x, 10_000_000);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -142,12 +137,7 @@ fn dxf_splines() {
     assert_eq!(importer.messages, vec!["Invalid spline definition encountered".to_string()]);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 fn texts(importer: &PcbImporter) -> Vec<&crate::pcb::text::Text> {

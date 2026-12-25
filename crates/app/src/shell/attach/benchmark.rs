@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{AgentMode, Event, State, about_to_write, listen};
+use super::{AgentMode, Asked, Event, State, about_to_write, listen};
 use crate::shell::open;
 
 fn fixture() -> Result<(State, bool), String> {
@@ -70,20 +70,21 @@ pub(crate) fn serve() -> Result<(), String> {
     });
     let (mut state, accept) = fixture()?;
     let listener = listen(0, None, Arc::new(|| {})).map_err(|e| format!("start private listener: {e}"))?;
+    state.agents.owners = listener.owners.clone();
     println!("{}", json!({"port": listener.port, "token": listener.token.text()}));
     io::stdout().flush().map_err(|e| e.to_string())?;
     let mut proposals = 0;
     let mut calls = 0;
     while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(Duration::from_millis(5)) {
         for event in listener.events.try_iter() {
-            if let Event::Call { tool, reply, .. } = &event {
+            if let Event::Call(Asked { tool, reply, .. }) = &event {
                 if let Err(error) = allowed(&state, tool) {
                     let _ = reply.send(Err(error));
                     continue;
                 }
                 calls += 1;
             }
-            state.agents.queue(event);
+            state.agent_event(event);
         }
         state.agent_events();
         state.plugins_poll();

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+use crate::drawing_sheet::TitleBlock;
 use crate::geom::V2;
 use crate::import::common::wx_log::WxLog;
 use crate::kiid::Kiid;
@@ -12,7 +13,7 @@ use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::common::KiidPath;
 use crate::sch::hierarchy::LoadedScreen;
 use crate::sch::lib_symbol::LibSymbol;
-use crate::sch::screen::{SchItem, TitleBlock};
+use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
 use super::parser_sch::{

@@ -1,5 +1,5 @@
 use crate::camera::Camera;
-use crate::renderer::{CompositeTarget, Renderer};
+use crate::renderer::{CompositeTarget, Renderer, color_pass};
 use crate::scene::Scene;
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -110,13 +110,6 @@ fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Render
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("kelvin png readback"),
-        size: u64::from(row) * u64::from(size.1),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
     let mut frame = 0;
     let mut extra = 0;
     while frame < cameras.len() {
@@ -138,19 +131,7 @@ fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Render
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
         renderer.render_layers(device, queue, &mut encoder, scene, camera, size);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("kelvin png"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = color_pass(&mut encoder, "kelvin png", &view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), None);
         let placed = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
         renderer.composite(device, queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         drop(pass);
@@ -158,26 +139,32 @@ fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Render
             extra += 1;
             cameras.push(*camera);
         }
-        if frame + 1 == cameras.len() {
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
-                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            );
-        }
         queue.submit([encoder.finish()]);
         frame += 1;
     }
+    texture_rgba(device, queue, &target, size)
+}
+
+pub(crate) fn texture_rgba(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, (width, height): (u32, u32)) -> Vec<u8> {
+    let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("kelvin readback"),
+        size: u64::from(row) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin readback") });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture: texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the PNG readback"));
-    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the PNG frame");
-    let mapped = slice.get_mapped_range().expect("read the mapped PNG readback");
-    let mut rgba = Vec::with_capacity((size.0 * size.1 * 4) as usize);
-    for y in 0..size.1 as usize {
-        let start = y * row as usize;
-        rgba.extend_from_slice(&mapped[start..start + size.0 as usize * 4]);
-    }
-    rgba
+    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the readback"));
+    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU copies the picture");
+    let mapped = slice.get_mapped_range().expect("read the mapped readback");
+    (0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -231,19 +218,7 @@ pub fn render_timings(scene: &mut Scene, frames: &[(Camera, (u32, u32))], split:
                 encoder.write_timestamp(&queries, 2);
             }
             {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("kelvin timing"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+                let mut pass = color_pass(&mut encoder, "kelvin timing", &view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), None);
                 let target = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
                 renderer.composite(&device, &queue, &mut pass, target, [0.0, 0.0, size.0 as f32, size.1 as f32]);
             }
@@ -281,8 +256,9 @@ pub fn render_timings(scene: &mut Scene, frames: &[(Camera, (u32, u32))], split:
 }
 
 pub fn adapter_names() -> Vec<String> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::all(), ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    let mut names: Vec<String> = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+    let flags = wgpu::InstanceDescriptor::new_without_display_handle().flags;
+    let found = with_instance(wgpu::Backends::all(), flags, |instance| pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all())));
+    let mut names: Vec<String> = found
         .into_iter()
         .map(|adapter| adapter.get_info())
         .filter(|info| info.device_type != wgpu::DeviceType::Cpu)
@@ -322,16 +298,41 @@ fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
     request_device_flagged(wgpu::InstanceDescriptor::new_without_display_handle().flags)
 }
 
+// Forced by the Vulkan loader of Linux: it reads its instance list without a lock when a device is made or an object is named, and crashes while another thread makes or drops an instance.
+#[cfg(target_os = "linux")]
+fn with_instance<T>(backends: wgpu::Backends, flags: wgpu::InstanceFlags, work: impl FnOnce(&wgpu::Instance) -> T) -> T {
+    static MADE: std::sync::Mutex<Vec<(wgpu::Backends, wgpu::InstanceFlags, wgpu::Instance)>> = std::sync::Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let flags = flags - wgpu::InstanceFlags::DEBUG;
+    let at = made.iter().position(|(b, f, _)| (*b, *f) == (backends, flags)).unwrap_or_else(|| {
+        made.push((backends, flags, new_instance(backends, flags)));
+        made.len() - 1
+    });
+    work(&made[at].2)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn with_instance<T>(backends: wgpu::Backends, flags: wgpu::InstanceFlags, work: impl FnOnce(&wgpu::Instance) -> T) -> T {
+    work(&new_instance(backends, flags))
+}
+
+fn new_instance(backends: wgpu::Backends, flags: wgpu::InstanceFlags) -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags, ..wgpu::InstanceDescriptor::new_without_display_handle() })
+}
+
 fn request_device_flagged(flags: wgpu::InstanceFlags) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
-    // Forced by the Vulkan loader of Linux: naming an object reads its instance list without a lock and crashes while another thread makes or drops an instance.
-    let used = if cfg!(target_os = "linux") { flags - wgpu::InstanceFlags::DEBUG } else { flags };
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags: used, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    let candidates = adapters(&instance, backends);
-    if candidates.is_empty() {
+    with_instance(backends, flags, |instance| {
+        let candidates = adapters(instance, backends);
+        (!candidates.is_empty()).then(|| first_device(&candidates))
+    })
+    .unwrap_or_else(|| {
         let noncompliant = flags | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
-        return if noncompliant == flags { Err("no GPU adapter".to_owned()) } else { request_device_flagged(noncompliant) };
-    }
+        if noncompliant == flags { Err("no GPU adapter".to_owned()) } else { request_device_flagged(noncompliant) }
+    })
+}
+
+fn first_device(candidates: &[wgpu::Adapter]) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {
         let request = wgpu::DeviceDescriptor {

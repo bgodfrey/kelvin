@@ -15,7 +15,7 @@ use super::frame::{Frame, fit_margins};
 use super::model::{ComponentEntry, Selection, SelectionMember};
 use super::open::Opening;
 use super::probe;
-use super::{BOARD, FOOTPRINT, GERBER, SHEET, SYMBOL, State, View, footprint_editor, gerbview, hierarchy, inspector, layers_panel, props, symbol_editor, tools, viewer3d};
+use super::{BOARD, FOOTPRINT, SHEET, SYMBOL, State, View, footprint_editor, gerbview, props, symbol_editor, tools, viewer3d};
 use crate::theme::{motion, radius, space, text as ty};
 
 const HIT_SLOP_POINTS: f64 = 4.0;
@@ -880,7 +880,7 @@ fn empty_board(s: &State) -> Option<El> {
     if s.ui.view != View::Board || !matches!(s.opening, Opening::Ready) || s.tools.active.is_some() || s.first_run.is_some() {
         return None;
     }
-    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let board = s.board()?;
     if !board.footprints.is_empty() || !board.tracks.is_empty() || !board.drawings.is_empty() || !board.zones.is_empty() || !board.points.is_empty() {
         return None;
     }

@@ -248,6 +248,7 @@ impl Runner<'_> {
         self.out.out(&command);
         self.out.out("");
         let mut process = if cfg!(windows) {
+            #[cfg_attr(not(windows), allow(unused_mut))]
             let mut process = Command::new("cmd.exe");
             #[cfg(windows)]
             std::os::windows::process::CommandExt::raw_arg(&mut process, format!("/d /s /c \"{command}\""));

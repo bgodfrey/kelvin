@@ -1,17 +1,12 @@
 use serde_json::{Value, json};
 
+use super::sheet_fixture_tests::{open_sheet, write_sheet};
 use super::*;
 
 fn project(name: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("vcs-core-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
-    )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), "aaaaaaaa-0000-4000-8000-0000000000ff", "", "")
 }
 
 fn run(engine: &Engine, name: &str, args: Value) -> Value {
@@ -72,12 +67,7 @@ fn a_project_in_a_subfolder_keeps_its_neighbours_and_gets_no_success_for_nothing
     let dir = root.join("demo");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
-    )
-    .unwrap();
+    write_sheet(&dir.join("t.kicad_sch"), "aaaaaaaa-0000-4000-8000-0000000000ff", "", "");
     std::fs::write(root.join("neighbour.txt"), "committed\n").unwrap();
     let git = crate::vcs::Git::new(&root);
     git.run(&["init", "--quiet"]).unwrap();

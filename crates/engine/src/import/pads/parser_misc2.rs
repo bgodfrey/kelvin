@@ -2,6 +2,7 @@
 // `GetLayerInfos`.
 
 use super::parser::Parser;
+use super::parser_misc::name_and_value;
 use super::parser_types::*;
 use super::stream::Iss;
 
@@ -175,13 +176,11 @@ impl Parser {
                         {
                             rules.default_clearance = rules.default_clearance.min(val);
                         }
-                    } else if !rule_set_net_class.is_empty() {
-                        if let Some(nc) = self.net_classes.iter_mut().find(|nc| nc.name == rule_set_net_class) {
-                            if token == "REC_TRACK_WIDTH" {
-                                nc.track_width = val;
-                            } else if token == "TRACK_TO_TRACK" {
-                                nc.clearance = val;
-                            }
+                    } else if !rule_set_net_class.is_empty() && let Some(nc) = self.net_classes.iter_mut().find(|nc| nc.name == rule_set_net_class) {
+                        if token == "REC_TRACK_WIDTH" {
+                            nc.track_width = val;
+                        } else if token == "TRACK_TO_TRACK" {
+                            nc.clearance = val;
                         }
                     }
                 }
@@ -247,23 +246,7 @@ impl Parser {
                             return;
                         }
 
-                        let (mut attr_name, mut attr_value) = (String::new(), String::new());
-
-                        if line.starts_with('"') {
-                            if let Some(end_quote) = line[1..].find('"').map(|at| at + 1) {
-                                attr_name = line[1..end_quote].to_string();
-                                attr_value = line[end_quote + 1..].to_string();
-                            }
-                        } else {
-                            let mut attr_ss = Iss::new(&line);
-                            attr_ss.word(&mut attr_name);
-                            attr_ss.ws();
-                            attr_value = attr_ss.rest();
-                        }
-
-                        if attr_value.starts_with(' ') {
-                            attr_value.remove(0);
-                        }
+                        let (attr_name, attr_value) = name_and_value(&line);
 
                         if !attr_name.is_empty() && !attr_value.is_empty() {
                             self.part_instance_attrs.get_mut(&part_name).expect("inserted above").insert(attr_name, attr_value);

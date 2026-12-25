@@ -7,7 +7,7 @@ use crate::geom::circle::Circle;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
 use crate::geom::shape_arc::ShapeArc;
-use crate::geom::shape_line_chain_base::LineChainBase;
+use crate::geom::shape_line_chain_base::{LineChainBase, nearest_to_point, nearest_to_seg, report_hit};
 use crate::geom::stl_sort::sort_by;
 use crate::geom::vector2d::{ECOORD_MAX, V2};
 
@@ -49,46 +49,14 @@ impl LineChainBase for ShapeLineChain {
         Some(self)
     }
 
-    fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
-        let mut actual = actual;
-        let mut location = location;
+    fn collide_point(&self, p: V2, clearance: i32, mut actual: Option<&mut i32>, mut location: Option<&mut V2>) -> bool {
         if self.closed && self.point_inside(p, clearance, false) {
-            if let Some(l) = location {
-                *l = p;
-            }
-            if let Some(a) = actual {
-                *a = 0;
-            }
-            return true;
+            return report_hit(0, 0, p, actual, location);
         }
-        let mut closest_dist_sq = ECOORD_MAX;
         let clearance_sq = Seg::square(clearance);
-        let mut nearest = V2::ZERO;
-        for i in 0..self.segment_count() {
-            if self.is_arc_segment(i as usize) {
-                continue;
-            }
-            let s = self.segment(i);
-            let pn = s.nearest_point(p);
-            let dist_sq = (pn - p).squared_euclidean_norm();
-            if dist_sq < closest_dist_sq {
-                nearest = pn;
-                closest_dist_sq = dist_sq;
-                if closest_dist_sq == 0 {
-                    break;
-                }
-                if closest_dist_sq < clearance_sq && actual.is_none() {
-                    break;
-                }
-            }
-        }
-        if closest_dist_sq == 0 || closest_dist_sq < clearance_sq {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (closest_dist_sq as f64).sqrt() as i32;
-            }
+        let segments = (0..self.segment_count()).filter(|&i| !self.is_arc_segment(i as usize)).map(|i| self.segment(i));
+        let (closest_dist_sq, nearest) = nearest_to_point(segments, p, clearance_sq, actual.is_none());
+        if report_hit(closest_dist_sq, clearance_sq, nearest, actual.as_deref_mut(), location.as_deref_mut()) {
             return true;
         }
         for arc in &self.arcs {
@@ -99,45 +67,14 @@ impl LineChainBase for ShapeLineChain {
         false
     }
 
-    fn collide_seg(&self, seg: &Seg, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+    fn collide_seg(&self, seg: &Seg, clearance: i32, mut actual: Option<&mut i32>, mut location: Option<&mut V2>) -> bool {
         if self.closed && self.point_inside(seg.a, 0, false) {
-            if let Some(l) = location {
-                *l = seg.a;
-            }
-            if let Some(a) = actual {
-                *a = 0;
-            }
-            return true;
+            return report_hit(0, 0, seg.a, actual, location);
         }
-        let mut closest_dist_sq = ECOORD_MAX;
         let clearance_sq = Seg::square(clearance);
-        let mut nearest = V2::ZERO;
-        for i in 0..self.segment_count() {
-            if self.is_arc_segment(i as usize) {
-                continue;
-            }
-            let s = self.segment(i);
-            let dist_sq = s.squared_distance_seg(seg);
-            if dist_sq < closest_dist_sq {
-                if location.is_some() {
-                    nearest = s.nearest_point_seg(seg);
-                }
-                closest_dist_sq = dist_sq;
-                if closest_dist_sq == 0 {
-                    break;
-                }
-                if closest_dist_sq < clearance_sq && actual.is_none() {
-                    break;
-                }
-            }
-        }
-        if closest_dist_sq == 0 || closest_dist_sq < clearance_sq {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (closest_dist_sq as f64).sqrt() as i32;
-            }
+        let segments = (0..self.segment_count()).filter(|&i| !self.is_arc_segment(i as usize)).map(|i| self.segment(i));
+        let (closest_dist_sq, mut nearest) = nearest_to_seg(segments, seg, clearance_sq, actual.is_none(), location.is_some());
+        if report_hit(closest_dist_sq, clearance_sq, nearest, actual.as_deref_mut(), location.as_deref_mut()) {
             return true;
         }
         let mut dist = i32::MAX;
@@ -308,23 +245,6 @@ impl ShapeLineChain {
         if closest_dist_sq != ECOORD_MAX { Some((res.0, res.1, closest_dist_sq)) } else { None }
     }
 
-    pub fn closest_points_range(my_pts: &[V2], other_pts: &[V2]) -> Option<(V2, V2, i64)> {
-        let mut closest_dist_sq = ECOORD_MAX;
-        let mut res = (V2::ZERO, V2::ZERO);
-        for &pt_a in my_pts {
-            for &pt_b in other_pts {
-                let dx = pt_b.x as i64 - pt_a.x as i64;
-                let dy = pt_b.y as i64 - pt_a.y as i64;
-                let dist_sq = dx * dx + dy * dy;
-                if dist_sq < closest_dist_sq {
-                    closest_dist_sq = dist_sq;
-                    res = (pt_a, pt_b);
-                }
-            }
-        }
-        if closest_dist_sq != ECOORD_MAX { Some((res.0, res.1, closest_dist_sq)) } else { None }
-    }
-
     pub fn split_at(&mut self, p: V2, exact: bool) -> i32 {
         let mut ii = -1;
         let mut min_dist = 2;
@@ -385,27 +305,27 @@ impl ShapeLineChain {
         -1
     }
 
-    pub fn intersect_seg(&self, seg: &Seg, ip: &mut Vec<Intersection>) -> usize {
-        let seg_count = self.segment_count();
+    fn segments_near<'s>(&'s self, seg: &Seg) -> impl Iterator<Item = Seg> + use<'s> {
         let pt_count = self.points.len() as i32;
-        let seg_min_x = seg.a.x.min(seg.b.x);
-        let seg_max_x = seg.a.x.max(seg.b.x);
-        let seg_min_y = seg.a.y.min(seg.b.y);
-        let seg_max_y = seg.a.y.max(seg.b.y);
-        for s in 0..seg_count {
+        let (seg_min_x, seg_max_x) = (seg.a.x.min(seg.b.x), seg.a.x.max(seg.b.x));
+        let (seg_min_y, seg_max_y) = (seg.a.y.min(seg.b.y), seg.a.y.max(seg.b.y));
+        (0..self.segment_count()).filter_map(move |s| {
             let pt_a = self.points[s as usize];
             let pt_b = self.points[if s + 1 < pt_count { s as usize + 1 } else { 0 }];
-            if pt_a.x.max(pt_b.x) < seg_min_x
+            let apart = pt_a.x.max(pt_b.x) < seg_min_x
                 || pt_a.x.min(pt_b.x) > seg_max_x
                 || pt_a.y.max(pt_b.y) < seg_min_y
-                || pt_a.y.min(pt_b.y) > seg_max_y
-            {
-                continue;
-            }
-            if let Some(p) = Seg::with_index(pt_a, pt_b, s).intersect(seg, false, false) {
+                || pt_a.y.min(pt_b.y) > seg_max_y;
+            (!apart).then(|| Seg::with_index(pt_a, pt_b, s))
+        })
+    }
+
+    pub fn intersect_seg(&self, seg: &Seg, ip: &mut Vec<Intersection>) -> usize {
+        for near in self.segments_near(seg) {
+            if let Some(p) = near.intersect(seg, false, false) {
                 ip.push(Intersection {
                     p,
-                    index_our: s,
+                    index_our: near.index,
                     index_their: -1,
                     is_corner_our: false,
                     is_corner_their: false,
@@ -421,27 +341,7 @@ impl ShapeLineChain {
     }
 
     pub fn intersects_seg(&self, seg: &Seg) -> bool {
-        let seg_count = self.segment_count();
-        let pt_count = self.points.len() as i32;
-        let seg_min_x = seg.a.x.min(seg.b.x);
-        let seg_max_x = seg.a.x.max(seg.b.x);
-        let seg_min_y = seg.a.y.min(seg.b.y);
-        let seg_max_y = seg.a.y.max(seg.b.y);
-        for s in 0..seg_count {
-            let pt_a = self.points[s as usize];
-            let pt_b = self.points[if s + 1 < pt_count { s as usize + 1 } else { 0 }];
-            if pt_a.x.max(pt_b.x) < seg_min_x
-                || pt_a.x.min(pt_b.x) > seg_max_x
-                || pt_a.y.max(pt_b.y) < seg_min_y
-                || pt_a.y.min(pt_b.y) > seg_max_y
-            {
-                continue;
-            }
-            if Seg::new(pt_a, pt_b).intersects(seg) {
-                return true;
-            }
-        }
-        false
+        self.segments_near(seg).any(|near| near.intersects(seg))
     }
 
     pub fn intersect_chain(

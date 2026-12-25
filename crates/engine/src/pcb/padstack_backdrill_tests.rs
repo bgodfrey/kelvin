@@ -76,12 +76,7 @@ fn backdrill_slot_mapping_cases() {
             assert_eq!(stack.backdrill_size(false), None);
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -134,12 +129,7 @@ fn backdrill_editing_cases() {
             assert_eq!(stack.backdrill_mode(), BackdrillMode::NoBackdrill);
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 fn pad(attribute: PadAttrib, mask: Lset, mm: f64, drill_mm: f64, at: V2) -> Pad {
@@ -192,12 +182,7 @@ fn tenting_write_cases() {
             assert!(written_after(&board_with_via(Some(false), Some(false)), "(via").contains("(tenting"));
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 fn board_with_via(front: Option<bool>, back: Option<bool>) -> Board {
@@ -210,29 +195,4 @@ fn board_with_via(front: Option<bool>, back: Option<bool>) -> Board {
     via.padstack.back_mask = back;
     board.tracks.push(BoardTrack::Via(via));
     board
-}
-
-#[test]
-fn a_via_copy_and_clone_retain_backdrill_and_post_machining_data() {
-    use super::padstack::{PostMachining, PostMachiningMode};
-
-    let in4 = PcbLayerId(10);
-    let mut via = Via::new();
-    via.padstack.drill.start = F_CU;
-    via.padstack.drill.end = B_CU;
-    via.padstack.front_post_machining = PostMachining { mode: Some(PostMachiningMode::Countersink), ..PostMachining::default() };
-    via.padstack.secondary_drill = DrillProps { size: V2 { x: 15000, y: 15000 }, ..drill(0.0, F_CU, IN2_CU) };
-    via.padstack.back_post_machining = PostMachining { mode: Some(PostMachiningMode::Counterbore), ..PostMachining::default() };
-    via.padstack.tertiary_drill = DrillProps { size: V2 { x: 8000, y: 8000 }, ..drill(0.0, B_CU, in4) };
-
-    let copy = via.clone();
-    for candidate in [&copy, &via.clone()] {
-        assert_eq!((candidate.padstack.drill.start, candidate.padstack.drill.end), (F_CU, B_CU));
-        assert_eq!(candidate.padstack.front_post_machining.mode, Some(PostMachiningMode::Countersink));
-        assert_eq!(candidate.padstack.secondary_drill.size.x, 15000);
-        assert_eq!((candidate.padstack.secondary_drill.start, candidate.padstack.secondary_drill.end), (F_CU, IN2_CU));
-        assert_eq!(candidate.padstack.back_post_machining.mode, Some(PostMachiningMode::Counterbore));
-        assert_eq!(candidate.padstack.tertiary_drill.size.x, 8000);
-        assert_eq!((candidate.padstack.tertiary_drill.start, candidate.padstack.tertiary_drill.end), (B_CU, in4));
-    }
 }

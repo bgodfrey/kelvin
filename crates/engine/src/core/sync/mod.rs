@@ -17,7 +17,7 @@ mod updater_nets;
 mod updater_parameters;
 mod updater_variants;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
@@ -262,61 +262,48 @@ fn spread_new_footprints(board: &mut Board, added: &[usize]) -> Result<(), Comma
     Ok(())
 }
 
+fn replace_item(commit: &mut Commit, id: Kiid, new: BoardItem) -> Result<(), CommandError> {
+    commit.modify(DocId::Board, id, |item| *item = Item::Board(new))
+}
+
 fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> {
     let board = commit.design().pcb().clone();
     commit.set_nets(updated.nets.clone());
-    let positions = |ids: &mut dyn Iterator<Item = Kiid>| -> HashMap<Kiid, usize> { ids.enumerate().map(|(index, id)| (id, index)).collect() };
-    let new_footprints = positions(&mut updated.footprints.iter().map(|footprint| footprint.uuid));
-    for footprint in &board.footprints {
-        if !new_footprints.contains_key(&footprint.uuid) {
-            commit.remove(DocId::Board, footprint.uuid)?;
-        }
+    let kept: HashSet<Kiid> = updated.footprints.iter().map(|footprint| footprint.uuid).collect();
+    for footprint in board.footprints.iter().filter(|footprint| !kept.contains(&footprint.uuid)) {
+        commit.remove(DocId::Board, footprint.uuid)?;
     }
-    let old_footprints = positions(&mut board.footprints.iter().map(|footprint| footprint.uuid));
+    let old_footprints: HashMap<Kiid, _> = board.footprints.iter().map(|footprint| (footprint.uuid, footprint)).collect();
     for footprint in &updated.footprints {
+        let new = || BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(footprint));
         match old_footprints.get(&footprint.uuid) {
-            Some(&index) if board.footprints[index] == *footprint => {}
-            Some(_) => {
-                let new = crate::pcb::footprint::Footprint::clone(footprint);
-                commit.modify(DocId::Board, footprint.uuid, |item| *item = Item::Board(BoardItem::Footprint(new)))?;
-            }
-            None => commit.add(DocId::Board, Item::Board(BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(footprint))))?,
+            Some(&old) if old == footprint => {}
+            Some(_) => replace_item(commit, footprint.uuid, new())?,
+            None => commit.add(DocId::Board, Item::Board(new()))?,
         }
     }
-    let new_groups = positions(&mut updated.groups.iter().map(|group| group.uuid));
-    for group in &board.groups {
-        if !new_groups.contains_key(&group.uuid) && commit.design().locate(DocId::Board, group.uuid).is_some() {
+    let kept: HashSet<Kiid> = updated.groups.iter().map(|group| group.uuid).collect();
+    for group in board.groups.iter().filter(|group| !kept.contains(&group.uuid)) {
+        if commit.design().locate(DocId::Board, group.uuid).is_some() {
             commit.remove(DocId::Board, group.uuid)?;
         }
     }
-    let old_groups = positions(&mut board.groups.iter().map(|group| group.uuid));
+    let old_groups: HashMap<Kiid, _> = board.groups.iter().map(|group| (group.uuid, group)).collect();
     for group in &updated.groups {
         match old_groups.get(&group.uuid) {
-            Some(&index) if board.groups[index] == *group => {}
-            Some(_) => {
-                let new = group.clone();
-                commit.modify(DocId::Board, group.uuid, |item| *item = Item::Board(BoardItem::Group(new)))?;
-            }
+            Some(&old) if old == group => {}
+            Some(_) => replace_item(commit, group.uuid, BoardItem::Group(group.clone()))?,
             None => commit.add(DocId::Board, Item::Board(BoardItem::Group(group.clone())))?,
         }
     }
-    for (old, new) in board.tracks.iter().zip(&updated.tracks) {
-        if old != new {
-            let new = new.clone();
-            commit.modify(DocId::Board, old.uuid(), |item| *item = Item::Board(BoardItem::Track(new)))?;
-        }
+    for (old, new) in board.tracks.iter().zip(&updated.tracks).filter(|(old, new)| old != new) {
+        replace_item(commit, old.uuid(), BoardItem::Track(new.clone()))?;
     }
-    for (old, new) in board.zones.iter().zip(&updated.zones) {
-        if old != new {
-            let new = crate::pcb::zone::Zone::clone(new);
-            commit.modify(DocId::Board, old.uuid, |item| *item = Item::Board(BoardItem::Zone(new)))?;
-        }
+    for (old, new) in board.zones.iter().zip(&updated.zones).filter(|(old, new)| old != new) {
+        replace_item(commit, old.uuid, BoardItem::Zone(crate::pcb::zone::Zone::clone(new)))?;
     }
-    for (old, new) in board.drawings.iter().zip(&updated.drawings) {
-        if old != new {
-            let new = new.clone();
-            commit.modify(DocId::Board, old.uuid(), |item| *item = Item::Board(BoardItem::Drawing(new)))?;
-        }
+    for (old, new) in board.drawings.iter().zip(&updated.drawings).filter(|(old, new)| old != new) {
+        replace_item(commit, old.uuid(), BoardItem::Drawing(new.clone()))?;
     }
     commit.set_board_variants(updated.variants, updated.current_variant);
     Ok(())
@@ -326,9 +313,7 @@ fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), Command
     if args.bool("apply_design_block_layouts") {
         return Err(CommandError::argument("apply_design_block_layouts", "applying design block layouts is not ported".to_string()));
     }
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
+    commit.design().loaded_board()?;
     let netlist = schematic_netlist(commit.design(), commit.project())?;
     update_board(commit, args, update_options(args), &netlist, Vec::new())
 }
@@ -361,9 +346,7 @@ pub(super) const IMPORT_NETLIST: CommandDef = CommandDef {
 };
 
 fn import_netlist(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
+    commit.design().loaded_board()?;
     let file = std::path::Path::new(args.text("netlist"));
     if !file.is_file() {
         return Err(CommandError::argument("netlist", "The netlist file does not exist.".to_string()));

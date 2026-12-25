@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::geom::V2;
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_oval_to_polygon};
@@ -39,8 +39,7 @@ use super::pcb_delete::{child_and_members, modify_footprint, remove_children};
 use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
 use super::pcb_draw::{drawing_layer_in, line_thickness};
 use super::pcb_item::BoardItem;
-use super::pcb_zone_create::zone_template;
-use super::pcb_zone_edit::{EDIT_ZONE, edit_zones};
+use super::pcb_zone_create::{apply_settings, name_zone, zone_template};
 use super::CommandError;
 
 const CHAINING_EPSILON: i32 = 100;
@@ -93,7 +92,7 @@ pub(super) const CONVERT_TO_ZONE: CommandDef = CommandDef {
         ArgDef::new("settings", ArgKind::Json, ZONE_SETTINGS_DOC),
     ],
     kicad_actions: &["pcbnew.Convert.convertToZone"],
-    run: convert_to_zone,
+    run: |commit, args| convert_to_zones(commit, args, false),
 };
 
 pub(super) const CONVERT_TO_RULE_AREA: CommandDef = CommandDef {
@@ -112,7 +111,7 @@ pub(super) const CONVERT_TO_RULE_AREA: CommandDef = CommandDef {
         ArgDef::new("settings", ArgKind::Json, ZONE_SETTINGS_DOC),
     ],
     kicad_actions: &["pcbnew.Convert.convertToKeepout"],
-    run: convert_to_rule_area,
+    run: |commit, args| convert_to_zones(commit, args, true),
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -539,34 +538,26 @@ fn delete_converted(commit: &mut Commit, args: &Args, items: &[Selected], parent
     }
     if let Some(doc) = library {
         return modify_library_footprint(commit, doc, |footprint| {
-            for item in items.iter().filter(|item| flagged.contains(&item.uuid())) {
-                let id = item.uuid();
-                if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == id) {
-                    field.text.base.visible = false;
-                    continue;
-                }
-                let gone = child_and_members(footprint, id);
-                remove_children(footprint, &gone);
-            }
+            items.iter().map(Selected::uuid).filter(|id| flagged.contains(id)).for_each(|id| remove_converted_child(footprint, id));
             Ok(())
         });
     }
-    for item in items.iter().filter(|item| flagged.contains(&item.uuid())) {
-        let id = item.uuid();
-        let Some(&footprint) = parents.get(&id) else {
-            commit.remove(DocId::Board, id)?;
-            continue;
-        };
-        modify_footprint(commit, footprint, |footprint| {
-            if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == id) {
-                field.text.base.visible = false;
-                return;
-            }
-            let gone = child_and_members(footprint, id);
-            remove_children(footprint, &gone);
-        })?;
+    for id in items.iter().map(Selected::uuid).filter(|id| flagged.contains(id)) {
+        match parents.get(&id) {
+            None => commit.remove(DocId::Board, id)?,
+            Some(&footprint) => modify_footprint(commit, footprint, |footprint| remove_converted_child(footprint, id))?,
+        }
     }
     Ok(())
+}
+
+fn remove_converted_child(footprint: &mut Footprint, id: Kiid) {
+    if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == id) {
+        field.text.base.visible = false;
+        return;
+    }
+    let gone = child_and_members(footprint, id);
+    remove_children(footprint, &gone);
 }
 
 fn geometry_board(commit: &Commit, library: Option<DocId>) -> Option<Board> {
@@ -634,13 +625,7 @@ fn convert_to_zones(commit: &mut Commit, args: &Args, rule_area: bool) -> Result
         let board = holder.as_ref().unwrap_or_else(|| commit.design().pcb());
         let mut zone = zone_template(commit.project(), board, layer, rule_area);
         zone.priority = 0;
-        if !rule_area && let Some(name) = args.opt_text("net") {
-            if !zone.is_on_copper_layer() {
-                return Err(CommandError::argument("net", "only a copper zone has a net".to_string()));
-            }
-            zone.net = board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("no net {name:?}")))?;
-        }
-        zone.name = args.opt_text("name").unwrap_or_default().to_string();
+        name_zone(&mut zone, board, args, rule_area)?;
         zone.outline = poly.cpolygons().iter().flat_map(|polygon| polygon.iter().map(line_chain)).collect();
         let id = zone.uuid;
         match library {
@@ -651,18 +636,8 @@ fn convert_to_zones(commit: &mut Commit, args: &Args, rule_area: bool) -> Result
             None => commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?,
         }
         if let Some(Value::Object(settings)) = args.opt_json("settings") {
-            let mut edit = settings.clone();
-            edit.insert("selection".to_string(), json!([id.to_string()]));
-            edit_zones(commit, &Args::parse(EDIT_ZONE.args, &Value::Object(edit))?, vec![id])?;
+            apply_settings(commit, id, settings.clone())?;
         }
     }
     delete_converted(commit, args, &items, &parents, &outlines.flagged, library)
-}
-
-fn convert_to_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    convert_to_zones(commit, args, false)
-}
-
-fn convert_to_rule_area(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    convert_to_zones(commit, args, true)
 }

@@ -7,7 +7,7 @@ use kelvin_engine::library::search::{SearchHit, chooser_search};
 use kelvin_engine::library::{LibraryKind, LibraryManager};
 use kelvin_engine::sch::lib_symbol::{PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_render::library::{board_preview, footprint_preview, schematic_preview, symbol_preview};
+use kelvin_render::library::{Preview, board_preview, footprint_preview, schematic_preview, symbol_preview};
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 use serde_json::json;
@@ -309,6 +309,14 @@ pub fn toggle_units(s: &mut State, lib_id: &str) {
     refresh_preview(s);
 }
 
+fn hit(library: &str, name: &str, description: String, keywords: String, pins: usize) -> SearchHit {
+    SearchHit { lib_id: format!("{library}:{name}"), library: library.to_owned(), name: name.to_owned(), description, keywords, score: 0, exact: false, unit: 0, pins }
+}
+
+fn heading(library: &str, title: &str, open: bool) -> SearchHit {
+    SearchHit { lib_id: String::new(), pins: usize::from(open), ..hit(library, title, String::new(), String::new(), 0) }
+}
+
 const RECENT: &str = "Recently Used";
 const PLACED: &str = "Already Placed";
 
@@ -316,13 +324,13 @@ fn symbol_hit(libraries: &LibraryManager, lib_id: &str, power: bool) -> Option<S
     let lib = libraries.symbol(lib_id).ok().filter(|lib| (lib.power != PowerKind::Normal) == power)?;
     let (library, name) = lib_id.split_once(':')?;
     let description = lib.field_by_name("Description").map(|field| field.text.text.clone()).unwrap_or_default();
-    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description, keywords: lib.keywords.clone(), score: 0, exact: false, unit: 0, pins: 0 })
+    Some(hit(library, name, description, lib.keywords.clone(), 0))
 }
 
 fn footprint_hit(libraries: &LibraryManager, lib_id: &str) -> Option<SearchHit> {
     let footprint = libraries.footprint(lib_id).ok()?;
     let (library, name) = lib_id.split_once(':')?;
-    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description: footprint.lib_description.clone(), keywords: footprint.keywords.clone(), score: 0, exact: false, unit: 0, pins: footprint.pads.len() })
+    Some(hit(library, name, footprint.lib_description.clone(), footprint.keywords.clone(), footprint.pads.len()))
 }
 
 fn placed_ids(design: &kelvin_engine::core::Design) -> Vec<String> {
@@ -348,11 +356,10 @@ fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power:
     let recent: Vec<SearchHit> = history.iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
     let mut placed: Vec<SearchHit> = placed_ids(engine.design()).iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
     placed.sort_by(|a, b| a.name.cmp(&b.name));
-    let header = |title: &str| SearchHit { lib_id: String::new(), library: String::new(), name: title.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 0 };
     let mut hits = Vec::new();
     for (title, members) in [(RECENT, recent), (PLACED, placed)] {
         if !members.is_empty() {
-            hits.push(header(title));
+            hits.push(heading("", title, false));
             hits.extend(members);
         }
     }
@@ -362,45 +369,34 @@ fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power:
     hits
 }
 
-fn symbol_tree(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
-    let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Symbol).map(|library| &library.nickname).collect();
+fn library_rows(libraries: &LibraryManager, kind: LibraryKind, expanded: &[String], parts: impl Fn(&str) -> Option<Vec<SearchHit>>) -> Vec<SearchHit> {
+    let mut nicknames: Vec<&String> = libraries.chooser_rows(kind).map(|library| &library.nickname).collect();
     nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
     let mut rows = Vec::new();
     for nickname in nicknames {
-        let loaded = expanded.contains(nickname).then(|| libraries.symbol_library(nickname).ok()).flatten();
-        rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: usize::from(loaded.is_some()) });
-        for info in loaded.iter().flat_map(|loaded| loaded.infos.iter()) {
-            rows.push(SearchHit { lib_id: format!("{nickname}:{}", info.name), library: nickname.clone(), name: info.name.clone(), description: info.description.clone(), keywords: info.keywords.clone(), score: 0, exact: false, unit: 0, pins: info.pins });
-        }
+        let loaded = expanded.contains(nickname).then(|| parts(nickname)).flatten();
+        rows.push(heading(nickname, nickname, loaded.is_some()));
+        rows.extend(loaded.into_iter().flatten());
     }
     rows
 }
 
+fn symbol_tree(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
+    library_rows(libraries, LibraryKind::Symbol, expanded, |nickname| {
+        let library = libraries.symbol_library(nickname).ok()?;
+        Some(library.infos.iter().map(|info| hit(nickname, &info.name, info.description.clone(), info.keywords.clone(), info.pins)).collect())
+    })
+}
+
 fn browse(libraries: &LibraryManager, history: &[String], expanded: &[String]) -> Vec<SearchHit> {
-    let recent: Vec<SearchHit> = history.iter().filter_map(|id| footprint_hit(libraries, id)).collect();
-    let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Footprint).map(|library| &library.nickname).collect();
-    nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
-    let mut rows = Vec::new();
-    if !recent.is_empty() {
-        rows.push(SearchHit { lib_id: String::new(), library: String::new(), name: RECENT.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 0 });
-        rows.extend(recent);
+    let mut rows: Vec<SearchHit> = history.iter().filter_map(|id| footprint_hit(libraries, id)).collect();
+    if !rows.is_empty() {
+        rows.insert(0, heading("", RECENT, false));
     }
-    for nickname in nicknames {
-        let loaded = expanded.contains(nickname).then(|| libraries.footprint_library(nickname).ok()).flatten();
-        rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: usize::from(loaded.is_some()) });
-        for info in loaded.iter().flat_map(|loaded| loaded.infos.iter()) {
-            rows.push(SearchHit {
-                lib_id: format!("{nickname}:{}", info.name),
-                library: nickname.clone(),
-                name: info.name.clone(),
-                description: info.description.clone(),
-                keywords: info.keywords.clone(),
-                score: 0,
-                exact: false, unit: 0,
-                pins: info.pad_count,
-            });
-        }
-    }
+    rows.extend(library_rows(libraries, LibraryKind::Footprint, expanded, |nickname| {
+        let library = libraries.footprint_library(nickname).ok()?;
+        Some(library.infos.iter().map(|info| hit(nickname, &info.name, info.description.clone(), info.keywords.clone(), info.pad_count)).collect())
+    }));
     rows
 }
 
@@ -450,6 +446,14 @@ fn toggle_library(s: &mut State, nickname: &str) {
     refresh_preview(s);
 }
 
+fn show_preview(s: &mut State, canvas: usize, preview: Option<Preview>) -> bool {
+    let Some(preview) = preview else { return false };
+    let canvas = &mut s.canvases[canvas];
+    canvas.scene = preview.scene;
+    canvas.jump_to((preview.camera.center, preview.camera.pixels_per_nm));
+    true
+}
+
 pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
     let overriding = s.override_item_colors();
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
@@ -468,13 +472,7 @@ pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
             render.override_item_colors = overriding;
         })
     });
-    let drawn = shown.is_some();
-    if let Some(shown) = shown {
-        let canvas = &mut s.canvases[PREVIEW];
-        canvas.scene = shown.scene;
-        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
-    }
-    drawn
+    show_preview(s, PREVIEW, shown)
 }
 
 fn refresh_block_preview(s: &mut State, block: Option<String>) {
@@ -555,22 +553,12 @@ fn refresh_preview(s: &mut State) {
             render.override_item_colors = overriding;
         })
     });
-    let drawn = shown.is_some();
-    if let Some(shown) = shown {
-        let canvas = &mut s.canvases[PREVIEW];
-        canvas.scene = shown.scene;
-        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
-    }
+    let drawn = show_preview(s, PREVIEW, shown);
     let fitted = (s.ui.eeschema.appearance_footprint_preview && footprint_status.is_empty() && !footprint.is_empty())
         .then(|| s.engine.as_ref().and_then(|engine| engine.libraries().footprint(&footprint).ok()))
         .flatten()
         .and_then(|footprint| footprint_preview(&footprint, s.ui.layer_colors.board(s.theme.c.appearance), (PREVIEW_W as u32, FOOTPRINT_H as u32)));
-    let footprint_drawn = fitted.is_some();
-    if let Some(shown) = fitted {
-        let canvas = &mut s.canvases[PREVIEW_FOOTPRINT];
-        canvas.scene = shown.scene;
-        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
-    }
+    let footprint_drawn = show_preview(s, PREVIEW_FOOTPRINT, fitted);
     if let Some(chooser) = s.chooser.as_mut() {
         chooser.footprint = footprint;
         chooser.drawn = drawn;

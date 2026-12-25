@@ -402,7 +402,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
         Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
         Action::CloseProject => {
-            if s.manager.shown || s.workspace.count() == 1 {
+            if crate::shell::workspace::nothing_to_close(s) {
                 crate::shell::leaving::asked(s, &mut rune::Tx::default());
             } else {
                 crate::shell::workspace::close_active(s);

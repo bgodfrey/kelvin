@@ -8,16 +8,16 @@ use kelvin_api::nng::RequestClient;
 use kelvin_api::server::ApiServer;
 use kelvin_api::board::BoardCtx;
 use kelvin_api::pcb::ItemRef;
+use kelvin_engine::drawing_sheet::TitleBlock;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::{B_CU, F_CU};
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::page::TitleBlock;
 
-use super::common_script::pcb_document;
+use super::common_script::{other_board, pcb_document};
 use super::{error, ok, request, with_server, Snapshot, Tally};
 
-fn info(block: &TitleBlock) -> ct::TitleBlockInfo {
+pub(super) fn info(block: &TitleBlock) -> ct::TitleBlockInfo {
     let [comment1, comment2, comment3, comment4, comment5, comment6, comment7, comment8, comment9] = block.comments.clone();
     ct::TitleBlockInfo {
         title: block.title.clone(),
@@ -50,7 +50,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     };
     let document = pcb_document(snapshot);
     let (grid, drill, block) = origins(shared);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let missing_document = "the requested document other.kicad_pcb is not open";
 
     let wanted = TitleBlock {
@@ -113,7 +113,7 @@ pub fn run_flip(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mute
         tally.response(name, label, &got, &expected);
     };
     let document = pcb_document(snapshot);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let checks = flip_items(&mut send, shared, &document, &other, token);
     for (label, passed, detail) in checks {
         tally.check(name, label, passed, || detail);

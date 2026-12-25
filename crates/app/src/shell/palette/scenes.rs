@@ -1,8 +1,11 @@
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::lib_symbol::{LibSymbol, PowerKind};
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::symbol::Symbol;
 use rune::TextEdit;
 
 use super::super::keymap::Action;
 use super::super::{State, select_first_component};
-use super::form;
 use super::{Target, open_form};
 
 pub fn kicad_word(s: &mut State) {
@@ -25,10 +28,9 @@ pub(in crate::shell) fn query(s: &mut State, text: &str) {
 }
 
 fn fill(s: &mut State, name: &str, text: &str) {
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill(name, text);
-    }
-    form::check(s);
+    });
 }
 
 fn form_for(s: &mut State, command: &str, selected: bool) {
@@ -68,6 +70,37 @@ pub fn form_missing(s: &mut State) {
     form_for(s, "item.set", false);
 }
 
+fn open_submenu(s: &mut State, name: &str) {
+    if let Some(menu) = s.palette.menu.as_mut() {
+        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title, .. } if *title == name));
+    }
+}
+
+fn select_found(s: &mut State, found: Option<Kiid>) -> bool {
+    if let Some(id) = found {
+        s.set_selection([id].into_iter().collect());
+    }
+    found.is_some()
+}
+
+fn shown_symbol<T>(s: &State, wanted: impl Fn(&Symbol, &LibSymbol) -> Option<T>) -> Option<T> {
+    let screen = s.sheets.as_ref()?.screen(s.schematic()?);
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) => wanted(symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name())?),
+        _ => None,
+    })
+}
+
+fn on_first_sheet(s: &mut State, mut select: impl FnMut(&mut State) -> bool) {
+    let count = s.schematic().map_or(0, |schematic| schematic.hierarchy.len());
+    for index in 0..count {
+        s.go_to_sheet(index);
+        if select(s) {
+            break;
+        }
+    }
+}
+
 pub fn context_menu(s: &mut State) {
     select_first_component(s);
     super::menu::open(s, [720.0, 420.0]);
@@ -85,31 +118,22 @@ pub fn show_context_menu_action(s: &mut State) {
 
 pub fn context_select(s: &mut State) {
     s.set_view(super::super::View::Board);
-    let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.tracks.first().map(|track| track.uuid())));
-    if let Some(track) = track {
-        s.set_selection([track].into_iter().collect());
-    }
+    let track = s.board().and_then(|board| board.tracks.first().map(|track| track.uuid()));
+    select_found(s, track);
     super::menu::open(s, [720.0, 300.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Select", .. }));
-    }
+    open_submenu(s, "Select");
 }
 
 pub fn context_footprint(s: &mut State) {
     s.set_view(super::super::View::Board);
-    let footprint = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid)));
-    if let Some(footprint) = footprint {
-        s.set_selection([footprint].into_iter().collect());
-    }
+    let footprint = s.board().and_then(|board| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid));
+    select_found(s, footprint);
     super::menu::open(s, [720.0, 120.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Position", .. }));
-    }
+    open_submenu(s, "Position");
 }
 
 fn footprint_editor_pad(s: &mut State) {
-    s.show_footprint_editor();
-    s.open_library_footprint("footprints:TO-92".into(), true);
+    crate::shell::scene_table::open_footprint(s, "footprints:TO-92");
     let Some(document) = s.footprint_editor.open.clone() else { return };
     let pad = s.engine.as_ref().and_then(|engine| {
         let doc = engine.design().document(&document).ok()?;
@@ -125,62 +149,33 @@ pub fn context_footprint_editor_pad(s: &mut State) {
 
 pub fn context_footprint_editor_zoom(s: &mut State) {
     footprint_editor_pad(s);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zoom", .. }));
-    }
+    open_submenu(s, "Zoom");
 }
 
 pub fn context_zone(s: &mut State) {
     s.set_view(super::super::View::Board);
-    let zone = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.zones.first().map(|z| z.uuid)));
-    if let Some(zone) = zone {
-        s.set_selection([zone].into_iter().collect());
-    }
+    let zone = s.board().and_then(|board| board.zones.first().map(|z| z.uuid));
+    select_found(s, zone);
     super::menu::open(s, [720.0, 60.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zones", .. }));
-    }
+    open_submenu(s, "Zones");
 }
 
 pub fn context_symbol(s: &mut State) {
     s.set_view(super::super::View::Schematic);
-    let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
-        let screen = sheets.screen(schematic);
-        screen.items.iter().find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => Some(symbol.uuid),
-            _ => None,
-        })
-    });
-    if let Some(symbol) = symbol {
-        s.set_selection([symbol].into_iter().collect());
-    }
+    let symbol = shown_symbol(s, |symbol, lib| (lib.power == PowerKind::Normal).then_some(symbol.uuid));
+    select_found(s, symbol);
     super::menu::open(s, [720.0, 60.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Attributes", .. }));
-    }
+    open_submenu(s, "Attributes");
 }
 
 pub fn context_symbol_units(s: &mut State) {
     s.set_view(super::super::View::Schematic);
-    let count = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map_or(0, |schematic| schematic.hierarchy.len());
-    for index in 0..count {
-        s.go_to_sheet(index);
-        let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
-            let screen = sheets.screen(schematic);
-            screen.items.iter().find_map(|item| match item {
-                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.unit_count >= 2) => Some(symbol.uuid),
-                _ => None,
-            })
-        });
-        if let Some(symbol) = symbol {
-            s.set_selection([symbol].into_iter().collect());
-            break;
-        }
-    }
+    on_first_sheet(s, |s| {
+        let symbol = shown_symbol(s, |symbol, lib| (lib.unit_count >= 2).then_some(symbol.uuid));
+        select_found(s, symbol)
+    });
     super::menu::open(s, [720.0, 60.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Symbol Unit", .. }));
-    }
+    open_submenu(s, "Symbol Unit");
 }
 
 pub fn context_table_cell(s: &mut State) {
@@ -190,13 +185,10 @@ pub fn context_table_cell(s: &mut State) {
         schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap_or_default().to_string_lossy().into_owned()
     });
     let Some(document) = document else { return };
-    s.engine_call(kelvin_engine::core::Call {
-        command: "table.add".into(),
-        args: serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..40).map(|k| format!("c{k}")).collect::<Vec<_>>() }),
-    });
-    let table = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| {
+    s.run_command("table.add", serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..40).map(|k| format!("c{k}")).collect::<Vec<_>>() }));
+    let table = s.schematic().and_then(|schematic| {
         s.sheets.as_ref()?.screen(schematic).items.iter().find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Table(table) => Some((table.column_count as usize, table.cells.iter().map(|cell| cell.uuid).collect::<Vec<_>>())),
+            SchItem::Table(table) => Some((table.column_count as usize, table.cells.iter().map(|cell| cell.uuid).collect::<Vec<_>>())),
             _ => None,
         })
     });
@@ -209,9 +201,9 @@ pub fn context_table_cell(s: &mut State) {
 
 pub fn edit_symbol_copy(s: &mut State) {
     s.set_view(super::super::View::Schematic);
-    let id = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| {
+    let id = s.schematic().and_then(|schematic| {
         schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
+            SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
             _ => None,
         })
     });
@@ -222,11 +214,16 @@ pub fn edit_symbol_copy(s: &mut State) {
     }
 }
 
+pub fn symbol_library(s: &mut State) {
+    let Some(nickname) = s.engine.as_ref().and_then(|engine| engine.libraries().chooser_rows(kelvin_engine::library::LibraryKind::Symbol).nth(2).map(|row| row.nickname.clone())) else { return };
+    s.show_symbol_editor();
+    s.select_symbol_library(&nickname);
+}
+
 pub fn probe_pin(s: &mut State) {
     s.set_view(super::super::View::Schematic);
     let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();
-    let mut mail = format!(r#"$PART: "{reference}" $PAD: "1""#);
-    s.express_mail(crate::shell::kiway::Frame::Schematic, crate::shell::kiway::Mail::CrossProbe, &mut mail);
+    s.probe_symbol_or_pin(&reference, Some("1"));
     s.zoom_to_selection(false);
     s.canvases[super::super::SHEET].points_per_nm *= 0.04;
 }
@@ -234,27 +231,16 @@ pub fn probe_pin(s: &mut State) {
 pub fn context_pins(s: &mut State) {
     s.set_view(super::super::View::Schematic);
     s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
-    let count = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map_or(0, |schematic| schematic.hierarchy.len());
-    for index in 0..count {
-        s.go_to_sheet(index);
-        let pins = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
-            let screen = sheets.screen(schematic);
-            screen.items.iter().find_map(|item| match item {
-                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.pins.len() >= 2 && screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => {
-                    Some(symbol.pins.iter().take(2).map(|pin| pin.uuid).collect::<std::collections::HashSet<_>>())
-                }
-                _ => None,
-            })
-        });
+    on_first_sheet(s, |s| {
+        let pins = shown_symbol(s, |symbol, lib| (symbol.pins.len() >= 2 && lib.power == PowerKind::Normal).then(|| symbol.pins.iter().take(2).map(|pin| pin.uuid).collect()));
+        let found = pins.is_some();
         if let Some(pins) = pins {
             s.set_selection(pins);
-            break;
         }
-    }
+        found
+    });
     super::menu::open(s, [720.0, 60.0]);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Pin Helpers", .. }));
-    }
+    open_submenu(s, "Pin Helpers");
 }
 
 pub fn wire_tool_menu(s: &mut State) {
@@ -264,8 +250,7 @@ pub fn wire_tool_menu(s: &mut State) {
 }
 
 pub fn symbol_context_menu(s: &mut State) {
-    s.show_symbol_editor();
-    s.open_library_symbol("Device:R".into(), true);
+    crate::shell::scene_table::open_symbol(s, "Device:R");
     let pin = s.symbol_editor.parts.iter().find(|p| p.label.starts_with("Pin 1")).map(|p| p.id);
     s.set_selection(pin.into_iter().collect());
     super::menu::open(s, [720.0, 420.0]);
@@ -273,9 +258,7 @@ pub fn symbol_context_menu(s: &mut State) {
 
 pub fn symbol_context_zoom(s: &mut State) {
     symbol_context_menu(s);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zoom", .. }));
-    }
+    open_submenu(s, "Zoom");
 }
 
 pub fn route_menu(s: &mut State) {
@@ -304,23 +287,17 @@ pub fn via_menu(s: &mut State) {
 
 pub fn route_menu_corners(s: &mut State) {
     route_menu(s);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Track Corner Mode", .. }));
-    }
+    open_submenu(s, "Track Corner Mode");
 }
 
 pub fn context_zoom(s: &mut State) {
     context_menu(s);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zoom", .. }));
-    }
+    open_submenu(s, "Zoom");
 }
 
 pub fn context_grid(s: &mut State) {
     context_menu(s);
-    if let Some(menu) = s.palette.menu.as_mut() {
-        menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Grid", .. }));
-    }
+    open_submenu(s, "Grid");
 }
 
 pub fn menus(s: &mut State) {

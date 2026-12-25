@@ -172,9 +172,7 @@ fn build_3d(args: &mut Args, format: Export3dFormat) -> Result<Job, Failure> {
     job.include_unspecified = !args.flag("--no-unspecified");
     job.include_dnp = !args.flag("--no-dnp");
     job.overwrite = args.flag("--force");
-    if let Some(variant) = args.variants.first() {
-        job.variant = variant.clone();
-    }
+    job.variant = args.variant();
     job.base.set_configured_output_path(&args.output);
     job.filename = args.input.clone();
     job.format = format;

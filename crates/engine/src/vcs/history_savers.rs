@@ -300,11 +300,6 @@ impl HistoryManager {
         self.savers.entry(id).or_insert(SaverEntry { saver, lifetime, tracked });
     }
 
-    pub fn unregister_saver(&mut self, id: u64) {
-        self.wait_for_pending_save();
-        self.savers.remove(&id);
-    }
-
     pub fn clear_all_savers(&mut self) {
         self.wait_for_pending_save();
         self.savers.clear();

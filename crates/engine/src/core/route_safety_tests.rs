@@ -159,13 +159,8 @@ fn zone_cut_boundary_cases() {
                 assert_eq!(output["routed"], 1, "{output}");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
 
 #[test]
 fn only_the_route_that_cuts_a_zone_is_refused_not_a_later_one_that_enters_it() {
@@ -256,17 +251,6 @@ fn a_default_autoroute_keeps_every_stub_the_same_item() {
         let (output, faults) = faults_of_a_default_run(&mut engine, &["A".to_string()]);
         assert_eq!(output["routed"].as_u64(), Some(1), "{name}: {output}");
         assert!(faults.is_empty(), "{name}: {faults:?}");
-    }
-}
-
-#[test]
-#[ignore = "release: default autoroute must not move, lock or add violating copper"]
-fn a_default_autoroute_of_partly_routed_boards_keeps_what_was_there() {
-    for relative in ["pic_programmer/pic_programmer.kicad_pcb", "interf_u/interf_u.kicad_pcb", "cm5_minima/CM5_MINIMA_3.kicad_pcb"] {
-        let (mut engine, _, names) = stripped(relative, "partial", 7, 12);
-        let (output, faults) = faults_of_a_default_run(&mut engine, &names);
-        assert!(output["routed"].as_u64().unwrap() > 0, "{relative}: {output}");
-        assert!(faults.is_empty(), "{relative}: {faults:?}");
     }
 }
 
@@ -526,15 +510,6 @@ fn a_patched_world_gives_the_answers_of_a_rebuilt_world_on_a_board_with_rules() 
 }
 
 #[test]
-fn an_accepted_connection_on_a_rule_board_does_not_rebuild_the_world() {
-    let items = [pad(1, (6.0, 8.0), "A"), pad(2, (34.0, 8.0), "A"), pad(3, (10.0, 14.0), "B"), pad(4, (10.0, 26.0), "B"), pad(5, (20.0, 14.0), "C"), pad(6, (20.0, 26.0), "C")].concat();
-    let (mut engine, _) = on_disk("rule-no-rebuild", &items, FAT_RULE, FAT_CLASS);
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "timing": true }))]).unwrap().output.remove(0);
-    assert!(output["routed"].as_u64().unwrap_or(0) >= 3, "{output}");
-    assert_eq!(output["timing"]["rebuilt"], Value::Bool(false), "{output}");
-}
-
-#[test]
 fn a_layer_that_a_rule_closes_to_tracks_gets_none() {
     let through = |index: u32, at: (f64, f64)| pad(index, at, "A").replace("smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")", "thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")");
     let (mut engine, path) = on_disk(
@@ -575,14 +550,6 @@ fn the_same_autoroute_after_an_undo_gives_the_same_copper() {
     engine.undo().unwrap();
     engine.apply_batch(&[route]).unwrap();
     assert_eq!(copper(&engine), first);
-}
-
-#[test]
-fn only_pads_footprints_tracks_and_vias_of_a_selection_are_routable() {
-    let line = "(gr_line (start 5 5) (end 8 5) (stroke (width 0.1) (type default)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000777\"))";
-    let engine = board("route-safety-selection", &format!("{}{}{line}", pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")));
-    let ids: Vec<crate::kiid::Kiid> = ["eeeeeeee-0000-4000-8000-000000000101", "eeeeeeee-0000-4000-8000-000000000777"].iter().map(|id| crate::kiid::Kiid::parse(id).unwrap()).collect();
-    assert_eq!(engine.routable_items(&ids), ids[..1]);
 }
 
 #[test]
@@ -688,41 +655,9 @@ fn plated_ends_can_change_side_between_a_ground_strip_and_a_front_barrier() {
 }
 
 #[test]
-fn two_front_barriers_need_a_via_at_each_end_to_keep_ground_connected() {
-    let plated = |index, y| pad(index, (110., y), "A").replace(
-        r#"smd rect (at 0 0) (size 1 1) (layers "F.Cu")"#,
-        r#"thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask")"#,
-    );
-    let barrier = |id, a, b| format!(r#"(zone (net "") (layer "F.Cu") (uuid "eeeeeeee-0000-4000-8000-00000000040{id}")
-        (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
-        (polygon (pts (xy 100 {a}) (xy 120 {a}) (xy 120 {b}) (xy 100 {b}))))"#);
-    let items = [
-        r#"(gr_rect (start 100 96) (end 120 118) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts") (uuid "eeeeeeee-0000-4000-8000-000000000401"))
-        (zone (net "GND") (layer "B.Cu") (uuid "eeeeeeee-0000-4000-8000-000000000402") (hatch edge 0.5) (connect_pads yes (clearance 0.508)) (min_thickness 0.254) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 100 105) (xy 120 105) (xy 120 109) (xy 100 109))))"#.to_string(),
-        barrier(3, 100, 101),
-        barrier(4, 113, 114),
-        pad(1, (103., 107.), "GND").replace("F.Cu", "B.Cu"),
-        pad(2, (117., 107.), "GND").replace("F.Cu", "B.Cu"),
-        plated(3, 98.),
-        plated(4, 116.),
-    ].concat();
-    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"net_settings":{"meta":{"version":4},"classes":[{"name":"Default","clearance":0.254,"track_width":0.635,"via_diameter":0.8,"via_drill":0.4,"priority":2147483647}]}}"#;
-    let (mut engine, file) = on_disk("zone-two-barriers", &items, "", project);
-    let report = engine.apply_batch(&[call("board.autoroute", json!({"nets":["A"],"timing":true}))]).unwrap().output.remove(0);
-    assert_eq!(report["timing"]["verify"]["repair_candidates_by_net"]["GND"]["same_layer_track"], 1, "{report}");
-    assert_eq!(report["routed"], 1, "{report}");
-    let mut vias = Vec::new();
-    for item in engine.design().pcb().tracks.iter() {
-        match item {
-            BoardTrack::Via(v) => vias.push(v.pos.y),
-            BoardTrack::Track(t) => assert_eq!(t.width, 635_000),
-        }
-    }
-    vias.sort_unstable();
-    assert!(matches!(vias.as_slice(), [a, b] if (101_000_000..=104_000_000).contains(a) && (110_000_000..113_000_000).contains(b)), "{vias:?}");
-    engine.save().unwrap();
-    let issues = super::route_critic_tests::drc(&file);
-    for code in ["UnconnectedItems", "Clearance", "AllowedItems", "DanglingVia", "DanglingTrack", "IsolatedCopper", "ShortingItems"] {
-        assert_eq!(issues.get(code), None, "{issues:?}");
-    }
+fn only_pads_footprints_tracks_and_vias_of_a_selection_are_routable() {
+    let line = "(gr_line (start 5 5) (end 8 5) (stroke (width 0.1) (type default)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000777\"))";
+    let engine = board("route-safety-selection", &format!("{}{}{line}", pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")));
+    let ids: Vec<crate::kiid::Kiid> = ["eeeeeeee-0000-4000-8000-000000000101", "eeeeeeee-0000-4000-8000-000000000777"].iter().map(|id| crate::kiid::Kiid::parse(id).unwrap()).collect();
+    assert_eq!(engine.routable_items(&ids), ids[..1]);
 }

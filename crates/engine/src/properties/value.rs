@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 include/properties/property.h (PROPERTY_DISPLAY, ENUM_MAP, validators) and include/properties/property_validators.h.
 
+use crate::sch::common::Color;
+
 
 use super::item::{Cx, ItemRef};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,14 +26,6 @@ pub enum CoordType {
     RelY,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rgba {
-    pub r: f64,
-    pub g: f64,
-    pub b: f64,
-    pub a: f64,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i32),
@@ -41,7 +35,7 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Enum(i32),
-    Color(Rgba),
+    Color(Color),
     Angle(f64),
     OptInt(Option<i32>),
     OptDouble(Option<f64>),

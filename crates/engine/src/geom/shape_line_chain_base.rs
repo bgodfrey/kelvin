@@ -7,6 +7,58 @@ use super::shape_line_chain::ShapeLineChain;
 use super::util::rescale;
 use super::vector2d::{ECOORD_MAX, V2};
 
+pub(super) fn nearest_to_point(segments: impl Iterator<Item = Seg>, p: V2, clearance_sq: Ecoord, any_hit: bool) -> (Ecoord, V2) {
+    let (mut closest_dist_sq, mut nearest) = (ECOORD_MAX, V2::ZERO);
+    for s in segments {
+        let pn = s.nearest_point(p);
+        let dist_sq = (pn - p).squared_euclidean_norm();
+        if dist_sq < closest_dist_sq {
+            nearest = pn;
+            closest_dist_sq = dist_sq;
+            if closest_dist_sq == 0 || (closest_dist_sq < clearance_sq && any_hit) {
+                break;
+            }
+        }
+    }
+    (closest_dist_sq, nearest)
+}
+
+pub(super) fn nearest_to_seg(
+    segments: impl Iterator<Item = Seg>,
+    seg: &Seg,
+    clearance_sq: Ecoord,
+    any_hit: bool,
+    want_location: bool,
+) -> (Ecoord, V2) {
+    let (mut closest_dist_sq, mut nearest) = (ECOORD_MAX, V2::ZERO);
+    for s in segments {
+        let dist_sq = s.squared_distance_seg(seg);
+        if dist_sq < closest_dist_sq {
+            if want_location {
+                nearest = s.nearest_point_seg(seg);
+            }
+            closest_dist_sq = dist_sq;
+            if closest_dist_sq == 0 || (closest_dist_sq < clearance_sq && any_hit) {
+                break;
+            }
+        }
+    }
+    (closest_dist_sq, nearest)
+}
+
+pub(super) fn report_hit(dist_sq: Ecoord, clearance_sq: Ecoord, at: V2, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+    if dist_sq != 0 && dist_sq >= clearance_sq {
+        return false;
+    }
+    if let Some(l) = location {
+        *l = at;
+    }
+    if let Some(a) = actual {
+        *a = (dist_sq as f64).sqrt() as i32;
+    }
+    true
+}
+
 pub trait LineChainBase {
     fn get_point(&self, index: i32) -> V2;
     fn get_segment(&self, index: i32) -> Seg;
@@ -24,83 +76,22 @@ pub trait LineChainBase {
 
     fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
         if self.is_closed_base() && self.point_inside(p, clearance, false) {
-            if let Some(l) = location {
-                *l = p;
-            }
-            if let Some(a) = actual {
-                *a = 0;
-            }
-            return true;
+            return report_hit(0, 0, p, actual, location);
         }
-        let mut closest_dist_sq = ECOORD_MAX;
         let clearance_sq = Seg::square(clearance);
-        let mut nearest = V2::ZERO;
-        for i in 0..self.get_segment_count() {
-            let s = self.get_segment(i as i32);
-            let pn = s.nearest_point(p);
-            let dist_sq = (pn - p).squared_euclidean_norm();
-            if dist_sq < closest_dist_sq {
-                nearest = pn;
-                closest_dist_sq = dist_sq;
-                if closest_dist_sq == 0 {
-                    break;
-                }
-                if closest_dist_sq < clearance_sq && actual.is_none() {
-                    break;
-                }
-            }
-        }
-        if closest_dist_sq == 0 || closest_dist_sq < clearance_sq {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (closest_dist_sq as f64).sqrt() as i32;
-            }
-            return true;
-        }
-        false
+        let segments = (0..self.get_segment_count()).map(|i| self.get_segment(i as i32));
+        let (closest_dist_sq, nearest) = nearest_to_point(segments, p, clearance_sq, actual.is_none());
+        report_hit(closest_dist_sq, clearance_sq, nearest, actual, location)
     }
 
     fn collide_seg(&self, seg: &Seg, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
         if self.is_closed_base() && self.point_inside(seg.a, 0, false) {
-            if let Some(l) = location {
-                *l = seg.a;
-            }
-            if let Some(a) = actual {
-                *a = 0;
-            }
-            return true;
+            return report_hit(0, 0, seg.a, actual, location);
         }
-        let mut closest_dist_sq = ECOORD_MAX;
         let clearance_sq = Seg::square(clearance);
-        let mut nearest = V2::ZERO;
-        for i in 0..self.get_segment_count() {
-            let s = self.get_segment(i as i32);
-            let dist_sq = s.squared_distance_seg(seg);
-            if dist_sq < closest_dist_sq {
-                if location.is_some() {
-                    nearest = s.nearest_point_seg(seg);
-                }
-                closest_dist_sq = dist_sq;
-                if closest_dist_sq == 0 {
-                    break;
-                }
-                if closest_dist_sq < clearance_sq && actual.is_none() {
-                    break;
-                }
-            }
-        }
-        if closest_dist_sq == 0 || closest_dist_sq < clearance_sq {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (closest_dist_sq as f64).sqrt() as i32;
-            }
-            return true;
-        }
-        false
+        let segments = (0..self.get_segment_count()).map(|i| self.get_segment(i as i32));
+        let (closest_dist_sq, nearest) = nearest_to_seg(segments, seg, clearance_sq, actual.is_none(), location.is_some());
+        report_hit(closest_dist_sq, clearance_sq, nearest, actual, location)
     }
 
     fn squared_distance(&self, p: V2, outline_only: bool) -> Ecoord {

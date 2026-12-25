@@ -91,7 +91,7 @@ fn selection(design: &Design, ids: &[Kiid], dx: i64, dy: i64) -> Result<Option<S
             Ok((item_doc, _)) => (item_doc, id),
             Err(CommandError::InsideItem { parent, .. }) => {
                 let (parent_doc, _) = design.find_one(parent)?;
-                let is_pin = matches!(design.screen(parent_doc).items.iter().find(|item| item.uuid() == parent), Some(SchItem::Sheet(sheet)) if sheet.pins.iter().any(|pin| pin.uuid == id));
+                let is_pin = matches!(design.sch_item(parent_doc, parent), Some(SchItem::Sheet(sheet)) if sheet.pins.iter().any(|pin| pin.uuid == id));
                 if !is_pin {
                     return Ok(None);
                 }
@@ -108,7 +108,7 @@ fn selection(design: &Design, ids: &[Kiid], dx: i64, dy: i64) -> Result<Option<S
             continue;
         }
         found.push(item_id);
-        let Some(item) = design.screen(item_doc).items.iter().find(|item| item.uuid() == item_id) else { continue };
+        let Some(item) = design.sch_item(item_doc, item_id) else { continue };
         if is_graphic_item_for_drop(item) {
             has_graphic = true;
         } else if !matches!(item, SchItem::Sheet(_)) {

@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::sch::erc::describe::Units;
 
+use crate::fs_util::{copy_folder_files, has_extension, kicad_ref, oracle_root};
 use crate::corpus;
 use crate::oracle_run::{child_process_line, json_output, run_child};
 
@@ -39,16 +40,7 @@ fn legacy_schematic_roots() -> Vec<PathBuf> {
 }
 
 fn copy_project(root: &Path, work: &Path) -> PathBuf {
-    let _ = fs::remove_dir_all(work);
-    fs::create_dir_all(work).expect("create work directory");
-    for entry in fs::read_dir(root.parent().expect("a file has a directory")).expect("read the project directory").flatten() {
-        let path = entry.path();
-        let unread = path.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-        if path.is_file() && !unread {
-            fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
-        }
-    }
-    work.join(root.file_name().expect("a file has a name"))
+    copy_folder_files(root, work, |path| !has_extension(path, &UNREAD_EXTENSIONS))
 }
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(600);
@@ -127,8 +119,8 @@ fn violations(report: &str) -> Vec<Violation> {
 }
 
 fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("import-misc").join(LEGACY_SCHEMATIC);
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = oracle_root().join("import-misc").join(LEGACY_SCHEMATIC);
+    let ref_root = kicad_ref();
     let work = oracle_root.join(format!("work-{}", std::process::id()));
     let mut tally: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let (mut reports, mut roots) = (Vec::new(), 0);

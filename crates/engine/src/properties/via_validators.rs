@@ -73,10 +73,8 @@ impl Parameters {
         if self.primary_drill.is_some() && self.diameter.is_none() {
             return invalid("No via diameter defined.");
         }
-        if let (Some(diameter), Some(drill)) = (self.diameter, self.primary_drill) {
-            if diameter <= drill {
-                return invalid("Via hole size must be smaller than via diameter.");
-            }
+        if let (Some(diameter), Some(drill)) = (self.diameter, self.primary_drill) && diameter <= drill {
+            return invalid("Via hole size must be smaller than via diameter.");
         }
         let layer_ok = |layer: Option<PcbLayerId>| -> Result<(), PropError> {
             let Some(layer) = layer else { return Ok(()) };
@@ -93,10 +91,8 @@ impl Parameters {
         };
         layer_ok(self.primary_start)?;
         layer_ok(self.primary_end)?;
-        if let (Some(start), Some(end)) = (self.primary_start, self.primary_end) {
-            if start == end {
-                return invalid("Via start layer and end layer cannot be the same");
-            }
+        if let (Some(start), Some(end)) = (self.primary_start, self.primary_end) && start == end {
+            return invalid("Via start layer and end layer cannot be the same");
         }
         if let Some(drill) = self.secondary_drill {
             if drill < self.primary_drill.unwrap_or(GEOMETRY_MIN_SIZE) {

@@ -168,7 +168,7 @@ fn symbol_set_fields(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     for ((screen, id, path), fields) in store {
         let doc = DocId::Screen(screen);
         let design = commit.design();
-        let Some(SchItem::Symbol(current)) = design.screen(doc).items.iter().find(|item| item.uuid() == id) else {
+        let Some(SchItem::Symbol(current)) = design.sch_item(doc, id) else {
             unreachable!("the fields table lists symbols of the design")
         };
         let mut symbol = current.clone();
@@ -253,7 +253,7 @@ fn columns(design: &Design, symbols: &[(usize, Kiid)]) -> Vec<String> {
 }
 
 fn table_symbol(design: &Design, screen: usize, id: Kiid) -> &Symbol {
-    let Some(SchItem::Symbol(symbol)) = design.screen(DocId::Screen(screen)).items.iter().find(|item| item.uuid() == id) else {
+    let Some(SchItem::Symbol(symbol)) = design.sch_item(DocId::Screen(screen), id) else {
         unreachable!("the fields table lists symbols of the design")
     };
     symbol
@@ -347,7 +347,7 @@ fn symbol_fields(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let rows: Vec<Value> = symbol_list(design)
         .iter()
         .map(|row| {
-            let Some(SchItem::Symbol(symbol)) = design.screen(DocId::Screen(row.screen)).items.iter().find(|item| item.uuid() == row.symbol)
+            let Some(SchItem::Symbol(symbol)) = design.sch_item(DocId::Screen(row.screen), row.symbol)
             else {
                 unreachable!("the fields table lists symbols of the design")
             };

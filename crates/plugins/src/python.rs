@@ -385,8 +385,7 @@ mod tests {
     #[test]
     fn a_planted_cache_file_does_not_replace_the_source() {
         let dir = crate::testing::scratch("planted-cache");
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
+        crate::testing::write_plugin(&dir, "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'", "helper.py", "WHO = 'source'\n");
         std::fs::write(dir.join("json_extra.py"), "WHO = 'source'\n").unwrap();
         std::fs::write(dir.join("p.py"), "import helper\ndef run(kelvin, params):\n    return helper.WHO\n").unwrap();
         let evil = dir.join("evil.txt");
@@ -416,16 +415,14 @@ mod tests {
     #[test]
     fn a_second_run_starts_from_a_fresh_interpreter() {
         let dir = crate::testing::scratch("fresh-interpreter");
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("p.py"), "import math\ndef run(kelvin, params):\n    first = math.floor(1.5)\n    math.floor = lambda value: 99\n    return first\n").unwrap();
+        crate::testing::write_plugin(&dir, "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'", "p.py", "import math\ndef run(kelvin, params):\n    first = math.floor(1.5)\n    math.floor = lambda value: 99\n    return first\n");
         assert_eq!([run_once(&dir), run_once(&dir)], ["1", "1"]);
     }
 
     #[test]
     fn a_planted_cache_file_does_not_run_in_a_child_python() {
         let dir = crate::testing::scratch("child-cache");
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
+        crate::testing::write_plugin(&dir, "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'", "helper.py", "WHO = 'source'\n");
         std::fs::write(dir.join("tool.py"), "import helper\nprint(helper.WHO)\n").unwrap();
         std::fs::write(
             dir.join("p.py"),
@@ -480,8 +477,7 @@ def run(kelvin, params):
     fn a_plugin_folder_given_as_a_relative_path_runs() {
         let dir = PathBuf::from(format!("kelvin-relative-plugin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 7\n").unwrap();
+        crate::testing::write_plugin(&dir, "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'", "p.py", "def run(kelvin, params):\n    return 7\n");
         let said = std::panic::catch_unwind(|| run_once(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(said.ok().as_deref(), Some("7"));
@@ -501,8 +497,7 @@ def run(kelvin, params):
 
     fn with_a_child(name: &str) -> PathBuf {
         let dir = crate::testing::scratch(name);
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("helper.py"), "WHO = 'one'\n").unwrap();
+        crate::testing::write_plugin(&dir, "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'", "helper.py", "WHO = 'one'\n");
         std::fs::write(dir.join("tool.py"), "import helper, sys\nprint(helper.WHO + '|' + helper.__cached__)\n").unwrap();
         std::fs::write(
             dir.join("p.py"),

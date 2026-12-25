@@ -69,7 +69,7 @@ mod tests {
         let project = pic_programmer("seen");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         let footprints: Vec<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|f| (f.reference().to_owned(), f.uuid)).collect();
         s.ui.view = View::Board;
         s.set_selection(footprints.iter().filter(|(reference, _)| reference == "R1" || reference == "R2").map(|(_, id)| *id).collect());

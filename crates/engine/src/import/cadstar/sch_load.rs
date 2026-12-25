@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::import::common::imported_schematic::imported_schematic;
 use crate::core::sch_item::move_item;
 use crate::geom::box2::Box2I;
 use crate::geom::V2;
@@ -13,10 +14,9 @@ use crate::sch::bounding_box::{
     symbol_field_bbox, text_bbox, DrawingSettings,
 };
 use crate::sch::common::{unescape_string, KiidPath};
-use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::field::Field;
 use crate::sch::format::IU_PER_MILS;
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::{parse_symbol_lib, write_symbol_lib, SymbolLib};
@@ -128,26 +128,13 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     let library = parse_symbol_lib(&text).map_err(|error| IoError(error.to_string()))?;
     for loaded in &mut load.screens {
         for item in &mut loaded.screen.items {
-            if let SchItem::Symbol(symbol) = item {
-                if symbol.lib_id.lib_nickname.is_empty() {
-                    symbol.lib_id.lib_nickname = library_name.clone();
-                }
+            if let SchItem::Symbol(symbol) = item && symbol.lib_id.lib_nickname.is_empty() {
+                symbol.lib_id.lib_nickname = library_name.clone();
             }
         }
         fixup_junctions_after_import(&mut loaded.screen);
     }
-    let mut schematic = Schematic {
-        screens: load.screens,
-        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-        sheet_screens: load.sheet_screens,
-        hierarchy: Vec::new(),
-        project_name: project_name.to_string(),
-        embedded_fonts: false,
-        embedded_files: EmbeddedFiles::default(),
-        errors: Vec::new(),
-        bus_aliases: Vec::new(),
-        variants: Default::default(),
-    };
+    let mut schematic = imported_schematic(load.screens, load.sheet_screens, root_uuid, project_name);
     schematic.refresh_hierarchy();
     Ok(LoadedSchematic {
         schematic,

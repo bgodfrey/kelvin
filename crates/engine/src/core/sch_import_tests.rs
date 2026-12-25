@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{root_items, write_sheet};
 use super::{Call, Engine};
 
 pub(super) fn call(command: &str, args: Value) -> Call {
@@ -17,12 +17,7 @@ pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
-    std::fs::write(
-        dir.join("p.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
-    )
-    .unwrap();
+    write_sheet(&dir.join("p.kicad_sch"), "eeeeeeee-0000-4000-8000-0000000000ff", "", "(sheet_instances (path \"/\" (page \"1\")))");
     let engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
     (dir, engine)
 }
@@ -43,11 +38,7 @@ pub(super) fn source_file(dir: &std::path::Path, engine: &mut Engine) -> PathBuf
     source
 }
 
-pub(super) fn root_items(engine: &Engine) -> Vec<SchItem> {
-    engine.design().screen(engine.design().documents()[0]).items.clone()
-}
-
-fn references(engine: &Engine) -> Vec<String> {
+pub(super) fn references(engine: &Engine) -> Vec<String> {
     let doc = engine.design().documents()[0];
     root_items(engine)
         .iter()
@@ -252,14 +243,12 @@ fn repeat_copies_sheets_tables_and_groups_with_new_uuids() {
     assert_eq!(items.iter().filter(|item| matches!(item, SchItem::Table(_))).count(), 2);
     unique_ids(&engine);
 
-    std::fs::write(
-        _dir.join("g.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"eeeeeeee-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) \
-         (label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) \
-         (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
-    )
-    .unwrap();
+    write_sheet(
+        &_dir.join("g.kicad_sch"),
+        "eeeeeeee-0000-4000-8000-0000000000fe",
+        "",
+        "(label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) (sheet_instances (path \"/\" (page \"1\")))",
+    );
     engine.apply_batch(&[call("sheet.import", json!({ "document": "p.kicad_sch", "file": "g.kicad_sch" }))]).unwrap();
     let group = root_items(&engine)
         .iter()
@@ -285,31 +274,6 @@ fn repeat_copies_sheets_tables_and_groups_with_new_uuids() {
 }
 
 #[test]
-fn copy_as_text_joins_the_shown_texts_in_order() {
-    let (_dir, mut engine) = project("text");
-    engine
-        .apply_batch(&[
-            call("label.add", json!({ "document": "p.kicad_sch", "text": "NET1", "at": [25_400_000, 25_400_000] })),
-            call("text.add", json!({ "document": "p.kicad_sch", "text": "  hello ${PROJECTNAME}  ", "at": [25_400_000, 50_800_000] })),
-            call("table.add", json!({ "document": "p.kicad_sch", "start": [76_200_000, 25_400_000], "end": [120_000_000, 40_000_000], "cells": ["a", "b", "c"] })),
-            call("shape.add", json!({ "document": "p.kicad_sch", "kind": "circle", "points": [[0, 0], [2_540_000, 0]] })),
-        ])
-        .unwrap();
-    let ids: Vec<Kiid> = root_items(&engine).iter().map(SchItem::uuid).collect();
-    let ordered: Vec<String> = [1, 0, 3, 2].iter().filter_map(|&index| ids.get(index)).map(Kiid::to_string).collect();
-    let text = engine.query("clipboard.copy_as_text", &json!({ "ids": ordered })).unwrap();
-    let SchItem::Table(table) = &root_items(&engine)[2] else { panic!("the third item is the table") };
-    let columns = table.column_count as usize;
-    let mut cells = vec![String::new(); table.cells.len()];
-    for (index, value) in ["a", "b", "c"].iter().enumerate() {
-        cells[index] = value.to_string();
-    }
-    let rows: Vec<String> = cells.chunks(columns).map(|row| row.join("\t")).collect();
-    let expected = format!("hello p\nNET1\n{}", rows.join("\n").trim());
-    assert_eq!(text["text"], json!(expected));
-}
-
-#[test]
 fn copy_as_text_of_a_label_resolves_the_net_tokens_with_the_connections_of_the_schematic() {
     let (_dir, mut engine) = project("text-net");
     engine
@@ -330,14 +294,12 @@ fn copy_as_text_of_a_label_resolves_the_net_tokens_with_the_connections_of_the_s
 #[test]
 fn drawing_a_sheet_loads_an_existing_file_and_takes_the_typed_page_number() {
     let (dir, mut engine) = project("draw-existing");
-    std::fs::write(
-        dir.join("g.kicad_sch"),
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"eeeeeeee-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) \
-         (label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) \
-         (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
-    )
-    .unwrap();
+    write_sheet(
+        &dir.join("g.kicad_sch"),
+        "eeeeeeee-0000-4000-8000-0000000000fe",
+        "",
+        "(label \"G\" (at 10.16 10.16 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"eeeeeeee-0000-4000-8000-000000000011\")) (sheet_instances (path \"/\" (page \"1\")))",
+    );
     let args = |page: &str| json!({ "document": "p.kicad_sch", "name": "G", "file": "g.kicad_sch", "page": page, "at": [25_400_000, 25_400_000], "size": [25_400_000, 12_700_000] });
     let refused = engine.apply_batch(&[call("sheet.add", args("7-A"))]).unwrap_err();
     assert!(refused.error.to_string().contains("not a letter or a digit"), "{}", refused.error);

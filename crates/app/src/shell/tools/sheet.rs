@@ -56,9 +56,14 @@ fn units(s: &State) -> Units {
 }
 
 pub fn label_of(s: &State, id: Kiid) -> Option<String> {
-    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let schematic = s.schematic()?;
     let item = s.sheets.as_ref()?.screen(schematic).items.iter().find(|item| item.uuid() == id)?;
     Some(description(s, item))
+}
+
+fn reference_of(s: &State, symbol: &kelvin_engine::sch::symbol::Symbol) -> String {
+    let shown = s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == symbol.uuid)).map(|c| c.reference.clone());
+    shown.or_else(|| symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone())).unwrap_or_default()
 }
 
 fn description(s: &State, item: &SchItem) -> String {
@@ -66,8 +71,7 @@ fn description(s: &State, item: &SchItem) -> String {
     let length = |a: V2, b: V2| units.message_text(f64::hypot(f64::from(b.x - a.x), f64::from(b.y - a.y)));
     match item {
         SchItem::Symbol(symbol) => {
-            let reference = s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == symbol.uuid)).map(|c| c.reference.clone());
-            let reference = reference.or_else(|| symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone())).unwrap_or_default();
+            let reference = reference_of(s, symbol);
             let excluded = if symbol.excluded_from_sim { ", excluded from simulation" } else { "" };
             format!("Symbol {} [{}]{excluded}", ellipsize_menu_text(&reference), ellipsize_menu_text(&symbol.lib_id.item_name))
         }
@@ -122,8 +126,7 @@ fn description(s: &State, item: &SchItem) -> String {
 fn pin_description(s: &State, screen: &kelvin_engine::sch::screen::Screen, item: &SchItem, id: Kiid) -> Option<String> {
     let SchItem::Symbol(symbol) = item else { return None };
     let pin = symbol.pins.iter().find(|pin| pin.uuid == id)?;
-    let reference = s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == symbol.uuid)).map(|c| c.reference.clone());
-    let reference = reference.or_else(|| symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone())).unwrap_or_default();
+    let reference = reference_of(s, symbol);
     let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
     let LibItem::Pin(lib_pin) = lib.items.get(pin.lib_pin?)? else { return None };
     let alternate = lib_pin.alternates.get(&pin.alt).filter(|_| !pin.alt.is_empty());
@@ -148,7 +151,7 @@ fn center((lo, hi): (V2, V2)) -> V2 {
 }
 
 pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked {
-    let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Picked::default() };
+    let (Some(sheets), Some(schematic)) = (&s.sheets, s.schematic()) else { return Picked::default() };
     let screen = sheets.screen(schematic);
     let scene = &s.canvases[SHEET].scene;
     let grid = s.grid() as f64 / SheetEditor.nm_per_iu();
@@ -347,7 +350,7 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
 }
 
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
-    let (Some(sheets), Some(schematic)) = (&s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) else { return Vec::new() };
+    let (Some(sheets), Some(schematic)) = (&s.sheets, s.schematic()) else { return Vec::new() };
     let screen = sheets.screen(schematic);
     let scene: &Scene = &s.canvases[SHEET].scene;
     let groups = &sheets.groups;

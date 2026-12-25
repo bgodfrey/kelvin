@@ -12,7 +12,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, no_preview, Runner, Task, Written};
+use super::palette::form::{ExportSpec, JobOption, JobSpec, Runner, Task, Written};
 use super::{State, View};
 use crate::shell::feedback::Kind;
 
@@ -36,32 +36,15 @@ const ARGS: [ArgDef; 14] = [
 ];
 
 pub(super) const JOB: JobSpec = JobSpec {
-    title: "Plot Schematic",
-    name: "sch.plot",
-    args: &ARGS,
-    output: "Output folder",
     output_note: "A PDF takes the name of the project.",
-    default_output: output_directory,
-    notice: |_| None,
-    run: Runner::Worker(run),
-    opens: false,
-    report: "",
-    file: false,
     options,
     verb: "Plot",
-    placeholder: "Path of the output folder",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_folder("Plot Schematic", "sch.plot", &ARGS, output_directory, Runner::Worker(run))
 };
 
 pub(super) const SPEC: ExportSpec = ExportSpec {
-    shown: shown,
+    shown,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes every sheet of the schematic as one PDF, or as one SVG, DXF or PostScript file for each sheet.",
     labels: &[
         ("format", "Output mode"),
@@ -80,6 +63,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
         ("open_file_after_plot", "Open file after plot"),
     ],
     choices: &[("format", &["PDF", "SVG", "DXF", "PostScript"]), ("page_size", &["Each sheet's size", "A4", "A"]), ("dxf_units", &["Inches", "Millimeters"])],
+    ..ExportSpec::EMPTY
 };
 
 pub(super) fn theme_option(current: &str) -> JobOption {
@@ -89,7 +73,7 @@ pub(super) fn theme_option(current: &str) -> JobOption {
     manager.load_all_color_settings();
     let themes = manager.get_color_settings_list();
     let chosen = themes.iter().position(|theme| theme.filename == current);
-    JobOption { arg: "color_theme", values: themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen, follows: Vec::new(), ticked: None }
+    JobOption::new("color_theme", themes.iter().map(|theme| theme.values.name().to_owned()).collect(), chosen)
 }
 
 pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
@@ -100,7 +84,7 @@ pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
 
 pub(super) fn variants(engine: &Engine, arg: &'static str) -> JobOption {
     let values = engine.design().schematic.as_ref().map(|_| engine.design().schematic().variants.names.iter().cloned().collect()).unwrap_or_default();
-    JobOption { arg, values, chosen: None, follows: Vec::new(), ticked: None }
+    JobOption::new(arg, values, None)
 }
 
 fn shown(values: &Value, name: &str) -> bool {
@@ -233,10 +217,9 @@ impl State {
             return;
         }
         self.plot();
-        if let Some(form) = self.palette.form.as_mut() {
+        self.fill_form(|form| {
             form.choose("format", "pdf");
-        }
-        super::palette::form::check(self);
+        });
     }
 
     pub(super) fn plot(&mut self) {
@@ -248,12 +231,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Plot", "Open the schematic or the board to plot it.");
             return;
         }
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Plot", "The project has no schematic.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Plot", "The project has no schematic.");
     }
 }
 
@@ -267,10 +245,9 @@ pub mod scenes {
 
     pub fn current(s: &mut State) {
         open(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.toggle("plot_all", false);
             form.choose("format", "svg");
-        }
-        super::super::palette::form::check(s);
+        });
     }
 }

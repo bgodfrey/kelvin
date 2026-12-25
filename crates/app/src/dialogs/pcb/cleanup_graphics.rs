@@ -4,10 +4,9 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::Value;
 
 use super::LENGTH;
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, on, preview_cleanup};
 use crate::shell::State;
-use crate::shell::palette::form::{self, Form};
-use crate::shell::feedback::Kind;
+use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 6] = [
     Control::new(ArgDef::new("merge_rects", ArgKind::Bool, "").default("false"), "Merge lines into rectangles", "Options"),
@@ -20,7 +19,7 @@ static CONTROLS: [Control; 6] = [
     Control::new(ArgDef::new("document", ArgKind::Text, ""), "", ""),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];
+static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview_cleanup }];
 
 pub static CLEANUP_GRAPHICS: Dialog = Dialog {
     report: "Changes to apply",
@@ -29,18 +28,12 @@ pub static CLEANUP_GRAPHICS: Dialog = Dialog {
     command: "board.cleanup_graphics",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update PCB",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static CLEANUP_GRAPHICS_FOOTPRINT: Dialog = Dialog {
@@ -59,7 +52,7 @@ fn shown(values: &Values, name: &str) -> bool {
         "document" => false,
         "merge_pads" => in_footprint(values),
         "fix_board_outlines" => !in_footprint(values),
-        "tolerance" => !in_footprint(values) && values.get("fix_board_outlines") == Some(&Value::Bool(true)),
+        "tolerance" => !in_footprint(values) && on(values, "fix_board_outlines"),
         _ => true,
     }
 }
@@ -77,19 +70,4 @@ fn args(values: &Values, _: &Form) -> Values {
         args.remove(name);
     }
     args
-}
-
-fn preview(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut call = form.call();
-    call.args["dry_run"] = Value::Bool(true);
-    if let Err(error) = s.engine_apply(call) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
-    }
-    form::record_messages(s);
-    if let Some(form) = s.palette.form.as_mut().filter(|form| form.messages.is_empty()) {
-        form.messages.push(("info".into(), "Nothing to clean up with these options.".into()));
-    }
-    form::check(s);
 }

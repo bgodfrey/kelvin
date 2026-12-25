@@ -21,7 +21,7 @@ use super::{CommandError, refused};
 
 const NM_PER_MM: f64 = 1e6;
 
-pub(super) fn infer_legacy_edge_clearance(board: &Board) -> i32 {
+fn infer_legacy_edge_clearance(board: &Board) -> i32 {
     let edge_shapes = board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.drawings.iter()));
     let widest = edge_shapes
         .filter_map(|drawing| match drawing {
@@ -56,6 +56,22 @@ pub fn apply_loaded_net_settings(project: &mut ProjectFile, loaded: LoadedNetSet
     project.set_net_settings(&settings);
 }
 
+pub(super) fn legacy_rules(board: &Board) -> [(&'static str, Option<i32>); 10] {
+    let legacy = &board.legacy;
+    [
+        ("min_clearance", legacy.min_clearance),
+        ("min_track_width", legacy.track_min_width),
+        ("min_via_annular_width", legacy.vias_min_annular_width),
+        ("min_via_diameter", legacy.vias_min_size),
+        ("min_through_hole_diameter", legacy.min_through_drill),
+        ("min_hole_to_hole", legacy.hole_to_hole_min),
+        ("min_microvia_diameter", legacy.micro_vias_min_size),
+        ("min_microvia_drill", legacy.micro_vias_min_drill),
+        ("min_copper_edge_clearance", legacy.copper_edge_clearance.or_else(|| Some(infer_legacy_edge_clearance(board)))),
+        ("min_hole_clearance", legacy.hole_clearance),
+    ]
+}
+
 pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> Result<(), CommandError> {
     store_legacy_view(project_file, board)?;
     let loaded = board.legacy.loaded_net_settings.take();
@@ -67,20 +83,7 @@ pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> R
         apply_loaded_net_settings(&mut project, loaded, i32::MAX);
     }
     if board.legacy.design_settings_loaded {
-        let legacy = &board.legacy;
-        let rules = [
-            ("min_clearance", legacy.min_clearance),
-            ("min_track_width", legacy.track_min_width),
-            ("min_via_annular_width", legacy.vias_min_annular_width),
-            ("min_via_diameter", legacy.vias_min_size),
-            ("min_through_hole_diameter", legacy.min_through_drill),
-            ("min_hole_to_hole", legacy.hole_to_hole_min),
-            ("min_microvia_diameter", legacy.micro_vias_min_size),
-            ("min_microvia_drill", legacy.micro_vias_min_drill),
-            ("min_copper_edge_clearance", legacy.copper_edge_clearance.or_else(|| Some(infer_legacy_edge_clearance(board)))),
-            ("min_hole_clearance", legacy.hole_clearance),
-        ];
-        for (key, value) in rules {
+        for (key, value) in legacy_rules(board) {
             if let Some(value) = value {
                 project.set(&format!("board.design_settings.rules.{key}"), json!(f64::from(value) / NM_PER_MM));
             }

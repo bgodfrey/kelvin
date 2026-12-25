@@ -70,14 +70,8 @@ pub fn view(s: &State, p: &CheckJob, window: [f32; 2]) -> El {
         key: "check-job",
         scrim: "check-scrim",
         content: "check-job-content",
-        role: "dialog",
-        title: title.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::check_job_close),
+        ..crate::dialogs::sheet_spec(title, State::check_job_close)
     };
     let footer = Footer::Actions {
         summary: None,

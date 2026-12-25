@@ -95,11 +95,7 @@ impl Stripline {
 
     fn output(&self, synthesis: bool) -> StriplineOutput {
         let invalid = self.a + self.t >= self.h;
-        let (hi, lo) = if synthesis {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis);
         let z0_bad = if synthesis { bad_negative(self.z0) } else { invalid };
         let statuses = vec![
             param("z0", z0_bad, Status::Warning),

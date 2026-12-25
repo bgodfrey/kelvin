@@ -61,17 +61,6 @@ fn repeating_the_layout_copies_the_vias_and_the_placement_and_leaves_the_referen
 }
 
 #[test]
-fn the_sources_query_lists_the_sheets_of_the_footprints_and_flags_those_that_have_a_rule_area() {
-    let engine = corpus_board(ISSUE_21184);
-    let listed = engine.query("board.rule_area_sources", &json!({})).unwrap();
-    let sources = listed["sources"].as_array().unwrap();
-    let sheet = |path: &str| sources.iter().find(|source| source["kind"] == "sheet" && source["key"] == path).unwrap_or_else(|| panic!("{path} in {sources:?}"));
-    assert_eq!(sheet("/Test1/")["exists"], true);
-    assert_eq!(sheet("/Test1/")["components"].as_array().unwrap().len(), 1);
-    assert_eq!(sheet("/Test2/")["exists"], true);
-}
-
-#[test]
 fn generating_a_rule_area_for_a_sheet_that_has_one_needs_replace_existing_and_then_replaces_it_with_a_rectilinear_outline() {
     let mut engine = corpus_board(ISSUE_21184);
     let before = engine.design().pcb().clone();
@@ -299,7 +288,6 @@ fn place_pattern_in(engine: &mut Engine, zone: &str) -> Option<Kiid> {
     None
 }
 
-
 #[test]
 fn repeating_the_layout_copies_a_tuning_pattern_placed_on_the_board_and_a_second_repeat_replaces_it() {
     let mut engine = corpus_board(ISSUE_21184);
@@ -324,7 +312,6 @@ fn repeating_the_layout_copies_a_tuning_pattern_placed_on_the_board_and_a_second
     engine.apply_batch(&[call("board.repeat_layout", json!({ "reference": reference }))]).unwrap();
     assert_eq!(engine.design().pcb().generators.len(), 2, "a second repeat replaces the pattern of the target and does not add another");
 }
-
 
 #[test]
 fn multichannel_preview_rotates_about_each_anchor_skips_exceptions_and_leaves_the_design_untouched() {

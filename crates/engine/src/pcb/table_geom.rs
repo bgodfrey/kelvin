@@ -11,6 +11,11 @@ use super::shape::Stroke;
 use super::table::Table;
 use super::textbox_geom::corners_in_sequence;
 
+fn cell_corners(board: &Board, table: &Table, row: usize, col: usize) -> [V2; 4] {
+    let cell = &table.cells[row * table.col_count.max(0) as usize + col].textbox;
+    corners_in_sequence(&cell.shape, board.design.max_error, table.cells[0].textbox.text.angle)
+}
+
 pub fn draw_borders(board: &Board, table: &Table) -> Vec<(V2, V2, Stroke)> {
     let (rows, cols) = (table.row_count(), table.col_count.max(0) as usize);
     let mut lines = Vec::new();
@@ -18,10 +23,8 @@ pub fn draw_borders(board: &Board, table: &Table) -> Vec<(V2, V2, Stroke)> {
         return lines;
     }
     let cell = |row: usize, col: usize| &table.cells[row * cols + col];
-    let angle = cell(0, 0).textbox.text.angle;
-    let corners = |row: usize, col: usize| corners_in_sequence(&cell(row, col).textbox.shape, board.design.max_error, angle);
-    let (top_left, bottom_left, top_right, bottom_right) =
-        (corners(0, 0), corners(rows - 1, 0), corners(0, cols - 1), corners(rows - 1, cols - 1));
+    let corners = |row: usize, col: usize| cell_corners(board, table, row, col);
+    let [top_left, bottom_left, top_right, bottom_right] = [(0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)].map(|(row, col)| corners(row, col));
     for col in 0..cols - 1 {
         for row in 0..rows {
             let stroke = if row == 0 && table.stroke_header_separator {
@@ -72,11 +75,8 @@ pub fn table_effective_shape(board: &Board, table: &Table) -> ShapeCompound {
     if rows == 0 || cols == 0 {
         return compound;
     }
-    let cell = |row: usize, col: usize| &table.cells[row * cols + col];
-    let angle = cell(0, 0).textbox.text.angle;
-    let corners = |row: usize, col: usize| corners_in_sequence(&cell(row, col).textbox.shape, board.design.max_error, angle);
-    let (top_left, bottom_left, top_right, bottom_right) =
-        (corners(0, 0), corners(rows - 1, 0), corners(0, cols - 1), corners(rows - 1, cols - 1));
+    let [top_left, bottom_left, top_right, bottom_right] =
+        [(0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)].map(|(row, col)| cell_corners(board, table, row, col));
     let mut outline = ShapeSimple::new();
     for point in [top_left[3], top_right[2], bottom_right[2], bottom_left[3]] {
         outline.append(point);

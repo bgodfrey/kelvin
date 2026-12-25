@@ -1,30 +1,19 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use kelvin_engine::core::Call;
 use serde_json::json;
 
-use super::{BOARD, State, View, open};
+use super::{BOARD, State};
 
-use crate::test_ref::pic_project as pic_path;
 
-fn board(in_background: bool) -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
-    s.set_view(View::Board);
-    connect(&mut s);
+pub(super) fn board(in_background: bool) -> State {
+    let mut s = crate::test_ref::pic_board();
+    s.await_connected();
     if in_background {
         s.waker = Some(Arc::new(|| {}));
         s.first_frame = true;
     }
     s
-}
-
-fn connect(s: &mut State) {
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
 }
 
 fn drawn(s: &mut State) -> (Vec<u64>, usize, usize) {
@@ -34,7 +23,7 @@ fn drawn(s: &mut State) -> (Vec<u64>, usize, usize) {
 
 fn settled(s: &mut State) -> Vec<u64> {
     s.finish_board_rebuild();
-    connect(s);
+    s.await_connected();
     s.canvases[BOARD].scene.digest_drawn()
 }
 
@@ -110,7 +99,7 @@ fn a_connectivity_result_for_an_older_board_is_dropped_and_not_applied_by_index(
     let old = s.engine.as_ref().unwrap().design().board_snapshot().unwrap();
     let largest = old.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string();
     s.engine_apply(Call { command: "item.delete".into(), args: json!({ "ids": [largest] }) }).unwrap();
-    connect(&mut s);
+    s.await_connected();
     let drawn_before = drawn(&mut s);
     s.connecting = Some(super::pcb::spawn_connectivity(old, None));
     let mut applied = false;

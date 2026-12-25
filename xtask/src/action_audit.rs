@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use kelvin_engine::action::ACTIONS;
 use kelvin_engine::core::{COMMANDS, ROUTE_STEPS};
+
+use crate::fs_util::files_under;
 
 const SOURCE_ROOTS: &[&str] = &["crates/app/src", "crates/app/tests", "crates/ax/src", "crates/cli/src", "crates/engine/src", "crates/engine/tests", "crates/render/src", "xtask/src"];
 const KEYMAP: &str = "crates/app/src/shell/keymap.rs";
@@ -91,18 +93,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            found.push(path);
-        }
-    }
-}
-
 struct Sources {
     code: Evidence,
     tests: Evidence,
@@ -112,10 +102,8 @@ struct Sources {
 fn sources() -> Sources {
     let (mut code, mut tests, mut gates) = (Evidence::default(), Evidence::default(), Evidence::default());
     let root = root();
-    let mut files = Vec::new();
-    for folder in SOURCE_ROOTS {
-        rust_files(&root.join(folder), &mut files);
-    }
+    let mut files: Vec<PathBuf> = SOURCE_ROOTS.iter().flat_map(|folder| files_under(&root.join(folder))).collect();
+    files.retain(|path| path.extension().is_some_and(|extension| extension == "rs"));
     files.sort();
     for path in files {
         let file = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");

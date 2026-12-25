@@ -540,15 +540,14 @@ mod tests {
     struct Ran {
         result: Result<String, Failure>,
         worker: u64,
-        heap: Arc<Heap>,
         logs: Vec<String>,
     }
 
     fn run_with(pool: &Arc<Pool>, source: &str, limits: Limits) -> Ran {
         let heap = Heap::new(limits.memory);
         let logs = LogSink::new(limits.log_bytes);
-        let request = JsRequest { source: source.to_string(), file: "script.js".to_string(), params: serde_json::json!({}), heap: heap.clone() };
-        let mut guest = spawn_in(pool, request, Arc::new(Clock::start(limits)), logs.clone()).unwrap();
+        let request = JsRequest { source: source.to_string(), file: "script.js".to_string(), params: serde_json::json!({}), heap };
+        let mut guest = spawn_in(pool, request, Arc::new(Clock::start(limits, Default::default())), logs.clone()).unwrap();
         let result = loop {
             match guest.wait(Duration::from_secs(60)) {
                 Event::Call { op, .. } => guest.reply(serde_json::json!({ "ok": op }).to_string()),
@@ -557,7 +556,7 @@ mod tests {
                 Event::Lost(cause) => panic!("{cause}"),
             }
         };
-        Ran { result, worker: guest.worker, heap, logs: logs.take().lines }
+        Ran { result, worker: guest.worker, logs: logs.take().lines }
     }
 
     fn run(pool: &Arc<Pool>, source: &str) -> Ran {

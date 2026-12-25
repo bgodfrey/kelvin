@@ -184,14 +184,8 @@ pub fn view(s: &State, p: &RenderJob, window: [f32; 2]) -> El {
         key: "render-job",
         scrim: "render-job-scrim",
         content: "render-job-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(width),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::render_job_close),
+        ..crate::dialogs::sheet_spec(TITLE, State::render_job_close)
     };
     let primary = if p.output.text.trim().is_empty() {
         Primary::Blocked { key: "render-ok".to_owned(), label: "Save render settings".to_owned(), reason: "Enter the output file.".to_owned() }

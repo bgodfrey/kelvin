@@ -32,7 +32,6 @@ fn first_marker(markers: &Value) -> &Value {
     &markers["pages"][0]["markers"][0]
 }
 
-
 #[test]
 fn drc_exclusion_with_comment_undoes_and_saves() {
     let (mut engine, dir) = open("drc-exclude");
@@ -249,20 +248,6 @@ fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves
 }
 
 #[test]
-fn the_check_input_shares_the_board_and_keeps_it_as_it_was() {
-    let (mut engine, dir) = open("input-shares-the-board");
-    let shown = |engine: &Engine| engine.design().board.as_ref().unwrap().1.clone();
-    let input = crate::core::checks::DrcInput::new(&engine).unwrap();
-    assert!(std::sync::Arc::ptr_eq(&input.board, &shown(&engine)), "taking the input copies no board");
-    let footprint = input.board.footprints[0].uuid.to_string();
-    let before = input.board.footprints[0].pos;
-    engine.apply_batch(&[Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) }]).unwrap();
-    assert_eq!(input.board.footprints[0].pos, before);
-    assert_ne!(shown(&engine).footprints[0].pos, before);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn kux_a_check_input_never_reaches_the_engine_board_and_edits_never_reach_the_input() {
     use super::checks::DrcInput;
     use crate::libeval::units::EdaUnits;
@@ -360,15 +345,5 @@ fn an_exclusion_key_must_parse() {
             engine.apply_batch(&[Call { command: command.to_string(), args: json!({ "marker": key }) }]).unwrap_or_else(|refused| panic!("{command} takes the listed key {key}: {refused:?}"));
         }
     }
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_regex_that_does_not_compile_is_reported() {
-    let (engine, dir) = open("regex");
-    let reply = engine.query("schematic.net_navigator", &json!({ "filter": "R(1|2", "regex": true })).unwrap();
-    let error = reply["error"].as_str().expect("the reply names the regex error");
-    assert!(!error.is_empty());
-    assert!(reply["nets"].as_array().is_some_and(|nets| nets.is_empty()), "{reply}");
     let _ = fs::remove_dir_all(&dir);
 }

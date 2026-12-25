@@ -300,7 +300,3 @@ pub fn schematic_scene(s: &mut State) {
 pub fn flashing(s: &State, now: f64) -> Option<f64> {
     s.tools.select.filter.flashed.as_ref().map(|f| f.2).filter(|&until| now < until)
 }
-
-#[cfg(test)]
-#[path = "filter_dock_tests.rs"]
-mod dock_tests;

@@ -1,7 +1,13 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use serde_json::Value;
+
+#[path = "common/folder.rs"]
+mod folder;
+#[path = "common/run.rs"]
+mod run;
+
+use folder::folder;
 
 const OUTLINE: &str = r#"(gr_rect (start 90 90) (end 150 140) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "aaaaaaaa-0000-4000-8000-0000000000e1"))"#;
 
@@ -20,15 +26,6 @@ const SUPPLY: &str = r#"(footprint "Connector:Supply" (layer "F.Cu") (at 100 110
 	(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "VCC") (pintype "power_in") (uuid "aaaaaaaa-0000-4000-8000-0000000000a4"))
 	(pad "2" smd rect (at 0 3) (size 1 1) (layers "F.Cu") (net "GND") (pintype "power_in") (uuid "aaaaaaaa-0000-4000-8000-0000000000a5")))"#;
 
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-ax-gate-{name}-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn board(dir: &Path, name: &str, items: &str) {
     let text = format!(
         "(kicad_pcb\n\t(version 20260206)\n\t(generator \"pcbnew\")\n\t(generator_version \"10.0\")\n\t(general (thickness 1.6))\n\t(paper \"A4\")\n\t(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(net 0 \"\")\n\t(net 1 \"A\")\n\t{OUTLINE}\n\t{items}\n)\n"
@@ -36,33 +33,25 @@ fn board(dir: &Path, name: &str, items: &str) {
     std::fs::write(dir.join(name), text).unwrap();
 }
 
-fn kelvin(dir: &Path, args: &str) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .current_dir(dir)
-        .arg("ax")
-        .args(args.split_whitespace())
-        .env("KELVIN_OFFLINE", "1")
-        .env_remove("KELVIN_LEVEL")
-        .output()
-        .unwrap();
-    (output.status.code().unwrap_or(-1), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
+fn ax(dir: &Path, args: &str) -> (i32, String, String) {
+    run::kelvin(dir, &std::iter::once("ax").chain(args.split_whitespace()).collect::<Vec<_>>())
 }
 
 fn json(dir: &Path, args: &str, code: i32) -> Value {
-    let (exit, out, err) = kelvin(dir, &format!("{args} --json"));
+    let (exit, out, err) = ax(dir, &format!("{args} --json"));
     assert_eq!(exit, code, "{args}: {out}{err}");
     serde_json::from_str(&out).unwrap_or_else(|error| panic!("{args}: {error}: {out}{err}"))
 }
 
 #[test]
 fn contract_check_fail_on_exits_three_when_the_drc_did_not_run() {
-    let dir = folder("unread");
+    let dir = folder("ax-gate-unread");
     board(&dir, "b.kicad_pcb", "");
     std::fs::write(dir.join("b.kicad_dru"), "(version 1)\n(rule broken (constraint no_such_constraint))\n").unwrap();
     for scope in ["", " --box 80,80,160,150"] {
         for mode in ["error", "warning"] {
             let args = format!("check --project b.kicad_pcb --fail-on {mode}{scope}");
-            let (code, out, err) = kelvin(&dir, &args);
+            let (code, out, err) = ax(&dir, &args);
             assert_eq!(code, 3, "{args}: {out}{err}");
             assert!(err.contains("not checked: DRC incomplete"), "{args}: {err}");
             assert!(out.contains("unread:"), "{args}: {out}");
@@ -71,18 +60,18 @@ fn contract_check_fail_on_exits_three_when_the_drc_did_not_run() {
         assert!(reply["unread"].as_str().is_some_and(|why| why.starts_with("DRC incomplete")), "{reply}");
     }
     for ungated in ["check --project b.kicad_pcb", "check --project b.kicad_pcb --fail-on never"] {
-        let (code, out, err) = kelvin(&dir, ungated);
+        let (code, out, err) = ax(&dir, ungated);
         assert_eq!((code, err.as_str()), (0, ""), "{ungated}: {out}");
     }
     std::fs::remove_file(dir.join("b.kicad_dru")).unwrap();
-    let (code, out, err) = kelvin(&dir, "check --project b.kicad_pcb --fail-on warning");
+    let (code, out, err) = ax(&dir, "check --project b.kicad_pcb --fail-on warning");
     assert_eq!((code, err.as_str()), (0, ""), "a board that was checked and is clean passes: {out}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn contract_review_fail_on_gates_on_the_severity_of_the_findings() {
-    let dir = folder("review");
+    let dir = folder("ax-gate-review");
     board(&dir, "warning.kicad_pcb", SUPPLY);
     board(&dir, "advisory.kicad_pcb", SOURCE);
     board(&dir, "clean.kicad_pcb", "");
@@ -101,18 +90,18 @@ fn contract_review_fail_on_gates_on_the_severity_of_the_findings() {
     ] {
         for format in ["", " --json"] {
             let args = format!("review --project {name}.kicad_pcb --fail-on {mode}{format}");
-            let (code, out, err) = kelvin(&dir, &args);
+            let (code, out, err) = ax(&dir, &args);
             assert_eq!(code, expected, "{args}: {out}{err}");
         }
     }
-    let (code, _, err) = kelvin(&dir, "review --project clean.kicad_pcb --fail-on loud");
+    let (code, _, err) = ax(&dir, "review --project clean.kicad_pcb --fail-on loud");
     assert_eq!(code, 2, "{err}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn contract_render_without_out_never_replaces_a_picture() {
-    let dir = folder("render");
+    let dir = folder("ax-gate-render");
     board(&dir, "b.kicad_pcb", TRACK);
     std::fs::write(dir.join("kelvin-render.png"), "the user's own file").unwrap();
     for expected in ["kelvin-render-2.png", "kelvin-render-3.png"] {
@@ -129,7 +118,7 @@ fn contract_render_without_out_never_replaces_a_picture() {
 
 #[test]
 fn contract_diff_without_out_never_replaces_a_picture() {
-    let dir = folder("diff");
+    let dir = folder("ax-gate-diff");
     board(&dir, "before.kicad_pcb", "");
     board(&dir, "after.kicad_pcb", TRACK);
     std::fs::write(dir.join("kelvin-diff.png"), "the user's own file").unwrap();

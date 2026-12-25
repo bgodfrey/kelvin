@@ -59,6 +59,9 @@ pub trait Recover {
     fn canceller(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
         None
     }
+    fn client_gone(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        None
+    }
     fn begin_call(&mut self) -> Arc<Job> {
         Arc::new(Job::default())
     }
@@ -97,63 +100,96 @@ enum Incoming {
     InvalidUtf8,
 }
 
-pub fn serve<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead + Send, output: impl Write) -> std::io::Result<()> {
-    let (send, lines) = std::sync::mpsc::channel::<std::io::Result<Incoming>>();
-    let mut outcome = Ok(());
-    std::thread::scope(|scope| {
-        let owner = std::thread::current();
-        scope.spawn(move || {
-            let mut input = input;
-            loop {
-                let mut buffer: Vec<u8> = Vec::new();
-                let mut too_large = false;
-                let mut at_eof = false;
-                let mut lined = false;
-                while !lined {
-                    let available = match input.fill_buf() {
-                        Ok(available) => available,
-                        Err(error) => {
-                            let _ = send.send(Err(error));
-                            owner.unpark();
-                            return;
-                        }
-                    };
-                    if available.is_empty() {
-                        at_eof = true;
-                        break;
-                    }
-                    let newline = available.iter().position(|&byte| byte == b'\n');
-                    let take = newline.map_or(available.len(), |at| at + 1);
-                    if !too_large && buffer.len() + take > kelvin_ax::attach::MAX_LINE_BYTES {
-                        too_large = true;
-                        buffer.clear();
-                    }
-                    if !too_large {
-                        buffer.extend_from_slice(&available[..take]);
-                    }
-                    lined = newline.is_some();
-                    input.consume(take);
-                }
-                if at_eof && buffer.is_empty() && !too_large {
-                    break;
-                }
-                let item = if too_large {
-                    Incoming::TooLarge
-                } else {
-                    match std::str::from_utf8(&buffer) {
-                        Err(_) => Incoming::InvalidUtf8,
-                        Ok(text) => Incoming::Line(text.to_owned()),
+struct Reader {
+    send: std::sync::mpsc::Sender<std::io::Result<Incoming>>,
+    server: std::thread::Thread,
+    at_end: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Reader {
+    fn read(self, mut input: impl BufRead) {
+        loop {
+            let mut buffer: Vec<u8> = Vec::new();
+            let mut too_large = false;
+            let mut at_eof = false;
+            let mut lined = false;
+            while !lined {
+                let available = match input.fill_buf() {
+                    Ok(available) => available,
+                    Err(error) => {
+                        (self.at_end)();
+                        let _ = self.send.send(Err(error));
+                        self.server.unpark();
+                        return;
                     }
                 };
-                if send.send(Ok(item)).is_err() {
+                if available.is_empty() {
+                    (self.at_end)();
+                    at_eof = true;
                     break;
                 }
-                owner.unpark();
+                let newline = available.iter().position(|&byte| byte == b'\n');
+                let take = newline.map_or(available.len(), |at| at + 1);
+                if !too_large && buffer.len() + take > kelvin_ax::attach::MAX_LINE_BYTES {
+                    too_large = true;
+                    buffer.clear();
+                }
+                if !too_large {
+                    buffer.extend_from_slice(&available[..take]);
+                }
+                lined = newline.is_some();
+                input.consume(take);
             }
-        });
-        outcome = run(session, tools, instructions, &lines, output);
-    });
-    outcome
+            if at_eof && buffer.is_empty() && !too_large {
+                break;
+            }
+            let item = if too_large {
+                Incoming::TooLarge
+            } else {
+                match std::str::from_utf8(&buffer) {
+                    Err(_) => Incoming::InvalidUtf8,
+                    Ok(text) => Incoming::Line(text.to_owned()),
+                }
+            };
+            if self.send.send(Ok(item)).is_err() {
+                break;
+            }
+            self.server.unpark();
+        }
+    }
+}
+
+pub fn serve<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead + Send, output: impl Write) -> std::io::Result<()> {
+    std::thread::scope(|scope| {
+        served(session, tools, instructions, output, |reader| {
+            scope.spawn(move || reader.read(input));
+        })
+    })
+}
+
+pub fn serve_until_a_side_closes<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, input: impl BufRead + Send + 'static, output: impl Write) -> std::io::Result<()> {
+    served(session, tools, instructions, output, |reader| {
+        std::thread::spawn(move || reader.read(input));
+    })
+}
+
+fn served<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, output: impl Write, start: impl FnOnce(Reader)) -> std::io::Result<()> {
+    let (send, lines) = std::sync::mpsc::channel();
+    let gone = session.client_gone();
+    let hang_up: Arc<dyn Fn() + Send + Sync> = Arc::new(move || gone.iter().for_each(|gone| gone()));
+    start(Reader { send, server: std::thread::current(), at_end: hang_up.clone() });
+    run(session, tools, instructions, &lines, output).inspect_err(|_| hang_up())
+}
+
+fn begun<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: &Value) -> Arc<Job> {
+    let job = session.begin_call();
+    if session.keeps_drafts() && tool.name != "preview" && arguments["preview"] != true {
+        job.keep_drafts();
+    }
+    if tool.name == "do" && (arguments["code"].is_string() || arguments["plan"].is_array()) {
+        job.bound(Duration::from_secs(arguments["limit"].as_u64().unwrap_or(kelvin_ax::do_tool::LIMIT_SECONDS).clamp(1, 900)));
+    }
+    job
 }
 
 fn progress_note(job: &Job, called: Instant, token: &Value, next_tick: &mut Duration) -> Option<Value> {
@@ -252,13 +288,7 @@ fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str
                 write_line(&mut output, &call_response(&id, jobs.completed_reply(wanted, &arguments)))?;
                 continue;
             }
-            let job = session.begin_call();
-            if session.keeps_drafts() && tool.name != "preview" && arguments["preview"] != true {
-                job.keep_drafts();
-            }
-            if tool.name == "do" && (arguments["code"].is_string() || arguments["plan"].is_array()) {
-                job.bound(Duration::from_secs(arguments["limit"].as_u64().unwrap_or(kelvin_ax::do_tool::LIMIT_SECONDS).clamp(1, 900)));
-            }
+            let job = begun(session, tool, &arguments);
             let wait = (tool.name == "do").then(|| jobs::wait_of(&arguments));
             let mut detached: Option<jobs::Running> = None;
             let called_at = Instant::now();
@@ -269,6 +299,7 @@ fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str
                 other => other.to_string(),
             };
             let canceller = session.canceller();
+            let gone = session.client_gone();
             let cancelled = Arc::new(AtomicBool::new(false));
             let flag = cancelled.clone();
             let finished = AtomicBool::new(false);
@@ -345,6 +376,9 @@ fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str
                         output_error = Some(error);
                         break;
                     }
+                }
+                if output_error.is_some() {
+                    gone.iter().for_each(|gone| gone());
                 }
                 let answer = worker.join().unwrap_or_else(|_| Err("the call did not finish".to_string()));
                 (answer, input_error, output_error)
@@ -464,10 +498,8 @@ fn handle<S: Recover>(session: &mut S, tools: &[Tool<S>], instructions: &str, re
                 return Some(unknown_response(id, tools, name));
             };
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match called(session, tool, arguments) {
-                Ok(out) => tool_result(out),
-                Err(message) => json!({ "content": [{ "type": "text", "text": message }], "isError": true }),
-            }
+            begun(session, tool, &arguments);
+            return Some(call_response(&id, called(session, tool, arguments)));
         }
         _ => return Some(error_response(id, -32601, &format!("method not found: {method:.80}. Use initialize, ping, tools/list or tools/call"))),
     };
@@ -480,21 +512,15 @@ pub(crate) fn list_entry<S>(tool: &Tool<S>) -> Value {
         entry["title"] = json!(tool.title);
     }
     let hints = tool.hints;
-    let mut annotations = json!({});
-    if hints.read_only {
-        annotations["readOnlyHint"] = json!(true);
-    }
-    if !hints.destructive {
-        annotations["destructiveHint"] = json!(false);
-    }
-    if hints.idempotent {
-        annotations["idempotentHint"] = json!(true);
-    }
-    if !hints.open_world {
-        annotations["openWorldHint"] = json!(false);
-    }
-    if !annotations.as_object().is_none_or(|fields| fields.is_empty()) {
-        entry["annotations"] = annotations;
+    let said = [
+        ("readOnlyHint", hints.read_only, true),
+        ("destructiveHint", !hints.destructive, false),
+        ("idempotentHint", hints.idempotent, true),
+        ("openWorldHint", !hints.open_world, false),
+    ];
+    let annotations: serde_json::Map<String, Value> = said.into_iter().filter(|(_, unusual, _)| *unusual).map(|(name, _, value)| (name.to_owned(), json!(value))).collect();
+    if !annotations.is_empty() {
+        entry["annotations"] = Value::Object(annotations);
     }
     entry
 }

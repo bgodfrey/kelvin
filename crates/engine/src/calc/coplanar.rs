@@ -108,11 +108,7 @@ impl Coplanar {
     }
 
     fn output(&self, synthesis: Option<CoplanarSolveFor>) -> CoplanarOutput {
-        let (hi, lo) = if synthesis.is_some() {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis.is_some());
         let level = |selected: bool| {
             if synthesis.is_some() && selected {
                 Status::Error

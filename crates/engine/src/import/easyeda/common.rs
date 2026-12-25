@@ -2,7 +2,7 @@
 // FOOTPRINT::IsOnLayer and FOOTPRINT::GetLayerBoundingBox of pcbnew/footprint.cpp, PCB_TEXT::GetBoundingBox of
 // pcbnew/pcb_text.cpp and EDA_SHAPE::SetPolyShape of include/eda_shape.h.
 
-use regex::Regex;
+pub use crate::import::common::string_utils::unescape_html;
 
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
@@ -32,40 +32,6 @@ pub fn set_poly_shape(shape: &mut EdaShape, set: &ShapePolySet) {
         set.fracture(true);
     }
     shape.poly = poly_set(&set);
-}
-
-pub fn unescape_html(text: &str) -> String {
-    let regex = Regex::new(r"&(#(\d*)|#x([a-zA-Z0-9]{4})|amp|apos|gt|lt|quot);").expect("the pattern is valid");
-    let mut result = String::new();
-    let mut rest = text;
-    while let Some(captures) = regex.captures(rest) {
-        let whole = captures.get(0).expect("a match has group 0");
-        result.push_str(&rest[..whole.start()]);
-        let code = captures.get(1).map_or("", |m| m.as_str());
-        let dec = captures.get(2).map_or("", |m| m.as_str());
-        let hex = captures.get(3).map_or("", |m| m.as_str());
-        if !dec.is_empty() || !hex.is_empty() {
-            let value = if !dec.is_empty() { dec.parse::<u32>().unwrap_or(0) } else { u32::from_str_radix(hex, 16).unwrap_or(0) };
-            if value != 0 {
-                if let Some(ch) = char::from_u32(value) {
-                    result.push(ch);
-                }
-            }
-        } else {
-            let replacement = match code {
-                "quot" => "\"",
-                "apos" => "'",
-                "amp" => "&",
-                "lt" => "<",
-                "gt" => ">",
-                _ => "",
-            };
-            result.push_str(replacement);
-        }
-        rest = &rest[whole.end()..];
-    }
-    result.push_str(rest);
-    result
 }
 
 pub fn footprint_is_on_layer(footprint: &Footprint, layer: PcbLayerId) -> bool {

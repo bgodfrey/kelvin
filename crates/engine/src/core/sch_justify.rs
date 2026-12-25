@@ -1,13 +1,13 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_edit_tool.cpp (SCH_EDIT_TOOL::JustifyText).
 
-use crate::sch::common::HAlign;
 use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::Item;
+use super::sch_draw::h_align;
 use super::sch_properties::{field_index, field_parent, fields_mut};
 use super::CommandError;
 
@@ -29,17 +29,10 @@ pub(super) const TEXT_JUSTIFY: CommandDef = CommandDef {
 };
 
 fn text_justify(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let h_align = match args.text("justify") {
-        "left" => HAlign::Left,
-        "center" => HAlign::Center,
-        _ => HAlign::Right,
-    };
+    let h_align = h_align(args.text("justify"));
     for &id in args.ids("ids") {
         let doc = commit.find(id)?;
-        let found = match doc {
-            DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
-            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-        };
+        let found = commit.design().sch_item(doc, id).cloned();
         let Some(mut item) = found else {
             return Err(CommandError::argument("ids", format!("{id} is not a schematic item")));
         };

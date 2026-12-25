@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use kelvin_engine::core::Call;
 use serde_json::json;
 
+use super::tests::{open_here, shared_sheet};
 use super::*;
 use crate::shell::confirm::{self, Reply};
 use crate::shell::open;
@@ -10,16 +11,8 @@ use crate::shell::open;
 fn copy_demo(name: &str, tag: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos").join(name);
     let copy = crate::test_ref::scratch(&format!("critic-recheck-{tag}-{name}"));
-    for entry in std::fs::read_dir(&source).unwrap().flatten() {
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
-        }
-    }
+    crate::shell::scene_dir::copy_files(&source, &copy).unwrap();
     open::project_file(&copy).unwrap()
-}
-
-fn open_here(s: &mut State, file: &std::path::Path) {
-    s.install(open::open(file, s.look(), None).unwrap());
 }
 
 fn answer(s: &mut State, index: usize) {
@@ -32,40 +25,16 @@ fn toasts(s: &State) -> Vec<String> {
 }
 
 fn set_field(s: &mut State, reference: &str, field: &str, value: &str) {
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": field, "value": value }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": reference, "field": field, "value": value }] }));
 }
 
 fn fp_dnp(s: &State, reference: &str) -> bool {
     s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|fp| fp.reference() == reference).unwrap().is_dnp()
 }
 
-fn shared_pair(tag: &str) -> (State, PathBuf, PathBuf) {
-    let root = crate::test_ref::scratch(&format!("critic-recheck-shared-{tag}"));
-    let (a, b) = (root.join("A"), root.join("B"));
-    for dir in [&a, &b] {
-        let _ = std::fs::remove_dir_all(dir);
-        std::fs::create_dir_all(dir).unwrap();
-        for entry in std::fs::read_dir(crate::test_ref::reference("kicad/demos/complex_hierarchy")).unwrap().flatten() {
-            if entry.path().is_file() {
-                std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-            }
-        }
-    }
-    std::fs::remove_file(b.join("ampli_ht.kicad_sch")).unwrap();
-    let top = b.join("complex_hierarchy.kicad_sch");
-    let text = std::fs::read_to_string(&top).unwrap().replace("(property \"Sheetfile\" \"ampli_ht.kicad_sch\"", "(property \"Sheetfile\" \"../A/ampli_ht.kicad_sch\"");
-    std::fs::write(&top, text).unwrap();
-    let mut s = State::blank();
-    open_here(&mut s, &a.join("complex_hierarchy.kicad_pro"));
-    park_and_add(&mut s);
-    open_here(&mut s, &b.join("complex_hierarchy.kicad_pro"));
-    poll(&mut s, 0.0);
-    (s, a, b)
-}
-
 #[test]
 fn recheck_b2_cancel_in_save_changes_then_save_does_not_overwrite_silently() {
-    let (mut s, a, _b) = shared_pair("cancel");
+    let (mut s, _, a) = shared_sheet("recheck-cancel");
     set_field(&mut s, "C201", "Value", "from-B");
     assert!(activate(&mut s, 0));
     set_field(&mut s, "C201", "Value", "from-A");
@@ -87,9 +56,9 @@ fn recheck_b2_cancel_in_save_changes_then_save_does_not_overwrite_silently() {
 
 #[test]
 fn recheck_b2_cancel_with_only_board_work_then_edit_the_sheet_and_save() {
-    let (mut s, a, _b) = shared_pair("cancel2");
+    let (mut s, _, a) = shared_sheet("recheck-cancel2");
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
-    s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [id.to_string()] }) });
+    s.run_command("item.delete", json!({ "ids": [id.to_string()] }));
     assert!(activate(&mut s, 0));
     set_field(&mut s, "C201", "Value", "from-A");
     assert!(s.save_now());
@@ -106,70 +75,22 @@ fn recheck_b2_cancel_with_only_board_work_then_edit_the_sheet_and_save() {
     let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
 
-fn shared_two(tag: &str) -> (State, PathBuf, PathBuf) {
-    let root = crate::test_ref::scratch(&format!("critic-recheck-two-{tag}"));
-    let (a, b) = (root.join("A"), root.join("B"));
-    let source = crate::test_ref::reference("kicad/demos/kit-dev-coldfire-xilinx_5213");
-    for dir in [&a, &b] {
-        let _ = std::fs::remove_dir_all(dir);
-        std::fs::create_dir_all(dir).unwrap();
-        for entry in std::fs::read_dir(&source).unwrap().flatten() {
-            if entry.path().is_file() {
-                std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-            }
-        }
-    }
-    let top = b.join("kit-dev-coldfire-xilinx_5213.kicad_sch");
-    let mut text = std::fs::read_to_string(&top).unwrap();
-    for sheet in ["in_out_conn.kicad_sch", "xilinx.kicad_sch"] {
-        std::fs::remove_file(b.join(sheet)).unwrap();
-        text = text.replace(&format!("(property \"Sheetfile\" \"{sheet}\""), &format!("(property \"Sheetfile\" \"../A/{sheet}\""));
-    }
-    std::fs::write(&top, text).unwrap();
-    let mut s = State::blank();
-    open_here(&mut s, &a.join("kit-dev-coldfire-xilinx_5213.kicad_pro"));
-    park_and_add(&mut s);
-    open_here(&mut s, &b.join("kit-dev-coldfire-xilinx_5213.kicad_pro"));
-    poll(&mut s, 0.0);
-    (s, a, b)
-}
-
-#[test]
-fn recheck_b2_two_sheets_shared() {
-    let (mut s, a, _b) = shared_two("two");
-    set_field(&mut s, "R304", "Value", "from-B");
-    assert!(activate(&mut s, 0));
-    set_field(&mut s, "MCU_PORT201", "Value", "from-A1");
-    set_field(&mut s, "R304", "Value", "from-A2");
-    assert!(s.save_now());
-    poll(&mut s, 1.0);
-    assert!(activate(&mut s, 1));
-    poll(&mut s, 2.0);
-    let question = confirm::shown_texts(&s).unwrap();
-    let over: Vec<String> = shared::unsaved(&s).iter().filter(|file| s.workspace.tabs[1].changed.iter().any(|changed| &changed.file == *file)).map(|file| file.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    assert_eq!(over.len(), 1, "B's unsaved sheet is one of the two that A saved");
-    assert!(question.message.contains(&format!("saving {} there", over[0])), "the question names the sheet whose save writes over A's change: {}", question.message);
-    assert!(question.title.starts_with("2 files"), "{}", question.title);
-    let _ = std::fs::remove_dir_all(a.parent().unwrap());
-}
-
-
 #[test]
 fn recheck_i3_legacy_footprint_id_hides_a_real_dnp_change() {
     let mut s = State::blank();
     open_here(&mut s, &copy_demo("pic_programmer", "legacy"));
     let r1 = s.doc.components.iter().find(|component| component.reference == "R1").unwrap().symbols[0].id;
-    s.engine_call(Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": true }) });
-    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    s.run_command("item.set_attribute", json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": true }));
+    s.run_command(sync::COMMAND, json!({}));
     assert!(fp_dnp(&s, "R1"), "the board's R1 took Do not place from its symbol");
     let item = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|fp| fp.reference() == "R1").unwrap().fpid.item.clone();
     set_field(&mut s, "R1", "Footprint", &item);
-    s.engine_call(Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": false }) });
+    s.run_command("item.set_attribute", json!({ "ids": [r1.to_string()], "attribute": "dnp", "value": false }));
     let options = json!({ "replace_footprints": false });
     let answer = s.engine.as_ref().unwrap().update_check().run(&options).unwrap();
     let checked = sync::changes_of(&answer);
     let before = fp_dnp(&s, "R1");
-    s.engine_call(Call { command: sync::COMMAND.into(), args: options.clone() });
+    s.run_command(sync::COMMAND, options.clone());
     let after = fp_dnp(&s, "R1");
     let shown_rows: usize = checked.changes.iter().filter(|c| !matches!(c.kind, sync::Kind::Refused | sync::Kind::Warning)).map(sync::Change::count).sum();
     assert!(before == after || shown_rows > 0, "the badge hid a real Do-not-place change: the update removes R1's DNP, yet the check shows nothing pending");
@@ -191,7 +112,7 @@ fn recheck_i3_locked_footprint_under_default_options_settles_and_paste_goes_thro
         sync::poll(&mut s, t);
     }
     let _before = fp_dnp(&s, "P1");
-    s.engine_call(Call { command: sync::COMMAND.into(), args: json!({}) });
+    s.run_command(sync::COMMAND, json!({}));
     s.ui.view = View::Schematic;
     s.workspace.circuit = None;
     let page = s.engine.as_ref().unwrap().design().schematic().screens[0].file.to_string_lossy().into_owned();

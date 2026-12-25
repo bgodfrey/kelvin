@@ -6,7 +6,7 @@ use kelvin_engine::core::{Author, Diff, Engine};
 use kelvin_render::diff::StripOptions;
 use rune::Pixels;
 
-use super::{AgentMode, State, facade};
+use super::{State, facade};
 use crate::shell::feedback::Kind;
 use crate::theme::Appearance;
 

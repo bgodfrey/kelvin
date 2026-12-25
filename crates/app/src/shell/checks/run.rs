@@ -9,7 +9,6 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{DrcInput, DrcRefused, erc_input, run_erc};
 use kelvin_engine::core::Stamp;
 use kelvin_engine::geom::V2;
@@ -935,7 +934,7 @@ pub fn seed_erc_error(s: &mut State, scene_name: &str) {
         eprintln!("kelvin: scene set-up {scene_name}: no current sheet document");
         return;
     };
-    s.engine_call(Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "power:GND", "at": [20_000_000, 100_000_000], "annotate": false }) });
+    s.run_command("symbol.place", serde_json::json!({ "document": document, "lib_id": "power:GND", "at": [20_000_000, 100_000_000], "annotate": false }));
 }
 
 pub fn erc_scene_finish(s: &mut State, close_panel: bool, zoom_error: bool, scene_name: &str) {

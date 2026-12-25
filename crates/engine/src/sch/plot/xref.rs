@@ -6,9 +6,10 @@
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::bbox::symbol_body_bbox;
+use crate::sch::connectivity::xref::{PIN_FUNCTIONS, alt_list, instance_lib_pin, net_function, shown_pin_name};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::label::Label;
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin};
+use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::netlist::xml::lib_pins;
 use crate::sch::screen::SchItem;
 use crate::sch::sheet::Sheet;
@@ -89,29 +90,6 @@ pub fn directive_in_rule_area(items: &[SchItem], label: &Label, attribute: Attri
     screen_rule_areas(items).iter().filter(|area| area.directives.iter().any(|directive| directive.uuid == label.uuid)).any(|area| attribute.of_rule_area(area))
 }
 
-const PIN_FUNCTIONS: [&str; 9] = [
-    "SHORT_NET_NAME(",
-    "NET_NAME(",
-    "NET_CLASS(",
-    "PIN_NAME(",
-    "PIN_BASE_NAME(",
-    "PIN_ALT_LIST(",
-    "REFERENCE(",
-    "SHORT_REFERENCE(",
-    "UNIT(",
-];
-
-fn alt_list(pin: &Pin) -> String {
-    pin.alternates.keys().cloned().collect::<Vec<_>>().join(", ")
-}
-
-fn instance_lib_pin<'l>(pin: &SymbolPin, lib: Option<&'l LibSymbol>) -> Option<&'l Pin> {
-    match pin.lib_pin.and_then(|index| lib?.items.get(index)) {
-        Some(LibItem::Pin(lib_pin)) => Some(lib_pin),
-        _ => None,
-    }
-}
-
 impl<'a> PlotContext<'a> {
     fn sheet_symbols(&self, index: usize) -> impl Iterator<Item = &'a Symbol> + use<'a> {
         let schematic = self.schematic;
@@ -125,13 +103,7 @@ impl<'a> PlotContext<'a> {
                 if item.uuid() == uuid {
                     return Some((index, Some(item)));
                 }
-                let child = match item {
-                    SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == uuid),
-                    SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == uuid),
-                    SchItem::Table(table) => table.cells.iter().any(|cell| cell.uuid == uuid),
-                    _ => false,
-                };
-                if child {
+                if item.has_child(uuid) {
                     return Some((index, None));
                 }
             }
@@ -224,13 +196,7 @@ impl<'a> PlotContext<'a> {
 
     fn pin_net_function(&self, function: &str, pin: &SymbolPin) -> String {
         let Some(info) = self.net(pin.uuid).filter(|info| info.net.is_some()) else { return String::new() };
-        if function.starts_with("SHORT_NET_NAME") {
-            if info.local_name.to_lowercase().starts_with("unconnected") { "NC".to_string() } else { info.local_name.clone() }
-        } else if function.starts_with("NET_NAME") {
-            info.net.clone().unwrap_or_default()
-        } else {
-            info.net_class_name.clone()
-        }
+        net_function(function, info.net.as_deref().unwrap_or_default(), &info.local_name, &info.net_class_name)
     }
 
     pub(super) fn pin_function(&self, symbol: &Symbol, token: &str) -> Option<String> {
@@ -257,7 +223,7 @@ impl<'a> PlotContext<'a> {
         if let Some(pin) = self.sheet_pins(symbol).find(|pin| pin.number == number) {
             let lib_pin = instance_lib_pin(pin, lib);
             return Some(if token.starts_with("PIN_NAME") {
-                if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() }
+                shown_pin_name(pin)
             } else if token.starts_with("PIN_BASE_NAME") {
                 pin.base_name.clone()
             } else if token.starts_with("PIN_ALT_LIST") {
@@ -287,7 +253,7 @@ impl<'a> PlotContext<'a> {
         let ctx = self.with_sheet(index);
         let Some(pin) = ctx.sheet_pins(target).find(|pin| pin.number == number) else { return Some(String::new()) };
         Some(if token.starts_with("PIN_NAME") {
-            if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() }
+            shown_pin_name(pin)
         } else {
             ctx.pin_net_function(token, pin)
         })

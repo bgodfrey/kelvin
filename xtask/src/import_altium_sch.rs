@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -13,45 +12,23 @@ use kelvin_engine::import::common::wx_log::WxLog;
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_engine::sch::{parse_schematic, write_screen, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
+use kelvin_engine::sch::{parse_schematic, write_screen};
 
-use crate::import_cadstar_sch::export_pdf;
+use crate::fs_util::{files_under, has_extension, oracle_dir, ref_dir};
 use crate::import_eagle::{check_import, safe_name, ItemCounts};
+use crate::import_gate::{file_name, file_stem, fixtures, no_symbols, root_page_pdf, run_sch, Tally};
 
-const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"];
-
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(&path, files);
-        } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("schdoc")) {
-            files.push(path);
-        }
-    }
-}
+const CORPUS_DIRS: [&str; 2] = ["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"];
 
 fn corpus() -> Vec<PathBuf> {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
-    let mut files = Vec::new();
-    for dir in CORPUS_DIRS {
-        collect(&reference.join(dir), &mut files);
-    }
-    collect(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/altium"), &mut files);
+    let folders = CORPUS_DIRS.map(|dir| ref_dir().join(dir)).into_iter().chain([fixtures("altium")]);
+    let mut files: Vec<PathBuf> = folders.flat_map(|dir| files_under(&dir)).filter(|path| has_extension(path, &["schdoc"])).collect();
     files.sort();
     files
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        ["sch", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), false),
-        ["sch-pdf", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), true),
-        _ => {
-            eprintln!("usage: cargo xtask import-altium (sch | sch-pdf) [filter]");
-            ExitCode::FAILURE
-        }
-    }
+    run_sch("import-altium", args, sch_compare)
 }
 
 fn source_records(file: &Path) -> Result<Vec<Props>, String> {
@@ -123,42 +100,34 @@ fn find_source(directory: &Path, page: &str) -> Option<PathBuf> {
 }
 
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
-    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    let mut tally = Tally::default();
     for file in corpus() {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = file_name(&file);
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
         if !check_file_header(&file) {
-            refused += 1;
-            println!("{name}: not an Altium schematic");
+            tally.refuse(&name, "not an Altium schematic");
             continue;
         }
         let key = format!("{}-{}", file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or_default(), name);
-        let private = crate::fs_util::oracle_dir("import-altium-sch").join(safe_name(&key));
+        let private = oracle_dir("import-altium-sch").join(safe_name(&key));
         let _ = fs::remove_dir_all(&private);
-        let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let stem = file_stem(&file);
         let mut log = WxLog::default();
         let mut imported = match load_schematic_file(&file, &private, &stem, &mut log) {
             Ok(imported) => imported,
             Err(error) => {
-                failed += 1;
-                println!("{name}: FAIL: the import fails: {error}");
+                tally.fail(&name, format_args!("the import fails: {error}"));
                 continue;
             }
         };
-        let library = SymbolLib {
-            kicad11: None,
-            version: SEXPR_SYMBOL_LIB_FILE_VERSION,
-            generator_version: GENERATOR_VERSION.to_string(),
-            symbols: Vec::new(),
-        };
         let aliased_fields = merge_aliased_fields(&mut imported.schematic);
         let mut problems = Vec::new();
-        let counts = check_import(&imported.schematic, "altium_import", &library, &private, &mut problems);
+        let counts = check_import(&imported.schematic, "altium_import", &no_symbols(), &private, &mut problems);
         let directory = file.parent().unwrap_or(Path::new(""));
         for (index, ours) in counts.iter().enumerate() {
-            let page = imported.schematic.screens[index].file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let page = file_name(&imported.schematic.screens[index].file);
             let source = if index == 0 { Some(file.clone()) } else { find_source(directory, &page) };
             let theirs = match source {
                 Some(source) => match source_counts(&source) {
@@ -175,26 +144,15 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             }
         }
         if pdf {
-            let root_page = imported.schematic.screens[0].file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-            problems.extend(export_pdf(&private, &root_page));
+            problems.extend(root_page_pdf(&private, &imported.schematic));
         }
-        if problems.is_empty() {
-            passed += 1;
-            println!(
-                "{name}: pass; pages {}, items {counts:?}, wire width {:?}, bus width {:?}, aliased fields {aliased_fields}, log lines {}",
-                counts.len(),
-                imported.min_wire_width,
-                imported.min_bus_width,
-                log.lines.len()
-            );
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!(
+            "pages {}, items {counts:?}, wire width {:?}, bus width {:?}, aliased fields {aliased_fields}, log lines {}",
+            counts.len(),
+            imported.min_wire_width,
+            imported.min_bus_width,
+            log.lines.len(),
+        ));
     }
-    println!("import-altium sch: {passed} pass, {refused} not an Altium schematic, {failed} failed");
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    tally.finish("import-altium sch", "not an Altium schematic")
 }

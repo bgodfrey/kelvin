@@ -4,7 +4,7 @@ use kelvin_engine::project::viewports_3d::viewports_3d;
 use rune::{Cursor, El, Key, KeyEvent, Tx, el, row, spacer, text};
 
 use crate::shell::{List, State, View};
-use crate::shell::chrome::{Cut, glide, hovered, surface};
+use crate::shell::chrome::{glide, hovered, surface};
 use crate::theme::{motion, radius, space, text as ty};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{FOLLOW_PCB, FOLLOW_PLOT_SETTINGS};
 

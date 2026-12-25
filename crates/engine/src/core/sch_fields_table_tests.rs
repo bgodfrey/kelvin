@@ -1,8 +1,8 @@
 use serde_json::json;
 
+use super::sheet_fixture_tests::{FONT, open_sheet};
 use super::Engine;
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 
 fn symbol(reference: &str, value: &str, uuid: u32, y: u32) -> String {
     format!(
@@ -15,20 +15,12 @@ fn symbol(reference: &str, value: &str, uuid: u32, y: u32) -> String {
 
 fn open(name: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("core-fields-table-{name}"));
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Device:R\" \
-             (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \
-             (property \"Value\" \"R\" (at 0 0 0) {FONT}))) {} {} {} (embedded_fonts no))\n",
-            symbol("R1", "10k", 20, 50),
-            symbol("R2", "10k", 21, 60),
-            symbol("R3", "4k7", 22, 70),
-        ),
+    open_sheet(
+        &dir.join("t.kicad_sch"),
+        "aaaaaaaa-0000-4000-8000-0000000000ff",
+        &format!("(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) (property \"Value\" \"R\" (at 0 0 0) {FONT}))"),
+        &format!("{} {} {}", symbol("R1", "10k", 20, 50), symbol("R2", "10k", 21, 60), symbol("R3", "4k7", 22, 70)),
     )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
 fn preset(group: bool) -> serde_json::Value {
@@ -107,7 +99,10 @@ fn a_symbol_below_a_dnp_sheet_shows_the_attribute_on_and_the_cell_is_inherited()
     )
     .unwrap();
     let sheet = format!(
-        "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes)          (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{sheet_id}\")          (property \"Sheetname\" \"S\" (at 101.6 50.0884 0) {FONT}) (property \"Sheetfile\" \"sub.kicad_sch\" (at 101.6 64.0846 0) {FONT})          (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (page \"2\")))))"
+        "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp yes)          (stroke (width 0.1524) \
+         (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{sheet_id}\")          (property \"Sheetname\" \"S\" (at 101.6 50.0884 0) {FONT}) \
+         (property \"Sheetfile\" \"sub.kicad_sch\" (at 101.6 64.0846 0) \
+         {FONT})          (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (page \"2\")))))"
     );
     std::fs::write(
         dir.join("t.kicad_sch"),

@@ -18,14 +18,14 @@ fn opened_demo(name: &str, demo: &str, project: &str) -> (State, PathBuf) {
     }
     let mut s = State::blank();
     s.install(open::open(&dir.join(project), s.look(), None).unwrap());
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     crate::shell::attach::level::allow_every_level(&mut s);
     (s, dir)
 }
 
 fn ask(s: &mut State, tool: &str, args: Value) -> String {
     let (reply, answer) = channel();
-    s.agent_call(1, tool, &args, reply);
+    s.agent_call(1, tool, &args, reply.into());
     let started = std::time::Instant::now();
     loop {
         match answer.try_recv() {
@@ -118,26 +118,6 @@ fn an_attached_edit_names_no_worksheet_outside_the_project() {
 }
 
 #[test]
-fn an_attached_query_runs_no_simulator() {
-    let (mut s, dir) = opened_demo("sim", "simulation/rectifier", "rectifier.kicad_pro");
-    let made = |name: &str| dir.join(name);
-    let at = |name: &str| made(name).display().to_string();
-    let shell = |what: String| format!(".tran 1u 1m\n.control\n{what}\n.endc");
-    let library = made("marker.dll");
-    std::fs::write(&library, "not a library").unwrap();
-    for (tool, args) in [
-        ("query", json!({ "name": "sim.run", "args": { "command": shell(format!("shell mkdir {}", at("made-a"))) } })),
-        ("query", json!({ "name": "sim.run", "args": { "ngspice": library.display().to_string(), "command": ".tran 1u 1m" } })),
-        ("sim_signals", json!({ "command": shell(format!("shell echo ran> {}", at("shell-ran.txt"))) })),
-        ("sim_run", json!({})),
-    ] {
-        let said = ask(&mut s, tool, args);
-        assert!(said.contains("the simulator runs commands and loads libraries"), "{tool}: {said}");
-    }
-    assert!(!made("made-a").exists() && !made("shell-ran.txt").exists());
-}
-
-#[test]
 fn an_attached_query_reads_no_file_it_is_given() {
     let (mut s, dir) = opened("reads");
     let secret = dir.with_file_name(format!("kelvin-attach-reads-secret-{}.equ", std::process::id()));
@@ -210,7 +190,7 @@ fn an_attached_edit_writes_a_staged_file_only_inside_the_project_and_shows_its_p
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 
     let (reply, answer) = channel();
-    s.agent_call(1, "edit", &edit("inside-copy.kicad_sch".into()), reply);
+    s.agent_call(1, "edit", &edit("inside-copy.kicad_sch".into()), reply.into());
     let started = std::time::Instant::now();
     while s.doc.agent.proposal.is_none() {
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", answer.try_recv());

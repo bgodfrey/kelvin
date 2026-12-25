@@ -67,15 +67,6 @@ impl PadsUnitConverter {
         false
     }
 
-    pub fn parse_unit_code(unit_code: &str) -> Option<PadsUnitType> {
-        match unit_code {
-            "M" | "m" | "D" | "d" | "MILS" | "mils" | "MIL" | "mil" => Some(PadsUnitType::Mils),
-            "MM" | "mm" | "METRIC" | "metric" => Some(PadsUnitType::Metric),
-            "I" | "i" | "INCHES" | "inches" | "INCH" | "inch" => Some(PadsUnitType::Inches),
-            _ => None,
-        }
-    }
-
     fn update_scale_factor(&mut self) {
         if self.basic_units_mode {
             self.scale_factor = self.basic_units_scale;

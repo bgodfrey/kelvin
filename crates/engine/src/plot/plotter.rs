@@ -10,6 +10,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
+use super::pslike;
 use super::render_settings::RenderSettings;
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
@@ -359,13 +360,31 @@ pub trait Plotter {
         self.plot_poly_chain(poly.coutline(0), FillT::NoFill, width, data);
     }
 
-    fn flash_pad_circle(&mut self, pad_pos: V2, diameter: i32, data: PlotData);
-    fn flash_pad_oval(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData);
-    fn flash_pad_rect(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData);
-    fn flash_pad_round_rect(&mut self, pad_pos: V2, size: V2, corner_radius: i32, orient: EdaAngle, data: PlotData);
-    fn flash_pad_custom(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, polygons: &ShapePolySet, data: PlotData);
-    fn flash_pad_trapez(&mut self, pad_pos: V2, corners: &[V2; 4], pad_orient: EdaAngle, data: PlotData);
-    fn flash_regular_polygon(&mut self, shape_pos: V2, diameter: i32, corner_count: i32, orient: EdaAngle, data: PlotData);
+    fn flash_pad_circle(&mut self, pad_pos: V2, diameter: i32, data: PlotData) {
+        pslike::flash_pad_circle(self, pad_pos, diameter, data);
+    }
+
+    fn flash_pad_oval(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
+        pslike::flash_pad_oval(self, pad_pos, size, pad_orient, data);
+    }
+
+    fn flash_pad_rect(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
+        pslike::flash_pad_rect(self, pad_pos, size, pad_orient, data);
+    }
+
+    fn flash_pad_round_rect(&mut self, pad_pos: V2, size: V2, corner_radius: i32, orient: EdaAngle, data: PlotData) {
+        pslike::flash_pad_round_rect(self, pad_pos, size, corner_radius, orient, data);
+    }
+
+    fn flash_pad_custom(&mut self, _pad_pos: V2, _size: V2, _pad_orient: EdaAngle, polygons: &ShapePolySet, data: PlotData) {
+        pslike::flash_pad_custom(self, polygons, data);
+    }
+
+    fn flash_pad_trapez(&mut self, pad_pos: V2, corners: &[V2; 4], pad_orient: EdaAngle, data: PlotData) {
+        pslike::flash_pad_trapez(self, pad_pos, corners, pad_orient, data);
+    }
+
+    fn flash_regular_polygon(&mut self, _shape_pos: V2, _diameter: i32, _corner_count: i32, _orient: EdaAngle, _data: PlotData) {}
 
     fn text(&mut self, pos: V2, color: &Color4d, text: &str, spec: &TextSpec, data: PlotData) {
         base_text(self, pos, color, text, spec, data);

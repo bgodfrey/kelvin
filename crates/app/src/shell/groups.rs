@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -169,7 +168,7 @@ impl State {
         if self.board_editing() {
             return board::host(self).and_then(|host| board_group(host.board, group).map(|found| found.name.clone()));
         }
-        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let schematic = self.schematic()?;
         let screen = self.sheets.as_ref()?.screen(schematic);
         screen.items.iter().find_map(|item| match item {
             SchItem::Group(found) if found.uuid == group => Some(found.name.clone()),
@@ -200,7 +199,7 @@ pub(super) fn scene(s: &mut State, inner: bool, entered: bool) {
             eprintln!("kelvin: scene set-up {scene_name}: the sheet holds fewer than three symbols to group");
             return;
         }
-        s.engine_call(Call { command: "design_block.save_selection".into(), args: json!({ "ids": symbols.iter().map(ToString::to_string).collect::<Vec<_>>(), "library": "Blocks", "name": "SceneGroup", "description": "Three symbols grouped for the scene", "keywords": "group scene", "overwrite": true }) });
+        s.run_command("design_block.save_selection", json!({ "ids": symbols.iter().map(ToString::to_string).collect::<Vec<_>>(), "library": "Blocks", "name": "SceneGroup", "description": "Three symbols grouped for the scene", "keywords": "group scene", "overwrite": true }));
         s.rebuild_sheet();
     }
     let Some(sheets) = s.sheets.as_ref() else { return };

@@ -153,15 +153,14 @@ pub fn scene(s: &mut State, state: &str) {
     };
     let file = file.to_string_lossy().into_owned();
     s.run(crate::shell::keymap::Action::ImportSheetGraphics);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill("file", &file);
         if state != "follow" {
             form.choose("placement", "position");
             form.fill("x", "50");
             form.fill("y", "40");
         }
-    }
-    super::palette::form::check(s);
+    });
     if state == "follow" {
         super::palette::form::apply(s);
         tools::sheet_cursor(s, kelvin_engine::geom::V2::new(1_200_000, 700_000));
@@ -180,8 +179,7 @@ const SCENE_SYMBOL_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width
 "##;
 
 pub fn symbol_scene(s: &mut State, follow: bool) {
-    s.show_symbol_editor();
-    s.open_library_symbol("Device:R".into(), true);
+    crate::shell::scene_table::open_symbol(s, "Device:R");
     let Some(file) = scene_file("symbol-mark.svg", SCENE_SYMBOL_SVG) else {
         eprintln!("kelvin: scene set-up symbol-import-graphics: cannot write the scene SVG");
         return;
@@ -189,10 +187,9 @@ pub fn symbol_scene(s: &mut State, follow: bool) {
     let file = file.to_string_lossy().into_owned();
     s.ui.pointer = Some([760.0, 360.0]);
     s.run(crate::shell::keymap::Action::ImportSheetGraphics);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill("file", &file);
-    }
-    super::palette::form::check(s);
+    });
     if follow {
         super::palette::form::apply(s);
         tools::moved_edit(s, [820.0, 420.0]);

@@ -3,7 +3,7 @@ use std::path::Path;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::track::BoardTrack;
 
-use super::{State, View, open};
+use super::{State, View};
 
 const BOARDS: [(&str, &str, usize, u64); 3] = [
     ("pic_programmer", "pic_programmer/pic_programmer.kicad_pro", 2947, 0xf80f_0849_32fd_317d),
@@ -29,13 +29,9 @@ fn opened(project: &str) -> State {
 fn opened_from(owner: &str, project: &str) -> State {
     let copy = Path::new(crate::test_ref::demo_for(owner, project));
     without_outline_fonts(&copy.with_extension("kicad_pcb"));
-    let mut s = State::blank();
-    s.install(open::open(copy, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(copy);
     s.set_view(View::Board);
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    s.await_connected();
     s
 }
 

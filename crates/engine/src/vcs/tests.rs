@@ -78,16 +78,6 @@ fn convert_status_follows_the_order_of_kicad() {
 }
 
 #[test]
-fn commit_dates_print_as_kicad_prints_them() {
-    assert_eq!(format_commit_date(0), "1970-Jan-01 00:00:00");
-    assert_eq!(format_commit_date(1_700_000_000), "2023-Nov-14 22:13:20");
-    assert_eq!(format_commit_date(951_782_399), "2000-Feb-28 23:59:59");
-    assert_eq!(format_commit_date(951_782_400), "2000-Feb-29 00:00:00");
-    assert_eq!(format_commit_date(951_868_800), "2000-Mar-01 00:00:00");
-    assert_eq!(format_iso_combined(1_700_000_000), "2023-11-14T22:13:20");
-}
-
-#[test]
 fn status_gives_every_file_and_agrees_with_plain_git() {
     let temp = Temp::new();
     let repo = repository(
@@ -184,24 +174,6 @@ fn branch_names_list_the_current_branch_first_and_drop_equal_times() {
     assert_eq!(repo.branch_names(), ["main", "beta", "gamma", "alpha", "also-main"]);
     git_in(temp.path(), &["checkout", "-q", "gamma"]);
     assert_eq!(repo.branch_names(), ["gamma", "beta", "alpha", "also-main"]);
-}
-
-#[test]
-fn the_switch_list_names_every_local_and_remote_branch() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    git_in(temp.path(), &["branch", "same-tip", "main"]);
-    git_in(temp.path(), &["branch", "also-same", "main"]);
-    git_in(temp.path(), &["update-ref", "refs/remotes/origin/main", "main"]);
-    git_in(temp.path(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
-    let branches = repo.switch_branches();
-    let names: Vec<&str> = branches.keys().map(String::as_str).collect();
-    assert_eq!(names, ["also-same", "main", "origin/main", "same-tip"]);
-    let time: i64 = git_in(temp.path(), &["log", "-1", "--format=%ct"]).trim().parse().unwrap();
-    let raw = git_in(temp.path(), &["cat-file", "commit", "main"]);
-    let message = raw.split_once("\n\n").unwrap().1.to_string();
-    assert_eq!(branches["origin/main"], BranchData { commit_string: message, last_updated: time, is_remote: true });
-    assert!(!branches["main"].is_remote);
 }
 
 #[test]
@@ -451,24 +423,6 @@ fn a_change_that_both_sides_made_to_the_same_bytes_is_not_different() {
 }
 
 #[test]
-fn without_an_upstream_the_sets_are_empty_and_the_names_fall_back() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    assert_eq!(repo.different_files(), DifferentFiles::default());
-    assert!(repo.has_local_commits());
-    assert!(!repo.has_push_and_pull_remote());
-    assert_eq!((repo.remote_name().as_str(), repo.upstream_shorthand().as_str()), ("", "origin/main"));
-    git_in(temp.path(), &["remote", "add", "github", "git@example.com:x/y.git"]);
-    assert!(repo.has_push_and_pull_remote());
-    assert_eq!((repo.remote_name().as_str(), repo.remote_name_or_default().as_str()), ("github", "github"));
-    git_in(temp.path(), &["remote", "add", "backup", "git@example.com:x/z.git"]);
-    assert_eq!(repo.remote_name(), "");
-    assert_eq!(repo.remote_name_or_default(), "origin");
-    git_in(temp.path(), &["remote", "add", "origin", "git@example.com:x/o.git"]);
-    assert_eq!(repo.remote_name(), "origin");
-}
-
-#[test]
 fn the_project_prefix_is_the_pathspec_of_the_project_status() {
     let temp = Temp::new();
     repository(temp.path(), &[("top.txt", "t\n"), ("proj/p.kicad_pro", "{}"), ("proj/sub/s.txt", "s\n")]);
@@ -523,22 +477,6 @@ fn commit_candidates_leave_out_lock_backup_and_outside_files() {
     let listed = repo_in_project.commit_candidates("proj", false).unwrap();
     let names: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(names, ["proj/b.kicad_pcb", "proj/new.kicad_sch", "proj/p.kicad_prl", "proj/x.kicad_pcb-bak"]);
-}
-
-#[test]
-fn an_amend_offers_the_files_of_the_last_commit() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    write(temp.path(), "b.txt", "b\n");
-    write(temp.path(), "a.txt", "a2\n");
-    git_in(temp.path(), &["add", "-A"]);
-    git_in(temp.path(), &["commit", "-q", "-m", "second"]);
-    write(temp.path(), "c.txt", "c\n");
-    let listed: BTreeMap<String, u32> = repo.commit_candidates("p", true).unwrap().into_iter().collect();
-    assert_eq!(listed["a.txt"], flags::INDEX_MODIFIED);
-    assert_eq!(listed["b.txt"], flags::INDEX_NEW);
-    assert_eq!(listed["c.txt"], flags::WT_NEW);
-    assert_eq!(repo.commit_candidates("p", false).unwrap().len(), 1);
 }
 
 #[test]

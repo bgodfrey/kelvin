@@ -80,14 +80,9 @@ pub fn view(s: &State, p: &ConfigurePaths, window: [f32; 2]) -> El {
         key: "configure-paths",
         scrim: "configure-paths-scrim",
         content: "configure-paths-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_configure_paths),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_configure_paths)
     };
     let footer = Footer::Actions {
         summary: p.status.clone(),

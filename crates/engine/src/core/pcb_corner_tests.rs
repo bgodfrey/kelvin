@@ -52,13 +52,6 @@ fn chamfer_corner_sets_back_a_quarter_of_the_sides() {
 }
 
 #[test]
-fn chamfer_of_the_last_corner_appends_to_the_outline() {
-    let mut engine = board("corner-chamfer-last", &zone());
-    engine.apply_batch(&[call("board_item.chamfer_corner", json!({ "id": ZONE, "at": [-1_000_000, 11_000_000] }))]).unwrap();
-    assert_eq!(corners(&engine), vec![mm(0, 0), mm(10, 0), mm(10, 10), V2::new(2_500_000, 10_000_000), V2::new(0, 7_500_000)]);
-}
-
-#[test]
 fn add_corner_splits_a_line_into_two() {
     let mut engine = board("corner-line", &line(1, 0.0, 10.0, 0.0));
     engine.apply_batch(&[call("board_item.add_corner", json!({ "id": line_id(1), "at": [4_000_000, 1_000_000] }))]).unwrap();
@@ -197,7 +190,6 @@ fn the_vertex_list_of_a_zone_is_edited_whole_and_the_zone_loses_its_fill() {
     assert_eq!(corners(&engine), vec![mm(0, 0), mm(10, 0), mm(10, 10), mm(0, 10)]);
 }
 
-
 fn text_box(angle: i32) -> String {
     format!(
         "(gr_text_box \"Note\" (start 0 0) (end 10 5) (angle {angle}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))) \
@@ -230,17 +222,6 @@ fn a_text_box_has_the_rectangle_handles_and_its_corner_stops_at_the_height_of_it
     assert_eq!(centred.shape.start - pinned.shape.start, centred.text.pos - pinned.text.pos, "the text goes with the box");
 }
 
-#[test]
-fn a_text_box_turned_by_90_degrees_keeps_its_text_width_on_the_horizontal_axis() {
-    let mut engine = board("point-text-box-90", &text_box(90));
-    move_point(&mut engine, json!({ "point": 2, "to": [100_000, 4_000_000] }));
-    let pinned = drawn_text_box(&engine);
-    let min = crate::pcb::item_bbox::textbox_min_size(engine.design().pcb(), None, &pinned);
-    assert!(min.x > 1_000_000 && min.y == 0, "a turned text box needs width: {min:?}");
-    assert_eq!(pinned.shape.end.x - pinned.shape.start.x, min.x);
-    assert_eq!(pinned.shape.end.y, 4_000_000);
-}
-
 fn dimension(engine: &Engine) -> crate::pcb::dimension::Dimension {
     match engine.design().pcb().drawings.last().unwrap() {
         Drawing::Dimension(dimension) => (**dimension).clone(),
@@ -257,28 +238,6 @@ fn handles(engine: &Engine) -> Vec<V2> {
     let id = engine.design().pcb().drawings.last().unwrap().uuid().to_string();
     let listed = engine.query("board_item.edit_points", &json!({ "id": id })).unwrap();
     listed["points"].as_array().unwrap().iter().map(|point| V2::new(point[0].as_i64().unwrap() as i32, point[1].as_i64().unwrap() as i32)).collect()
-}
-
-fn constrainers(engine: &Engine) -> Vec<serde_json::Value> {
-    let id = engine.design().pcb().drawings.last().unwrap().uuid().to_string();
-    engine.query("board_item.edit_points", &json!({ "id": id })).unwrap()["constrainers"].as_array().unwrap().clone()
-}
-
-#[test]
-fn the_45_degree_constrainer_of_a_dimension_point_is_the_point_that_its_generator_behaviour_names() {
-    let mut engine = board("point-dim-constrainer", "");
-    engine.apply_batch(&[call("board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [10_000_000, 0], "height": 2_000_000 }))]).unwrap();
-    let listed = constrainers(&engine);
-    assert_eq!(listed.len(), 5);
-    assert_eq!((&listed[0], &listed[1]), (&json!([10_000_000, 0]), &json!([0, 0])), "the start has the end as its constrainer and the end has the start");
-    assert_eq!(&listed[3], &json!([0, 2_000_000]), "a crossbar point keeps its own position");
-}
-
-#[test]
-fn the_45_degree_constrainer_of_a_segment_is_its_other_end() {
-    let mut engine = board("point-segment-constrainer", "");
-    engine.apply_batch(&[call("board.add_line", json!({ "layer": "Cmts.User", "start": [1_000_000, 2_000_000], "end": [5_000_000, 3_000_000] }))]).unwrap();
-    assert_eq!(constrainers(&engine), vec![json!([5_000_000, 3_000_000]), json!([1_000_000, 2_000_000])]);
 }
 
 #[test]

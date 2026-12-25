@@ -12,7 +12,7 @@ use super::pns_itemset::ItemSet;
 use super::pns_line::Line;
 use super::pns_link_holder::LinkHolder;
 use super::pns_meander::{MeanderSettings, MeanderType, MeanderedLine};
-use super::pns_meander_placer::join_shapes;
+use super::pns_meander_placer::{join_shapes, set_time_domain_target};
 use super::pns_meander_placer_base::{
     amplitude_step, clearance, get_snapped_start_point, line_delay, line_length, pad_to_die, tune_line_length, FitLines, MeanderFit,
     spacing_step, TuningStatus,
@@ -541,21 +541,9 @@ impl DpMeanderPlacer {
         let gap = self.origin_pair.gap();
         let net_class = self.net_class.as_deref();
 
-        let cur_delay = self.orig_path_delay(world);
-        let desired_delay_min = self.settings.target_length_delay.min();
-        let desired_delay_opt = self.settings.target_length_delay.opt();
-        let desired_delay_max = self.settings.target_length_delay.max();
-        let delay_difference_opt = desired_delay_opt - cur_delay;
-        let cur_length = self.orig_path_length(world);
-
-        let length_diff_min = iface.calculate_length_for_delay(desired_delay_opt - desired_delay_min, width, true, gap, layer, net_class);
-        let mut length_diff_opt = iface.calculate_length_for_delay(delay_difference_opt.abs(), width, true, gap, layer, net_class);
-        let length_diff_max = iface.calculate_length_for_delay(desired_delay_max - desired_delay_opt, width, true, gap, layer, net_class);
-
-        length_diff_opt = if delay_difference_opt > 0 { length_diff_opt } else { -length_diff_opt };
-
-        self.settings.target_length.set_min(cur_length + length_diff_opt - length_diff_min);
-        self.settings.target_length.set_opt(cur_length + length_diff_opt);
-        self.settings.target_length.set_max(cur_length + length_diff_opt + length_diff_max);
+        let (length, delay) = (self.orig_path_length(world), self.orig_path_delay(world));
+        set_time_domain_target(&mut self.settings, length, delay, |difference| {
+            iface.calculate_length_for_delay(difference, width, true, gap, layer, net_class)
+        });
     }
 }

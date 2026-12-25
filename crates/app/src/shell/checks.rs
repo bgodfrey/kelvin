@@ -290,7 +290,7 @@ pub fn scene(s: &mut State, name: &str) {
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);
             s.wait_for_check();
-            s.engine_call(kelvin_engine::core::Call { command: "zone.unfill".into(), args: serde_json::json!({}) });
+            s.run_command("zone.unfill", serde_json::json!({}));
         }
         "problem" => {
             s.set_view(super::View::Board);
@@ -386,21 +386,20 @@ pub(super) fn break_traces(s: &mut State) {
         _ => None,
     }).take(4).collect();
     if !ids.is_empty() {
-        s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });
+        s.run_command("item.delete", serde_json::json!({ "ids": ids }));
         s.ui.toasts.clear();
     }
 }
 
 pub(super) fn remove_power_flags(s: &mut State) {
-    use kelvin_engine::core::Call;
     use kelvin_engine::sch::screen::SchItem;
-    let Some(schematic) = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()) else { return };
+    let Some(schematic) = s.schematic() else { return };
     let flags: Vec<_> = schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter_map(|item| match item {
         SchItem::Symbol(symbol) if symbol.lib_id.item_name == "PWR_FLAG" => Some(symbol.uuid.to_string()),
         _ => None,
     }).collect();
     if !flags.is_empty() {
-        s.engine_call(Call { command: "item.delete".into(), args: serde_json::json!({ "ids": flags }) });
+        s.run_command("item.delete", serde_json::json!({ "ids": flags }));
         s.ui.toasts.clear();
     }
 }
@@ -427,15 +426,14 @@ fn power_flag(s: &mut State, added: bool) {
 
 pub(super) fn flag_direction(s: &mut State, dx: i32, dy: i32) {
     use kelvin_engine::core::Call;
-    use serde_json::json;
     s.set_view(super::View::Schematic);
     let Some(document) = super::palette::form::sheet_of(s).0 else { return };
     let center = 38_100_000;
     let at = [center + dx * 3_810_000, center + dy * 3_810_000];
     let angle = if dx == 0 { 0 } else { 90 };
     let calls = [
-        Call { command: "symbol.place".into(), args: json!({ "document": document, "lib_id": "Device:R", "at": [center, center], "angle": angle, "annotate": true }) },
-        Call { command: "symbol.add_power_flag".into(), args: json!({ "document": document, "at": at }) },
+        Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Device:R", "at": [center, center], "angle": angle, "annotate": true }) },
+        Call { command: "symbol.add_power_flag".into(), args: serde_json::json!({ "document": document, "at": at }) },
     ];
     for call in calls {
         s.engine_call(call);
@@ -447,10 +445,9 @@ pub(super) fn silk_scene(s: &mut State, apply: bool) {
     use kelvin_engine::core::Call;
     use kelvin_engine::pcb::layer::F_SILKS;
     use kelvin_engine::pcb::text::FieldId;
-    use serde_json::json;
 
     s.set_view(super::View::Board);
-    let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+    let Some(board) = s.board() else { return };
     let Some(fp) = board.footprints.iter().find(|fp| {
         let text = &fp.field(FieldId::Reference).text;
         fp.pads.len() == 2 && text.base.visible && !text.locked && text.layer == F_SILKS
@@ -462,13 +459,13 @@ pub(super) fn silk_scene(s: &mut State, apply: bool) {
     let id = fp.field(FieldId::Reference).text.uuid.to_string();
     let pad = fp.pads[0].pos;
     let calls = [("Position X", pad.x), ("Position Y", pad.y)].map(|(property, value)| Call {
-        command: "item.set".into(), args: json!({ "id": id, "property": property, "value": value }),
+        command: "item.set".into(), args: serde_json::json!({ "id": id, "property": property, "value": value }),
     });
     for call in calls {
         s.engine_call(call);
     }
     if apply {
-        let call = Call { command: "board.tidy_silkscreen".into(), args: json!({ "refs": [reference], "apply": true }) };
+        let call = Call { command: "board.tidy_silkscreen".into(), args: serde_json::json!({ "refs": [reference], "apply": true }) };
         s.engine_call(call);
     }
     let canvas = &mut s.canvases[super::BOARD];

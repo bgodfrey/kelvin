@@ -12,7 +12,6 @@ use super::super::{State, icons};
 use super::net_attributes;
 use crate::theme::{Colors, space, text as ty};
 
-pub const WIDTH: f32 = 296.0;
 const NAME_WIDTH: f32 = 112.0;
 const GERB_IU_PER_MM: f64 = 1e5;
 const GERB_IU_PER_MILS: f64 = GERB_IU_PER_MM * 0.0254;

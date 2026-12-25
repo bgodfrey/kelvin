@@ -13,6 +13,7 @@ use crate::pcb::embedded::{add_file, EmbeddedFile, EmbeddedFileType, EmbeddedFil
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::design::Design;
 use super::{CommandError, Engine};
 
 pub const SET_EMBEDDED_FILES: CommandDef = CommandDef {
@@ -103,15 +104,13 @@ pub const SET_EMBEDDED_FONTS: CommandDef = CommandDef {
 };
 
 fn set_embedded_fonts(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    commit.design().open_board()?;
     let embed = args.bool("embed");
     commit.edit_board_embedded_files(|_, embedded_fonts| *embedded_fonts = embed);
     Ok(())
 }
 
-pub(super) fn type_of_extension(name: &str) -> EmbeddedFileType {
+fn type_of_extension(name: &str) -> EmbeddedFileType {
     match Path::new(name).extension().map(|extension| extension.to_string_lossy().to_uppercase()).as_deref() {
         Some("STP" | "STPZ" | "STEP" | "WRL" | "WRZ") => EmbeddedFileType::Model,
         Some("WOFF" | "WOFF2" | "TTF" | "OTF") => EmbeddedFileType::Font,
@@ -126,17 +125,21 @@ fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
 }
 
 pub(super) fn embed_board_file(commit: &mut Commit, file: &str) -> Result<String, CommandError> {
-    let given = Path::new(file);
-    let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
+    let embedded = read_file(commit.design(), file)?;
+    let name = embedded.name.clone();
+    commit.edit_board_embedded_files(|files, _| add_file(files, embedded));
+    Ok(name)
+}
+
+pub(super) fn read_file(design: &Design, file: &str) -> Result<EmbeddedFile, CommandError> {
+    let path = design.dir.join(file);
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
     let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
-    let embedded = EmbeddedFile { file_type: type_of_extension(&name), name: name.clone(), compressed_encoded_data, data_hash };
-    commit.edit_board_embedded_files(|files, _| add_file(files, embedded));
-    Ok(name)
+    Ok(EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash })
 }
 
 fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -147,11 +150,15 @@ fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     Ok(())
 }
 
+pub(super) fn extract_file(files: &EmbeddedFiles, owner: &str, name: &str, path: &Path) -> Result<(), String> {
+    let file = files.get(name).ok_or_else(|| format!("The {owner} has no embedded file '{name}'."))?;
+    let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
+        .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
+    crate::atomic_file::write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 impl Engine {
     pub fn extract_board_embedded_file(&self, name: &str, path: &Path) -> Result<(), String> {
-        let file = self.design.pcb().embedded_files.get(name).ok_or_else(|| format!("The board has no embedded file '{name}'."))?;
-        let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
-            .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
-        crate::atomic_file::write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+        extract_file(&self.design.pcb().embedded_files, "board", name, path)
     }
 }

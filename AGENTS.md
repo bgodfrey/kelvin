@@ -111,6 +111,15 @@ No scene and no test reaches the network: the engine refuses and records each at
 
 Report a gate result with its real numbers. If a gate fails, say so and list what fails.
 
+## Pull requests
+
+Greptile reviews every pull request on GitHub by itself, usually within a few minutes (the owner's order of 2026-12-23: "you can use those too instead of doing everything urself"). Use its review as the first reading, not a second one of your own beside it.
+
+- Read its comments first: `gh api repos/hridaya423/kelvin/issues/<n>/comments` and `gh api repos/hridaya423/kelvin/pulls/<n>/comments`. Check that "Last reviewed commit" is the head of the pull request; if not, the review is old.
+- Check each finding against the code before you act on it or pass it on. Its score is an opinion and it runs nothing.
+- Spend your own time on what it cannot do: run the tests that the change can break, reproduce the reported fault, check KiCad's behaviour, and cover what the review or the author lists as not verified.
+- A large lane branch may go through a pull request for this review before its merge, instead of a review agent. Work on a sandbox, the updater, signing or saved files still gets its own review as well.
+
 ## Working as a delegate
 
 - Stay inside the paths your task names. If you must touch a shared file (`Cargo.toml`, `lib.rs`), make the smallest edit.

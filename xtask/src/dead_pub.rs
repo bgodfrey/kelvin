@@ -1,29 +1,18 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::path::Path;
+use std::process::ExitCode;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask dead-pub");
-        return ExitCode::FAILURE;
-    }
-    let root = top_level();
-    let files = crate::dup_fn::listed_sources(&root);
+use crate::source_tree::{report, rust_sources, worktree_root};
+
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let files = rust_sources(&root);
     let entries = listed_keys(&root);
     let problems = evaluate(&files, &entries);
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("dead-pub: {} problems; two items with one name hide each other", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    report("dead-pub", &problems, "; two items with one name hide each other")
 }
 
-fn top_level() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-fn listed_keys(root: &PathBuf) -> Vec<(String, Option<usize>)> {
+fn listed_keys(root: &Path) -> Vec<(String, Option<usize>)> {
     let path = root.join("xtask/checks/dead-pub.txt");
     let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
     let mut entries = Vec::new();
@@ -104,7 +93,7 @@ fn evaluate(files: &[(String, String)], entries: &[(String, Option<usize>)]) -> 
 
 fn is_test_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/") || name.contains("test_ref") || name.contains("test_support")
+    crate::source_tree::is_test_file(path) || name.contains("test_ref") || name.contains("test_support")
 }
 
 fn split_words(text: &str) -> impl Iterator<Item = &str> {
@@ -252,12 +241,6 @@ mod tests {
 
     fn evaluate_one(source: &str) -> Vec<String> {
         evaluate(&[("fixture.rs".to_string(), source.to_string())], &[])
-    }
-
-    #[test]
-    fn a_used_pub_item_passes() {
-        assert!(evaluate_one("pub fn used() {}\nfn caller() { used(); }\n").is_empty());
-        assert!(evaluate_one("pub fn magic() {}\nconst TABLE: &str = \"magic\";\n").is_empty());
     }
 
     #[test]

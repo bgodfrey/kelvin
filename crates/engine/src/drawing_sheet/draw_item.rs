@@ -2,7 +2,7 @@
 use crate::font::strings::unescape_string;
 use crate::font::{Angle, Glyph, HAlign, Metrics, TextAttributes, TextItem, VAlign};
 use crate::geom::V2;
-use crate::project::drawing_sheet::{Color, HAlign as DsHAlign, VAlign as DsVAlign};
+use crate::project::drawing_sheet::Color;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Peer {
@@ -45,8 +45,8 @@ pub struct DrawText {
     pub italic: bool,
     pub bold: bool,
     pub color: Option<Color>,
-    pub halign: DsHAlign,
-    pub valign: DsVAlign,
+    pub halign: HAlign,
+    pub valign: VAlign,
     pub angle_degrees: f64,
     pub multiline: bool,
 }
@@ -89,16 +89,8 @@ impl DrawText {
             draw_pos: self.position,
             attributes: TextAttributes {
                 font_name: self.font_face.clone(),
-                halign: match self.halign {
-                    DsHAlign::Left => HAlign::Left,
-                    DsHAlign::Center => HAlign::Center,
-                    DsHAlign::Right => HAlign::Right,
-                },
-                valign: match self.valign {
-                    DsVAlign::Top => VAlign::Top,
-                    DsVAlign::Center => VAlign::Center,
-                    DsVAlign::Bottom => VAlign::Bottom,
-                },
+                halign: self.halign,
+                valign: self.valign,
                 angle: Angle::from_degrees(self.angle_degrees),
                 stroke_width: self.pen_width,
                 italic: self.italic,

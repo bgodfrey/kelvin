@@ -6,7 +6,8 @@ use crate::sch::lib_symbol::str_num_cmp;
 use crate::sch::std_sort;
 
 use super::LibId;
-use super::pattern_match::{CombinedMatcher, SearchTerm, WildcardAnchored};
+use super::pattern_match::{WildcardAnchored, library_item_matcher};
+use crate::library::pattern::{CombinedMatcher, SearchTerm};
 
 #[derive(Clone)]
 pub struct FootprintInfo {
@@ -145,7 +146,7 @@ impl FootprintFilter {
 
     pub fn filter_by_text_pattern(&mut self, pattern: &str) {
         let terms = pattern.to_lowercase();
-        self.text = Some(terms.split([' ', '\t', '\r', '\n']).filter(|term| !term.is_empty()).map(CombinedMatcher::new).collect());
+        self.text = Some(terms.split([' ', '\t', '\r', '\n']).filter(|term| !term.is_empty()).map(library_item_matcher).collect());
     }
 
     fn footprint_filter_match(&self, info: &FootprintInfo) -> bool {
@@ -180,7 +181,7 @@ impl FootprintFilter {
                 }
                 if let Some(matchers) = &self.text {
                     let terms = candidate.search_terms();
-                    if matchers.iter().any(|matcher| matcher.score_terms(&terms) == 0) {
+                    if matchers.iter().any(|matcher| matcher.score_terms(&terms).0 == 0) {
                         return false;
                     }
                 }

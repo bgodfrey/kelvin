@@ -9,7 +9,7 @@ use wry::{NewWindowResponse, PageLoadEvent, Rect, Theme, WebContext, WebView, We
 use kelvin_engine::remote_provider::rpc::post_message_script;
 use rune::{Runtime, WindowHandle};
 
-use super::{Command, Content, Inbound, REGION, overlay_open, push_inbound};
+use super::{Command, Content, REGION, push_inbound};
 use crate::shell::State;
 use crate::remote_symbols::open_in_browser;
 
@@ -75,12 +75,12 @@ impl Host {
             .with_bounds(rect_of(bounds))
             .with_initialization_script(BRIDGE)
             .with_ipc_handler(move |request| {
-                push_inbound(Inbound::Page(request.body().clone()));
+                push_inbound(Some(request.body().clone()));
                 on_message();
             })
             .with_on_page_load_handler(move |event, url| {
                 if matches!(event, PageLoadEvent::Finished) && !url.starts_with("file://") {
-                    push_inbound(Inbound::Loaded);
+                    push_inbound(None);
                     on_loaded();
                 }
             })
@@ -167,6 +167,10 @@ pub fn on_window(handle: &WindowHandle) {
     WINDOW.with_borrow_mut(|window| *window = Some(handle.clone()));
 }
 
+fn overlay_open(s: &State) -> bool {
+    s.ui.palette_open || s.chooser.is_some() || s.palette.menu.is_some() || s.setup.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.manager.prompt.is_some()
+}
+
 pub fn frame(rt: &mut Runtime<State>) {
     let Some(window) = WINDOW.with_borrow(Clone::clone) else { return };
     HOST.with_borrow_mut(|host| {
@@ -183,7 +187,7 @@ pub fn frame(rt: &mut Runtime<State>) {
         let scale = rt.window_scale() * rt.zoom();
         let region = rt.elements().into_iter().find(|element| element.key.as_deref() == Some(REGION) && !element.exiting);
         let bounds = region.filter(|_| !overlay_open(&rt.state)).map(|element| physical(element.rect, scale));
-        let dark = super::is_dark(&rt.state.theme.c);
+        let dark = rt.state.theme.c.raised.luminance() < 0.5;
         let wake = WAKE.with_borrow(Clone::clone).unwrap_or_else(|| Rc::new(|| {}));
         let host = host.get_or_insert_with(|| Host::new(wake));
         let applied = window.with_raw_handle(|raw| host.apply(&raw, commands, bounds, dark)).unwrap_or_else(|_| Err("The window has no native handle.".to_owned()));

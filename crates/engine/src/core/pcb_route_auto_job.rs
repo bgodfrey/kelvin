@@ -20,7 +20,7 @@ use super::pcb_route_field::Experiment;
 use super::pcb_route_intent::DesignIntent;
 use super::pcb_route_limits::apply_to_board;
 use super::pcb_route_plan::describe;
-use super::pcb_route_report::NotTried;
+use super::pcb_route_report::{NotTried, rows_of};
 use super::{CommandError, Engine, Stamp};
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -38,7 +38,7 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     let resumed = Resume::of(commit, args)?;
     let args = resumed.as_ref().map_or(args, |resumed| &resumed.args);
     let design = commit.design();
-    let board = design.board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    let board = design.open_board()?;
     let job = commit.run_job_arc();
     if resumed.is_some() && args.bool("dry_run") {
         *job.draft() = Default::default();
@@ -51,8 +51,8 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         (RouterInputs::of(commit.design(), project.as_deref(), None, None), matches!(project, Some(Cow::Owned(_))))
     };
     let intent = DesignIntent::read(design,&inputs,args)?;
-    let staged = resumed.as_ref().and_then(|resumed| resumed.planning(&board.1));
-    let (base, mut plan) = super::pcb_route_repair::prepare(staged.as_ref().unwrap_or(&board.1), design.file(DocId::Board),args,&inputs,intent,&job).map_err(|error| out_of_time(&job, error))?;
+    let staged = resumed.as_ref().and_then(|resumed| resumed.planning(board));
+    let (base, mut plan) = super::pcb_route_repair::prepare(staged.as_ref().unwrap_or(board), design.file(DocId::Board),args,&inputs,intent,&job).map_err(|error| out_of_time(&job, error))?;
     if let Some(resumed) = &resumed {
         resumed.restrict(&mut plan, &base)?;
     }
@@ -140,9 +140,7 @@ impl Engine {
         if args.opt_text("continue_id").is_some() {
             return Err(CommandError::Refused("Run continue_id through board.autoroute, not as a background run.".into()));
         }
-        let Some((_, board)) = &self.design().board else {
-            return Err(CommandError::Refused("the design has no board".to_string()));
-        };
+        let Some((_, board)) = &self.design().board else { return Err(super::design::no_board()) };
         let inputs = RouterInputs::of(self.design(), self.project.as_ref(), None, None);
         let intent = super::pcb_route_intent::DesignIntent::read(self.design(), &inputs, &args)?;
         Ok(AutorouteInput { args, intent, file: self.design().file(DocId::Board).to_path_buf(), board: board.clone(), inputs, of: self.stamp() })
@@ -366,7 +364,7 @@ fn merge_autorouted(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             }
         }
         for field in ["failed", "not_tried"] {
-            for row in done.output()[field].as_array().into_iter().flatten() {
+            for row in rows_of(done.output(), field) {
                 if let Some(net) = row["net"].as_str() {
                     reroute.insert(net);
                 }
@@ -384,7 +382,7 @@ fn merge_autorouted(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         if !reroute.is_empty() {
             let request = &done.routed.open.request;
             let mut next = compact(request);
-            let protected: BTreeSet<&str> = request["keep_nets"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(kept.iter().map(|name| name.as_str())).collect();
+            let protected: BTreeSet<&str> = rows_of(&request, "keep_nets").filter_map(Value::as_str).chain(kept.iter().map(|name| name.as_str())).collect();
             if !next.contains_key("items") && !next.contains_key("region_mm") {
                 next.insert("nets".into(), json!(reroute));
             }
@@ -452,9 +450,9 @@ fn land(commit: &mut Commit, routed: Routed, strict: bool, refill: bool) -> Resu
         output["net_opens"] = json!(remaining);
     }
     if remaining > 0 && open.request.is_object() && ["items", "region_mm", "moved"].iter().all(|key| open.request[key].is_null())
-        && output["open_by"].is_null() && output["stopped"].is_null() && rows(&output, "skipped").next().is_none()
+        && output["open_by"].is_null() && output["stopped"].is_null() && rows_of(&output, "skipped").next().is_none()
     {
-        let next = if !refill && rows(&output, "warnings").any(|row| row["code"] == "zones_filled_before_search") {
+        let next = if !refill && rows_of(&output, "warnings").any(|row| row["code"] == "zones_filled_before_search") {
             "The search used fresh pours, but the board still has its old fills. Refill with zone.fill and check board.ratsnest."
         } else {
             "Check board.ratsnest for connections still open on the resulting board."
@@ -595,17 +593,13 @@ fn request(args: &Args) -> Value {
     Value::Object(out)
 }
 
-fn rows<'a>(output: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
-    output[key].as_array().into_iter().flatten()
-}
-
 fn blocked(row: &Value) -> bool {
     matches!(row["kind"].as_str(), Some("no_pad_layer" | "rule_forbids"))
 }
 
 fn classify(output: &mut Value) {
-    let failed = rows(output, "failed").count();
-    let barred = rows(output, "failed").filter(|row| blocked(row)).count();
+    let failed = rows_of(output, "failed").count();
+    let barred = rows_of(output, "failed").filter(|row| blocked(row)).count();
     let untried = output["not_tried_count"].as_u64().unwrap_or(0);
     if failed > 0 || untried > 0 {
         output["open_by"] = json!({"untried": untried, "attempted": failed - barred, "blocked": barred});
@@ -804,10 +798,10 @@ fn compose(first: &Routed, second: Routed, replaced: &[Want], add_time: bool) ->
     }
     out.output["elapsed_ms"] = if add_time { json!(total("elapsed_ms")) } else { second.output["elapsed_ms"].clone() };
     let superseded = |row: &Value| replaced.iter().any(|want| row["at"] == json!([want.from.x, want.from.y]) && row["to"] == json!([want.to.x, want.to.y]));
-    let failed: Vec<Value> = rows(&first.output, "failed").filter(|row| !superseded(row)).chain(rows(&second.output, "failed")).cloned().collect();
+    let failed: Vec<Value> = rows_of(&first.output, "failed").filter(|row| !superseded(row)).chain(rows_of(&second.output, "failed")).cloned().collect();
     out.output["failed"] = Value::Array(failed);
     for key in ["narrowed", "passes", "warnings", "pairs", "vias_short"] {
-        let both: Vec<Value> = rows(&first.output, key).chain(rows(&second.output, key)).cloned().collect();
+        let both: Vec<Value> = rows_of(&first.output, key).chain(rows_of(&second.output, key)).cloned().collect();
         if !both.is_empty() {
             out.output[key] = Value::Array(both);
         }

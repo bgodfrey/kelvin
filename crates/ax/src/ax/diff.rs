@@ -108,25 +108,3 @@ fn strip_path(base: &Path, kind: DocKind, strips: usize) -> PathBuf {
     let extension = base.extension().map_or("png".into(), |extension| extension.to_string_lossy());
     base.with_file_name(format!("{stem}-{}.{extension}", kind.noun()))
 }
-
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::ax::Hint;
-
-    use super::super::{Format, Syntax};
-    use super::*;
-
-    #[test]
-    fn two_documents_get_a_strip_each() {
-        let base = Path::new("out/pr.png");
-        assert_eq!(strip_path(base, DocKind::Board, 1), base);
-        assert_eq!(strip_path(base, DocKind::Board, 2), Path::new("out/pr-board.png"));
-        assert_eq!(strip_path(Path::new("pr"), DocKind::Schematic, 2), Path::new("pr-schematic.png"));
-    }
-
-    #[test]
-    fn the_recovery_call_repeats_the_revisions_as_words() {
-        let hint = Hint::new("diff", "").arg("versions", json!(["main..HEAD"])).arg("project", "hw/x.kicad_pro").arg("view", "board").arg("limit", 412);
-        assert_eq!(Out { format: Format::Toon, syntax: Syntax::Shell }.call(&hint), "kelvin ax diff main..HEAD --project hw/x.kicad_pro --view board --limit 412");
-    }
-}

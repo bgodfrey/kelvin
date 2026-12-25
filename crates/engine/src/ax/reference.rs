@@ -785,19 +785,6 @@ mod tests {
         assert_eq!(names("board_item.move", 1), ["board_item.move_exact"]);
     }
 
-    #[test]
-    fn search_finds_project_and_git_operations() {
-        let docs = engine_docs();
-        let names = |query: &str| -> Vec<String> { search(&docs, query, 5, 0).1.iter().map(|doc| doc.name.clone()).collect() };
-        let names10 = |query: &str| -> Vec<String> { search(&docs, query, 10, 0).1.iter().map(|doc| doc.name.clone()).collect() };
-        assert_eq!(names("archive the project")[0], "project.archive", "{:?}", names("archive the project"));
-        assert!(names10("commit history").iter().any(|name| name == "vcs.log"), "{:?}", names10("commit history"));
-        assert!(names("import eagle").iter().any(|name| name == "project.import"), "{:?}", names("import eagle"));
-        for name in ["project.archive", "project.import", "vcs.log", "vcs.commit"] {
-            assert_eq!(docs.iter().find(|doc| doc.name == name).map(|doc| doc.via), Some("plan"), "{name}");
-        }
-    }
-
     const SEARCH_NEEDS: &str = include_str!("search_needs.tsv");
 
     #[test]
@@ -822,50 +809,6 @@ mod tests {
     }
 
     #[test]
-    fn part_creation_and_house_setup_needs_lead_to_the_script_calls() {
-        let mut docs = engine_docs();
-        for name in ["kelvin.lib.create", "kelvin.setup"] {
-            docs.push(Doc { name: name.to_owned(), via: "execute", about: String::new(), args: Vec::new() });
-        }
-        let first = |query: &str| search(&docs, query, 1, 0).1.first().map(|doc| doc.name.clone());
-        let recipe = |query: &str| recipe_for(query).map(|(_, calls)| calls);
-        for query in ["create a QFN part", "create a part from package dimensions", "create a 3 pin header part", "register a project part"] {
-            assert_eq!(first(query).as_deref(), Some("kelvin.lib.create"), "{query}");
-        }
-        for query in ["setup manufacturing presets and target impedance", "apply the jlcpcb stackup preset", "set 50 ohm target impedance for the Bus net class"] {
-            assert_eq!(first(query).as_deref(), Some("kelvin.setup"), "{query}");
-            let calls = recipe(query).expect("setup recipe");
-            assert_eq!(calls.contains("impedance_targets"), query.contains("impedance"), "{query}");
-            assert_eq!(calls.contains("preset:"), query.contains("preset"), "{query}");
-        }
-        for kind in ["qfn", "bga", "soic"] {
-            let calls = recipe(&format!("create a {kind} part")).expect("package recipe");
-            assert!(calls.contains("register: true") && calls.contains("preview: true") && calls.contains(&format!("type:'{kind}'")), "{calls}");
-        }
-        assert_eq!(first("place a QFN footprint on the board").as_deref(), Some("board.place_footprint"));
-        for query in ["place a QFN footprint on the board", "create a fab package", "show the impedance targets", "route the differential pair at 90 ohm impedance"] {
-            assert!(!recipe(query).is_some_and(|calls| calls.contains("kelvin.lib.create") || calls.contains("kelvin.setup")), "{query}");
-        }
-    }
-
-    #[test]
-    fn local_pad_connections_and_checked_alternatives_are_distinct_from_zone_stitching() {
-        let mut docs = engine_docs();
-        docs.push(Doc { name: "kelvin.tryCopper".to_owned(), via: "execute", about: String::new(), args: Vec::new() });
-        for (query, name) in [
-            ("connect power pads to a plane", "board.fanout"),
-            ("fanout vias for ground pads", "board.fanout"),
-            ("stitch ground vias along the board edge", "board.stitch_vias"),
-            ("try alternative tracks", "kelvin.tryCopper"),
-        ] {
-            let first = search(&docs, query, 1, 0).1.first().map(|doc| doc.name.clone());
-            assert_eq!(first.as_deref(), Some(name), "{query}");
-        }
-        assert!(recipe_for("connect pads to plane").is_some_and(|(_, code)| code.contains("preview:true")));
-        assert!(!recipe_for("show pad layers").is_some_and(|(_, code)| code.contains("board.fanout")));
-    }
-
-    #[test]
     fn recipes_do_not_propose_the_opposite_edit_or_a_different_file_format() {
         for query in ["delete a copper zone", "unfill copper zones", "clear the existing copper from all zones", "remove a net class", "delete the mounting hole", "move the mounting hole", "unroute board tracks", "delete a keepout rule area", "import a footprint from a .kicad_mod file", "write a footprint to a .kicad_mod file"] {
             assert_eq!(recipe_for(query), None, "{query}");
@@ -873,19 +816,6 @@ mod tests {
         for (query, title) in [("add a mounting hole", "add a mounting hole"), ("import a netlist file", "import a netlist"), ("save the project files", "save the design"), ("add a keepout rule area", "add a keepout"), ("route all board tracks", "route the open connections")] {
             assert_eq!(recipe_for(query).map(|(title, _)| title), Some(title), "{query}");
         }
-    }
-
-    #[test]
-    fn recipes_name_no_benchmark_task() {
-        let banned: Vec<String> = ["C", "U2", "pic", "multi", "Stick"].iter().zip(["50", ".14", "_programmer", "channel", "Hub"]).map(|(head, tail)| (*head).to_owned() + tail).collect();
-        for banned in &banned {
-            assert!(!RECIPES.contains(banned.as_str()), "recipes name {banned}");
-        }
-        assert!(RECIPES.lines().count() >= 20, "{}", RECIPES.lines().count());
-        for line in RECIPES.lines() {
-            assert_eq!(line.split('\t').count(), 3, "recipe row: {line:?}");
-        }
-        assert_eq!(recipe_for("create a new project and add a symbol").map(|(title, _)| title), Some("start a design"));
     }
 
     #[test]

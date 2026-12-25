@@ -116,12 +116,10 @@ pub fn altium_pcb_special_strings_to_kicad_strings(text: &str, overrides: &BTree
     let mut chars: Vec<char> = text.chars().collect();
     let mut pos = chars.len() - 1;
     while pos > 0 {
-        if chars[pos] == '.' && chars[pos - 1] == '\'' {
-            if let Some(apostrophe) = find_from(&chars, '\'', pos + 1) {
-                let special: String = chars[pos + 1..apostrophe].iter().collect();
-                let replacement: Vec<char> = get_variable(&special).chars().collect();
-                chars.splice(pos - 1..apostrophe + 1, replacement);
-            }
+        if chars[pos] == '.' && chars[pos - 1] == '\'' && let Some(apostrophe) = find_from(&chars, '\'', pos + 1) {
+            let special: String = chars[pos + 1..apostrophe].iter().collect();
+            let replacement: Vec<char> = get_variable(&special).chars().collect();
+            chars.splice(pos - 1..apostrophe + 1, replacement);
         }
         pos -= 1;
     }
@@ -132,10 +130,8 @@ pub fn altium_pin_names_to_kicad(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    if let Some(rest) = text.strip_prefix('\\') {
-        if !rest.contains('\\') {
-            return format!("~{{{rest}}}");
-        }
+    if let Some(rest) = text.strip_prefix('\\') && !rest.contains('\\') {
+        return format!("~{{{rest}}}");
     }
     altium_property_to_kicad_string(text)
 }

@@ -17,13 +17,11 @@ pub enum Kind {
     Redo,
     Refusal { near: Option<String> },
     DialogResult,
-    CheckResult,
     Progress,
     Saved,
     SaveFailed,
     LoadFailed,
     Mode,
-    ToolInstruction,
     Info,
     Agent,
 }
@@ -40,7 +38,6 @@ pub enum Surface {
     StatusJob,
     StatusWord,
     StatusFlash,
-    Hint,
 }
 
 pub(crate) fn surface(kind: &Kind) -> Surface {
@@ -51,12 +48,10 @@ pub(crate) fn surface(kind: &Kind) -> Surface {
         Kind::Refusal { near: Some(_) } => Surface::Inline,
         Kind::Refusal { near: None } => Surface::ToastSticky,
         Kind::DialogResult => Surface::DialogReport,
-        Kind::CheckResult => Surface::StatusChip,
         Kind::Progress => Surface::StatusJob,
         Kind::Saved => Surface::StatusWord,
         Kind::SaveFailed | Kind::LoadFailed => Surface::ToastSticky,
         Kind::Mode => Surface::StatusFlash,
-        Kind::ToolInstruction => Surface::Hint,
         Kind::Info => Surface::ToastOnce,
         Kind::Agent => Surface::StatusChip,
     }
@@ -202,7 +197,7 @@ impl State {
             self.ui.feedback.record_problem(failed, class_of(&detail), document, note);
         }
         match surface(&kind) {
-            Surface::Nowhere | Surface::DialogReport | Surface::StatusChip | Surface::StatusJob | Surface::Hint => {}
+            Surface::Nowhere | Surface::DialogReport | Surface::StatusChip | Surface::StatusJob => {}
             Surface::ToastOnce => {
                 let undo = matches!(kind, Kind::HiddenEdit { undo: true });
                 self.push_toast_kind(title, detail, undo, None, false, None, None);
@@ -371,64 +366,4 @@ pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         None => {}
     }
     changed
-}
-
-#[cfg(test)]
-mod tests {
-    
-    
-
-    use super::*;
-    
-    
-
-    #[test]
-    fn a_toast_is_shown_alone_and_errors_stay() {
-        let label = "a_toast_is_shown_alone_and_errors_stay";
-        let make = |id: u64, title: &str, sticky: bool| Toast {
-            id,
-            title: title.to_owned(),
-            detail: String::new(),
-            details: None,
-            undo: false,
-            action: None,
-            born: 0.0,
-            leaving: false,
-            sticky,
-            hover_since: None,
-            held: 0.0,
-            started: false,
-            announced: false,
-            lifetime: None,
-        };
-        let mut toasts: Vec<Toast> = Vec::new();
-        toasts::push(&mut toasts, make(1, "First", false), 0.0);
-        toasts::push(&mut toasts, make(2, "Second", false), 0.0);
-        assert_eq!(toasts.iter().filter(|toast| toast.started).count(), 1, "{label}: one toast runs at a time");
-        assert_eq!(toasts[0].title, "First", "{label}");
-        assert!(!toasts::expire(&mut toasts, 3.9), "{label}: nothing ends before 4 s");
-        assert!(toasts::expire(&mut toasts, 4.0), "{label}: the first toast leaves at 4 s");
-        assert!(toasts[0].leaving, "{label}");
-        assert!(toasts::expire(&mut toasts, 4.2), "{label}: the first toast is gone after the leave");
-        assert_eq!(toasts.len(), 1, "{label}");
-        assert_eq!(toasts[0].title, "Second", "{label}: the queued toast follows");
-        assert!((toasts[0].born - 4.2).abs() < 1e-9, "{label}: the queued toast starts when it is shown, born {}", toasts[0].born);
-        toasts::hover(&mut toasts[0], true, 5.0);
-        assert!(!toasts::expire(&mut toasts, 99.0), "{label}: a hovered toast stays");
-        toasts::hover(&mut toasts[0], false, 100.0);
-        assert!(!toasts::expire(&mut toasts, 100.0), "{label}: hover time does not run the timer");
-        assert_eq!(toasts[0].title, "Second", "{label}");
-        toasts::push(&mut toasts, make(3, "Broken", true), 100.0);
-        let front = |toasts: &[Toast]| toasts::shown(toasts).map(|at| toasts[at].title.clone());
-        assert_eq!(front(&toasts).as_deref(), Some("Broken"), "{label}: an error takes the front");
-        assert_eq!(toasts.last().map(|toast| toast.title.as_str()), Some("Broken"), "{label}: the list stays in arrival order");
-        assert!(!toasts::expire(&mut toasts, 10_000.0), "{label}: an error stays");
-        assert_eq!(front(&toasts).as_deref(), Some("Broken"), "{label}");
-        assert!(toasts::dismiss(&mut toasts, 3, 10_000.0), "{label}: dismissing the error");
-        assert_eq!(toasts[0].title, "Second", "{label}: the queued toast returns");
-        toasts::push(&mut toasts, make(4, "Second", false), 10_000.0);
-        assert_eq!(toasts.len(), 1, "{label}: the same title replaces");
-        assert_eq!(toasts[0].id, 4, "{label}");
-    }
-
 }

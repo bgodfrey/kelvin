@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use kelvin_engine::action::{ActionSource, find_action};
-use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::plan;
@@ -14,6 +13,7 @@ use super::tools;
 use super::tools::select::Modifiers;
 use super::{State, View};
 
+#[cfg(test)]
 pub(super) const NO_EFFECT: &[(&str, &str)] = &[
     ("common.Control.openWithTextEditor", "only the tools of the footprint editor and the symbol editor handle it"),
     ("common.Control.openDirectory", "only the tools of the footprint editor and the symbol editor handle it"),
@@ -82,7 +82,7 @@ fn select_under_cursor(s: &mut State) {
 fn increment_texts(s: &mut State, delta: i32, part: &str) {
     let ids: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
     if !ids.is_empty() {
-        s.engine_call(Call { command: "board_text.increment".into(), args: json!({ "ids": ids, "delta": delta, "part": part }) });
+        s.run_command("board_text.increment", json!({ "ids": ids, "delta": delta, "part": part }));
     }
 }
 

@@ -1,8 +1,8 @@
 use serde_json::json;
 
+use super::sheet_fixture_tests::{FONT, open_sheet, write_sheet};
 use super::Engine;
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 
 fn open(name: &str, second: &str) -> Engine {
     open_with(name, second, "")
@@ -11,12 +11,7 @@ fn open(name: &str, second: &str) -> Engine {
 fn open_with(name: &str, second: &str, sheets: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("core-bom-{name}"));
     if !sheets.is_empty() {
-        std::fs::write(
-            dir.join("s.kicad_sch"),
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))
-",
-        )
-        .unwrap();
+        write_sheet(&dir.join("s.kicad_sch"), "cccccccc-0000-4000-8000-0000000000ff", "", "");
     }
     let symbol = |reference: &str, y: u32, uuid: u32| {
         format!(
@@ -26,19 +21,12 @@ fn open_with(name: &str, second: &str, sheets: &str) -> Engine {
              (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (reference \"{reference}\") (unit 1)))))"
         )
     };
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Device:R\" \
-             (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \
-             (property \"Value\" \"R\" (at 0 0 0) {FONT}))) {} {} {sheets} (embedded_fonts no))\n",
-            symbol("R1", 50, 20),
-            symbol(second, 60, 21),
-        ),
+    open_sheet(
+        &dir.join("t.kicad_sch"),
+        "aaaaaaaa-0000-4000-8000-0000000000ff",
+        &format!("(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) (property \"Value\" \"R\" (at 0 0 0) {FONT}))"),
+        &format!("{} {} {sheets}", symbol("R1", 50, 20), symbol(second, 60, 21)),
     )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
 #[test]

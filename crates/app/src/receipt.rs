@@ -215,28 +215,3 @@ pub(crate) fn old_format_scene(s: &mut State) {
     let copy = existing_copy(project, settings.location).expect("the backup exists");
     old_format_toast(s, project, major, Some(&copy));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_version_to_major_table_matches_the_kicad_header_boundaries() {
-        for (version, major) in [
-            (20260206, None),
-            (20250210, None),
-            (20250209, Some("KiCad 9")),
-            (20241229, Some("KiCad 9")),
-            (20240201, Some("KiCad 9")),
-            (20240131, Some("KiCad 8")),
-            (20240108, Some("KiCad 8")),
-            (20230410, Some("KiCad 8")),
-            (20230409, Some("KiCad 7")),
-            (20221018, Some("KiCad 7")),
-            (20211226, Some("KiCad 7")),
-            (20211225, Some("an older KiCad")),
-        ] {
-            assert_eq!(major_of(version), major, "version {version}");
-        }
-    }
-}

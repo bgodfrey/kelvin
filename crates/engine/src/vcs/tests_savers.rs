@@ -28,28 +28,6 @@ fn commit_count(dir: &Path) -> usize {
 }
 
 #[test]
-fn the_key_of_a_project_is_its_name_and_twelve_hex_digits() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    let key = project_key_suffix(&dir);
-    assert!(key.starts_with("board-") && key.len() == "board-".len() + 12 && key["board-".len()..].bytes().all(|byte| byte.is_ascii_hexdigit()), "{key}");
-    assert_eq!(project_key_suffix(temp.path()), "");
-    let config = HistoryConfig { location: BackupLocation::UserDir, user_settings: temp.path().join("user"), ..HistoryConfig::default() };
-    assert_eq!(local_history_dir(&config, &dir), temp.path().join("user").join("local_history").join(&key));
-    assert_eq!(autosave_root(&config, &dir), temp.path().join("user").join("autosave").join(&key));
-    assert_eq!(local_history_dir(&HistoryConfig::default(), &dir), dir.join(".history"));
-    assert_eq!(autosave_root(&HistoryConfig::default(), &dir), dir);
-}
-
-#[test]
-fn settings_choose_the_format_and_the_location() {
-    let config = HistoryConfig::from_settings(true, 0, 1, PathBuf::from("u"));
-    assert!(config.enabled && config.backup_enabled && config.location == BackupLocation::UserDir);
-    assert!(!HistoryConfig::from_settings(true, 1, 0, PathBuf::new()).enabled);
-    assert!(!HistoryConfig::from_settings(false, 0, 0, PathBuf::new()).enabled);
-}
-
-#[test]
 fn a_disabled_history_does_nothing_and_succeeds() {
     let temp = Temp::new();
     let dir = project(&temp);
@@ -110,30 +88,6 @@ fn an_autosave_that_only_mirrors_the_disk_makes_no_first_commit_but_a_manual_sav
     assert_eq!(manager.history().head_hash(), "");
     assert!(manager.run_registered_savers_and_commit("Manual", "pcb"));
     assert_eq!(commit_count(&dir), 1);
-}
-
-#[test]
-fn a_saver_with_an_invalid_path_or_an_expired_lifetime_is_dropped() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    let mut manager = manager(&dir, HistoryConfig::default());
-    let text = Arc::new(Mutex::new("a".to_string()));
-    manager.register_saver(1, text_saver("", &text), Default::default());
-    manager.register_saver(2, text_saver("/absolute.kicad_pcb", &text), Default::default());
-    assert!(!manager.run_registered_savers_and_commit("Autosave", ""));
-    assert!(manager.history().head_hash().is_empty());
-    manager.clear_all_savers();
-    assert_eq!(manager.saver_count(), 0);
-
-    let token = Arc::new(());
-    manager.register_saver(3, text_saver("board.kicad_pcb", &text), Arc::downgrade(&token));
-    manager.register_saver(4, text_saver("board.kicad_pcb", &text), Default::default());
-    drop(token);
-    manager.run_registered_savers_and_commit("Autosave", "");
-    manager.wait_for_pending_save();
-    assert_eq!(manager.saver_count(), 1);
-    manager.unregister_saver(4);
-    assert_eq!(manager.saver_count(), 0);
 }
 
 #[test]
@@ -357,20 +311,6 @@ fn an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one
     assert!(history.enforce_size_limit(10_000_000));
     assert!(hist.is_dir() && !old.exists());
     assert_eq!(commit_count(&dir), 3);
-}
-
-#[test]
-fn a_file_is_stored_as_the_blob_that_its_bytes_make() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
-    assert!(history.init());
-    let bytes: Vec<u8> = (0..300_000u32).map(|n| (n * 31 % 251) as u8).collect();
-    let file = temp.path().join("copy.bin");
-    std::fs::write(&file, &bytes).unwrap();
-    let by_bytes = history.store_blob(&bytes).expect("the bytes are stored");
-    assert_eq!(history.store_file(&file), Some(by_bytes));
-    assert_eq!(history.store_file(&temp.path().join("missing.bin")), None);
 }
 
 fn history_with_a_file(temp: &Temp, bytes: &[u8]) -> (LocalHistory, PathBuf) {

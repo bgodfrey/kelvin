@@ -44,21 +44,7 @@ pub enum PageOption {
     SubsequentPages,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HAlign {
-    #[default]
-    Left,
-    Center,
-    Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum VAlign {
-    Top,
-    #[default]
-    Center,
-    Bottom,
-}
+pub use crate::font::{HAlign, VAlign};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {

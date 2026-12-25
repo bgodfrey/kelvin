@@ -165,7 +165,7 @@ mod tests {
     use super::literal_code;
     use crate::session::Session;
 
-    const BOARD: &str = "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))";
+    use crate::replay::EMPTY_BOARD as BOARD;
     const LITERAL: &str = "return kelvin.setup({constraints: {min_clearance_mm: 0.35}, text_variables: {REV: 'kv-marker'}});";
 
     fn project(name: &str) -> PathBuf {

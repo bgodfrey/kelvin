@@ -2,6 +2,7 @@ from kipy.proto.board import board_types_pb2 as proto
 from kipy.proto.common.types import base_types_pb2 as base
 
 from . import _constants as C
+from . import _wire
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from ._layer_ids import IsBackLayer, IsFrontLayer, IsNonCopperLayer
 from ._layers import layer_from_proto, layer_to_proto
@@ -279,61 +280,6 @@ CUSTOM_ZONE_FIELD = 14
 CUSTOM_NAME_FIELD = 15
 
 
-def _read_varint(data, position):
-    value = shift = 0
-    while True:
-        byte = data[position]
-        position += 1
-        value |= (byte & 0x7F) << shift
-        shift += 7
-        if not byte & 0x80:
-            return value, position
-
-
-def unknown_values(message):
-    data = message.SerializeToString()
-    position = 0
-    values = []
-    while position < len(data):
-        tag, position = _read_varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            value, position = _read_varint(data, position)
-        elif kind == 2:
-            size, position = _read_varint(data, position)
-            value = data[position : position + size]
-            position += size
-        elif kind == 1:
-            value = data[position : position + 8]
-            position += 8
-        elif kind == 5:
-            value = data[position : position + 4]
-            position += 4
-        else:
-            break
-        values.append((tag >> 3, kind, value))
-    return values
-
-
-def append_unknown(message, number, value):
-    out = bytearray()
-
-    def varint(item):
-        while item > 0x7F:
-            out.append((item & 0x7F) | 0x80)
-            item >>= 7
-        out.append(item)
-
-    if isinstance(value, int):
-        varint(number << 3)
-        varint(value)
-    else:
-        varint((number << 3) | 2)
-        varint(len(value))
-        out.extend(value)
-    message.MergeFromString(bytes(out))
-
-
 def unpack(message):
     from ._lset import LSET
 
@@ -341,7 +287,7 @@ def unpack(message):
     model.mode = MODE_FROM_PROTO.get(message.type, 0)
     model.layer_set = LSET._from([layer_from_proto(layer) for layer in message.layers])
     model.orientation = EDA_ANGLE(message.angle.value_degrees)
-    for number, _kind, value in unknown_values(message):
+    for number, _, value, _ in _wire.fields(message.SerializeToString()):
         if number == CUSTOM_ZONE_FIELD:
             model.custom_shape_in_zone = value
         elif number == CUSTOM_NAME_FIELD:
@@ -460,9 +406,9 @@ def pack(model, message=None):
     _pack_outer(model.front, message.front_outer_layers)
     _pack_outer(model.back, message.back_outer_layers)
     if model.custom_shape_in_zone:
-        append_unknown(message, CUSTOM_ZONE_FIELD, int(model.custom_shape_in_zone))
+        _wire.append_varint(message, CUSTOM_ZONE_FIELD, int(model.custom_shape_in_zone))
     if model.custom_name:
-        append_unknown(message, CUSTOM_NAME_FIELD, model.custom_name.encode("utf-8"))
+        message.MergeFromString(_wire.bytes_field(CUSTOM_NAME_FIELD, model.custom_name.encode("utf-8")))
     return message
 
 

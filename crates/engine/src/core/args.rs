@@ -322,201 +322,128 @@ impl Args {
         self.values.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no argument `{name}` in the table")).1.as_ref()
     }
 
+    fn read<'a, T>(&'a self, name: &str, wanted: &str, of: impl FnOnce(&'a ArgValue) -> Option<T>) -> Option<T> {
+        self.get(name).map(|value| of(value).unwrap_or_else(|| panic!("argument `{name}` is {value:?}, not {wanted}")))
+    }
+
     pub fn declares(&self, name: &str) -> bool {
         self.values.iter().any(|(n, _)| *n == name)
     }
 
-    pub fn id(&self, name: &str) -> Kiid {
-        match self.get(name) {
-            Some(ArgValue::Id(id)) => *id,
-            other => panic!("argument `{name}` is {other:?}, not an id"),
-        }
-    }
-
-    pub fn ids(&self, name: &str) -> &[Kiid] {
-        match self.get(name) {
-            Some(ArgValue::Ids(ids)) => ids,
-            other => panic!("argument `{name}` is {other:?}, not a list of ids"),
-        }
+    pub fn opt_text(&self, name: &str) -> Option<&str> {
+        self.read(name, "text", |value| if let ArgValue::Text(text) = value { Some(text.as_str()) } else { None })
     }
 
     pub fn text(&self, name: &str) -> &str {
-        self.opt_text(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_text(&self, name: &str) -> Option<&str> {
-        match self.get(name) {
-            Some(ArgValue::Text(text)) => Some(text),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not text"),
-        }
-    }
-
-    pub fn texts(&self, name: &str) -> &[String] {
-        match self.get(name) {
-            Some(ArgValue::Texts(texts)) => texts,
-            None => &[],
-            other => panic!("argument `{name}` is {other:?}, not a list of text"),
-        }
-    }
-
-    pub fn int(&self, name: &str) -> i64 {
-        match self.get(name) {
-            Some(ArgValue::Integer(value)) => *value,
-            other => panic!("argument `{name}` is {other:?}, not an integer"),
-        }
-    }
-
-    pub fn json(&self, name: &str) -> &Value {
-        self.opt_json(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
-    }
-
-    pub fn opt_json(&self, name: &str) -> Option<&Value> {
-        match self.get(name) {
-            Some(ArgValue::Json(value)) => Some(value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a JSON value"),
-        }
-    }
-
-    pub fn number(&self, name: &str) -> f64 {
-        match self.get(name) {
-            Some(ArgValue::Number(value)) => *value,
-            other => panic!("argument `{name}` is {other:?}, not a number"),
-        }
-    }
-
-    pub fn opt_number(&self, name: &str) -> Option<f64> {
-        match self.get(name) {
-            Some(ArgValue::Number(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a number"),
-        }
-    }
-
-    pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
-        match self.get(name) {
-            Some(ArgValue::Box(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a box"),
-        }
+        given(name, self.opt_text(name))
     }
 
     pub fn opt_int(&self, name: &str) -> Option<i64> {
-        match self.get(name) {
-            Some(ArgValue::Integer(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not an integer"),
-        }
+        self.read(name, "an integer", |value| if let ArgValue::Integer(number) = value { Some(*number) } else { None })
     }
 
-    pub fn length(&self, name: &str) -> i32 {
-        match self.get(name) {
-            Some(ArgValue::Length(value)) => *value,
-            other => panic!("argument `{name}` is {other:?}, not a length"),
-        }
+    pub fn int(&self, name: &str) -> i64 {
+        given(name, self.opt_int(name))
+    }
+
+    pub fn opt_json(&self, name: &str) -> Option<&Value> {
+        self.read(name, "a JSON value", |value| if let ArgValue::Json(json) = value { Some(json) } else { None })
+    }
+
+    pub fn json(&self, name: &str) -> &Value {
+        given(name, self.opt_json(name))
+    }
+
+    pub fn opt_number(&self, name: &str) -> Option<f64> {
+        self.read(name, "a number", |value| if let ArgValue::Number(number) = value { Some(*number) } else { None })
+    }
+
+    pub fn number(&self, name: &str) -> f64 {
+        given(name, self.opt_number(name))
+    }
+
+    pub fn opt_box(&self, name: &str) -> Option<[i64; 4]> {
+        self.read(name, "a box", |value| if let ArgValue::Box(corners) = value { Some(*corners) } else { None })
     }
 
     pub fn opt_length(&self, name: &str) -> Option<i32> {
-        match self.get(name) {
-            Some(ArgValue::Length(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a length"),
-        }
+        self.read(name, "a length", |value| if let ArgValue::Length(length) = value { Some(*length) } else { None })
+    }
+
+    pub fn length(&self, name: &str) -> i32 {
+        given(name, self.opt_length(name))
     }
 
     pub fn opt_id(&self, name: &str) -> Option<Kiid> {
-        match self.get(name) {
-            Some(ArgValue::Id(id)) => Some(*id),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not an id"),
-        }
+        self.read(name, "an id", |value| if let ArgValue::Id(id) = value { Some(*id) } else { None })
+    }
+
+    pub fn id(&self, name: &str) -> Kiid {
+        given(name, self.opt_id(name))
     }
 
     pub fn opt_ids(&self, name: &str) -> Option<&[Kiid]> {
-        match self.get(name) {
-            Some(ArgValue::Ids(ids)) => Some(ids),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a list of ids"),
-        }
+        self.read(name, "a list of ids", |value| if let ArgValue::Ids(ids) = value { Some(ids.as_slice()) } else { None })
     }
 
-    pub fn bool(&self, name: &str) -> bool {
-        self.opt_bool(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    pub fn ids(&self, name: &str) -> &[Kiid] {
+        given(name, self.opt_ids(name))
     }
 
     pub fn opt_bool(&self, name: &str) -> Option<bool> {
-        match self.get(name) {
-            Some(ArgValue::Bool(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a boolean"),
-        }
+        self.read(name, "a boolean", |value| if let ArgValue::Bool(flag) = value { Some(*flag) } else { None })
     }
 
-    pub fn point(&self, name: &str) -> [i64; 2] {
-        self.opt_point(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    pub fn bool(&self, name: &str) -> bool {
+        given(name, self.opt_bool(name))
     }
 
     pub fn opt_point(&self, name: &str) -> Option<[i64; 2]> {
-        match self.get(name) {
-            Some(ArgValue::Point(value)) => Some(*value),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not a point"),
-        }
+        self.read(name, "a point", |value| if let ArgValue::Point(point) = value { Some(*point) } else { None })
     }
 
-    pub fn v2(&self, name: &str) -> V2 {
-        let point = self.point(name);
-        V2::new(point[0] as i32, point[1] as i32)
-    }
-
-    pub fn opt_v2(&self, name: &str) -> Option<V2> {
-        self.opt_point(name).map(|point| V2::new(point[0] as i32, point[1] as i32))
-    }
-
-    pub fn points(&self, name: &str) -> &[[i64; 2]] {
-        match self.get(name) {
-            Some(ArgValue::Points(points)) => points,
-            other => panic!("argument `{name}` is {other:?}, not a list of points"),
-        }
-    }
-
-    pub fn points_v2(&self, name: &str) -> Vec<V2> {
-        self.points(name).iter().map(|point| V2::new(point[0] as i32, point[1] as i32)).collect()
-    }
-
-    pub fn opt_anchors(&self, name: &str) -> &[Anchor] {
-        match self.get(name) {
-            Some(ArgValue::Anchors(anchors)) => anchors,
-            None => &[],
-            other => panic!("argument `{name}` is {other:?}, not a list of anchors"),
-        }
-    }
-
-    pub fn anchor(&self, name: &str) -> &Anchor {
-        self.opt_anchor(name).unwrap_or_else(|| panic!("argument `{name}` has no value"))
+    pub fn point(&self, name: &str) -> [i64; 2] {
+        given(name, self.opt_point(name))
     }
 
     pub fn opt_anchor(&self, name: &str) -> Option<&Anchor> {
-        match self.get(name) {
-            Some(ArgValue::Anchor(anchor)) => Some(anchor),
-            None => None,
-            other => panic!("argument `{name}` is {other:?}, not an anchor"),
-        }
+        self.read(name, "an anchor", |value| if let ArgValue::Anchor(anchor) = value { Some(anchor) } else { None })
+    }
+
+    pub fn anchor(&self, name: &str) -> &Anchor {
+        given(name, self.opt_anchor(name))
+    }
+
+    pub fn v2(&self, name: &str) -> V2 {
+        given(name, self.opt_v2(name))
+    }
+
+    pub fn opt_v2(&self, name: &str) -> Option<V2> {
+        self.opt_point(name).map(to_v2)
+    }
+
+    pub fn texts(&self, name: &str) -> &[String] {
+        self.read(name, "a list of text", |value| if let ArgValue::Texts(texts) = value { Some(texts.as_slice()) } else { None }).unwrap_or_default()
+    }
+
+    pub fn points(&self, name: &str) -> &[[i64; 2]] {
+        given(name, self.read(name, "a list of points", |value| if let ArgValue::Points(points) = value { Some(points.as_slice()) } else { None }))
+    }
+
+    pub fn points_v2(&self, name: &str) -> Vec<V2> {
+        self.points(name).iter().copied().map(to_v2).collect()
+    }
+
+    pub fn opt_anchors(&self, name: &str) -> &[Anchor] {
+        self.read(name, "a list of anchors", |value| if let ArgValue::Anchors(anchors) = value { Some(anchors.as_slice()) } else { None }).unwrap_or_default()
     }
 
     pub fn anchors(&self, name: &str) -> &[Anchor] {
-        match self.get(name) {
-            Some(ArgValue::Anchors(anchors)) => anchors,
-            other => panic!("argument `{name}` is {other:?}, not a list of anchors"),
-        }
+        self.opt_anchors(name)
     }
 
     pub fn field_edits(&self, name: &str) -> &[FieldEdit] {
-        match self.get(name) {
-            Some(ArgValue::FieldEdits(edits)) => edits,
-            other => panic!("argument `{name}` is {other:?}, not a list of field edits"),
-        }
+        given(name, self.read(name, "a list of field edits", |value| if let ArgValue::FieldEdits(edits) = value { Some(edits.as_slice()) } else { None }))
     }
 
     pub fn with_text(&self, name: &str, text: &str) -> Args {
@@ -528,6 +455,20 @@ impl Args {
         }
         args
     }
+}
+
+pub(super) fn set_if_given<T>(slot: &mut T, value: Option<T>) {
+    if let Some(value) = value {
+        *slot = value;
+    }
+}
+
+fn given<T>(name: &str, value: Option<T>) -> T {
+    value.unwrap_or_else(|| panic!("argument `{name}` has no value"))
+}
+
+fn to_v2([x, y]: [i64; 2]) -> V2 {
+    V2::new(x as i32, y as i32)
 }
 
 pub(super) fn missing_document(names: &[String], kind: &str) -> CommandError {
@@ -582,19 +523,20 @@ pub(super) fn document_arg(design: &Design, args: &Args) -> Result<(DocId, Optio
 }
 
 pub(super) fn schematic_document_for_commit(commit: &mut Commit, args: &Args) -> Result<DocId, CommandError> {
-    let (doc, inferred) = schematic_document_arg(commit.design(), args)?;
-    if let Some(name) = inferred {
-        commit.output(json!({ "document": name }));
-    }
-    Ok(doc)
+    let found = schematic_document_arg(commit.design(), args)?;
+    Ok(told_document(commit, found))
 }
 
 pub(super) fn document_for_commit(commit: &mut Commit, args: &Args) -> Result<DocId, CommandError> {
-    let (doc, inferred) = document_arg(commit.design(), args)?;
+    let found = document_arg(commit.design(), args)?;
+    Ok(told_document(commit, found))
+}
+
+fn told_document(commit: &mut Commit, (doc, inferred): (DocId, Option<String>)) -> DocId {
     if let Some(name) = inferred {
         commit.output(json!({ "document": name }));
     }
-    Ok(doc)
+    doc
 }
 
 fn parse_field_edit(value: &Value) -> Result<FieldEdit, Vec<Problem>> {
@@ -630,14 +572,13 @@ fn parse_field_edit(value: &Value) -> Result<FieldEdit, Vec<Problem>> {
     }
 }
 
-fn checked_coordinate(value: i64) -> Result<i64, Vec<Problem>> {
-    i32::try_from(value)
-        .map(i64::from)
-        .map_err(|_| invalid(format!("{value} nm does not fit a board coordinate; a length is at most 2147483647 nm"), "a length of at most 2147483647 nm"))
+fn parse_length(value: &Value) -> Result<i32, Vec<Problem>> {
+    let nm = parse_integer(value)?;
+    i32::try_from(nm).map_err(|_| invalid(format!("{nm} nm does not fit a board coordinate; a length is at most 2147483647 nm"), "a length of at most 2147483647 nm"))
 }
 
 fn parse_coordinate(value: &Value) -> Result<i64, Vec<Problem>> {
-    parse_integer(value).and_then(checked_coordinate)
+    parse_length(value).map(i64::from)
 }
 
 fn parse_point(value: &Value) -> Result<[i64; 2], Vec<Problem>> {
@@ -693,12 +634,7 @@ fn parse_value(def: &ArgDef, value: &Value) -> Result<ArgValue, Vec<Problem>> {
             each(list, parse_text).map(ArgValue::Texts)
         }
         ArgKind::Integer => parse_integer(value).map(ArgValue::Integer),
-        ArgKind::Length => {
-            let value = parse_integer(value)?;
-            i32::try_from(value)
-                .map(ArgValue::Length)
-                .map_err(|_| invalid(format!("{value} nm does not fit a board coordinate; a length is at most 2147483647 nm"), "a length of at most 2147483647 nm"))
-        }
+        ArgKind::Length => parse_length(value).map(ArgValue::Length),
         ArgKind::Json => Ok(ArgValue::Json(value.clone())),
         ArgKind::Box => {
             let list = value.as_array().filter(|list| list.len() == 4).ok_or_else(|| wrong("[x1, y1, x2, y2]", value))?;

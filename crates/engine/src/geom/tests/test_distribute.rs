@@ -22,12 +22,7 @@ fn distribute_gaps_cases() {
     check_deltas(&get_deltas_for_distribute_by_gaps(&[(-100, 0), (0, 100), (0, 100), (300, 400)]), &[0, 33, 167, 0]);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -43,11 +38,6 @@ fn distribute_points_cases() {
     check_deltas(&get_deltas_for_distribute_by_points(&[0, 0, 0, 100]), &[0, 33, 67, 0]);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 

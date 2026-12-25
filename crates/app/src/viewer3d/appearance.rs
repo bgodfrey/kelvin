@@ -13,7 +13,7 @@ use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, Layer
 use kelvin_engine::settings::layer_id::map_3d_layer_to_pcb_layer;
 use kelvin_engine::settings::json_settings::JsonSettings;
 use kelvin_engine::settings::layer_ids::*;
-use rune::{Align, Cursor, El, Key, Side, col, el, row, spacer, text, text_input};
+use rune::{Align, Cursor, El, Side, col, el, row, spacer, text};
 use rune_kit::{RadioItem, glyphs};
 
 use super::{Parts, Viewer3d, switcher::preset_label};
@@ -24,8 +24,17 @@ use crate::shell::layers_panel::{check_row, disclosure};
 use crate::shell::{State, View, icons};
 use crate::theme::{motion, radius, space, text as ty};
 use crate::shell::feedback::Kind;
+use super::named_save::{NamedSave, save_row};
 
-pub const WIDTH: f32 = 240.0;
+static PRESET: NamedSave = NamedSave {
+    key: "preset3d",
+    noun: "layer preset",
+    label: "Layer preset name",
+    save: State::save_layer_preset_3d,
+    edit: |s| &mut s.viewer3d.preset_name,
+    caption: |caption, label| caption.truncate().help_when_truncated(label),
+};
+
 const SWATCH: f32 = 14.0;
 
 const IN_STACKUP_COLORS: [i32; 8] = [
@@ -481,58 +490,6 @@ fn preset_row(s: &State, name: &str, current: bool, removable: bool) -> El {
         }))
 }
 
-fn save_row(s: &State) -> El {
-    let c = &s.theme.c;
-    let name = s.viewer3d.preset_name.text.trim().to_owned();
-    let exists = s.viewer3d.cfg.find_preset(&name).is_some();
-    let label = match (name.is_empty(), exists) {
-        (true, _) => "Save layer preset".to_owned(),
-        (false, true) => format!("Overwrite {name}"),
-        (false, false) => format!("Save {name}"),
-    };
-    let input = text_input(&s.viewer3d.preset_name, ty::LABEL).color(c.ink)
-        .key("preset3d-name")
-        .label("Layer preset name")
-        .placeholder("Layer preset name", c.ink_muted.alpha(0.7))
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .px(8.0)
-        .py(4.0)
-        .radius(radius::KEYCAP)
-        .fill(c.well)
-        .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
-        .on_edit(|s: &mut State| &mut s.viewer3d.preset_name)
-        .on_input_key(|s: &mut State, ev, _| match ev.key {
-            Key::Enter => {
-                s.save_layer_preset_3d();
-                true
-            }
-            _ => false,
-        });
-    col().gap(4.0)
-        .px(8.0)
-        .pb(4.0)
-        .child(row().h(28.0).child(input))
-        .child(
-            el().key("preset3d-save")
-                .h(28.0)
-                .px(12.0)
-                .center()
-                .radius(radius::TIP)
-                .fill(c.well)
-                .border(0.5, c.edge)
-                .hover(c.hover)
-                .press(c.pressed)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(label.clone())
-                .on_press(|s: &mut State| s.save_layer_preset_3d())
-                .child(text(label.clone()).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink }).truncate().help_when_truncated(label)),
-        )
-}
-
 fn presets(s: &State, adapter: &BoardAdapter) -> El {
     let current = adapter.cfg.current_layer_preset.as_str();
     let user = adapter.cfg.layer_presets.0.iter().map(|preset| preset_row(s, &preset.name, current == preset.name, true));
@@ -548,7 +505,7 @@ fn presets(s: &State, adapter: &BoardAdapter) -> El {
                 .child(preset_row(s, FOLLOW_PCB, current == FOLLOW_PCB, false))
                 .child(preset_row(s, FOLLOW_PLOT_SETTINGS, current == FOLLOW_PLOT_SETTINGS, false))
                 .children(user)
-                .child(save_row(s))
+                .child(save_row(&s.theme.c, &s.viewer3d.preset_name, |name| s.viewer3d.cfg.find_preset(name).is_some(), &PRESET))
         }))
 }
 

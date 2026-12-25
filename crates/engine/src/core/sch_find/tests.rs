@@ -53,11 +53,7 @@ fn sch_find_match_cases() {
                 assert!(search("R\\d", Mode::Regex, true).matches("R1"));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 
@@ -79,11 +75,7 @@ fn sch_find_replace_cases() {
                 assert_eq!(replaced("ABC", "b", "-", Mode::Regex, false), ("A-C".to_string(), true));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 fn replacing(found: &Value, find: &str, replacement: &str) -> Value {

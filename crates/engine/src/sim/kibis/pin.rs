@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim/kibis/kibis.cpp (the SPICE writers and the Ku and Kd extraction of KIBIS_PIN).
 
 use crate::sim::simulator::ngspice::{Ngspice, Session};
-use crate::sim::{Reporter, Severity, SimError};
+use crate::sim::{Reporter, Severity, SimError, files};
 
 use super::ibis_parser::stod;
 use super::ibis_types::{IbisCorner, IbisModelType, IbisWaveform, double_to_string};
@@ -328,7 +328,20 @@ fn add_die(model: &KibisModel, param: &KibisParameter, index: i32) -> String {
     simul
 }
 
+fn get_ku_kd_from_vectors(simul: &str) -> Result<KuKd, SimError> {
+    let circuit = simul.split(".control").next().unwrap_or_default();
+    let results = Ngspice::locate()?.run(&Session { netlist: format!("{circuit}.end\n"), ..Session::default() })?;
+    let [t, ku, kd] = ["time", "v(ku)", "v(kd)"].map(|name| results.get_real_vector(name, None));
+    if t.is_empty() || ku.len() != t.len() || kd.len() != t.len() {
+        return Err(SimError(format!("ngspice did not solve the IBIS driver.\n{}", results.log)));
+    }
+    Ok(KuKd { t, ku, kd })
+}
+
 fn get_ku_kd_from_file(simul: &str, cache_dir: &str, reporter: &mut Reporter) -> Result<KuKd, SimError> {
+    if files::served() {
+        return get_ku_kd_from_vectors(simul);
+    }
     let output_file_name = format!("{cache_dir}temp_output.spice");
     if std::fs::remove_file(&output_file_name).is_err() {
         reporter.report("Cannot remove temporary output file", Severity::Warning);

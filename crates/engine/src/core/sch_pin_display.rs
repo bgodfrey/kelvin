@@ -3,10 +3,10 @@
 use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::Item;
 use super::sch_change_symbols::append_lib_symbol;
 use super::CommandError;
 
@@ -34,26 +34,15 @@ fn symbol_pin_display(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 pub(super) fn set_pin_display(commit: &mut Commit, id: Kiid, numbers: Option<bool>, names: Option<bool>) -> Result<(), CommandError> {
     let doc = commit.find(id)?;
     let design = commit.design();
-    let found = match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-            _ => None,
-        }),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
-    let Some(mut symbol) = found else {
+    let Some(mut symbol) = design.sch_symbol(doc, id).cloned() else {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol")));
     };
     let name = symbol.sch_symbol_library_name();
     let Some(mut lib) = design.screen(doc).lib_symbols.get(&name).cloned() else {
         return Err(CommandError::argument("id", format!("{id} has no library symbol")));
     };
-    if let Some(numbers) = numbers {
-        lib.show_pin_numbers = numbers;
-    }
-    if let Some(names) = names {
-        lib.show_pin_names = names;
-    }
+    set_if_given(&mut lib.show_pin_numbers, numbers);
+    set_if_given(&mut lib.show_pin_names, names);
     let shared = design.screen(doc).items.iter().any(|item| matches!(item, SchItem::Symbol(other) if other.uuid != id && other.sch_symbol_library_name() == name));
     if shared {
         append_lib_symbol(commit, doc, &mut symbol, lib)?;

@@ -120,7 +120,7 @@ pub fn bindings() -> Vec<Binding> {
     let binding = |(id, label, key): (&'static str, &str, &str)| {
         let keys = Keybind::new(if id == TOGGLE_VIEW { key } else { "" });
         let label = if id == DELETE { "Delete Plan Items" } else { label };
-        Binding { action: Action::Command(id), id, command: None, name: label.to_owned(), group: "Routing plan", scope: Scope::Board, keys }
+        Binding { action: Action::Command(id), id, name: label.to_owned(), group: "Routing plan", scope: Scope::Board, keys }
     };
     if compatible() { ACTIONS.into_iter().map(binding).collect() } else { Vec::new() }
 }

@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::sch::erc::describe::Units;
 use serde_json::Value;
+
+use crate::fs_util::{copy_folder_files, has_extension, is_lock_file, kicad_ref, oracle_root};
 
 type Key = (String, String, String, bool, Vec<(String, String, String, String)>);
 
@@ -79,20 +81,14 @@ pub(crate) fn report_differences(expected: &Value, written: &Value, work: &Path)
 
 pub fn compare(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let oracle_root = oracle_root();
     let work = oracle_root.join("erc-work").join(super::run_name("gate"));
     let masks = Masks::new(&oracle_root);
     let mut tally = Tally::default();
     let mut without_oracle = Vec::new();
     let mut refused = Vec::new();
-    for design in super::corpus(&["kicad_sch"]) {
-        let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
-        let name = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !name.contains(f)) {
-            continue;
-        }
-        let oracle = oracle_root.join("erc").join(relative).with_extension("json");
+    for (design, name) in crate::corpus_cases(&["kicad_sch"], filter) {
+        let oracle = oracle_root.join("erc").join(&name).with_extension("json");
         let Ok(text) = fs::read_to_string(&oracle) else {
             if crate::oracle_run::kicad_refuses(&design) {
                 refused.push(name);
@@ -220,22 +216,15 @@ const UNREAD_EXTENSIONS: [&str; 18] =
     ["kicad_pcb", "step", "stp", "wrl", "gbr", "drl", "png", "jpg", "jpeg", "pdf", "svg", "zip", "gz", "7z", "ps", "dxf", "idf", "emn"];
 
 fn copy_project(design: &Path, work: &Path) {
-    let _ = fs::remove_dir_all(work);
-    fs::create_dir_all(work).expect("create work directory");
+    copy_folder_files(design, work, is_copied);
     let project_dir = design.parent().expect("a file has a directory");
-    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
-        if entry.path().is_file() && is_copied(&entry.path()) {
-            fs::copy(entry.path(), work.join(entry.file_name())).expect("copy project file");
-        }
-    }
     for name in referenced_subdirectories(project_dir) {
         copy_dir(&project_dir.join(&name), &work.join(&name));
     }
 }
 
 fn is_copied(file: &Path) -> bool {
-    let unread = file.extension().and_then(|e| e.to_str()).is_some_and(|e| UNREAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
-    !unread && !file.file_name().is_some_and(|name| name.to_string_lossy().starts_with('~'))
+    !has_extension(file, &UNREAD_EXTENSIONS) && !is_lock_file(file)
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -282,18 +271,15 @@ fn copies_subdirectories(design: &Path) -> bool {
 
 pub fn oracle(args: &[&str]) -> ExitCode {
     let filter = args.first().copied();
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let oracle_root = oracle_root();
     let work = oracle_root.join("erc-work").join(super::run_name("oracle"));
     let (mut stored, mut failed) = (0, Vec::new());
-    for design in super::corpus(&["kicad_sch"]) {
-        let relative = design.strip_prefix(&ref_root).expect("corpus files are under the reference root");
-        let name = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !name.contains(f)) || !copies_subdirectories(&design) {
+    for (design, name) in crate::corpus_cases(&["kicad_sch"], filter) {
+        if !copies_subdirectories(&design) {
             continue;
         }
-        let out = oracle_root.join("erc").join(relative).with_extension("json");
-        let former = oracle_root.join("erc-work").join("top-level-oracle").join(relative).with_extension("json");
+        let out = oracle_root.join("erc").join(&name).with_extension("json");
+        let former = oracle_root.join("erc-work").join("top-level-oracle").join(&name).with_extension("json");
         if out.exists() && !former.exists() {
             fs::create_dir_all(former.parent().expect("a file has a directory")).expect("create the former-oracle directory");
             fs::rename(&out, &former).expect("move the former oracle file");
@@ -453,8 +439,8 @@ pub fn proof(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set"));
+    let ref_root = kicad_ref();
+    let oracle_root = oracle_root();
     let Some(design) = super::corpus(&["kicad_sch"]).into_iter().find(|d| d.to_string_lossy().replace('\\', "/").contains(filter)) else {
         eprintln!("no corpus schematic matches {filter}");
         return ExitCode::FAILURE;

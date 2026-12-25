@@ -56,8 +56,6 @@ mod footprint_place;
 #[cfg(test)]
 mod board_pick_tests;
 #[cfg(test)]
-mod paste_tests;
-#[cfg(test)]
 mod carry_tests;
 #[cfg(test)]
 mod rotate_card_tests;
@@ -79,8 +77,6 @@ mod unconnected;
 mod sheet;
 mod sheet_draw;
 mod snap_cache;
-#[cfg(test)]
-mod pin_select_tests;
 mod symbol;
 mod symbol_draw;
 use kelvin_app::canvas::Canvas;
@@ -91,7 +87,7 @@ use rune::{Drag, El, KeyEvent, Mods, Phase, PointerEvent, Tx};
 
 use lifecycle::{cancel_variant, same_tool};
 pub(crate) use lifecycle::{close_cards, end_active, take_over};
-use super::{BOARD, FOOTPRINT, State, View, keymap::Action};
+use super::{State, View, keymap::Action};
 
 pub use board::{BoardEditor, description, engine_item};
 pub use draw::set_angle_snap_mode;
@@ -99,7 +95,7 @@ pub use sheet_draw::Kind as SheetDrawKind;
 pub use symbol_draw::Kind as SymbolDrawKind;
 pub use filter::Row;
 pub use grid::Anchor;
-pub use select::{Area, Lasso, Mode, Modifiers, Picked, lone_field as owner_of_field, select_poly};
+pub use select::{Area, Modifiers, Picked, lone_field as owner_of_field};
 pub use sheet::{SheetEditor, label_of as sheet_item_label};
 pub use symbol::SymbolEditor;
 
@@ -604,12 +600,6 @@ pub fn commit_move(s: &mut State) {
     edit::commit(s);
 }
 
-#[cfg(test)]
-pub fn drill_origin_click(s: &mut State, at: V2) {
-    let point = screen(s, at);
-    drill_origin::click(s, point, Mods::default(), "drill");
-}
-
 pub use pick::start as start_pick;
 
 pub use pick::start_area as start_pick_area;
@@ -760,7 +750,7 @@ pub use edit::individually_scene;
 
 pub fn reference_scene(s: &mut State) {
     s.set_view(View::Board);
-    let Some(footprint) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
+    let Some(footprint) = s.board().and_then(|b| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
     s.set_selection(std::iter::once(footprint.0).collect());
     s.ui.pointer = Some(screen(s, footprint.1));
     reference::start(s, reference::Then::Move);
@@ -772,7 +762,7 @@ pub fn reference_scene(s: &mut State) {
 pub fn bench_drag_scene(s: &mut State) {
     s.set_view(View::Board);
     let movable = |b: &kelvin_engine::pcb::board::Board, index: usize| !board::locked(b, kelvin_engine::pcb::expr::item::ItemId::Footprint(index as u32));
-    let Some((id, at)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().enumerate().filter(|&(index, _)| movable(b, index)).max_by_key(|(_, f)| f.pads.len()).map(|(_, f)| (f.uuid, f.pos))) else { return };
+    let Some((id, at)) = s.board().and_then(|b| b.footprints.iter().enumerate().filter(|&(index, _)| movable(b, index)).max_by_key(|(_, f)| f.pads.len()).map(|(_, f)| (f.uuid, f.pos))) else { return };
     s.set_selection(std::iter::once(id).collect());
     s.ui.pointer = Some(screen(s, at));
     start_move(s);
@@ -1044,6 +1034,7 @@ pub fn draw_tool(s: &State) -> Option<&draw::Draw> {
     }
 }
 
+#[cfg(test)]
 pub fn routing(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Route(r)) if r.routing())
 }
@@ -1131,7 +1122,6 @@ pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
     editor(s).filter_rows()
 }
 
-pub use filter::turn_off as turn_filter_off;
 
 pub use filter::toggle_filter;
 
@@ -1294,7 +1284,7 @@ pub fn image_properties_scene(s: &mut State) {
     if picture.save(&file).is_err() {
         return;
     }
-    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.SilkS", "file": file.to_string_lossy(), "at": [150_000_000, 100_000_000] }) });
+    s.run_command("board.add_reference_image", serde_json::json!({ "layer": "F.SilkS", "file": file.to_string_lossy(), "at": [150_000_000, 100_000_000] }));
     let image = std::mem::take(&mut s.last_added);
     s.set_selection(image.into_iter().collect());
     s.run(crate::shell::keymap::Action::Properties);

@@ -1,35 +1,26 @@
 export function watchSections(): void {
-  let sections: Element[] = [];
-  let links: Element[] = [];
-  let queued = false;
-  let activeId = '';
-  const update = () => {
-    queued = false;
-    if (!sections.length) {
-      sections = [...document.querySelectorAll('main > section')];
-      links = [...document.querySelectorAll('.nav-links a')];
-    }
-    const mid = window.innerHeight / 2;
-    for (const sec of sections) {
-      const r = sec.getBoundingClientRect();
-      if (r.top > mid || r.bottom <= mid) continue;
-      if (sec.id === activeId) break;
-      activeId = sec.id;
-      for (const a of links) {
-        if (a.getAttribute('href') === `#${sec.id}`) a.setAttribute('aria-current', 'true');
-        else a.removeAttribute('aria-current');
-      }
-      break;
-    }
+  const sections = document.querySelectorAll('main > section');
+  const links = document.querySelectorAll<HTMLAnchorElement>('.nav-links a');
+  let observer: IntersectionObserver | undefined;
+  const watch = () => {
+    observer?.disconnect();
+    const middle = Math.floor(innerHeight / 2);
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = entry.target.id;
+          const anchor = id === 'palette' || id === 'everything' ? 'views' : id;
+          for (const link of links) {
+            if (link.hash === '#' + anchor) link.setAttribute('aria-current', 'location');
+            else link.removeAttribute('aria-current');
+          }
+        }
+      },
+      { rootMargin: `-${middle}px 0px -${innerHeight - middle - 1}px 0px` },
+    );
+    for (const section of sections) observer.observe(section);
   };
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(update);
-    },
-    { passive: true },
-  );
-  update();
+  watch();
+  window.addEventListener('resize', watch);
 }

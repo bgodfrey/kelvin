@@ -43,6 +43,34 @@ fn names(paths: &[PathBuf]) -> String {
     }
 }
 
+impl State {
+    pub(in crate::shell) fn export_form(&mut self, spec: &'static ExportSpec, title: &'static str, missing: &'static str) -> Option<Form> {
+        let form = Form::of_export(self, spec);
+        if form.is_none() {
+            self.say(Kind::Refusal { near: None }, title, missing);
+        }
+        form
+    }
+
+    pub(in crate::shell) fn show_form(&mut self, form: Form) {
+        self.ui.palette_open = true;
+        self.palette.form = Some(form);
+    }
+
+    pub(in crate::shell) fn fill_form(&mut self, fill: impl FnOnce(&mut Form)) {
+        if let Some(form) = self.palette.form.as_mut() {
+            fill(form);
+        }
+        super::form::check(self);
+    }
+
+    pub(in crate::shell) fn open_export_form(&mut self, spec: &'static ExportSpec, title: &'static str, missing: &'static str) {
+        if let Some(form) = self.export_form(spec, title, missing) {
+            self.show_form(form);
+        }
+    }
+}
+
 impl Form {
     pub fn of_export(s: &State, spec: &'static ExportSpec) -> Option<Form> {
         let engine = s.engine.as_ref()?;
@@ -103,39 +131,12 @@ impl Form {
                 None => Some(field),
             })
             .collect();
+        let export = Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None };
         let mut form = Form {
-            name,
-            title,
-            description: spec.about,
-            fields,
-            units: s.doc.cursor.units,
             outcome: Outcome::Ready(String::new()),
-            subject: String::new(),
-            effect: true,
-            dialog: None,
-            ids: Vec::new(),
-            document: None,
             page: super::form::sheet_of(s).1,
-            messages: Vec::new(),
-            summary: None,
-            pool: Vec::new(),
-            filter: 0,
-            changed: None,
-            import: None,
-            table: None,
-            alternates: None,
-            creating: None,
-            cursor: None,
-            rows: Vec::new(),
-            zone_names: Default::default(),
-            picker: None,
-            details: None,
-            targets: Vec::new(),
-            checker: None,
-            own_steps: Vec::new(),
-            applying: false,
-            help: None,
-            export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None })),
+            export: Some(Box::new(export)),
+            ..Form::with_fields(name, title, spec.about, fields, s.doc.cursor.units)
         };
         for (name, value) in spec.initial {
             if !form.fill(name, value) {
@@ -565,17 +566,6 @@ pub fn is_running(exports: &[Running], form: &Form) -> bool {
     form.export.as_ref().and_then(|export| export.running).is_some_and(|id| exports.iter().any(|running| running.id == id))
 }
 
-pub fn follow(s: &mut State, done: Receiver<Result<Written, String>>) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let Some(export) = form.export.as_ref() else { return };
-    let job = export.spec.job;
-    let title = job.map_or(form.title, |job| job.title);
-    let target = PathBuf::from(export.path.text.trim());
-    let drc_notice = job.is_some_and(|job| job_run::wants_notice(job.name, format_label(form).as_deref()));
-    let id = track(s, title, target, job.is_some_and(|job| !job.report.is_empty()), Vec::new(), done, drc_notice, None);
-    attach(s, id);
-}
-
 pub fn poll(s: &mut State) -> bool {
     let mut ended = Vec::new();
     let mut at = 0;
@@ -784,12 +774,11 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(export_path))
         .on_input_change(|s: &mut State, _| {
-            if let Some(form) = s.palette.form.as_mut() {
+            s.fill_form(|form| {
                 if let Some(export) = form.export.as_mut() {
                     export.replace = false;
                 }
-            }
-            super::form::check(s);
+            });
         })
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {

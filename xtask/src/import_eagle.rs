@@ -11,25 +11,16 @@ use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_symbol_lib, Screen, SymbolLib};
 
+use crate::fs_util::{files_under, has_extension, oracle_dir, ref_dir};
 use crate::import_easyeda::first_line_difference;
+use crate::import_gate::{file_name, file_stem, resave_page, Tally};
 
 const RESAVE_LIMIT: Duration = Duration::from_secs(600);
 
 pub(crate) const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
 
 fn corpus() -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| crate::fs_util::ref_dir().join(dir)).collect();
-    while let Some(dir) = dirs.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for path in entries.flatten().map(|entry| entry.path()) {
-            if path.is_dir() {
-                dirs.push(path);
-            } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("sch")) {
-                files.push(path);
-            }
-        }
-    }
+    let mut files: Vec<PathBuf> = CORPUS_DIRS.iter().flat_map(|dir| files_under(&ref_dir().join(dir))).filter(|path| has_extension(path, &["sch"])).collect();
     files.sort();
     files
 }
@@ -122,7 +113,7 @@ fn resave(mut command: Command, copy: &Path, log: &Path, written: Option<std::ti
 pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &SymbolLib, private: &Path, problems: &mut Vec<String>) -> Vec<ItemCounts> {
     let mut counts = Vec::new();
     for (index, loaded) in schematic.screens.iter().enumerate() {
-        let page_name = loaded.file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let page_name = file_name(&loaded.file);
         if page_name.is_empty() {
             counts.push(screen_counts(&loaded.screen));
             continue;
@@ -139,12 +130,7 @@ pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &
         }
         fs::create_dir_all(private).expect("create a private directory");
         fs::write(private.join(&page_name), &text).expect("write the page");
-        let expected: String =
-            text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-        let resave_dir = private.join(format!("kicad-{}", index + 1));
-        fs::create_dir_all(&resave_dir).expect("create a private directory");
-        fs::write(resave_dir.join(format!("{}.kicad_pro", schematic.project_name)), "{}\n").expect("write the project file");
-        problems.extend(kicad_resave("sch", &resave_dir, &page_name, &text, &expected));
+        problems.extend(resave_page(&private.join(format!("kicad-{}", index + 1)), &schematic.project_name, &page_name, &text));
         counts.push(screen_counts(&loaded.screen));
     }
     let library_file = format!("{library_name}.kicad_sym");
@@ -163,26 +149,24 @@ pub(crate) fn check_import(schematic: &Schematic, library_name: &str, library: &
 }
 
 fn sch_compare(filter: Option<&str>) -> ExitCode {
-    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    let mut tally = Tally::default();
     for file in corpus() {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = file_name(&file);
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
         if !can_read_schematic_file(&file) {
-            refused += 1;
-            println!("{name}: not an Eagle schematic");
+            tally.refuse(&name, "not an Eagle schematic");
             continue;
         }
-        let private = crate::fs_util::oracle_dir("import-eagle").join(safe_name(&name));
+        let private = oracle_dir("import-eagle").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
-        let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let stem = file_stem(&file);
         let mut log = WxLog::default();
         let imported = match load_schematic_file(&file, &private, &stem, &mut log) {
             Ok(imported) => imported,
             Err(error) => {
-                failed += 1;
-                println!("{name}: FAIL: the import fails: {error}");
+                tally.fail(&name, format_args!("the import fails: {error}"));
                 continue;
             }
         };
@@ -200,20 +184,11 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
             Err(error) => problems.push(format!("source counts: {error}")),
         }
         let markers = imported.bus_entry_needed.len();
-        if problems.is_empty() {
-            passed += 1;
-            println!("{name}: pass; pages {}, items {counts:?}, bus entry markers {markers}, log lines {}", counts.len(), log.lines.len());
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!("pages {}, items {counts:?}, bus entry markers {markers}, log lines {}", counts.len(), log.lines.len()));
     }
-    println!("import-eagle sch: {passed} pass, {refused} not an Eagle schematic, {failed} failed");
+    let code = tally.finish("import-eagle sch", "not an Eagle schematic");
     println!("{}", crate::oracle_run::child_process_line());
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    code
 }
 
 #[cfg(test)]

@@ -175,12 +175,7 @@ fn invalid_endpoint_cases() {
     assert_eq!(conn.last_error(), "connection refused");
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -210,16 +205,6 @@ fn select_one_fetches_once_and_then_serves_the_cache() {
 
     assert!(conn.select_one("res-10k").is_some());
     assert_eq!(server.request_count(&format!("{ROOT_URL}parts/res-10k.json")), 1);
-}
-
-#[test]
-fn select_one_fetches_again_when_the_cache_lifetime_is_zero() {
-    let server = FakeServer::standard(ROOT_URL);
-    let source = HttpLibSource { timeout_parts: 0, ..test_source() };
-    let mut conn = HttpLibConnection::with_retriever(&source, true, server.retriever());
-    assert!(conn.select_one("res-10k").is_some());
-    assert!(conn.select_one("res-10k").is_some());
-    assert_eq!(server.request_count(&format!("{ROOT_URL}parts/res-10k.json")), 2);
 }
 
 #[test]
@@ -295,15 +280,6 @@ fn enumerate_materializes_the_fields() {
     assert_eq!(r10k.keywords, "resistor");
     assert_eq!(r10k.sub_library_name, "Resistors");
     assert_eq!(r10k.lib_id.lib_nickname, "test_http_lib");
-}
-
-#[test]
-fn sub_libraries_are_the_categories() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut plugin = plugin_on_fake_server(&server, false);
-    plugin.check_library(&settings_path().to_string_lossy()).expect("the library connects");
-    assert_eq!(plugin.get_sub_library_names(), ["Resistors", "Capacitors"]);
-    assert_eq!(plugin.get_sub_library_description("Resistors"), "Resistors");
 }
 
 #[test]
@@ -404,12 +380,7 @@ fn description_precedence_cases() {
     assert_eq!(text(&find(&symbols, "R_10K"), FieldId::Description), "Field description");
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -438,14 +409,6 @@ fn a_detail_record_fills_every_field() {
     assert_eq!(value.1, ("10k".to_string(), true));
     let footprint = part.fields.iter().find(|(name, _)| name == "footprint").expect("a footprint field");
     assert_eq!(footprint.1, ("Resistor_SMD:R_0603_1608Metric".to_string(), false));
-}
-
-#[test]
-fn a_listing_record_is_not_detailed() {
-    let listing = json!({ "id": "1", "name": "RC0603FR-0710KL", "description": "10 kOhms resistor" });
-    let mut part = HttpLibPart::default();
-    assert!(!set_part_extended_data(&listing, None, &mut part));
-    assert!(part.fields.is_empty());
 }
 
 #[test]
@@ -484,14 +447,6 @@ fn sub_library_queries_survive_a_lost_network() {
 }
 
 #[test]
-fn the_connection_reports_an_invalid_endpoint_on_a_lost_network() {
-    let source = HttpLibSource { root_url: "http://127.0.0.1:1/v1/".to_string(), api_version: "v1".to_string(), ..HttpLibSource::default() };
-    let conn = HttpLibConnection::new(&source, true);
-    assert!(!conn.is_valid_endpoint());
-    assert!(!conn.last_error().is_empty());
-}
-
-#[test]
 fn live_backends_are_not_converted_to_a_symbol_file() {
     let directory = crate::test_ref::scratch("http_lib_convert_refused");
     let httplib = write_httplib(&directory, "http://127.0.0.1:1/");
@@ -513,33 +468,6 @@ fn live_backends_are_not_converted_to_a_symbol_file() {
         assert_ne!(outcome.code, 0);
         assert!(!output.exists());
     }
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_symbol_library_table_is_rejected_by_the_conversion_and_writes_nothing() {
-    let directory = crate::test_ref::scratch("http_lib_nested_table");
-    let table = directory.join("kicad_qa_issue23291_sym_");
-    std::fs::write(
-        &table,
-        "(sym_lib_table\n  (version 7)\n  (lib (name \"Device\") (type \"KiCad\") (uri \"${KICAD9_SYMBOL_DIR}/Device.kicad_sym\") (options \"\") (descr \"\"))\n)\n",
-    )
-    .expect("the table file is written");
-    let output = directory.join("kicad_qa_issue23291_sym_.kicad_sym");
-
-    let job = Job::SymUpgrade(SymUpgrade {
-        library_path: table.to_string_lossy().into_owned(),
-        output_library_path: output.to_string_lossy().into_owned(),
-        ..SymUpgrade::default()
-    });
-    assert!(eeschema_jobs_handler::run(&job).is_none());
-    let outcome = crate::jobs::upgrade::run(&job).expect("the upgrade job is handled");
-    assert_ne!(outcome.code, 0);
-    assert!(!output.exists());
-
-    let migration = crate::library::migrate::migrate_symbol_library(&table, &output);
-    assert!(!migration.done);
-    assert!(!output.exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
 

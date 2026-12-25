@@ -8,7 +8,7 @@ use kelvin_engine::sch::items::base64_decode;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::json;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -21,23 +21,16 @@ static CONTROLS: [Control; 3] = [
 
 pub static IMAGE_PROPERTIES: Dialog = Dialog {
     report: "Picture",
-    idle: "",
     title: "Image Properties",
     command: "image.edit",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save image changes",
     buttons: &[Button { label: "Set minimum size", press: set_minimum_size }],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(_: &Values, _: &str) -> bool {

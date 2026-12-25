@@ -1,6 +1,7 @@
 from kipy.proto.board import board_types_pb2 as proto
 
 from . import _constants as C
+from . import _wire
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from ._layers import layer_from_proto, layer_to_proto
 from ._swig import _swig_int, _swig_optional_int
@@ -238,9 +239,7 @@ class SOLDER_MASK_READS:
     _mask_field = 0
 
     def _solder_mask(self):
-        from ._items import _unknown_message
-
-        return _unknown_message(self._proto, self._mask_field, proto.SolderMaskOverrides)
+        return _wire.unknown_message(self._proto, self._mask_field, proto.SolderMaskOverrides)
 
     def _is_on_layer(self, layer):
         own = self.GetLayer()
@@ -249,9 +248,7 @@ class SOLDER_MASK_READS:
         return self.HasSolderMask() and ((layer == C.F_Mask and own == C.F_Cu) or (layer == C.B_Mask and own == C.B_Cu))
 
     def HasSolderMask(self):
-        from ._items import _unknown_varint
-
-        return bool(_unknown_varint(self._solder_mask(), 2))
+        return bool(_wire.unknown_varint(self._solder_mask(), 2))
 
     def GetLocalSolderMaskMargin(self):
         margin = self._solder_mask()
@@ -263,23 +260,19 @@ class SOLDER_MASK_READS:
         return self.GetLocalSolderMaskMargin() or 0
 
     def SetHasSolderMask(self, aVal):
-        from ._items import _append_message, _append_varint
-
         message = self._solder_mask()
-        _append_varint(message, 2, 1 if aVal else 0)
-        _append_message(self._proto, self._mask_field, message)
+        _wire.append_varint(message, 2, 1 if aVal else 0)
+        _wire.append_message(self._proto, self._mask_field, message)
         self._touch()
 
     def SetLocalSolderMaskMargin(self, aMargin):
-        from ._items import _append_message
-
         aMargin = _swig_optional_int(aMargin, f"{self._class_name}_SetLocalSolderMaskMargin")
         message = self._solder_mask()
         if aMargin is None:
             message.ClearField("solder_mask_margin")
         else:
             message.solder_mask_margin.value_nm = aMargin
-        _append_message(self._proto, self._mask_field, message)
+        _wire.append_message(self._proto, self._mask_field, message)
         self._touch()
 
 

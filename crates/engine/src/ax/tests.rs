@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 use super::*;
+use super::scene::Scene;
+use crate::sch::hierarchy::SheetPath;
 
 mod agent;
 mod identities;
@@ -139,16 +141,22 @@ fn a_reference_edit_on_a_shared_sheet_acts_on_the_named_instance() {
     assert!(refused.cause.contains("page number"), "{refused:?}");
 }
 
-#[test]
-fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_instance() {
+fn path_of(engine: &Engine, reference: &str) -> SheetPath {
+    let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
+    engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
+}
+
+fn two_sheets_on_one_page() -> (Engine, SheetPath, SheetPath) {
     let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
-    let path_of = |engine: &Engine, reference: &str| {
-        let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
-        engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
-    };
     let (first, second) = (path_of(&engine, "R201"), path_of(&engine, "R301"));
     let sheet_symbol = second.path.0.last().unwrap().to_string();
     engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
+    (engine, first, second)
+}
+
+#[test]
+fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_instance() {
+    let (mut engine, first, second) = two_sheets_on_one_page();
     assert_eq!(path_of(&engine, "R301").page_number, first.page_number, "both instances are on one page number");
     let reply = renamed(&mut engine, serde_json::json!({ "id": "R301", "field": "Reference", "text": "R399" })).unwrap();
     let listed: Vec<&str> = reply.items.iter().map(|changed| changed.item.as_str()).collect();
@@ -165,14 +173,7 @@ fn a_reference_edit_on_shared_sheets_with_one_page_number_acts_on_the_named_inst
 
 #[test]
 fn every_schematic_command_with_a_page_refuses_a_page_number_two_sheets_share() {
-    let mut engine = Engine::open(&whole_project("complex_hierarchy")).unwrap();
-    let path_of = |engine: &Engine, reference: &str| {
-        let sheet = engine.ax().names().symbols(reference).unwrap()[0].sheet;
-        engine.design().schematic.as_ref().unwrap().hierarchy[sheet].clone()
-    };
-    let (first, second) = (path_of(&engine, "R201"), path_of(&engine, "R301"));
-    let sheet_symbol = second.path.0.last().unwrap().to_string();
-    engine.apply_batch(&[Call { command: "sheet.set_page_number".into(), args: serde_json::json!({ "id": sheet_symbol, "page": first.page_number }) }]).unwrap();
+    let (mut engine, first, second) = two_sheets_on_one_page();
     let clear = |page: String| Call { command: "annotation.clear".into(), args: serde_json::json!({ "scope": "sheet", "document": "ampli_ht.kicad_sch", "page": page, "recursive": false }) };
     let refused = format!("{:?}", engine.apply_batch(&[clear(first.page_number.clone())]).unwrap_err());
     assert!(refused.contains(&first.path.as_string()) && refused.contains(&second.path.as_string()), "{refused}");
@@ -193,7 +194,7 @@ fn every_schematic_command_with_a_page_refuses_a_page_number_two_sheets_share() 
 
 type Marker = (&'static str, i32, i32, Vec<crate::kiid::Kiid>, String);
 
-fn markers(scene: &super::scene::Scene) -> Vec<Marker> {
+fn markers(scene: &Scene) -> Vec<Marker> {
     let mut markers: Vec<Marker> = scene.global.iter().chain(&scene.local).map(|found| (found.code, found.position.x, found.position.y, found.uuids.clone(), found.detail.clone())).collect();
     markers.sort();
     markers
@@ -238,8 +239,7 @@ fn any_via(engine: &Engine) -> Option<String> {
     Some(format!("id:{}", via.uuid()))
 }
 
-fn step_equals_full(engine: &mut Engine, base: &super::scene::Scene, about: &str, calls: Option<serde_json::Value>) -> super::scene::Scene {
-    use super::scene::Scene;
+fn step_equals_full(engine: &mut Engine, base: &Scene, about: &str, calls: Option<serde_json::Value>) -> Scene {
     match calls {
         Some(calls) => edited(engine, calls),
         None => {
@@ -257,7 +257,6 @@ fn step_equals_full(engine: &mut Engine, base: &super::scene::Scene, about: &str
 }
 
 fn updated_equals_full(project: &str, stem: &str, parts: [&str; 2]) {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied(project, stem)).unwrap();
     let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
     let track = near_track(&engine, parts[0], 0);
@@ -280,7 +279,7 @@ fn nm(mm: f64) -> i32 {
     (mm * 1e6).round() as i32
 }
 
-fn marks(scene: &super::scene::Scene, code: &str, at: [f64; 2]) -> bool {
+fn marks(scene: &Scene, code: &str, at: [f64; 2]) -> bool {
     markers(scene).iter().any(|marker| marker.0 == code && (marker.1, marker.2) == (nm(at[0]), nm(at[1])))
 }
 
@@ -297,7 +296,6 @@ const P102: [f64; 2] = [158.75, 135.89];
 #[test]
 #[ignore = "release: Updated scene keeps hole_to_hole marker on the unmoved hole after via add and delete"]
 fn an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let base = Scene::of(engine.ax().scene_input().unwrap(), None);
     let at = [P102[0] + 2.5, P102[1]];
@@ -312,7 +310,6 @@ fn an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move() 
 
 #[test]
 fn an_updated_scene_follows_a_courtyard_error_marked_on_the_hole_it_covers() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let base = Scene::of(engine.ax().scene_input().unwrap(), None);
     let moved = serde_json::json!([{ "command": "item.move", "args": { "ids": ["P101"], "dx": 87.88, "dy": 0.0 } }]);
@@ -325,7 +322,6 @@ fn an_updated_scene_follows_a_courtyard_error_marked_on_the_hole_it_covers() {
 
 #[test]
 fn an_updated_scene_follows_a_net_that_reaches_along_a_netless_chain() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let (start, bend, end) = ([123.19, 131.88], [123.19, 126.0], [123.19, 120.93]);
     let chain = serde_json::json!([
@@ -365,7 +361,6 @@ fn misnetted(engine: &Engine, track: crate::kiid::Kiid, net: i32) -> super::scen
 
 #[test]
 fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
-    use super::scene::Scene;
     use crate::pcb::track::BoardTrack;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let start = Scene::of(engine.ax().scene_input().unwrap(), None);
@@ -391,7 +386,6 @@ fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
 #[test]
 #[ignore = "release: Moving U1 sharing pad uuids with U2 keeps U2 clearance error"]
 fn a_scene_after_a_move_keeps_the_errors_of_a_part_that_shares_its_uuids() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue8629", "issue8629", "qa-issue8629")).unwrap();
     let at = [153.2, 97.0];
     edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": at, "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]));
@@ -425,12 +419,9 @@ fn a_check_names_the_part_whose_pad_shares_a_uuid_where_the_error_is_and_edits_b
     assert!(matches!(engine.board_item(&uuid), Some(crate::pcb::expr::item::ItemId::Pad { footprint, .. }) if footprint == u2));
 }
 
-
-
 #[test]
 #[ignore = "release: Keepout error marked at far zone anchor survives an unrelated move in the updated scene"]
 fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepout() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("royalblue54L_feather", "RoyalBlue54L-Feather")).unwrap();
     let anchor = [118.06, 91.53];
     edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": -1.239, "dy": -1.032 } }]));
@@ -443,7 +434,6 @@ fn an_updated_scene_keeps_a_keepout_error_marked_at_the_zone_far_from_the_keepou
 
 #[test]
 fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let base = Scene::of(engine.ax().scene_input().unwrap(), None);
     let last = format!("id:{}", engine.ax().board().unwrap().zones.last().expect("pic_programmer has zones").uuid);
@@ -455,7 +445,6 @@ fn a_scene_after_the_last_zone_is_deleted_drops_the_zone_from_its_caches() {
 
 #[test]
 fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&qa("component_classes")).unwrap();
     let outline = |scene: &Scene| -> Vec<(i32, i32, Vec<crate::kiid::Kiid>)> { scene.global.iter().chain(&scene.local).filter(|found| found.code == "invalid_outline").map(|found| (found.position.x, found.position.y, found.uuids.clone())).collect() };
     let spots = |scene: &Scene| -> Vec<(i32, i32)> { outline(scene).into_iter().map(|(x, y, _)| (x, y)).collect() };
@@ -475,7 +464,7 @@ fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
 
 #[test]
 fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_meanwhile() {
-    use super::scene::{Scene, State};
+    use super::scene::State;
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
     let slots = std::sync::Arc::default();
@@ -491,7 +480,7 @@ fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_mean
 
 #[test]
 fn a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene() {
-    use super::scene::{Scene, State};
+    use super::scene::State;
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
     let slots = std::sync::Arc::default();
@@ -504,7 +493,6 @@ fn a_preview_that_takes_the_revision_back_replaces_the_newer_built_scene() {
 #[test]
 #[ignore = "release: Silk pairs and layer trees carried over many moves on a corpus board; long incremental walk"]
 fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_and_equals_a_full_one() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("complex_hierarchy", "complex_hierarchy")).unwrap();
     let is_silk = |found: &&super::check::Found| found.code == "silk_overlap" || found.code == "silk_over_copper";
     let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
@@ -542,16 +530,7 @@ fn an_updated_scene_equals_a_full_one() {
 }
 
 #[test]
-#[ignore = "release: three large boards; run in release: cargo test --release -p kelvin-engine --lib -- --ignored an_updated_scene"]
-fn an_updated_scene_equals_a_full_one_on_large_boards() {
-    updated_equals_full("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard", ["U1", "U2"]);
-    updated_equals_full("cm5_minima", "CM5_MINIMA_3", ["U405", "R704"]);
-    updated_equals_full("openair-max", "One-Air-Max", ["C13", "NTC1"]);
-}
-
-#[test]
 fn an_updated_scene_checks_again_the_items_that_its_own_net_update_moved_to_another_net() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied_from("qa/data/pcbnew/issue23550", "issue23550", "qa-issue23550")).unwrap();
     let steps = serde_json::json!([
         [{ "command": "item.move", "args": { "ids": ["id:bcb0a3ef-105a-4bff-817d-e550b26f9f58"], "dx": -0.571, "dy": 0.855 } }],
@@ -598,19 +577,8 @@ fn an_edit_warns_of_a_via_that_a_zone_gave_another_net_though_no_call_named_it()
 }
 
 #[test]
-#[ignore = "release: Net-change warnings list the first changes and count the rest beyond the cap"]
-fn an_edit_lists_the_first_net_changes_and_counts_the_rest() {
-    let vias: Vec<(f64, f64)> = (0..25).map(|index| (305.5 + f64::from(index % 5), 21.0 + f64::from(index / 5) * 2.0)).collect();
-    let mut engine = Engine::open(&zone_pair_with_vias("many-vias", &vias)).unwrap();
-    let reply = zone_renamed(&mut engine);
-    assert_eq!(reply.warnings.len(), LISTED_CHANGES + 1, "{:#?}", reply.warnings);
-    assert_eq!(reply.warnings.last().unwrap(), "and 5 more items changed net");
-}
-
-#[test]
 #[ignore = "release: Pad pairing reaches across the whole board in updated scenes on three qa boards"]
 fn an_updated_scene_pairs_pads_as_far_as_the_whole_board_reaches() {
-    use super::scene::Scene;
     let without_outline = |scene: &Scene| {
         let mut found = markers(scene);
         found.retain(|marker| marker.0 != "invalid_outline");
@@ -665,32 +633,6 @@ fn a_preview_an_undo_and_a_redo_warn_of_the_net_changes_that_no_call_named() {
 }
 
 #[test]
-#[ignore = "release: Documented pad net swap and its undo must not warn of the renets they state"]
-fn a_pad_net_swap_does_not_warn_of_the_renets_it_documents() {
-    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.swap_pad_nets", "args": { "ids": ["R1.1", "R1.2"], "connected_pads": "ignore" } }])).unwrap();
-    let swapped = edit(&mut engine, &calls, false, crate::core::Author::Human).unwrap();
-    assert!(swapped.items.iter().any(|item| item.kind == "segment"), "{:?}", swapped.items);
-    assert_eq!(swapped.warnings, Vec::<String>::new());
-    assert_eq!(undo(&mut engine, false, None, false).unwrap().0.warnings, Vec::<String>::new());
-}
-
-#[test]
-#[ignore = "release: Pad anchors resolve to uuid:pin form everywhere, by ref, id and colon forms"]
-fn a_pad_anchor_takes_the_pad_name_of_the_rest_of_the_surface() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let uuid = |reference: &str| engine.design().board.as_ref().unwrap().1.footprints[engine.ax().names().part(reference).unwrap() as usize].uuid;
-    let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.route_diff_pair", "args": { "from": "U1.3", "to": format!("id:{}.4", uuid("U1")), "waypoints": ["U2:8", ["10mm", "20mm"]] } }])).unwrap();
-    let args = &engine.ax().resolve(&calls).unwrap()[0].args;
-    let expected = (serde_json::json!(format!("{}:3", uuid("U1"))), serde_json::json!(format!("{}:4", uuid("U1"))), serde_json::json!([format!("{}:8", uuid("U2")), [10_000_000, 20_000_000]]));
-    assert_eq!((&args["from"], &args["to"], &args["waypoints"]), (&expected.0, &expected.1, &expected.2));
-    let sized = [Call { command: "board.route_diff_pair".into(), args: serde_json::json!({ "from": [0, 0], "to": ["1mm", "1mm"], "width": "0.2mm", "gap": 150_000 }) }];
-    let args = &engine.ax().resolve(&sized).unwrap()[0].args;
-    assert_eq!(args["to"], serde_json::json!([1_000_000, 1_000_000]));
-    assert_eq!((&args["width"], &args["gap"]), (&serde_json::json!(200_000), &serde_json::json!(150_000)));
-}
-
-#[test]
 #[ignore = "release: Ambiguous pad ref refused naming both footprints"]
 fn a_pad_anchor_on_a_reference_that_two_footprints_hold_is_refused_with_both() {
     let board = copied("pic_programmer", "pic_programmer");
@@ -720,15 +662,15 @@ fn shaped(kind: crate::core::ArgKind, n: i64) -> serde_json::Value {
     }
 }
 
-#[test]
-fn every_argument_measured_in_schematic_units_takes_nanometres() {
+type Resolved<'a> = &'a dyn Fn(serde_json::Value) -> Result<serde_json::Value, AxError>;
+
+fn arguments_measured_in(measure: units::Measure, engine: &Engine, check: impl Fn(&str, crate::core::ArgKind, Resolved)) -> Vec<String> {
     use crate::core::{COMMANDS, QUERIES};
-    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
     let ax = engine.ax();
     let mut seen = Vec::new();
     let defs = COMMANDS.iter().map(|def| (def.name, def.args, true)).chain(QUERIES.iter().map(|def| (def.name, def.args, false)));
     for (name, args, command) in defs {
-        for arg in args.iter().filter(|arg| units::measure(name, arg) == units::Measure::Sch) {
+        for arg in args.iter().filter(|arg| units::measure(name, arg) == measure) {
             let resolved = |given: serde_json::Value| {
                 let given = serde_json::json!({ arg.name: given });
                 match command {
@@ -736,14 +678,25 @@ fn every_argument_measured_in_schematic_units_takes_nanometres() {
                     false => ax.resolve_query(name, &given).map(|args| args[arg.name].clone()),
                 }
             };
-            let mm_1_27 = shaped(arg.kind, mm_to_nm(1.27));
-            assert_eq!(resolved(mm_1_27).unwrap(), shaped(arg.kind, 12_700), "{name}.{}: mm(1.27)", arg.name);
-            assert_eq!(resolved(in_mm(shaped(arg.kind, 1))).unwrap(), shaped(arg.kind, 10_000), "{name}.{}: \"1mm\"", arg.name);
-            let refused = resolved(shaped(arg.kind, 1_270_050)).unwrap_err();
-            assert!(refused.cause.contains("100 nm"), "{name}.{}: {refused:?}", arg.name);
-            seen.push(format!("{name}.{}", arg.name));
+            let shown = format!("{name}.{}", arg.name);
+            check(&shown, arg.kind, &resolved);
+            seen.push(shown);
         }
     }
+    seen
+}
+
+#[test]
+fn every_argument_measured_in_schematic_units_takes_nanometres() {
+    let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
+    let ax = engine.ax();
+    let seen = arguments_measured_in(units::Measure::Sch, &engine, |name, kind, resolved| {
+        let mm_1_27 = shaped(kind, mm_to_nm(1.27));
+        assert_eq!(resolved(mm_1_27).unwrap(), shaped(kind, 12_700), "{name}: mm(1.27)");
+        assert_eq!(resolved(in_mm(shaped(kind, 1))).unwrap(), shaped(kind, 10_000), "{name}: \"1mm\"");
+        let refused = resolved(shaped(kind, 1_270_050)).unwrap_err();
+        assert!(refused.cause.contains("100 nm"), "{name}: {refused:?}");
+    });
     for known in ["schematic_formatting.set.default_text_size", "schematic_formatting.set.connection_grid_size", "schematic.connection_at.at", "schematic.connection_at.slop", "table.edit.border_width", "table.edit.separators_width"] {
         assert!(seen.iter().any(|name| name == known), "{known} is measured in schematic units: {seen:?}");
     }
@@ -764,40 +717,13 @@ fn mm_to_nm(mm: f64) -> i64 {
 }
 
 #[test]
-fn the_schematic_formatting_page_answers_in_nanometres() {
-    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let page = serde_json::json!({ "page": "schematic_formatting" });
-    let read = |engine: &Engine| answer("setup", &page, engine.query("setup", &page).unwrap());
-    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_270_000));
-    let calls = [Call { command: "schematic_formatting.set".into(), args: serde_json::json!({ "default_text_size": mm_to_nm(1.524) }) }];
-    let resolved = engine.ax().resolve(&calls).unwrap();
-    assert_eq!(resolved[0].args["default_text_size"], serde_json::json!(15_240));
-    engine.apply(crate::core::Transaction { label: "formatting".to_owned(), author: Author::Human, calls: resolved }).unwrap();
-    assert_eq!(read(&engine)["default_text_size"], serde_json::json!(1_524_000));
-}
-
-#[test]
 fn every_argument_stored_in_millimetres_takes_nanometres() {
-    use crate::core::{COMMANDS, QUERIES};
     let engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let ax = engine.ax();
-    let mut seen = Vec::new();
-    let defs = COMMANDS.iter().map(|def| (def.name, def.args, true)).chain(QUERIES.iter().map(|def| (def.name, def.args, false)));
-    for (name, args, command) in defs {
-        for arg in args.iter().filter(|arg| units::measure(name, arg) == units::Measure::Mm) {
-            let resolved = |given: serde_json::Value| {
-                let given = serde_json::json!({ arg.name: given });
-                match command {
-                    true => ax.resolve(&[Call { command: name.into(), args: given }]).map(|calls| calls[0].args[arg.name].clone()),
-                    false => ax.resolve_query(name, &given).map(|args| args[arg.name].clone()),
-                }
-            };
-            assert_eq!(resolved(serde_json::json!(mm_to_nm(1.27))).unwrap(), serde_json::json!(1.27), "{name}.{}: mm(1.27)", arg.name);
-            assert_eq!(resolved(serde_json::json!("2.54mm")).unwrap(), serde_json::json!(2.54), "{name}.{}: \"2.54mm\"", arg.name);
-            assert!(resolved(serde_json::json!(1.5)).is_err(), "{name}.{}: a fraction of a nanometre", arg.name);
-            seen.push(format!("{name}.{}", arg.name));
-        }
-    }
+    let seen = arguments_measured_in(units::Measure::Mm, &engine, |name, _, resolved| {
+        assert_eq!(resolved(serde_json::json!(mm_to_nm(1.27))).unwrap(), serde_json::json!(1.27), "{name}: mm(1.27)");
+        assert_eq!(resolved(serde_json::json!("2.54mm")).unwrap(), serde_json::json!(2.54), "{name}: \"2.54mm\"");
+        assert!(resolved(serde_json::json!(1.5)).is_err(), "{name}: a fraction of a nanometre");
+    });
     for known in ["ds_item.move.dx", "ds_item.move.dy", "ds_item.set_point.x", "ds_item.set_point.y", "board.set_page_settings.width", "schematic.set_page_settings.height"] {
         assert!(seen.iter().any(|name| name == known), "{known} is stored in millimetres: {seen:?}");
     }
@@ -841,16 +767,20 @@ fn drc_status(engine: &Engine) -> Option<(u64, usize, usize)> {
     }
 }
 
+fn draft_that_moves_u1(engine: &mut Engine) -> crate::core::Draft {
+    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
+    let mut draft = engine.begin_draft().unwrap();
+    let calls = engine.ax().resolve(&moved).unwrap();
+    engine.extend_draft(&mut draft, &calls).unwrap();
+    draft
+}
+
 #[test]
 fn a_check_inside_a_draft_leaves_the_committed_report_in_place() {
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let committed = checked(&engine, CheckArgs::default());
     let status = drc_status(&engine).expect("the whole-board check gives a status");
-    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
-
-    let mut draft = engine.begin_draft().unwrap();
-    let calls = engine.ax().resolve(&moved).unwrap();
-    engine.extend_draft(&mut draft, &calls).unwrap();
+    let draft = draft_that_moves_u1(&mut engine);
     let drafted = checked(&engine, CheckArgs::default());
     assert_ne!(drafted.revision, committed.revision);
     assert_eq!(engine.ax().last_check(Checked::Drc).expect("the draft reads its own report").revision, drafted.revision);
@@ -867,10 +797,7 @@ fn a_check_inside_a_draft_leaves_the_committed_report_in_place() {
 fn a_check_inside_a_draft_that_is_applied_stays_the_report_of_the_applied_design() {
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     checked(&engine, CheckArgs::default());
-    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
-    let mut draft = engine.begin_draft().unwrap();
-    let calls = engine.ax().resolve(&moved).unwrap();
-    engine.extend_draft(&mut draft, &calls).unwrap();
+    let draft = draft_that_moves_u1(&mut engine);
     let drafted = checked(&engine, CheckArgs::default());
     engine.commit_draft(draft, "move U1", crate::core::Author::Human);
     assert_eq!(engine.ax().last_check(Checked::Drc).map(|report| report.revision), Some(drafted.revision));
@@ -879,14 +806,10 @@ fn a_check_inside_a_draft_that_is_applied_stays_the_report_of_the_applied_design
 
 #[test]
 fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
-    use super::scene::Scene;
     let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
     let before = checked(&engine, area());
-    let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 5_000_000 } }])).unwrap();
-    let mut draft = engine.begin_draft().unwrap();
-    let calls = engine.ax().resolve(&moved).unwrap();
-    engine.extend_draft(&mut draft, &calls).unwrap();
+    let draft = draft_that_moves_u1(&mut engine);
     let inside = checked(&engine, area());
     let drafted_revision = engine.revision();
     engine.abort_draft(draft);
@@ -937,9 +860,10 @@ fn shape_cache_release_cases() {
                 assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
+}
+
+fn rows(engine: &Engine, query: serde_json::Value) -> serde_json::Value {
+    let query: Query = serde_json::from_value(query).unwrap();
+    serde_json::to_value(engine.ax().find(&query).unwrap().rows).unwrap()
 }

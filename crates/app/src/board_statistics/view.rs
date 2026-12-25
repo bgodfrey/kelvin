@@ -68,14 +68,9 @@ pub fn view(s: &State, p: &BoardStatistics, window: [f32; 2]) -> El {
         key: "board-statistics",
         scrim: "board-statistics-scrim",
         content: "board-statistics-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_board_statistics),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_board_statistics)
     };
     let (summary, error) = match &p.status {
         Some((words, error)) => (Some(words.clone()), *error),

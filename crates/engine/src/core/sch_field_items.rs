@@ -80,7 +80,7 @@ pub(super) fn rotate(commit: &mut Commit, fields: &[FieldRef], only_selected: bo
     }
     let drawn: Vec<V2> = fields
         .iter()
-        .filter_map(|field| match commit.design().screen(field.doc).items.iter().find(|item| item.uuid() == field.symbol) {
+        .filter_map(|field| match commit.design().sch_item(field.doc, field.symbol) {
             Some(SchItem::Symbol(symbol)) => symbol.fields.get(field.index).map(|shown| field_drawn_pos(symbol, shown.text.pos)),
             _ => None,
         })

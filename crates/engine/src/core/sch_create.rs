@@ -27,7 +27,7 @@ use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90
 use crate::sch::wires::{self, symbol_pins};
 use crate::sch::LibSymbol;
 
-use super::args::{Anchor, ArgDef, ArgKind, Args, schematic_document_for_commit};
+use super::args::{Anchor, ArgDef, ArgKind, Args, schematic_document_for_commit, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
@@ -383,8 +383,8 @@ pub fn flatten(library: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     flat.name = symbol.name.clone();
     flat.lib_id = symbol.lib_id.clone();
     inherit(&mut flat, symbol);
-    for (name, file) in &symbol.embedded_files.0 {
-        flat.embedded_files.0.insert(name.clone(), file.clone());
+    for (name, file) in &symbol.embedded_files {
+        flat.embedded_files.insert(name.clone(), file.clone());
     }
     let first = chain[0];
     flat.excluded_from_sim = first.excluded_from_sim;
@@ -456,6 +456,15 @@ pub(super) fn orientation(angle: i64, mirror: &str) -> i32 {
         }
 }
 
+pub(super) fn index_of_field(symbol: &Symbol, lib_field: &Field) -> Option<usize> {
+    if lib_field.id.is_mandatory() { symbol.fields.iter().position(|field| field.id == lib_field.id) } else { symbol.field_by_name(&lib_field.display_name()) }
+}
+
+pub(super) fn add_user_field(symbol: &mut Symbol, lib_field: &Field) -> usize {
+    symbol.fields.push(Field::new(FieldId::User, &lib_field.display_name(), symbol.next_field_ordinal()));
+    symbol.fields.len() - 1
+}
+
 pub(super) fn new_symbol(lib: &LibSymbol, lib_id: &LibId, position: V2, unit: i32, body_style: i32) -> Symbol {
     let mut symbol = Symbol::new();
     symbol.lib_id = lib_id.clone();
@@ -466,26 +475,10 @@ pub(super) fn new_symbol(lib: &LibSymbol, lib_id: &LibId, position: V2, unit: i3
         field.text.pos = position;
     }
     for lib_field in lib.ordered_fields() {
-        let index = if lib_field.id.is_mandatory() {
-            symbol.fields.iter().position(|field| field.id == lib_field.id)
-        } else {
-            symbol.field_by_name(&lib_field.display_name())
-        };
-        let index = match index {
-            Some(index) => index,
-            None => {
-                let ordinal = symbol.next_field_ordinal();
-                symbol.fields.push(Field::new(FieldId::User, &lib_field.display_name(), ordinal));
-                symbol.fields.len() - 1
-            }
-        };
+        let index = index_of_field(&symbol, lib_field).unwrap_or_else(|| add_user_field(&mut symbol, lib_field));
         let field = &mut symbol.fields[index];
-        let text = field.text.text.clone();
-        let (id, name, ordinal) = (field.id, field.name.clone(), field.ordinal);
-        *field = lib_field.clone();
-        field.id = id;
-        field.name = name;
-        field.ordinal = ordinal;
+        let text = std::mem::take(&mut field.text.text);
+        *field = Field { id: field.id, name: field.name.clone(), ordinal: field.ordinal, ..lib_field.clone() };
         field.text.text = text;
         field.text.pos = position + lib_field.text.pos;
         field.set_text(&lib_field.text.text);
@@ -857,12 +850,8 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         sheet_file_screen(commit, absolute)?;
     }
     let mut sheet = new_sheet(commit.design(), doc, args.text("name"), &file_name, position, size, &[]);
-    if let Some(color) = super::sch_global_edit::parse_color(args, "border_color")? {
-        sheet.border_color = color;
-    }
-    if let Some(color) = super::sch_global_edit::parse_color(args, "background_color")? {
-        sheet.background_color = color;
-    }
+    set_if_given(&mut sheet.border_color, super::sch_global_edit::parse_color(args, "border_color")?);
+    set_if_given(&mut sheet.background_color, super::sch_global_edit::parse_color(args, "background_color")?);
     if let Some(page) = page {
         for instance in &mut sheet.instances {
             instance.page_number = page.to_string();
@@ -1014,9 +1003,7 @@ fn sheet_pin_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         if let Item::Sch(SchItem::Sheet(sheet)) = item
             && let Some(pin) = sheet.pins.iter_mut().find(|pin| pin.uuid == id)
         {
-            if let Some(name) = name {
-                pin.text.text = name;
-            }
+            set_if_given(&mut pin.text.text, name);
             if let Some(font) = font {
                 pin.text.font.clear();
                 if !font.is_empty() && font != super::sch_field_text::DEFAULT_FONT_NAME {
@@ -1026,18 +1013,10 @@ fn sheet_pin_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             if let Some(size) = size {
                 pin.text.size = V2::new(size, size);
             }
-            if let Some(bold) = bold {
-                pin.text.bold = bold;
-            }
-            if let Some(italic) = italic {
-                pin.text.italic = italic;
-            }
-            if let Some(color) = color {
-                pin.text.color = color;
-            }
-            if let Some(shape) = shape {
-                pin.shape = shape;
-            }
+            set_if_given(&mut pin.text.bold, bold);
+            set_if_given(&mut pin.text.italic, italic);
+            set_if_given(&mut pin.text.color, color);
+            set_if_given(&mut pin.shape, shape);
         }
     })?;
     Ok(())

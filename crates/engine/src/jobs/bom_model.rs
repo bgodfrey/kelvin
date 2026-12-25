@@ -251,10 +251,8 @@ fn convert_kiids_to_refs(netlist: &Netlist, source: &str) -> String {
                 token.push(chars[i]);
                 i += 1;
             }
-            if cross_reference {
-                if let Some(converted) = cross_reference_text(netlist, &token) {
-                    token = converted;
-                }
+            if cross_reference && let Some(converted) = cross_reference_text(netlist, &token) {
+                token = converted;
             }
             buffer.push_str("${");
             buffer.push_str(&token);

@@ -111,7 +111,7 @@ fn schematic(s: &State) -> bool {
 
 fn preload(s: &State) -> Option<String> {
     let [id] = s.selected.iter().copied().collect::<Vec<_>>()[..] else { return None };
-    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let board = s.board()?;
     let first_line = |text: &str| kelvin_engine::font::strings::unescape_string(text.lines().next().unwrap_or_default());
     if let Some(footprint) = board.footprints.iter().find(|footprint| footprint.uuid == id) {
         return Some(kelvin_engine::font::strings::unescape_string(footprint.value()));
@@ -394,6 +394,20 @@ fn icon_button(key: &'static str, label: &'static str, glyph: &'static rune::Ico
         .child(icon(glyph, 16.0).color(c.ink_muted))
 }
 
+fn text_button(key: &'static str, label: &'static str, c: &Colors) -> El {
+    row().key(key)
+        .h(24.0)
+        .px(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .hover(c.hover).press(c.pressed)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(label)
+        .child(text(label).font(ty::LABEL).color(c.ink_muted))
+}
+
 fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors, flip: fn(&mut Options)) -> El {
     let symbol = match key {
         "find-case" => Some("Aa"),
@@ -614,34 +628,8 @@ pub fn view(s: &State, frame: &super::frame::Frame) -> Option<El> {
                         }
                     })
             }))
-            .children((!sheet).then(|| {
-                row().key("find-restart")
-                    .h(24.0)
-                    .px(8.0)
-                    .items_center()
-                    .radius(radius::ROW)
-                    .hover(c.hover).press(c.pressed)
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .role("button")
-                    .label("Restart search")
-                    .child(text("Restart search").font(ty::LABEL).color(c.ink_muted))
-                    .on_press(restart)
-            }))
-            .child(
-                row().key("find-search-panel")
-                    .h(24.0)
-                    .px(8.0)
-                    .items_center()
-                    .radius(radius::ROW)
-                    .hover(c.hover).press(c.pressed)
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .role("button")
-                    .label("Show search panel")
-                    .child(text("Show search panel").font(ty::LABEL).color(c.ink_muted))
-                    .on_press(|s: &mut State| s.run(super::keymap::Action::ToggleSearch)),
-            )
+            .children((!sheet).then(|| text_button("find-restart", "Restart search", c).on_press(restart)))
+            .child(text_button("find-search-panel", "Show search panel", c).on_press(|s: &mut State| s.run(super::keymap::Action::ToggleSearch)))
             .child(row().key("find-key-hint").gap(4.0).items_center().px(8.0)
                 .child(caps(c, &["Enter".into()]))
                 .child(text("next").font(ty::LABEL).color(c.ink_muted))

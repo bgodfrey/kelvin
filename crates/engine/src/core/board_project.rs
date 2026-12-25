@@ -18,7 +18,7 @@ use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
 use super::{DocId, Engine, SaveError};
-use super::project_import_settings::{apply_loaded_net_settings, infer_legacy_edge_clearance};
+use super::project_import_settings::{apply_loaded_net_settings, legacy_rules};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
 const CLASS_KEYS: [(&str, bool); LAYER_CLASS_COUNT] =
@@ -44,20 +44,7 @@ fn store_legacy_design_settings(project: &mut ProjectFile, board: &Board) {
     kept.retain(|key, _| owned.get(key).is_none());
     kept.insert("meta".into(), json!({ "filename": "board_design_settings.json" }));
     project.set(DESIGN_SETTINGS, Value::Object(kept));
-    let rules = [
-        ("min_clearance", legacy.min_clearance),
-        ("min_track_width", legacy.track_min_width),
-        ("min_via_annular_width", legacy.vias_min_annular_width),
-        ("min_via_diameter", legacy.vias_min_size),
-        ("min_through_hole_diameter", legacy.min_through_drill),
-        ("min_hole_to_hole", legacy.hole_to_hole_min),
-        ("min_microvia_diameter", legacy.micro_vias_min_size),
-        ("min_microvia_drill", legacy.micro_vias_min_drill),
-        ("min_copper_edge_clearance", Some(legacy.copper_edge_clearance.unwrap_or_else(|| infer_legacy_edge_clearance(board)))),
-        ("min_hole_clearance", legacy.hole_clearance),
-        ("max_error", Some(board.design.max_error)),
-    ];
-    for (key, value) in rules {
+    for (key, value) in legacy_rules(board).into_iter().chain([("max_error", Some(board.design.max_error))]) {
         if let Some(value) = value {
             set(project, &format!("rules.{key}"), mm(value));
         }

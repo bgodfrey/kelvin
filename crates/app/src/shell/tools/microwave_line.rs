@@ -113,7 +113,7 @@ fn finish(s: &mut State) {
     let (origin, end) = (super::editor(s).mirror(s, origin), super::editor(s).mirror(s, end));
     s.ui.palette_open = true;
     super::super::palette::open_form(s, COMMAND);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         let point = |p: V2| {
             let coord = |n| super::super::model::field_length(i64::from(n), form.units);
             format!("{}, {}", coord(p.x), coord(p.y))
@@ -121,8 +121,7 @@ fn finish(s: &mut State) {
         let (from, to) = (point(origin), point(end));
         form.fill("start", &from);
         form.fill("end", &to);
-    }
-    super::super::palette::form::check(s);
+    });
 }
 
 pub fn cancel(s: &mut State) {

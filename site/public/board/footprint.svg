@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" fill="none" stroke-linejoin="round">
+  <title>U2 eight-pin SOIC footprint with a 1.27 mm pad pitch</title>
+  <defs>
+    <rect id="pad" x="-64" y="-25" width="128" height="50" rx="6" fill="#ca412a"/>
+  </defs>
+  <rect x="288" y="57" width="624" height="486" rx="3" stroke="#946fa4" stroke-width="2.5" stroke-dasharray="12 7"/>
+  <path stroke="#203653" stroke-width="3" d="M475 104H756V496H444V135ZM561 104A39 39 0 0 0 639 104"/>
+  <path stroke="#1c765d" stroke-width="5" d="M427 143V85H773V143M427 457V515H773V457"/>
+  <circle cx="369" cy="91" r="12" fill="#1c765d"/>
+  <g>
+    <use href="#pad" x="369" y="147.6"/><use href="#pad" x="369" y="249.2"/>
+    <use href="#pad" x="369" y="350.8"/><use href="#pad" x="369" y="452.4"/>
+    <use href="#pad" x="831" y="147.6"/><use href="#pad" x="831" y="249.2"/>
+    <use href="#pad" x="831" y="350.8"/><use href="#pad" x="831" y="452.4"/>
+  </g>
+  <g font-family="monospace" font-size="27" text-anchor="middle" fill="white">
+    <text x="369" y="157">1</text><text x="369" y="259">2</text><text x="369" y="360">3</text><text x="369" y="462">4</text>
+    <text x="831" y="157">8</text><text x="831" y="259">7</text><text x="831" y="360">6</text><text x="831" y="462">5</text>
+    <text x="600" y="294" fill="#203653" font-size="58">U2</text>
+    <text x="600" y="346" fill="#203653" font-size="32">SOIC-8</text>
+    <text x="1069" y="206" fill="#203653" font-size="27">1.27 mm</text>
+    <text x="600" y="585" fill="#203653" font-size="27">3.90 mm</text>
+  </g>
+  <path d="M925 147.6H991M925 249.2H991M975 137V260M967 155.6L983 139.6M967 257.2L983 241.2M444 550V593M756 550V593M431 576H524M676 576H769M436 584L452 568M748 584L764 568" stroke="#203653" stroke-width="2.5"/>
+</svg>

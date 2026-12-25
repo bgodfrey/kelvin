@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::pcb::footprint_flip::flip_layer;
-use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_FIELD_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
+use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType};
@@ -16,41 +16,14 @@ use crate::pcb::track::BoardTrack;
 use crate::pcb::units::ki_round;
 use crate::pcb::zone::TeardropType;
 
+use super::super::layer_items::LayerItem as Feature;
 use super::super::hash_eda::{textbox_key, HASH_POS, REL_COORD};
 use super::package::is_opposite_side_silk;
 use super::step::circle_shape;
 use super::xml::NodeId;
 use super::{AuxLayerType, HoleItem, Ipc2581Writer};
 
-#[derive(Debug, Clone, Copy)]
-enum Feature {
-    Track(usize),
-    Zone(usize),
-    Drawing(usize),
-    Field(usize, usize),
-    FootprintDrawing(usize, usize),
-    Pad(usize, usize),
-}
-
 impl Ipc2581Writer<'_> {
-    fn feature_order(&self, feature: Feature) -> (Option<usize>, i32) {
-        match feature {
-            Feature::Track(index) => (
-                None,
-                match &self.board.tracks[index] {
-                    BoardTrack::Via(_) => PCB_VIA_T,
-                    BoardTrack::Track(track) if track.mid.is_some() => PCB_ARC_T,
-                    BoardTrack::Track(_) => PCB_TRACE_T,
-                },
-            ),
-            Feature::Zone(_) => (None, PCB_ZONE_T),
-            Feature::Drawing(index) => (None, self.board.drawings[index].kicad_type()),
-            Feature::Field(fp, _) => (Some(fp), PCB_FIELD_T),
-            Feature::FootprintDrawing(fp, index) => (Some(fp), self.board.footprints[fp].drawings[index].kicad_type()),
-            Feature::Pad(fp, _) => (Some(fp), PCB_PAD_T),
-        }
-    }
-
     fn net_name(&mut self, net: i32) -> String {
         let name = self.board.nets.get(net as usize).cloned().unwrap_or_default();
         self.gen_string(&name, Some("NET"))
@@ -124,7 +97,7 @@ impl Ipc2581Writer<'_> {
                 if items.is_empty() {
                     continue;
                 }
-                items.sort_by_key(|&feature| self.feature_order(feature));
+                items.sort_by_key(|&feature| feature.order(board));
                 self.generate_layer_set_net(layer_node, layer, net, &items);
             }
             if !self.doc.has_children(layer_node) {
@@ -303,6 +276,22 @@ impl Ipc2581Writer<'_> {
         self.add_shape(features, shape, Some(fp), false);
     }
 
+    fn append_text_set(&mut self, layer_node: NodeId, fi: Option<usize>, layer: PcbLayerId, shown: &str) -> NodeId {
+        let set = self.append_node(layer_node, "Set");
+        if self.version > 'B' {
+            self.add_attribute(set, "geometryUsage", "TEXT");
+        }
+        if let Some(fi) = fi.filter(|&fi| !(self.version == 'B' && is_opposite_side_silk(&self.board.footprints[fi], layer))) {
+            let name = self.component_name(fi);
+            self.add_attribute(set, "componentRef", &name);
+        }
+        let attribute = self.append_node(set, "NonstandardAttribute");
+        self.add_attribute(attribute, "name", "TEXT");
+        self.add_attribute(attribute, "value", shown);
+        self.add_attribute(attribute, "type", "STRING");
+        set
+    }
+
     fn add_feature_text(&mut self, layer_node: NodeId, fi: Option<usize>, text: &Text) {
         let board = self.board;
         let fp = fi.map(|i| &*board.footprints[i]);
@@ -315,19 +304,7 @@ impl Ipc2581Writer<'_> {
         if is_whitespace && !is_knockout {
             return;
         }
-        let set = self.append_node(layer_node, "Set");
-        if self.version > 'B' {
-            self.add_attribute(set, "geometryUsage", "TEXT");
-        }
-        let link = fp.is_some_and(|fp| !(self.version == 'B' && is_opposite_side_silk(fp, text.layer)));
-        if let (true, Some(fi)) = (link, fi) {
-            let name = self.component_name(fi);
-            self.add_attribute(set, "componentRef", &name);
-        }
-        let attribute = self.append_node(set, "NonstandardAttribute");
-        self.add_attribute(attribute, "name", "TEXT");
-        self.add_attribute(attribute, "value", &shown);
-        self.add_attribute(attribute, "type", "STRING");
+        let set = self.append_text_set(layer_node, fi, text.layer, &shown);
         let glyphs = self.append_node(set, "Features");
         self.add_location_node(glyphs, 0.0, 0.0);
         if is_knockout {
@@ -350,19 +327,7 @@ impl Ipc2581Writer<'_> {
         if is_whitespace && !has_border {
             return;
         }
-        let set = self.append_node(layer_node, "Set");
-        if self.version > 'B' {
-            self.add_attribute(set, "geometryUsage", "TEXT");
-        }
-        let link = fp.is_some_and(|fp| !(self.version == 'B' && is_opposite_side_silk(fp, textbox.layer)));
-        if let (true, Some(fi)) = (link, fi) {
-            let name = self.component_name(fi);
-            self.add_attribute(set, "componentRef", &name);
-        }
-        let attribute = self.append_node(set, "NonstandardAttribute");
-        self.add_attribute(attribute, "name", "TEXT");
-        self.add_attribute(attribute, "value", &shown);
-        self.add_attribute(attribute, "type", "STRING");
+        let set = self.append_text_set(layer_node, fi, textbox.layer, &shown);
         if !is_whitespace {
             let glyphs = self.append_node(set, "Features");
             self.add_location_node(glyphs, 0.0, 0.0);

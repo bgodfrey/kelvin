@@ -1,4 +1,5 @@
 from . import _constants as C
+from . import _wire
 from ._layer_ids import IsCopperLayer, IsCopperLayerLowerThan
 from ._pad_extra import PADSTACK_FORWARD, _edit, _enum, _flag, _int, _layer, _view
 from ._structs import SwigPyObject
@@ -168,9 +169,7 @@ class VIA_EXTRA(PADSTACK_FORWARD):
         _edit(self, lambda model: setattr(model.drill, "size", VECTOR2I(UNDEFINED_DRILL_DIAMETER, UNDEFINED_DRILL_DIAMETER)))
 
     def SetIsFree(self, free=True):
-        from ._items import _append_varint
-
-        _append_varint(self._proto, 10, 1 if _flag(free) else 0)
+        _wire.append_varint(self._proto, 10, 1 if _flag(free) else 0)
         self._touch()
 
     def SetIsNotFree(self, not_free):

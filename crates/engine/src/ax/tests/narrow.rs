@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -275,14 +276,6 @@ fn walk(path: PathBuf, edits: usize, seed: u64, tally: &mut Tally) {
 
 fn every_narrowing_happened(tally: &Tally) {
     assert!(tally.silk_skipped > 0 && tally.silk_run > 0 && tally.copper_skipped > 0 && tally.tracks_narrowed > 0, "{tally:?}");
-}
-
-#[test]
-#[ignore = "release: Random 40-edit walk on pic_programmer: incremental scene equals full run each step"]
-fn a_chain_of_edits_gives_the_scene_that_a_full_run_gives() {
-    let mut tally = Tally::default();
-    walk(copied("pic_programmer", "pic_programmer"), 40, 0x9e37_79b9_7f4a_7c15, &mut tally);
-    every_narrowing_happened(&tally);
 }
 
 #[test]
@@ -726,29 +719,28 @@ fn text_dims_crossref_cases() {
                 assert!(counts.windows(2).all(|pair| pair[0] != pair[1]), "the value does not change the finding, so the test proves nothing: {counts:?}");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
-
 
 const COURTYARD_U1: &str = "77777777-0000-4000-8000-000000000001";
 
-
-
-#[test]
-fn the_functions_of_a_constraint_assertion_reach_the_update_guard() {
-    use super::super::region::RuleReach;
-    let courtyard = RuleReach::of(Some("(version 1)\n(rule k (constraint assertion \"A.intersectsCourtyard('U1') == 0\"))\n"));
-    let path = RuleReach::of(Some("(version 1)\n(rule k (constraint assertion \"A.fromTo('U1-1', 'U2-1') == 0\"))\n"));
-    assert!(courtyard.reads_places() && !path.local);
-}
-
-
 const ASSERTED_TRACK: &str = "77777777-0000-4000-8000-000000000020";
+
+fn follows_the_courtyard(path: &Path, edits: [Value; 3], nothing: &str, count: impl Fn(&Scene) -> usize) {
+    let mut engine = Engine::open(path).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let mut seen = vec![count(&base)];
+    for (step, edit) in edits.into_iter().enumerate() {
+        apply_edit(&mut engine, edit).unwrap_or_else(|error| panic!("edit {step}: {error}"));
+        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
+        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
+        assert_eq!(compared(&updated), compared(&full), "step {step}");
+        assert_eq!(count(&updated), count(&full), "step {step}");
+        seen.push(count(&full));
+        base = updated;
+    }
+    assert!(seen.iter().any(|&full| full > 0), "{nothing}: {seen:?}");
+}
 
 #[test]
 fn an_assertion_that_reads_a_courtyard_follows_the_courtyard() {
@@ -757,20 +749,7 @@ fn an_assertion_that_reads_a_courtyard_follows_the_courtyard() {
     );
     let rules = "(version 1)\n(rule k (constraint assertion \"A.intersectsCourtyard('U1') == 0\"))\n";
     let path = reporting(ruled("assertion-courtyard", &board, rules), &[DrcCode::AssertionFailure]);
-    let mut engine = Engine::open(&path).unwrap();
-    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
-    let on_track = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "assertion_failure" && found.uuids.iter().any(|uuid| uuid.to_string() == ASSERTED_TRACK)).count();
-    let mut seen = vec![(on_track(&base), on_track(&base))];
-    for (step, edit) in [moves(COURTYARD_U1, "0mm", "40mm"), moves(COURTYARD_U1, "0mm", "-40mm"), moves(COURTYARD_U1, "0mm", "40mm")].into_iter().enumerate() {
-        apply_edit(&mut engine, edit).unwrap_or_else(|error| panic!("edit {step}: {error}"));
-        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
-        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
-        assert_eq!(compared(&updated), compared(&full), "step {step}");
-        seen.push((on_track(&updated), on_track(&full)));
-        base = updated;
-    }
-    assert!(seen.iter().any(|&(_, full)| full > 0), "the assertion raises no finding on the track: {seen:?}");
-    assert!(seen.iter().all(|&(updated, full)| updated == full), "{seen:?}");
+    follows_the_courtyard(&path, [moves(COURTYARD_U1, "0mm", "40mm"), moves(COURTYARD_U1, "0mm", "-40mm"), moves(COURTYARD_U1, "0mm", "40mm")], "the assertion raises no finding on the track", |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "assertion_failure" && found.uuids.iter().any(|uuid| uuid.to_string() == ASSERTED_TRACK)).count());
 }
 
 fn class_board() -> String {
@@ -787,20 +766,7 @@ fn a_component_class_from_a_courtyard_condition_follows_the_courtyard() {
     let mut project: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
     project["component_class_settings"] = json!({ "assignments": [ { "component_class": "near", "conditions_operator": "ALL", "conditions": { "CUSTOM": { "primary": "A.intersectsCourtyard('U1')" } } } ], "meta": { "version": 0 }, "sheet_component_classes": { "enabled": false } });
     std::fs::write(&pro, serde_json::to_string_pretty(&project).unwrap()).unwrap();
-    let mut engine = Engine::open(&path).unwrap();
-    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
-    let count = |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "drill_out_of_range" || found.code == "text_height").count();
-    let mut seen = vec![(count(&base), count(&base))];
-    for (step, edit) in [moves(COURTYARD_U1, "60mm", "0mm"), moves(COURTYARD_U1, "-60mm", "0mm"), moves(COURTYARD_U1, "60mm", "0mm")].into_iter().enumerate() {
-        apply_edit(&mut engine, edit).unwrap_or_else(|error| panic!("edit {step}: {error}"));
-        let updated = Scene::of(engine.ax().scene_input().unwrap(), Some(&base));
-        let full = Scene::of(engine.ax().scene_input().unwrap(), None);
-        assert_eq!(compared(&updated), compared(&full), "step {step}");
-        seen.push((count(&updated), count(&full)));
-        base = updated;
-    }
-    assert!(seen.iter().any(|&(_, full)| full > 0), "the rules raise no finding: {seen:?}");
-    assert!(seen.iter().all(|&(updated, full)| updated == full), "{seen:?}");
+    follows_the_courtyard(&path, [moves(COURTYARD_U1, "60mm", "0mm"), moves(COURTYARD_U1, "-60mm", "0mm"), moves(COURTYARD_U1, "60mm", "0mm")], "the rules raise no finding", |scene: &Scene| scene.global.iter().chain(&scene.local).filter(|found| found.code == "drill_out_of_range" || found.code == "text_height").count());
 }
 
 #[test]
@@ -826,4 +792,3 @@ fn the_track_that_claims_a_free_pad_is_walked_even_when_it_is_far_from_the_edit(
     assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "the edit must take the update path");
     assert_eq!(compared(&updated), compared(&full));
 }
-

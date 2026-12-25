@@ -10,8 +10,7 @@ use kelvin_engine::pcb::drc::code::DrcCode;
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::router::pns_kicad_iface::BoardChange;
-use rune::{Cursor, El, LineCap, Shape, canvas, col, el, icon, row, spacer, text};
-use rune_kit::glyphs;
+use rune::{Cursor, El, LineCap, Shape, canvas, col, el, row, spacer, text};
 use serde_json::{Value, json};
 
 use super::autoroute_card;
@@ -159,13 +158,6 @@ fn route_row_el(s: &State, review: &AutorouteReview, route: &RouteRow) -> El {
         let (v, l) = entry_stats(entry);
         (connections + entry.connections, length + l, vias + v)
     });
-    let mark = el().size(14.0, 14.0)
-        .center()
-        .radius(radius::CHECK)
-        .border(1.0, if ticked { c.ink } else { c.ink_muted })
-        .fill(if ticked { c.ink } else { rune::Color::TRANSPARENT })
-        .motion(motion::FAST)
-        .child(icon(&glyphs::CHECK_SMALL, 12.0).color(c.panel).opacity(if ticked { 1.0 } else { 0.0 }).opacity_motion(motion::flip(ticked)));
     let names = route.names.clone();
     let label = route.label.clone();
     let el = row().key(format!("autoroute-route-{label}"))
@@ -182,7 +174,7 @@ fn route_row_el(s: &State, review: &AutorouteReview, route: &RouteRow) -> El {
         .label(display_net(&route.label))
         .on_press(move |s: &mut State| toggle_row(s, names.clone()))
         .on_hover_change(move |s: &mut State, inside, _tx| set_hover(s, inside.then(|| label.clone())))
-        .child(mark)
+        .child(crate::shell::chrome::tick(c, ticked))
         .child(Cut::Middle.text(display_net(&route.label)).font(ty::MONO).color(c.ink).grow(1.0).min_w(0.0))
         .child(text(format!("{} {} \u{b7} {} mm \u{b7} {} {}", connections, connections_word(connections), length_mm(length), vias, if vias == 1 { "via" } else { "vias" })).font(ty::FIGURE).color(c.ink));
     if shoved { disabled_with(el, None) } else { el }
@@ -244,7 +236,7 @@ fn routes_section(s: &State, review: &AutorouteReview) -> El {
 }
 
 fn pad_at(s: &State, name: &str) -> Option<V2> {
-    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board)?;
+    let board = s.board()?;
     for footprint in &board.footprints {
         for (index, pad) in footprint.pads.iter().enumerate() {
             let label = if pad.number.is_empty() {

@@ -169,14 +169,8 @@ pub fn view(s: &State, p: &RemoteSymbols, window: [f32; 2]) -> El {
         key: "remote-symbols",
         scrim: "remote-symbols-scrim",
         content: "remote-symbols-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::close_remote_symbols),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_remote_symbols)
     };
     let primary = if p.destination.text.trim().is_empty() {
         Primary::Blocked { key: "remote-save".to_owned(), label: "Save".to_owned(), reason: unsaid(&p.destination_error, "Choose a folder for the downloaded libraries.") }

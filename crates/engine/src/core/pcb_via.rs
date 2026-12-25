@@ -12,7 +12,6 @@ use crate::geom::seg::Seg;
 use crate::geom::shape::{ARC_LOW_DEF, ErrorLoc};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::test_segment_hit;
-use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_hit::shape_hit_point;
@@ -30,6 +29,7 @@ use super::design::{Design, DocId, Item};
 use super::pcb_create::coordinate;
 use super::pcb_item::{BoardItem, shape_position};
 use super::pcb_route_why::mm;
+use super::pcb_track::split_track;
 use super::pcb_via_drc::violates_drc;
 use super::CommandError;
 
@@ -301,13 +301,5 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if at == track.start || at == track.end || !Seg::new(track.start, track.end).contains(at) {
         return Ok(());
     }
-    commit.modify(DocId::Board, track.uuid, |item| {
-        if let Item::Board(BoardItem::Track(BoardTrack::Track(track))) = item {
-            track.end = at;
-        }
-    })?;
-    let mut new_track = track.clone();
-    new_track.uuid = Kiid::random();
-    new_track.start = at;
-    commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Track(new_track))))
+    split_track(commit, &track, at)
 }

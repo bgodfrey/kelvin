@@ -15,6 +15,7 @@ use crate::core::args::{ArgDef, ArgKind, Args};
 use crate::core::commands::{CommandDef, set_item_property};
 use crate::core::commit::Commit;
 use crate::core::design::DocId;
+use crate::core::pcb_create::footprint_of;
 use crate::core::pcb_place_near::{self, Spot, Target};
 use crate::core::pcb_route_pair::named_footprint;
 use crate::core::CommandError;
@@ -66,10 +67,6 @@ pub(in crate::core) const DECOUPLE: CommandDef = CommandDef {
     run: decouple,
 };
 
-fn footprint_of<'a>(commit: &'a Commit<'_>, id: Kiid) -> Result<&'a Footprint, CommandError> {
-    commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| &**footprint).ok_or(CommandError::UnknownItem(id))
-}
-
 fn nanometres(arg: &str, value: f64) -> Result<i32, CommandError> {
     let nm = (value * 1e6).round();
     if !nm.is_finite() || nm.abs() > f64::from(i32::MAX) {
@@ -109,13 +106,19 @@ fn unlocked(board: &Board, arg: &str, ids: &[Kiid]) -> Result<(), CommandError> 
     }
 }
 
-fn settle(commit: &mut Commit, id: Kiid, target: &Target, turns: bool) -> Result<Spot, CommandError> {
-    let angles: &[f64] = if turns { &[0.0, 180.0, 90.0, -90.0] } else { &[] };
+pub(in crate::core) type Turn = fn(&mut Commit, Kiid, f64) -> Result<(), CommandError>;
+
+fn set_orientation(commit: &mut Commit, id: Kiid, angle: f64) -> Result<(), CommandError> {
+    set_item_property(commit, id, None, "Orientation", &json!(angle))
+}
+
+pub(in crate::core) fn settle(commit: &mut Commit, id: Kiid, target: &Target, turn: Option<Turn>) -> Result<Spot, CommandError> {
+    let angles: &[f64] = if turn.is_some() { &[0.0, 180.0, 90.0, -90.0] } else { &[] };
     let mut best: Option<((bool, i64), Option<f64>, Spot)> = None;
     let mut refused = None;
     for angle in angles.iter().copied().map(Some).chain(angles.is_empty().then_some(None)) {
-        if let Some(angle) = angle {
-            set_item_property(commit, id, None, "Orientation", &json!(angle))?;
+        if let (Some(turn), Some(angle)) = (turn, angle) {
+            turn(commit, id, angle)?;
         }
         match pcb_place_near::spot(commit.design(), commit.project(), id, target) {
             Ok(found) => {
@@ -128,8 +131,8 @@ fn settle(commit: &mut Commit, id: Kiid, target: &Target, turns: bool) -> Result
         }
     }
     let Some((_, angle, found)) = best else { return Err(refused.expect("each angle gives a spot or a refusal")) };
-    if let Some(angle) = angle {
-        set_item_property(commit, id, None, "Orientation", &json!(angle))?;
+    if let (Some(turn), Some(angle)) = (turn, angle) {
+        turn(commit, id, angle)?;
     }
     commit.modify(DocId::Board, id, |slot| slot.move_by(found.by))?;
     Ok(found)
@@ -299,7 +302,7 @@ fn place_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         landed.clear();
         for &(id, centre) in &slots {
             let target = pcb_place_near::point_target(centre);
-            let found = settle(commit, id, &target, false)?;
+            let found = settle(commit, id, &target, None)?;
             landed.push((id, found, centre));
         }
     }
@@ -376,7 +379,7 @@ fn decouple(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let turns = !cap.is_flipped() && target.turns(board, &nets);
         let from = cap.pos;
         taken.insert(pad_uuid);
-        settle(commit, id, &target, turns)?;
+        settle(commit, id, &target, turns.then_some(set_orientation as Turn))?;
         let cap = footprint_of(commit, id)?;
         let pin_at = footprint_of(commit, ic)?.pads[pin].pos;
         let reach = cap.pads.iter().filter(|pad| pad.net == net).map(|pad| i64::from((pad.pos - pin_at).euclidean_norm())).min().unwrap_or(0);

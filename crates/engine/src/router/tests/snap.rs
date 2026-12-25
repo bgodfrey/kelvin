@@ -21,12 +21,7 @@ fn snap_align_segment_cases() {
             assert_eq!(align_to_segment(V2::new(1_100, 50), &seg), V2::new(1_000, 0));
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -42,11 +37,6 @@ fn snap_align_arc_cases() {
             assert_eq!(align_to_arc(V2::new(1_500_000, -20_000), &arc), arc.p0());
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 

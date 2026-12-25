@@ -53,16 +53,18 @@ fn repair_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     Ok(())
 }
 
+fn claim_id(seen: &mut HashSet<Kiid>, id: &mut Kiid) -> bool {
+    let duplicate = seen.contains(id);
+    if duplicate {
+        *id = Kiid::random();
+    }
+    seen.insert(*id);
+    duplicate
+}
+
 pub(super) fn repair_footprint_ids(footprint: &mut Footprint) -> usize {
-    let mut seen: HashSet<Kiid> = HashSet::new();
-    let mut duplicates = 0;
-    let mut claim = |id: &mut Kiid| {
-        if seen.contains(id) {
-            duplicates += 1;
-            *id = Kiid::random();
-        }
-        seen.insert(*id);
-    };
+    let (mut seen, mut duplicates) = (HashSet::new(), 0);
+    let mut claim = |id: &mut Kiid| duplicates += usize::from(claim_id(&mut seen, id));
     claim(&mut footprint.uuid);
     footprint.pads.iter_mut().for_each(|pad| claim(&mut pad.uuid));
     for id in [FieldId::Reference, FieldId::Value] {
@@ -88,15 +90,8 @@ fn repair_board(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
 }
 
 fn repair_duplicate_item_uuids(board: &mut Board) -> usize {
-    let mut seen: HashSet<Kiid> = HashSet::new();
-    let mut duplicates = 0;
-    let mut claim = |id: &mut Kiid| {
-        if seen.contains(id) {
-            duplicates += 1;
-            *id = Kiid::random();
-        }
-        seen.insert(*id);
-    };
+    let (mut seen, mut duplicates) = (HashSet::new(), 0);
+    let mut claim = |id: &mut Kiid| duplicates += usize::from(claim_id(&mut seen, id));
     for footprint in &mut board.footprints {
         claim(&mut footprint.uuid);
     }

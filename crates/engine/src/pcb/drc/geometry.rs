@@ -151,7 +151,7 @@ pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> B
     let rotation = draw_rotation(base, footprint.is_some());
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
     let font_box = item.text_box(-1, &Metrics::DEFAULT);
-    let mut rect = Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height));
+    let mut rect = font_box.geom();
     if text.knockout {
         rect.inflate_by(knockout_text_margin(base.size, base.effective_pen_width()));
     }

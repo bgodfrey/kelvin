@@ -5,7 +5,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sexpr::Writer;
 
-use super::common::{Color, EdaText, Fill, FillType, HAlign, LineStyle, Stroke, VAlign};
+use super::common::{Color, EdaText, Fill, FillType, HAlign, Stroke, VAlign};
 use super::format::{format_double, format_iu, ki_round};
 use super::shape::{Shape, ShapeKind};
 
@@ -29,17 +29,6 @@ fn color(w: &mut Writer, color: Color) {
     w.sym(&format_double(color.a));
 }
 
-pub fn line_style_token(style: LineStyle) -> &'static str {
-    match style {
-        LineStyle::Default => "default",
-        LineStyle::Solid => "solid",
-        LineStyle::Dash => "dash",
-        LineStyle::Dot => "dot",
-        LineStyle::DashDot => "dash_dot",
-        LineStyle::DashDotDot => "dash_dot_dot",
-    }
-}
-
 pub fn write_color(w: &mut Writer, value: Color) {
     w.open("color");
     color(w, value);
@@ -51,7 +40,7 @@ pub fn write_stroke(w: &mut Writer, stroke: &Stroke) {
     w.open("width");
     iu(w, stroke.width);
     w.close();
-    w.open("type").sym(line_style_token(stroke.style)).close();
+    w.open("type").sym(stroke.style.token()).close();
     if stroke.color != Color::UNSPECIFIED {
         write_color(w, stroke.color);
     }

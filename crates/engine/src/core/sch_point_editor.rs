@@ -76,7 +76,7 @@ enum Target {
 fn table_cell_target(design: &super::design::Design, id: Kiid) -> Option<(DocId, Target)> {
     let Err(CommandError::InsideItem { parent, .. }) = design.find_one(id) else { return None };
     let (doc @ DocId::Screen(_), _) = design.find_one(parent).ok()? else { return None };
-    let Some(SchItem::Table(table)) = design.screen(doc).items.iter().find(|item| item.uuid() == parent) else { return None };
+    let Some(SchItem::Table(table)) = design.sch_item(doc, parent) else { return None };
     let cell = table.cells.iter().position(|cell| cell.uuid == id)?;
     Some((doc, Target::TableCell(table.clone(), cell)))
 }
@@ -86,10 +86,7 @@ fn sheet_target(design: &super::design::Design, id: Kiid) -> Result<(DocId, Targ
         return Ok(found);
     }
     let (doc, _) = design.find_one(id)?;
-    let found = match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
+    let found = design.sch_item(doc, id);
     match found {
         Some(SchItem::Line(line)) if line.layer == LineLayer::Notes => Ok((doc, Target::Line(line.clone()))),
         Some(SchItem::Bitmap(bitmap)) => Ok((doc, Target::Bitmap(bitmap.clone()))),
@@ -244,10 +241,7 @@ pub(super) const SHAPE_REMOVE_CORNER: CommandDef = CommandDef {
 
 fn corners(commit: &Commit, id: Kiid) -> Result<(DocId, Vec<crate::geom::V2>, bool), CommandError> {
     let doc = commit.find(id)?;
-    let found = match doc {
-        DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
+    let found = commit.design().sch_item(doc, id);
     match found {
         Some(SchItem::Shape(shape)) if shape.kind == ShapeKind::Poly => Ok((doc, shape.points.clone(), false)),
         Some(SchItem::RuleArea(area)) => Ok((doc, area.polyline.points.clone(), true)),
@@ -308,6 +302,7 @@ mod tests {
     use crate::geom::V2;
     use crate::sch::screen::SchItem;
 
+    use super::super::sheet_fixture_tests::open_sheet;
     use super::super::{Call, Engine};
 
     const G: i32 = 12_700;
@@ -320,22 +315,15 @@ mod tests {
 
     fn engine(name: &str, poly: &[(i32, i32)], area: &[(i32, i32)]) -> Engine {
         let dir = crate::test_ref::scratch(&format!("sch-corner-{name}"));
-        let file = dir.join("t.kicad_sch");
-        let shape = |points: &[(i32, i32)], id: &str| {
+            let shape = |points: &[(i32, i32)], id: &str| {
             format!("(polyline (pts {}) (stroke (width 0) (type default)) (fill (type none)) (uuid \"{id}\"))", pts(points))
         };
-        std::fs::write(
-            &file,
-            format!(
-                "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-                 (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {} \
-                 (rule_area (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) {}) (embedded_fonts no))\n",
-                shape(poly, POLY),
-                shape(area, AREA)
-            ),
+        open_sheet(
+            &dir.join("t.kicad_sch"),
+            "dddddddd-0000-4000-8000-0000000000ff",
+            "",
+            &format!("{} (rule_area (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) {})", shape(poly, POLY), shape(area, AREA)),
         )
-        .unwrap();
-        Engine::open(&file).unwrap()
     }
 
     fn edit(engine: &mut Engine, command: &str, id: &str, at: (i32, i32)) -> bool {
@@ -377,11 +365,7 @@ mod tests {
                     assert_eq!(corners(&engine, POLY), [(10, 0), (10, 10), (10, 0)]);
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 
@@ -478,16 +462,7 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
 
     fn engine_with(name: &str, items: &str) -> Engine {
         let dir = crate::test_ref::scratch(&format!("sch-points-{name}"));
-        let file = dir.join("t.kicad_sch");
-        std::fs::write(
-            &file,
-            format!(
-                "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-                 (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {items} (embedded_fonts no))\n"
-            ),
-        )
-        .unwrap();
-        Engine::open(&file).unwrap()
+            open_sheet(&dir.join("t.kicad_sch"), "dddddddd-0000-4000-8000-0000000000ff", "", &items)
     }
 
     fn move_point(engine: &mut Engine, id: &str, point: usize, to: [i64; 2]) {

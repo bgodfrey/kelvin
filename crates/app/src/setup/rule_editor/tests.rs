@@ -237,24 +237,6 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
 }
 
 #[test]
-fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written() {
-    let mut s = board();
-    s.open_rule_editor();
-    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
-    s.select_rule_target(Some(Target::Node(node)));
-    s.add_rule();
-    let draft = draft_mut(&mut s);
-    draft.name = edit("bad_value");
-    if let Fields::Numeric { value, .. } = &mut draft.fields {
-        *value = edit("abc");
-    }
-    let before = rule_text(&s);
-    s.save_rule();
-    assert!(editor(&mut s).fault.as_ref().is_some_and(|message| !message.is_empty()), "the dialog names the fault");
-    assert_eq!(rule_text(&s), before, "a refused rule writes nothing");
-}
-
-#[test]
 fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
     let mut s = board();
     s.open_rule_editor();

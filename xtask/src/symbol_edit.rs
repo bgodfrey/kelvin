@@ -7,9 +7,9 @@ use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
 
+use crate::fs_util::{copy_writable, kicad_ref};
 use crate::oracle_run::run_logged;
 use crate::netlist::first_difference;
-use crate::sch::make_writable;
 
 struct Case {
     name: &'static str,
@@ -98,7 +98,7 @@ fn library_operations(engine: &mut Engine) -> Result<(), String> {
 }
 
 fn import(engine: &mut Engine) -> Result<(), String> {
-    let coldfire = crate::fs_util::kicad_ref().join(COLDFIRE);
+    let coldfire = kicad_ref().join(COLDFIRE);
     apply(engine, "lib_symbol.import", json!({ "path": coldfire, "symbols": ["CAPAPOL", "MAX232"] }))?;
     apply(engine, "lib_symbol.import", json!({ "path": coldfire, "symbols": ["C"], "conflicts": "skip" }))
 }
@@ -164,8 +164,7 @@ fn prepare(dir: &Path, source: Option<&str>) -> Result<PathBuf, String> {
     let library = dir.join("Lib.kicad_sym");
     match source {
         Some(source) => {
-            fs::copy(crate::fs_util::kicad_ref().join(source), &library).map_err(|error| error.to_string())?;
-            make_writable(&library)?;
+            copy_writable(&kicad_ref().join(source), &library).map_err(|error| error.to_string())?;
         }
         None => fs::write(&library, EMPTY_LIBRARY).map_err(|error| error.to_string())?,
     }

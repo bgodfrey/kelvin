@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
-use std::{env, fs};
+use std::fs;
 
+use crate::fs_util::{kicad_ref, oracle_root, relative_files};
 use crate::fab::compare;
 use crate::oracle_run::{child_process_line, is_known_failure, oracle_for, oracle_stored};
 
@@ -140,22 +141,16 @@ pub(crate) struct Board {
     pub(crate) source: PathBuf,
 }
 
-fn boards() -> Vec<Board> {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let mut boards: Vec<Board> = super::corpus(&["kicad_pcb"])
+pub(crate) fn demo_and_qa_boards(qa_boards: &[&str]) -> Vec<Board> {
+    let demos = super::corpus(&["kicad_pcb"])
         .into_iter()
         .filter(|path| path.to_string_lossy().replace('\\', "/").contains("/demos/"))
-        .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source })
-        .collect();
-    for relative in QA_BOARDS {
-        let key = format!("qa-{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
-        boards.push(Board { key, source: root.join("qa/data").join(relative) });
-    }
-    boards
-}
-
-pub(crate) fn oracle_root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"))
+        .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source });
+    let qa = qa_boards.iter().map(|relative| Board {
+        key: format!("qa-{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_")),
+        source: kicad_ref().join("qa/data").join(relative),
+    });
+    demos.chain(qa).collect()
 }
 
 fn kelvin_root() -> PathBuf {
@@ -166,7 +161,7 @@ fn selected<'a>(args: &[&str]) -> (Vec<&'a Case>, Vec<Board>) {
     let command = args.first().copied().filter(|c| *c != "all");
     let filter = args.get(1).copied();
     let cases = CASES.iter().filter(|c| command.is_none_or(|command| c.command == command)).collect();
-    let boards = boards().into_iter().filter(|b| filter.is_none_or(|f| b.key.contains(f))).collect();
+    let boards = demo_and_qa_boards(QA_BOARDS).into_iter().filter(|b| filter.is_none_or(|f| b.key.contains(f))).collect();
     (cases, boards)
 }
 
@@ -225,13 +220,14 @@ fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
 }
 
 fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
-    if let Some(variant) = case.reuse {
-        let reused = oracle_root().join("fab").join(&board.key).join(variant);
-        if oracle_stored(&reused, false) {
-            return reused;
-        }
-    }
-    oracle_root().join("fab-export").join(&board.key).join(format!("{}-{}", case.command, case.name))
+    stored_or_own_dir("fab-export", board, case.reuse, &format!("{}-{}", case.command, case.name))
+}
+
+pub(crate) fn stored_or_own_dir(gate: &str, board: &Board, reuse: Option<&str>, case: &str) -> PathBuf {
+    reuse
+        .map(|variant| oracle_root().join("fab").join(&board.key).join(variant))
+        .filter(|reused| oracle_stored(reused, false))
+        .unwrap_or_else(|| oracle_root().join(gate).join(&board.key).join(case))
 }
 
 fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
@@ -351,9 +347,7 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
                 Err(_) => vec!["kelvin panicked".to_string()],
                 Ok(outcome) if case.expect != Expect::Output => {
                     let mut problems = compare_refusal(&expected, &outcome);
-                    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
-                    files_under(&expected, &expected, &mut left);
-                    files_under(&actual, &actual, &mut right);
+                    let (left, right) = (relative_files(&expected), relative_files(&actual));
                     if left != right {
                         problems.push(format!("files: kicad {left:?} kelvin {right:?}"));
                     }
@@ -384,35 +378,26 @@ pub fn compare_all(args: &[&str]) -> ExitCode {
     if failing { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-pub(crate) fn files_under(root: &Path, dir: &Path, out: &mut BTreeSet<String>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            files_under(root, &path, out);
-        } else if !entry.file_name().to_string_lossy().starts_with('.') {
-            out.insert(path.strip_prefix(root).expect("below the root").to_string_lossy().replace('\\', "/"));
+pub(crate) fn compare_files(expected: &Path, actual: &Path, compare: impl Fn(&str, Vec<u8>, Vec<u8>) -> Option<String>) -> (usize, Vec<String>) {
+    let (left, right) = (relative_files(expected), relative_files(actual));
+    let mut equal = 0;
+    let mut problems = Vec::new();
+    for name in left.union(&right) {
+        let problem = match (left.contains(name), right.contains(name)) {
+            (true, false) => Some(format!("{name}: missing in kelvin output")),
+            (false, true) => Some(format!("{name}: only in kelvin output")),
+            _ => compare(name, fs::read(expected.join(name)).unwrap_or_default(), fs::read(actual.join(name)).unwrap_or_default()),
+        };
+        match problem {
+            Some(problem) => problems.push(problem),
+            None => equal += 1,
         }
     }
+    (equal, problems)
 }
 
 fn compare_trees(expected: &Path, actual: &Path, case: &Case, paths: &[&PathBuf]) -> Vec<String> {
-    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
-    files_under(expected, expected, &mut left);
-    files_under(actual, actual, &mut right);
-    let mut problems = Vec::new();
-    for name in left.union(&right) {
-        match (left.contains(name), right.contains(name)) {
-            (true, false) => problems.push(format!("{name}: missing in kelvin output")),
-            (false, true) => problems.push(format!("{name}: only in kelvin output")),
-            _ => {
-                let (a, b) = (fs::read(expected.join(name)).unwrap_or_default(), fs::read(actual.join(name)).unwrap_or_default());
-                if let Some(problem) = compare_file(name, &a, &b, paths) {
-                    problems.push(problem);
-                }
-            }
-        }
-    }
+    let (_, mut problems) = compare_files(expected, actual, |name, a, b| compare_file(name, &a, &b, paths));
     if case.command == "drill" && problems.is_empty() {
         problems.extend(compare_holes(expected, actual));
     }

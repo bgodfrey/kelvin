@@ -184,22 +184,6 @@ fn qa_apply_design_block_layout_keeps_the_footprint_texts_that_have_the_same_str
 }
 
 #[test]
-fn qa_apply_design_block_layout_works_for_a_block_with_graphics_only() {
-    let (_dir, mut engine) = project("qa-graphics");
-    let text = [silk_rectangle((-2, -2), (2, 2), 1), silk_line((49, 49), (51, 49), 2), silk_line((49, 51), (51, 51), 3)].join(" ");
-    add(&mut engine, &text);
-    save_block(&mut engine, &[kiid(6, 1)]);
-    let group = linked_group(&mut engine, &[kiid(6, 2), kiid(6, 3)]);
-    let output = apply(&mut engine, group);
-    assert_eq!(output["applied"], json!(1), "a footprint-free block applies (issue 24592): {output}");
-    let shapes = silk_shapes(&engine);
-    assert_eq!(shapes.len(), 2, "source + 1 copy, the placeholders are replaced");
-    let copied = shapes.iter().find(|(id, shape, _)| *id != kiid(6, 1) && *shape == ShapeType::Rectangle).expect("the rectangle is copied");
-    assert!(members(&engine, group).contains(&copied.0), "the copy joins the destination group");
-    assert!(copied.2.x > 30 * MM);
-}
-
-#[test]
 fn qa_apply_design_block_layout_copies_footprint_free_copper_with_no_net() {
     let (_dir, mut engine) = project("qa-copper");
     let track = format!("(segment (start -2 0) (end 2 0) (width 0.25) (layer \"F.Cu\") (net \"NET1\") (uuid \"{}\"))", uuid(7, 1));

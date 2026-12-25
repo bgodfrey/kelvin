@@ -4,21 +4,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-pub fn files_under(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(entries) = fs::read_dir(dir) else { return out };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            out.extend(files_under(&path));
-        } else {
-            out.push(path);
-        }
-    }
-    out.sort();
-    out
-}
-
 const BEGIN: &str = "<!-- bench-ax tables -->";
 const END: &str = "<!-- end of bench-ax tables -->";
 

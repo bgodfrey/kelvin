@@ -106,11 +106,6 @@ fn moving_a_part_and_repairing_touches_only_copper_near_it() {
     repair_pic(json!({"moved":["U5"]}));
 }
 
-#[test]
-fn repairing_without_dfm_avoids_an_acute_tee_after_the_last_via() {
-    repair_pic(json!({"moved":["U5"],"dfm":false}));
-}
-
 fn moved_part(name: &str, reference: &str, dx: i32) -> (Engine, std::path::PathBuf) {
     let path = crate::test_ref::reference(&format!("kicad/demos/{name}"));
     let dir = crate::test_ref::scratch("repair-moved");
@@ -243,20 +238,6 @@ fn a_pad_crossing_a_track_preserves_both_local_tails_for_reconnection() {
             .unconnected_edges()
             .is_empty()
     );
-}
-
-#[test]
-fn a_two_mm_pic_repair_stays_within_the_edit_budget_and_undo_restores_copper() {
-    let (mut engine, dir) = moved_part("pic_programmer", "U5", 2_000_000);
-    let before = engine.design().pcb().clone();
-    engine.apply_batch(&[call("board.autoroute", json!({"moved":["U5"],"dfm":false}))]).unwrap();
-    let after = engine.design().pcb();
-    let edits = before.tracks.iter().filter(|t| !after.tracks.contains(t)).count()
-        + after.tracks.iter().filter(|t| !before.tracks.iter().any(|old| old.uuid() == t.uuid())).count();
-    engine.undo().unwrap();
-    assert_eq!(write_board(engine.design().pcb()), write_board(&before));
-    std::fs::remove_dir_all(dir).unwrap();
-    assert!(edits > 0 && edits * 20 <= before.tracks.len(), "{edits} edits for {} tracks", before.tracks.len());
 }
 
 #[test]

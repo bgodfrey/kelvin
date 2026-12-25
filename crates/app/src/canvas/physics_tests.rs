@@ -71,18 +71,7 @@ fn canvas_coast_cases() {
     assert_eq!((calm.center, calm.points_per_nm), ([5e6, 5e6], 2e-4), "a flight lands at once");
 }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
-            let message = if let Some(text) = payload.downcast_ref::<String>() {
-                text.clone()
-            } else if let Some(text) = payload.downcast_ref::<&str>() {
-                (*text).to_owned()
-            } else {
-                String::new()
-            };
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_cases::run_cases(cases);
 }
 
 fn steady_settings() -> crate::canvas::Scroll {

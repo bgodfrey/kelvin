@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
-use crate::drawing_sheet::{Clock, PageInfo as SheetPageInfo, PageSizeType as SheetPageSizeType, ProjectVars, TitleBlock as SheetTitleBlock};
+use crate::drawing_sheet::{Clock, PageInfo, ProjectVars};
 use crate::font::get_font;
 use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string, ExpandFlags};
 use crate::kiid::Kiid;
@@ -94,25 +94,8 @@ impl Board {
         }
     }
 
-    pub fn sheet_page_info(&self) -> SheetPageInfo {
-        let page = &self.page;
-        let page_type = SheetPageSizeType::from_name(page.type_name()).expect("every board page type is a drawing sheet page type");
-        if page_type == SheetPageSizeType::User {
-            SheetPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
-        } else {
-            SheetPageInfo::standard(page_type, page.portrait)
-        }
-    }
-
-    pub fn sheet_title_block(&self) -> SheetTitleBlock {
-        let block = &self.title_block;
-        SheetTitleBlock {
-            title: block.title.clone(),
-            date: block.date.clone(),
-            revision: block.revision.clone(),
-            company: block.company.clone(),
-            comments: block.comments.clone(),
-        }
+    pub fn sheet_page_info(&self) -> PageInfo {
+        PageInfo::from_stored(&self.page)
     }
 }
 
@@ -203,7 +186,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
     let var = token.clone();
     let clock = Clock::now();
     let no_project = ProjectVars::default();
-    if board.sheet_title_block().text_var_resolver(token, project.unwrap_or(&no_project), &clock, ExpandFlags::default()) {
+    if board.title_block.text_var_resolver(token, project.unwrap_or(&no_project), &clock, ExpandFlags::default()) {
         return true;
     }
     if project.is_some_and(|project| project.text_var_resolver(token, &clock)) {

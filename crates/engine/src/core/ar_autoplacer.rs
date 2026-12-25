@@ -239,26 +239,10 @@ impl ArAutoplacer {
     }
 
     fn test_rectangle(&self, rect: &Box2I, side: usize) -> i32 {
-        let grid = self.matrix.grid_routing;
         let mut rect = *rect;
-        rect.inflate_by(grid / 2);
+        rect.inflate_by(self.matrix.grid_routing / 2);
         let origin = self.matrix.brd_box.origin();
-        let start = rect.origin() - origin;
-        let end = rect.end() - origin;
-        let mut row_min = start.y / grid;
-        let mut row_max = end.y / grid;
-        let mut col_min = start.x / grid;
-        let mut col_max = end.x / grid;
-        if start.y > row_min * grid {
-            row_min += 1;
-        }
-        if start.x > col_min * grid {
-            col_min += 1;
-        }
-        row_min = row_min.max(0);
-        row_max = row_max.min(self.matrix.nrows - 1);
-        col_min = col_min.max(0);
-        col_max = col_max.min(self.matrix.ncols - 1);
+        let (row_min, row_max, col_min, col_max) = self.matrix.cells_inside(rect.origin() - origin, rect.end() - origin);
         for row in row_min..=row_max {
             for col in col_min..=col_max {
                 let data = self.matrix.get_cell(row, col, side);
@@ -274,24 +258,8 @@ impl ArAutoplacer {
     }
 
     fn calculate_keep_out_area(&self, rect: &Box2I, side: usize) -> u32 {
-        let grid = self.matrix.grid_routing;
         let origin = self.matrix.brd_box.origin();
-        let start = rect.origin() - origin;
-        let end = rect.end() - origin;
-        let mut row_min = start.y / grid;
-        let mut row_max = end.y / grid;
-        let mut col_min = start.x / grid;
-        let mut col_max = end.x / grid;
-        if start.y > row_min * grid {
-            row_min += 1;
-        }
-        if start.x > col_min * grid {
-            col_min += 1;
-        }
-        row_min = row_min.max(0);
-        row_max = row_max.min(self.matrix.nrows - 1);
-        col_min = col_min.max(0);
-        col_max = col_max.min(self.matrix.ncols - 1);
+        let (row_min, row_max, col_min, col_max) = self.matrix.cells_inside(rect.origin() - origin, rect.end() - origin);
         let mut cost: u32 = 0;
         for row in row_min..=row_max {
             for col in col_min..=col_max {

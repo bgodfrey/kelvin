@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use crate::drawing_sheet::PageSizeType;
 use crate::core::sch_item::move_item;
 use crate::font::strings::{escape_string, unescape_string, EscapeContext};
 use crate::geom::box2::Box2I;
@@ -18,14 +19,14 @@ use crate::sch::bounding_box::{
 };
 use crate::sch::common::{KiidPath, LibId};
 use crate::sch::connectivity::connection::parse_bus_vector;
-use crate::sch::embedded::EmbeddedFiles;
+use crate::pcb::embedded::EmbeddedFiles;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::{mils_to_iu, IU_PER_MILS};
 use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
 use crate::sch::items::LineLayer;
 use crate::sch::label::{set_spin_style, Label, LabelKind, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType, PowerKind};
-use crate::sch::screen::{PageType, SchItem, Screen};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::{Symbol, SymbolInstance, Variant, SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
 use crate::sch::transform::{label_autoplace_fields, symbol_mirror, symbol_set_orientation};
 use crate::sch::{parse_symbol_lib, write_symbol_lib, SymbolLib};
@@ -751,16 +752,16 @@ pub(crate) fn page_size_iu(screen: &Screen) -> V2 {
 }
 
 fn page_size_mils(screen: &Screen) -> (f64, f64) {
-    match screen.page.kind {
-        PageType::User => (screen.page.width_mils, screen.page.height_mils),
-        PageType::A4 => (11693.0, 8268.0),
+    match screen.page.page_type {
+        PageSizeType::User => (screen.page.width_mils, screen.page.height_mils),
+        PageSizeType::A4 => (11693.0, 8268.0),
         _ => unreachable!("a new screen has the A4 landscape page"),
     }
 }
 
 pub(crate) fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height: Option<i32>) {
     let (mut width_mils, mut height_mils) = page_size_mils(screen);
-    let mut user = screen.page.kind == PageType::User;
+    let mut user = screen.page.page_type == PageSizeType::User;
     if let Some(width) = width.map(f64::from).filter(|&w| w != width_mils) {
         width_mils = width.max(10.0);
         user = true;
@@ -770,7 +771,7 @@ pub(crate) fn set_page_size_mils(screen: &mut Screen, width: Option<i32>, height
         user = true;
     }
     if user {
-        screen.page.kind = PageType::User;
+        screen.page.page_type = PageSizeType::User;
         screen.page.width_mils = width_mils;
         screen.page.height_mils = height_mils;
         screen.page.portrait = height_mils > width_mils;

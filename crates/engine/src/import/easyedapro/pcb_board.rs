@@ -45,6 +45,21 @@ use super::pcb_parser::{
     set_zone_layer, to_v2, value_field, FontLog,
 };
 
+fn new_track(start: V2, mid: Option<V2>, end: V2, width: f64, layer: PcbLayerId, net: i32) -> BoardTrack {
+    BoardTrack::Track(Track {
+        start,
+        mid,
+        end,
+        width: scale_size(width) as i32,
+        layer,
+        has_solder_mask: false,
+        local_solder_mask_margin: None,
+        net,
+        locked: false,
+        uuid: Kiid::random(),
+    })
+}
+
 pub fn get_net(board: &mut Board, net_name: &str) -> i32 {
     if net_name.is_empty() {
         return 0;
@@ -224,18 +239,7 @@ pub fn parse_board(
                         let end = V2D::new(double_at(line, 7)?, double_at(line, 8)?);
                         let width = double_at(line, 9)?;
                         let net = get_net(board, &netname);
-                        board.tracks.push(BoardTrack::Track(Track {
-                            start: to_v2(scale_pos(start)),
-                            mid: None,
-                            end: to_v2(scale_pos(end)),
-                            width: scale_size(width) as i32,
-                            layer: klayer,
-                            has_solder_mask: false,
-                            local_solder_mask_margin: None,
-                            net,
-                            locked: false,
-                            uuid: Kiid::random(),
-                        }));
+                        board.tracks.push(new_track(to_v2(scale_pos(start)), None, to_v2(scale_pos(end)), width, klayer, net));
                     }
                     "ARC" => {
                         let klayer = layer_to_ki(int_at(line, 4)?);
@@ -256,18 +260,7 @@ pub fn parse_board(
                             width,
                         );
                         let net = get_net(board, &netname);
-                        board.tracks.push(BoardTrack::Track(Track {
-                            start: sarc.p0(),
-                            mid: Some(sarc.arc_mid()),
-                            end: sarc.p1(),
-                            width: scale_size(width) as i32,
-                            layer: klayer,
-                            has_solder_mask: false,
-                            local_solder_mask_margin: None,
-                            net,
-                            locked: false,
-                            uuid: Kiid::random(),
-                        }));
+                        board.tracks.push(new_track(sarc.p0(), Some(sarc.arc_mid()), sarc.p1(), width, klayer, net));
                     }
                     "FILL" => {
                         let klayer = layer_to_ki(int_at(line, 4)?);

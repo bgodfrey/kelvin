@@ -148,8 +148,8 @@ test('guide pages repeat the measured figures that copy.json and llms-full.txt p
   const drc = copy.speed.rows.find((r) => r.job === 'Design rule check');
   const tokens = copy.agents.stats.find((s) => s.label.includes('tokens')).value;
   const expected = {
-    'speed/index.html': [`all ${jobs} comparable jobs`, `${speedup}× faster`, `${processes} whole`, `${drc.kicad.toFixed(1)} s`, `${drc.kelvin} s`, `${copy.memory.pair.kicad_mb} MB`, `${copy.memory.pair.kelvin_mb} MB`],
-    'kicad/index.html': [`all ${jobs} measured jobs`, `${speedup}× at the median`, `${drc.kicad.toFixed(1)} s to ${drc.kelvin} s`, `${copy.memory.pair.kicad_mb} MB to ${copy.memory.pair.kelvin_mb} MB`],
+    'speed/index.html': [`all ${jobs} comparable jobs`, `${processes} whole commands`, `median speedup was <strong>${speedup}×</strong>`, `${drc.kicad.toFixed(1)} s`, `${drc.kelvin} s`, `${copy.memory.pair.kicad_mb} MiB`, `${copy.memory.pair.kelvin_mb} MiB`],
+    'kicad/index.html': [`all ${jobs} timing comparisons`, `${processes} full commands`, `median speedup was ${speedup}×`, `${drc.kicad.toFixed(1)} seconds`, `${drc.kelvin} seconds`, `${copy.memory.pair.kelvin_mb} MiB and KiCad used ${copy.memory.pair.kicad_mb} MiB`],
     'mcp/index.html': [`${tokens}% fewer`, Number(json('measured.json').agent_tokens.kelvin).toLocaleString('en-US'), Number(json('measured.json').agent_tokens.kicad).toLocaleString('en-US')],
   };
   for (const [page, figures] of Object.entries(expected)) {

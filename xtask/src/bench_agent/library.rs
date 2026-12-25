@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::grade::Kicad;
 use super::prng::Rng;
 use super::spec::{Draft, Expect, Job, Seeding};
+use crate::fs_util::copy_tree;
 use crate::bench_ax::Verdict;
 use crate::bench_ax::board::{library_shape, symbol_node, symbol_pin_points, symbol_pins};
 use crate::bench_ax::oracle;
@@ -268,7 +269,7 @@ fn load_check(kicad: &Kicad, work: &Path, job: &Job, wanted: &Wanted, verdicts: 
         let _ = fs::remove_dir_all(&scratch);
     }
     let project = scratch.join("project");
-    let build = crate::fs_util::copy_tree(work, &project).map_err(|e| e.to_string()).and_then(|()| {
+    let build = copy_tree(work, &project).map_err(|e| e.to_string()).and_then(|()| {
         fs::write(project.join(format!("{}.kicad_sch", job.name)), test_schematic(&job.name, wanted, &node, &points)).map_err(|e| e.to_string())?;
         let board = empty_board(&job.name);
         let at = board.rfind(')').ok_or("the board template has no end")?;

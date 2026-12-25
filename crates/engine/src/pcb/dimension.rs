@@ -453,17 +453,10 @@ impl Parser<'_> {
             Dimension::new(kind)
         };
         let mut style_known = false;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let key = self.keyword();
             match key.as_str() {
-                "layer" => {
-                    dim.text.layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "layer" => dim.text.layer = self.closing(Self::parse_board_item_layer)?,
                 "tstamp" | "uuid" => dim.text.uuid = self.parse_uuid()?,
                 "gr_text" => {
                     let (was_aligned, was_position) = (dim.keep_text_aligned, dim.text_position);
@@ -530,22 +523,19 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "height" => {
-                    let value = self.parse_board_units("dimension height value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_board_units("dimension height value"))?;
                     if let DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } = &mut dim.kind {
                         *height = value;
                     }
                 }
                 "leader_length" => {
-                    let value = self.parse_board_units("leader length value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_board_units("leader length value"))?;
                     if let DimensionKind::Radial { leader_length } = &mut dim.kind {
                         *leader_length = value;
                     }
                 }
                 "orientation" => {
-                    let value = self.parse_int("orthogonal dimension orientation")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_int("orthogonal dimension orientation"))?;
                     if let DimensionKind::Orthogonal { vertical, .. } = &mut dim.kind {
                         *vertical = value.clamp(0, 1) == 1;
                     }
@@ -592,29 +582,15 @@ impl Parser<'_> {
                 continue;
             }
             match self.lx.text() {
-                "prefix" => {
-                    self.lx.need_symbol_or_number()?;
-                    dim.prefix = self.text();
-                    self.need_right()?;
-                }
-                "suffix" => {
-                    self.lx.need_symbol_or_number()?;
-                    dim.suffix = self.text();
-                    self.need_right()?;
-                }
+                "prefix" => dim.prefix = self.closing(Self::parse_text)?,
+                "suffix" => dim.suffix = self.closing(Self::parse_text)?,
                 "units" => {
                     let mode = self.parse_int("dimension units mode")?.clamp(0, 4);
                     dim.set_units_mode(mode);
                     self.need_right()?;
                 }
-                "units_format" => {
-                    dim.units_format = self.parse_int("dimension units format")?.clamp(0, 3);
-                    self.need_right()?;
-                }
-                "precision" => {
-                    dim.precision = self.parse_int("dimension precision")?;
-                    self.need_right()?;
-                }
+                "units_format" => dim.units_format = self.closing(|p| p.parse_int("dimension units format"))?.clamp(0, 3),
+                "precision" => dim.precision = self.closing(|p| p.parse_int("dimension precision"))?,
                 "override_value" => {
                     self.lx.need_symbol_or_number()?;
                     dim.override_text = Some(self.text());
@@ -636,10 +612,7 @@ impl Parser<'_> {
                 continue;
             }
             match self.lx.text() {
-                "thickness" => {
-                    dim.line_thickness = self.parse_board_units("extension line thickness value")?;
-                    self.need_right()?;
-                }
+                "thickness" => dim.line_thickness = self.closing(|p| p.parse_board_units("extension line thickness value"))?,
                 "arrow_direction" => {
                     self.next()?;
                     dim.arrow_direction = if self.is("inward") {
@@ -651,14 +624,8 @@ impl Parser<'_> {
                     };
                     self.need_right()?;
                 }
-                "arrow_length" => {
-                    dim.arrow_length = self.parse_board_units("arrow length value")?;
-                    self.need_right()?;
-                }
-                "text_position_mode" => {
-                    dim.text_position = self.parse_int("text position mode")?.clamp(0, 3);
-                    self.need_right()?;
-                }
+                "arrow_length" => dim.arrow_length = self.closing(|p| p.parse_board_units("arrow length value"))?,
+                "text_position_mode" => dim.text_position = self.closing(|p| p.parse_int("text position mode"))?.clamp(0, 3),
                 "extension_height" => {
                     let value = self.parse_board_units("extension height value")?;
                     match &mut dim.kind {
@@ -669,10 +636,7 @@ impl Parser<'_> {
                     }
                     self.need_right()?;
                 }
-                "extension_offset" => {
-                    dim.extension_offset = self.parse_board_units("extension offset value")?;
-                    self.need_right()?;
-                }
+                "extension_offset" => dim.extension_offset = self.closing(|p| p.parse_board_units("extension offset value"))?,
                 "keep_text_aligned" => dim.keep_text_aligned = self.parse_maybe_absent_bool(true)?,
                 "text_frame" => {
                     let DimensionKind::Leader { text_border } = &mut dim.kind else {

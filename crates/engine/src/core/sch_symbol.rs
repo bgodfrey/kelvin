@@ -14,6 +14,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sch::wires;
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -76,10 +77,7 @@ pub(super) const SYMBOL_PLACE_UNIT: CommandDef = CommandDef {
 
 fn symbol_of(commit: &Commit, id: Kiid) -> Result<(DocId, Symbol), CommandError> {
     let doc = commit.find(id)?;
-    let found = match doc {
-        DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
+    let found = commit.design().sch_item(doc, id);
     match found {
         Some(SchItem::Symbol(symbol)) => Ok((doc, symbol.clone())),
         _ => Err(CommandError::argument("id", format!("{id} is not a schematic symbol"))),
@@ -175,10 +173,7 @@ fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count:
             if other.reference != reference {
                 continue;
             }
-            let lib_id = schematic.screens[other.screen].screen.items.iter().find_map(|item| match item {
-                SchItem::Symbol(placed) if placed.uuid == other.symbol => Some(&placed.lib_id),
-                _ => None,
-            });
+            let lib_id = placed_symbol(&schematic.screens[other.screen].screen, other.symbol).map(|placed| &placed.lib_id);
             if unannotated && lib_id != Some(&symbol.lib_id) {
                 continue;
             }
@@ -190,10 +185,7 @@ fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count:
 
 pub fn unplaced_units_of_symbol(design: &Design, id: Kiid) -> Option<BTreeSet<i32>> {
     let (doc, symbol) = design.documents().into_iter().find_map(|doc| match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some((doc, symbol)),
-            _ => None,
-        }),
+        DocId::Screen(_) => design.sch_symbol(doc, id).map(|symbol| (doc, symbol)),
         _ => None,
     })?;
     let sheet = current_sheet(design, doc)?;
@@ -203,10 +195,7 @@ pub fn unplaced_units_of_symbol(design: &Design, id: Kiid) -> Option<BTreeSet<i3
 
 pub fn sheet_of_other_unit(design: &Design, id: Kiid, unit: i32) -> Option<String> {
     let doc = design.documents().into_iter().find(|doc| matches!(doc, DocId::Screen(_)) && design.screen(*doc).items.iter().any(|item| item.uuid() == id))?;
-    let symbol = design.screen(doc).items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
-        _ => None,
-    })?;
+    let symbol = design.sch_symbol(doc, id)?;
     let sheet = current_sheet(design, doc)?;
     let other = find_symbol_by_ref_and_unit(design, &symbol_ref(symbol, &sheet.path), unit).filter(|other| other.symbol != id)?;
     let schematic = design.schematic();

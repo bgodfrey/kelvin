@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use truck_meshalgo::prelude::*;
+use truck_stepio::r#in::alias::{ElementarySurface, Surface};
 
 use super::{boundary_points, project, Compressed};
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -9,6 +10,8 @@ use crate::geom::V2;
 
 const UNITS_PER_MM: f64 = 1e5;
 const COINCIDENT: f64 = 1e-9;
+const SPHERE_STACKS: usize = 12;
+const SPHERE_SLICES: usize = 24;
 const SMALLEST_NORMAL: f64 = 1e-12;
 const SURFACE_NORMAL_FLOOR: f64 = 0.5;
 
@@ -97,4 +100,38 @@ pub fn fill(piece: &Compressed, tolerance: f64) -> Option<Fill> {
         }
     }
     (!triangles.is_empty()).then_some(Fill { positions, triangles })
+}
+
+pub fn whole_sphere(piece: &Compressed) -> Option<Fill> {
+    let face = piece.faces.first()?;
+    let Surface::ElementarySurface(kind) = &face.surface else { return None };
+    let ElementarySurface::Sphere(sphere) = &**kind else { return None };
+    if face.boundaries.iter().any(|wire| !wire.is_empty()) {
+        return None;
+    }
+    let ((u_low, u_high), (v_low, v_high)) = sphere.try_range_tuple().0.zip(sphere.try_range_tuple().1)?;
+    let at = |i: usize, j: usize| {
+        let u = u_low + (u_high - u_low) * i as f64 / SPHERE_STACKS as f64;
+        let v = v_low + (v_high - v_low) * j as f64 / SPHERE_SLICES as f64;
+        sphere.subs(u, v)
+    };
+    let centre = sphere.transform().transform_point(Point3::origin());
+    let positions: Vec<[f64; 3]> = (0..=SPHERE_STACKS).flat_map(|i| (0..=SPHERE_SLICES).map(move |j| (i, j))).map(|(i, j)| at(i, j).into()).collect();
+    let row = SPHERE_SLICES + 1;
+    let triangles = (0..SPHERE_STACKS)
+        .flat_map(|i| (0..SPHERE_SLICES).map(move |j| i * row + j))
+        .flat_map(|a| [[a, a + row, a + row + 1], [a, a + row + 1, a + 1]])
+        .filter_map(|mut triangle| {
+            let [a, b, c] = triangle.map(|index| Point3::from(positions[index]));
+            let normal = (b - a).cross(c - a);
+            if normal.magnitude() < SMALLEST_NORMAL {
+                return None;
+            }
+            if (normal.dot(a - centre) < 0.0) == (face.orientation == sphere.orientation()) {
+                triangle.swap(1, 2);
+            }
+            Some(triangle)
+        })
+        .collect();
+    Some(Fill { positions, triangles })
 }

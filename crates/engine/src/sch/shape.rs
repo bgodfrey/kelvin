@@ -1,9 +1,10 @@
 // Port of KiCad 10.0.8 common/eda_shape.cpp (the schematic subset) and libs/kimath/src/trigo.cpp (CalcArcCenter, RotatePoint).
 
 use std::cmp::Ordering;
-use std::f64::consts::{FRAC_1_SQRT_2, PI};
+use std::f64::consts::FRAC_1_SQRT_2;
 
-use crate::geom::V2;
+use crate::geom::eda_angle::EdaAngle;
+use crate::geom::{trigo, V2, V2D};
 use crate::kiid::Kiid;
 
 use super::common::{Fill, LineStyle, Stroke};
@@ -174,88 +175,30 @@ pub fn to_f(v: V2) -> (f64, f64) {
     (v.x as f64, v.y as f64)
 }
 
-const DEGREES_TO_RADIANS: f64 = PI / 180.0;
-
-pub fn normalize_degrees(mut degrees: f64) -> f64 {
-    while degrees < -0.0 {
-        degrees += 360.0;
-    }
-    while degrees >= 360.0 {
-        degrees -= 360.0;
-    }
-    degrees
+pub fn normalize_degrees(degrees: f64) -> f64 {
+    EdaAngle::degrees(degrees).normalized().as_degrees()
 }
 
 pub fn angle_of((x, y): (f64, f64)) -> f64 {
-    if x == 0.0 && y == 0.0 {
-        0.0
-    } else if y == 0.0 {
-        if x >= 0.0 { 0.0 } else { -180.0 }
-    } else if x == 0.0 {
-        if y >= 0.0 { 90.0 } else { -90.0 }
-    } else if x == y {
-        if x >= 0.0 { 45.0 } else { -180.0 + 45.0 }
-    } else if x == -y {
-        if x >= 0.0 { -45.0 } else { 180.0 - 45.0 }
-    } else {
-        y.atan2(x) / DEGREES_TO_RADIANS
-    }
+    EdaAngle::from_vector_d(V2D::new(x, y)).as_degrees()
 }
 
 pub fn sin_degrees(degrees: f64) -> f64 {
-    match normalize_degrees(degrees) {
-        0.0 | 180.0 => 0.0,
-        45.0 | 135.0 => FRAC_1_SQRT_2,
-        225.0 | 315.0 => -FRAC_1_SQRT_2,
-        90.0 => 1.0,
-        270.0 => -1.0,
-        _ => (degrees * DEGREES_TO_RADIANS).sin(),
-    }
+    EdaAngle::degrees(degrees).sin()
 }
 
 pub fn cos_degrees(degrees: f64) -> f64 {
-    match normalize_degrees(degrees) {
-        0.0 => 1.0,
-        180.0 => -1.0,
-        90.0 | 270.0 => 0.0,
-        45.0 | 315.0 => FRAC_1_SQRT_2,
-        135.0 | 225.0 => -FRAC_1_SQRT_2,
-        _ => (degrees * DEGREES_TO_RADIANS).cos(),
-    }
+    EdaAngle::degrees(degrees).cos()
 }
 
 pub fn rotate_point(point: V2, center: V2, degrees: f64) -> V2 {
-    let (x, y) = (point.x - center.x, point.y - center.y);
-    let angle = normalize_degrees(degrees);
-    let rotated = if angle == 0.0 {
-        V2::new(x, y)
-    } else if angle == 90.0 {
-        V2::new(y, -x)
-    } else if angle == 180.0 {
-        V2::new(-x, -y)
-    } else if angle == 270.0 {
-        V2::new(-y, x)
-    } else {
-        let (sin, cos) = (sin_degrees(angle), cos_degrees(angle));
-        V2::new(ki_round(y as f64 * sin + x as f64 * cos), ki_round(y as f64 * cos - x as f64 * sin))
-    };
-    rotated + center
+    trigo::get_rotated_around(point, center, EdaAngle::degrees(degrees))
 }
 
 fn rotate_f((x, y): (f64, f64), degrees: f64) -> (f64, f64) {
-    let angle = normalize_degrees(degrees);
-    if angle == 0.0 {
-        (x, y)
-    } else if angle == 90.0 {
-        (y, -x)
-    } else if angle == 180.0 {
-        (-x, -y)
-    } else if angle == 270.0 {
-        (-y, x)
-    } else {
-        let (sin, cos) = (sin_degrees(angle), cos_degrees(angle));
-        (y * sin + x * cos, y * cos - x * sin)
-    }
+    let mut point = V2D::new(x, y);
+    trigo::rotate_point_d(&mut point, EdaAngle::degrees(degrees));
+    (point.x, point.y)
 }
 
 fn resize_f((x, y): (f64, f64), length: f64) -> (f64, f64) {
@@ -299,82 +242,5 @@ pub fn calc_arc_center_angle(start: V2, end: V2, degrees: f64) -> (f64, f64) {
 }
 
 pub fn calc_arc_center_3(start: V2, mid: V2, end: V2) -> V2 {
-    let (x, y) = calc_arc_center_3f(to_f(start), to_f(mid), to_f(end));
-    let clamp = |v: f64| ki_round(v.clamp(i32::MIN as f64 + 100.0, i32::MAX as f64 - 100.0));
-    V2::new(clamp(x), clamp(y))
-}
-
-fn calc_arc_center_3f(a_start: (f64, f64), a_mid: (f64, f64), a_end: (f64, f64)) -> (f64, f64) {
-    const COINCIDENT_RADIUS: f64 = 5.0;
-    let min_x = a_start.0.min(a_mid.0).min(a_end.0);
-    let max_x = a_start.0.max(a_mid.0).max(a_end.0);
-    let min_y = a_start.1.min(a_mid.1).min(a_end.1);
-    let max_y = a_start.1.max(a_mid.1).max(a_end.1);
-    if max_x - min_x < COINCIDENT_RADIUS && max_y - min_y < COINCIDENT_RADIUS {
-        return ((a_start.0 + a_mid.0 + a_end.0) / 3.0, (a_start.1 + a_mid.1 + a_end.1) / 3.0);
-    }
-    let y_delta_21 = a_mid.1 - a_start.1;
-    let mut x_delta_21 = a_mid.0 - a_start.0;
-    let y_delta_32 = a_end.1 - a_mid.1;
-    let mut x_delta_32 = a_end.0 - a_mid.0;
-    if (x_delta_21 == 0.0 && y_delta_32 == 0.0) || (y_delta_21 == 0.0 && x_delta_32 == 0.0) {
-        return ((a_start.0 + a_end.0) / 2.0, (a_start.1 + a_end.1) / 2.0);
-    }
-    if x_delta_21 == 0.0 {
-        x_delta_21 = f64::EPSILON;
-    }
-    if x_delta_32 == 0.0 {
-        x_delta_32 = -f64::EPSILON;
-    }
-    let mut a_slope = y_delta_21 / x_delta_21;
-    let mut b_slope = y_delta_32 / x_delta_32;
-    let da_slope = a_slope * (0.5 / y_delta_21).hypot(0.5 / x_delta_21);
-    let db_slope = b_slope * (0.5 / y_delta_32).hypot(0.5 / x_delta_32);
-    if a_slope == b_slope {
-        if a_start == a_end {
-            return ((a_start.0 + a_mid.0) / 2.0, (a_start.1 + a_mid.1) / 2.0);
-        }
-        a_slope += f64::EPSILON;
-        b_slope -= f64::EPSILON;
-    }
-    if a_slope == 0.0 {
-        a_slope = 1e-10;
-    }
-    if b_slope == 0.0 {
-        b_slope = 1e-10;
-    }
-    let sq = |v: f64| v * v;
-    let ab_slope_start_end_y = a_slope * b_slope * (a_start.1 - a_end.1);
-    let dab_slope_start_end_y = ab_slope_start_end_y
-        * (sq(da_slope / a_slope) + sq(db_slope / b_slope) + sq(FRAC_1_SQRT_2 / (a_start.1 - a_end.1))).sqrt();
-    let b_slope_start_mid_x = b_slope * (a_start.0 + a_mid.0);
-    let db_slope_start_mid_x = b_slope_start_mid_x * (sq(db_slope / b_slope) + sq(FRAC_1_SQRT_2 / (a_start.0 + a_mid.0))).sqrt();
-    let a_slope_mid_end_x = a_slope * (a_mid.0 + a_end.0);
-    let da_slope_mid_end_x = a_slope_mid_end_x * (sq(da_slope / a_slope) + sq(FRAC_1_SQRT_2 / (a_mid.0 + a_end.0))).sqrt();
-    let twice_ba_slope_diff = 2.0 * (b_slope - a_slope);
-    let dtwice_ba_slope_diff = 2.0 * (db_slope * db_slope + da_slope * da_slope).sqrt();
-    let center_numerator_x = ab_slope_start_end_y + b_slope_start_mid_x - a_slope_mid_end_x;
-    let d_center_numerator_x =
-        (sq(dab_slope_start_end_y) + sq(db_slope_start_mid_x) + sq(da_slope_mid_end_x)).sqrt();
-    let center_x = (ab_slope_start_end_y + b_slope_start_mid_x - a_slope_mid_end_x) / twice_ba_slope_diff;
-    let d_center_x = center_x
-        * (sq(d_center_numerator_x / center_numerator_x) + sq(dtwice_ba_slope_diff / twice_ba_slope_diff)).sqrt();
-    let center_numerator_y = (a_start.0 + a_mid.0) / 2.0 - center_x;
-    let d_center_numerator_y = (1.0 / 8.0 + d_center_x * d_center_x).sqrt();
-    let center_first_term = center_numerator_y / a_slope;
-    let dcenter_first_term_y =
-        center_first_term * (sq(d_center_numerator_y / center_numerator_y) + sq(da_slope / a_slope)).sqrt();
-    let center_y = center_first_term + (a_start.1 + a_mid.1) / 2.0;
-    let d_center_y = (dcenter_first_term_y * dcenter_first_term_y + 1.0 / 8.0).sqrt();
-    let rounded100_x = ((center_x + 50.0) / 100.0).floor() * 100.0;
-    let rounded100_y = ((center_y + 50.0) / 100.0).floor() * 100.0;
-    let rounded10_x = ((center_x + 5.0) / 10.0).floor() * 10.0;
-    let rounded10_y = ((center_y + 5.0) / 10.0).floor() * 10.0;
-    if (rounded100_x - center_x).abs() < d_center_x && (rounded100_y - center_y).abs() < d_center_y {
-        (rounded100_x, rounded100_y)
-    } else if (rounded10_x - center_x).abs() < d_center_x && (rounded10_y - center_y).abs() < d_center_y {
-        (rounded10_x, rounded10_y)
-    } else {
-        (center_x, center_y)
-    }
+    crate::pcb::trigo::calc_arc_center(start, mid, end)
 }

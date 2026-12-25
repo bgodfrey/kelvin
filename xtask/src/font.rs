@@ -1,8 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::pcb;
+
+use crate::fs_util::{kicad_ref, oracle_root};
 
 const RENDER_CACHE_BOARDS: [&str; 5] = [
     "demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb",
@@ -97,8 +99,8 @@ fn vertices(cache: &Cache) -> usize {
 }
 
 pub fn render_cache_compare(filter: Option<&str>) -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
+    let ref_root = kicad_ref();
+    let oracle_root = oracle_root().join("upgrade/pcb-io");
     let mut different_files = 0;
     for relative in RENDER_CACHE_BOARDS.iter().filter(|r| filter.is_none_or(|f| r.contains(f))) {
         let source = fs::read_to_string(ref_root.join(relative)).expect("a corpus board");

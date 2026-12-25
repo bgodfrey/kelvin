@@ -4,7 +4,7 @@ use std::sync::mpsc::channel;
 use kelvin_engine::core::Call;
 use serde_json::{Value, json};
 
-use super::super::{State, open};
+use super::super::State;
 use super::Panel;
 
 const BOARD: &str = r#"(kicad_pcb
@@ -31,8 +31,7 @@ pub(super) fn opened(name: &str, script: &str) -> (State, PathBuf) {
     std::fs::write(&board, BOARD).unwrap();
     let plugin = kelvin_plugins::scaffold(&kelvin_plugins::project_plugins(&dir), "mover", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
     std::fs::write(plugin.join("index.js"), script).unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&board, s.look(), None).unwrap());
+    let s = crate::shell::test_support::opened(board);
     (s, plugin)
 }
 
@@ -99,16 +98,16 @@ fn a_running_script_refuses_edits_and_cancel_leaves_the_design() {
 #[test]
 fn an_attached_agent_script_waits_for_the_user() {
     let (mut s, _) = opened("agent", MOVE);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE, "format": "json" }), reply);
+    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE, "format": "json" }), reply.into());
     finish(&mut s);
     assert!(answer.try_recv().is_err() && s.agents.pending.is_some());
     s.settle_proposal(true);
     let report: Value = serde_json::from_str(answer.recv().unwrap().unwrap()["text"].as_str().unwrap()).unwrap();
     assert_eq!((report["result"].as_str(), report["applied"].as_bool()), (Some("R1"), Some(true)));
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, "execute", &json!({ "code": "return kelvin.footprint('R1').x" }), reply);
+    s.plugin_agent_call(1, "execute", &json!({ "code": "return kelvin.footprint('R1').x" }), reply.into());
     finish(&mut s);
     let text = answer.recv().unwrap().unwrap()["text"].as_str().unwrap().to_string();
     assert!(text.contains("result: 111130000"), "{text}");
@@ -130,7 +129,7 @@ fn writes_files(s: &mut State, plugin: &std::path::Path) -> PathBuf {
 
 fn attached(s: &mut State, tool: &str, args: Value) -> Result<Value, String> {
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, tool, &args, reply);
+    s.plugin_agent_call(1, tool, &args, reply.into());
     finish(s);
     answer.try_recv().expect("the call is answered without the user")
 }
@@ -139,7 +138,7 @@ fn attached(s: &mut State, tool: &str, args: Value) -> Result<Value, String> {
 fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_change() {
     let (mut s, plugin) = opened("export-gate", MOVE_THEN_BOM);
     let bom = writes_files(&mut s, &plugin);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     for (tool, args) in [("execute", json!({ "code": MOVE_THEN_BOM })), ("plugin", json!({ "action": "run", "id": "mover", "params": { "refs": "R1" } }))] {
         let refused = attached(&mut s, tool, args).unwrap_err();
         assert!(refused.contains("not accepted") && refused.contains("call execute again") && refused.contains("changed: nothing"), "{tool}: {refused}");
@@ -152,7 +151,7 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
 
     s.doc.agent.mode = crate::shell::model::AgentMode::ApplyThenReview;
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE_THEN_BOM }), reply);
+    s.plugin_agent_call(1, "execute", &json!({ "code": MOVE_THEN_BOM }), reply.into());
     while s.native.running() && s.agents.pending.is_none() {
         s.step_plugin();
     }
@@ -161,12 +160,12 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
 
     let (mut s, plugin) = opened("review-export", &format!("kelvin.export.ibom(); {MOVE}"));
     let bom = writes_files(&mut s, &plugin);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     s.doc.agent.mode = crate::shell::model::AgentMode::ApplyThenReview;
     let args = json!({ "action": "run", "id": "mover", "params": { "refs": "R1" } });
     for accept in [false, true] {
         let (reply, answer) = channel();
-        s.plugin_agent_call(1, "plugin", &args, reply);
+        s.plugin_agent_call(1, "plugin", &args, reply.into());
         let started = std::time::Instant::now();
         while s.native.running() && s.agents.pending.is_none() {
             assert!(started.elapsed().as_secs() < 30);
@@ -202,7 +201,7 @@ fn tested(s: &mut State, plugin: &std::path::Path, script: &str) -> String {
     std::fs::write(plugin.join("index.js"), script).unwrap();
     kelvin_plugins::trust(plugin).unwrap();
     let (reply, answer) = channel();
-    s.plugin_agent_call(1, "plugin", &json!({ "action": "test", "dir": plugin, "params": { "refs": "R1" } }), reply);
+    s.plugin_agent_call(1, "plugin", &json!({ "action": "test", "dir": plugin, "params": { "refs": "R1" } }), reply.into());
     while !s.native.tests.is_empty() {
         std::thread::sleep(std::time::Duration::from_millis(10));
         s.take_plugin_tests();
@@ -213,7 +212,7 @@ fn tested(s: &mut State, plugin: &std::path::Path, script: &str) -> String {
 #[test]
 fn a_test_an_attached_agent_asks_for_goes_through_the_gate_of_its_runs() {
     let (mut s, plugin) = opened("test-gate", MOVE);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     crate::shell::attach::level::allow_every_level(&mut s);
     let said = tested(&mut s, &plugin, "kelvin.export.model({format: 'glb'}); return kelvin.blender.open({model: '3d/t.glb', render: true}).script");
     assert!(said.contains("not allowed for an attached agent"), "{said}");
@@ -221,7 +220,7 @@ fn a_test_an_attached_agent_asks_for_goes_through_the_gate_of_its_runs() {
     assert!(said.contains("not accepted"), "{said}");
     let ask = |s: &mut State, args: Value| {
         let (reply, answer) = channel();
-        s.plugin_agent_call(1, "plugin", &args, reply);
+        s.plugin_agent_call(1, "plugin", &args, reply.into());
         while !s.native.tests.is_empty() {
             std::thread::sleep(std::time::Duration::from_millis(10));
             s.take_plugin_tests();
@@ -254,10 +253,10 @@ fn an_attached_agent_names_only_files_of_the_project_and_the_user_names_any() {
     kelvin_plugins::trust(&plugin).unwrap();
     let registry = kelvin_plugins::Registry::new(Some(&project));
     s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let ask = |s: &mut State, action: &str, named: &str| {
         let (reply, answer) = channel();
-        s.plugin_agent_call(1, "plugin", &json!({ "action": action, "id": "mover", "params": { "other": named } }), reply);
+        s.plugin_agent_call(1, "plugin", &json!({ "action": action, "id": "mover", "params": { "other": named } }), reply.into());
         finish(s);
         while !s.native.tests.is_empty() {
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -310,8 +309,7 @@ fn cancel_during_a_long_call_ends_the_run_promptly() {
     std::fs::write(&board, BOARD).unwrap();
     let plugin = kelvin_plugins::scaffold(&kelvin_plugins::project_plugins(&dir), "mover", None, "", kelvin_plugins::Runtime::Js).unwrap().dir;
     std::fs::write(plugin.join("index.js"), "kelvin.drc(); return 1").unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&board, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(board);
     s.set_view(crate::shell::View::Board);
     s.first_frame = true;
     s.waker = Some(std::sync::Arc::new(|| {}));
@@ -347,7 +345,7 @@ fn cancel_during_a_long_call_ends_the_run_promptly() {
 #[test]
 fn contract_a_test_an_attached_agent_asks_for_holds_the_preview_script_to_the_agents_level() {
     let (mut s, plugin) = opened("test-preview-level", MOVE);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
     std::fs::write(plugin.join("kelvin-plugin.toml"), format!("preview = \"preview.js\"\n{manifest}")).unwrap();
     let done = "return {shapes: [], facts: [], problems: []}";

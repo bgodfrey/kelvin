@@ -84,17 +84,27 @@ fn new_name(design: &Design, editor: Editor, arg: &str, args: &Args, renamed: Op
     Ok(name)
 }
 
-fn board_list(design: &Design) -> Board {
-    let board = design.pcb();
-    Board { variants: board.variants.clone(), current_variant: board.current_variant.clone(), ..Board::default() }
+fn edit_list(commit: &mut Commit, editor: Editor, schematic: impl FnOnce(&mut SchematicVariants), board: impl FnOnce(&mut Board)) {
+    match editor {
+        Editor::Schematic => {
+            let mut list = commit.design().schematic().variants.clone();
+            schematic(&mut list);
+            commit.set_sch_variants(list);
+        }
+        Editor::Board => {
+            let current = commit.design().pcb();
+            let mut list = Board { variants: current.variants.clone(), current_variant: current.current_variant.clone(), ..Board::default() };
+            board(&mut list);
+            commit.set_board_variants(list.variants, list.current_variant);
+        }
+    }
 }
 
-fn put_board_list(commit: &mut Commit, list: Board) {
-    commit.set_board_variants(list.variants, list.current_variant);
-}
-
-fn schematic_list(design: &Design) -> SchematicVariants {
-    design.schematic().variants.clone()
+fn change_items(commit: &mut Commit, editor: Editor, item: impl Fn(&mut SchItem) -> bool, footprint: impl Fn(&mut Footprint) -> bool) -> Result<(), CommandError> {
+    match editor {
+        Editor::Schematic => change_sch_items(commit, item),
+        Editor::Board => change_footprints(commit, footprint),
+    }
 }
 
 fn change_sch_items(commit: &mut Commit, change: impl Fn(&mut SchItem) -> bool) -> Result<(), CommandError> {
@@ -142,55 +152,43 @@ pub fn variant_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let editor = editor(commit.design(), args)?;
     let name = new_name(commit.design(), editor, "name", args, None)?;
     let description = prepared(args, args.opt_text("description").unwrap_or_default());
-    match editor {
-        Editor::Schematic => {
-            let mut list = schematic_list(commit.design());
-            list.add_variant(&name);
-            if !description.is_empty() {
-                list.set_variant_description(&name, &description);
-            }
-            if !args.opt_bool("verbatim").unwrap_or(false) {
-                list.set_current_variant(&name);
-            }
-            commit.set_sch_variants(list);
-        }
-        Editor::Board => {
-            let mut list = board_list(commit.design());
-            list.add_variant(&name);
+    let makes_current = !args.opt_bool("verbatim").unwrap_or(false);
+    let schematic = |list: &mut SchematicVariants| {
+        list.add_variant(&name);
+        if !description.is_empty() {
             list.set_variant_description(&name, &description);
-            if !args.opt_bool("verbatim").unwrap_or(false) {
-                list.set_current_variant(&name);
-            }
-            put_board_list(commit, list);
         }
-    }
+        if makes_current {
+            list.set_current_variant(&name);
+        }
+    };
+    let board = |list: &mut Board| {
+        list.add_variant(&name);
+        list.set_variant_description(&name, &description);
+        if makes_current {
+            list.set_current_variant(&name);
+        }
+    };
+    edit_list(commit, editor, schematic, board);
     Ok(())
 }
 
 pub fn variant_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let editor = editor(commit.design(), args)?;
     let name = known(commit.design(), editor, "name", args.text("name"))?;
-    match editor {
-        Editor::Schematic => {
-            change_sch_items(commit, |item| delete_item_variant(item, &name))?;
-            let mut list = schematic_list(commit.design());
-            list.delete_variant(&name);
-            if list.get_current_variant() == name {
-                list.set_current_variant("");
-            }
-            commit.set_sch_variants(list);
+    let delete_from_footprint = |fp: &mut Footprint| {
+        let had = fp.has_variant(&name);
+        fp.delete_variant(&name);
+        had
+    };
+    change_items(commit, editor, |item| delete_item_variant(item, &name), delete_from_footprint)?;
+    let schematic = |list: &mut SchematicVariants| {
+        list.delete_variant(&name);
+        if list.get_current_variant() == name {
+            list.set_current_variant("");
         }
-        Editor::Board => {
-            change_footprints(commit, |fp| {
-                let had = fp.has_variant(&name);
-                fp.delete_variant(&name);
-                had
-            })?;
-            let mut list = board_list(commit.design());
-            list.delete_variant(&name);
-            put_board_list(commit, list);
-        }
-    }
+    };
+    edit_list(commit, editor, schematic, |list| list.delete_variant(&name));
     Ok(())
 }
 
@@ -201,24 +199,16 @@ pub fn variant_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     if new == old {
         return Ok(());
     }
-    match editor {
-        Editor::Schematic => {
-            change_sch_items(commit, |item| rename_item_variant(item, &old, &new))?;
-            let mut list = schematic_list(commit.design());
-            list.rename_variant(&old, &new);
-            commit.set_sch_variants(list);
-        }
-        Editor::Board => {
-            change_footprints(commit, |fp| {
-                let had = fp.has_variant(&old);
-                fp.rename_variant(&old, &new);
-                had
-            })?;
-            let mut list = board_list(commit.design());
-            list.rename_variant(&old, &new);
-            put_board_list(commit, list);
-        }
-    }
+    let rename_in_footprint = |fp: &mut Footprint| {
+        let had = fp.has_variant(&old);
+        fp.rename_variant(&old, &new);
+        had
+    };
+    change_items(commit, editor, |item| rename_item_variant(item, &old, &new), rename_in_footprint)?;
+    let schematic = |list: &mut SchematicVariants| {
+        list.rename_variant(&old, &new);
+    };
+    edit_list(commit, editor, schematic, |list| list.rename_variant(&old, &new));
     Ok(())
 }
 
@@ -227,28 +217,20 @@ pub fn variant_copy(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let source = known(commit.design(), editor, "name", args.text("name"))?;
     let new = new_name(commit.design(), editor, "new_name", args, None)?;
     let description = prepared(args, args.opt_text("description").unwrap_or_default());
-    match editor {
-        Editor::Schematic => {
-            change_sch_items(commit, |item| copy_item_variant(item, &source, &new))?;
-            let mut list = schematic_list(commit.design());
-            list.copy_variant(&source, &new);
-            if !description.is_empty() {
-                list.set_variant_description(&new, &description);
-            }
-            commit.set_sch_variants(list);
+    let copy_in_footprint = |fp: &mut Footprint| {
+        let Some(mut copied) = fp.variant(&source).cloned() else { return false };
+        copied.name = new.clone();
+        fp.set_variant(copied);
+        true
+    };
+    change_items(commit, editor, |item| copy_item_variant(item, &source, &new), copy_in_footprint)?;
+    let schematic = |list: &mut SchematicVariants| {
+        list.copy_variant(&source, &new);
+        if !description.is_empty() {
+            list.set_variant_description(&new, &description);
         }
-        Editor::Board => {
-            change_footprints(commit, |fp| {
-                let Some(mut copied) = fp.variant(&source).cloned() else { return false };
-                copied.name = new.clone();
-                fp.set_variant(copied);
-                true
-            })?;
-            let mut list = board_list(commit.design());
-            list.copy_variant(&source, &new, &description);
-            put_board_list(commit, list);
-        }
-    }
+    };
+    edit_list(commit, editor, schematic, |list| list.copy_variant(&source, &new, &description));
     Ok(())
 }
 
@@ -256,18 +238,7 @@ pub fn variant_set_description(commit: &mut Commit, args: &Args) -> Result<(), C
     let editor = editor(commit.design(), args)?;
     let name = known(commit.design(), editor, "name", args.text("name"))?;
     let description = prepared(args, args.text("description"));
-    match editor {
-        Editor::Schematic => {
-            let mut list = schematic_list(commit.design());
-            list.set_variant_description(&name, &description);
-            commit.set_sch_variants(list);
-        }
-        Editor::Board => {
-            let mut list = board_list(commit.design());
-            list.set_variant_description(&name, &description);
-            put_board_list(commit, list);
-        }
-    }
+    edit_list(commit, editor, |list| list.set_variant_description(&name, &description), |list| list.set_variant_description(&name, &description));
     Ok(())
 }
 
@@ -275,18 +246,7 @@ pub fn variant_set_current(commit: &mut Commit, args: &Args) -> Result<(), Comma
     let editor = editor(commit.design(), args)?;
     let requested = args.text("name");
     let name = if is_default(requested) { String::new() } else { known(commit.design(), editor, "name", requested)? };
-    match editor {
-        Editor::Schematic => {
-            let mut list = schematic_list(commit.design());
-            list.set_current_variant(&name);
-            commit.set_sch_variants(list);
-        }
-        Editor::Board => {
-            let mut list = board_list(commit.design());
-            list.set_current_variant(&name);
-            put_board_list(commit, list);
-        }
-    }
+    edit_list(commit, editor, |list| list.set_current_variant(&name), |list| list.set_current_variant(&name));
     Ok(())
 }
 

@@ -269,16 +269,8 @@ mod tests {
                     assert_eq!(RegulatorError::VrefIsZero.to_string(), "Vref set to 0 !");
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
-
-
-
-
 
     #[test]
     fn round_to_rounds_half_away_from_zero_at_the_precision() {

@@ -26,13 +26,6 @@ pub struct DesignBlock {
     pub fields: Vec<(String, String)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SearchTerm {
-    pub name: String,
-    pub score: i32,
-    pub normalized: bool,
-}
-
 impl DesignBlock {
     pub fn name(&self) -> &str {
         &self.lib_id.item_name
@@ -47,19 +40,6 @@ impl DesignBlock {
             Some((_, slot)) => *slot = value.to_string(),
             None => self.fields.push((name.to_string(), value.to_string())),
         }
-    }
-
-    pub fn get_search_terms(&self) -> Vec<SearchTerm> {
-        let term = |name: &str, score: i32, normalized: bool| SearchTerm { name: name.to_string(), score, normalized };
-        let mut terms = vec![
-            term(&self.lib_id.lib_nickname, 4, false),
-            term(&self.lib_id.item_name, 8, true),
-            term(&self.lib_id.format(), 16, true),
-        ];
-        terms.extend(self.keywords.split(' ').filter(|token| !token.is_empty()).map(|token| term(token, 4, false)));
-        terms.push(term(&self.keywords, 1, false));
-        terms.push(term(&self.lib_description, 1, false));
-        terms
     }
 }
 

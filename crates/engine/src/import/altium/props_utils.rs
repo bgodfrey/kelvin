@@ -127,11 +127,9 @@ pub fn read_string(props: &Props, key: &str, default: &str) -> String {
 }
 
 pub fn read_unicode_string(props: &Props, key: &str, default: &str) -> String {
-    if props.get("UNICODE").is_some_and(|flag| flag.contains("EXISTS")) {
-        if let Some(value) = props.get(&format!("UNICODE__{key}")) {
-            let units: Vec<u16> = if value.is_empty() { Vec::new() } else { value.split(',').map(|part| wx_atoi(part) as u16).collect() };
-            return String::from_utf16_lossy(&units);
-        }
+    if props.get("UNICODE").is_some_and(|flag| flag.contains("EXISTS")) && let Some(value) = props.get(&format!("UNICODE__{key}")) {
+        let units: Vec<u16> = if value.is_empty() { Vec::new() } else { value.split(',').map(|part| wx_atoi(part) as u16).collect() };
+        return String::from_utf16_lossy(&units);
     }
     read_string(props, key, default)
 }

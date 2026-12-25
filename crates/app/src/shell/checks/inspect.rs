@@ -382,21 +382,6 @@ impl State {
         self.refresh_visual_diff();
     }
 
-    pub fn toggle_visual_ab(&mut self) {
-        if let Some(visual) = self.checks.inspection.as_mut().and_then(|report| report.visual.as_mut()) {
-            if visual.blend == BLEND_BOARD {
-                visual.blend = BLEND_LIBRARY;
-                visual.shown = Shown::Library;
-            } else {
-                visual.blend = BLEND_BOARD;
-                visual.shown = Shown::Schematic;
-            }
-        } else {
-            return;
-        }
-        self.refresh_visual_diff();
-    }
-
     fn refresh_visual_diff(&mut self) {
         let Some(visual) = self.checks.inspection.as_ref().and_then(|report| report.visual.clone()) else { return };
         let identical = self.checks.inspection.as_ref().is_some_and(|report| report.compare_identical());

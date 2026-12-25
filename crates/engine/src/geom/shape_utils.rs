@@ -5,7 +5,6 @@ use super::circle::Circle;
 use super::direction45::Directions;
 use super::eda_angle::{ANGLE_90, ANGLE_180, EdaAngle, FULL_CIRCLE};
 use super::half_line::HalfLine;
-use super::line::Line;
 use super::point_types::{PT_CENTER, PT_QUADRANT, TypedPoint2I};
 use super::seg::Seg;
 use super::shape_arc::ShapeArc;
@@ -47,25 +46,6 @@ pub fn collect_box_corners(b: &Box2I, corners: &mut Vec<V2>) {
     corners.extend_from_slice(&box_corners(b));
 }
 
-pub fn get_segs_in_direction(b: &Box2I, dir: Directions) -> Vec<Seg> {
-    let (l, t, r, bt) = (b.left(), b.top(), b.right(), b.bottom());
-    let north = Seg::new(V2::new(l, t), V2::new(r, t));
-    let east = Seg::new(V2::new(r, t), V2::new(r, bt));
-    let south = Seg::new(V2::new(l, bt), V2::new(r, bt));
-    let west = Seg::new(V2::new(l, t), V2::new(l, bt));
-    match dir {
-        Directions::N => vec![north],
-        Directions::E => vec![east],
-        Directions::S => vec![south],
-        Directions::W => vec![west],
-        Directions::NE => vec![north, east],
-        Directions::SE => vec![south, east],
-        Directions::SW => vec![south, west],
-        Directions::NW => vec![north, west],
-        Directions::Undefined => Vec::new(),
-    }
-}
-
 fn collect_two_points(intersections: impl Iterator<Item = V2>) -> (Option<V2>, Option<V2>) {
     let mut pt_a: Option<V2> = None;
     let mut pt_b: Option<V2> = None;
@@ -87,17 +67,6 @@ pub fn clip_half_line_to_box(ray: &HalfLine, b: &Box2I) -> Option<Seg> {
     }
     match pt_a {
         Some(a) if a != ray.get_start() => Some(Seg::new(ray.get_start(), a)),
-        _ => None,
-    }
-}
-
-pub fn clip_line_to_box(line: &Line, b: &Box2I) -> Option<Seg> {
-    let box_segs = box_to_segs(b);
-    let (pt_a, pt_b) = collect_two_points(
-        box_segs.iter().filter_map(|s| line.intersect_seg(s).filter(|i| s.contains(*i))),
-    );
-    match (pt_a, pt_b) {
-        (Some(a), Some(bb)) => Some(Seg::new(a, bb)),
         _ => None,
     }
 }

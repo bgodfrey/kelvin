@@ -9,17 +9,13 @@ use crate::sch::annotate::symbol_ref;
 use crate::sch::common::KiidPath;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{FONT, open_sheet, passive_pin, root_items};
 use super::{Call, Engine};
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 const ROOT: &str = "eeeeeeee-0000-4000-8000-0000000000ff";
 const R1: &str = "eeeeeeee-0000-4000-8000-000000000001";
 const PIN_1: &str = "eeeeeeee-0000-4000-8000-000000000011";
 const PIN_2: &str = "eeeeeeee-0000-4000-8000-000000000012";
-
-fn pin(number: &str, y: f64, angle: i32) -> String {
-    format!("(pin passive line (at 0 {y} {angle}) (length 1.27) (name \"~\" {FONT}) (number \"{number}\" {FONT}))")
-}
 
 fn resistor_schematic(name: &str) -> Engine {
     let lib = format!(
@@ -27,8 +23,8 @@ fn resistor_schematic(name: &str) -> Engine {
          (property \"Reference\" \"R\" (at 2.032 0 90) {FONT}) (property \"Value\" \"R\" (at 0 0 90) {FONT}) \
          (symbol \"R_1_1\" (rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) \
          (fill (type none))) {} {}))",
-        pin("1", 3.81, 270),
-        pin("2", -3.81, 90)
+        passive_pin("1", 3.81, 270),
+        passive_pin("2", -3.81, 90)
     );
     let symbol = format!(
         "(symbol (lib_id \"Lib:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) \
@@ -37,16 +33,7 @@ fn resistor_schematic(name: &str) -> Engine {
          (instances (project \"t\" (path \"/{ROOT}\" (reference \"R1\") (unit 1)))))"
     );
     let dir = crate::test_ref::scratch(&format!("clipboard-{name}"));
-    let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
-             (paper \"A4\") (lib_symbols {lib}) {symbol} (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), ROOT, &lib, &symbol)
 }
 
 fn corpus_project(name: &str, project: &str) -> Engine {
@@ -67,14 +54,9 @@ fn copy(engine: &Engine, ids: &[&str]) -> String {
     copied["text"].as_str().unwrap().to_string()
 }
 
-fn items(engine: &Engine) -> Vec<SchItem> {
-    let design = engine.design();
-    design.screen(design.documents()[0]).items.clone()
-}
-
 fn symbols(engine: &Engine) -> Vec<(V2, String)> {
     let root = KiidPath(vec![Kiid::parse(ROOT).unwrap()]);
-    let mut found: Vec<(V2, String)> = items(engine)
+    let mut found: Vec<(V2, String)> = root_items(engine)
         .into_iter()
         .filter_map(|item| match item {
             SchItem::Symbol(symbol) => Some((symbol.position, symbol_ref(&symbol, &root))),
@@ -126,7 +108,7 @@ fn text_that_is_not_schematic_items_becomes_a_text() {
     let mut engine = resistor_schematic("text");
     let document = engine.design().name(engine.design().documents()[0]);
     apply(&mut engine, "clipboard.paste", json!({ "document": document, "text": "Hello (world" }));
-    let texts: Vec<(V2, String)> = items(&engine)
+    let texts: Vec<(V2, String)> = root_items(&engine)
         .into_iter()
         .filter_map(|item| match item {
             SchItem::Text(text) => Some((text.text.pos, text.text.text)),

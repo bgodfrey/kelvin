@@ -426,6 +426,31 @@ impl Parser {
         self.img.image_justify_offset = offset;
     }
 
+    fn next_modifier(&mut self) -> bool {
+        self.skip_spaces();
+        let found = self.cur.peek() == b'X';
+        if found {
+            self.cur.advance();
+        }
+        found
+    }
+
+    fn read_aperture_hole(&mut self, number: i32, conv_scale: f64) {
+        if self.next_modifier() {
+            let drill = self.read_iu_after(conv_scale);
+            let aperture = self.aperture_or_create(number);
+            aperture.drill = V2::new(drill, drill);
+            aperture.hole = HoleKind::Round;
+        }
+        if self.next_modifier() {
+            let drill = self.read_iu_after(conv_scale);
+            let aperture = self.aperture_or_create(number);
+            aperture.drill.y = drill;
+            aperture.hole = HoleKind::Rect;
+        }
+        self.aperture_or_create(number).defined = true;
+    }
+
     fn aperture_definition(&mut self, conv_scale: f64) -> bool {
         if self.cur.take() != b'D' {
             return false;
@@ -445,81 +470,27 @@ impl Parser {
             match standard {
                 b'C' => {
                     self.aperture_or_create(number).kind = ApertureKind::Circle;
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill = V2::new(drill, drill);
-                        aperture.hole = HoleKind::Round;
-                    }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill.y = drill;
-                        aperture.hole = HoleKind::Rect;
-                    }
-                    self.aperture_or_create(number).defined = true;
+                    self.read_aperture_hole(number, conv_scale);
                 }
                 b'O' | b'R' => {
                     self.aperture_or_create(number).kind = if standard == b'O' { ApertureKind::Oval } else { ApertureKind::Rect };
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
+                    if self.next_modifier() {
                         let size_y = self.read_iu_after(conv_scale);
                         self.aperture_or_create(number).size.y = size_y;
                     }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill = V2::new(drill, drill);
-                        aperture.hole = HoleKind::Round;
-                    }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill.y = drill;
-                        aperture.hole = HoleKind::Rect;
-                    }
-                    self.aperture_or_create(number).defined = true;
+                    self.read_aperture_hole(number, conv_scale);
                 }
                 b'P' => {
                     self.aperture_or_create(number).kind = ApertureKind::Polygon;
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
+                    if self.next_modifier() {
                         let edges = self.cur.read_int(true);
                         self.aperture_or_create(number).edge_count = edges;
                     }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
+                    if self.next_modifier() {
                         let rotation = self.cur.read_double(true);
                         self.aperture_or_create(number).rotation = rotation;
                     }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill = V2::new(drill, drill);
-                        aperture.hole = HoleKind::Round;
-                    }
-                    self.skip_spaces();
-                    if self.cur.peek() == b'X' {
-                        self.cur.advance();
-                        let drill = self.read_iu_after(conv_scale);
-                        let aperture = self.aperture_or_create(number);
-                        aperture.drill.y = drill;
-                        aperture.hole = HoleKind::Rect;
-                    }
-                    self.aperture_or_create(number).defined = true;
+                    self.read_aperture_hole(number, conv_scale);
                 }
                 _ => {}
             }

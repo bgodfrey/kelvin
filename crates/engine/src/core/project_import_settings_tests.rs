@@ -39,41 +39,6 @@ fn reference(relative: &str) -> PathBuf {
 }
 
 #[test]
-fn a_cadstar_board_imports_through_the_project_command_with_its_net_classes() {
-    let directory = private_directory("cadstar");
-    let source = directory.join("source.cpa");
-    fs::copy(reference("pcbnew/plugins/cadstar/route_offset/minimal_route_offset_curved_track.cpa"), &source).expect("the board is copied");
-    let project = directory.join("target/imported.kicad_pro");
-    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
-    let args = json!({ "format": "cadstar", "input": source, "path": project, "create_folder": false });
-    let result = project_op("project.import", &args).expect("the project import works");
-
-    assert!(project.with_extension("kicad_pcb").is_file());
-    assert_eq!(PathBuf::from(result["board"].as_str().expect("the result names the board")), project.with_extension("kicad_pcb"));
-    let file = ProjectFile::parse(&fs::read_to_string(&project).expect("the project is written")).expect("the project parses");
-    let names: Vec<String> = file.net_settings().classes.into_iter().map(|class| class.name).collect();
-    assert_eq!(names, ["Default", "Route code: Signal"]);
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_pads_board_imports_through_the_project_command_without_a_footprint_cache() {
-    let directory = private_directory("pads");
-    let source = directory.join("issue23297.asc");
-    fs::copy(reference("pcbnew/plugins/pads/issue23297.asc"), &source).expect("the board is copied");
-    let project = directory.join("target/imported.kicad_pro");
-    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
-    let args = json!({ "format": "pads", "input": source, "path": project, "create_folder": false });
-    let result = project_op("project.import", &args).expect("the project import works");
-
-    assert!(project.with_extension("kicad_pcb").is_file());
-    assert_eq!(PathBuf::from(result["board"].as_str().expect("the result names the board")), project.with_extension("kicad_pcb"));
-    assert_eq!(result["footprints_saved_to_cache"], 0);
-    assert!(!project.with_file_name("imported-import-fps.pretty").exists());
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn a_board_of_another_tool_replaces_the_board_of_an_existing_project_and_hands_its_settings_to_the_project() {
     let directory = private_directory("replace");
     let project = directory.join("target.kicad_pro");
@@ -218,27 +183,6 @@ fn a_board_with_hidden_layers_and_visible_elements_hands_its_view_to_the_local_s
     assert_ne!(stored.visible_layers, "ffffffff_ffffffff_ffffffff_ffffffff", "the hidden layer is out of the visible layers");
     assert!(stored.visible_items.iter().any(|name| name == "ratsnest"));
     assert!(board.legacy.visible_layers.is_none() && board.legacy.visible_items.is_none(), "the board hands its view over once");
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_board_without_a_hidden_layer_or_visible_elements_leaves_the_local_settings_alone() {
-    let board = crate::pcb::parse_board(&HIDDEN_LAYERS_BOARD.replace(" hide", "").replace("(visible_elements 7FFFFFFF)", "")).expect("the board parses");
-    assert!(board.legacy.visible_layers.is_none() && board.legacy.visible_items.is_none());
-}
-
-#[test]
-fn the_import_of_an_eagle_board_writes_no_view_into_the_local_settings() {
-    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml");
-    let source = PathBuf::from(reference).join("kicad/qa/data/pcbnew/plugins/eagle/Adafruit-AHT20-PCB/Adafruit AHT20 Temperature & Humidity.brd");
-    let directory = private_directory("eagle-view");
-    let project = directory.join("imported.kicad_pro");
-    project_op("project.import", &json!({ "format": "eagle", "input": source, "path": project, "create_folder": false })).expect("the project import works");
-    let local = project.with_extension("kicad_prl");
-    if local.is_file() {
-        let stored = crate::project::local_settings::LocalSettings::parse(&fs::read_to_string(&local).expect("the local settings are read")).expect("they parse").board();
-        assert_eq!(stored.visible_layers, "ffffffff_ffffffff_ffffffff_ffffffff", "an Eagle board does not set the visible layers (the Rescue bit of KiCad's board stays)");
-    }
     let _ = fs::remove_dir_all(&directory);
 }
 

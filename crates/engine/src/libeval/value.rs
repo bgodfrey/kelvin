@@ -159,18 +159,6 @@ impl Value {
         self.resolved_str = OnceLock::new();
     }
 
-    pub fn set_deferred_f64(&mut self, lambda: impl FnOnce() -> f64 + Send + 'static) {
-        self.ty = VarType::Numeric;
-        *self.deferred_dbl.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
-        self.resolved_dbl = OnceLock::new();
-    }
-
-    pub fn set_deferred_string(&mut self, lambda: impl FnOnce() -> String + Send + 'static) {
-        self.ty = VarType::String;
-        *self.deferred_str.get_mut().expect("the lock is not poisoned") = Some(Box::new(lambda));
-        self.resolved_str = OnceLock::new();
-    }
-
     pub fn set_from(&mut self, other: &Value) {
         self.ty = other.ty;
         self.value_dbl = other.resolved_dbl.get().copied().unwrap_or(other.value_dbl);

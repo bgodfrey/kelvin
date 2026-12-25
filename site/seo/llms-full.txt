@@ -6,6 +6,10 @@ Version described: {{VERSION}}. Last updated: {{DATE}}. Source: https://github.c
 
 [Kelvin website]({{SITE_URL}}/) · [Manual]({{SITE_URL}}/manual/) · [MCP server]({{SITE_URL}}/mcp/) · [Kelvin vs KiCad]({{SITE_URL}}/kicad/) · [Speed benchmarks]({{SITE_URL}}/speed/) · [GitHub Actions]({{SITE_URL}}/ci/)
 
+## Price
+
+[Kelvin PCB pricing and licence]({{SITE_URL}}/pricing/): $0 for the editor, command line and local MCP server, including commercial use. No account or subscription is required. AI is optional. The model provider may charge separately.
+
 ## What it is
 
 - A file-by-file port of KiCad 10.0.8 to Rust, with KiCad's rounding and order.
@@ -13,10 +17,16 @@ Version described: {{VERSION}}. Last updated: {{DATE}}. Source: https://github.c
 - A GPU canvas (wgpu) and a command palette that searches every command and every part on the board.
 - Push-and-shove router, built-in native Rust autorouter (background preview, per-net Keep/Discard, one-click undo; aimed at 2-layer boards and selected nets), zone fill, DRC and ERC, SPICE simulation with ngspice, 3D viewer, symbol and footprint editors, Gerber viewer, jobsets, Plugin and Content Manager, built-in git.
 - AI is optional. Designing, checking and exporting a board need no AI, no account and no internet connection; only features that fetch content (the Plugin and Content Manager, HTTP libraries, remote part search, git remotes) go online.
-- Importers for Altium, Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS and P-CAD.
+- Board and schematic imports from Allegro, Altium Designer, CADSTAR, CircuitMaker, CircuitStudio, EAGLE, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS, P-CAD and SolidWorks PCB. File types vary by tool. Kelvin saves imported designs in KiCad format.
 - The `kelvin` command accepts the command line of `kicad-cli`: `fp`, `jobset`, `pcb`, `sch`, `sym` and `version`.
 
 Kelvin is not KiCad, not a KiCad plugin, and not endorsed by the KiCad project. It is not a fork of KiCad's C++ code: it is a Rust port.
+
+## Which editor made this board?
+
+[Compare editors by file extension]({{SITE_URL}}/compare/). Kelvin reads and writes [KiCad 10 projects]({{SITE_URL}}/kicad/) directly. For other tools, import into an empty project. Keep the source files. Imported designs save in KiCad format. The guides below distinguish board files from schematics, including ambiguous .asc, .brd, .pcb, .sch, .txt and .zip names.
+
+{{COMPARISONS}}
 
 ## Status and limits
 
@@ -36,6 +46,8 @@ Linux x86_64 (glibc 2.35 or later): download `Kelvin-linux-x86_64.tar.xz`, then:
 
     tar -xf Kelvin-linux-x86_64.tar.xz
     ./Kelvin/kelvin
+
+On a clean Linux runner, copy the bundled `fp-lib-table` and `sym-lib-table` into Kelvin’s settings before checking the board. The [GitHub Actions example]({{SITE_URL}}/ci/#libraries) uses a temporary folder to keep existing settings intact.
 
 ## Let an AI agent edit a PCB
 
@@ -77,7 +89,7 @@ Read-only questions also work from the shell: `kelvin ax summary`, `kelvin ax ch
 
 For run order, background load, 3D model availability and the limits of estimated phases, see https://github.com/hridaya423/kelvin/blob/main/docs/speed/README.md#how-to-interpret-this-run
 
-Method: Kelvin's `perf` build against `kicad-cli` 10.0.8 on an Intel Core i9-13900K with Windows, median of 3 timed runs for each job after a warm-up, on 17 December 2026, on KiCad's own demo boards. These are command-line and in-process jobs, not interactive editing. No compiler was running at the start. Of 140 rows, 138 had comparable times. The median speedup across 106 whole processes was 9.3×. See https://github.com/hridaya423/kelvin/blob/main/docs/speed/scoreboard.md
+Method: Kelvin's `perf` build against `kicad-cli` 10.0.8 on an Intel Core i9-13900K with Windows, median of 3 timed runs for each job after a warm-up, on 17 December 2026, on KiCad's own demo boards. The [raw results]({{SITE_URL}}/speed/benchmarks.csv) distinguish full commands, timed steps, derived estimates and incomplete runs. They do not measure interactive editing. No compiler was running at the start. Of 140 rows, 138 had comparable times. The median speedup across 106 whole processes was 9.3×. See https://github.com/hridaya423/kelvin/blob/main/docs/speed/scoreboard.md
 
 On the Jetson AGX Thor baseboard:
 

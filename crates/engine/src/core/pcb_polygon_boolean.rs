@@ -33,7 +33,7 @@ pub(super) const MERGE_POLYGONS: CommandDef = CommandDef {
                   in polygons become their points, a circle becomes a polygon, and a polygon with holes is fractured.",
     args: &[IDS],
     kicad_actions: &["pcbnew.InteractiveEdit.mergePolygons"],
-    run: merge_polygons,
+    run: |commit, args| boolean_polygons(commit, args, Operation::Merge),
 };
 
 pub(super) const SUBTRACT_POLYGONS: CommandDef = CommandDef {
@@ -45,7 +45,7 @@ pub(super) const SUBTRACT_POLYGONS: CommandDef = CommandDef {
                   replaces the shapes as for board_item.merge_polygons.",
     args: &[IDS],
     kicad_actions: &["pcbnew.InteractiveEdit.subtractPolygons"],
-    run: subtract_polygons,
+    run: |commit, args| boolean_polygons(commit, args, Operation::Subtract),
 };
 
 pub(super) const INTERSECT_POLYGONS: CommandDef = CommandDef {
@@ -57,7 +57,7 @@ pub(super) const INTERSECT_POLYGONS: CommandDef = CommandDef {
                   other shapes as for board_item.merge_polygons.",
     args: &[IDS],
     kicad_actions: &["pcbnew.InteractiveEdit.intersectPolygons"],
-    run: intersect_polygons,
+    run: |commit, args| boolean_polygons(commit, args, Operation::Intersect),
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -196,16 +196,4 @@ fn boolean_polygons(commit: &mut Commit, args: &Args, operation: Operation) -> R
         commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(polygon))))?;
     }
     Ok(())
-}
-
-fn merge_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    boolean_polygons(commit, args, Operation::Merge)
-}
-
-fn subtract_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    boolean_polygons(commit, args, Operation::Subtract)
-}
-
-fn intersect_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    boolean_polygons(commit, args, Operation::Intersect)
 }

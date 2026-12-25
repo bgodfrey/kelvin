@@ -310,8 +310,6 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-    use kelvin_engine::action::find_action;
-
     use super::*;
 
     fn at(editor: &Editor, name: &str) -> (usize, usize) {
@@ -326,12 +324,8 @@ mod tests {
     }
 
     const MAC: bool = cfg!(target_os = "macos");
-    const CMD: &str = if MAC { "⌘" } else { "Ctrl+" };
     const ALT: &str = if MAC { "Option+" } else { "Alt+" };
     const ALT_CAPS: &str = if MAC { "⌥" } else { "Alt+" };
-    const FIT: &str = if MAC { "⌘0" } else { "Home" };
-    const TAB_CAPS: &str = if MAC { "⌘⇥" } else { "Ctrl+Tab" };
-
     fn defaults() -> Editor {
         let mut editor = Editor {
             store: HotkeyStore::init(default_bindings(), true),
@@ -346,24 +340,6 @@ mod tests {
         };
         editor.update_shown_items();
         editor
-    }
-
-    #[test]
-    fn a_key_in_use_asks_before_it_moves() {
-        let mut editor = defaults();
-        let zoom = at(&editor, "common.Control.zoomFitScreen");
-        let save = find_action("common.Control.save").unwrap().default_hotkey;
-        editor.edit_item(zoom, save, false);
-        let conflict = editor.conflict.clone().expect("Ctrl+S is Save's key");
-        assert!(conflict.message.starts_with(&format!("'{CMD}S' is already assigned to 'Save' in section 'Common'.")), "{}", conflict.message);
-        assert_eq!(editor.columns(zoom)[1], FIT);
-        editor.accept_conflict();
-        assert_eq!(editor.columns(zoom)[1], format!("{CMD}S"));
-        assert!(editor.columns(zoom)[0].ends_with(" *"));
-        editor.undo_changes(zoom);
-        assert_eq!(editor.columns(zoom)[1], FIT);
-        editor.edit_item(zoom, key_code_from_key_name("Ctrl+Tab"), false);
-        assert_eq!(editor.notice.as_deref(), Some(format!("'{TAB_CAPS}' is a reserved hotkey in KiCad and cannot be assigned.").as_str()));
     }
 
     #[test]

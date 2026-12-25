@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcbnew_jobs_handler.cpp (JobExportRender). The picture comes from the port of the ray
 // tracer of the 3D viewer, as in kicad-cli (RENDER_3D_RAYTRACE_RAM); `frame_times` measures the OpenGL renderer.
 
-use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;

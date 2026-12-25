@@ -2,21 +2,19 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
+use super::super::sheet_fixture_tests::open_sheet;
 use super::super::Engine;
 
 fn engine() -> Engine {
     let dir = crate::test_ref::scratch("sch-terminal-a-wire-ends");
     let file: PathBuf = dir.join("t.kicad_sch");
-    std::fs::write(
+    open_sheet(
         &file,
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) \
-         (wire (pts (xy 0 0) (xy 12.7 0)) (stroke (width 0) (type default)) (uuid \"cccccccc-0000-4000-8000-000000000001\")) \
-         (bus (pts (xy 0 25.4) (xy 12.7 25.4)) (stroke (width 0) (type default)) (uuid \"cccccccc-0000-4000-8000-000000000002\")) \
-         (embedded_fonts no))\n",
+        "cccccccc-0000-4000-8000-0000000000ff",
+        "",
+        "(wire (pts (xy 0 0) (xy 12.7 0)) (stroke (width 0) (type default)) (uuid \"cccccccc-0000-4000-8000-000000000001\")) (bus (pts (xy 0 25.4) \
+         (xy 12.7 25.4)) (stroke (width 0) (type default)) (uuid \"cccccccc-0000-4000-8000-000000000002\"))",
     )
-    .unwrap();
-    Engine::open(&file).unwrap()
 }
 
 fn terminal(engine: &Engine, at: [i64; 2], layer: &str) -> bool {

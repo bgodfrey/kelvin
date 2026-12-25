@@ -91,7 +91,18 @@ fn clamp_size(mils: f64) -> f64 {
     mils.max(10.0)
 }
 
+impl Default for PageInfo {
+    fn default() -> PageInfo {
+        PageInfo::standard(PageSizeType::A4, false)
+    }
+}
+
 impl PageInfo {
+    pub fn with_user_size(page_type: PageSizeType) -> PageInfo {
+        let (width_mils, height_mils) = DEFAULT_USER_SIZE_MILS;
+        PageInfo { page_type, width_mils, height_mils, portrait: false }
+    }
+
     pub fn new(page_type: PageSizeType, portrait: bool, user_size_mils: (f64, f64)) -> PageInfo {
         let (width_mils, height_mils) = page_type.landscape_size_mils().unwrap_or(user_size_mils);
         let mut page = PageInfo { page_type, width_mils, height_mils, portrait: height_mils > width_mils };
@@ -104,6 +115,24 @@ impl PageInfo {
 
     pub fn standard(page_type: PageSizeType, portrait: bool) -> PageInfo {
         PageInfo::new(page_type, portrait, DEFAULT_USER_SIZE_MILS)
+    }
+
+    pub fn from_name(name: &str) -> Option<PageInfo> {
+        PageSizeType::from_name(name).map(|page_type| PageInfo::standard(page_type, false))
+    }
+
+    pub fn from_stored(page: &PageInfo) -> PageInfo {
+        if page.is_custom() {
+            PageInfo::new(page.page_type, false, (page.width_mils, page.height_mils))
+        } else {
+            PageInfo::standard(page.page_type, page.portrait)
+        }
+    }
+
+    pub fn set_user_size_mm(&mut self, width: f64, height: f64) {
+        self.width_mils = width * 1000.0 / 25.4;
+        self.height_mils = height * 1000.0 / 25.4;
+        self.portrait = self.height_mils > self.width_mils;
     }
 
     pub fn set_portrait(&mut self, portrait: bool) {

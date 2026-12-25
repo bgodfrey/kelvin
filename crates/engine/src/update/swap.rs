@@ -66,7 +66,7 @@ fn named(action: &str, path: &Path, error: std::io::Error) -> String {
 pub(super) fn remove(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
         Err(_) => Ok(()),
-        Ok(meta) if meta.is_dir() => retry(RENAME_LIMIT, || std::fs::remove_dir_all(path)).map_err(|error| named("could not remove", path, error)),
+        Ok(meta) if meta.is_dir() => retry(RENAME_LIMIT, || std::fs::remove_dir_all(path).or_else(|_| crate::fs_retry::remove_entrywise(path))).map_err(|error| named("could not remove", path, error)),
         Ok(_) => retry(RENAME_LIMIT, || std::fs::remove_file(path)).map_err(|error| named("could not remove", path, error)),
     }
 }

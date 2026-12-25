@@ -22,7 +22,7 @@ fn every_command_and_handled_action_is_reachable() {
         let by_properties = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.contains(&"pcbnew.InteractiveEdit.properties"));
         let by_query = kelvin_engine::core::find_query(dialog.command).is_some() && s.keymap.binds.iter().any(|b| b.id == "pcbnew.InteractiveSelection.FilterSelection");
         let by_action = COMMANDS.iter().any(|def| def.name == dialog.command && def.kicad_actions.iter().any(|id| s.keymap.binds.iter().any(|b| b.id == *id)));
-        assert!(by_properties || by_query || by_action || s.keymap.binds.iter().any(|b| b.command == Some(dialog.command)), "{} has no action row", dialog.title);
+        assert!(by_properties || by_query || by_action, "{} has no action row", dialog.title);
     }
     let sheet = crate::test_ref::scratch("palette-sheet").join("palette-sheet.kicad_wks");
     std::fs::write(&sheet, kelvin_engine::project::drawing_sheet::DEFAULT_DRAWING_SHEET).expect("the drawing sheet is written");
@@ -50,8 +50,7 @@ fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_fr
     for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file() && !entry.file_name().to_string_lossy().starts_with('~')) {
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(&dir.join("jetson-agx-thor-baseboard.kicad_pro"), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(dir.join("jetson-agx-thor-baseboard.kicad_pro"));
     s.set_view(View::Board);
     s.ui.palette_open = true;
     let mut slow = Vec::new();

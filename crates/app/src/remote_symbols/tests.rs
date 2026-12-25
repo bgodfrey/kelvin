@@ -57,6 +57,7 @@ pub(crate) fn signed_in_provider() -> RemoteProviderClient {
     }))
 }
 
+#[cfg(windows)]
 pub(crate) fn open_provider() -> RemoteProviderClient {
     RemoteProviderClient::with_handler(Box::new(|request: &HttpRequest| answer(request, json!({ "type": "none" }))))
 }

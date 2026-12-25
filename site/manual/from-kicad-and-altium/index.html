@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Coming from KiCad and Altium | Kelvin</title>
-    <meta name="description" content="This page maps familiar KiCad 10 and Altium Designer workflows onto Kelvin. Use it to find where panels and tools live, switch to KiCad&amp;#39;s shortcuts..." />
+    <title>Import Altium, EAGLE and EasyEDA files | Kelvin PCB</title>
+    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/from-kicad-and-altium.md" title="Read this chapter in Markdown" />
+    <meta name="description" content="Check the exact board and schematic extensions Kelvin can import from 14 tools, how to save in KiCad format and which files open directly." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
 <h1>Coming from KiCad and Altium</h1>
-<p class="doc-lead">This page maps familiar KiCad 10 and Altium Designer workflows onto Kelvin. Use it to find where panels and tools live, switch to KiCad&#39;s shortcuts and mouse behavior, import Altium designs, and see how project files move between Kelvin and KiCad.</p>
+<p class="doc-lead">Use KiCad&#39;s shortcuts and mouse controls, find the tools you know from Altium Designer, or <a href="#import-a-board-or-schematic">import a board or schematic</a> from another editor.</p>
 <h2 id="from-kicad">From KiCad</h2>
 <p>Kelvin opens KiCad 10 files as they are (<code>.kicad_pro</code>, <code>.kicad_sch</code>, <code>.kicad_pcb</code>, <code>.kicad_sym</code>, and <code>.kicad_mod</code>) and saves them in the same format, so a project moves between Kelvin and KiCad 10 with no export step. Kelvin ports KiCad 10.0.8 and keeps KiCad&#39;s command names, menus, dialogs, and push-and-shove router. The differences are the single-window layout, a few default shortcuts, and default canvas navigation.</p>
 <h3 id="what-is-where">What is where</h3>
@@ -43,12 +44,37 @@
 <h3 id="files-and-going-back">Files and going back</h3>
 <p>Kelvin preserves KiCad&#39;s formatting, field order, and rounding. KiCad 10 files from the test corpus re-save byte-identical, so git diffs contain only your edits.</p>
 <p>A project from an older KiCad version opens in Kelvin and saves in the KiCad 10 format, which older KiCad versions cannot open. With backups enabled, Kelvin saves a copy before the first write.</p>
+<p>KiCad 11 files (up to 11.0 RC1) open, edit and save in the KiCad 11 format. Kelvin works on them as it does on KiCad 10 files: items that are new in KiCad 11, such as ellipses, line endings and geometric constraints, are not drawn or checked, but they stay in the file. A footprint scaled to another size cannot be opened yet.</p>
 <p>To go back to KiCad 10, open the same project files in KiCad 10. Every intentional difference from KiCad 10.0.8 is listed in <a href="https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md" rel="noopener">deviations.md</a>. Because Kelvin and KiCad can flag different items on the same design, run checks in both before fabricating an important board.</p>
+<h2 id="import-a-board-or-schematic">Import a board or schematic</h2>
+<p>Start with an empty project. <strong>Importing replaces the current board or schematic.</strong> For KiCad files, use <strong>Open</strong> instead.</p>
+<ul class="dots">
+<li>In the <strong>board editor</strong>, choose <strong>File</strong>, then <strong>Import</strong>, then <strong>Import Non-KiCad Board File...</strong>. Check the layer mapping before you continue.</li>
+<li>In the <strong>schematic editor</strong>, choose <strong>File</strong>, then <strong>Import</strong>, then <strong>Non-KiCad Schematic...</strong>.</li>
+</ul>
+<p>Kelvin saves the imported design in KiCad format. Check the nets, layers and design rules before sending a board to fabrication.</p>
+<h3 id="files-by-editor">Files by editor</h3>
+<div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Source</th><th scope="col">Board</th><th scope="col">Schematic</th></tr></thead><tbody>
+<tr><th scope="row">Allegro</th><td><code>.brd</code></td><td>–</td></tr>
+<tr><th scope="row">Altium Designer</th><td><code>.PcbDoc</code></td><td><code>.SchDoc</code></td></tr>
+<tr><th scope="row">CADSTAR</th><td><code>.cpa</code></td><td><code>.csa</code></td></tr>
+<tr><th scope="row">CircuitMaker</th><td><code>.CMPcbDoc</code></td><td>–</td></tr>
+<tr><th scope="row">CircuitStudio</th><td><code>.CSPcbDoc</code></td><td>–</td></tr>
+<tr><th scope="row">EAGLE</th><td><code>.brd</code></td><td><code>.sch</code></td></tr>
+<tr><th scope="row">EasyEDA</th><td><code>.json</code>, <code>.zip</code></td><td><code>.json</code></td></tr>
+<tr><th scope="row">EasyEDA Pro</th><td><code>.epro</code>, <code>.zip</code></td><td><code>.epro</code>, <code>.zip</code></td></tr>
+<tr><th scope="row">Fabmaster</th><td><code>.fab</code>, <code>.txt</code></td><td>–</td></tr>
+<tr><th scope="row">gEDA</th><td><code>.pcb</code></td><td><code>.sch</code></td></tr>
+<tr><th scope="row">LTspice</th><td>–</td><td><code>.asc</code></td></tr>
+<tr><th scope="row">PADS</th><td><code>.asc</code></td><td><code>.txt</code></td></tr>
+<tr><th scope="row">P-CAD</th><td><code>.pcb</code> (ASCII)</td><td>–</td></tr>
+<tr><th scope="row">SolidWorks PCB</th><td><code>.SWPcbDoc</code></td><td>–</td></tr>
+</tbody></table></div>
+<p>The EasyEDA importers also read JLCEDA files, and the gEDA importer reads Lepton EDA files.</p>
+<p>For PADS Logic, use a <code>.txt</code> file. The schematic editor treats <code>.asc</code> files as LTspice schematics.</p>
 <h2 id="from-altium-designer">From Altium Designer</h2>
-<p>Kelvin imports Altium schematics and boards, and the terminology maps closely.</p>
 <h3 id="open-an-altium-design">Open an Altium design</h3>
-<p>In the schematic editor, choose <strong>File &gt; Import &gt; Non-KiCad Schematic...</strong>. In the board editor, choose <strong>File &gt; Import &gt; Import Non-KiCad Board File...</strong>. From a shell, run <code>kelvin pcb import</code> to convert a board file.</p>
-<p>Kelvin also imports Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS, and P-CAD files. Inspect every imported design carefully: the importer maps Altium objects and rules to KiCad&#39;s model, and some rules have no KiCad equivalent.</p>
+<p><a href="#import-a-board-or-schematic">Import the board and schematic</a> from your <code>.PcbDoc</code> and <code>.SchDoc</code> files. You can also run <code>kelvin pcb import</code> from a shell to convert a board. Check your rules after import. Some Altium rules have no KiCad equivalent.</p>
 <h3 id="terms">Terms</h3>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Altium</th><th scope="col">Kelvin (KiCad)</th></tr></thead><tbody>
 <tr><th scope="row">Project (<code>.PrjPcb</code>)</th><td>Project (<code>.kicad_pro</code>)</td></tr>

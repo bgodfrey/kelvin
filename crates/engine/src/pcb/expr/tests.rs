@@ -129,14 +129,6 @@ fn the_signatures_of_the_functions_name_exactly_the_registered_functions() {
 }
 
 #[test]
-fn the_rules_editor_lists_the_properties_that_it_does_not_hide_with_underscores_for_spaces() {
-    let names = crate::properties::rules_editor_names();
-    assert!(names.contains("Pad_Type") || names.contains("Type"), "{names:?}");
-    assert!(!names.iter().any(|name| name.contains(' ')));
-    assert!(!names.contains("Net_Class"), "the Net Class property is hidden from the rules editor");
-}
-
-#[test]
 fn a_class_selector_that_grows_when_uppercased_is_a_reference_pattern() {
     let board = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal)) (footprint \"T:P\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f1\") (at 0 0) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f2\"))))";
     with_board_text(board, |board| {

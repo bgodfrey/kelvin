@@ -25,6 +25,7 @@ use crate::pcb::units::IU_PER_MM;
 use crate::plot::fmt::write_fixed;
 use xml::{NodeId, XmlDoc};
 
+use super::layer_items::{AuxLayerType, AuxLayers};
 use super::{DateTime, Reporter, Severity};
 
 #[derive(Debug, Clone)]
@@ -38,15 +39,6 @@ pub struct Ipc2581Options {
     pub dist: String,
     pub distpn: String,
     pub bom_rev: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum AuxLayerType {
-    Covering,
-    Plugging,
-    Tenting,
-    Filling,
-    Capping,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +90,7 @@ struct Ipc2581Writer<'a> {
     layer_name_map: BTreeMap<PcbLayerId, String>,
     drill_layers: BTreeMap<(PcbLayerId, PcbLayerId), Vec<HoleItem>>,
     slot_holes: BTreeMap<(PcbLayerId, PcbLayerId), Vec<(usize, usize)>>,
-    auxiliary_layers: BTreeMap<(AuxLayerType, PcbLayerId, PcbLayerId), Vec<usize>>,
+    auxiliary_layers: AuxLayers,
     element_names: HashSet<String>,
     generated_names: HashMap<String, String>,
     reporter: Reporter,
@@ -392,7 +384,7 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         layer_name_map: BTreeMap::new(),
         drill_layers: BTreeMap::new(),
         slot_holes: BTreeMap::new(),
-        auxiliary_layers: BTreeMap::new(),
+        auxiliary_layers: AuxLayers::new(),
         element_names: HashSet::new(),
         generated_names: HashMap::new(),
         reporter: Reporter::default(),

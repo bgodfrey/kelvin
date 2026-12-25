@@ -14,7 +14,7 @@ use crate::settings::layer_ids::*;
 
 use super::{PlotContext, color4d, effective_lib_pen_width, effective_pen_width, transform_coordinate};
 
-const SCH_MAX_ERROR: i32 = 200;
+pub(in crate::sch) const SCH_MAX_ERROR: i32 = 200;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Frame {

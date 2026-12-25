@@ -13,7 +13,7 @@ use crate::geom::util::ki_round;
 use crate::geom::V2L;
 use crate::kiid::Kiid;
 use crate::sch::LibSymbol;
-use crate::drawing_sheet::{PageInfo, PageSizeType};
+use crate::drawing_sheet::PageInfo;
 use crate::sch::autoplace_fields::{AutoplaceAlgo, AutoplaceOptions, ScreenItemBox, autoplace_fields};
 use crate::sch::bounding_box::{self as bbox, DrawingSettings};
 use crate::sch::common::unescape_string;
@@ -522,8 +522,7 @@ pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut La
 
 fn drawable_area(work: &Work) -> Box2I {
     let page = &work.screen().page;
-    let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
-    let page = PageInfo::new(kind, page.portrait, (page.width_mils, page.height_mils));
+    let page = PageInfo::new(page.page_type, page.portrait, (page.width_mils, page.height_mils));
     let sheet = &work.design.drawing_sheet;
     let mm = |value: f64| ki_round(value * IU_PER_MM);
     let mut area = Box2I::default();

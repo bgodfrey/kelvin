@@ -10,8 +10,10 @@ use std::time::SystemTime;
 use rayon::prelude::*;
 
 use crate::geom::mmh3_hash::{Hash128, Mmh3Hash};
+use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::shared::Shared;
+use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::env_vars::Environment;
 use crate::project::pcm::user_cache_base;
 use crate::project::Project;
@@ -40,6 +42,22 @@ pub struct ModelCache {
     installed_dirs: Vec<PathBuf>,
     stock_names: BTreeMap<String, String>,
     stock_absent: BTreeSet<String>,
+    embedded: HashMap<String, PathBuf>,
+}
+
+pub fn embedded_models(board: &Board) -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
+    for footprint in &board.footprints {
+        for model in &footprint.models {
+            let path = embedded_sheet_path(&model.filename, |name| {
+                footprint.embedded_files.get(name).or_else(|| board.embedded_files.get(name)).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+            });
+            if let Some((_, path)) = path {
+                found.insert(model.filename.clone(), path);
+            }
+        }
+    }
+    found
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -65,7 +83,12 @@ impl ModelCache {
             installed_dirs: Vec::new(),
             stock_names: BTreeMap::new(),
             stock_absent: BTreeSet::new(),
+            embedded: HashMap::new(),
         }
+    }
+
+    pub fn load_embedded(&mut self, board: &Board) {
+        self.embedded = embedded_models(board);
     }
 
     pub fn with_text_vars(mut self, project: Option<&Project>, overrides: &BTreeMap<String, String>) -> ModelCache {
@@ -109,7 +132,7 @@ impl ModelCache {
     }
 
     pub fn resolve_loadable(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
-        locate_in(&self.resolver, &self.installed_dirs, &self.stock_names, file_name, base_path)
+        self.embedded.get(file_name).cloned().or_else(|| locate_in(&self.resolver, &self.installed_dirs, &self.stock_names, file_name, base_path))
     }
 
     pub fn footprint_library_path(&self, footprint: &Footprint) -> String {
@@ -121,7 +144,7 @@ impl ModelCache {
     }
 
     pub fn resolve(&self, file_name: &str, base_path: &str) -> Option<PathBuf> {
-        self.resolver.resolve_path(file_name, base_path)
+        self.embedded.get(file_name).cloned().or_else(|| self.resolver.resolve_path(file_name, base_path))
     }
 
     pub fn not_found(&self, file_name: &str, base_path: &str) -> Option<String> {
@@ -166,10 +189,10 @@ impl ModelCache {
     }
 
     pub fn preload_resolved(&mut self, requests: &[(&str, &str)]) -> Vec<Option<(PathBuf, Option<SystemTime>)>> {
-        let (resolver, installed_dirs, stock_names) = (&self.resolver, &self.installed_dirs, &self.stock_names);
+        let (resolver, installed_dirs, stock_names, embedded) = (&self.resolver, &self.installed_dirs, &self.stock_names, &self.embedded);
         let resolved: Vec<Option<(PathBuf, Option<SystemTime>)>> = requests
             .par_iter()
-            .map(|(file_name, base_path)| locate_in(resolver, installed_dirs, stock_names, file_name, base_path).map(|full| {
+            .map(|(file_name, base_path)| embedded.get(*file_name).cloned().or_else(|| locate_in(resolver, installed_dirs, stock_names, file_name, base_path)).map(|full| {
                 let mod_time = modified(&full);
                 (full, mod_time)
             }))
@@ -373,7 +396,11 @@ impl CacheReader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use crate::import::common::embedded_files::compress_and_encode;
+    use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType};
+    use crate::jobs::ExportPcb3d;
+    use crate::pcb::export::vrml::board_vrml_text;
+    use crate::pcb::export::Reporter;
 
     const CUBE: &str = include_str!("step/cube.step");
 
@@ -392,20 +419,50 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_model_file_is_read_again() {
-        let dir = crate::test_ref::scratch("changed");
-        let model_file = dir.join("model.step");
-        let cache_dir = dir.join("3d");
-        fs::write(&model_file, CUBE).expect("the model is written");
-        let first = load(&mut PluginManager::default(), &model_file, Some(&cache_dir)).expect("the cube loads");
-        let scaled = CUBE.replace("10.", "20.");
-        assert_ne!(scaled, CUBE);
-        fs::write(&model_file, &scaled).expect("the model is changed");
-        let second = load(&mut PluginManager::default(), &model_file, Some(&cache_dir)).expect("the changed cube loads");
-        assert_ne!(first, second);
-        assert_eq!(Some(second), load_source(&mut PluginManager::default(), &model_file));
-        assert_eq!(fs::read_dir(&cache_dir).expect("the cache folder exists").count(), 2);
-        let _ = fs::remove_dir_all(&dir);
+    fn a_changed_file_is_read_again_and_an_embedded_model_loads_until_it_is_removed() {
+        {
+            let dir = crate::test_ref::scratch("changed");
+            let model_file = dir.join("model.step");
+            let cache_dir = dir.join("3d");
+            fs::write(&model_file, CUBE).expect("the model is written");
+            let first = load(&mut PluginManager::default(), &model_file, Some(&cache_dir)).expect("the cube loads");
+            let scaled = CUBE.replace("10.", "20.");
+            assert_ne!(scaled, CUBE);
+            fs::write(&model_file, &scaled).expect("the model is changed");
+            let second = load(&mut PluginManager::default(), &model_file, Some(&cache_dir)).expect("the changed cube loads");
+            assert_ne!(first, second);
+            assert_eq!(Some(second), load_source(&mut PluginManager::default(), &model_file));
+            assert_eq!(fs::read_dir(&cache_dir).expect("the cache folder exists").count(), 2);
+            let _ = fs::remove_dir_all(&dir);
+        }
+        {
+            let name = "embedded-cube.step";
+            let (compressed_encoded_data, data_hash) = compress_and_encode(CUBE.as_bytes());
+            let mut footprint = crate::pcb::parse_footprint(&format!("(footprint \"A\" (layer \"F.Cu\") (model \"kicad-embed://{name}\"))")).expect("the footprint parses");
+            footprint.embedded_files.insert(name.into(), EmbeddedFile { name: name.into(), file_type: EmbeddedFileType::Model, compressed_encoded_data, data_hash });
+            let mut board = Board::default();
+            board.footprints.push(footprint.into());
+            let mut cache = ModelCache::new(None, Path::new(""));
+            let link = format!("kicad-embed://{name}");
+            cache.load_embedded(&board);
+            assert!(cache.get_model(&link, "").is_some_and(|model| !model.meshes.is_empty()));
+            let shapes = |board: &Board| {
+                let job = ExportPcb3d { vrml_model_dir: String::new(), ..ExportPcb3d::default() };
+                let text = board_vrml_text(board, Path::new("embedded.kicad_pcb"), None, &job, Path::new("embedded.wrl"), false, &mut Reporter::default()).expect("an export").expect("a scene");
+                text.matches("Shape {").count()
+            };
+            let mut bare = board.clone();
+            bare.footprints.clear();
+            assert!(shapes(&board) > shapes(&bare), "the VRML export holds the embedded model");
+            let mut removed = board.clone();
+            removed.footprints = vec![{
+                let mut footprint = Footprint::clone(&board.footprints[0]);
+                footprint.embedded_files.clear();
+                footprint.into()
+            }];
+            cache.load_embedded(&removed);
+            assert!(cache.get_model(&link, "").is_none(), "a removed attachment stops resolving");
+        }
     }
 
     #[test]

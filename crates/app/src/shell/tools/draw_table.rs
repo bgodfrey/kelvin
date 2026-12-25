@@ -17,7 +17,7 @@ pub fn args(grid: i64, d: &Draw) -> Option<Value> {
 }
 
 fn page_size(s: &State) -> Option<(i64, i64)> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+    let board = s.board()?;
     Some(((board.page.width_mils * 25_400.0).round() as i64, (board.page.height_mils * 25_400.0).round() as i64))
 }
 

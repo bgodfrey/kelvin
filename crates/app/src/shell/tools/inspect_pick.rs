@@ -52,7 +52,7 @@ fn first_for_inspection(clearance: bool, candidates: &[(Kiid, i32)]) -> Option<K
 }
 
 fn kinds_of(s: &State, ids: impl Iterator<Item = Kiid>) -> Vec<(Kiid, i32)> {
-    let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return Vec::new() };
+    let Some(board) = s.board() else { return Vec::new() };
     let items = item::all_items(board);
     ids.filter_map(|id| items.iter().find(|item| item.uuid(board) == id).map(|item| (id, item.kicad_type(board)))).collect()
 }
@@ -104,7 +104,7 @@ pub fn scene(s: &mut State) {
     s.ui.view = crate::shell::View::Board;
     let first = super::route::first_long_track(s);
     start(s, true, first);
-    let hover = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+    let hover = s.board().and_then(|board| {
         board.tracks.iter().skip(40).find_map(|track| match track {
             BoardTrack::Track(track) if track.mid.is_none() && Some(track.uuid) != first && (track.end.x - track.start.x).abs() > 4_000_000 => Some(track.uuid),
             _ => None,
@@ -114,7 +114,7 @@ pub fn scene(s: &mut State) {
         pick.hover = hover;
     }
     s.emphasize();
-    let bounds = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+    let bounds = s.board().and_then(|board| {
         let mut lo = kelvin_engine::geom::V2::new(i32::MAX, i32::MAX);
         let mut hi = kelvin_engine::geom::V2::new(i32::MIN, i32::MIN);
         for id in [first, hover].into_iter().flatten() {

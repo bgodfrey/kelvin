@@ -24,7 +24,9 @@ fn colliding() -> (Kiid, V2) {
 
 fn built_in_the_background(label: &str, engine: &Engine, id: Kiid, offset: V2) -> Vec<Conflict> {
     let (tell, told) = mpsc::channel();
-    let cold = engine.courtyard_conflicts_without_waiting(&[id], offset, true, move || drop(tell.send(())));
+    let cold = engine.courtyard_conflicts_without_waiting(&[id], offset, true, move || {
+        let _ = tell.send(());
+    });
     assert!(cold.is_none(), "{label}: a cold session gives no answer and builds nothing on the caller's thread");
     told.recv_timeout(Duration::from_secs(60)).expect("the build tells when it has landed");
     engine.courtyard_conflicts_without_waiting(&[id], offset, true, || {}).expect("the built session answers").unwrap()

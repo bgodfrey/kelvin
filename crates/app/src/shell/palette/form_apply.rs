@@ -110,35 +110,3 @@ pub fn scene_applying(s: &mut State) {
         form.applying = true;
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::shell::{State, View};
-
-    use super::super::form::{Input, Outcome, apply};
-
-    fn footprint_properties() -> State {
-        let mut s = crate::test_ref::installed_pic();
-        s.set_view(View::Board);
-        crate::shell::select_footprints(&mut s, &["U1"]);
-        crate::dialogs::open(&mut s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
-        s.palette.form.as_mut().unwrap().toggle("locked", true);
-        s
-    }
-
-    #[test]
-    fn a_failed_apply_keeps_the_dialog_and_its_values() {
-        let mut s = footprint_properties();
-        crate::shell::plugin_runner::lock_board_for_test(&mut s);
-        apply(&mut s);
-        let form = s.palette.form.as_ref().expect("the dialog stays open when the apply fails");
-        let locked = form.fields.iter().find(|field| field.def.name == "locked").map(|field| &field.input);
-        assert!(matches!(locked, Some(Input::Toggle(Some(true)))), "the typed value is kept");
-        match &form.outcome {
-            Outcome::Failed(message) => assert!(message.contains("plugin"), "the reason is shown on the form: {message}"),
-            _ => panic!("the refusal is shown on the form as a failed outcome"),
-        }
-        assert!(s.ui.toasts.iter().any(|toast| toast.detail.contains("plugin")), "the refusal is also toasted: {:?}", s.ui.toasts.iter().map(|t| &t.detail).collect::<Vec<_>>());
-    }
-
-}

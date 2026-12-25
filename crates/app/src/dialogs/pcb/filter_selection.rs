@@ -6,7 +6,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, on};
+use crate::dialogs::{Control, Dialog, Values, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -29,24 +29,16 @@ static CONTROLS: [Control; 9] = [
 ];
 
 pub static FILTER_SELECTION: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Filter Selected Items",
     command: "board.filter_selection",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Filter",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {

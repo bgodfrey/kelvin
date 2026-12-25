@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, on, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -56,29 +56,20 @@ static CONTROLS: [Control; 20] = [
 ];
 
 pub static TEARDROPS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Set Teardrops",
     command: "board.edit_teardrops",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
     check,
     apply: "Apply and Close",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn check(values: &Values) -> Option<(&'static str, String)> {
-    let specified = values.get("action").and_then(Value::as_str) == Some("specified");
-    (specified && values.get("track_to_track") == Some(&Value::Bool(true))).then(|| ("track_to_track", "Track-to-track teardrops take no specified values.".to_owned()))
+    let specified = text(values, "action") == "specified";
+    (specified && on(values, "track_to_track")).then(|| ("track_to_track", "Track-to-track teardrops take no specified values.".to_owned()))
 }
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -113,7 +104,7 @@ fn args(values: &Values, form: &Form) -> Values {
         args.insert(name.to_owned(), converted);
     }
     args.insert("action".into(), json!(action));
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    if on(values, "selected_only") {
         args.insert("selection".into(), json!(form.ids));
     }
     args

@@ -445,13 +445,6 @@ impl TrackBall {
         self.last_position = position;
     }
 
-    pub fn zoom_reset(&mut self) {
-        self.zoom = 1.0;
-        self.camera_pos[2] = self.camera_pos_init[2];
-        self.update_view_matrix();
-        self.rebuild_projection();
-    }
-
     pub fn zoom(&mut self, mut factor: f32) -> bool {
         if (self.zoom <= self.min_zoom && factor > 1.0) || (self.zoom >= self.max_zoom && factor < 1.0) || factor == 1.0 {
             return false;
@@ -484,11 +477,6 @@ impl TrackBall {
         let rotated = glm::rotate(&self.get_rotation_matrix(), angle, axis);
         self.set_rotation_matrix(&rotated);
         self.update_rotation_matrix();
-    }
-
-    pub fn rotate_screen(&mut self, angle: f32) {
-        let dir = self.dir;
-        self.rotate(angle, dir);
     }
 
     pub fn rotate_x(&mut self, angle: f32) {

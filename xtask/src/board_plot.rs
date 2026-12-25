@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
-use std::{env, fs};
+use std::fs;
 
-use crate::fab_export::{compare_file, files_under, oracle_root, private_copy, Board, TIMEOUT};
-use crate::oracle_run::{child_process_line, oracle_for, oracle_stored};
+use crate::fab_export::{compare_file, compare_files, demo_and_qa_boards, private_copy, stored_or_own_dir, Board, TIMEOUT};
+use crate::fs_util::oracle_root;
+use crate::oracle_run::{child_process_line, oracle_for};
 
 struct Case {
     command: &'static str,
@@ -39,39 +39,30 @@ const CASES: &[Case] = &[
 const SOME_LAYERS: &str = "F.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Fab";
 
 const QA_BOARDS: &[&str] = &[
-    "api_kitchen_sink.kicad_pcb",
-    "custom_pads.kicad_pcb",
-    "padstacks.kicad_pcb",
-    "issue10697.kicad_pcb",
-    "issue3812.kicad_pcb",
-    "issue4257.kicad_pcb",
-    "issue14130.kicad_pcb",
-    "issue18142.kicad_pcb",
-    "issue22536.kicad_pcb",
-    "time_calculations.kicad_pcb",
-    "issue16658/issue16658.kicad_pcb",
-    "issue19325/issue19325.kicad_pcb",
-    "issue23451/3Rs_bv.kicad_pcb",
-    "issue25021/backdrill.kicad_pcb",
-    "issue25089/odb_circles.kicad_pcb",
-    "variant_test/variant_test.kicad_pcb",
-    "ipc2581/dielectric-sublayer.kicad_pcb",
-    "ipc2581/filled-silk-circle.kicad_pcb",
-    "ipc2581/textbox-border.kicad_pcb",
-    "ipc2581/thirty-copper-layers.kicad_pcb",
+    "pcbnew/api_kitchen_sink.kicad_pcb",
+    "pcbnew/custom_pads.kicad_pcb",
+    "pcbnew/padstacks.kicad_pcb",
+    "pcbnew/issue10697.kicad_pcb",
+    "pcbnew/issue3812.kicad_pcb",
+    "pcbnew/issue4257.kicad_pcb",
+    "pcbnew/issue14130.kicad_pcb",
+    "pcbnew/issue18142.kicad_pcb",
+    "pcbnew/issue22536.kicad_pcb",
+    "pcbnew/time_calculations.kicad_pcb",
+    "pcbnew/issue16658/issue16658.kicad_pcb",
+    "pcbnew/issue19325/issue19325.kicad_pcb",
+    "pcbnew/issue23451/3Rs_bv.kicad_pcb",
+    "pcbnew/issue25021/backdrill.kicad_pcb",
+    "pcbnew/issue25089/odb_circles.kicad_pcb",
+    "pcbnew/variant_test/variant_test.kicad_pcb",
+    "pcbnew/ipc2581/dielectric-sublayer.kicad_pcb",
+    "pcbnew/ipc2581/filled-silk-circle.kicad_pcb",
+    "pcbnew/ipc2581/textbox-border.kicad_pcb",
+    "pcbnew/ipc2581/thirty-copper-layers.kicad_pcb",
 ];
 
 fn boards() -> Vec<Board> {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let mut boards: Vec<Board> = super::corpus(&["kicad_pcb"])
-        .into_iter()
-        .filter(|path| path.to_string_lossy().replace('\\', "/").contains("/demos/"))
-        .map(|source| Board { key: source.file_stem().expect("a board has a name").to_string_lossy().into_owned(), source })
-        .collect();
-    for relative in QA_BOARDS {
-        let key = format!("qa-pcbnew_{}", relative.trim_end_matches(".kicad_pcb").replace('/', "_"));
-        boards.push(Board { key, source: root.join("qa/data/pcbnew").join(relative) });
-    }
+    let mut boards = demo_and_qa_boards(QA_BOARDS);
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/board-plot");
     let mut names: Vec<String> = fs::read_dir(&fixtures).map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect()).unwrap_or_default();
     names.sort();
@@ -121,13 +112,7 @@ fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
 }
 
 fn oracle_dir(board: &Board, case: &Case) -> PathBuf {
-    if let Some(variant) = case.reuse {
-        let reused = oracle_root().join("fab").join(&board.key).join(variant);
-        if oracle_stored(&reused, false) {
-            return reused;
-        }
-    }
-    oracle_root().join("board-plot").join(&board.key).join(format!("{}-{}", case.command, case.name))
+    stored_or_own_dir("board-plot", board, case.reuse, &format!("{}-{}", case.command, case.name))
 }
 
 fn run_oracle(board: &Board, case: &Case) -> Result<PathBuf, String> {
@@ -212,27 +197,14 @@ pub fn compare(args: &[&str]) -> ExitCode {
                     println!("DIFF {label}: kelvin exit {}: {}", outcome.code, outcome.stderr.trim_end());
                 }
                 Ok(_) => {
-                    let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
-                    files_under(&expected, &expected, &mut left);
-                    files_under(&actual, &actual, &mut right);
-                    let mut differences = 0;
-                    for name in left.union(&right) {
-                        let problem = match (left.contains(name), right.contains(name)) {
-                            (true, false) => Some(format!("{name}: missing in kelvin output")),
-                            (false, true) => Some(format!("{name}: only in kelvin output")),
-                            _ => compare_file(name, &comparable(name, fs::read(expected.join(name)).unwrap_or_default()), &comparable(name, fs::read(actual.join(name)).unwrap_or_default()), &paths),
-                        };
-                        match problem {
-                            Some(problem) => {
-                                differences += 1;
-                                println!("DIFF {label}: {problem}");
-                            }
-                            None => tally.equal_files += 1,
-                        }
+                    let (equal, problems) = compare_files(&expected, &actual, |name, a, b| compare_file(name, &comparable(name, a), &comparable(name, b), &paths));
+                    tally.equal_files += equal;
+                    tally.different_files += problems.len();
+                    for problem in &problems {
+                        println!("DIFF {label}: {problem}");
                     }
-                    tally.different_files += differences;
-                    if differences == 0 {
-                        println!("ok   {label} ({} files, {elapsed:.1} s)", left.len());
+                    if problems.is_empty() {
+                        println!("ok   {label} ({equal} files, {elapsed:.1} s)");
                     }
                 }
             }

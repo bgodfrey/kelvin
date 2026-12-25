@@ -115,7 +115,7 @@ pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) 
     let angle = draw_rotation(base, footprint.is_some());
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
     let font_box = item.text_box(-1, &Metrics::DEFAULT);
-    let mut rect = Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height));
+    let mut rect = font_box.geom();
     if text.knockout {
         let pen_width = base.effective_pen_width();
         rect.inflate_by((pen_width as f64 / 2.0).round().max((base.size.y as f64 / 9.0).round()) as i32);

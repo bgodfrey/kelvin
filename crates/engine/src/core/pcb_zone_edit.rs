@@ -4,11 +4,13 @@ use serde_json::Value;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, ZoneConnection, ZoneFillMode};
 
+use crate::core::pcb_edit::set_given;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -18,7 +20,6 @@ use super::pcb_property::layer_by_name;
 use super::pcb_zone_derived::unique_zone_name;
 use super::CommandError;
 
-const EMPTY: &str = "Omit to keep the zone value.";
 pub(super) const ZONE_OVERRIDES: &[&str] = &["inherited", "full", "thermal", "none", "solid"];
 
 pub(super) fn zone_connection(value: &str) -> ZoneConnection {
@@ -98,26 +99,36 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     edit_zones(commit, args, ids)
 }
 
+pub(super) fn layers_argument(board: &Board, args: &Args) -> Result<Option<Lset>, CommandError> {
+    let Some(names) = args.opt_texts("layers") else { return Ok(None) };
+    let mut set = Lset::EMPTY;
+    for name in names {
+        let layer: PcbLayerId = layer_by_name(board, name)
+            .filter(|&layer| board.enabled_layers.contains(layer))
+            .ok_or_else(|| CommandError::argument("layers", format!("{name:?} is not an enabled layer of the board")))?;
+        set = set.or(Lset::of(&[layer]));
+    }
+    if !set.any() {
+        return Err(CommandError::argument("layers", "No layer selected.".to_string()));
+    }
+    Ok(Some(set))
+}
+
+pub(super) fn net_argument(board: &Board, args: &Args) -> Result<Option<i32>, CommandError> {
+    match args.opt_text("net") {
+        None => Ok(None),
+        Some("") => Ok(Some(0)),
+        Some(name) => board.find_net_by_name(name).map(Some).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name)),
+    }
+}
+
 pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Result<(), CommandError> {
     let sourced = args.opt_text("placement_source").is_some_and(|source| !source.is_empty());
     if sourced && !matches!(args.opt_text("placement"), Some("sheet" | "component_class" | "group")) {
         return Err(CommandError::argument("placement_source", "give placement sheet, component_class or group with placement_source".to_string()));
     }
     let board = commit.design().pcb();
-    let layers = match args.opt_texts("layers") {
-        None => None,
-        Some(names) => {
-            let mut set = Lset::EMPTY;
-            for name in names {
-                let layer: PcbLayerId = layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer)).ok_or_else(|| CommandError::argument("layers", format!("{name:?} is not an enabled layer of the board")))?;
-                set = set.or(Lset::of(&[layer]));
-            }
-            if !set.any() {
-                return Err(CommandError::argument("layers", "No layer selected.".to_string()));
-            }
-            Some(set)
-        }
-    };
+    let layers = layers_argument(board, args)?;
     let offsets = match args.opt_json("hatch_offsets") {
         None => None,
         Some(Value::Object(rows)) => {
@@ -132,11 +143,7 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
         }
         Some(_) => return Err(CommandError::argument("hatch_offsets", "an object from layer name to [x, y]".to_string())),
     };
-    let net = match args.opt_text("net") {
-        None => None,
-        Some("") => Some(0),
-        Some(name) => Some(board.find_net_by_name(name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?),
-    };
+    let net = net_argument(board, args)?;
     let clearance = args.opt_int("clearance").map(|value| within("clearance", value, 0, mm_to_iu(ZONE_CLEARANCE_MAX_VALUE_MM), "The clearance is from 0 to 25 mm.")).transpose()?;
     let min_width = args.opt_int("min_width").map(|value| within("min_width", value, mm_to_iu(ZONE_THICKNESS_MIN_VALUE_MM), i32::MAX, "The minimum width is at least 0.025 mm.")).transpose()?;
     let spoke_width = args.opt_int("spoke_width").map(|value| within("spoke_width", value, 0, i32::MAX, "The thermal spoke width is not negative.")).transpose()?;
@@ -198,45 +205,25 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
                     }
                 }
             }
-            if let Some(net) = net.filter(|_| !zone.is_rule_area) {
-                zone.net = net;
-            }
-            if let Some(locked) = args.opt_bool("locked") {
-                zone.locked = locked;
-            }
+            set_given(&mut zone.net, net.filter(|_| !zone.is_rule_area));
+            set_given(&mut zone.locked, args.opt_bool("locked"));
             if let Some(mode) = args.opt_text("fill_mode") {
                 zone.fill_mode = if mode == "hatched" { ZoneFillMode::HatchPattern } else { ZoneFillMode::Polygons };
             }
             if let Some(angle) = args.opt_number("hatch_orientation") {
                 zone.hatch_orientation = EdaAngle(angle).normalize180().0;
             }
-            if let Some(width) = hatch_width {
-                zone.hatch_thickness = width;
-            }
-            if let Some(gap) = hatch_gap {
-                zone.hatch_gap = gap;
-            }
-            if let Some(level) = smoothing_level {
-                zone.hatch_smoothing_level = level;
-            }
-            if let Some(value) = smoothing_value {
-                zone.hatch_smoothing_value = value;
-            }
-            if let Some(clearance) = clearance {
-                zone.clearance = clearance;
-            }
-            if let Some(width) = min_width {
-                zone.min_thickness = width;
-            }
+            set_given(&mut zone.hatch_thickness, hatch_width);
+            set_given(&mut zone.hatch_gap, hatch_gap);
+            set_given(&mut zone.hatch_smoothing_level, smoothing_level);
+            set_given(&mut zone.hatch_smoothing_value, smoothing_value);
+            set_given(&mut zone.clearance, clearance);
+            set_given(&mut zone.min_thickness, min_width);
             if let Some(connection) = args.opt_text("pad_connection") {
                 zone.pad_connection = zone_connection(connection);
             }
-            if let Some(gap) = thermal_gap {
-                zone.thermal_gap = gap;
-            }
-            if let Some(width) = spoke_width {
-                zone.thermal_spoke_width = width;
-            }
+            set_given(&mut zone.thermal_gap, thermal_gap);
+            set_given(&mut zone.thermal_spoke_width, spoke_width);
             if let Some(mode) = args.opt_text("island_removal") {
                 zone.island_removal_mode = match mode {
                     "never" => IslandRemovalMode::Never,
@@ -254,9 +241,7 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
                     _ => CornerSmoothing::None,
                 };
             }
-            if let Some(radius) = corner_radius {
-                zone.corner_radius = radius;
-            }
+            set_given(&mut zone.corner_radius, corner_radius);
             if zone.is_rule_area {
                 for (argument, held) in [
                     ("keepout_tracks", &mut zone.do_not_allow_tracks),
@@ -290,9 +275,7 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
                     _ => HatchStyle::NoHatch,
                 };
             }
-            if let Some(pitch) = pitch {
-                zone.hatch_pitch = pitch;
-            }
+            set_given(&mut zone.hatch_pitch, pitch);
         })?;
     }
     Ok(())

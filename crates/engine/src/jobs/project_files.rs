@@ -104,15 +104,3 @@ pub fn load_project(input: &str) -> bool {
     write_local_settings(&project);
     project.is_file()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_settings_name_their_file() {
-        let text = DEFAULT_LOCAL_SETTINGS.replace("{name}", "demo");
-        assert!(text.contains("\"filename\": \"demo.kicad_prl\""));
-        assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
-    }
-}

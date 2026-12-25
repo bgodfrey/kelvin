@@ -3,19 +3,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::drawing_sheet::{PageInfo as DrawingPageInfo, PageSizeType};
+use crate::import::common::imported_schematic::imported_schematic;
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
 use crate::sch::common::{HAlign, KiidPath, LibId, VAlign};
 use crate::sch::connectivity::items::transform_coordinate;
-use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::field::FieldId;
 use crate::sch::format::{ki_round, mils_to_iu};
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic};
 use crate::sch::label::{set_spin_style, Label, LabelKind, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind};
-use crate::sch::screen::{PageInfo, PageType, SchItem, Screen};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::SheetInstance;
 use crate::sch::symbol::{
     Symbol, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90,
@@ -90,10 +90,9 @@ fn pads_page_info(name: &str) -> (PageInfo, i32) {
     } else {
         PageSizeType::from_name(name).unwrap_or(PageSizeType::A3)
     };
-    let page = DrawingPageInfo::standard(page_type, false);
-    let kind = PageType::parse(page.type_as_string()).unwrap_or(PageType::A3);
+    let page = PageInfo::standard(page_type, false);
     let height_iu = (page.height_mils * crate::sch::format::IU_PER_MILS) as i32;
-    (PageInfo { kind, width_mils: page.width_mils, height_mils: page.height_mils, portrait: page.portrait }, height_iu)
+    (page, height_iu)
 }
 
 pub(super) struct Loader<'a> {
@@ -128,11 +127,9 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
 
     let mut subpart_id_separator = None;
     for part in &parser.part_placements {
-        if let Some(sep_pos) = separator_position(&part.reference) {
-            if is_alpha_after(&part.reference, sep_pos) {
-                subpart_id_separator = Some(part.reference.as_bytes()[sep_pos] as char);
-                break;
-            }
+        if let Some(sep_pos) = separator_position(&part.reference) && is_alpha_after(&part.reference, sep_pos) {
+            subpart_id_separator = Some(part.reference.as_bytes()[sep_pos] as char);
+            break;
         }
     }
 
@@ -229,19 +226,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
 
     loader.screens[0].screen.title_block = sch_builder.create_title_block();
 
-    let schematic = Schematic {
-        screens: loader.screens,
-        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-        sheet_screens: loader.sheet_screens,
-        hierarchy: Vec::new(),
-        project_name: project_name.to_string(),
-        embedded_fonts: false,
-        embedded_files: EmbeddedFiles::default(),
-        errors: Vec::new(),
-        bus_aliases: Vec::new(),
-        variants: Default::default(),
-    };
-    let mut schematic = schematic;
+    let mut schematic = imported_schematic(loader.screens, loader.sheet_screens, root_uuid, project_name);
     schematic.refresh_hierarchy();
     Ok(LoadedSchematic { schematic, subpart_id_separator })
 }
@@ -299,11 +284,9 @@ impl Loader<'_> {
                         is_multi_gate = true;
                         connector_base_refs.insert(base_ref);
                     }
-                } else if let Some(sym_def) = sym_def {
-                    if symbol_builder.get_or_create_part_type_symbol(pt_def, sym_def).is_some() {
-                        lib_key = Some(format!("{}:{}", pt_def.name, sym_def.name));
-                        lib_item_name = decal_name;
-                    }
+                } else if let Some(sym_def) = sym_def && symbol_builder.get_or_create_part_type_symbol(pt_def, sym_def).is_some() {
+                    lib_key = Some(format!("{}:{}", pt_def.name, sym_def.name));
+                    lib_item_name = decal_name;
                 }
             } else if !pt_def.special_variants.is_empty() {
                 let decal_name = pt_def.special_variants[variant_index(pt_def, part.gate_index)].decal_name.clone();
@@ -334,10 +317,8 @@ impl Loader<'_> {
         }
         let lib_key = lib_key.expect("a library symbol was found");
 
-        if let Some(pt_def) = pt_def {
-            if !pt_def.sigpins.is_empty() {
-                symbol_builder.add_hidden_power_pins_cached(&lib_key, &pt_def.sigpins);
-            }
+        if let Some(pt_def) = pt_def && !pt_def.sigpins.is_empty() {
+            symbol_builder.add_hidden_power_pins_cached(&lib_key, &pt_def.sigpins);
         }
 
         if !is_power {
@@ -345,11 +326,9 @@ impl Loader<'_> {
         }
 
         let mut power_style = String::new();
-        if is_power {
-            if let Some(pt_def) = pt_def.filter(|pt_def| !pt_def.special_variants.is_empty()) {
-                let variant = &pt_def.special_variants[variant_index(pt_def, part.gate_index)];
-                power_style = get_power_style_from_variant(&variant.decal_name, &variant.pin_type).to_string();
-            }
+        if is_power && let Some(pt_def) = pt_def.filter(|pt_def| !pt_def.special_variants.is_empty()) {
+            let variant = &pt_def.special_variants[variant_index(pt_def, part.gate_index)];
+            power_style = get_power_style_from_variant(&variant.decal_name, &variant.pin_type).to_string();
         }
         if is_power && power_style.is_empty() {
             let raw_net_name = if part.power_net_name.is_empty() { &part.symbol_name } else { &part.power_net_name };

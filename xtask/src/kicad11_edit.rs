@@ -11,6 +11,7 @@ use kelvin_engine::sexpr::{self, List, Node};
 use kelvin_engine::{pcb, sch};
 use serde_json::{Value, json};
 
+use crate::fs_util::ref_dir;
 use crate::kicad11;
 
 const BOARD_10: &str = "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))\n";
@@ -70,7 +71,7 @@ fn op(command: &str, args: Value, touched: Vec<String>) -> Op {
 }
 
 pub fn run(filter: Option<&str>) -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad11");
+    let root = ref_dir().join("kicad11");
     let scratch = env::temp_dir().join("kicad11-edit");
     let _ = fs::remove_dir_all(&scratch);
     let cli = kicad_11_version();

@@ -7,7 +7,7 @@ use kelvin_engine::sch::{lib_symbol::LibSymbol, parse_symbol_lib};
 use serde_json::json;
 
 use super::{
-    CHECK_HELP, ERR_ARGS, ERR_INVALID_INPUT_FILE, Outcome, USAGE, describe_checks, failure,
+    CHECK_HELP, ERR_ARGS, ERR_INVALID_INPUT_FILE, Outcome, USAGE, describe_checks,
 };
 use crate::cli::common::ERR_RC_VIOLATIONS;
 
@@ -201,7 +201,7 @@ pub(super) fn run(args: &[String]) -> Outcome {
     }
     let files = match parse(args) {
         Ok(files) => files,
-        Err(message) => return failure(ERR_ARGS, format!("{message}\n{USAGE}")),
+        Err(message) => return Outcome::failed(ERR_ARGS, format!("{message}\n{USAGE}")),
     };
     match inspect(&files) {
         Ok(out) => out,
@@ -210,6 +210,6 @@ pub(super) fn run(args: &[String]) -> Outcome {
             stdout: format!("{}\n", json!({"ok":false, "error":message})),
             ..Outcome::default()
         },
-        Err(message) => failure(ERR_INVALID_INPUT_FILE, message),
+        Err(message) => Outcome::failed(ERR_INVALID_INPUT_FILE, message),
     }
 }

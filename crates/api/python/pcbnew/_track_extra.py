@@ -1,17 +1,18 @@
-from ._pad_extra import _int, _replace_unknown, _set_unknown_varint
+from . import _wire
+from ._pad_extra import _int
 from ._structs import SwigPyObject
 
 
 class TRACK_EXTRA:
     def _store_solder_mask(self, mask):
-        _replace_unknown(self._proto, self._mask_field, [mask.SerializeToString()])
+        _wire.replace_unknown(self._proto, self._mask_field, [mask.SerializeToString()])
         self._touch()
 
     def SetHasSolderMask(self, value):
         if not isinstance(value, bool):
             raise TypeError("in method 'PCB_TRACK_SetHasSolderMask', argument 2 of type 'bool'")
         mask = self._solder_mask()
-        _set_unknown_varint(mask, 2, 1 if value else 0)
+        _wire.set_unknown_varint(mask, 2, 1 if value else 0)
         self._store_solder_mask(mask)
 
     def SetLocalSolderMaskMargin(self, margin):

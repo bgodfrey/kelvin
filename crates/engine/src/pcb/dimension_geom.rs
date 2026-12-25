@@ -11,7 +11,6 @@ use crate::geom::seg::Seg;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_poly_set::ShapePolySet;
-use crate::geom::vector2d::V2L;
 use crate::geom::V2;
 
 use super::board::Board;
@@ -128,7 +127,7 @@ fn text_box(board: &Board, footprint: Option<&Footprint>, dim: &Dimension, dx: i
     let base = &dim.text.base;
     let item = TextItem { shown_text: shown_text(board, footprint, &dim.text, 0), draw_pos: base.pos, attributes: attributes(base, base.angle) };
     let font_box = item.text_box(-1, &Metrics::DEFAULT);
-    let mut rect = Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height));
+    let mut rect = font_box.geom();
     rect.inflate(dx, dy);
     rect
 }

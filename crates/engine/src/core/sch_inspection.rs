@@ -4,6 +4,7 @@
 use crate::core::ReadScope;
 use serde_json::{Value, json};
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
@@ -12,7 +13,6 @@ use crate::font::strings::escape_html;
 use crate::sch::erc::diff_report::compare_with_report;
 use crate::sch::erc::library::{Libraries, SymbolLookup};
 use crate::sch::field::FieldId;
-use crate::sch::screen::SchItem;
 
 const ITEM: ArgDef = ArgDef::new("item", ArgKind::Text, "The uuid of the symbol.").required();
 
@@ -37,10 +37,7 @@ fn diff_symbol(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         return Err(CommandError::Refused("the design has no schematic to inspect".to_string()));
     };
     let placed = schematic.screens.iter().find_map(|screen| {
-        screen.screen.items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some((screen, symbol)),
-            _ => None,
-        })
+        placed_symbol(&screen.screen, id).map(|symbol| (screen, symbol))
     });
     let Some((screen, symbol)) = placed else { return Err(CommandError::Refused("Select a symbol to diff against its library equivalent.".to_string())) };
     let reference = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone()).unwrap_or_default();

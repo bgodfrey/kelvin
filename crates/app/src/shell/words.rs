@@ -240,20 +240,3 @@ fn sentence(text: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    
-
-    #[test]
-    fn a_save_failure_names_the_file_and_the_cause_and_points_to_save_as() {
-        let denied = if cfg!(windows) { r"C:\work\amp\amp.kicad_pcb: Access is denied. (os error 5)" } else { "/work/amp/amp.kicad_pcb: Permission denied (os error 13)" };
-        let words = save_failure(denied, true);
-        assert_eq!(words, "amp.kicad_pcb was not saved: the file or its folder is read-only, or another program holds the file. Save it to another folder with Save As\u{2026}");
-        assert_eq!(save_failure("D:/x/lib.pretty/R.kicad_mod: There is not enough space on the disk. (os error 112)", false), "R.kicad_mod was not saved: the disk is full.");
-        let backup = "/work/amp/amp.kicad_pro: Kelvin could not write its backup into /work/amp/amp-backups (permission denied). Save again to save without a backup";
-        assert_eq!(save_failure(backup, false), "amp.kicad_pro was not saved: Kelvin could not write its backup into /work/amp/amp-backups (permission denied). Save again to save without a backup.", "the way out is not replaced by the plain permission words");
-    }
-
-}

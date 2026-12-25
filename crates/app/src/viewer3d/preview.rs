@@ -28,7 +28,6 @@ pub struct Preview3d {
     pub failed: Option<String>,
     pub camera: TrackBall,
     pub gizmo: SpheresGizmo,
-    pub generation: u64,
     pub scale: f32,
     pub moving: bool,
     navigation: Navigation,
@@ -44,7 +43,6 @@ impl Default for Preview3d {
             failed: None,
             camera: TrackBall::new(2.0 * RANGE_SCALE_3D),
             gizmo: SpheresGizmo::default(),
-            generation: 0,
             scale: 1.0,
             moving: false,
             navigation: Navigation::default(),
@@ -242,7 +240,6 @@ impl State {
                 built.adapter.cfg = cfg;
                 preview.navigation.stop();
                 preview.camera = fitted_camera(preview.camera.window_size, &built);
-                preview.generation += 1;
                 preview.built = Some(built);
             }
             Err(message) => preview.failed = Some(message),

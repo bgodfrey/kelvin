@@ -536,18 +536,14 @@ fn with_group_members(board: &crate::pcb::board::Board, selection: Vec<Kiid>) ->
 }
 
 fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
+    commit.design().loaded_board()?;
     let dry_run = args.bool("dry_run");
     let refill = args.bool("refill_zones") && !dry_run;
     if refill {
         super::commands::zone_fill(commit, args)?;
         commit.take_output();
     }
-    let Some((_, board)) = &commit.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
+    let board = commit.design().loaded_board()?;
     let options = Options {
         remove_shorting: args.bool("remove_shorting"),
         redundant_vias: args.bool("redundant_vias"),

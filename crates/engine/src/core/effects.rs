@@ -36,11 +36,11 @@ mod tests {
 
     const MARKS: [&str; 12] = ["fs::write(", "atomic_file::write", "fs::copy(", "fs::rename(", "File::create(", "fs::create_dir", "fs::remove_", ".stage_files(", "Command::new(", "Fetcher::", ".symbol_library(", "load_all(LibraryKind"];
 
-    const SITES: &str = "board_project.rs 3, board_save_as.rs 4, commit.rs 1, design/libraries.rs 6, design_block.rs 5, footprint_edit/embedded.rs 1, \
-        footprint_edit/libraries.rs 2, library.rs 2, parts_library.rs 3, pcb_embedded.rs 1, pcb_footprint_embedded.rs 1, pcb_route_auto/draft.rs 2, pcb_table_cells.rs 1, \
-        project_import.rs 2, project_import_board.rs 10, project_import_libs.rs 1, save.rs 8, sch_create.rs 1, sch_embedded.rs 1, sch_import.rs 2, \
+    const SITES: &str = "board_project.rs 3, board_save_as.rs 4, commit.rs 1, design/libraries.rs 6, design_block.rs 5, \
+        footprint_edit/libraries.rs 2, library.rs 2, parts_library.rs 3, pcb_embedded.rs 1, pcb_route_auto/draft.rs 2, \
+        project_import.rs 2, project_import_board.rs 10, project_import_libs.rs 1, save.rs 8, sch_create.rs 1, sch_import.rs 2, \
         sch_project.rs 3, sch_remap.rs 2, sch_rescue.rs 1, sch_rescue_legacy.rs 1, sch_save_as.rs 4, sch_sheet.rs 1, sch_table_cells.rs 1, \
-        symbol_edit.rs 1, symbol_edit/embedded.rs 1, symbol_edit/files.rs 4, symbol_edit/libraries.rs 1, symbol_edit/links.rs 2";
+        symbol_edit.rs 1, symbol_edit/files.rs 4, symbol_edit/libraries.rs 1, symbol_edit/links.rs 2";
 
     fn count(root: &Path, folder: &Path, found: &mut Vec<String>) {
         for entry in std::fs::read_dir(folder).unwrap().flatten() {

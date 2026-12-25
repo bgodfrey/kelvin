@@ -156,7 +156,3 @@ impl State {
         draft(self).status = status;
     }
 }
-
-pub fn select(s: &mut State, name: &str) {
-    draft(s).selected = Some(name.to_owned());
-}

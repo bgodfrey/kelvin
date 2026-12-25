@@ -68,12 +68,6 @@ impl LayerPairSettings {
         self.add_layer_pair_internal(info)
     }
 
-    pub fn remove_layer_pair(&mut self, pair: &LayerPair) -> bool {
-        let Some(at) = self.pairs.iter().position(|info| info.pair.has_same_layers(pair)) else { return false };
-        self.pairs.remove(at);
-        true
-    }
-
     pub fn layer_pairs(&self) -> &[LayerPairInfo] {
         &self.pairs
     }

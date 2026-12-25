@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv, type Plugin, type Rollup } from 'vite';
-import { DOCS, docsChrome } from './docs-chrome';
-
-const manualPages = (): { href: string; label: string; sub: string }[] => JSON.parse(readFileSync('src/content/manual.json', 'utf8'));
-import { staticContent } from './static-content';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { DOCS, docsChrome } from './docs-chrome.ts';
+import { staticContent } from './static-content.ts';
+import { benchmarkCsv } from './benchmarks.ts';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -23,19 +22,13 @@ function copyMeta(): Plugin {
           .replaceAll('{{title}}', escapeAttr(meta.title))
           .replaceAll('{{description}}', escapeAttr(meta.description))
           .replaceAll('{{og_description}}', escapeAttr(meta.og_description))
-          .replaceAll('{{date}}', TODAY),
+          .replaceAll('{{date}}', modified['/']),
         tags: [
           ...(display ? [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: `/${display}`, crossorigin: '' }, injectTo: 'head' as const }] : []),
-          ...(ctx.path === '/index.html' ? introChunks(ctx.bundle) : []).map((href) => ({ tag: 'link', attrs: { rel: 'modulepreload', href: `/${href}` }, injectTo: 'head' as const })),
         ],
       };
     },
   };
-}
-
-function introChunks(bundle: Rollup.OutputBundle | undefined): string[] {
-  const slab = Object.values(bundle ?? {}).find((c) => c.type === 'chunk' && c.facadeModuleId?.endsWith('/src/slab/index.ts'));
-  return slab?.type === 'chunk' ? [slab.fileName, ...slab.imports] : [];
 }
 
 function lastChanged(paths: string[]): string {
@@ -46,27 +39,63 @@ function lastChanged(paths: string[]): string {
       return '';
     }
   };
-  if (git(['status', '--porcelain', '--', ...paths])) return TODAY;
+  if (git(['--no-optional-locks', 'status', '--porcelain', '--', ...paths])) return TODAY;
   return git(['log', '-1', '--format=%cs', '--', ...paths]) || TODAY;
+}
+
+const modified: Record<string, string> = {
+  '/': lastChanged(['index.html', 'src/content/copy.json', 'src/ui', 'static-content.ts', '.env']),
+};
+for (const doc of DOCS) {
+  const source = [doc.group === 'Comparisons' ? `${doc.href.slice(1, -1)}.md` : `${doc.href.slice(1)}index.html`];
+  if (doc.group === 'Comparisons') source.push('scripts/compare.mjs');
+  if (doc.href === '/manual/from-kicad-and-altium/') source.push('docs-chrome.ts');
+  if (['/pricing/', '/mcp/', '/kicad/'].includes(doc.href)) source.push('.env');
+  if (doc.href === '/speed/') source.push('src/content/every.json', 'benchmarks.ts');
+  modified[doc.href] = lastChanged(source);
 }
 
 function crawlFiles(): Plugin {
   let env: Record<string, string> = {};
   return {
     name: 'kelvin-crawl-files',
+    enforce: 'post',
     apply: 'build',
     configResolved(config) {
       env = loadEnv(config.mode, config.root, 'VITE_');
     },
-    generateBundle() {
+    generateBundle(_, bundle) {
+      this.emitFile({ type: 'asset', fileName: 'speed/benchmarks.csv', source: benchmarkCsv() });
+      const comparisons = DOCS.filter((d) => d.group === 'Comparisons');
+      for (const { href } of comparisons) {
+        const source = readFileSync(`${href.slice(1, -1)}.md`, 'utf8');
+        this.emitFile({ type: 'asset', fileName: `${href.slice(1)}index.md`, source });
+      }
+      const pages = Object.entries(modified).map(([path, date]) => {
+        const page = bundle[path.slice(1) + 'index.html'];
+        if (page?.type !== 'asset') throw new Error(`Missing sitemap page: ${path}`);
+        const html = String(page.source);
+        const images = new Set<string>();
+        for (const [, src] of html.matchAll(/<(?:img\b[^>]*?\ssrc|a\b[^>]*?\shref)="(\/[\w./-]+\.(?:webp|png|svg))"/g)) {
+          if (!existsSync('public' + src)) throw new Error(`Missing image on ${path}: ${src}`);
+          images.add(src);
+        }
+        return [
+          '  <url>',
+          `    <loc>${env.VITE_SITE_URL}${path}</loc>`,
+          `    <lastmod>${date}</lastmod>`,
+          ...Array.from(images, (src) => `    <image:image><image:loc>${env.VITE_SITE_URL}${src}</image:loc></image:image>`),
+          '  </url>',
+        ].join('\n');
+      });
       for (const fileName of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
         const source = readFileSync(`seo/${fileName}`, 'utf8')
-          .replaceAll('{{MANUAL_LINKS}}', manualPages().map((d) => `- [${d.label}]({{SITE_URL}}${d.href}): ${d.sub}`).join('\n'))
-          .replaceAll('{{MANUAL_URLS}}', manualPages().map((d) => `  <url>\n    <loc>{{SITE_URL}}${d.href}</loc>\n    <lastmod>{{LASTMOD ${d.href.slice(1)} src/styles/docs.css docs-chrome.ts}}</lastmod>\n  </url>`).join('\n'))
-          .replace(/\{\{LASTMOD ([^}]+)\}\}/g, (_, paths: string) => lastChanged(paths.split(' ')))
+          .replaceAll('{{MANUAL_LINKS}}', DOCS.filter((d) => d.group === 'Manual').map((d) => `- [${d.label}]({{SITE_URL}}${d.href}): ${d.sub}`).join('\n'))
+          .replaceAll('{{COMPARISONS}}', comparisons.map((d) => `- [${d.label}]({{SITE_URL}}${d.href}index.md) for ${d.sub}`).join('\n'))
+          .replaceAll('{{PAGES}}', pages.join('\n'))
           .replaceAll('{{SITE_URL}}', env.VITE_SITE_URL)
           .replaceAll('{{VERSION}}', env.VITE_KELVIN_VERSION)
-          .replaceAll('{{DATE}}', TODAY);
+          .replaceAll('{{DATE}}', lastChanged([`seo/${fileName}`, '.env']));
         this.emitFile({ type: 'asset', fileName, source });
       }
     },
@@ -76,10 +105,10 @@ function crawlFiles(): Plugin {
 const pages = Object.fromEntries(
   [['main', 'index.html'], ...DOCS.map((d) => [d.href.slice(1, -1), `${d.href.slice(1)}index.html`])]
     .filter(([, file]) => existsSync(file))
-    .map(([name, file]) => [name, resolve(__dirname, file)]),
+    .map(([name, file]) => [name, resolve(import.meta.dirname, file)]),
 );
 
 export default defineConfig({
-  plugins: [copyMeta(), docsChrome(), staticContent(), crawlFiles()],
+  plugins: [copyMeta(), docsChrome(modified), staticContent(), crawlFiles()],
   build: { target: 'es2022', rollupOptions: { input: pages } },
 });

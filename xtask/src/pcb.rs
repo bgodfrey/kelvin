@@ -7,6 +7,7 @@ use std::{env, fs};
 use kelvin_engine::pcb::{self, footprint::LibId};
 use kelvin_engine::richio::text_mode;
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::oracle_run::{KICAD_BOARD_LOAD_CRASH_EXIT_CODE, KICAD_FOOTPRINT_UPGRADE_REFUSES_EXIT_CODE, run_child, run_oracle};
 
 pub(crate) const CURRENT_VERSION: &str = "(version 20260206)";
@@ -44,8 +45,8 @@ pub(crate) enum Outcome {
 }
 
 pub fn pcb_roundtrip(filter: Option<&str>) -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("upgrade/pcb-io");
+    let ref_root = kicad_ref();
+    let oracle_root = oracle_root().join("upgrade/pcb-io");
     let (mut identical, mut resaved, mut rejected, mut different, mut errors) = (0, Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut pointer_order = Vec::new();
     let mut seen = 0;

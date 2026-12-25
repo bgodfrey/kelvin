@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::export_studio::{self, PCB3D, STUDIO_GLB, Studio};
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task, Written, no_preview};
+use super::palette::form::{ExportSpec, JobOption, JobSpec, Runner, Task, Written};
 use super::State;
 use crate::shell::feedback::Kind;
 
@@ -69,32 +69,18 @@ const ARGS: [ArgDef; 25] = [
 ];
 
 const JOB: JobSpec = JobSpec {
-    title: "Export 3D Model",
-    name: "pcb.export_3d",
-    args: &ARGS,
     output: "File",
-    output_note: "",
-    default_output,
     notice,
-    run: Runner::Worker(prepare),
-    opens: false,
     report: "Export log",
     options,
-    file: true,
-    verb: "Export",
-    placeholder: "Path of the file to write",
     suffix,
     asks_before_replacing: Some("overwrite"),
-    extras: None,
-    preview: no_preview,
+    ..JobSpec::to_file("Export 3D Model", "pcb.export_3d", &ARGS, default_output, Runner::Worker(prepare))
 };
 
 pub(super) const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Choose a 3D format for the board and its components.",
     labels: &[
         ("format", "3D model format"),
@@ -123,7 +109,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
         ("optimize_step", "Don't write P-curves to STEP file"),
         ("tolerance", "Board outline chaining tolerance"),
     ],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn shown(values: &Value, name: &str) -> bool {
@@ -193,7 +179,7 @@ fn outline_error(board: &Board, tolerance: f64) -> Option<String> {
 }
 
 fn choice(arg: &'static str, values: &[&str], chosen: usize) -> JobOption {
-    JobOption { arg, values: values.iter().map(|value| (*value).to_owned()).collect(), chosen: Some(chosen), follows: Vec::new(), ticked: None }
+    JobOption::new(arg, values.iter().map(|value| (*value).to_owned()).collect(), Some(chosen))
 }
 
 fn options(engine: &Engine) -> Vec<JobOption> {
@@ -202,7 +188,7 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     let variants = engine.design().board.as_ref().map(|_| engine.design().pcb().get_variant_names_for_ui()).unwrap_or_default();
     vec![
         choice("format", &formats, 0),
-        JobOption { arg: "variant", values: variants, chosen: Some(0), follows: Vec::new(), ticked: None },
+        JobOption::new("variant", variants, Some(0)),
         choice("component_mode", &[ALL_COMPONENTS, ONLY_SELECTED, FILTERED], 0),
         choice("origin", &ORIGINS, 0),
         choice("tolerance", &tolerances, 0),
@@ -333,12 +319,7 @@ fn run(engine: &Engine, board: &Path, modified: bool, args: &Value, file: &Path)
 
 impl State {
     pub(super) fn export_3d_model(&mut self) {
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Export 3D Model", "The project has no board.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Export 3D Model", "The project has no board.");
     }
 
     pub(super) fn collect_3d_models(&mut self) {

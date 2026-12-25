@@ -162,10 +162,6 @@ impl Draw {
         self.footprint.drawings.push(Drawing::Shape(item));
     }
 
-    pub(super) fn hline(&mut self, x: f64, y: f64, length: f64) {
-        self.line(x, y, x + length, y);
-    }
-
     pub(super) fn vline(&mut self, x: f64, y: f64, length: f64) {
         self.line(x, y, x, y + length);
     }

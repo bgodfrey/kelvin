@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -7,6 +6,8 @@ use std::process::ExitCode;
 use kelvin_engine::kicad11::header_version;
 use kelvin_engine::pcb::board::SEXPR_BOARD_FILE_VERSION;
 use kelvin_engine::{pcb, sch};
+
+use crate::fs_util::{corpus_files, ref_dir};
 
 #[derive(Default)]
 struct Counts {
@@ -17,7 +18,7 @@ struct Counts {
 }
 
 pub fn roundtrip(filter: Option<&str>) -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad11");
+    let root = ref_dir().join("kicad11");
     let files = files(&root);
     let mut counts: BTreeMap<&str, Counts> = BTreeMap::new();
     let mut failures = Vec::new();
@@ -63,20 +64,7 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
 }
 
 pub(crate) fn files(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut pending = vec![root.join("demos"), root.join("qa/data")];
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    files
+    corpus_files(vec![root.join("demos"), root.join("qa/data")])
 }
 
 pub(crate) fn newer(path: &Path) -> Option<&'static str> {

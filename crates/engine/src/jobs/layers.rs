@@ -16,14 +16,6 @@ impl LayerRef {
     }
 }
 
-pub fn resolve_layers(references: &[LayerRef]) -> Vec<PcbLayerId> {
-    references.iter().filter_map(LayerRef::layer).collect()
-}
-
-pub fn layer_refs(layers: &[PcbLayerId]) -> Vec<LayerRef> {
-    layers.iter().map(|layer| LayerRef::Name(layer.name())).collect()
-}
-
 pub fn all_layers_mask() -> Lset {
     let mut set = Lset::all_cu();
     for layer in (1..PCB_LAYER_ID_COUNT).step_by(2) {
@@ -90,8 +82,7 @@ mod tests {
 
     #[test]
     fn a_job_layer_is_a_name_or_an_id() {
-        let layers = resolve_layers(&[LayerRef::Name("B.Cu".into()), LayerRef::Id(0), LayerRef::Id(-1), LayerRef::Name("X".into())]);
-        assert_eq!(layers, vec![B_CU, F_CU]);
-        assert_eq!(layer_refs(&layers), vec![LayerRef::Name("B.Cu".into()), LayerRef::Name("F.Cu".into())]);
+        let layers = [LayerRef::Name("B.Cu".into()), LayerRef::Id(0), LayerRef::Id(-1), LayerRef::Name("X".into())].map(|reference| reference.layer());
+        assert_eq!(layers, [Some(B_CU), Some(F_CU), None, None]);
     }
 }

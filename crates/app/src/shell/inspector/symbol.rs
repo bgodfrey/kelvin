@@ -1,4 +1,3 @@
-use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::super::State;
@@ -9,7 +8,7 @@ impl State {
         match action {
             ItemAction::UpdateFromLibrary => {
                 let ids: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
-                self.engine_call(Call { command: "symbol.update".into(), args: json!({ "ids": ids }) });
+                self.run_command("symbol.update", json!({ "ids": ids }));
             }
             ItemAction::Change => {
                 crate::dialogs::open(self, &crate::dialogs::sch::CHANGE_SYMBOLS);

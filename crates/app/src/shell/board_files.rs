@@ -8,11 +8,11 @@ use kelvin_engine::pcb::export::jobs::run as run_export_job;
 use kelvin_engine::core::Call;
 use serde_json::{Value, json};
 
+use super::fab_board::board_path;
 use super::job_run;
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Extras, Form, Input, JobOption, JobSpec, always, no_preview, Runner, Task};
+use super::palette::form::{ExportSpec, Extras, Form, Input, JobOption, JobSpec, Runner, Task};
 use super::State;
-use crate::shell::feedback::Kind;
 
 const IPC_ARGS: [ArgDef; 10] = [
     ArgDef::new("units", ArgKind::Text, "").values(&["mm", "in"]).default("\"mm\""),
@@ -28,24 +28,11 @@ const IPC_ARGS: [ArgDef; 10] = [
 ];
 
 const IPC_JOB: JobSpec = JobSpec {
-    title: "Export IPC-2581",
-    name: "pcb.export_ipc2581",
-    args: &IPC_ARGS,
-    output: "Output file",
-    output_note: "",
-    default_output: ipc_file,
     notice,
-    run: Runner::Worker(run_ipc),
-    opens: false,
-    report: "",
-    file: true,
     options: ipc_options,
-    verb: "Export",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
     suffix: ipc_suffix,
-    asks_before_replacing: None,
     extras: Some(&IPC_EXTRAS),
+    ..JobSpec::to_file("Export IPC-2581", "pcb.export_ipc2581", &IPC_ARGS, ipc_file, Runner::Worker(run_ipc))
 };
 
 static IPC_EXTRAS: Extras = Extras { remember: |engine, values, path| Some(ipc_remember(engine, values, path)), movable: &[], below: |_, _| None, risk: |_| None };
@@ -62,8 +49,6 @@ fn ipc_shown(values: &Value, name: &str) -> bool {
 pub(super) const IPC: ExportSpec = ExportSpec {
     shown: ipc_shown,
     job: Some(&IPC_JOB),
-    query: "",
-    files: &[],
     initial: &[("field_bom_map.dist", NOT_AVAILABLE)],
     about: "Writes the board as one IPC-2581 file for a fab that takes a single data package.",
     labels: &[
@@ -79,6 +64,7 @@ pub(super) const IPC: ExportSpec = ExportSpec {
         ("bom_rev", "BOM revision"),
     ],
     choices: &[("units", &["Millimeters", "Inches"]), ("version", &["C", "B"])],
+    ..ExportSpec::EMPTY
 };
 
 const ODB_ARGS: [ArgDef; 4] = [
@@ -89,40 +75,20 @@ const ODB_ARGS: [ArgDef; 4] = [
 ];
 
 const ODB_JOB: JobSpec = JobSpec {
-    title: "Export ODB++",
-    name: "pcb.export_odb",
-    args: &ODB_ARGS,
     output: "Output",
     output_note: "A file for zip and tgz; a folder for none.",
-    default_output: odb_output,
     notice,
-    run: Runner::Worker(run_odb),
-    opens: false,
-    report: "",
-    file: true,
-    options: super::fab_board::no_options,
-    verb: "Export",
     placeholder: "Path of the file or folder to write",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Export ODB++", "pcb.export_odb", &ODB_ARGS, odb_output, Runner::Worker(run_odb))
 };
 
 pub(super) const ODB: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&ODB_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the board as an ODB++ data package for a fab that takes ODB++.",
     labels: &[("units", "Units"), ("precision", "Precision"), ("compression", "Output compression"), ("check_zones", "Check zone fills before the export")],
     choices: &[("units", &["Millimeters", "Inches"]), ("compression", &["ZIP", "TGZ", "None"])],
+    ..ExportSpec::EMPTY
 };
-
-fn board_of(engine: &Engine) -> Option<&Path> {
-    engine.design().board.as_ref().map(|(path, _)| path.as_path())
-}
 
 const NO_FIELD: &str = "<none>";
 const NOT_AVAILABLE: &str = "N/A";
@@ -162,7 +128,7 @@ fn ipc_options(engine: &Engine) -> Vec<JobOption> {
                 DIST_PN => position("distpn"),
                 _ => None,
             };
-            JobOption { arg, values: values.clone(), chosen: Some(chosen.unwrap_or(0)), follows: Vec::new(), ticked: None }
+            JobOption::new(arg, values.clone(), Some(chosen.unwrap_or(0)))
         })
         .collect()
 }
@@ -222,11 +188,11 @@ fn ipc_suffix(values: &Value) -> Option<&'static str> {
 }
 
 fn ipc_file(engine: &Engine) -> Option<String> {
-    Some(board_of(engine)?.with_extension("xml").to_string_lossy().into_owned())
+    Some(board_path(engine)?.with_extension("xml").to_string_lossy().into_owned())
 }
 
 fn odb_output(engine: &Engine) -> Option<String> {
-    let board = board_of(engine)?;
+    let board = board_path(engine)?;
     let stem = board.file_stem()?.to_string_lossy().into_owned();
     Some(board.with_file_name(format!("{stem}-odb.zip")).to_string_lossy().into_owned())
 }
@@ -236,7 +202,7 @@ fn notice(engine: &Engine) -> Option<String> {
 }
 
 fn run_ipc(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
-    let board = board_of(engine).ok_or("The project has no board.")?;
+    let board = board_path(engine).ok_or("The project has no board.")?;
     let mut job = ExportPcbIpc2581::default();
     let mut args = args.clone();
     let none = |args: &Value, name: &str| args[name].as_str().is_none_or(|value| value.is_empty() || value == NO_FIELD);
@@ -263,7 +229,7 @@ fn run_ipc(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
 }
 
 fn run_odb(engine: &Engine, args: &Value, output: &Path) -> Result<Task, String> {
-    let board = board_of(engine).ok_or("The project has no board.")?;
+    let board = board_path(engine).ok_or("The project has no board.")?;
     let mut job = ExportPcbOdb::default();
     job.read_params(args).map_err(|error| error.to_string())?;
     job.filename = board.to_string_lossy().into_owned();
@@ -286,17 +252,13 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
 impl State {
     pub(super) fn board_files(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
-        let Some(mut form) = Form::of_export(self, spec) else {
-            self.say(Kind::Refusal { near: None }, spec.job.map_or("Export", |job| job.title), "The project has no board.");
-            return;
-        };
+        let Some(mut form) = self.export_form(spec, spec.job.map_or("Export", |job| job.title), "The project has no board.") else { return };
         if action == Action::ExportIpc2581
             && let Some(engine) = self.engine.as_ref()
         {
             ipc_restore(engine, &mut form);
         }
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.show_form(form);
     }
 }
 

@@ -1,13 +1,12 @@
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use kelvin_ax::ax::Out;
 use kelvin_ax::codemode;
 use kelvin_engine::core::Author;
 use kelvin_plugins::{Caller, Failure, Invocation, Mode, Outcome, Progress, Runner, Session};
-use serde_json::Value;
 
+use super::super::attach::owner::Answer;
 use super::super::engine_away::{Preview, Returned};
 use super::super::{State, tools};
 use super::ghost::{Seen, inspect, result_lines};
@@ -19,7 +18,7 @@ const AWAY: Duration = Duration::from_millis(5);
 
 pub(super) enum Origin {
     User { id: String },
-    Agent { session: u64, reply: Sender<Result<Value, String>>, out: Out, preview: bool, reach: bool },
+    Agent { session: u64, reply: Answer, out: Out, preview: bool, reach: bool },
 }
 
 pub(in crate::shell) struct Run {
@@ -33,6 +32,10 @@ pub(in crate::shell) struct Run {
 }
 
 impl Run {
+    fn ended(&self) -> bool {
+        matches!(&self.origin, Origin::Agent { reply, .. } if reply.ended())
+    }
+
     pub(super) fn stopping(&self) -> bool {
         self.cancel && self.session.is_none()
     }
@@ -156,9 +159,18 @@ impl State {
             return;
         };
         run.session = Some(session);
+        run.cancel |= run.ended();
         if progress == Progress::Done || run.cancel {
             self.finish_plugin_run();
         }
+    }
+
+    pub(in crate::shell) fn stop_ended_script(&mut self) -> bool {
+        let ended = self.native.run.as_ref().is_some_and(|run| !run.cancel && run.ended());
+        if ended {
+            self.cancel_plugin_run();
+        }
+        ended
     }
 
     pub fn cancel_plugin_run(&mut self) {
@@ -193,7 +205,8 @@ impl State {
     }
 
     pub(in crate::shell) fn plugin_ended(&mut self, mut ran: Outcome, seen: Option<Seen>) {
-        let Some(run) = self.native.run.take() else { return };
+        let Some(mut run) = self.native.run.take() else { return };
+        run.cancel |= run.ended();
         if run.cancel {
             ran.parked = None;
         }
@@ -230,6 +243,7 @@ impl State {
                     self.commit_parked(parked, run.title, author, session, true, Some(reply), Some(out), kelvin_plugins::reply(&ran));
                 }
                 Some(parked) => self.propose_parked(parked, seen, run.title, author, session, Some(reply), Some(out), result_lines(&report), kelvin_plugins::reply(&ran)),
+                None if reply.refused() => {}
                 None if run.cancel => {
                     let cancelled = Failure::new("cancelled", run.title, "the user stopped the run", "ask the user before running it again");
                     let _ = reply.send(Err(codemode::failed_run(&cancelled, &ran.logs, out)));

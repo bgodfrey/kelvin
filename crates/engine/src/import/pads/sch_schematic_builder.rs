@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::drawing_sheet::TitleBlock;
 use crate::geom::V2;
 use crate::sch::common::{HAlign, KiidPath, VAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
-use crate::sch::screen::{SchItem, TitleBlock};
+use crate::sch::screen::SchItem;
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::Symbol;
 use crate::sch::transform::sheet_autoplace_fields;
@@ -131,10 +132,8 @@ impl<'a> PadsSchSchematicBuilder<'a> {
         if !placement.reference.is_empty() {
             let mut reference = placement.reference.as_str();
             let sep_pos = reference.rfind('-').or_else(|| reference.rfind('.'));
-            if let Some(sep_pos) = sep_pos {
-                if reference.as_bytes().get(sep_pos + 1).is_some_and(u8::is_ascii_alphabetic) {
-                    reference = &reference[..sep_pos];
-                }
+            if let Some(sep_pos) = sep_pos && reference.as_bytes().get(sep_pos + 1).is_some_and(u8::is_ascii_alphabetic) {
+                reference = &reference[..sep_pos];
             }
             crate::sch::annotate::set_ref(symbol, current_sheet, &from_utf8(reference), false);
         }
@@ -270,10 +269,8 @@ impl<'a> PadsSchSchematicBuilder<'a> {
     pub fn create_title_block(&self) -> TitleBlock {
         let find_field = |candidates: &[&str]| -> String {
             for name in candidates {
-                if let Some(value) = self.params.fields.get(*name) {
-                    if !value.is_empty() {
-                        return value.clone();
-                    }
+                if let Some(value) = self.params.fields.get(*name) && !value.is_empty() {
+                    return value.clone();
                 }
             }
             String::new()

@@ -33,14 +33,14 @@ pub fn should_hop_over(me: &Line, candidate: &Line) -> bool {
     slope_me.abs() < slope_candidate.abs()
 }
 
-pub fn build_wire_with_hop_shape<'a>(line: &Line, screen_lines: impl Iterator<Item = &'a Line>, arc_radius: f64) -> Vec<HopPiece> {
+pub fn build_wire_with_hop_shape<'a>(line: &Line, screen_lines: impl IntoIterator<Item = &'a Line>, arc_radius: f64) -> Vec<HopPiece> {
     if !is_wire_or_bus(line) {
         return vec![HopPiece::Segment { start: line.start, end: line.end }];
     }
     let is_end_point = |l: &Line, p: V2| p == l.start || p == l.end;
     let current = Seg::new(line.start, line.end);
     let mut intersections: Vec<V2> = Vec::new();
-    for existing in screen_lines.filter(|l| is_wire_or_bus(l)) {
+    for existing in screen_lines.into_iter().filter(|l| is_wire_or_bus(l)) {
         if existing.start == line.start && existing.end == line.end {
             continue;
         }
@@ -118,12 +118,7 @@ mod tests {
                 assert_eq!(build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0), vec![HopPiece::Segment { start: horizontal.start, end: horizontal.end }]);
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 }

@@ -10,8 +10,8 @@ use crate::pcb::track::{BoardTrack, Via, ViaType};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_edit::modify_via;
+use super::pcb_delete::modify_footprint;
 use super::CommandError;
 
 pub(super) const REMOVE_UNUSED_PAD_LAYERS: CommandDef = CommandDef {
@@ -82,20 +82,16 @@ fn remove_unused_pad_layers(commit: &mut Commit, args: &Args) -> Result<(), Comm
     let whole = chosen.is_none();
     for id in footprints {
         let selected_pads: HashSet<Kiid> = chosen.iter().flat_map(|chosen| chosen.iter().copied()).collect();
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Footprint(footprint)) = slot {
-                let footprint_chosen = whole || selected_pads.contains(&footprint.uuid);
-                for pad in footprint.pads.iter_mut().filter(|pad| pad.attribute == PadAttrib::Pth && (footprint_chosen || selected_pads.contains(&pad.uuid))) {
-                    pad.padstack.unconnected_layer_mode = mode;
-                }
+        modify_footprint(commit, id, |footprint| {
+            let footprint_chosen = whole || selected_pads.contains(&footprint.uuid);
+            for pad in footprint.pads.iter_mut().filter(|pad| pad.attribute == PadAttrib::Pth && (footprint_chosen || selected_pads.contains(&pad.uuid))) {
+                pad.padstack.unconnected_layer_mode = mode;
             }
         })?;
     }
     for id in vias {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via.padstack.unconnected_layer_mode = mode;
-            }
+        modify_via(commit, id, |via| {
+            via.padstack.unconnected_layer_mode = mode;
         })?;
     }
     Ok(())

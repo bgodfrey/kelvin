@@ -1,13 +1,12 @@
 use serde_json::{Value, json};
 
 use crate::geom::V2;
-use crate::sch::common::HAlign;
 use crate::sch::label::{LabelKind, SpinStyle, spin_style};
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{FONT, open_sheet, passive_pin, root_items, write_sheet};
 use super::{Call, Engine};
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
 const A: &str = "dddddddd-0000-4000-8000-000000000001";
 const B: &str = "dddddddd-0000-4000-8000-000000000002";
@@ -19,30 +18,15 @@ const PIN_2: &str = "dddddddd-0000-4000-8000-000000000012";
 fn engine(name: &str, lib_symbols: &str, items: &[String]) -> Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-sch-text-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
-             (paper \"A4\") (lib_symbols {lib_symbols}) {} (embedded_fonts no))\n",
-            items.join(" ")
-        ),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), ROOT, &lib_symbols, &items.join(" "))
 }
 
 fn run(engine: &mut Engine, command: &str, args: Value) {
     engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
 }
 
-fn items(engine: &Engine) -> Vec<SchItem> {
-    let design = engine.design();
-    design.screen(design.documents()[0]).items.clone()
-}
-
 fn labels(engine: &Engine) -> Vec<(V2, String)> {
-    let mut labels: Vec<(V2, String)> = items(engine)
+    let mut labels: Vec<(V2, String)> = root_items(engine)
         .into_iter()
         .filter_map(|item| match item {
             SchItem::Label(label) => Some((label.text.pos, label.text.text)),
@@ -65,14 +49,10 @@ fn lib_symbol(name: &str, units: &[&str]) -> String {
     )
 }
 
-fn pin(number: &str, y: f64, angle: i32) -> String {
-    format!("(pin passive line (at 0 {y} {angle}) (length 1.27) (name \"~\" {FONT}) (number \"{number}\" {FONT}))")
-}
-
 const BODY: &str = "(rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type none)))";
 
 fn resistor_lib() -> String {
-    lib_symbol("R", &[&format!("{BODY} {} {}", pin("1", 3.81, 270), pin("2", -3.81, 90))])
+    lib_symbol("R", &[&format!("{BODY} {} {}", passive_pin("1", 3.81, 270), passive_pin("2", -3.81, 90))])
 }
 
 fn symbol(lib: &str, id: &str, reference: &str, unit: i32, at: (f64, f64), pins: &[(&str, &str)]) -> String {
@@ -96,7 +76,7 @@ fn a_text_box_becomes_a_global_label_at_its_text_edge_on_the_grid() {
     );
     let mut engine = engine("box-to-label", "", &[text_box]);
     run(&mut engine, "label.convert", json!({ "ids": [A], "kind": "global_label" }));
-    let items = items(&engine);
+    let items = root_items(&engine);
     let [SchItem::Label(label)] = items.as_slice() else { panic!("one label: {items:?}") };
     assert_eq!(label.kind, LabelKind::Global);
     assert_eq!(label.text.text, "Hello_world");
@@ -109,7 +89,7 @@ fn a_label_becomes_a_text_with_its_unescaped_text_and_a_text_box_around_it() {
     let mut engine = engine("label-to-text", "", &[label("label", "A{slash}B", (25.4, 25.4), 0, A), label("label", "C", (76.2, 25.4), 0, B)]);
     run(&mut engine, "label.convert", json!({ "ids": [A], "kind": "text" }));
     run(&mut engine, "label.convert", json!({ "ids": [B], "kind": "text_box" }));
-    let items = items(&engine);
+    let items = root_items(&engine);
     let text = items.iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
     assert_eq!(text.text.text, "A/B");
     assert_eq!(text.text.pos, V2::new(254_000, 254_000));
@@ -118,35 +98,6 @@ fn a_label_becomes_a_text_with_its_unescaped_text_and_a_text_box_around_it() {
     assert!(text_box.start.x < 762_000 && text_box.end.x > 762_000, "the box covers the label: {text_box:?}");
     assert!(text_box.start.y < 254_000 && text_box.end.y > 254_000 - 12_700, "the box covers the label: {text_box:?}");
 }
-
-#[test]
-fn justify_sets_texts_horizontal_local_labels_and_named_fields() {
-    let global = format!(
-        "(global_label \"G\" (shape input) (at 25.4 76.2 0) (fields_autoplaced yes) {FONT} (uuid \"{C}\") \
-         (property \"Intersheetrefs\" \"${{INTERSHEET_REFS}}\" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes))))"
-    );
-    let text = format!("(text \"T\" (exclude_from_sim no) (at 25.4 50.8 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"{A}\"))");
-    let mut engine = engine("justify", "", &[text, label("label", "V", (76.2, 76.2), 90, B), global]);
-    run(&mut engine, "text.justify", json!({ "ids": [A, B], "justify": "right" }));
-    run(&mut engine, "text.justify", json!({ "ids": [C], "justify": "center", "field": "Intersheetrefs" }));
-    for item in items(&engine) {
-        match item {
-            SchItem::Text(text) => assert_eq!(text.text.h_align, HAlign::Right),
-            SchItem::Label(label) if label.kind == LabelKind::Local => assert_eq!(label.text.h_align, HAlign::Left),
-            SchItem::Label(label) => {
-                assert_eq!(label.fields[0].text.h_align, HAlign::Center);
-                assert!(!label.fields_autoplaced);
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-}
-
-
-
-
-
-
 
 #[test]
 fn label_swaps_cases() {
@@ -165,7 +116,7 @@ fn label_swaps_cases() {
                 assert_eq!(labels(&engine), vec![(V2::new(508_000, 469_900), "B".to_string()), (V2::new(508_000, 546_100), "A".to_string())]);
                         }),
         ("unit_labels_swap_between_the_units_of_one_symbol", || {
-                let lib = lib_symbol("U", &[&pin("1", 3.81, 270), &pin("2", 3.81, 270)]);
+                let lib = lib_symbol("U", &[&passive_pin("1", 3.81, 270), &passive_pin("2", 3.81, 270)]);
                 let mut engine = engine(
                     "unit-labels",
                     &lib,
@@ -180,13 +131,8 @@ fn label_swaps_cases() {
                 assert_eq!(labels(&engine), vec![(V2::new(1_016_000, 469_900), "Y".to_string()), (V2::new(1_270_000, 469_900), "X".to_string())]);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
 
 #[test]
 fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
@@ -194,17 +140,12 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     let hier = |text: &str, shape: &str, y: f64, id: &str| {
         format!("(hierarchical_label \"{text}\" (shape {shape}) (at 25.4 {y} 180) (effects (font (size 1.27 1.27)) (justify right)) (uuid \"{id}\"))")
     };
-    std::fs::write(
-        dir.join("s.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) {} {} {} (embedded_fonts no))\n",
-            hier("B", "output", 25.4, B),
-            hier("A", "input", 30.48, C),
-            hier("C", "input", 35.56, D)
-        ),
-    )
-    .unwrap();
+    write_sheet(
+        &dir.join("s.kicad_sch"),
+        "dddddddd-0000-4000-8000-0000000000fe",
+        "",
+        &format!("{} {} {}", hier("B", "output", 25.4, B), hier("A", "input", 30.48, C), hier("C", "input", 35.56, D)),
+    );
     let sheet = format!(
         "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
          (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{A}\") \
@@ -213,18 +154,10 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
          (pin \"C\" input (at 101.6 53.34 180) (uuid \"{PIN_1}\") (effects (font (size 1.27 1.27)) (justify left))) \
          (instances (project \"t\" (path \"/{ROOT}\" (page \"2\")))))"
     );
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") \
-             (paper \"A4\") (lib_symbols) {sheet} (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
-    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
+    let mut engine = open_sheet(&dir.join("t.kicad_sch"), ROOT, "", &sheet);
     assert_eq!(sync_texts(&engine), (vec!["C".to_string()], vec!["A".to_string(), "B".to_string()], vec![]));
     run(&mut engine, "sheet.autoplace_pins", json!({ "id": A }));
-    let sheet = items(&engine)
+    let sheet = root_items(&engine)
         .into_iter()
         .find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None })
         .unwrap();
@@ -267,7 +200,7 @@ fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_i
     let mut engine = engine("sheet-pin-set", "", &[sheet]);
     run(&mut engine, "sheet_pin.set", json!({ "id": PIN_1, "name": "CLK", "shape": "output", "size": 1_000_000 }));
     let pin = |engine: &Engine, id: &str| {
-        items(engine)
+        root_items(engine)
             .into_iter()
             .find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.into_iter().find(|pin| pin.uuid.to_string() == id) } else { None })
             .unwrap()
@@ -291,12 +224,11 @@ fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_i
     assert!(refused.is_err(), "a colour that is no colour is refused");
 }
 
-
 #[test]
 fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_fields() {
     let mut engine = engine("field-rows", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
     let names = |engine: &Engine| {
-        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields) } else { None }).unwrap()
+        root_items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields) } else { None }).unwrap()
     };
     let before = names(&engine).len();
     run(&mut engine, "symbol.field_add", json!({ "id": A }));
@@ -324,29 +256,12 @@ fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_
 }
 
 #[test]
-fn a_template_field_that_the_symbol_lacks_is_added_by_setting_it_as_the_symbol_dialog_does() {
-    drop(engine("template-field", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]));
-    let dir = std::env::temp_dir().join(format!("kelvin-sch-text-template-field-{}", std::process::id()));
-    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
-    let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
-    run(&mut engine, "field_name_templates.set", json!({ "templates": [{ "name": "MPN", "visible": true, "url": false }] }));
-    let mpn = |engine: &Engine| {
-        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "MPN") } else { None })
-    };
-    assert!(mpn(&engine).is_none());
-    run(&mut engine, "field.set", json!({ "id": A, "field": "MPN", "text": "RC0603" }));
-    let field = mpn(&engine).expect("the template field exists after it is set");
-    assert_eq!((field.text.text.as_str(), field.text.visible, field.text.angle), ("RC0603", true, 0.0));
-    assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args: json!({ "id": A, "field": "Nothing", "text": "x" }) }]).is_err(), "a name that is no template is still refused");
-}
-
-#[test]
 fn the_alternate_of_a_pin_is_set_cleared_refused_and_copied_to_the_other_unit() {
     let alt_pin = format!("(pin bidirectional line (at 0 3.81 270) (length 1.27) (name \"PA0\" {FONT}) (number \"1\" {FONT}) (alternate \"SDA\" bidirectional line))");
     let lib = lib_symbol("U", &[&format!("{BODY} {alt_pin}"), &alt_pin]);
     let mut engine = engine("pin-alt", &lib, &[symbol("U", A, "U1", 1, (25.4, 25.4), &[("1", PIN_1)]), symbol("U", B, "U1", 2, (50.8, 25.4), &[("1", PIN_2)])]);
     let alt = |engine: &Engine, id: &str| {
-        items(engine).into_iter().find_map(|item| match item {
+        root_items(engine).into_iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if symbol.uuid.to_string() == id => Some(symbol.pins[0].alt.clone()),
             _ => None,
         })

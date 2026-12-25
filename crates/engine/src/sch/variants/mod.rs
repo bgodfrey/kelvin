@@ -48,6 +48,8 @@ impl Attribute {
     }
 }
 
+type Variants = BTreeMap<String, Variant>;
+
 impl Variant {
     pub fn get(&self, attribute: Attribute) -> bool {
         match attribute {
@@ -181,52 +183,69 @@ pub fn screen_variant_names(screen: &Screen) -> BTreeSet<String> {
     names
 }
 
-pub fn delete_item_variant(item: &mut SchItem, name: &str) -> bool {
+fn set_variant_attribute(variants: &mut Variants, base: Variant, attribute: Attribute, enable: bool) {
+    if let Some(existing) = variants.get_mut(&base.name) {
+        existing.set(attribute, enable);
+    } else if enable != base.get(attribute) {
+        let mut created = base;
+        created.set(attribute, enable);
+        variants.insert(created.name.clone(), created);
+    }
+}
+
+fn set_variant_field_text(variants: &mut Variants, base: Variant, field: &str, text: &str, default_text: &str) {
+    if text != default_text {
+        variants.entry(base.name.clone()).or_insert(base).fields.insert(field.to_string(), text.to_string());
+    } else if let Some(existing) = variants.get_mut(&base.name) {
+        existing.fields.remove(field);
+    }
+}
+
+fn paths_holding<'a>(instances: impl Iterator<Item = (&'a KiidPath, &'a Variants)>, name: &str) -> Vec<KiidPath> {
+    instances.filter(|(_, variants)| variants.contains_key(name)).map(|(path, _)| path.clone()).collect()
+}
+
+fn change_variants_holding(item: &mut SchItem, name: &str, change: impl Fn(&mut Variants)) -> bool {
     match item {
         SchItem::Symbol(symbol) => {
-            let paths: Vec<KiidPath> = symbol.instances.iter().filter(|i| i.variants.contains_key(name)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| symbol.delete_variant(path, name));
+            let paths = paths_holding(symbol.instances.iter().map(|i| (&i.path, &i.variants)), name);
+            paths.iter().for_each(|path| symbol.variants_mut(path).into_iter().for_each(&change));
             !paths.is_empty()
         }
         SchItem::Sheet(sheet) => {
-            let paths: Vec<KiidPath> = sheet.instances.iter().filter(|i| i.variants.contains_key(name)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| sheet.delete_variant(path, name));
+            let paths = paths_holding(sheet.instances.iter().map(|i| (&i.path, &i.variants)), name);
+            paths.iter().for_each(|path| sheet.variants_mut(path).into_iter().for_each(&change));
             !paths.is_empty()
         }
         _ => false,
     }
+}
+
+fn insert_renamed(variants: &mut Variants, mut variant: Variant, new: &str) {
+    variant.name = new.to_string();
+    variants.entry(new.to_string()).or_insert(variant);
+}
+
+pub fn delete_item_variant(item: &mut SchItem, name: &str) -> bool {
+    change_variants_holding(item, name, |variants| {
+        variants.remove(name);
+    })
 }
 
 pub fn rename_item_variant(item: &mut SchItem, old: &str, new: &str) -> bool {
-    match item {
-        SchItem::Symbol(symbol) => {
-            let paths: Vec<KiidPath> = symbol.instances.iter().filter(|i| i.variants.contains_key(old)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| symbol.rename_variant(path, old, new));
-            !paths.is_empty()
+    change_variants_holding(item, old, |variants| {
+        if let Some(variant) = variants.remove(old) {
+            insert_renamed(variants, variant, new);
         }
-        SchItem::Sheet(sheet) => {
-            let paths: Vec<KiidPath> = sheet.instances.iter().filter(|i| i.variants.contains_key(old)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| sheet.rename_variant(path, old, new));
-            !paths.is_empty()
-        }
-        _ => false,
-    }
+    })
 }
 
 pub fn copy_item_variant(item: &mut SchItem, source: &str, new: &str) -> bool {
-    match item {
-        SchItem::Symbol(symbol) => {
-            let paths: Vec<KiidPath> = symbol.instances.iter().filter(|i| i.variants.contains_key(source)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| symbol.copy_variant(path, source, new));
-            !paths.is_empty()
+    change_variants_holding(item, source, |variants| {
+        if let Some(variant) = variants.get(source).cloned() {
+            insert_renamed(variants, variant, new);
         }
-        SchItem::Sheet(sheet) => {
-            let paths: Vec<KiidPath> = sheet.instances.iter().filter(|i| i.variants.contains_key(source)).map(|i| i.path.clone()).collect();
-            paths.iter().for_each(|path| sheet.copy_variant(path, source, new));
-            !paths.is_empty()
-        }
-        _ => false,
-    }
+    })
 }
 
 impl Schematic {

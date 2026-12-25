@@ -1,8 +1,8 @@
-use std::sync::mpsc::Sender;
 
 use kelvin_ax::ax::{Started, Syntax, Views};
 use serde_json::{Value, json};
 
+use super::owner::Answer;
 use super::{State, outside, reply_value};
 
 pub(super) const OBSERVE: &str = "observe";
@@ -33,7 +33,7 @@ fn run(steps: Vec<Started>, views: &mut Views, stopped: impl Fn() -> bool) -> Ve
 }
 
 impl State {
-    pub(super) fn agent_observe(&mut self, session: u64, args: &Value, reply: Sender<Result<Value, String>>) {
+    pub(super) fn agent_observe(&mut self, session: u64, args: &Value, reply: Answer) {
         let calls = steps(OBSERVE, args);
         if calls.is_empty() || calls.len() > MOST || calls.iter().any(|(tool, _)| !OBSERVED.contains(tool)) {
             let _ = reply.send(Err(format!("argument `calls`: 1 to {MOST} calls of {}", OBSERVED.join(" or "))));
@@ -88,7 +88,7 @@ mod tests {
         let project = pic_programmer(test);
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         (s, project)
     }
 

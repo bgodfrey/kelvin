@@ -80,13 +80,6 @@ fn choose_library(_: &mut State, tx: &mut Tx) {
     });
 }
 
-fn shortened(path: &str) -> String {
-    let chars: Vec<char> = path.chars().collect();
-    let tail: String = chars[chars.len() - (LIBRARY_PATH_CHARS - 1)..].iter().collect();
-    let whole_names = tail.find(['\\', '/']).map_or(tail.as_str(), |at| &tail[at..]);
-    format!("\u{2026}{whole_names}")
-}
-
 fn model_description(name: &str, device: &str) -> String {
     if device == "Diode" {
         let code = name.to_ascii_uppercase();
@@ -407,14 +400,10 @@ pub fn view(s: &State, d: &SimModelDialog, window: [f32; 2]) -> El {
         key: "sim-model-dialog",
         scrim: "sim-model-dialog-scrim",
         content: "sim-model-dialog-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
         subject: Some(text_of(&d.view, "reference").to_owned()),
         width: dialog_shell::Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_sim_model_dialog),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_sim_model_dialog)
     };
     let summary = d.error.clone().unwrap_or_else(|| text_of(&d.view, "message").to_owned());
     let footer = dialog_shell::Footer::Actions {

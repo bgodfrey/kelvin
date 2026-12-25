@@ -19,7 +19,7 @@ pub mod update_symbol_fields;
 
 use serde_json::json;
 
-use super::{Dialog, Values, on, text};
+use super::{Dialog, Values, text};
 use crate::shell::palette::form::Form;
 
 pub use annotate::ANNOTATE;

@@ -69,7 +69,7 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         }
     }
     let mut applied = Ok(());
-    for (k, (index, to)) in [(line.origin, origin), (line.end, end)].into_iter().enumerate() {
+    for (_k, (index, to)) in [(line.origin, origin), (line.end, end)].into_iter().enumerate() {
         let mut args = Source::Board.args(id);
         args["point"] = json!(index);
         args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);

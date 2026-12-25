@@ -18,8 +18,8 @@ use crate::geom::trigo::rotate_point_d_around;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
-use crate::import::easyeda::common::{footprint_is_on_layer, footprint_layer_bbox, line_chain, set_poly_shape};
-use crate::import::easyeda::pcb_parser::{add_hidden_user_field, connect_drawing_shapes, smd_mask};
+use crate::import::easyeda::common::{line_chain, set_poly_shape};
+use crate::import::easyeda::pcb_parser::{add_courtyard_and_reference, add_hidden_user_field, smd_mask};
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -30,7 +30,7 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{DrillShape, PadShape, Primitive};
 use crate::pcb::shape::{FillType, Shape, ShapeType, ARC_HIGH_DEF};
-use crate::pcb::text::{EdaText, Field, FieldId, HAlign, Text, VAlign};
+use crate::pcb::text::{EdaText, Field, FieldId, HAlign, VAlign};
 use crate::pcb::trigo::{EdaAngle, ANGLE_90};
 use crate::pcb::units::{format_g, mm_to_iu};
 use crate::pcb::zone::Zone;
@@ -40,7 +40,6 @@ use super::parser::{devices_map, PcbAttr};
 
 const QUERY_MODEL_UUID_KEY: &str = "JLC_3DModel_Q";
 const MODEL_SIZE_KEY: &str = "JLC_3D_Size";
-const DEFAULT_COURTYARD_WIDTH_MM: f64 = 0.05;
 
 pub fn scale_size(value: f64) -> f64 {
     f64::from(ki_round(value * 25400.0 / 500.0)) * 500.0
@@ -671,39 +670,8 @@ pub fn parse_footprint(project: &Value, fp_uuid: &str, lines: &[Value]) -> Resul
         fill_footprint_model_info(&mut footprint, &model_uuid, &model_title, &model_transform)?;
     }
 
-    let edge_indices: Vec<usize> = footprint
-        .drawings
-        .iter()
-        .enumerate()
-        .filter(|(_, drawing)| matches!(drawing, Drawing::Shape(shape) if shape.layer_set().contains(EDGE_CUTS)))
-        .map(|(index, _)| index)
-        .collect();
-    connect_drawing_shapes(&mut footprint.drawings, &edge_indices);
-
-    if !footprint_is_on_layer(&footprint, F_CRTYD) {
-        let board = Board::default();
-        let mut bbox = footprint_layer_bbox(&board, &footprint, Lset::of(&[F_CU, F_FAB, F_PASTE, F_MASK, EDGE_CUTS]), board.design.max_error);
-        bbox.inflate_by(mm_to_iu(0.25));
-        let mut shape = new_shape(ShapeType::Rectangle);
-        shape.base.stroke.width = mm_to_iu(DEFAULT_COURTYARD_WIDTH_MM);
-        shape.set_layer(F_CRTYD);
-        shape.base.start = bbox.origin();
-        shape.base.end = bbox.end();
-        footprint.drawings.push(Drawing::Shape(shape));
-    }
-
-    let has_fab_ref = footprint.drawings.iter().any(|drawing| match drawing {
-        Drawing::Text(text) => text.layer == F_FAB && text.base.text == "${REFERENCE}",
-        _ => false,
-    });
-    if !has_fab_ref {
-        let mut ref_text = Text::new_in_footprint(footprint.pos, footprint.layer);
-        ref_text.layer = F_FAB;
-        ref_text.base.set_text_size(V2::new(mm_to_iu(0.5), mm_to_iu(0.5)));
-        ref_text.base.stroke_width = mm_to_iu(0.1);
-        ref_text.base.text = "${REFERENCE}".to_string();
-        footprint.drawings.push(Drawing::Text(Box::new(ref_text)));
-    }
+    let board = Board::default();
+    add_courtyard_and_reference(&mut footprint, &board, board.design.max_error);
     Ok(footprint)
 }
 

@@ -11,7 +11,6 @@ mod heap4;
 mod horz_index;
 mod intersect;
 mod minkowski;
-mod msvc_sort;
 mod offset;
 mod polytree;
 mod rectclip;
@@ -37,7 +36,7 @@ pub use stripe::path2_contains_path1;
 
 #[doc(hidden)]
 pub fn msvc_sort_for_oracle<T: Copy, F: FnMut(&T, &T) -> bool>(v: &mut [T], pred: F) {
-    msvc_sort::sort(v, pred);
+    super::stl_sort::sort_by(v, pred);
 }
 
 pub fn boolean_op(cliptype: ClipType, fillrule: FillRule, subjects: &[Path64], clips: &[Path64]) -> Paths64 {

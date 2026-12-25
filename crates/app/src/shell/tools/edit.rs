@@ -148,7 +148,7 @@ const TRACK_DRAG_MOVE: i32 = 0;
 const TRACK_DRAG_FREE_ANGLE: i32 = 2;
 
 pub fn drag_candidate(s: &State, c: &select::Candidate) -> bool {
-    !s.engine.as_ref().and_then(|e| e.design().board.as_ref()).is_some_and(|(_, b)| b.zones.iter().any(|z| z.uuid == c.id))
+    !s.board().is_some_and(|b| b.zones.iter().any(|z| z.uuid == c.id))
 }
 
 pub fn hovers(s: &State, point: [f32; 2]) -> bool {
@@ -795,7 +795,7 @@ pub(in crate::shell) fn commit(s: &mut State) {
 }
 
 fn duplicate_reference(s: &State, originals: &[Kiid]) -> String {
-    let found = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| originals.contains(&footprint.uuid)).map(|footprint| footprint.reference().to_owned()));
+    let found = s.board().and_then(|board| board.footprints.iter().find(|footprint| originals.contains(&footprint.uuid)).map(|footprint| footprint.reference().to_owned()));
     found.filter(|reference| !reference.is_empty()).unwrap_or_else(|| "selection".to_owned())
 }
 
@@ -804,7 +804,7 @@ pub(super) fn duplicate_outside(s: &State, m: &Move) -> bool {
         return false;
     }
     let Some((lo, hi)) = s.selection_bounds() else { return false };
-    let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return false };
+    let Some(board) = s.board() else { return false };
     let outline = kelvin_engine::pcb::board_bbox::board_edges_bbox(board);
     if outline.width() == 0 || outline.height() == 0 {
         return false;
@@ -901,7 +901,7 @@ pub fn drop_scene(s: &mut State) {
 pub fn free_pad_scene(s: &mut State) {
     s.set_view(View::Board);
     s.ui.pcbnew.editing_allow_free_pads = true;
-    let Some((footprint, pad)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().find(|f| f.pads.len() >= 6).map(|f| (f.pos, f.pads[0].clone()))) else { return };
+    let Some((footprint, pad)) = s.board().and_then(|b| b.footprints.iter().find(|f| f.pads.len() >= 6).map(|f| (f.pos, f.pads[0].clone()))) else { return };
     let viewport = s.canvases[crate::shell::BOARD].viewport();
     let zoom = if viewport[0] > 0.0 { viewport[0] / 12_000_000.0 } else { 1.2e-4 };
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(footprint.x), f64::from(footprint.y)], zoom));
@@ -914,7 +914,7 @@ pub fn free_pad_scene(s: &mut State) {
 
 pub fn individually_scene(s: &mut State) {
     s.set_view(View::Board);
-    let Some((mut footprints, pads)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| {
+    let Some((mut footprints, pads)) = s.board().map(|b| {
         (b.footprints.iter().filter(|f| f.pads.len() == 2).map(|f| (f.uuid, f.pos)).collect::<Vec<_>>(), b.footprints.iter().flat_map(|f| f.pads.iter().map(|pad| pad.pos)).collect::<Vec<_>>())
     }) else { return };
     footprints.truncate(3);

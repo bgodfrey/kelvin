@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use kelvin_engine::core::{Call, COMMANDS};
+use kelvin_engine::core::COMMANDS;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::sch::screen::SchItem;
@@ -35,7 +35,7 @@ fn selected_table(s: &State) -> bool {
 
 fn selected_schematic_table(s: &State) -> bool {
     let selected = s.shown_selection();
-    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return false };
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.schematic()) else { return false };
     sheets.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Table(table) if selected.contains(&table.uuid) || table.cells.iter().any(|cell| selected.contains(&cell.uuid))))
 }
 
@@ -124,19 +124,19 @@ impl State {
             return self.say(Kind::Refusal { near: None }, "Swap Pins", "Allow unconstrained pin swaps is off in the schematic preferences.");
         }
         let pins: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
-        self.engine_call(Call { command: "pin.swap_pins".into(), args: json!({ "pins": pins, "allow_unconstrained_pin_swaps": true }) });
+        self.run_command("pin.swap_pins", json!({ "pins": pins, "allow_unconstrained_pin_swaps": true }));
     }
 
     fn swap_pin_labels(&mut self) {
         let pins: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
-        self.engine_call(Call { command: "pin.swap_labels".into(), args: json!({ "pins": pins }) });
+        self.run_command("pin.swap_labels", json!({ "pins": pins }));
     }
 
     fn delete_full(&mut self) {
         if let Some(ids) = self.expanded_selection() {
             std::sync::Arc::make_mut(&mut self.selected).clear();
             let command = format!("{}.delete", family(self));
-            self.engine_call(Call { command, args: json!({ "ids": ids }) });
+            self.run_command(&command, json!({ "ids": ids }));
         }
     }
 
@@ -199,7 +199,7 @@ impl State {
             self.symbol_call(if adding { "lib_shape.add_corner" } else { "lib_shape.remove_corner" }, args);
             return;
         }
-        self.engine_call(Call { command: if adding { "shape.add_corner" } else { "shape.remove_corner" }.into(), args });
+        self.run_command(if adding { "shape.add_corner" } else { "shape.remove_corner" }, args);
     }
 
     pub fn run_named_action(&mut self, command_id: &str) -> Result<(), ()> {

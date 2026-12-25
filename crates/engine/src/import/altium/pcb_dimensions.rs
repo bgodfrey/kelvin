@@ -216,9 +216,6 @@ impl AltiumPcb<'_> {
                 kind => self.report(format!("Ignored dimension of kind {kind} (not yet supported)."), Severity::Info),
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Dimensions6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Dimensions6")
     }
 }

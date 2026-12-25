@@ -3,6 +3,8 @@ use std::{env, fs};
 
 use super::{Case, Input, Source};
 
+use crate::fs_util::kicad_ref;
+
 const FAILING_SET_BOARDS: usize = 3;
 const KICAD_NONDETERMINISTIC: &[&str] = &["pcb-upgrade__complex_hierarchy__force"];
 
@@ -185,7 +187,7 @@ const SCH_PROJECTS: [&str; 10] = [
 ];
 
 fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
-    let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos");
+    let demos = kicad_ref().join("demos");
     let extension = if source == Source::Pcb { "kicad_pcb" } else { "kicad_sch" };
     let names: &[&str] = if source == Source::Pcb { &PCB_PROJECTS } else { &SCH_PROJECTS };
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/cli-jobs");

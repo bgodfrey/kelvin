@@ -10,7 +10,6 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2;
 use crate::pcb::board::Board;
 use crate::pcb::board_stackup::board_stackup;
-use crate::pcb::item_polygons::pad_to_polygon;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::setup::StackupItemType;
@@ -187,7 +186,7 @@ fn mesh_key(copper: &ShapePolySet, seeds: &[V2], options: &MeshOptions) -> u64 {
 
 fn pad_outline(pad: &Pad, layer: PcbLayerId, error: i32) -> ShapePolySet {
     let mut polygon = ShapePolySet::new();
-    pad_to_polygon(pad, &mut polygon, layer, 0, error, ErrorLoc::Inside, error);
+    pad.transform_shape_to_polygon(&mut polygon, layer, 0, error, ErrorLoc::Inside, error);
     polygon
 }
 
@@ -282,7 +281,6 @@ pub(super) struct Network {
     zoned: Vec<bool>,
     pub(crate) mesh_seconds: f64,
     pub(crate) join_seconds: f64,
-    pub(super) reused_meshes: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -401,7 +399,7 @@ impl Network {
     let drilled: Vec<Vec<Barrel>> = nets.iter().map(|&net| barrels_of(board, net, setup.copper.via_plating_mm)).collect();
     let jobs: Vec<(i32, &Vec<Barrel>, PcbLayerId)> = nets.iter().zip(&drilled).flat_map(|(&net, found)| layers.iter().map(move |&layer| (net, found, layer))).collect();
     let kept: HashMap<u64, &Mesh> = earlier.into_iter().flat_map(|network| network.patches.iter().map(|patch| (patch.key, &patch.mesh))).collect();
-    let meshed: Vec<Result<Option<(i32, PcbLayerId, u64, bool, Mesh)>, XrayError>> = jobs
+    let meshed: Vec<Result<Option<(i32, PcbLayerId, u64, Mesh)>, XrayError>> = jobs
         .into_par_iter()
         .map(|(net, found, layer)| {
             stop.check()?;
@@ -417,17 +415,15 @@ impl Network {
             }
             let key = mesh_key(&copper, &seeds, &setup.mesh);
             if let Some(&mesh) = kept.get(&key) {
-                return Ok(Some((net, layer, key, true, mesh.clone())));
+                return Ok(Some((net, layer, key, mesh.clone())));
             }
             let mesh = triangulate(&copper, &seeds, &setup.mesh)
                 .map_err(|reason| XrayError::Mesh { net: net_name(net), layer: layer.name(), reason })?;
-            Ok(Some((net, layer, key, false, mesh)))
+            Ok(Some((net, layer, key, mesh)))
         })
         .collect();
-    let mut reused_meshes = 0;
     for made in meshed {
-        let Some((net, layer, key, reused, mesh)) = made? else { continue };
-        reused_meshes += usize::from(reused);
+        let Some((net, layer, key, mesh)) = made? else { continue };
         let mut by_x: Vec<u32> = (0..mesh.points.len() as u32).collect();
         by_x.sort_by(|&a, &b| mesh.points[a as usize].0.total_cmp(&mesh.points[b as usize].0).then(a.cmp(&b)));
         let count = mesh.points.len() as u32;
@@ -533,7 +529,7 @@ impl Network {
     let names = nets.iter().map(|&net| (net, net_name(net))).collect();
     let tracks = track_places(board, &patches);
     let (lines, zoned) = pieces::lines_of(board, &patches);
-    Ok(Network { setup: setup.clone(), stack, notes, terminals, supplies, loads, links, patches, names, dof_of, pin_base, count, barrels, tracks, lines, zoned, mesh_seconds, join_seconds: started.elapsed().as_secs_f64(), reused_meshes })
+    Ok(Network { setup: setup.clone(), stack, notes, terminals, supplies, loads, links, patches, names, dof_of, pin_base, count, barrels, tracks, lines, zoned, mesh_seconds, join_seconds: started.elapsed().as_secs_f64() })
     }
 
     pub(super) fn solve(&self, celsius: &dyn Fn(PcbLayerId, f64, f64) -> f64, stop: &Stop) -> Result<DcResult, XrayError> {
@@ -578,16 +574,6 @@ impl Network {
         }
         let mut solved = self.volts(factored, std::slice::from_ref(&injected), &mut Vec::new());
         self.fields(celsius, &solved.volts.swap_remove(0))
-    }
-
-    pub(super) fn set_loads(&mut self, loads: Vec<super::setup::Load>) -> Result<(), XrayError> {
-        let found = loads
-            .iter()
-            .map(|load| self.terminal_of(&load.pin).map(|terminal| (terminal, load.amps)).ok_or_else(|| XrayError::NewPin(load.pin.clone())))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.loads = found;
-        self.setup.loads = loads;
-        Ok(())
     }
 
     pub(super) fn result(&self, factored: &Factored, celsius: &dyn Fn(PcbLayerId, f64, f64) -> f64) -> Result<DcResult, XrayError> {

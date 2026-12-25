@@ -534,38 +534,9 @@ fn evaluate(local: &[u8], size: usize) -> i32 {
         while y <= size_i - 7 {
             let at = |dy: i32| local[(y + dy) as usize * size + x];
             if at(0) != 0 && at(1) == 0 && at(2) != 0 && at(3) != 0 && at(4) != 0 && at(5) == 0 && at(6) != 0 {
-                let mut before_count = 0;
-                let mut b = y - 1;
-                while b >= y - 4 {
-                    if b < 0 {
-                        before_count = 4;
-                        break;
-                    }
-                    if local[b as usize * size + x] != 0 {
-                        break;
-                    }
-                    before_count += 1;
-                    b -= 1;
-                }
-                if before_count == 4 {
+                let light = |b: i32| local[b as usize * size + x] == 0;
+                if ((y - 4).max(0)..y).all(light) || (y + 7..(y + 11).min(size_i)).all(light) {
                     result += 40;
-                } else {
-                    let mut after_count = 0;
-                    let mut a = y + 7;
-                    while a <= y + 10 {
-                        if a >= size_i {
-                            after_count = 4;
-                            break;
-                        }
-                        if local[a as usize * size + x] != 0 {
-                            break;
-                        }
-                        after_count += 1;
-                        a += 1;
-                    }
-                    if after_count == 4 {
-                        result += 40;
-                    }
                 }
                 y += 3;
             }
@@ -577,38 +548,9 @@ fn evaluate(local: &[u8], size: usize) -> i32 {
         let mut x = 0i32;
         while x <= size_i - 7 {
             if local[r + x as usize..r + x as usize + 7] == H1011101 {
-                let mut before_count = 0;
-                let mut b = x - 1;
-                while b >= x - 4 {
-                    if b < 0 {
-                        before_count = 4;
-                        break;
-                    }
-                    if local[r + b as usize] != 0 {
-                        break;
-                    }
-                    before_count += 1;
-                    b -= 1;
-                }
-                if before_count == 4 {
+                let light = |b: i32| local[r + b as usize] == 0;
+                if ((x - 4).max(0)..x).all(light) || (x + 7..(x + 11).min(size_i)).all(light) {
                     result += 40;
-                } else {
-                    let mut after_count = 0;
-                    let mut a = x + 7;
-                    while a <= x + 10 {
-                        if a >= size_i {
-                            after_count = 4;
-                            break;
-                        }
-                        if local[r + a as usize] != 0 {
-                            break;
-                        }
-                        after_count += 1;
-                        a += 1;
-                    }
-                    if after_count == 4 {
-                        result += 40;
-                    }
                 }
                 x += 3;
             }
@@ -862,6 +804,11 @@ pub fn qrcode(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     let bitmask = apply_bitmask(&mut grid, size, ecc_level);
     symbol.option_1 = ecc_level as i32 + 1;
     add_format_info(&mut grid, size, ecc_level, bitmask);
+    write_symbol(symbol, &grid, size);
+    Ok(())
+}
+
+fn write_symbol(symbol: &mut Symbol, grid: &[u8], size: usize) {
     symbol.width = size;
     symbol.rows = size;
     for i in 0..size {
@@ -873,7 +820,6 @@ pub fn qrcode(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
         symbol.set_row_height(i, 1.0);
     }
     symbol.height = size as f32;
-    Ok(())
 }
 
 fn microqr_data(ecc_level: usize, version: usize, k: usize) -> usize {
@@ -1148,16 +1094,6 @@ pub fn microqr(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
     for i in (1..=7).rev() {
         grid[i * size + 8] |= ((format_full >> (i - 1)) & 0x01) as u8;
     }
-    symbol.width = size;
-    symbol.rows = size;
-    for i in 0..size {
-        for j in 0..size {
-            if grid[i * size + j] & 0x01 != 0 {
-                symbol.set_module(i, j);
-            }
-        }
-        symbol.set_row_height(i, 1.0);
-    }
-    symbol.height = size as f32;
+    write_symbol(symbol, &grid, size);
     Ok(())
 }

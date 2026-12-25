@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use super::sch_import_tests::{call, project, root_items};
+use super::sheet_fixture_tests::root_items;
+use super::sch_import_tests::{call, project, references};
 use super::Engine;
 use crate::sch::screen::SchItem;
 
@@ -86,17 +87,6 @@ fn a_rules_file_in_latin_1_is_read() {
     let errors = engine.load_errors();
     assert!(errors.iter().any(|error| error.contains(".kicad_dru") && error.contains("DRC runs without")), "{errors:?}");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn references(engine: &Engine) -> Vec<String> {
-    let doc = engine.design().documents()[0];
-    root_items(engine)
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(super::sch_create::shown_reference(engine.design(), doc, symbol)),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Coming from KiCad and Altium
 
-This page maps familiar KiCad 10 and Altium Designer workflows onto Kelvin. Use it to find where panels and tools live, switch to KiCad's shortcuts and mouse behavior, import Altium designs, and see how project files move between Kelvin and KiCad.
+Use KiCad's shortcuts and mouse controls, find the tools you know from Altium Designer, or [import a board or schematic](#import-a-board-or-schematic) from another editor.
 
 ## From KiCad
 
@@ -45,17 +45,47 @@ Kelvin preserves KiCad's formatting, field order, and rounding. KiCad 10 files f
 
 A project from an older KiCad version opens in Kelvin and saves in the KiCad 10 format, which older KiCad versions cannot open. With backups enabled, Kelvin saves a copy before the first write.
 
+KiCad 11 files (up to 11.0 RC1) open, edit and save in the KiCad 11 format. Kelvin works on them as it does on KiCad 10 files: items that are new in KiCad 11, such as ellipses, line endings and geometric constraints, are not drawn or checked, but they stay in the file. A footprint scaled to another size cannot be opened yet.
+
 To go back to KiCad 10, open the same project files in KiCad 10. Every intentional difference from KiCad 10.0.8 is listed in [deviations.md](https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md). Because Kelvin and KiCad can flag different items on the same design, run checks in both before fabricating an important board.
+
+## Import a board or schematic
+
+Start with an empty project. **Importing replaces the current board or schematic.** For KiCad files, use **Open** instead.
+
+- In the **board editor**, choose **File**, then **Import**, then **Import Non-KiCad Board File...**. Check the layer mapping before you continue.
+- In the **schematic editor**, choose **File**, then **Import**, then **Non-KiCad Schematic...**.
+
+Kelvin saves the imported design in KiCad format. Check the nets, layers and design rules before sending a board to fabrication.
+
+### Files by editor
+
+| Source | Board | Schematic |
+| --- | --- | --- |
+| Allegro | `.brd` | – |
+| Altium Designer | `.PcbDoc` | `.SchDoc` |
+| CADSTAR | `.cpa` | `.csa` |
+| CircuitMaker | `.CMPcbDoc` | – |
+| CircuitStudio | `.CSPcbDoc` | – |
+| EAGLE | `.brd` | `.sch` |
+| EasyEDA | `.json`, `.zip` | `.json` |
+| EasyEDA Pro | `.epro`, `.zip` | `.epro`, `.zip` |
+| Fabmaster | `.fab`, `.txt` | – |
+| gEDA | `.pcb` | `.sch` |
+| LTspice | – | `.asc` |
+| PADS | `.asc` | `.txt` |
+| P-CAD | `.pcb` (ASCII) | – |
+| SolidWorks PCB | `.SWPcbDoc` | – |
+
+The EasyEDA importers also read JLCEDA files, and the gEDA importer reads Lepton EDA files.
+
+For PADS Logic, use a `.txt` file. The schematic editor treats `.asc` files as LTspice schematics.
 
 ## From Altium Designer
 
-Kelvin imports Altium schematics and boards, and the terminology maps closely.
-
 ### Open an Altium design
 
-In the schematic editor, choose **File > Import > Non-KiCad Schematic...**. In the board editor, choose **File > Import > Import Non-KiCad Board File...**. From a shell, run `kelvin pcb import` to convert a board file.
-
-Kelvin also imports Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS, and P-CAD files. Inspect every imported design carefully: the importer maps Altium objects and rules to KiCad's model, and some rules have no KiCad equivalent.
+[Import the board and schematic](#import-a-board-or-schematic) from your `.PcbDoc` and `.SchDoc` files. You can also run `kelvin pcb import` from a shell to convert a board. Check your rules after import. Some Altium rules have no KiCad equivalent.
 
 ### Terms
 

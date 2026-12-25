@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 
 use kelvin_ax::access::Level;
@@ -29,7 +29,7 @@ pub(super) mod level;
 mod follow;
 mod observe;
 mod outside;
-mod practice;
+pub(super) mod owner;
 mod review;
 pub(super) use review::RunCard;
 mod seen;
@@ -39,11 +39,13 @@ pub(super) mod show_scenes;
 mod sheet_ghost;
 mod wire;
 pub use sheet_ghost::SheetGhost;
-pub use wire::{Event, Listening, PORT_VAR, Token, listen, port};
+#[cfg(test)]
+pub(crate) use wire::Seat;
+pub use wire::{Asked, Event, Listening, PORT_VAR, Token, listen, port};
+use owner::{Answer, End, Owner, Owners};
 
 const SUMMARY_COMMANDS: usize = 4;
 type Previewed = Result<(kelvin_engine::core::Diff, HashSet<Kiid>, Vec<std::path::PathBuf>), kelvin_engine::core::BatchError>;
-const OTHER_PROJECT: &str = "the user opened another project; the call did not finish on it, so run it again";
 const WIRE_NAMES: [&str; 8] = ["execute", "plugin", "vcs", "project", "preview_batch", "redo", "apply_batch", observe::OBSERVE];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +65,7 @@ pub struct Pending {
     pub bounds: Option<(V2, V2)>,
     pub was: Option<Option<(V2, V2)>>,
     pub named: Option<Out>,
-    pub reply: Option<Sender<Result<Value, String>>>,
+    pub reply: Option<Answer>,
 }
 
 #[derive(Default)]
@@ -82,29 +84,29 @@ pub struct Agents {
     next_run: u64,
     views: Views,
     docs: Vec<Doc>,
-    cancelled: Arc<Mutex<Vec<u64>>>,
-    running_session: Option<u64>,
-    running: Option<JoinHandle<Views>>,
-    queued: VecDeque<Event>,
-    project: Arc<Mutex<u64>>,
+    pub(crate) owners: Arc<Owners>,
+    running: Option<Running>,
+    queued: VecDeque<Asked>,
     named: Vec<String>,
     pub(super) wake_window: Option<Waker>,
-    denied: Vec<u64>,
-    stopped_runs: Vec<String>,
-    levels: BTreeMap<u64, level::SessionLevel>,
     bound: BTreeMap<u64, bound::Binding>,
     now: f64,
     seen: stale::SeenBy,
     pub(super) pointing: Option<show::Pointing>,
 }
 
+struct Running {
+    session: u64,
+    ending: Arc<owner::Ending>,
+    job: JoinHandle<Views>,
+}
 
 pub(super) struct Proposing {
     session: u64,
     calls: Vec<Call>,
     asked: Option<Vec<Call>>,
     named: Option<Out>,
-    reply: Sender<Result<Value, String>>,
+    reply: Answer,
     revision: u64,
     preview: JoinHandle<Previewed>,
 }
@@ -119,39 +121,18 @@ impl Agents {
     pub(crate) fn listening(&mut self, listening: Listening) {
         self.port = Some(listening.port);
         self.token = Some(listening.token);
+        self.owners = listening.owners;
         self.events = Some(listening.events);
     }
 
-    pub(crate) fn serves(&self, event: &Event) -> bool {
-        event.session().is_some_and(|session| self.sessions.iter().any(|known| known.0 == session))
+    pub(crate) fn serves(&self, session: u64) -> bool {
+        self.sessions.iter().any(|known| known.0 == session)
     }
 
-    pub(crate) fn denies(&self, event: &Event) -> bool {
-        match event {
-            Event::Connected { run: Some(run), .. } => self.stopped_runs.contains(run),
-            _ => event.session().is_some_and(|session| self.denied.contains(&session)),
+    pub(crate) fn seat(&mut self, session: u64, name: &str) {
+        if self.owners.join(session, None, None).is_ok() {
+            self.sessions.push((session, name.to_owned(), 0.0));
         }
-    }
-
-    pub(crate) fn deny(&mut self, run: &str, sessions: &[u64]) {
-        self.stopped_runs.push(run.to_owned());
-        self.denied.extend(sessions);
-        self.sessions.retain(|known| !sessions.contains(&known.0));
-    }
-
-    pub(crate) fn turn_away(&mut self, event: Event) {
-        match event {
-            Event::Connected { session, .. } => self.denied.push(session),
-            Event::Call { reply, .. } => {
-                let _ = reply.send(Err("the user stopped this agent in Kelvin; it can do nothing more".into()));
-            }
-            Event::Cancel { .. } => {}
-            Event::Disconnected { session } => self.denied.retain(|known| *known != session),
-        }
-    }
-
-    pub(crate) fn queue(&mut self, event: Event) {
-        self.queued.push_back(event);
     }
 
     pub(crate) fn waits_for_review(&self) -> Option<&str> {
@@ -235,22 +216,20 @@ impl State {
         }
         match listen(port, dir, waker) {
             Ok(listening) => {
-                listening.token.refuse_new(self.tour.is_some());
                 self.agents.listening(listening);
+                if self.tour.is_some() {
+                    self.agents.owners.retire(|_| true, End::Practice);
+                }
             }
             Err(error) if !cfg!(test) => eprintln!("kelvin: agents cannot attach on port {port}: {error}"),
             Err(_) => {}
         }
     }
 
-    pub(crate) fn agents_practice(&self, on: bool) {
-        self.agents.token.iter().for_each(|token| token.refuse_new(on));
-    }
-
     pub(crate) fn owns_agent_event(&self, event: &Event) -> bool {
         match event {
             Event::Connected { run: Some(run), .. } => super::agentbar::holds_run(self, run),
-            _ => self.agents.serves(event),
+            _ => self.agents.serves(event.session()),
         }
     }
 
@@ -260,169 +239,163 @@ impl State {
             self.retiring_listener = None;
             self.start_agent_listener();
         }
-        let mut changed = self.agent_joined(false);
-        let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
-        changed |= !fresh.is_empty();
-        for event in fresh {
-            match super::workspace::route_agent_event(self, event) {
-                Some(Event::Cancel { session }) => self.agent_cancel(session),
-                Some(event) => self.agents.queued.push_back(event),
-                None => {}
-            }
-        }
-        let mut queued: VecDeque<Event> = VecDeque::new();
-        for event in std::mem::take(&mut self.agents.queued) {
-            match event {
-                Event::Cancel { session } => {
-                    self.agent_cancel(session);
-                    changed = true;
-                }
-                other => queued.push_back(other),
-            }
-        }
-        self.agents.queued = queued;
+        let mut changed = self.agent_joined(false) | self.agent_arrivals();
+        changed |= self.settle_ended() | self.stop_ended_script();
         while self.agents.running.is_none() {
-            let Some(event) = self.agents.queued.pop_front() else { break };
-            match event {
-                Event::Connected { session, name, run, level } => {
-                    self.agents.levels.insert(session, level::SessionLevel::asked(level));
-                    if self.engine.is_some() {
-                        super::agentbar::follow_project(self);
-                        let effective = self.level_of(session);
-                        self.agent_bar.level = effective;
-                    }
-                    let taken = self.agents.named.iter().filter(|known| **known == name).count();
-                    self.agents.named.push(name.clone());
-                    let shown = if taken == 0 { name } else { format!("{name} {}", taken + 1) };
-                    self.agents.sessions.push((session, shown, self.ui.now));
-                    super::agentbar::joined(self, session, run.as_deref());
-                }
-                Event::Disconnected { session } => self.agent_left(session),
-                Event::Cancel { session } => self.agent_cancel(session),
-                Event::Call { session, tool, args, reply } => {
-                    let steps = observe::steps(&tool, &args);
-                    let activity = steps.last().map_or_else(|| super::agent::activity(&tool, &args), |(tool, args)| super::agent::activity(tool, args));
-                    if let Some(s) = self.agents.sessions.iter().position(|s| s.0 == session) {
-                        let entry = self.agents.sessions.remove(s);
-                        self.agents.sessions.push(entry);
-                    }
-                    self.doc.agent.session = None;
-                    for (tool, args) in steps {
-                        super::agentbar::called(self, session, tool, args);
-                    }
-                    self.agent_status(activity);
-                    self.agent_call(session, &tool, &args, reply);
-                }
+            let Some(Asked { session, tool, args, reply }) = self.agents.queued.pop_front() else { break };
+            let steps = observe::steps(&tool, &args);
+            let activity = steps.last().map_or_else(|| super::agent::activity(&tool, &args), |(tool, args)| super::agent::activity(tool, args));
+            if let Some(s) = self.agents.sessions.iter().position(|s| s.0 == session) {
+                let entry = self.agents.sessions.remove(s);
+                self.agents.sessions.push(entry);
             }
+            self.doc.agent.session = None;
+            for (tool, args) in steps {
+                super::agentbar::called(self, session, tool, args);
+            }
+            self.agent_status(activity);
+            self.agent_call(session, &tool, &args, reply);
         }
         changed |= self.review_tick() | self.proposal_tick() | self.ghost_tick() | self.sheet_ghost_tick();
-        if let Some(last) = self.agents.sessions.last() {
-            if self.doc.agent.session.is_none() {
-                self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
-            }
-        } else {
-            self.doc.agent.session = None;
+        if self.shown_agent().is_none() {
+            self.doc.agent.session = self.agents.sessions.last().map(|last| AgentSession { id: last.0, name: last.1.clone(), activity: "Attached".into(), elapsed_s: 0 });
         }
         changed
     }
 
+    pub(super) fn agent_arrivals(&mut self) -> bool {
+        let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
+        let any = !fresh.is_empty();
+        for event in fresh {
+            if let Some(event) = super::workspace::route_agent_event(self, event) {
+                self.agent_event(event);
+            }
+        }
+        any
+    }
+
+    fn shown_agent(&self) -> Option<u64> {
+        let shown = self.doc.agent.session.as_ref()?.id;
+        self.agents.sessions.iter().any(|known| known.0 == shown).then_some(shown)
+    }
+
     fn agent_joined(&mut self, wait: bool) -> bool {
-        let Some(running) = self.agents.running.take_if(|running| wait || running.is_finished()) else { return false };
-        if let Ok(views) = running.join() {
+        let Some(running) = self.agents.running.take_if(|running| wait || running.job.is_finished()) else { return false };
+        if let Ok(views) = running.job.join() {
             self.agents.views = views;
         }
-        self.agents.running_session = None;
         true
     }
 
-    fn agent_cancel(&mut self, session: u64) {
-        if let Some(pending) = self.agents.pending.take_if(|pending| pending.session == session) {
-            if matches!(pending.change, Change::Write) {
-                self.cancel_agent_run(session);
-            }
-            let author = pending.author.clone();
-            self.doc.agent.proposal = None;
-            if let Some(reply) = pending.reply {
-                let _ = reply.send(Err("cancelled by the client".to_owned()));
-            }
-            self.say(Kind::Info, "The agent withdrew its proposal.", format!("{author} withdrew a proposal; the design is as it was."));
-            match pending.change {
-                Change::Parked(change) if !change.on_board.is_empty() => self.rebuild_board(BoardChange::Items(change.on_board)),
-                _ => self.rebuild_sheet(),
-            }
-            return;
-        }
-        if let Some(proposing) = self.agents.proposing.take_if(|proposing| proposing.session == session) {
-            let _ = proposing.reply.send(Err("cancelled by the client".to_owned()));
-            return;
-        }
-        if let Some(at) = self.agents.queued.iter().position(|event| matches!(event, Event::Call { session: queued, .. } if *queued == session)) {
-            if let Some(Event::Call { reply, .. }) = self.agents.queued.remove(at) {
-                let _ = reply.send(Err("cancelled by the client".to_owned()));
-            }
-            return;
-        }
-        self.cancel_agent_run(session);
-        if self.agents.running_session == Some(session) {
-            let mut cancelled = self.agents.cancelled.lock().unwrap_or_else(PoisonError::into_inner);
-            if !cancelled.contains(&session) {
-                cancelled.push(session);
-            }
+    pub(crate) fn agent_event(&mut self, event: Event) {
+        match event {
+            Event::Call(asked) => self.agents.queued.push_back(asked),
+            Event::Connected { session, name, run } => self.agent_arrived(session, name, run.as_deref()),
+            Event::Disconnected { session } => self.agent_left(session),
         }
     }
 
+    fn agent_arrived(&mut self, session: u64, name: String, run: Option<&str>) {
+        if self.agents.owners.get(session).is_none_or(|owner| owner.dismissed()) {
+            return;
+        }
+        if self.engine.is_some() {
+            super::agentbar::follow_project(self);
+            self.agent_bar.level = self.level_of(session);
+        }
+        let taken = self.agents.named.iter().filter(|known| **known == name).count();
+        self.agents.named.push(name.clone());
+        let shown = if taken == 0 { name } else { format!("{name} {}", taken + 1) };
+        self.agents.sessions.push((session, shown, self.ui.now));
+        super::agentbar::joined(self, session, run);
+    }
+
+    pub(crate) fn retire_agents(&mut self, whom: impl Fn(&Owner) -> bool, why: End) {
+        self.agents.owners.retire(whom, why);
+        self.settle_ended();
+        self.workspace.parked_mut().for_each(|tab| {
+            tab.settle_ended();
+        });
+    }
+
+    pub(super) fn settle_ended(&mut self) -> bool {
+        let waited = self.agents.queued.len();
+        self.agents.queued.retain(|asked| !asked.reply.refused());
+        let proposing = self.agents.proposing.take_if(|proposing| proposing.reply.refused()).is_some();
+        let ended = |pending: &Pending| pending.reply.as_ref().is_some_and(Answer::refused);
+        let pending = self.agents.pending.take_if(|pending| ended(pending));
+        let dropped = pending.is_some();
+        if let Some(Pending { change, author, reply, .. }) = pending {
+            self.doc.agent.proposal = None;
+            match reply.and_then(|reply| reply.ending.why()) {
+                Some(End::Cancelled) => self.say(Kind::Info, "The agent withdrew its proposal.", format!("{author} withdrew a proposal; the design is as it was.")),
+                Some(End::Left) => self.say(Kind::Info, "The agent left", format!("{author} disconnected; its proposal was dropped.")),
+                _ => self.say(Kind::Info, "Proposal dropped", format!("{author} was stopped; the design is as it was.")),
+            }
+            match change {
+                Change::Parked(change) if !change.on_board.is_empty() => self.rebuild_board(BoardChange::Items(change.on_board)),
+                _ => self.rebuild_sheet(),
+            }
+        }
+        self.answer_ended_tests() | proposing | dropped | (waited != self.agents.queued.len())
+    }
+
+    pub(super) fn agents_at_work(&self) -> Option<Vec<u64>> {
+        let working = self.agents.owners.working();
+        (!working.is_empty() || self.agent_bar.running.is_some() || self.workspace.parked().any(|tab| tab.agent_bar.running.is_some())).then_some(working)
+    }
+
     pub(super) fn stop_agent(&mut self) {
-        if self.agent_bar.running.is_some() || self.agent_bar.warm.is_some() {
+        if let Some(working) = self.agents_at_work() {
+            self.retire_agents(|owner| working.contains(&owner.session), End::Stopped);
+            self.dismiss_agents(&working);
+            self.workspace.parked_mut().for_each(|tab| tab.dismiss_agents(&working));
+        } else if self.agent_bar.warm.is_some() {
             super::agentbar::stop(self);
-        } else if let Some(&(session, _, _)) = self.agents.sessions.last() {
-            self.agents.denied.push(session);
-            self.agent_cancel(session);
+        } else if let Some(session) = self.shown_agent().or_else(|| self.agents.sessions.last().map(|last| last.0)) {
+            self.retire_agents(|owner| owner.session == session, End::Stopped);
             self.agent_left(session);
         }
     }
 
+    fn dismiss_agents(&mut self, sessions: &[u64]) {
+        if self.agent_bar.running.is_some() || sessions.iter().any(|session| super::agentbar::serves_run(self, *session)) {
+            super::agentbar::stop(self);
+        }
+        sessions.iter().for_each(|session| self.agent_left(*session));
+    }
+
     fn agent_left(&mut self, session: u64) {
         self.agents.sessions.retain(|s| s.0 != session);
-        self.agents.levels.remove(&session);
         self.agents.bound.remove(&session);
         self.agents.seen.remove(&session);
-        self.cancel_agent_run(session);
-        self.drop_proposal_in_flight(Some(&[session]), "the agent left");
-        if let Some(pending) = self.agents.pending.take_if(|pending| pending.session == session) {
-            self.doc.agent.proposal = None;
-            self.say(Kind::Info, "The agent left", format!("{} disconnected; its proposal was dropped.", pending.author));
-            match pending.change {
-                Change::Parked(change) if !change.on_board.is_empty() => self.rebuild_board(BoardChange::Items(change.on_board)),
-                _ => self.rebuild_sheet(),
-            }
-        }
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
+        if self.engine.is_some() {
+            self.agent_arrivals();
+        }
         self.agents.run_card = None;
         super::agentbar::stop(self);
-        *self.agents.project.lock().unwrap_or_else(PoisonError::into_inner) += 1;
-        self.agents.running = None;
-        self.agents.running_session = None;
-        self.agents.cancelled.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        if let Some(running) = self.agents.running.take() {
+            running.ending.end(End::Project);
+        }
         self.agents.views = Views::default();
         self.agents.seen.clear();
         self.agents.pointing = None;
-        for event in std::mem::take(&mut self.agents.queued) {
-            match event {
-                Event::Call { reply, .. } => {
-                    let _ = reply.send(Err(OTHER_PROJECT.into()));
-                }
-                other => self.agents.queued.push_back(other),
-            }
+        for asked in self.agents.queued.drain(..) {
+            asked.reply.ending.end(End::Project);
+            asked.reply.refused();
         }
-        self.drop_proposal_in_flight(None, "the user opened another project; the proposal was dropped");
+        self.drop_proposal_in_flight("the user opened another project; the proposal was dropped");
         if let Some(pending) = self.agents.pending.take() {
             self.doc.agent.proposal = None;
             if let Some(reply) = pending.reply {
                 let _ = reply.send(Err(refused(pending.named, "the user opened another project; the proposal was dropped", "summary shows the project that is open now")));
             }
         }
+        let here: Vec<u64> = self.agents.sessions.iter().map(|known| known.0).collect();
+        self.retire_agents(|owner| here.contains(&owner.session), End::Project);
     }
 
     fn agent_name(&self, session: u64) -> String {
@@ -432,13 +405,12 @@ impl State {
     pub fn agent_status(&mut self, activity: String) {
         if let Some(last) = self.agents.sessions.last() {
             let elapsed_s = (self.ui.now - last.2).max(0.0) as u32;
-            self.doc.agent.session = Some(AgentSession { name: last.1.clone(), activity, elapsed_s });
+            self.doc.agent.session = Some(AgentSession { id: last.0, name: last.1.clone(), activity, elapsed_s });
         }
     }
 
-    fn agent_call(&mut self, session: u64, tool: &str, args: &Value, reply: Sender<Result<Value, String>>) {
-        if self.agents.denied.contains(&session) {
-            let _ = reply.send(Err("the user stopped this agent in Kelvin; it can do nothing more".into()));
+    fn agent_call(&mut self, session: u64, tool: &str, args: &Value, reply: Answer) {
+        if reply.refused() {
             return;
         }
         self.agent_joined(true);
@@ -501,6 +473,9 @@ impl State {
         if matches!(tool, "execute" | "plugin") {
             return self.plugin_agent_call(session, tool, args, reply);
         }
+        if outside::simulates(tool, args) {
+            return self.agent_simulates(session, tool, args.clone(), reply);
+        }
         let engine = self.engine.as_mut().expect("admission needs the open project");
         if TOOLS.iter().any(|def| def.name == tool) {
             return self.agent_tool(session, tool, args.clone(), reply);
@@ -538,7 +513,7 @@ impl State {
         let _ = reply.send(answer);
     }
 
-    fn agent_tool(&mut self, session: u64, tool: &str, mut args: Value, reply: Sender<Result<Value, String>>) {
+    fn agent_tool(&mut self, session: u64, tool: &str, mut args: Value, reply: Answer) {
         let name = self.agent_name(session);
         let author = Author::Agent { name: name.clone() };
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
@@ -593,7 +568,7 @@ impl State {
         let _ = reply.send(answer);
     }
 
-    fn agent_save_now(&mut self, session: u64, args: Value, reply: Sender<Result<Value, String>>) {
+    fn agent_save_now(&mut self, session: u64, args: Value, reply: Answer) {
         let name = self.agent_name(session);
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
         if let Some(card) = self.agents.run_card.as_ref().filter(|card| card.session == session) {
@@ -626,7 +601,7 @@ impl State {
         self.agents.pending = Some(Pending { project: self.project_key(), session, asked: Vec::new(), author, revision, change: Change::Write, changed: HashSet::new(), bounds: None, was: None, named: None, reply: None });
     }
 
-    fn propose_file_call(&mut self, session: u64, tool: &str, args: Value, reply: Sender<Result<Value, String>>) {
+    fn propose_file_call(&mut self, session: u64, tool: &str, args: Value, reply: Answer) {
         if self.agents.pending.is_some() || self.agents.proposing.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
@@ -650,7 +625,7 @@ impl State {
         self.agents.pending = Some(Pending { project: self.project_key(), session, asked: Vec::new(), author, revision, change: Change::File(tool.into(), args), changed: HashSet::new(), bounds: None, was: None, named, reply: Some(reply) });
     }
 
-    fn settle_file_call(&mut self, session: u64, tool: &str, args: Value, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, accept: bool) {
+    fn settle_file_call(&mut self, session: u64, tool: &str, args: Value, reply: Option<Answer>, named: Option<Out>, accept: bool) {
         let reply = reply.expect("a file operation carries its reply");
         if !accept {
             let _ = reply.send(Err(refused(named, "the user did not accept the file operation", "ask the user what to change, or propose something else")));
@@ -671,7 +646,7 @@ impl State {
         }
     }
 
-    fn apply_agent_now(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
+    fn apply_agent_now(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Answer) {
         let author = self.agent_name(session);
         self.start_run_step(session);
         let described = describe(&calls);
@@ -692,7 +667,7 @@ impl State {
         }
     }
 
-    fn agent_start(&mut self, session: u64, tool: &str, args: Value, reply: Sender<Result<Value, String>>) {
+    fn agent_start(&mut self, session: u64, tool: &str, args: Value, reply: Answer) {
         if self.agents.docs.is_empty() {
             self.agents.docs = kelvin_ax::codemode::docs();
         }
@@ -706,44 +681,27 @@ impl State {
         self.agent_away(session, reply, move |views, _| job(views).map(reply_value));
     }
 
-    fn agent_away(&mut self, session: u64, reply: Sender<Result<Value, String>>, job: impl FnOnce(&mut Views, &dyn Fn() -> bool) -> Result<Value, String> + Send + 'static) {
+    fn agent_away(&mut self, session: u64, reply: Answer, job: impl FnOnce(&mut Views, &dyn Fn() -> bool) -> Result<Value, String> + Send + 'static) {
         let mut views = std::mem::take(&mut self.agents.views);
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let project = self.agents.project.clone();
-        let cancelled = self.agents.cancelled.clone();
-        self.agents.running_session = Some(session);
-        let generation = move || *project.lock().unwrap_or_else(PoisonError::into_inner);
-        let started_on = generation();
-        let running = std::thread::Builder::new()
+        let ending = reply.ending.clone();
+        let job = std::thread::Builder::new()
             .name("kelvin-agent-call".into())
             .spawn(move || {
-                let cancelled = |consume| {
-                    let mut cancelled = cancelled.lock().unwrap_or_else(PoisonError::into_inner);
-                    let was = cancelled.contains(&session);
-                    if consume {
-                        cancelled.retain(|known| *known != session);
-                    }
-                    was
-                };
-                let answer = job(&mut views, &|| cancelled(false) || generation() != started_on);
-                let sent = if cancelled(true) {
-                    Err("cancelled by the client".to_owned())
-                } else if generation() != started_on {
-                    Err(OTHER_PROJECT.into())
-                } else {
-                    answer
-                };
-                let _ = reply.send(sent);
+                let answer = job(&mut views, &|| reply.ended());
+                if !reply.refused() {
+                    let _ = reply.send(answer);
+                }
                 if let Some(wake) = waker {
                     wake();
                 }
                 views
             })
             .expect("the agent call thread starts");
-        self.agents.running = Some(running);
+        self.agents.running = Some(Running { session, ending, job });
     }
 
-    pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>) {
+    pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Answer) {
         if self.agents.pending.is_some() || self.agents.proposing.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
@@ -793,13 +751,13 @@ impl State {
         true
     }
 
-    pub(crate) fn drop_proposal_in_flight(&mut self, sessions: Option<&[u64]>, cause: &str) {
-        if let Some(proposing) = self.agents.proposing.take_if(|proposing| sessions.is_none_or(|sessions| sessions.contains(&proposing.session))) {
+    pub(crate) fn drop_proposal_in_flight(&mut self, cause: &str) {
+        if let Some(proposing) = self.agents.proposing.take() {
             let _ = proposing.reply.send(Err(refused(proposing.named, cause, "ask the user what to do next")));
         }
     }
 
-    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Sender<Result<Value, String>>, preview: Previewed) {
+    fn proposed(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Answer, preview: Previewed) {
         let engine = self.engine.as_ref().expect("a proposal is made only with a project open");
         let sheets = self.sheets.as_ref();
         let preview = preview.map(|(diff, changed, targets)| {
@@ -916,6 +874,7 @@ impl State {
     }
 
     pub fn settle_proposal(&mut self, accept: bool) {
+        self.settle_ended();
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
         if pending.project != self.project_key() {
@@ -990,4 +949,4 @@ mod stale_tests;
 #[cfg(test)]
 mod project_tests;
 #[cfg(test)]
-mod no_design_tests;
+mod simulation_tests;

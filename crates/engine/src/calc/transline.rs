@@ -52,6 +52,10 @@ pub fn param(param: &'static str, bad: bool, level: Status) -> ParamStatus {
     }
 }
 
+pub fn output_input_levels(synthesis: bool) -> (Status, Status) {
+    if synthesis { (Status::Warning, Status::Error) } else { (Status::Error, Status::Warning) }
+}
+
 pub fn log2db() -> f64 {
     20.0 / 10f64.ln()
 }

@@ -4,7 +4,7 @@ Goal: every test earns its place (AGENTS.md, Verification). No product behaviour
 
 ## Batch 1 ready
 
-Commit: pending
+Commit: `66a903c35185b2feb3950c65d1aa54abf2654aa8` (checks green; merge this one)
 
 | Area | Main 2181a3621b | Batch 1 | Main reason for deletions |
 | --- | --- | --- | --- |
@@ -98,3 +98,32 @@ Kept, with no gate: IPC-D-356, report, footprint association, PCB BOM, the GenCA
 ### Not checked
 
 No whole suite ran on batch 1: the orchestrator runs the full round on the merged result. Two suite runs before the later commits had one app failure (`a_new_conversation_does_not_reuse_the_warm_agent`, Windows file in use) and one CLI failure (`dsl_lines_set_a_class_route_widen_and_rip_up_in_one_call_each`, deleted since).
+
+## Batch 2 ready (engine only)
+
+The orchestrator limited batch 2 to `crates/engine`; a second agent has the other crates. The branch merged 06745af513 first (6974a2029d).
+
+Engine tests: 3618 to 3290 (328 removed). Each commit after the merge has one verdict line for its groups.
+
+| Commit | Area |
+| --- | --- |
+| f2b0812509 | routing |
+| 51e90e7469 | board, footprint, symbol and setup commands |
+| 68517ad214 | core editing |
+| dc72df8ec8 | agent surface (`engine/src/ax`) |
+| 9c89650c4f | version control, cache, HTTP library, properties, simulator |
+| 2739a80bf0 | board and schematic commands |
+| 6748870dc7 | settings, small modules, geometry |
+| 47d56ea63d | importers, export, tests inside source files |
+| 6cf26729e4 | restores the two tests that `docs/deviations.md` names |
+| 8a7cbd02f4 | router and importer defaults |
+
+One removal in product code: `unregister_saver` of `vcs/history_savers.rs` (9c89650c4f). Only the deleted test called it.
+
+Not culled: the updater tests, sandbox and limit tests, release tests, TLA+ replay tests, KiCad QA ports whose cases differ from each other.
+
+No removed test hid a behaviour that does not work, as far as batch 2 saw.
+
+Checks on Linux (kelvin-4): `cargo check --workspace --all-targets`, test-bar, file-size, dup-fn, dead-pub, swallow, comments, theme-check: 0 problems. No whole suite ran; the orchestrator runs it after the merge.
+
+The PC ran `cargo check --workspace --all-targets` on the merged branch: it failed with three errors in Windows-only test code (`ACCESS` and `EXCEL` of `database/tests_odbc_files.rs`, the `PlatformSecretBackend` import of `oauth/tests.rs`), all removed by f2b0812509 as unused on Linux. They are restored, and the PC check returns 0.

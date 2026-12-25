@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::backplane;
 use kelvin_engine::core::{apply_loaded_net_settings, Call, Engine};
 use kelvin_engine::richio::write_text;
-use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
 use kelvin_engine::project::local_settings::LocalSettings;

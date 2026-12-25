@@ -9,6 +9,7 @@ use super::seg::Seg;
 use super::shape::{ARC_HIGH_DEF, ErrorLoc, FlipDirection};
 use super::shape_circle::ShapeCircle;
 use super::shape_line_chain::ShapeLineChain;
+use super::shape_nearest_points::keep_nearest;
 use super::shape_poly_set::ShapePolySet;
 use super::trigo::{calc_arc_center, calc_arc_center_angle, rotate_point_around, rotate_point_d_around};
 use super::util::ki_round;
@@ -348,6 +349,12 @@ impl ShapeArc {
         }
     }
 
+    fn nearest_from_stroke(&self, mut pt_a: V2, pt_b: V2, dist_sq: i64) -> (V2, V2, i64) {
+        pt_a += (pt_b - pt_a).resize(self.width() / 2);
+        let within = dist_sq < Seg::square(self.width() / 2);
+        (pt_a, pt_b, if within { 0 } else { pt_a.squared_distance(pt_b) })
+    }
+
     pub fn nearest_points_circle(&self, circle: &ShapeCircle) -> (V2, V2, i64) {
         if self.center() == circle.center() && self.radius() == circle.radius() as f64 {
             return (self.p0(), self.p0(), 0);
@@ -364,21 +371,10 @@ impl ShapeArc {
         for pt in [self.start, self.end, circle1.nearest_point(circle.center())] {
             if self.slice_contains_point(pt) {
                 let nearest_pt2 = circle2.nearest_point(pt);
-                let d = pt.squared_distance(nearest_pt2);
-                if d < dist_sq {
-                    dist_sq = d;
-                    pt_a = pt;
-                    pt_b = nearest_pt2;
-                }
+                keep_nearest(&mut dist_sq, pt, nearest_pt2, pt.squared_distance(nearest_pt2), &mut pt_a, &mut pt_b);
             }
         }
-        pt_a += (pt_b - pt_a).resize(self.width() / 2);
-        if dist_sq < Seg::square(self.width() / 2) {
-            dist_sq = 0;
-        } else {
-            dist_sq = pt_a.squared_distance(pt_b);
-        }
-        (pt_a, pt_b, dist_sq)
+        self.nearest_from_stroke(pt_a, pt_b, dist_sq)
     }
 
     pub fn nearest_points_seg(&self, seg: &Seg) -> (V2, V2, i64) {
@@ -393,40 +389,19 @@ impl ShapeArc {
         for pt in [seg.a, seg.b] {
             if self.slice_contains_point(pt) {
                 let nearest_pt = circle.nearest_point(pt);
-                let d = pt.squared_distance(nearest_pt);
-                if d < dist_sq {
-                    dist_sq = d;
-                    pt_a = nearest_pt;
-                    pt_b = pt;
-                }
+                keep_nearest(&mut dist_sq, nearest_pt, pt, pt.squared_distance(nearest_pt), &mut pt_a, &mut pt_b);
             }
         }
         for pt in [self.start, self.end] {
             let nearest_pt = seg.nearest_point(pt);
-            let d = pt.squared_distance(nearest_pt);
-            if d < dist_sq {
-                dist_sq = d;
-                pt_a = pt;
-                pt_b = nearest_pt;
-            }
+            keep_nearest(&mut dist_sq, pt, nearest_pt, pt.squared_distance(nearest_pt), &mut pt_a, &mut pt_b);
         }
         let seg_nearest_pt = seg.nearest_point(self.center());
         if self.slice_contains_point(seg_nearest_pt) {
             let circle_nearest_pt = circle.nearest_point(seg_nearest_pt);
-            let d = seg_nearest_pt.squared_distance(circle_nearest_pt);
-            if d < dist_sq {
-                dist_sq = d;
-                pt_a = seg_nearest_pt;
-                pt_b = circle_nearest_pt;
-            }
+            keep_nearest(&mut dist_sq, seg_nearest_pt, circle_nearest_pt, seg_nearest_pt.squared_distance(circle_nearest_pt), &mut pt_a, &mut pt_b);
         }
-        pt_a += (pt_b - pt_a).resize(self.width() / 2);
-        if dist_sq < Seg::square(self.width() / 2) {
-            dist_sq = 0;
-        } else {
-            dist_sq = pt_a.squared_distance(pt_b);
-        }
-        (pt_a, pt_b, dist_sq)
+        self.nearest_from_stroke(pt_a, pt_b, dist_sq)
     }
 
     pub fn nearest_points_arc(&self, arc: &ShapeArc) -> (V2, V2, i64) {
@@ -451,14 +426,9 @@ impl ShapeArc {
         let pts2 = [arc.p0(), arc.p1()];
         for &pt1 in &pts1 {
             for &pt2 in &pts2 {
-                let d = pt1.squared_distance(pt2);
-                if d < dist_sq {
-                    dist_sq = d;
-                    pt_a = pt1;
-                    pt_b = pt2;
-                    if dist_sq == 0 {
-                        return (pt_a, pt_b, dist_sq);
-                    }
+                keep_nearest(&mut dist_sq, pt1, pt2, pt1.squared_distance(pt2), &mut pt_a, &mut pt_b);
+                if dist_sq == 0 {
+                    return (pt_a, pt_b, dist_sq);
                 }
             }
         }
@@ -513,33 +483,18 @@ impl ShapeArc {
         let pt1_in_slice = self.slice_contains_point(pt1);
         let pt2_in_slice = arc.slice_contains_point(pt2);
         if pt1_in_slice && pt2_in_slice {
-            let d = pt1.squared_distance(pt2);
-            if d < dist_sq {
-                dist_sq = d;
-                pt_a = pt1;
-                pt_b = pt2;
-            }
+            keep_nearest(&mut dist_sq, pt1, pt2, pt1.squared_distance(pt2), &mut pt_a, &mut pt_b);
             adjust_for_arc_widths(&mut pt_a, &mut pt_b, &mut dist_sq);
             return (pt_a, pt_b, dist_sq);
         }
         if pt2_in_slice {
             for &pt in &pts1 {
-                let d = pt.squared_distance(pt2);
-                if d < dist_sq {
-                    dist_sq = d;
-                    pt_a = pt;
-                    pt_b = pt2;
-                }
+                keep_nearest(&mut dist_sq, pt, pt2, pt.squared_distance(pt2), &mut pt_a, &mut pt_b);
             }
         }
         if pt1_in_slice {
             for &pt in &pts2 {
-                let d = pt.squared_distance(pt1);
-                if d < dist_sq {
-                    dist_sq = d;
-                    pt_a = pt1;
-                    pt_b = pt;
-                }
+                keep_nearest(&mut dist_sq, pt1, pt, pt.squared_distance(pt1), &mut pt_a, &mut pt_b);
             }
         }
         adjust_for_arc_widths(&mut pt_a, &mut pt_b, &mut dist_sq);

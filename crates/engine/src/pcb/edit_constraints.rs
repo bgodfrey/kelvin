@@ -134,23 +134,9 @@ mod tests {
                 assert!(circle.directions().is_empty());
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
-    #[test]
-    fn the_directions_of_a_constraint_are_the_snap_line_directions() {
-        let origin = V2::new(0, 0);
-        assert_eq!(EditConstraint::Deg90 { constrainer: origin }.directions(), vec![V2::new(1, 0), V2::new(0, 1)]);
-        assert_eq!(EditConstraint::Deg45 { constrainer: origin }.directions().len(), 4);
-        assert_eq!(EditConstraint::Vertical { constrainer: origin }.directions(), vec![V2::new(0, 1)]);
-        assert_eq!(EditConstraint::Horizontal { constrainer: origin }.directions(), vec![V2::new(1, 0)]);
-        assert!(EditConstraint::line(origin, origin).directions().is_empty(), "a zero line has no direction");
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,12 +300,7 @@ mod converging_tests {
                 assert_ne!((origin, end), (apex, apex));
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
     #[test]

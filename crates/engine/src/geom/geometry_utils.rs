@@ -10,7 +10,7 @@ use super::shape_line_chain::ShapeLineChain;
 use super::shape_rect::ShapeRect;
 use super::shape_simple::ShapeSimple;
 use super::util::ki_round;
-use super::vector2d::{V2, V2D, V2L};
+use super::vector2d::{V2, V2L};
 
 const MIN_SEGCOUNT_FOR_CIRCLE: i32 = 8;
 
@@ -84,18 +84,6 @@ pub fn get_clamped_coords_l(coords: V2L, padding: u32) -> V2 {
     V2::new(coords.x.clamp(min, max) as i32, coords.y.clamp(min, max) as i32)
 }
 
-pub fn get_clamped_coords_d(coords: V2D, padding: u32) -> V2 {
-    let max = i32::MAX as f64 - padding as f64;
-    let min = -max;
-    V2::new(ki_round(coords.x.clamp(min, max)), ki_round(coords.y.clamp(min, max)))
-}
-
-pub fn is_vec2_safe_xy_d(v: V2D) -> bool {
-    let min = i32::MIN as f64;
-    let max = i32::MAX as f64;
-    v.x > min && v.x < max && v.y > min && v.y < max
-}
-
 fn clip_out_code(clip_box: &Box2I, x: i32, y: i32) -> i32 {
     let mut code = if y < clip_box.y() {
         2
@@ -146,18 +134,6 @@ pub fn clip_line(clip_box: &Box2I, x1: &mut i32, y1: &mut i32, x2: &mut i32, y2:
         }
     }
     false
-}
-
-pub fn box_hit_test_point(hitter: V2, hittee: &Box2I, accuracy: i32) -> bool {
-    hittee.inflated_by(accuracy).contains(hitter)
-}
-
-pub fn box_hit_test_box(hitter: &Box2I, hittee: &Box2I, hittee_contained: bool, accuracy: i32) -> bool {
-    let hitter = hitter.inflated_by(accuracy);
-    if hittee_contained {
-        return hitter.contains_box(hittee);
-    }
-    hitter.intersects(hittee)
 }
 
 pub fn box_hit_test_poly(hitter: &ShapeLineChain, hittee: &Box2I, hittee_contained: bool) -> bool {

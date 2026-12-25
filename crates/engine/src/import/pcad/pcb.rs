@@ -148,15 +148,13 @@ impl PcadPcb {
                 if self.ctx(doc).cb.kicad_layer(pcad_layer as i32)? == EDGE_CUTS {
                     let mut child = doc.children(index);
                     while let Some(item) = child {
-                        if doc.name(item).eq_ignore_ascii_case("boardOutlineObj") {
-                            if let Some(polygon) = doc.find(item, "enhancedPolygon") {
-                                let mut point = doc.children(polygon);
-                                while let Some(p) = point {
-                                    if doc.name(p).eq_ignore_ascii_case("polyPoint") {
-                                        self.add_outline_point(position(p));
-                                    }
-                                    point = doc.next(p);
+                        if doc.name(item).eq_ignore_ascii_case("boardOutlineObj") && let Some(polygon) = doc.find(item, "enhancedPolygon") {
+                            let mut point = doc.children(polygon);
+                            while let Some(p) = point {
+                                if doc.name(p).eq_ignore_ascii_case("polyPoint") {
+                                    self.add_outline_point(position(p));
                                 }
+                                point = doc.next(p);
                             }
                         }
                         if doc.name(item).eq_ignore_ascii_case("line") {
@@ -201,12 +199,10 @@ impl PcadPcb {
         if let Some(stackup) = doc.find(design, "layersStackup") {
             let mut at = doc.find(stackup, "layerStackupData");
             while let Some(index) = at {
-                if doc.name(index) == "layerStackupData" {
-                    if let Some(name) = doc.find(index, "layerStackupName") {
-                        doc.attribute(name, &mut layer_name);
-                        layer_name = layer_name.to_uppercase();
-                        self.layers_stackup.push((layer_name.clone(), -1));
-                    }
+                if doc.name(index) == "layerStackupData" && let Some(name) = doc.find(index, "layerStackupName") {
+                    doc.attribute(name, &mut layer_name);
+                    layer_name = layer_name.to_uppercase();
+                    self.layers_stackup.push((layer_name.clone(), -1));
                 }
                 at = doc.next(index);
             }
@@ -214,29 +210,27 @@ impl PcadPcb {
         let mut stackup_incomplete = false;
         let mut at = doc.find(design, "layerDef");
         while let Some(index) = at {
-            if doc.name(index).eq_ignore_ascii_case("layerDef") {
-                if let Some(type_node) = doc.find(index, "layerType") {
-                    let mut num = -1;
-                    if let Some(layer_num) = doc.find(index, "layerNum") {
-                        to_long(&doc.content(layer_num), &mut num);
-                    }
-                    let layer_type = trim_left(&doc.content(type_node));
-                    let is_signal_layer = layer_type.eq_ignore_ascii_case("Signal") || layer_type.eq_ignore_ascii_case("Plane");
-                    if num > 0 {
-                        doc.attribute(index, &mut layer_name);
-                        layer_name = layer_name.to_uppercase();
-                        let found = self.layers_stackup.iter().position(|(name, _)| layer_name.to_lowercase() == name.to_lowercase());
-                        match found {
-                            Some(at) if is_signal_layer => self.layers_stackup[at].1 = num,
-                            Some(at) => {
-                                self.layers_stackup.remove(at);
-                            }
-                            None if is_signal_layer => {
-                                stackup_incomplete = true;
-                                self.layers_stackup.push((layer_name.clone(), num));
-                            }
-                            None => {}
+            if doc.name(index).eq_ignore_ascii_case("layerDef") && let Some(type_node) = doc.find(index, "layerType") {
+                let mut num = -1;
+                if let Some(layer_num) = doc.find(index, "layerNum") {
+                    to_long(&doc.content(layer_num), &mut num);
+                }
+                let layer_type = trim_left(&doc.content(type_node));
+                let is_signal_layer = layer_type.eq_ignore_ascii_case("Signal") || layer_type.eq_ignore_ascii_case("Plane");
+                if num > 0 {
+                    doc.attribute(index, &mut layer_name);
+                    layer_name = layer_name.to_uppercase();
+                    let found = self.layers_stackup.iter().position(|(name, _)| layer_name.to_lowercase() == name.to_lowercase());
+                    match found {
+                        Some(at) if is_signal_layer => self.layers_stackup[at].1 = num,
+                        Some(at) => {
+                            self.layers_stackup.remove(at);
                         }
+                        None if is_signal_layer => {
+                            stackup_incomplete = true;
+                            self.layers_stackup.push((layer_name.clone(), num));
+                        }
+                        None => {}
                     }
                 }
             }
@@ -263,15 +257,13 @@ impl PcadPcb {
             let pn = trim(&pn);
             let mut at = doc.find(pattern, "patternGraphicsRef");
             while let Some(index) = at {
-                if doc.name(index).eq_ignore_ascii_case("patternGraphicsRef") {
-                    if let Some(graphics_name) = doc.find(index, "patternGraphicsNameRef") {
-                        doc.attribute(graphics_name, &mut prop_value);
-                        if prop_value == pn {
-                            t1 = index;
-                            nnew = n.clone();
-                            n = format!("{n} {}", trim(&value.text));
-                            break;
-                        }
+                if doc.name(index).eq_ignore_ascii_case("patternGraphicsRef") && let Some(graphics_name) = doc.find(index, "patternGraphicsNameRef") {
+                    doc.attribute(graphics_name, &mut prop_value);
+                    if prop_value == pn {
+                        t1 = index;
+                        nnew = n.clone();
+                        n = format!("{n} {}", trim(&value.text));
+                        break;
                     }
                 }
                 at = doc.next(index);
@@ -390,10 +382,8 @@ impl PcadPcb {
                 continue;
             }
             for item in &mut fp.items {
-                if let Component::Pad(pad) = item {
-                    if !pad.is_via() && pad.base.name.text == pin_ref {
-                        pad.base.net = net_name.to_string();
-                    }
+                if let Component::Pad(pad) = item && !pad.is_via() && pad.base.name.text == pin_ref {
+                    pad.base.net = net_name.to_string();
                 }
             }
         }

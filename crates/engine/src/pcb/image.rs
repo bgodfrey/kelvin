@@ -26,20 +26,10 @@ impl Parser<'_> {
     pub fn parse_reference_image(&mut self) -> Result<ReferenceImage> {
         let mut image =
             ReferenceImage { pos: V2::default(), layer: F_CU, scale: 1.0, locked: false, data: String::new(), uuid: Kiid::random(), transform_origin_offset: V2::default() };
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             match self.lx.text() {
-                "at" => {
-                    image.pos = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
-                "layer" => {
-                    image.layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "at" => image.pos = self.closing(Self::parse_xy_values)?,
+                "layer" => image.layer = self.closing(Self::parse_board_item_layer)?,
                 "scale" => {
                     let scale = self.parse_double("image scale factor")?;
                     if scale > 0.0 && scale.is_finite() {
@@ -65,10 +55,7 @@ impl Parser<'_> {
                     }
                     image.data = data;
                 }
-                "locked" => {
-                    image.locked = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "locked" => image.locked = self.closing(Self::parse_bool)?,
                 "uuid" => image.uuid = self.parse_uuid()?,
                 _ => return Err(self.lx.expecting("at, layer, scale, data, locked or uuid")),
             }

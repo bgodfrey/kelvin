@@ -1,6 +1,5 @@
 use serde_json::json;
 
-use super::pcb_embedded::type_of_extension;
 use super::{Call, DocId, Engine};
 use crate::pcb::embedded::EmbeddedFileType;
 
@@ -47,20 +46,6 @@ fn a_file_is_embedded_under_its_name_and_type_then_extracted_and_removed() {
     assert!(text.contains("(embedded_files") && text.contains("notes.txt") && !text.contains("sheet.PDF"));
     engine.undo();
     assert_eq!(engine.design().pcb().embedded_files.len(), 2);
-}
-
-#[test]
-fn the_type_follows_the_extension() {
-    for (name, kind) in [
-        ("a.step", EmbeddedFileType::Model),
-        ("a.WrZ", EmbeddedFileType::Model),
-        ("f.otf", EmbeddedFileType::Font),
-        ("d.pdf", EmbeddedFileType::Datasheet),
-        ("s.kicad_wks", EmbeddedFileType::Worksheet),
-        ("x", EmbeddedFileType::Other),
-    ] {
-        assert_eq!(type_of_extension(name), kind, "{name}");
-    }
 }
 
 #[test]

@@ -10,9 +10,9 @@ use super::common::{FillType, LibId, LineStyle, Stroke, default_line_width};
 use super::field::{FieldId, FieldParent};
 use super::items::{Bitmap, BusAlias, BusEntry, Group, Junction, Line, LineLayer, NoConnect, RuleArea, Table, base64_decode, png_ppi};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, keep_upright, set_spin_style};
-use super::lib_read::move_rectangle_to;
+use super::lib_read::{move_rectangle_to, place_text_box};
 use super::read::{
-    R, bool_arg, child_lists, color_args, convert_to_new_overbar_notation, expect_list, f64_arg, int_arg, iu_arg,
+    R, bool_arg, child_lists, lists_named, color_args, convert_to_new_overbar_notation, expect_list, f64_arg, int_arg, iu_arg,
     maybe_absent_bool, parse_err, parse_fill, parse_stroke, string_arg, token, xy_arg,
 };
 use super::sch_read::{SchReader, child_lists_from};
@@ -127,11 +127,8 @@ impl SchReader {
             let child = child?;
             match child.name() {
                 "pts" => {
-                    for point in child_lists(child) {
+                    for point in lists_named(child, 0, "xy") {
                         let point = point?;
-                        if point.name() != "xy" {
-                            return Err(parse_err(point.span.start, "Expecting xy"));
-                        }
                         polyline.points.push(xy_arg(point, 0)?);
                     }
                 }
@@ -411,26 +408,19 @@ impl SchReader {
     pub(super) fn parse_text_box(&mut self, list: &List<'_>, cell: bool) -> R<TextBox> {
         let mut text_box = if cell { TextBox::new_cell(Kiid::random()) } else { TextBox::new(TextBoxLayer::Notes, Kiid::random()) };
         text_box.text.text = string_arg(list, 0)?;
-        let (mut pos, mut end, mut size) = (V2::ZERO, V2::ZERO, V2::ZERO);
-        let (mut found_end, mut found_size, mut found_margins) = (false, false, false);
+        let (mut pos, mut end, mut size, mut found_margins) = (V2::ZERO, None, None, false);
         let mut stroke = default_stroke();
         for child in child_lists_from(list, 1) {
             let child = child?;
             match child.name() {
                 "exclude_from_sim" => text_box.excluded_from_sim = bool_arg(child, 0)?,
                 "start" => pos = xy_arg(child, 0)?,
-                "end" => {
-                    end = xy_arg(child, 0)?;
-                    found_end = true;
-                }
+                "end" => end = Some(xy_arg(child, 0)?),
                 "at" => {
                     pos = xy_arg(child, 0)?;
                     text_box.text.angle = f64_arg(child, 2)?;
                 }
-                "size" => {
-                    size = xy_arg(child, 0)?;
-                    found_size = true;
-                }
+                "size" => size = Some(xy_arg(child, 0)?),
                 "span" if cell => text_box.span = Some((int_arg(child, 0)?, int_arg(child, 1)?)),
                 "stroke" => {
                     parse_stroke(child, &mut stroke)?;
@@ -449,18 +439,7 @@ impl SchReader {
                 _ => return Err(parse_err(child.span.start, "Expecting at, size, stroke, fill, effects or uuid")),
             }
         }
-        text_box.end = text_box.end + (pos - text_box.start);
-        text_box.start = pos;
-        if found_end {
-            text_box.end = end;
-        } else if found_size {
-            text_box.end = pos + size;
-        } else {
-            return Err(parse_err(list.span.start, "Expecting size"));
-        }
-        if !found_margins {
-            text_box.margins = [text_box.legacy_text_margin(); 4];
-        }
+        place_text_box(list, &mut text_box, pos, end, size, found_margins)?;
         Ok(text_box)
     }
 
@@ -484,11 +463,8 @@ impl SchReader {
                     }
                 }
                 "cells" => {
-                    for cell in child_lists(child) {
+                    for cell in lists_named(child, 0, "table_cell") {
                         let cell = cell?;
-                        if cell.name() != "table_cell" {
-                            return Err(parse_err(cell.span.start, "Expecting table_cell"));
-                        }
                         table.cells.push(self.parse_text_box(cell, true)?);
                     }
                 }

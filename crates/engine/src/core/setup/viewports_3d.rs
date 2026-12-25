@@ -10,7 +10,7 @@ use super::super::CommandError;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::refuse_unknown;
+use super::{first_of_each_name, refuse_unknown};
 
 const FIELDS: [&str; 17] = ["name", "xx", "xy", "xz", "xw", "yx", "yy", "yz", "yw", "zx", "zy", "zz", "zw", "wx", "wy", "wz", "ww"];
 
@@ -37,12 +37,9 @@ fn viewports_3d_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let mut viewports: Vec<Viewport3d> = Vec::new();
     for (row, item) in items.iter().enumerate() {
         refuse_unknown(item, &FIELDS, &format!("viewports[{row}]"))?;
-        let viewport = Viewport3d::from_json(item).ok_or_else(refused)?;
-        if !viewports.iter().any(|existing| existing.name == viewport.name) {
-            viewports.push(viewport);
-        }
+        viewports.push(Viewport3d::from_json(item).ok_or_else(refused)?);
     }
-    viewports.sort_by(|a, b| a.name.cmp(&b.name));
+    let viewports = first_of_each_name(viewports, |viewport| &viewport.name);
     let value = Value::Array(viewports.iter().map(Viewport3d::to_json).collect());
     commit.edit_project(|file| {
         file.set(PATH, value);

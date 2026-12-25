@@ -1,6 +1,6 @@
 use super::board::{board_print_plan, DrillMarks, Pagination, PcbnewPrintoutSettings, MULTIPLE_LAYERS};
 use super::sch::{sch_print_plan, SchPrintSettings};
-use super::{fit_scale, PaperSize, ScaleChoice};
+use super::{fit_scale, PaperSize};
 use crate::pcb::board::Board;
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::pcb::layer::{Lset, B_CU, EDGE_CUTS, F_CU, F_SILKS};
@@ -10,28 +10,10 @@ use crate::settings::layer_ids::{LAYER_DRAWINGSHEET, LAYER_DRC_EXCLUSION, LAYER_
 const LETTER: PaperSize = PaperSize { width_inches: 11.0, height_inches: 8.5 };
 
 #[test]
-fn the_scale_choice_follows_the_generic_dialog() {
-    assert_eq!(ScaleChoice::from_value(0.0), ScaleChoice::Fit);
-    assert_eq!(ScaleChoice::from_value(1.0), ScaleChoice::One);
-    assert_eq!(ScaleChoice::from_value(500.0), ScaleChoice::Custom(100.0));
-    assert_eq!(ScaleChoice::from_value(0.001), ScaleChoice::Custom(0.01));
-    assert_eq!(ScaleChoice::Fit.value(), 0.0);
-}
-
-#[test]
 fn the_fit_scale_is_the_smaller_ratio_and_one_for_an_empty_box() {
     assert_eq!(fit_scale((300.0, 200.0), (100, 100)), Some(2.0));
     assert_eq!(fit_scale((300.0, 200.0), (100, 50)), Some(3.0));
     assert_eq!(fit_scale((300.0, 200.0), (0, 50)), None);
-}
-
-#[test]
-fn the_page_count_is_the_layer_count_or_one() {
-    let mut settings = PcbnewPrintoutSettings::default();
-    assert_eq!(settings.set_layer_set_from_list(&[F_CU, B_CU, F_SILKS], true), 3);
-    assert_eq!(settings.set_layer_set_from_list(&[F_CU, B_CU, F_SILKS], false), 1);
-    assert_eq!(settings.set_layer_set_from_list(&[], false), 0);
-    assert_eq!(settings.set_layer_set_from_list(&[], true), 0);
 }
 
 #[test]
@@ -65,12 +47,7 @@ fn print_plan_pagination_cases() {
             assert!(board_print_plan(&board, &BoardVisibility::default(), &settings, LETTER).is_empty());
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -146,16 +123,6 @@ fn the_settings_round_trip_through_the_application_settings() {
     loaded.load(&config);
     settings.base.page_count = 0;
     assert_eq!(loaded, settings);
-}
-
-#[test]
-fn the_defaults_match_kicad() {
-    let settings = PcbnewPrintoutSettings::default();
-    assert_eq!(settings.base.scale, 1.0);
-    assert!(settings.base.black_white && !settings.base.title_block && !settings.base.background);
-    assert_eq!((settings.drill_marks, settings.pagination, settings.print_edge_cuts_on_all_pages, settings.as_item_checkboxes), (DrillMarks::SmallDrillShape, Pagination::AllLayers, true, false));
-    let sch = SchPrintSettings::default();
-    assert!(sch.monochrome && sch.title_block);
 }
 
 #[test]

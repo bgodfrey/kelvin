@@ -20,6 +20,8 @@ use kelvin_engine::settings::pl_editor_settings::new_pl_editor_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 use serde_json::Value;
 
+use crate::fs_util::{kicad_ref, oracle_root};
+
 const SETTINGS_NAMES: [&str; 11] = ["kicad_common", "kicad", "cvpcb", "pcbnew", "eeschema", "symbol_editor", "fpedit", "gerbview", "3d_viewer", "pl_editor", "pcb_calculator"];
 
 #[derive(Default)]
@@ -111,8 +113,8 @@ fn check<T: Params + Default>(make: &dyn Fn() -> JsonSettings<T>, original: &Val
 }
 
 pub fn corpus() -> ExitCode {
-    let scratch_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("settings-work");
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let scratch_root = oracle_root().join("settings-work");
+    let ref_root = kicad_ref();
     let mut roots = vec![ref_root.join("qa")];
     if let Some(appdata) = env::var_os("APPDATA") {
         roots.push(PathBuf::from(appdata).join("kicad"));

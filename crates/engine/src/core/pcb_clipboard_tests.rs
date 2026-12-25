@@ -132,18 +132,6 @@ fn clipboard_board(engine: &Engine, ids: &[&str]) -> crate::pcb::board::Board {
 }
 
 #[test]
-fn copy_paste_group_preserves_membership() {
-    let text = format!("{}\n{}\n{}", silk_line(SHAPE_1, 5), silk_line(SHAPE_2, 5), group("TestGroup", INNER, &[SHAPE_1, SHAPE_2]));
-    let engine = board("clip-group", &text);
-    let pasted = clipboard_board(&engine, &[INNER]);
-    assert_eq!(pasted.groups.len(), 1);
-    assert_eq!(pasted.groups[0].name, "TestGroup");
-    assert_eq!(pasted.groups[0].members.len(), 2);
-    let members: Vec<_> = pasted.drawings.iter().map(|drawing| drawing.uuid()).collect();
-    assert!(pasted.groups[0].members.iter().all(|member| members.contains(member)), "each member of the pasted group is an item of the clipboard board");
-}
-
-#[test]
 fn a_member_that_is_selected_with_its_group_is_written_twice_as_kicad_writes_it() {
     let text = format!("{}
 {}

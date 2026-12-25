@@ -177,17 +177,6 @@ fn graph_nets(schematic: &Schematic, project: Option<&ProjectFile>, settings: &S
     out
 }
 
-fn line_style(style: i64) -> LineStyle {
-    match style {
-        0 => LineStyle::Solid,
-        1 => LineStyle::Dash,
-        2 => LineStyle::Dot,
-        3 => LineStyle::DashDot,
-        4 => LineStyle::DashDotDot,
-        _ => LineStyle::Default,
-    }
-}
-
 fn effective_style(names: &str, settings: &NetSettings, default: &NetStyle) -> NetStyle {
     let classes: Vec<&NetClass> = names.split(',').filter_map(|name| settings.classes.iter().find(|c| c.name == name)).collect();
     let mils = |mils: f64| (mils * SCH_IU_PER_MIL).round() as i32;
@@ -199,6 +188,6 @@ fn effective_style(names: &str, settings: &NetSettings, default: &NetStyle) -> N
             .unwrap_or(Color4d::UNSPECIFIED),
         wire_width: classes.iter().find_map(|c| c.wire_width).map_or(default.wire_width, mils),
         bus_width: classes.iter().find_map(|c| c.bus_width).map_or(default.bus_width, mils),
-        line_style: classes.iter().find_map(|c| c.line_style).map_or(default.line_style, line_style),
+        line_style: classes.iter().find_map(|c| c.line_style).map_or(default.line_style, LineStyle::from_value),
     }
 }

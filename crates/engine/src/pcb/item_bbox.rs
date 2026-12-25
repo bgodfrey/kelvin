@@ -36,7 +36,7 @@ pub fn text_line_box(board: &Board, footprint: Option<&Footprint>, text: &Text, 
     let angle = draw_rotation(base, footprint.is_some());
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, angle) };
     let font_box = item.text_box(line, &Metrics::DEFAULT);
-    Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height))
+    font_box.geom()
 }
 
 pub fn textbox_min_size(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox) -> V2 {

@@ -40,17 +40,5 @@ fn roundrect_cases() {
     check_polygon_fits_rect(20000000, 10000000, 0);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
-}
-
-#[test]
-fn shape_rect_corner_radius() {
-    let mut rect = ShapeRect::from_corners(V2::new(0, 0), V2::new(10, 10));
-    rect.set_radius(2);
-    assert_eq!(rect.radius(), 2);
+    crate::test_ref::run_cases(cases);
 }

@@ -57,10 +57,8 @@ fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altiu
         .filter(|_| altium_idx >= 0 && altium_idx < ALTIUM_PADSTACK_IDX_COUNT)
         .map(|sizes| (sizes, altium_idx as usize));
     ps.set_size(size, layer);
-    if let Some((sizes, idx)) = entry {
-        if elem.holesize != 0 {
-            ps.copper_layer_mut(layer).shape.offset = sizes.holeoffset[idx];
-        }
+    if let Some((sizes, idx)) = entry && elem.holesize != 0 {
+        ps.copper_layer_mut(layer).shape.offset = sizes.holeoffset[idx];
     }
     let props = &mut ps.copper_layer_mut(layer).shape;
     match shape {
@@ -200,10 +198,7 @@ impl AltiumPcb<'_> {
                 self.convert_pads6_to_footprint_item(footprint, &elem)?;
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Pads6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Pads6")
     }
 
     fn convert_pads6_to_board_item(&mut self, elem: &APad6) -> Result<(), AltiumError> {
@@ -411,10 +406,7 @@ impl AltiumPcb<'_> {
                 self.convert_vias6_to_board_item(&elem)?;
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Vias6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Vias6")
     }
 
     pub(super) fn convert_vias6_to_board_item(&mut self, elem: &AVia6) -> Result<(), AltiumError> {

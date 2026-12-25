@@ -84,10 +84,6 @@ impl Translations {
         &self.language_label
     }
 
-    pub fn is_loaded(&self) -> bool {
-        self.catalog.is_some()
-    }
-
     pub fn set_language(&mut self, label: &str, locale_roots: &[PathBuf], system_locale: Option<&str>) -> Result<(), SetLanguageError> {
         let description = language_by_label(label).filter(|description| !description.canonical_name.is_empty());
         let canonical_name = match description {
@@ -103,17 +99,6 @@ impl Translations {
     }
 
     pub fn gettext<'a>(&'a self, message: &'a str) -> &'a str {
-        self.catalog.as_ref().and_then(|catalog| catalog.get(message, None)).unwrap_or(message)
-    }
-
-    pub fn pgettext<'a>(&'a self, context: &str, message: &'a str) -> &'a str {
-        self.catalog.as_ref().and_then(|catalog| catalog.get(message, Some(context))).unwrap_or(message)
-    }
-
-    pub fn ngettext<'a>(&'a self, singular: &'a str, plural: &'a str, n: u64) -> &'a str {
-        self.catalog
-            .as_ref()
-            .and_then(|catalog| catalog.get_plural(singular, n, None))
-            .unwrap_or(if n == 1 { singular } else { plural })
+        self.catalog.as_ref().and_then(|catalog| catalog.get(message)).unwrap_or(message)
     }
 }

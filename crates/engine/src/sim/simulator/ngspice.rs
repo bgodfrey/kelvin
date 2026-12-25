@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::sim::SimError;
+use crate::sim::{SimError, files, includes};
 
 use super::SimType;
 use super::raw::{Data, RawPlot, Vector};
@@ -114,6 +114,9 @@ impl PartialEq for CancelFlag {
 
 pub const NOT_FOUND: &str = "The simulator library, ngspice, was not found.";
 
+const RAN_QUIT: &str = "The circuit ended the simulator, so it cannot run again. Remove `quit` from the circuit.";
+const LOG_LIMIT: usize = 4 << 20;
+
 const LOAD_FAILED: &str = "Unable to load ngspice shared library. Please check your install.";
 
 #[cfg(windows)]
@@ -139,6 +142,7 @@ const WORKING_FOLDER_INIT_FILES: &[&str] = &[".spiceinit", "spice.rc", "spinit",
 
 type SendChar = extern "C" fn(*mut c_char, c_int, *mut c_void) -> c_int;
 type ControlledExit = extern "C" fn(c_int, bool, bool, c_int, *mut c_void) -> c_int;
+type ReallocLock = unsafe extern "C" fn() -> c_int;
 type BgThreadRunning = extern "C" fn(bool, c_int, *mut c_void) -> c_int;
 
 #[repr(C)]
@@ -163,6 +167,7 @@ struct Loaded {
     command: unsafe extern "C" fn(*mut c_char) -> c_int,
     circ: unsafe extern "C" fn(*mut *mut c_char) -> c_int,
     vec_info: unsafe extern "C" fn(*mut c_char) -> *mut VectorInfo,
+    realloc_locks: Option<(ReallocLock, ReallocLock)>,
     input_path: Option<unsafe extern "C" fn(*const c_char) -> c_int>,
     cur_plot: unsafe extern "C" fn() -> *mut c_char,
     all_plots: unsafe extern "C" fn() -> *mut *mut c_char,
@@ -175,6 +180,7 @@ static OUTPUT: Mutex<String> = Mutex::new(String::new());
 static STARTED: AtomicBool = AtomicBool::new(false);
 static FINISHED: AtomicBool = AtomicBool::new(false);
 static EXITED: AtomicBool = AtomicBool::new(false);
+static LOCKED: OnceLock<Ngspice> = OnceLock::new();
 static EXITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 const EXIT_SETTLE: Duration = Duration::from_secs(1);
@@ -192,6 +198,9 @@ extern "C" fn send_char(what: *mut c_char, _id: c_int, _user: *mut c_void) -> c_
     let text = unsafe { CStr::from_ptr(what) }.to_string_lossy();
     let line = ["stdout ", "stderr "].iter().find(|prefix| text.len() >= prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix)).map_or(&*text, |prefix| &text[prefix.len()..]);
     let mut log = output();
+    if log.len() > LOG_LIMIT && files::served() {
+        return 0;
+    }
     log.push_str(line);
     log.push('\n');
     0
@@ -325,6 +334,10 @@ fn unload(loaded: Option<Loaded>) {
     drop(loaded);
 }
 
+fn realloc_locks(find: impl Fn(&[u8]) -> Option<ReallocLock>) -> Option<(ReallocLock, ReallocLock)> {
+    find(b"ngSpice_LockRealloc\0").zip(find(b"ngSpice_UnlockRealloc\0"))
+}
+
 fn load(path: &Path) -> Result<Loaded, SimError> {
     let homes: Vec<OsString> = ["HOME", "USERPROFILE"].into_iter().filter_map(std::env::var_os).collect();
     refuse_working_folder_init(Path::new("."), &homes)?;
@@ -339,6 +352,7 @@ fn load(path: &Path) -> Result<Loaded, SimError> {
         command: symbol!("ngSpice_Command"),
         circ: symbol!("ngSpice_Circ"),
         vec_info: symbol!("ngGet_Vec_Info"),
+        realloc_locks: realloc_locks(|name| unsafe { library.get(name) }.ok().map(|symbol| *symbol)),
         input_path: unsafe { library.get(b"ngCM_Input_Path\0") }.ok().map(|symbol| *symbol),
         cur_plot: symbol!("ngSpice_CurPlot"),
         all_plots: symbol!("ngSpice_AllPlots"),
@@ -376,6 +390,25 @@ fn load(path: &Path) -> Result<Loaded, SimError> {
     Ok(loaded)
 }
 
+struct NgspiceLockRealloc<'a>(&'a Loaded);
+
+impl<'a> NgspiceLockRealloc<'a> {
+    fn new(loaded: &'a Loaded) -> NgspiceLockRealloc<'a> {
+        if let Some((lock, _)) = loaded.realloc_locks {
+            unsafe { lock() };
+        }
+        NgspiceLockRealloc(loaded)
+    }
+}
+
+impl Drop for NgspiceLockRealloc<'_> {
+    fn drop(&mut self) {
+        if let Some((_, unlock)) = self.0.realloc_locks {
+            unsafe { unlock() };
+        }
+    }
+}
+
 impl Loaded {
     fn ask(&self, command: &str) -> String {
         let before = output().len();
@@ -407,6 +440,7 @@ impl Loaded {
 
     fn vector_at(&self, at: &str, name: &str) -> Option<Vector> {
         let wanted = CString::new(at).ok()?;
+        let _lock = NgspiceLockRealloc::new(self);
         let info = unsafe { (self.vec_info)(wanted.as_ptr().cast_mut()).as_ref() }?;
         let length = usize::try_from(info.length).unwrap_or(0);
         let data = if !info.real.is_null() {
@@ -508,6 +542,7 @@ impl Loaded {
                 return stop(format!("ngspice did not finish within {limit:?}"));
             }
             if let Some(show) = &live.0
+                && self.realloc_locks.is_some()
                 && refreshed.elapsed() >= REFRESH_INTERVAL
             {
                 show(self.snapshot());
@@ -527,7 +562,16 @@ impl Ngspice {
         Ngspice::locate_with(None)
     }
 
+    pub fn load_before_lock(library: &Path) -> Result<(), SimError> {
+        let ngspice = Ngspice { library: library.to_path_buf() };
+        *INSTANCE.lock().unwrap_or_else(PoisonError::into_inner) = Some(load(library)?);
+        LOCKED.set(ngspice).map_err(|_| SimError("ngspice is loaded already".to_string()))
+    }
+
     pub fn locate_with(named: Option<&str>) -> Result<Ngspice, SimError> {
+        if let Some(loaded) = LOCKED.get() {
+            return Ok(loaded.clone());
+        }
         if let Some(path) = named.filter(|path| !path.trim().is_empty()) {
             let library = PathBuf::from(path.trim());
             return if library.is_file() { Ok(Ngspice { library }) } else { Err(SimError(format!("'{}' is not a file.", library.display()))) };
@@ -540,11 +584,19 @@ impl Ngspice {
     }
 
     pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
+        let expanded = match files::served() {
+            true => Some(includes::inline(&session.netlist, session.input_dir.as_deref(), includes::LibLines::of(&session.before))?),
+            false => None,
+        };
+        let netlist = expanded.as_deref().unwrap_or(&session.netlist);
         let mut guard = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
         if EXITED.swap(false, Ordering::SeqCst) {
             unload(guard.take());
         }
         if guard.is_none() {
+            if LOCKED.get().is_some() {
+                return Err(SimError(RAN_QUIT.to_string()));
+            }
             *guard = Some(load(&self.library)?);
         }
         let loaded = guard.as_ref().expect("loaded above");
@@ -567,7 +619,7 @@ impl Ngspice {
         if stopped() {
             return Ok(ended(std::mem::take(&mut *output())));
         }
-        let mut owned: Vec<CString> = session.netlist.lines().map(|line| CString::new(line.replace('\0', "")).expect("no nul")).collect();
+        let mut owned: Vec<CString> = netlist.lines().map(|line| CString::new(line.replace('\0', "")).expect("no nul")).collect();
         let mut lines: Vec<*mut c_char> = owned.iter_mut().map(|line| line.as_ptr().cast_mut()).chain([std::ptr::null_mut()]).collect();
         unsafe { (loaded.circ)(lines.as_mut_ptr()) };
         if stopped() {
@@ -712,5 +764,96 @@ mod discovery_tests {
         let found = lookup(folders, MAC_NAMES);
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(found.unwrap().library, expected);
+    }
+
+    static STEPS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    static SAMPLE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static CHECKS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+    fn step(name: &'static str) -> c_int {
+        STEPS.lock().unwrap().push(name);
+        0
+    }
+
+    unsafe extern "C" fn stand_in_lock() -> c_int {
+        step("lock")
+    }
+
+    unsafe extern "C" fn stand_in_unlock() -> c_int {
+        SAMPLE.store(9f64.to_bits(), Ordering::SeqCst);
+        step("unlock")
+    }
+
+    unsafe extern "C" fn stand_in_vector(_name: *mut c_char) -> *mut VectorInfo {
+        step("find");
+        SAMPLE.store(1f64.to_bits(), Ordering::SeqCst);
+        Box::leak(Box::new(VectorInfo { name: std::ptr::null_mut(), kind: 1, flags: 0, real: SAMPLE.as_ptr().cast(), complex: std::ptr::null_mut(), length: 1 }))
+    }
+
+    unsafe extern "C" fn stand_in_text(_: *mut c_char) -> c_int {
+        0
+    }
+
+    unsafe extern "C" fn stand_in_circuit(_: *mut *mut c_char) -> c_int {
+        0
+    }
+
+    unsafe extern "C" fn stand_in_plot() -> *mut c_char {
+        c"tran1".as_ptr().cast_mut()
+    }
+
+    unsafe extern "C" fn stand_in_names(_: *mut c_char) -> *mut *mut c_char {
+        Box::leak(Box::new([c"time".as_ptr().cast_mut(), std::ptr::null_mut()])).as_mut_ptr()
+    }
+
+    unsafe extern "C" fn stand_in_plots() -> *mut *mut c_char {
+        std::ptr::null_mut()
+    }
+
+    unsafe extern "C" fn stand_in_running() -> bool {
+        CHECKS.fetch_sub(1, Ordering::SeqCst) > 0
+    }
+
+    #[test]
+    fn contract_a_plot_is_read_while_the_run_goes_only_between_both_realloc_locks() {
+        let _alone = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
+        let quit_before = EXITED.swap(false, Ordering::SeqCst);
+        #[cfg(windows)]
+        let own = || libloading::os::windows::Library::this().unwrap().into();
+        #[cfg(unix)]
+        let own = || libloading::os::unix::Library::this().into();
+        for (has_lock, has_unlock) in [(true, true), (true, false), (false, true), (false, false)] {
+            let locks = realloc_locks(|name| match name {
+                b"ngSpice_LockRealloc\0" => has_lock.then_some(stand_in_lock as ReallocLock),
+                _ => has_unlock.then_some(stand_in_unlock as ReallocLock),
+            });
+            let loaded = Loaded {
+                _library: own(),
+                command: stand_in_text,
+                circ: stand_in_circuit,
+                vec_info: stand_in_vector,
+                realloc_locks: locks,
+                input_path: None,
+                cur_plot: stand_in_plot,
+                all_plots: stand_in_plots,
+                all_vecs: stand_in_names,
+                running: stand_in_running,
+            };
+            FINISHED.store(false, Ordering::SeqCst);
+            STEPS.lock().unwrap().clear();
+            CHECKS.store(40, Ordering::SeqCst);
+            let live = Live(Some(std::sync::Arc::new(|shown: SimResults| {
+                assert_eq!(shown.plots[0].raw.vectors[0].data, Data::Real(vec![1.0]), "the values are copied before the unlock");
+                step("show");
+            }) as std::sync::Arc<dyn Fn(SimResults) + Send + Sync>));
+            loaded.wait(false, None, None, &live).unwrap();
+            let steps = std::mem::take(&mut *STEPS.lock().unwrap());
+            if has_lock && has_unlock {
+                assert!(!steps.is_empty() && steps.chunks(4).all(|read| read == ["lock", "find", "unlock", "show"]), "{steps:?}");
+            } else {
+                assert!(steps.is_empty(), "lock {has_lock}, unlock {has_unlock}: {steps:?}");
+            }
+        }
+        EXITED.store(quit_before, Ordering::SeqCst);
     }
 }

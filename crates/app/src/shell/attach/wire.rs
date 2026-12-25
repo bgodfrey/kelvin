@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -13,6 +13,8 @@ use kelvin_ax::attach::{DEFAULT_PORT, MAX_LINE_BYTES, TOKEN_VAR, token_file};
 use rune::Waker;
 use serde_json::{Value, json};
 
+use super::owner::{Answer, End, Owner, Owners, Said};
+
 pub const PORT_VAR: &str = "KELVIN_ATTACH_PORT";
 const MAX_CONNECTIONS: usize = 16;
 const MAX_UNAUTHENTICATED: usize = 8;
@@ -22,22 +24,76 @@ const BUSY: &str = "a call is already waiting; cancel it first";
 const HELLO_FIELDS: [&str; 4] = ["hello", "token", "run", "level"];
 const CALL_FIELDS: [&str; 2] = ["tool", "args"];
 const CANCEL_FIELD: &str = "cancel";
-pub(super) const PRACTICE: &str = "Kelvin is showing a practice board to its user; try again when the tour has ended";
-pub(super) const UNKNOWN: &str = "this agent connected while Kelvin showed a practice board; connect again";
+
+pub struct Asked {
+    pub session: u64,
+    pub tool: String,
+    pub args: Value,
+    pub reply: Answer,
+}
 
 pub enum Event {
-    Connected { session: u64, name: String, run: Option<String>, level: Option<Level> },
-    Call { session: u64, tool: String, args: Value, reply: Sender<Result<Value, String>> },
-    Cancel { session: u64 },
+    Connected { session: u64, name: String, run: Option<String> },
+    Call(Asked),
     Disconnected { session: u64 },
 }
 
 impl Event {
-    pub(crate) fn session(&self) -> Option<u64> {
+    pub(crate) fn session(&self) -> u64 {
         match self {
-            Event::Connected { .. } => None,
-            Event::Call { session, .. } | Event::Cancel { session } | Event::Disconnected { session } => Some(*session),
+            Event::Connected { session, .. } | Event::Call(Asked { session, .. }) | Event::Disconnected { session } => *session,
         }
+    }
+}
+
+pub(crate) struct Seat {
+    owners: Arc<Owners>,
+    owner: Arc<Owner>,
+    send: Sender<Event>,
+    waker: Waker,
+}
+
+impl Seat {
+    pub(crate) fn take(owners: &Arc<Owners>, send: &Sender<Event>, waker: &Waker, session: u64, (name, run, level): (String, Option<String>, Option<Level>)) -> Result<Seat, End> {
+        let owner = owners.join(session, run.clone(), level)?;
+        let seat = Seat { owners: owners.clone(), owner, send: send.clone(), waker: waker.clone() };
+        seat.post(Event::Connected { session, name, run });
+        Ok(seat)
+    }
+
+    fn post(&self, event: Event) {
+        if self.send.send(event).is_ok() {
+            (self.waker)();
+        }
+    }
+
+    pub(crate) fn call(&self, tool: &str, args: Value) -> Result<Receiver<Said>, End> {
+        let ending = self.owner.begin()?;
+        let (to, answer) = channel();
+        self.post(Event::Call(Asked { session: self.owner.session, tool: tool.to_owned(), args, reply: Answer::of(to, ending) }));
+        Ok(answer)
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.owner.end(End::Cancelled);
+        (self.waker)();
+    }
+}
+
+#[cfg(test)]
+impl super::Agents {
+    pub(crate) fn door(&mut self) -> impl Fn(u64, Option<Level>) -> Seat + use<> {
+        let (send, events) = channel();
+        self.events = Some(events);
+        let owners = self.owners.clone();
+        move |session, level| Seat::take(&owners, &send, &(Arc::new(|| {}) as Waker), session, ("Probe".into(), None, level)).unwrap_or_else(|why| panic!("{why:?}"))
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.owners.leave(&self.owner);
+        self.post(Event::Disconnected { session: self.owner.session });
     }
 }
 
@@ -46,29 +102,11 @@ pub struct Token {
     file: Option<PathBuf>,
     port: u16,
     closed: Arc<AtomicBool>,
-    refusing: Arc<AtomicBool>,
-    turned_away: Mutex<BTreeSet<u64>>,
 }
 
 impl Token {
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    pub(crate) fn refuse_new(&self, on: bool) {
-        self.refusing.store(on, Ordering::Release);
-    }
-
-    pub(crate) fn turn_away(&self, session: u64) {
-        self.turned_away.lock().unwrap_or_else(PoisonError::into_inner).insert(session);
-    }
-
-    pub(crate) fn turned_away(&self, session: u64) -> bool {
-        self.turned_away.lock().unwrap_or_else(PoisonError::into_inner).contains(&session)
-    }
-
-    pub(crate) fn forget(&self, session: u64) {
-        self.turned_away.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
     }
 
     pub(crate) fn lifetime(&self) -> std::sync::Weak<AtomicBool> {
@@ -96,6 +134,7 @@ impl Drop for Token {
 pub struct Listening {
     pub port: u16,
     pub token: Arc<Token>,
+    pub(crate) owners: Arc<Owners>,
     pub events: Receiver<Event>,
 }
 
@@ -184,8 +223,9 @@ pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<List
     let stopping = closed.clone();
     let expected: Arc<str> = text.as_str().into();
     let (send, events) = channel();
-    let refusing = Arc::new(AtomicBool::new(false));
-    let token = Token { text, file, port, closed, refusing: refusing.clone(), turned_away: Mutex::default() };
+    let token = Token { text, file, port, closed };
+    let owners = Arc::<Owners>::default();
+    let doors = owners.clone();
     std::thread::Builder::new().name("kelvin-attach".into()).spawn(move || {
         let open = Arc::new(AtomicUsize::new(0));
         let waiting = Waiting::default();
@@ -201,9 +241,9 @@ pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<List
             let session = n as u64 + 1;
             let Ok(held) = stream.try_clone() else { continue };
             waiting.add(session, held);
-            let (send, waker, expected, open, waiting, refusing) = (send.clone(), waker.clone(), expected.clone(), open.clone(), waiting.clone(), refusing.clone());
+            let (send, waker, expected, open, waiting, owners) = (send.clone(), waker.clone(), expected.clone(), open.clone(), waiting.clone(), doors.clone());
             if let Err(error) = std::thread::Builder::new().name("kelvin-agent".into()).spawn(move || {
-                serve(session, stream, &expected, (&waiting, &open), (&send, &refusing), &waker);
+                serve(session, stream, &expected, (&waiting, &open), (&send, &owners), &waker);
                 drop(active);
                 waiting.leave(session);
             }) {
@@ -218,7 +258,7 @@ pub fn listen(port: u16, folder: Option<&Path>, waker: Waker) -> io::Result<List
         waker();
     })?;
     let token = Arc::new(token);
-    Ok(Listening { port, token, events })
+    Ok(Listening { port, token, owners, events })
 }
 
 fn read_line(reader: &mut BufReader<TcpStream>, until: Option<Instant>) -> Option<Vec<u8>> {
@@ -328,82 +368,62 @@ fn next_line(reader: &mut BufReader<TcpStream>, partial: &mut Vec<u8>) -> Option
     }
 }
 
-fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Waiting, &Arc<AtomicUsize>), (send, refusing): (&Sender<Event>, &AtomicBool), waker: &Waker) {
+fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Waiting, &Arc<AtomicUsize>), (send, owners): (&Sender<Event>, &Arc<Owners>), waker: &Waker) {
     let Ok(mut writer) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
     let Some(line) = read_line(&mut reader, Some(Instant::now() + HANDSHAKE_TIME)) else { return };
-    let (name, run, level) = match greeting(&line, expected) {
+    let hello = match greeting(&line, expected) {
         Greeting::Joined(name, run, level) => (name, run, level),
         Greeting::Outdated => return turn_away(&mut writer, &mut reader),
         Greeting::Refused => return,
     };
-    if refusing.load(Ordering::Acquire) {
-        let _ = writeln!(writer, "{}", json!({ "error": PRACTICE })).and_then(|()| writer.flush());
-        return;
-    }
     if !waiting.leave(session) {
         return;
     }
     let Some(_slot) = Slot::take(open) else { return };
-    if reader.get_ref().set_read_timeout(None).is_err() || send.send(Event::Connected { session, name, run, level }).is_err() {
+    if reader.get_ref().set_read_timeout(None).is_err() {
         return;
     }
-    waker();
+    let mut say = |line: Value| writeln!(writer, "{line}").and_then(|()| writer.flush()).is_ok();
+    let seat = match Seat::take(owners, send, waker, session, hello) {
+        Ok(seat) => seat,
+        Err(why) => {
+            say(json!({ "error": why.words() }));
+            return;
+        }
+    };
     let mut partial: Vec<u8> = Vec::new();
     while let Some(line) = next_line(&mut reader, &mut partial) {
-        let Some(message) = serde_json::from_slice::<Value>(&line).ok() else { break };
+        let Some(message) = serde_json::from_slice::<Value>(&line).ok() else { return };
         if is_cancel(&message) {
-            if send.send(Event::Cancel { session }).is_err() {
-                break;
-            }
-            waker();
+            seat.cancel();
             continue;
         }
-        let (reply, answer) = channel();
         let [tool, args] = CALL_FIELDS.map(|field| &message[field]);
-        let tool = tool.as_str().unwrap_or_default().to_owned();
-        if send.send(Event::Call { session, tool, args: args.clone(), reply }).is_err() {
-            break;
-        }
-        waker();
-        let mut closed = false;
-        let response = loop {
-            match answer.recv_timeout(Duration::from_millis(100)) {
-                Ok(Ok(value)) => break json!({ "ok": value }),
-                Ok(Err(message)) => break json!({ "error": message }),
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break json!({ "error": "the app closed" }),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match poll_line(&mut reader, &mut partial, Some(Duration::from_millis(20))) {
-                    Poll::Waiting => continue,
-                    Poll::Closed => {
-                        closed = true;
-                        break json!({ "error": "the app closed" });
-                    }
-                    Poll::Line(line) => {
-                        if serde_json::from_slice::<Value>(&line).is_ok_and(|message| is_cancel(&message)) {
-                            if send.send(Event::Cancel { session }).is_err() {
-                                closed = true;
-                                break json!({ "error": "the app closed" });
+        let response = match seat.call(tool.as_str().unwrap_or_default(), args.clone()) {
+            Err(why) => json!({ "error": why.words() }),
+            Ok(answer) => loop {
+                match answer.recv_timeout(Duration::from_millis(100)) {
+                    Ok(Ok(value)) => break json!({ "ok": value }),
+                    Ok(Err(message)) => break json!({ "error": message }),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break json!({ "error": "the app closed" }),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => match poll_line(&mut reader, &mut partial, Some(Duration::from_millis(20))) {
+                        Poll::Waiting => {}
+                        Poll::Closed => return,
+                        Poll::Line(line) if serde_json::from_slice::<Value>(&line).is_ok_and(|message| is_cancel(&message)) => seat.cancel(),
+                        Poll::Line(_) => {
+                            if !say(json!({ "error": BUSY })) {
+                                return;
                             }
-                            waker();
-                            continue;
                         }
-                        if writeln!(writer, "{}", json!({ "error": BUSY })).and_then(|()| writer.flush()).is_err() {
-                            closed = true;
-                            break json!({ "error": "the app closed" });
-                        }
-                    }
-                },
-            }
+                    },
+                }
+            },
         };
-        if closed {
-            break;
-        }
-        if writeln!(writer, "{response}").and_then(|()| writer.flush()).is_err() {
-            break;
+        if !say(response) {
+            return;
         }
     }
-    let _ = send.send(Event::Disconnected { session });
-    waker();
 }
 
 #[cfg(test)]

@@ -48,7 +48,6 @@ fn multi_body_style(_: &Cx, item: &ItemRef) -> bool {
     matches!(item, ItemRef::LibSymbol(s) if s.is_multi_body_style())
 }
 
-
 fn has_lib_part(cx: &Cx, item: &ItemRef) -> bool {
     matches!(item, ItemRef::SchSymbol(_)) && cx.has_lib_part
 }

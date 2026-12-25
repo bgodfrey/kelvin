@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{COMMANDS, Call, Effect, Engine, FileArg};
 use serde_json::Value;
 
+use crate::apart;
 use crate::error::Failure;
 use crate::outputs;
 use crate::policy;
@@ -34,7 +35,11 @@ pub fn runs_alone(calls: &[Call]) -> bool {
 pub fn barred_query(name: &str, args: &Value) -> Option<Failure> {
     let refused = |cause: String, hint: &str| Some(Failure::new("not allowed for an attached agent", name, cause, hint));
     let op = policy::operation(name)?;
-    if op.effects.contains(&Effect::RunsSimulator) {
+    if apart::runs_apart(op.name) {
+        if !args["ngspice"].is_null() {
+            return refused(apart::OWN_SIMULATOR.to_string(), "leave ngspice out");
+        }
+    } else if op.effects.contains(&Effect::RunsSimulator) {
         return refused("the simulator runs commands and loads libraries on the user's computer".to_string(), "ask the user to run the simulation in Kelvin");
     }
     if op.effects.contains(&Effect::CopiesModelFiles) && args["copy_models"] == Value::Bool(true) {

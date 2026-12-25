@@ -2,7 +2,7 @@
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
 use rune::{Cursor, El, TextEdit, GrowthSpec, col, el, icon, row, spacer, text};
-use kelvin_engine::vcs::{Repository, UPDATE_INTERVAL_MAX};
+use kelvin_engine::vcs::UPDATE_INTERVAL_MAX;
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl, Switch, TextArea, TextInput};
 use serde_json::json;
 

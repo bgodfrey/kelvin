@@ -100,7 +100,7 @@ pub fn cursor(s: &State) -> Cursor {
 
 pub fn start(s: &mut State, point: [f32; 2], id: Kiid) -> bool {
     let Some((kind, at)) = kind_at(s, point, id) else { return false };
-    let on_line = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).is_some_and(|(sheets, schematic)| sheets.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Line(line) if line.uuid == id)));
+    let on_line = s.sheets.as_ref().zip(s.schematic()).is_some_and(|(sheets, schematic)| sheets.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Line(line) if line.uuid == id)));
     if on_line {
         sheet_draw::start_at_line(s, kind, at, id);
     } else {

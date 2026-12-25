@@ -1,24 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>{{SITE_URL}}/</loc>
-    <lastmod>{{LASTMOD index.html src static-content.ts}}</lastmod>
-  </url>
-{{MANUAL_URLS}}
-  <url>
-    <loc>{{SITE_URL}}/mcp/</loc>
-    <lastmod>{{LASTMOD mcp src/styles/docs.css docs-chrome.ts}}</lastmod>
-  </url>
-  <url>
-    <loc>{{SITE_URL}}/kicad/</loc>
-    <lastmod>{{LASTMOD kicad src/styles/docs.css docs-chrome.ts}}</lastmod>
-  </url>
-  <url>
-    <loc>{{SITE_URL}}/speed/</loc>
-    <lastmod>{{LASTMOD speed src/styles/docs.css docs-chrome.ts}}</lastmod>
-  </url>
-  <url>
-    <loc>{{SITE_URL}}/ci/</loc>
-    <lastmod>{{LASTMOD ci src/styles/docs.css docs-chrome.ts}}</lastmod>
-  </url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+{{PAGES}}
 </urlset>

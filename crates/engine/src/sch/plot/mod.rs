@@ -272,18 +272,8 @@ impl NetClassStyle {
             wire_width: width(net_class.wire_width),
             bus_width: width(net_class.bus_width),
             color,
-            line_style: line_style_of(net_class.line_style.unwrap_or(0)),
+            line_style: LineStyle::from_value(net_class.line_style.unwrap_or(0)).or_solid(),
         }
-    }
-}
-
-fn line_style_of(value: i64) -> LineStyle {
-    match value {
-        1 => LineStyle::Dash,
-        2 => LineStyle::Dot,
-        3 => LineStyle::DashDot,
-        4 => LineStyle::DashDotDot,
-        _ => LineStyle::Solid,
     }
 }
 
@@ -437,7 +427,7 @@ fn plot_sort_key(item: &SchItem) -> (u8, i32) {
     (item.type_rank(), layer)
 }
 
-fn item_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
+pub(super) fn item_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
     match item {
         SchItem::Line(line) => items::line_pen_width(line, ctx),
         SchItem::BusEntry(entry) => items::bus_entry_pen_width(entry, ctx),

@@ -21,7 +21,7 @@ fn opened(name: &str) -> State {
     let mut s = State::blank();
     s.install(open::open(&project(name), s.look(), None).unwrap());
     s.set_view(View::Schematic);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     s
 }
 
@@ -46,7 +46,7 @@ fn until(s: &mut State, what: &str, done: impl Fn(&State) -> bool, tick: impl Fn
 fn proposed(s: &mut State) -> (Call, Receiver<Result<Value, String>>) {
     let call = moving(symbols(s)[0]);
     let (reply, answer) = channel();
-    s.propose(1, vec![call.clone()], None, None, reply);
+    s.propose(1, vec![call.clone()], None, None, reply.into());
     until(s, "the proposal", |s| s.agents.pending.is_some(), |s| {
         s.proposal_tick();
     });

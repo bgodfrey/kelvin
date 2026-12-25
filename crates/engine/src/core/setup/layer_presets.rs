@@ -9,19 +9,20 @@ use super::super::CommandError;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::refuse_unknown;
+use super::{first_of_each_name, refuse_unknown};
 
 pub const PATH: &str = "board.layer_presets";
 
 pub fn read_layer_presets(file: &ProjectFile) -> Value {
-    let mut presets: Vec<LayerPreset> = Vec::new();
-    for preset in file.layer_presets() {
-        if !presets.iter().any(|existing| existing.name == preset.name) {
-            presets.push(preset);
-        }
-    }
-    presets.sort_by(|a, b| a.name.cmp(&b.name));
-    json!({ "presets": presets.iter().map(|preset| json!({ "name": preset.name, "activeLayer": preset.active_layer, "flipBoard": preset.flip_board, "layers": preset.layers, "renderLayers": preset.render_layers })).collect::<Vec<_>>() })
+    json!({ "presets": presets_to_json(file.layer_presets()) })
+}
+
+fn presets_to_json(presets: Vec<LayerPreset>) -> Value {
+    let presets = first_of_each_name(presets, |preset| &preset.name);
+    presets
+        .iter()
+        .map(|preset| json!({ "name": preset.name, "activeLayer": preset.active_layer, "flipBoard": preset.flip_board, "layers": preset.layers, "renderLayers": preset.render_layers }))
+        .collect()
 }
 
 pub const LAYER_PRESETS: CommandDef = CommandDef {
@@ -46,17 +47,9 @@ fn layer_presets_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         refuse_unknown(item, &["name", "activeLayer", "flipBoard", "layers", "renderLayers"], &format!("presets[{row}]"))?;
         let mut preset: LayerPreset = serde_json::from_value(item.clone()).map_err(|_| refused())?;
         preset.render_layers.retain(|name| render_layer_from_visibility_string(name).is_some());
-        if !presets.iter().any(|existing| existing.name == preset.name) {
-            presets.push(preset);
-        }
+        presets.push(preset);
     }
-    presets.sort_by(|a, b| a.name.cmp(&b.name));
-    let value = Value::Array(
-        presets
-            .iter()
-            .map(|preset| json!({ "name": preset.name, "activeLayer": preset.active_layer, "flipBoard": preset.flip_board, "layers": preset.layers, "renderLayers": preset.render_layers }))
-            .collect(),
-    );
+    let value = presets_to_json(presets);
     commit.edit_project(|file| {
         file.set(PATH, value);
         Ok(())

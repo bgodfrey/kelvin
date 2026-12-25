@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
+use crate::fs_util::{copy_writable, kicad_ref};
 use crate::netlist::{first_difference, normalize};
 use crate::plot::{Class, compare_file};
 
@@ -43,7 +44,7 @@ struct Case {
 }
 
 fn reference() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad")
+    kicad_ref()
 }
 
 fn slug(variant: &str) -> String {
@@ -63,11 +64,7 @@ fn copy_into(tree: &str, relative: &str) -> Result<PathBuf, String> {
         for entry in fs::read_dir(&source_dir).map_err(|e| e.to_string())?.flatten() {
             if entry.path().is_file() {
                 let copy = work_dir.join(entry.file_name());
-                fs::copy(entry.path(), &copy).map_err(|e| e.to_string())?;
-                let mut permissions = fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
-                #[allow(clippy::permissions_set_readonly_false)]
-                permissions.set_readonly(false);
-                fs::set_permissions(&copy, permissions).map_err(|e| e.to_string())?;
+                copy_writable(&entry.path(), &copy).map_err(|e| e.to_string())?;
             }
         }
         fs::write(work_dir.join(".copied"), "").map_err(|e| e.to_string())?;

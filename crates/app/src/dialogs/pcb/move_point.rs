@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -17,24 +17,13 @@ static CONTROLS: [Control; 4] = [
 
 const fn dialog(title: &'static str, args: fn(&Values, &Form) -> Values) -> Dialog {
     Dialog {
-        report: "",
-        idle: "",
         title,
         command: "board_item.move_point",
         controls: &CONTROLS,
         args,
-        renamed: &[],
         shown: |_, name| name == "x" || name == "y",
-        changed: unchanged,
-        key: title_key,
-        check: no_check,
         apply: "Move",
-        buttons: &[],
-        default: None,
-        modeless: false,
-        selection: false,
-        load: |_, _| {},
-        closed: no_close,
+        ..Dialog::PLAIN
     }
 }
 

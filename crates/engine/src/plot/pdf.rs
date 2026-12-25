@@ -6,7 +6,6 @@ use crate::font::{Font, Metrics, TextAttributes};
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::util::ki_round;
 use crate::geom::{V2, V2D};
@@ -593,32 +592,6 @@ impl Plotter for PdfPlotter {
         );
         self.base.write(&line);
     }
-
-    fn flash_pad_circle(&mut self, pad_pos: V2, diameter: i32, data: PlotData) {
-        pslike::flash_pad_circle(self, pad_pos, diameter, data);
-    }
-
-    fn flash_pad_oval(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_oval(self, pad_pos, size, pad_orient, data);
-    }
-
-    fn flash_pad_rect(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_rect(self, pad_pos, size, pad_orient, data);
-    }
-
-    fn flash_pad_round_rect(&mut self, pad_pos: V2, size: V2, corner_radius: i32, orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_round_rect(self, pad_pos, size, corner_radius, orient, data);
-    }
-
-    fn flash_pad_custom(&mut self, _pad_pos: V2, _size: V2, _pad_orient: EdaAngle, polygons: &ShapePolySet, data: PlotData) {
-        pslike::flash_pad_custom(self, polygons, data);
-    }
-
-    fn flash_pad_trapez(&mut self, pad_pos: V2, corners: &[V2; 4], pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_trapez(self, pad_pos, corners, pad_orient, data);
-    }
-
-    fn flash_regular_polygon(&mut self, _shape_pos: V2, _diameter: i32, _corner_count: i32, _orient: EdaAngle, _data: PlotData) {}
 
     fn text(&mut self, pos: V2, color: &Color4d, text: &str, spec: &TextSpec, _data: PlotData) {
         self.pdf_text(pos, color, text, spec.orient, spec.size, spec.h_justify, spec.v_justify, spec.pen_width, spec.italic, spec.bold, spec.font.clone(), spec.metrics);

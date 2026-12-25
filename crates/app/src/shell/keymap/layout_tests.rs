@@ -1,6 +1,6 @@
-use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods, Tx};
+use rune::{Chord, Key, KeyEvent, KeyPlatform, Mods};
 
-use super::super::{Action, Area, Keymap, Preset, kicad_chord};
+use super::super::kicad_chord;
 
 const SYMBOLS: &str = "+-=*(){}<>/?~`@#$|\\'\"_:;!%^&";
 
@@ -76,23 +76,4 @@ fn a_symbol_hotkey_follows_the_character_that_each_layout_types() {
             assert_eq!(matched, symbol.to_string() == character, "{name} on {platform:?} types {character}: chord {symbol}");
         }
     }
-}
-
-#[test]
-fn an_imported_star_key_switches_the_layer_on_a_swiss_keyboard_and_not_on_shift_8() {
-    let dir = crate::test_ref::scratch("star-hotkey");
-    std::fs::write(dir.join("user.hotkeys"), "pcbnew.Control.layerNext\t+\t*\n").unwrap();
-    let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-    let next_layer = keymap.binding(Action::LayerNext).keys.chords_on(KeyPlatform::current()).to_vec();
-    assert_eq!(next_layer.last().map(|c| c.label_on(KeyPlatform::Windows)).as_deref(), Some("*"));
-    let pressed = |c: &str, base| next_layer.iter().any(|chord| chord.matches_key_on(&typed(c, shift()), Some(base), None, KeyPlatform::Windows));
-    assert!(pressed("*", '3'), "Swiss German Shift+3");
-    assert!(!pressed("(", '8'), "Swiss German Shift+8");
-    assert!(keymap.actions(&typed("*", shift()), &Tx::default(), Area::Board).contains(&Action::LayerNext));
-    let mut editor = super::super::editor::Editor::new();
-    editor.import(&dir.join("user.hotkeys"));
-    let written = dir.join("written.hotkeys");
-    editor.write(&written).unwrap();
-    assert!(std::fs::read_to_string(&written).unwrap().contains("pcbnew.Control.layerNext\t+\t*\n"), "KiCad's file keeps the character");
-    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_track_width.cpp.
 
-use crate::libeval::drc_rule::{DrcConstraintType, Severity};
+use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
 use super::super::expr::item::ItemId;
@@ -27,32 +27,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         let actual = track.width;
         let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2.0 };
         let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TrackWidth, Some(item), None, track.layer);
-        let mut fail_min = false;
-        let mut fail_max = false;
-        let mut constraint_width = 0;
-        if constraint.severity(run.engine) != Severity::Ignore {
-            if constraint.value.has_min() && actual < constraint.value.min() {
-                fail_min = true;
-                constraint_width = constraint.value.min();
-            }
-            if constraint.value.has_max() && actual > constraint.value.max() {
-                fail_max = true;
-                constraint_width = constraint.value.max();
-            }
-        }
-        if !fail_min && !fail_max {
-            return;
-        }
+        let Some(detail) = run.out_of_range_detail(&constraint, "width", actual) else { return };
         let mut violation = run.item(DrcCode::TrackWidth, &[item], p0, track.layer);
-        let mut name = constraint.name(run.engine);
-        if fail_min {
-            if constraint.implicit_min {
-                name = "board setup constraints".to_string();
-            }
-            violation.set_error_detail(&run.format_msg("(%s min width %s; actual %s)", &name, constraint_width as f64, actual as f64));
-        } else {
-            violation.set_error_detail(&run.format_msg("(%s max width %s; actual %s)", &name, constraint_width as f64, actual as f64));
-        }
+        violation.set_error_detail(&detail);
         violation.rule = run.violating_rule(&constraint);
         run.report_violation(violation);
     });

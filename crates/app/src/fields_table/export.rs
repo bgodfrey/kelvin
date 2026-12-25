@@ -181,10 +181,7 @@ impl State {
         let t = table(self);
         t.export.preset_error = None;
         let name = t.export.current_preset().and_then(|at| t.export.presets.get(at)).filter(|p| !p.read_only).map(|p| p.name.clone()).unwrap_or_default();
-        let mut edit = TextEdit::new(name);
-        edit.focused = true;
-        edit.set_selection(0, edit.text.len());
-        t.export.naming = Some(edit);
+        t.export.naming = Some(crate::cells::selected_edit(name));
     }
 
     pub fn fields_table_format_cancel(&mut self) {

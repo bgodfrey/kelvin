@@ -136,7 +136,7 @@ pub fn scene(s: &mut State, state: &str) {
             "error" => "missing.svg",
             _ => "logo.svg",
         };
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.fill("file", file);
             form.fill("recent", "logo.svg\noutline.dxf");
             if state == "position" {
@@ -147,8 +147,7 @@ pub fn scene(s: &mut State, state: &str) {
             {
                 draft.browse = Some(draft.dir.clone());
             }
-        }
-        crate::shell::palette::form::check(s);
+        });
         return;
     }
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };

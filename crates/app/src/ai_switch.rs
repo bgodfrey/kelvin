@@ -6,6 +6,7 @@ use rune_kit::Checkbox;
 use crate::ledger;
 use crate::shell::State;
 use crate::shell::agentbar;
+use crate::shell::End;
 use crate::shell::confirm::{self, Dialog, Reply};
 use crate::shell::feedback::Kind;
 use crate::shell::keymap::Action;
@@ -53,6 +54,7 @@ pub fn apply(s: &mut State, enabled: bool) -> bool {
         s.ui.ai = true;
         s.start_agent_listener();
     } else {
+        s.retire_agents(|_| true, End::AiOff);
         if let Some(token) = &s.agents.token {
             s.retiring_listener = Some(token.lifetime());
         }

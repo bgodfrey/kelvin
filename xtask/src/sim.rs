@@ -11,6 +11,7 @@ use kelvin_engine::sch::netlist::spice::{
     OPTION_ADJUST_INCLUDE_PATHS, OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS,
     OPTION_SAVE_ALL_VOLTAGES, OPTION_SIM_COMMAND, SpiceExporter,
 };
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::oracle_run::run_logged;
 use kelvin_engine::project::json;
 use kelvin_engine::sch::netlist::{Netlist, with_netlist};
@@ -183,7 +184,7 @@ fn cases() -> Vec<Case> {
 }
 
 fn eeschema_data() -> PathBuf {
-    crate::fs_util::ref_dir().join("kicad/qa/data/eeschema")
+    kicad_ref().join("qa/data/eeschema")
 }
 
 fn ngspice() -> Ngspice {
@@ -214,8 +215,8 @@ fn ibis_cache_includes(netlist: &str) -> Vec<PathBuf> {
 }
 
 fn kicad_ibis_cache(root: &Path) -> Result<PathBuf, String> {
-    let out = match root.strip_prefix(crate::fs_util::ref_dir().join("kicad")) {
-        Ok(relative) => crate::fs_util::oracle_root().join("sim/ibis-cache").join(relative.with_extension("")),
+    let out = match root.strip_prefix(kicad_ref()) {
+        Ok(relative) => oracle_root().join("sim/ibis-cache").join(relative.with_extension("")),
         Err(_) => root.with_file_name("kicad-cache"),
     };
     if out.is_dir() {
@@ -263,13 +264,13 @@ fn export_ibis_cache(command: &mut Command, work: &Path, cache: &Path, out: &Pat
 }
 
 fn ibis_writers_project() -> Result<PathBuf, String> {
-    let dir = crate::fs_util::oracle_root().join("sim/ibis-writers");
+    let dir = oracle_root().join("sim/ibis-writers");
     let root = dir.join("ibis.kicad_sch");
     if root.exists() {
         return Ok(root);
     }
     let io = |e: std::io::Error| e.to_string();
-    let demo = crate::fs_util::ref_dir().join("kicad/demos/simulation/ibis");
+    let demo = kicad_ref().join("demos/simulation/ibis");
     let mut text = fs::read_to_string(demo.join("ibis.kicad_sch")).map_err(io)?;
     for (name, old, new) in [
         ("Sim.Library", "ibis_v1_1.ibs", "ibis_v5_1.ibs"),
@@ -314,7 +315,7 @@ impl IbisTally {
         if includes.is_empty() {
             return;
         }
-        let name = root.strip_prefix(crate::fs_util::ref_dir().join("kicad")).unwrap_or(root).to_string_lossy().replace('\\', "/");
+        let name = crate::fs_util::corpus_name(root);
         let cache = match kicad_ibis_cache(root) {
             Ok(cache) => cache,
             Err(error) => return self.different.push(format!("{name}: {error}")),
@@ -568,7 +569,7 @@ fn workbook_check(path: &Path) -> Result<(), String> {
 
 fn corpus_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    for dir in [eeschema_data().join("spice_netlists"), crate::fs_util::ref_dir().join("kicad/demos/simulation")] {
+    for dir in [eeschema_data().join("spice_netlists"), kicad_ref().join("demos/simulation")] {
         let mut entries: Vec<PathBuf> = fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
         entries.sort();
         for project in entries.into_iter().filter(|p| p.is_dir()) {
@@ -581,8 +582,8 @@ fn corpus_roots() -> Vec<PathBuf> {
 }
 
 fn kicad_spice_netlist(root: &Path) -> Option<String> {
-    let relative = root.strip_prefix(crate::fs_util::ref_dir().join("kicad")).ok()?;
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist/spice").join(relative);
+    let relative = root.strip_prefix(kicad_ref()).ok()?;
+    let oracle = oracle_root().join("netlist/spice").join(relative);
     let bytes = fs::read(oracle.with_extension("kicad_sch.spice")).ok()?;
     Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
@@ -733,10 +734,10 @@ pub fn compare(args: &[&str]) -> ExitCode {
     }
 
     let mut workbooks = Vec::new();
-    workbook_files(&crate::fs_util::ref_dir().join("kicad/demos"), &mut workbooks);
+    workbook_files(&kicad_ref().join("demos"), &mut workbooks);
     let (mut workbooks_equal, mut workbooks_failed) = (0, 0);
     for path in workbooks.iter().filter(|path| filter.is_none_or(|f| path.to_string_lossy().contains(f))) {
-        let name = path.strip_prefix(crate::fs_util::ref_dir().join("kicad")).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let name = crate::fs_util::corpus_name(path);
         match workbook_check(path) {
             Ok(()) => workbooks_equal += 1,
             Err(error) => {
@@ -752,7 +753,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let (mut same_runs, mut different_runs, mut no_oracle, mut both_failed, mut simulated) = (0, 0, Vec::new(), Vec::new(), 0);
     let mut frame_failed = Vec::new();
     for root in corpus_roots().iter().filter(|root| filter.is_none_or(|f| root.to_string_lossy().contains(f))) {
-        let name = root.strip_prefix(crate::fs_util::ref_dir().join("kicad")).unwrap_or(root).to_string_lossy().replace('\\', "/");
+        let name = crate::fs_util::corpus_name(root);
         let Some(kicad_netlist) = kicad_spice_netlist(root) else {
             no_oracle.push(name);
             continue;

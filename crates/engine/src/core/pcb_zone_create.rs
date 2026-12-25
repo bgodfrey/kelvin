@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CRTYD, EDGE_CUTS, F_CRTYD, Lset, PcbLayerId};
@@ -118,7 +119,7 @@ pub(super) const ADD_ZONE: CommandDef = CommandDef {
         ArgDef::new("settings", ArgKind::Json, SETTINGS_DOC),
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.zone"],
-    run: add_zone,
+    run: |commit, args| place_zone(commit, args, false),
 };
 
 pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
@@ -137,7 +138,7 @@ pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
         super::pcb_draw::DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.ruleArea"],
-    run: add_rule_area,
+    run: |commit, args| place_zone(commit, args, true),
 };
 
 impl Engine {
@@ -265,6 +266,22 @@ fn place_in_footprint(commit: &mut Commit, args: &Args, document: &str) -> Resul
     })
 }
 
+pub(super) fn name_zone(zone: &mut Zone, board: &Board, args: &Args, rule_area: bool) -> Result<(), CommandError> {
+    if !rule_area && let Some(name) = args.opt_text("net") {
+        if !zone.is_on_copper_layer() {
+            return Err(CommandError::argument("net", "only a copper zone has a net".to_string()));
+        }
+        zone.net = board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("no net {name:?}")))?;
+    }
+    zone.name = args.opt_text("name").unwrap_or_default().to_string();
+    Ok(())
+}
+
+pub(super) fn apply_settings(commit: &mut Commit, id: Kiid, mut settings: serde_json::Map<String, Value>) -> Result<(), CommandError> {
+    settings.insert("selection".to_string(), json!([id.to_string()]));
+    edit_zones(commit, &Args::parse(EDIT_ZONE.args, &Value::Object(settings))?, vec![id])
+}
+
 fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), CommandError> {
     if rule_area && args.declares("document") && let Some(document) = args.opt_text("document") {
         return place_in_footprint(commit, args, document);
@@ -274,26 +291,10 @@ fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), C
     let outline = outline(args, "points")?;
     let board = commit.design().pcb();
     let mut zone = zone_template(commit.project(), board, layer, rule_area);
-    if !rule_area && let Some(name) = args.opt_text("net") {
-        if !zone.is_on_copper_layer() {
-            return Err(CommandError::argument("net", "only a copper zone has a net".to_string()));
-        }
-        zone.net = board.find_net_by_name(name).ok_or_else(|| CommandError::argument("net", format!("no net {name:?}")))?;
-    }
-    zone.name = args.opt_text("name").unwrap_or_default().to_string();
+    name_zone(&mut zone, board, args, rule_area)?;
     zone.outline = vec![outline];
     let id = zone.uuid;
     commit.add(DocId::Board, Item::Board(BoardItem::Zone(zone)))?;
     let Some(Value::Object(settings)) = settings else { return Ok(()) };
-    let mut edit = settings;
-    edit.insert("selection".to_string(), json!([id.to_string()]));
-    edit_zones(commit, &Args::parse(EDIT_ZONE.args, &Value::Object(edit))?, vec![id])
-}
-
-fn add_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    place_zone(commit, args, false)
-}
-
-fn add_rule_area(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    place_zone(commit, args, true)
+    apply_settings(commit, id, settings)
 }

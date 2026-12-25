@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::font::strings::unescape_string;
 
+use super::component_class::wx_split;
+
 pub fn short_netname(netname: &str) -> &str {
     netname.rsplit('/').next().unwrap_or(netname)
 }
@@ -11,29 +13,6 @@ pub fn short_netname(netname: &str) -> &str {
 pub fn has_auto_generated_netname(netname: &str) -> bool {
     let short = short_netname(netname);
     short.starts_with("Net-(") || short.starts_with("unconnected-(")
-}
-
-fn wx_split(text: &str, separator: char) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut current = String::new();
-    let mut previous = '\0';
-    for ch in text.chars() {
-        if ch == separator {
-            if previous == '\\' {
-                current.pop();
-                current.push(separator);
-            } else {
-                parts.push(std::mem::take(&mut current));
-            }
-        } else {
-            current.push(ch);
-        }
-        previous = ch;
-    }
-    if !current.is_empty() || previous == separator {
-        parts.push(current);
-    }
-    parts
 }
 
 pub fn rebuild_display_netnames(netnames: &[String]) -> Vec<String> {

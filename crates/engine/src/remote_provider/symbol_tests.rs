@@ -50,7 +50,6 @@ fn symbol_payload(name: &str) -> String {
     )
 }
 
-
 fn provider() -> RemoteProviderMetadata {
     RemoteProviderMetadata { provider_name: "Acme".into(), provider_version: "1.0.0".into(), api_base_url: "https://provider.example.test/api".into(), max_download_bytes: 4096, parts_v1: true, direct_downloads_v1: true, ..RemoteProviderMetadata::default() }
 }

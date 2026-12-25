@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use rune::Color;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, source_value, text as text_of};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input, Pick};
 use crate::shell::feedback::Kind;
@@ -35,24 +35,15 @@ static CONTROLS: [Control; COUNT] = controls();
 static BUTTONS: [Button; 3] = [Button { label: "Edit properties", press: properties }, Button { label: "Auto-assign", press: auto_assign }, Button { label: "Refill all zones", press: refill }];
 
 pub static ZONE_MANAGER: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Zone Manager",
     command: "zone.set_priorities",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Apply zone changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn manager_zones(board: &Board) -> Vec<&Zone> {
@@ -90,7 +81,7 @@ fn zone_id(form: &Form, field: usize) -> Option<String> {
 
 fn visible(s: &State, form: &Form) -> Vec<usize> {
     let values = form.values();
-    let needle = values.get("zone_filter").and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+    let needle = text_of(&values, "zone_filter").trim().to_lowercase();
     if needle.is_empty() {
         return form.rows.clone();
     }
@@ -142,7 +133,7 @@ pub(crate) fn renames(form: &Form) -> impl Iterator<Item = Call> + '_ {
 fn args(values: &Values, form: &Form) -> Values {
     let mut priorities = serde_json::Map::new();
     for name in NAMES.iter().filter(|name| shown(values, name)) {
-        let id = form.fields.iter().find(|field| field.def.name == *name).and_then(|field| field.source.as_ref()).map(|source| source.value.clone());
+        let id = source_value(form, name).map(str::to_owned);
         if let (Some(id), Some(priority)) = (id, values.get(*name).filter(|value| value.is_u64())) {
             if form.pool.contains(&format!("{id}={priority}")) {
                 continue;

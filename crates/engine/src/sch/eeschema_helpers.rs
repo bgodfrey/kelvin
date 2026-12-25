@@ -89,16 +89,31 @@ pub fn load_schematic_with(
     let sch_file = std::path::absolute(file).map_err(|error| LoadError::Io { file: file.to_path_buf(), error })?;
     let pro = sch_file.with_extension("kicad_pro");
     let project_text = std::fs::read_to_string(&pro).ok();
+    load_schematic_from(sch_file, &pro, project_text, Path::exists, read)
+}
+
+pub fn load_schematic_texts(root: &Path, project_text: Option<String>, sheets: BTreeMap<PathBuf, Vec<u8>>) -> Result<LoadedSchematic, LoadError> {
+    let read = |files: &[(PathBuf, Kiid)], project_name: &str| super::hierarchy::load_sheets(files, project_name, false, &sheets);
+    load_schematic_from(root.to_path_buf(), &root.with_extension("kicad_pro"), project_text, |file| sheets.contains_key(file), read)
+}
+
+fn load_schematic_from(
+    sch_file: PathBuf,
+    pro: &Path,
+    project_text: Option<String>,
+    exists: impl Fn(&Path) -> bool,
+    read: impl FnOnce(&[(PathBuf, Kiid)], &str) -> Result<Schematic, LoadError>,
+) -> Result<LoadedSchematic, LoadError> {
     let project = project_text.as_deref().and_then(|text| ProjectFile::load(text).ok());
     let project_dir = sch_file.parent().map(Path::to_path_buf).unwrap_or_default();
-    let project_name = if project.is_some() { stem(&pro) } else { String::new() };
+    let project_name = if project.is_some() { stem(pro) } else { String::new() };
     let project_sheets: Vec<TopLevelSheetInfo> = match &project_text {
         Some(text) if project.is_some() => project_top_level_sheets(text, &project_dir, &project_name),
         _ => Vec::new(),
     };
     let named = project_sheets.iter().find(|info| same_file(&project_dir.join(&info.file_name), &sch_file));
-    let (schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && sch_file.exists() {
-        let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| project_dir.join(&info.file_name).exists()).collect();
+    let (schematic, top_names) = if project_sheets.len() > 1 && named.is_some() && exists(&sch_file) {
+        let present: Vec<&TopLevelSheetInfo> = project_sheets.iter().filter(|info| exists(&project_dir.join(&info.file_name))).collect();
         let files: Vec<(PathBuf, Kiid)> = present.iter().map(|info| (project_dir.join(&info.file_name), info.uuid)).collect();
         let names = present.iter().map(|info| info.name.clone()).collect();
         (read(&files, &project_name)?, names)

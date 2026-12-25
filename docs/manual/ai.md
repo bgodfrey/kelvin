@@ -108,6 +108,8 @@ Set your default level in `agents.json` (for example, `"level": "design"`). A pr
 
 Follow-up requests continue the same agent session until you start a new one. Open the provider menu in the bar for **Stop the run**, **History**, **New conversation**, **Rescan for agents**, and **Connect agents outside Kelvin...**.
 
+**Stop the agent** (`Ctrl+.`, or `⌘.` on a Mac) ends all agent work that is in progress, also that of agents outside Kelvin, and turns those agents away. When no agent works, it ends the idle conversation or turns away the agent that the title bar shows.
+
 ## An outside agent over MCP
 
 Kelvin includes an MCP server that works with any MCP client. Kelvin can configure Claude Code, Codex, Cursor, Droid, Claude Desktop, VS Code, Windsurf, Gemini CLI, and Zed automatically. There is no terminal inside Kelvin for this: you work in your agent's terminal or editor, while Kelvin acts as the tool server and (with `--attach`) the window where you review edits.

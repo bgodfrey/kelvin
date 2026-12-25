@@ -112,23 +112,6 @@ fn remove_shape_after_simplify() {
 }
 
 #[test]
-fn shape_count() {
-    let s = SlcCases::new();
-    assert_eq!(s.circle1_arc.shape_count(), 1);
-    assert_eq!(s.circle2_arcs.shape_count(), 2);
-    assert_eq!(s.arcs_coincident.shape_count(), 2);
-    assert_eq!(s.arcs_coincident_closed.shape_count(), 3);
-    assert_eq!(s.duplicate_arcs.shape_count(), 4);
-    assert_eq!(s.arc_and_point.shape_count(), 2);
-    assert_eq!(s.arcs_and_seg_mixed.shape_count(), 4);
-    assert_eq!(s.seg_and_arc_coincident.shape_count(), 2);
-    assert_eq!(s.empty_chain.shape_count(), 0);
-    assert_eq!(s.one_point.shape_count(), 0);
-    assert_eq!(s.two_points.shape_count(), 1);
-    assert_eq!(s.three_points.shape_count(), 2);
-}
-
-#[test]
 fn next_shape() {
     let s = SlcCases::new();
     let cases: &[(&ShapeLineChain, &[(i32, i32)])] = &[

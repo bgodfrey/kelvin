@@ -15,10 +15,11 @@ use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 use serde_json::{Value, json};
 
+use crate::fs_util::{copy_writable, kicad_ref, oracle_dir};
 use crate::core::{Rng, random_calls, unique_ids};
 use crate::oracle_run::run_logged;
 use crate::netlist::{first_difference, normalize};
-use crate::sch::{make_writable, upgrade_written};
+use crate::sch::upgrade_written;
 
 const BUILD_SCRIPT: &str = include_str!("../data/sch-build.json");
 const KICAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -133,7 +134,7 @@ fn run_build() -> Result<bool, String> {
     let script: Value = serde_json::from_str(BUILD_SCRIPT).map_err(|error| format!("sch-build.json: {error}"))?;
     let names = |key: &str| -> Vec<String> { script[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
     let calls: Vec<Call> = serde_json::from_value(script["calls"].clone()).map_err(|error| format!("sch-build.json calls: {error}"))?;
-    let dir = crate::fs_util::oracle_dir("sch-edit").join("build");
+    let dir = oracle_dir("sch-edit").join("build");
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
@@ -564,7 +565,7 @@ fn sequence_rng(seed: u64, index: usize) -> Rng {
 }
 
 fn run_oracle(seed: u64, start: usize, count: usize) -> Result<bool, String> {
-    let root = crate::fs_util::oracle_dir("sch-edit").join("oracle");
+    let root = oracle_dir("sch-edit").join("oracle");
     let projects = oracle_projects(&root)?;
     println!("projects: {}", projects.len());
     let (mut equal, mut different, mut tied, mut saved, mut rejected) = (0, 0, 0, 0, 0);
@@ -631,7 +632,7 @@ fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
     let mut log = String::new();
     let mut candidates = Vec::new();
     for pro in super::corpus(&["kicad_pro"]) {
-        let name = pro.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| "a corpus file lies under the reference root")?.to_string_lossy().replace('\\', "/");
+        let name = pro.strip_prefix(kicad_ref()).map_err(|_| "a corpus file lies under the reference root")?.to_string_lossy().replace('\\', "/");
         match oracle_project(&name) {
             Ok(project) => candidates.push(project),
             Err(reason) => log.push_str(&format!("{name}: not loaded: {reason}\n")),
@@ -659,7 +660,7 @@ fn select_projects(root: &Path, list: &Path) -> Result<Vec<String>, String> {
 }
 
 fn oracle_project(name: &str) -> Result<OracleProject, String> {
-    let pro = crate::fs_util::kicad_ref().join(name);
+    let pro = kicad_ref().join(name);
     let dir = pro.parent().ok_or("a project file has a directory")?;
     let project_name = pro.file_stem().ok_or("a project file has a name")?.to_string_lossy().into_owned();
     let json = fs::read_to_string(&pro).map_err(|error| error.to_string())?;
@@ -694,13 +695,12 @@ fn copy_project(project: &OracleProject, dir: &Path) -> Result<PathBuf, String> 
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
-    let pro = crate::fs_util::kicad_ref().join(&project.name);
+    let pro = kicad_ref().join(&project.name);
     let source = pro.parent().ok_or("a project file has a directory")?;
     for file in &project.files {
         let to = dir.join(file);
         fs::create_dir_all(to.parent().ok_or("a file has a directory")?).map_err(|error| error.to_string())?;
-        fs::copy(source.join(file), &to).map_err(|error| format!("{}: {error}", source.join(file).display()))?;
-        make_writable(&to)?;
+        copy_writable(&source.join(file), &to).map_err(|error| format!("{}: {error}", source.join(file).display()))?;
     }
     Ok(dir.join(&project.files[0]))
 }

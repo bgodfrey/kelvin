@@ -1,4 +1,18 @@
 use kelvin_engine::fab::canvas::{Canvas, Rgb};
+use kelvin_engine::core::Engine;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_render::pcb::Inputs;
+
+pub fn board_inputs(engine: &Engine, board: &Board) -> Inputs {
+    engine.design().connectivity().map_or_else(|| rebuilt_inputs(board), |connectivity| Inputs::from_connectivity(board, connectivity))
+}
+
+pub fn rebuilt_inputs(board: &Board) -> Inputs {
+    let mut connected = board.clone();
+    let connectivity = ConnectivityData::build(&mut connected);
+    Inputs::from_connectivity(&connected, &connectivity)
+}
 
 pub const PAPER: Rgb = [244, 242, 238];
 pub const INK: Rgb = [30, 30, 32];

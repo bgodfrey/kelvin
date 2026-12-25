@@ -1,15 +1,15 @@
 // Port of KiCad 10.0.8 common/eda_shape.cpp, eeschema/sch_shape.cpp: the getters and setters of EDA_SHAPE for board shapes, text boxes, schematic shapes, schematic text boxes and rule areas.
 
 use crate::geom::V2;
-use crate::pcb::shape::{FillType as PcbFill, LineStyle as PcbStyle, ShapeType, Stroke as PcbStroke, StrokeColor};
+use crate::pcb::shape::{FillType as PcbFill, LineStyle, ShapeType, Stroke as PcbStroke, StrokeColor};
 use crate::pcb::trigo::{EdaAngle, rotate_point_about};
-use crate::sch::common::{Color, Fill as SchFill, FillType as SchFillType, LineStyle as SchStyle, Stroke as SchStroke};
+use crate::sch::common::{Color, Fill as SchFill, FillType as SchFillType, Stroke as SchStroke};
 use crate::sch::shape::{ShapeKind, rotate_point};
 
 use super::access::*;
 use super::core::Accessor;
 use super::item::{Cx, ItemMut, ItemRef};
-use super::value::{PropError, Rgba, Value};
+use super::value::{PropError, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -55,24 +55,12 @@ impl Kind {
     }
 }
 
-fn pcb_color(color: StrokeColor) -> Rgba {
-    Rgba { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a }
+fn pcb_color(color: StrokeColor) -> Color {
+    Color { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a }
 }
 
-fn to_pcb_color(color: Rgba) -> StrokeColor {
+fn to_pcb_color(color: Color) -> StrokeColor {
     StrokeColor { r: (color.r * 255.0).round() as i32, g: (color.g * 255.0).round() as i32, b: (color.b * 255.0).round() as i32, a: color.a }
-}
-
-fn sch_color(color: Color) -> Rgba {
-    Rgba { r: color.r, g: color.g, b: color.b, a: color.a }
-}
-
-fn to_sch_color(color: Rgba) -> Color {
-    Color { r: color.r, g: color.g, b: color.b, a: color.a }
-}
-
-fn pcb_style_value(style: PcbStyle) -> i32 {
-    if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
 }
 
 fn pcb_fill_value(fill: PcbFill) -> i32 {
@@ -104,9 +92,9 @@ struct Geo {
     corner_radius: i32,
     width: i32,
     style: i32,
-    color: Rgba,
+    color: Color,
     fill: i32,
-    fill_color: Rgba,
+    fill_color: Color,
 }
 
 fn sch_geo(kind: Kind, start: V2, end: V2, arc_center: V2, corner_radius: i32, stroke: &SchStroke, fill: &SchFill) -> Geo {
@@ -117,10 +105,10 @@ fn sch_geo(kind: Kind, start: V2, end: V2, arc_center: V2, corner_radius: i32, s
         arc_center,
         corner_radius,
         width: stroke.width,
-        style: super::acc_table::sch_style(stroke.style),
-        color: sch_color(stroke.color),
+        style: stroke.style.or_solid() as i32,
+        color: stroke.color,
         fill: sch_fill_value(fill.kind),
-        fill_color: sch_color(fill.color),
+        fill_color: fill.color,
     }
 }
 
@@ -132,7 +120,7 @@ fn geo(item: &ItemRef) -> Geo {
         arc_center: s.arc_center,
         corner_radius: s.corner_radius,
         width: s.stroke.width,
-        style: pcb_style_value(s.stroke.style),
+        style: s.stroke.style.or_solid() as i32,
         color: pcb_color(s.stroke.color),
         fill: pcb_fill_value(s.fill),
         fill_color: pcb_color(s.fill_color),
@@ -248,15 +236,15 @@ impl GeoMut<'_> {
 
     fn set_style(&mut self, value: i32) {
         match &mut self.stroke {
-            StrokeMut::Pcb(s) => s.style = super::acc_table::pcb_style_from(value),
-            StrokeMut::Sch(s) => s.style = super::acc_table::sch_style_from(value),
+            StrokeMut::Pcb(s) => s.style = LineStyle::from_value(value.into()).or_solid(),
+            StrokeMut::Sch(s) => s.style = LineStyle::from_value(value.into()).or_solid(),
         }
     }
 
-    fn set_color(&mut self, color: Rgba) {
+    fn set_color(&mut self, color: Color) {
         match &mut self.stroke {
             StrokeMut::Pcb(s) => s.color = to_pcb_color(color),
-            StrokeMut::Sch(s) => s.color = to_sch_color(color),
+            StrokeMut::Sch(s) => s.color = color,
         }
     }
 
@@ -284,10 +272,10 @@ impl GeoMut<'_> {
         }
     }
 
-    fn set_fill_color(&mut self, color: Rgba) {
+    fn set_fill_color(&mut self, color: Color) {
         match &mut self.fill {
             FillMut::Pcb { color: target, .. } => **target = to_pcb_color(color),
-            FillMut::Sch(fill) => fill.color = to_sch_color(color),
+            FillMut::Sch(fill) => fill.color = color,
         }
     }
 }

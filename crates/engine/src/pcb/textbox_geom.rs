@@ -70,11 +70,7 @@ pub fn textbox_draw_pos(board: &Board, textbox: &TextBox, is_flipped: bool) -> V
     let corners = corners_in_sequence(&textbox.shape, board.design.max_error, text.angle);
     let mut h_align = text.h_align;
     if text.mirrored != is_flipped {
-        h_align = match h_align {
-            HAlign::Left => HAlign::Right,
-            HAlign::Center => HAlign::Center,
-            HAlign::Right => HAlign::Left,
-        };
+        h_align = h_align.flipped();
     }
     let center = V2::new(
         (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4,

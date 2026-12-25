@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::json;
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, given};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 2] = [
@@ -14,33 +14,18 @@ static CONTROLS: [Control; 2] = [
 ];
 
 pub static DOGBONE_CORNERS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Dogbone Corner Settings",
     command: "board_item.dogbone_corners",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Add dogbones",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     args.insert("ids".into(), json!(form.ids));
-    for name in ["radius", "add_slots"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(given(values, ["radius", "add_slots"]));
     args
 }

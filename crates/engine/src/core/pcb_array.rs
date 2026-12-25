@@ -1,14 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/tools/array_tool.cpp (CreateArray, onDialogClosed and TransformItem in the board
-// editor), common/array_options.cpp (the grid and circular transforms and item numbers) and pcbnew/tools/board_reannotate_tool.cpp
+// editor) and pcbnew/tools/board_reannotate_tool.cpp
 // (ReannotateDuplicates) with UTIL::GetRefDesNumber (common/refdes_utils.cpp) as a command.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use crate::geom::{COORD_LIMIT, V2};
+use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::text::FieldId;
-use crate::pcb::trigo::{EdaAngle, rotate_point_about};
 use crate::sch::connectivity::design::ref_des_prefix;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 
@@ -19,7 +18,7 @@ use super::design::{DocId, Item};
 use super::pcb_align::{Children, hierarchy, parent_footprint, top_items};
 use super::pcb_edit::{board_item, deep_duplicate, expanded, modify_board};
 use super::pcb_item::{BoardItem, BoardRef};
-use super::pcb_array_numbering::ArrayAxis;
+use super::pcb_array_options::ArrayOptions;
 use super::pcb_swap::{position, set_position};
 use super::pcb_transform;
 use super::CommandError;
@@ -61,137 +60,6 @@ pub(super) const CREATE_ARRAY: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.Array.createArray"],
     run: create_array,
 };
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct ArrayNumbering {
-    pub(super) should_number: bool,
-    pub(super) start_is_specified: bool,
-}
-
-pub(super) enum ArrayOptions {
-    Grid {
-        nx: i32,
-        ny: i32,
-        horizontal_then_vertical: bool,
-        reverse_numbering_alternate: bool,
-        delta: V2,
-        offset: V2,
-        stagger: i32,
-        stagger_rows: bool,
-        centred: bool,
-        two_d_numbering: bool,
-        pri_axis: ArrayAxis,
-        sec_axis: ArrayAxis,
-        numbering: ArrayNumbering,
-    },
-    Circular {
-        n_pts: i32,
-        angle: f64,
-        angle_offset: f64,
-        clockwise: bool,
-        centre: V2,
-        rotate_items: bool,
-        axis: ArrayAxis,
-        numbering: ArrayNumbering,
-    },
-}
-
-impl ArrayOptions {
-    pub(super) fn numbering_start_is_specified(&self) -> bool {
-        let (ArrayOptions::Grid { numbering, .. } | ArrayOptions::Circular { numbering, .. }) = self;
-        numbering.should_number && numbering.start_is_specified
-    }
-
-    pub(super) fn item_number(&self, n: i32) -> String {
-        match self {
-            ArrayOptions::Grid { two_d_numbering: true, pri_axis, sec_axis, .. } => {
-                let (x, y) = self.grid_coords(n);
-                format!("{}{}", pri_axis.item_number(x), sec_axis.item_number(y))
-            }
-            ArrayOptions::Grid { pri_axis, .. } => pri_axis.item_number(n),
-            ArrayOptions::Circular { axis, .. } => axis.item_number(n),
-        }
-    }
-
-    pub(super) fn array_size(&self) -> i32 {
-        match self {
-            ArrayOptions::Grid { nx, ny, .. } => nx * ny,
-            ArrayOptions::Circular { n_pts, .. } => *n_pts,
-        }
-    }
-
-    fn rotates(&self) -> bool {
-        matches!(self, ArrayOptions::Circular { rotate_items: true, .. })
-    }
-
-    pub(super) fn transform(&self, n: i32, pos: V2) -> Result<(V2, EdaAngle), CommandError> {
-        match *self {
-            ArrayOptions::Grid { nx, ny, delta, offset, centred, .. } => {
-                let point = self.item_pos_relative_to_item0(n)?;
-                if centred {
-                    let extent_x = i64::from(nx - 1) * i64::from(delta.x) + i64::from(ny - 1) * i64::from(offset.x);
-                    let extent_y = i64::from(ny - 1) * i64::from(delta.y) + i64::from(nx - 1) * i64::from(offset.y);
-                    let half_x = crate::geom::util::ki_round(extent_x as f64 / 2.0);
-                    let half_y = crate::geom::util::ki_round(extent_y as f64 / 2.0);
-                    return offset_v2(i64::from(point.x) - i64::from(half_x), i64::from(point.y) - i64::from(half_y)).map(|at| (at, EdaAngle(0.0)));
-                }
-                Ok((point, EdaAngle(0.0)))
-            }
-            ArrayOptions::Circular { n_pts, angle, angle_offset, clockwise, centre, rotate_items, .. } => {
-                let mut step = if angle == 0.0 { 360.0 * f64::from(n) / f64::from(n_pts) } else { angle * f64::from(n) };
-                step += angle_offset;
-                if clockwise {
-                    step = -step;
-                }
-                let new_pos = rotate_point_about(pos, centre, EdaAngle(step));
-                let moved = offset_v2(i64::from(new_pos.x) - i64::from(pos.x), i64::from(new_pos.y) - i64::from(pos.y))?;
-                Ok((moved, EdaAngle(if rotate_items { step } else { 0.0 })))
-            }
-        }
-    }
-
-    fn grid_coords(&self, n: i32) -> (i32, i32) {
-        let ArrayOptions::Grid { nx, ny, horizontal_then_vertical, reverse_numbering_alternate, .. } = *self else {
-            unreachable!("grid coordinates belong to a grid")
-        };
-        let axis_size = if horizontal_then_vertical { nx } else { ny };
-        let (mut x, y) = (n % axis_size, n / axis_size);
-        if reverse_numbering_alternate && y % 2 != 0 {
-            x = axis_size - x - 1;
-        }
-        (x, y)
-    }
-
-    fn item_pos_relative_to_item0(&self, n: i32) -> Result<V2, CommandError> {
-        let ArrayOptions::Grid { horizontal_then_vertical, delta, offset, stagger, stagger_rows, .. } = *self else {
-            unreachable!("grid positions belong to a grid")
-        };
-        let (mut x, mut y) = self.grid_coords(n);
-        if !horizontal_then_vertical {
-            std::mem::swap(&mut x, &mut y);
-        }
-        let mut point = (i64::from(x) * i64::from(delta.x) + i64::from(y) * i64::from(offset.x), i64::from(y) * i64::from(delta.y) + i64::from(x) * i64::from(offset.y));
-        if stagger.abs() > 1 {
-            let period = stagger.abs();
-            let stagger_idx = (if stagger_rows { y } else { x }) % period;
-            let stagger_delta = if stagger_rows { V2::new(delta.x, offset.y) } else { V2::new(offset.x, delta.y) };
-            let factor = f64::from(stagger_idx).copysign(f64::from(stagger)) / f64::from(period);
-            point.0 += (f64::from(stagger_delta.x) * factor) as i64;
-            point.1 += (f64::from(stagger_delta.y) * factor) as i64;
-        }
-        offset_v2(point.0, point.1)
-    }
-}
-
-fn offset_v2(x: i64, y: i64) -> Result<V2, CommandError> {
-    if x.abs() > 2 * i64::from(COORD_LIMIT) {
-        return Err(CommandError::argument("dx", "the array step is too large".to_string()));
-    }
-    if y.abs() > 2 * i64::from(COORD_LIMIT) {
-        return Err(CommandError::argument("dy", "the array step is too large".to_string()));
-    }
-    Ok(V2::new(x as i32, y as i32))
-}
 
 fn transform_item(commit: &mut Commit, options: &ArrayOptions, index: i32, id: Kiid) -> Result<(), CommandError> {
     let pos = match options {
@@ -313,8 +181,6 @@ pub(super) fn options(args: &Args) -> Result<ArrayOptions, CommandError> {
             clockwise: args.bool("clockwise"),
             centre,
             rotate_items: args.bool("rotate_items"),
-            axis: ArrayAxis::default(),
-            numbering: ArrayNumbering::default(),
         });
     }
     let (nx, ny) = (count("nx")?, count("ny")?);
@@ -332,10 +198,6 @@ pub(super) fn options(args: &Args) -> Result<ArrayOptions, CommandError> {
         stagger: int("stagger")?,
         stagger_rows: args.bool("stagger_rows"),
         centred: args.bool("centred"),
-        two_d_numbering: false,
-        pri_axis: ArrayAxis::default(),
-        sec_axis: ArrayAxis::default(),
-        numbering: ArrayNumbering::default(),
     })
 }
 

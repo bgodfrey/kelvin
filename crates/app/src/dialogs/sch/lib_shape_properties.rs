@@ -7,7 +7,7 @@ use kelvin_engine::sch::lib_symbol::LibItem;
 use serde_json::{Value, json};
 
 use super::field_properties::color_text;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::feedback::Kind;
@@ -31,29 +31,20 @@ static CONTROLS: [Control; 8] = [
 ];
 
 pub static LIB_SHAPE_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Shape Properties",
     command: "lib_shape.set",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save shape changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {
-        "fill_color" => values.get("fill").and_then(Value::as_str) == Some("color"),
+        "fill_color" => text(values, "fill") == "color",
         _ => true,
     }
 }
@@ -95,7 +86,7 @@ fn load(s: &State, form: &mut Form) {
     if shape.stroke.width > 0 {
         form.fill_length("stroke_width", i64::from(shape.stroke.width) * 100);
     }
-    form.choose("line_style", kelvin_engine::sch::line_style_token(shape.stroke.style));
+    form.choose("line_style", shape.stroke.style.token());
     form.fill("line_color", &color_text(shape.stroke.color));
     form.choose("fill", fill_token(shape.fill.kind));
     form.fill("fill_color", &color_text(shape.fill.color));
@@ -115,7 +106,7 @@ fn args(values: &Values, form: &Form) -> Values {
             args.insert(name.to_owned(), value.clone());
         }
     }
-    if values.get("fill").and_then(Value::as_str) == Some("color")
+    if text(values, "fill") == "color"
         && let Some(color) = values.get("fill_color").filter(|value| value.as_str() != Some(""))
     {
         args.insert("fill_color".to_owned(), color.clone());

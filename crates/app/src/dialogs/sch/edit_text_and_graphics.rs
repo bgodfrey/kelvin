@@ -1,9 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_global_edit_text_and_graphics.cpp (the schematic editor's Edit Text and Graphic Properties).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged, text};
+use crate::dialogs::{Control, Dialog, Picker, Values, on, text};
 use crate::shell::palette::form::Form;
 
 const LENGTH: &str = "A length in nanometres.";
@@ -75,24 +75,12 @@ static CONTROLS: [Control; 35] = [
 ];
 
 pub static SCH_EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Edit Text and Graphic Properties",
     command: "schematic.edit_text_and_graphics",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Apply and Close",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -109,7 +97,7 @@ fn args(values: &Values, form: &Form) -> Values {
             _ => None,
         };
     }
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    if on(values, "selected_only") {
         args.insert("selection".into(), json!(form.ids));
     }
     args

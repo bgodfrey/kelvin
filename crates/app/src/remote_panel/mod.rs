@@ -34,7 +34,7 @@ use crate::dialogs::{save_app_settings, session_only};
 use kelvin_engine::project::user_settings_dir;
 use crate::remote_symbols::{open_in_browser, settings_of, store, work};
 use crate::shell::{State, View, tools};
-use crate::theme::{Colors, kit};
+use crate::theme::kit;
 use kelvin_engine::oauth::loopback::TIMEOUT;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 
@@ -47,7 +47,7 @@ const PROFILE_FOLDER: &str = "remote-provider-webview";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
     Url(String),
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     Html(String),
 }
 
@@ -59,40 +59,31 @@ pub enum Command {
     Hide,
 }
 
-pub fn is_dark(colors: &Colors) -> bool {
-    colors.raised.luminance() < 0.5
-}
-
-pub enum Inbound {
-    Page(String),
-    Loaded,
-}
-
 #[cfg(not(test))]
-static INBOX: Mutex<VecDeque<Inbound>> = Mutex::new(VecDeque::new());
+static INBOX: Mutex<VecDeque<Option<String>>> = Mutex::new(VecDeque::new());
 
 #[cfg(test)]
 thread_local! {
-    static INBOX: std::cell::RefCell<VecDeque<Inbound>> = const { std::cell::RefCell::new(VecDeque::new()) };
+    static INBOX: std::cell::RefCell<VecDeque<Option<String>>> = const { std::cell::RefCell::new(VecDeque::new()) };
 }
 
-#[cfg(not(test))]
-pub fn push_inbound(message: Inbound) {
+#[cfg(all(windows, not(test)))]
+fn push_inbound(message: Option<String>) {
     INBOX.lock().expect("the inbox lock is not poisoned").push_back(message);
 }
 
-#[cfg(test)]
-pub fn push_inbound(message: Inbound) {
+#[cfg(all(windows, test))]
+fn push_inbound(message: Option<String>) {
     INBOX.with_borrow_mut(|inbox| inbox.push_back(message));
 }
 
 #[cfg(not(test))]
-fn take_inbound() -> Vec<Inbound> {
+fn take_inbound() -> Vec<Option<String>> {
     INBOX.lock().expect("the inbox lock is not poisoned").drain(..).collect()
 }
 
 #[cfg(test)]
-fn take_inbound() -> Vec<Inbound> {
+fn take_inbound() -> Vec<Option<String>> {
     INBOX.with_borrow_mut(|inbox| inbox.drain(..).collect())
 }
 
@@ -331,8 +322,8 @@ impl State {
             for inbound in take_inbound() {
                 changed = true;
                 match inbound {
-                    Inbound::Page(raw) => self.remote_panel_page_message(&raw),
-                    Inbound::Loaded => self.remote_panel_loaded(),
+                    Some(raw) => self.remote_panel_page_message(&raw),
+                    None => self.remote_panel_loaded(),
                 }
             }
         }
@@ -493,8 +484,4 @@ fn panel_reload(s: &mut State) {
 
 pub fn poll(s: &mut State) -> bool {
     s.remote_panel_poll()
-}
-
-pub fn overlay_open(s: &State) -> bool {
-    s.ui.palette_open || s.chooser.is_some() || s.palette.menu.is_some() || s.setup.is_some() || s.remote_symbols.is_some() || s.preferences.is_some() || s.manager.prompt.is_some()
 }

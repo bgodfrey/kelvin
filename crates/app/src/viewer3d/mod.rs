@@ -11,6 +11,7 @@ pub mod appearance;
 mod export;
 pub mod export_dialog;
 mod look_bar;
+mod named_save;
 pub mod models_panel;
 pub mod select_model;
 pub(crate) mod navlib;
@@ -97,11 +98,6 @@ struct Running {
 #[cfg(test)]
 thread_local! {
     static SPAWN_FAILURE: std::cell::Cell<bool> = std::cell::Cell::new(false);
-}
-
-#[cfg(test)]
-fn set_spawn_failure_for_test(on: bool) {
-    SPAWN_FAILURE.with(|flag| flag.set(on));
 }
 
 pub struct Viewer3d {

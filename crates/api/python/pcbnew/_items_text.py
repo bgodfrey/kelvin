@@ -4,6 +4,7 @@ from ._color import COLOR4D
 from ._items import *
 from ._eda_shape import EDA_SHAPE
 from ._eda_text_set import EDA_TEXT_SET
+from ._eda_text_set import levenshtein as _levenshtein
 from ._textbox_set import TEXTBOX_SET
 from ._dimension_set import ALIGNED_SET, DIMENSION_SET, LEADER_SET, ORTHOGONAL_SET, RADIAL_SET, new_dimension_message
 from ._item_reads import SHAPE_FRIENDLY_NAMES
@@ -560,22 +561,7 @@ class EDA_TEXT(EDA_TEXT_SET):
         return "#" + aDestination
 
     def Levenshtein(self, other):
-        first, second = self.GetText(), other.GetText()
-        m, n = len(first), len(second)
-        if n == 0 or m == 0:
-            return 0.0
-        distance = [[0] * (n + 1) for _ in range(m + 1)]
-        for i in range(m + 1):
-            distance[i][0] = i
-        for j in range(n + 1):
-            distance[0][j] = j
-        for i in range(1, m + 1):
-            for j in range(1, n + 1):
-                if first[i - 1] == second[j - 1]:
-                    distance[i][j] = distance[i - 1][j - 1]
-                else:
-                    distance[i][j] = min(distance[i - 1][j], distance[i][j - 1], distance[i - 1][j - 1]) + 1
-        return 1.0 - float(distance[m][n]) / max(m, n)
+        return _levenshtein(self.GetText(), other.GetText())
 
 
 class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):

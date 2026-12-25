@@ -17,17 +17,12 @@ use serde_json::Value;
 
 use super::job_run;
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task, Written, always, no_preview};
+use super::palette::form::{ExportSpec, JobSpec, Runner, Task, Written};
 use super::State;
-use super::fab_board::{no_options, output_directory};
-use crate::shell::feedback::Kind;
+use super::fab_board::{board_path, board_stem, output_directory};
 
 fn board_of(engine: &Engine) -> Option<Arc<kelvin_engine::pcb::board::Board>> {
     engine.design().board.as_ref().map(|(_, board)| board.clone())
-}
-
-fn board_path(engine: &Engine) -> Option<&Path> {
-    engine.design().board.as_ref().map(|(path, _)| path.as_path())
 }
 
 fn with_extension(engine: &Engine, extension: &str) -> Option<String> {
@@ -41,35 +36,16 @@ fn notice(engine: &Engine) -> Option<String> {
 const D356_ARGS: [ArgDef; 1] = [ArgDef::new("do_not_export_unconnected_pads", ArgKind::Bool, "").default("false")];
 
 const D356_JOB: JobSpec = JobSpec {
-    title: "Generate IPC-D-356 Netlist File",
-    name: "pcb.export_ipcd356",
-    args: &D356_ARGS,
-    output: "Output file",
-    output_note: "",
-    default_output: d356_file,
     notice,
-    run: Runner::Worker(run_d356),
-    opens: false,
-    report: "",
-    file: true,
-    options: no_options,
     verb: "Generate",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Generate IPC-D-356 Netlist File", "pcb.export_ipcd356", &D356_ARGS, d356_file, Runner::Worker(run_d356))
 };
 
 const D356: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&D356_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the netlist of the board in the IPC-D-356 format, for the bare board test of your fab.",
     labels: &[("do_not_export_unconnected_pads", "Do not export unconnected pads")],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 const GENCAD_ARGS: [ArgDef; 5] = [
@@ -81,32 +57,13 @@ const GENCAD_ARGS: [ArgDef; 5] = [
 ];
 
 const GENCAD_JOB: JobSpec = JobSpec {
-    title: "Export to GenCAD",
-    name: "pcb.export_gencad",
-    args: &GENCAD_ARGS,
-    output: "Output file",
-    output_note: "",
-    default_output: gencad_file,
     notice,
-    run: Runner::Worker(run_gencad),
-    opens: false,
-    report: "",
-    file: true,
-    options: no_options,
-    verb: "Export",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
-    suffix: |_| None,
     asks_before_replacing: Some("replace_existing_file"),
-    extras: None,
+    ..JobSpec::to_file("Export to GenCAD", "pcb.export_gencad", &GENCAD_ARGS, gencad_file, Runner::Worker(run_gencad))
 };
 
 pub(super) const GENCAD: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&GENCAD_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the board as a GenCAD file for a tester or an assembly program that reads GenCAD.",
     labels: &[
         ("flip_bottom_pads", "Flip bottom footprint padstacks"),
@@ -115,105 +72,46 @@ pub(super) const GENCAD: ExportSpec = ExportSpec {
         ("use_drill_origin", "Use drill/place file origin as origin"),
         ("store_origin_coords", "Save the origin coordinates in the file"),
     ],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 const REPORT_ARGS: [ArgDef; 1] = [ArgDef::new("units", ArgKind::Text, "").values(&["mm", "in"]).default("\"mm\"")];
 
 const REPORT_JOB: JobSpec = JobSpec {
-    title: "Footprint Report",
-    name: "pcb.footprint_report",
-    args: &REPORT_ARGS,
-    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist.",
-    default_output: output_directory,
-    notice: |_| None,
-    run: Runner::Worker(run_report),
-    opens: false,
-    report: "",
-    file: false,
-    options: no_options,
     verb: "Create",
-    placeholder: "Path of the output folder",
     preview: report_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_folder("Footprint Report", "pcb.footprint_report", &REPORT_ARGS, output_directory, Runner::Worker(run_report))
 };
 
 const REPORT: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&REPORT_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes a report of all footprints of the board: the position, size and pads of each one.",
     labels: &[("units", "Units")],
     choices: &[("units", &["Millimeters", "Inches"])],
+    ..ExportSpec::EMPTY
 };
 
 const CMP_JOB: JobSpec = JobSpec {
-    title: "Save Footprint Association File",
-    name: "pcb.footprint_association_file",
-    args: &[],
-    output: "Output file",
-    output_note: "",
-    default_output: cmp_file,
-    notice: |_| None,
-    run: Runner::Worker(run_cmp),
-    opens: false,
-    report: "",
-    file: true,
-    options: no_options,
     verb: "Save",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Save Footprint Association File", "pcb.footprint_association_file", &[], cmp_file, Runner::Worker(run_cmp))
 };
 
 const CMP: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&CMP_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the footprint of each reference, to give back to the schematic as an annotation of the footprints.",
-    labels: &[],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 const BOM_JOB: JobSpec = JobSpec {
-    title: "Save Bill of Materials",
-    name: "pcb.bill_of_materials",
-    args: &[],
-    output: "Output file",
-    output_note: "",
-    default_output: bom_file,
-    notice: |_| None,
-    run: Runner::Worker(run_bom),
-    opens: false,
-    report: "",
-    file: true,
-    options: no_options,
     verb: "Save",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Save Bill of Materials", "pcb.bill_of_materials", &[], bom_file, Runner::Worker(run_bom))
 };
 
 const BOM: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&BOM_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the footprints of the board as a bill of materials in CSV, with one line for each value and footprint.",
-    labels: &[],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn d356_file(engine: &Engine) -> Option<String> {
@@ -233,8 +131,7 @@ fn bom_file(engine: &Engine) -> Option<String> {
 }
 
 fn report_preview(engine: &Engine, _: &Value) -> Vec<String> {
-    let Some(stem) = board_path(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()) else { return Vec::new() };
-    vec![format!("{stem}.rpt")]
+    board_stem(engine).map(|stem| format!("{stem}.rpt")).into_iter().collect()
 }
 
 fn run_d356(engine: &Engine, args: &Value, file: &Path) -> Result<Task, String> {
@@ -271,7 +168,7 @@ fn write_file(file: &Path, text: &str) -> Result<Written, String> {
 fn run_report(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
     unread_parts(&board)?;
-    let stem = board_path(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = board_stem(engine).unwrap_or_default();
     let units_mm = args["units"].as_str() != Some("in");
     let file = directory.join(format!("{stem}.rpt"));
     Ok(Box::new(move || {
@@ -322,23 +219,18 @@ impl State {
     pub(super) fn board_outputs(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
         let title = spec.job.map_or("Export", |job| job.title);
-        let Some(mut form) = Form::of_export(self, spec) else {
-            self.say(Kind::Refusal { near: None }, title, "The project has no board.");
-            return;
-        };
+        let Some(mut form) = self.export_form(spec, title, "The project has no board.") else { return };
         if action == Action::GenerateReport {
             form.choose("units", if self.doc.cursor.units == super::Units::Mm { "mm" } else { "in" });
         }
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.show_form(form);
         super::palette::form::check(self);
     }
 
     pub(super) fn generate_gerbers(&mut self) {
         self.plot_board();
-        if let Some(form) = self.palette.form.as_mut() {
+        self.fill_form(|form| {
             form.choose("format", "gerber");
-        }
-        super::palette::form::check(self);
+        });
     }
 }

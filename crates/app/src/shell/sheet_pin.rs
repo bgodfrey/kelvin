@@ -3,7 +3,6 @@
 // that the sheet has no pin for; the side and the offset come from the click.
 
 use crate::shell::chrome::Cut;
-use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, text, text_input};
 use rune_kit::glyphs;
@@ -104,7 +103,7 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     let Some((name, shape)) = chosen else { return };
     let args = json!({ "sheet": prompt.sheet.to_string(), "name": name, "side": prompt.side, "shape": shape, "offset": prompt.offset });
     s.sheet_pin = None;
-    s.engine_call(Call { command: "sheet_pin.add".into(), args });
+    s.run_command("sheet_pin.add", args);
 }
 
 fn list(s: &State, prompt: &Prompt) -> El {

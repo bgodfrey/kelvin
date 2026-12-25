@@ -11,7 +11,8 @@ use super::attributes::{Metrics, TextStyle};
 use super::bezier;
 use super::fontconfig::{find_font, FindResult};
 use super::ft_outline::Outline;
-use super::geometry::{ki_round, rotate_point_d_about, Angle, Box2I, V2D};
+use crate::geom::box2::Box2I;
+use super::geometry::{ki_round, rotate_point_d_about, Angle, V2D};
 use super::glyph::{Glyph, OutlineGlyph, Polygon};
 use super::stroke::TextRun;
 use crate::geom::V2;
@@ -446,7 +447,7 @@ impl OutlineFont {
         if !run.is_empty() {
             position = self.shape_run(glyphs.as_deref_mut(), &mut bounding_box, &run, size, position, angle, mirror, origin, style);
         }
-        TextRun { next: position, bounding_box }
+        TextRun { next: position, bounding_box: bounding_box.into() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -502,7 +503,7 @@ impl OutlineFont {
                 if !angle.is_zero() {
                     pt = rotate_point_d_about(pt, origin_d, angle);
                 }
-                let vertex = pt.truncate();
+                let vertex = pt.to_v2();
                 if shape.last() != Some(&vertex) {
                     shape.push(vertex);
                 }

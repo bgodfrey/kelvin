@@ -239,12 +239,7 @@ impl ArMatrix {
                     if fdistmin <= fdistx + fdisty {
                         continue;
                     }
-                    if layers.contains(B_CU) {
-                        self.write_cell(row, col, AR_SIDE_BOTTOM, color);
-                    }
-                    if layers.contains(F_CU) && self.routing_layers_count > 1 {
-                        self.write_cell(row, col, AR_SIDE_TOP, color);
-                    }
+                    self.write_layers(row, col, layers, color);
                     written = true;
                 }
             }
@@ -306,13 +301,23 @@ impl ArMatrix {
                 if rotrow <= uy0 || rotrow >= uy1 || rotcol <= ux0 || rotcol >= ux1 {
                     continue;
                 }
-                if layers.contains(B_CU) {
-                    self.write_cell(row, col, AR_SIDE_BOTTOM, color);
-                }
-                if layers.contains(F_CU) && self.routing_layers_count > 1 {
-                    self.write_cell(row, col, AR_SIDE_TOP, color);
-                }
+                self.write_layers(row, col, layers, color);
             }
+        }
+    }
+
+    pub(super) fn cells_inside(&self, start: V2, end: V2) -> (i32, i32, i32, i32) {
+        let grid = self.grid_routing;
+        let first = |from: i32| if from > from / grid * grid { from / grid + 1 } else { from / grid };
+        (first(start.y).max(0), (end.y / grid).min(self.nrows - 1), first(start.x).max(0), (end.x / grid).min(self.ncols - 1))
+    }
+
+    fn write_layers(&mut self, row: i32, col: i32, layers: Lset, color: u8) {
+        if layers.contains(B_CU) {
+            self.write_cell(row, col, AR_SIDE_BOTTOM, color);
+        }
+        if layers.contains(F_CU) && self.routing_layers_count > 1 {
+            self.write_cell(row, col, AR_SIDE_TOP, color);
         }
     }
 
@@ -323,29 +328,10 @@ impl ArMatrix {
         self.set_cell_operation(op);
         let origin = self.brd_coord_origin();
         let (ux0, uy0, ux1, uy1) = (ux0 - origin.x, uy0 - origin.y, ux1 - origin.x, uy1 - origin.y);
-        let grid = self.grid_routing;
-        let mut row_max = uy1 / grid;
-        let mut col_max = ux1 / grid;
-        let mut row_min = uy0 / grid;
-        if uy0 > row_min * grid {
-            row_min += 1;
-        }
-        let mut col_min = ux0 / grid;
-        if ux0 > col_min * grid {
-            col_min += 1;
-        }
-        row_min = row_min.max(0);
-        row_max = row_max.min(self.nrows - 1);
-        col_min = col_min.max(0);
-        col_max = col_max.min(self.ncols - 1);
+        let (row_min, row_max, col_min, col_max) = self.cells_inside(V2::new(ux0, uy0), V2::new(ux1, uy1));
         for row in row_min..=row_max {
             for col in col_min..=col_max {
-                if layers.contains(B_CU) {
-                    self.write_cell(row, col, AR_SIDE_BOTTOM, color);
-                }
-                if layers.contains(F_CU) && self.routing_layers_count > 1 {
-                    self.write_cell(row, col, AR_SIDE_TOP, color);
-                }
+                self.write_layers(row, col, layers, color);
             }
         }
     }
@@ -385,20 +371,7 @@ impl ArMatrix {
         uy1 += margin;
         let grid = self.grid_routing;
         let cell_margin = 1.max(margin / grid);
-        let mut row_max = uy1 / grid;
-        let mut col_max = ux1 / grid;
-        let mut row_min = uy0 / grid;
-        if uy0 > row_min * grid {
-            row_min += 1;
-        }
-        let mut col_min = ux0 / grid;
-        if ux0 > col_min * grid {
-            col_min += 1;
-        }
-        row_min = row_min.max(0);
-        row_max = row_max.min(self.nrows - 1);
-        col_min = col_min.max(0);
-        col_max = col_max.min(self.ncols - 1);
+        let (row_min, row_max, col_min, col_max) = self.cells_inside(V2::new(ux0, uy0), V2::new(ux1, uy1));
         for row in row_min..=row_max {
             let mut lgain = 256;
             if row < cell_margin {

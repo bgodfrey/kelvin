@@ -16,7 +16,6 @@ use kelvin_plugins::{Broken, Failure, Mount, Plugin, Registry};
 
 pub use ghost::Change;
 pub(super) use ghost::{Seen, Settled};
-pub use assembly::Facing;
 
 pub(super) fn panel(s: &State) -> Option<rune::El> {
     assembly::view(s).or_else(|| panel::view(s))

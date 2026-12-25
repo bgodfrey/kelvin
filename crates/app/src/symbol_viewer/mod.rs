@@ -2,6 +2,7 @@
 // SelectNextSymbol, SelectPreviousSymbol, onSelectSymbolUnit, onSelectSymbolBodyStyle, updatePreviewSymbol, updateUnitChoice, updateBodyStyleChoice,
 // DisplayLibInfos, OnCharHook) and eeschema/tools/symbol_editor_control.cpp (AddSymbolToSchematic) in Kelvin's look.
 
+use crate::library_list::{self, LibraryEntry};
 use crate::shell::feedback::Kind;
 
 pub mod scenes;
@@ -9,7 +10,6 @@ pub mod view;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::library::LibraryKind;
-use kelvin_engine::library::pattern::CombinedMatcher;
 use kelvin_engine::sch::connectivity::design::letter_sub_reference;
 use kelvin_engine::sch::lib_symbol::{LibSymbol, str_num_cmp_ignore_case};
 use kelvin_render::library::symbol_editor_scene;
@@ -27,11 +27,6 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 
 pub const TITLE: &str = "Symbol Library Browser";
 pub const PREVIEW_SIZE: (u32, u32) = (620, 330);
-
-pub struct LibraryEntry {
-    pub name: String,
-    pub pinned: bool,
-}
 
 pub struct SymbolEntry {
     pub name: String,
@@ -80,10 +75,6 @@ impl Viewer {
 
 fn tool(s: &mut State) -> &mut Viewer {
     s.symbol_viewer.as_mut().expect("the symbol viewer is open")
-}
-
-fn terms(filter: &str) -> impl Iterator<Item = String> + '_ {
-    filter.split([' ', '\t', '\r', '\n']).filter(|term| !term.is_empty()).map(str::to_lowercase)
 }
 
 fn unit_labels(symbol: &LibSymbol) -> Vec<String> {
@@ -153,21 +144,8 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let mut pinned = engine.project.as_ref().map(|project| project.file.pinned_symbol_libs()).unwrap_or_default();
         pinned.extend(session_pinned);
-        let mut nicknames: Vec<String> = engine.libraries().chooser_rows(LibraryKind::Symbol).map(|row| row.nickname.clone()).collect();
-        nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
-        let filter = tool(self).library_filter.text.clone();
-        let mut matches: Vec<&String> = Vec::new();
-        if filter.is_empty() {
-            matches.extend(nicknames.iter());
-        } else {
-            for term in terms(&filter) {
-                let matcher = CombinedMatcher::new(&term);
-                matches.extend(nicknames.iter().filter(|nickname| matcher.find(&nickname.to_lowercase()).is_some()));
-            }
-        }
-        let (pinned_matches, other_matches): (Vec<&String>, Vec<&String>) = matches.into_iter().partition(|nickname| pinned.contains(nickname));
-        let libraries: Vec<LibraryEntry> =
-            pinned_matches.into_iter().map(|name| LibraryEntry { name: name.clone(), pinned: true }).chain(other_matches.into_iter().map(|name| LibraryEntry { name: name.clone(), pinned: false })).collect();
+        let nicknames = library_list::nicknames(engine, LibraryKind::Symbol);
+        let libraries = library_list::matching(&nicknames, &pinned, &tool(self).library_filter.text);
         let viewer = tool(self);
         viewer.libraries = libraries;
         if viewer.library_index().is_some() {
@@ -210,19 +188,12 @@ impl State {
         let loaded = (!library.is_empty()).then(|| engine.libraries().symbol_library(&library).ok()).flatten();
         let mut listed = Vec::new();
         if let Some(loaded) = loaded {
-            let matchers: Vec<(String, CombinedMatcher)> = terms(&filter).map(|term| (term.clone(), CombinedMatcher::new(&term))).collect();
+            let matchers = library_list::matchers(&filter);
             let mut order: Vec<usize> = (0..loaded.infos.len()).collect();
             order.sort_by(|&a, &b| str_num_cmp_ignore_case(&loaded.infos[a].name, &loaded.infos[b].name));
             for at in order {
                 let (info, search_terms) = (&loaded.infos[at], &loaded.terms[at]);
-                let excluded = matchers.iter().any(|(term, matcher)| {
-                    let mut matched = matcher.score_terms(search_terms).0;
-                    if term.parse::<f64>().is_ok() && atoi(term) == info.pins as i64 {
-                        matched += 1;
-                    }
-                    matched == 0
-                });
-                if !excluded {
+                if library_list::found(&matchers, search_terms, info.pins) {
                     listed.push(SymbolEntry { name: info.name.clone(), pins: info.pins, parent: info.derived_from.clone().unwrap_or_default(), description: info.description.clone(), keywords: info.keywords.clone() });
                 }
             }

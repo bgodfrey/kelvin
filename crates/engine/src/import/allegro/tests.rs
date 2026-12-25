@@ -18,10 +18,6 @@ pub(super) fn board_path(name: &str) -> PathBuf {
     Path::new(&reference).join("kicad/qa/data/pcbnew/plugins/allegro/boards").join(name)
 }
 
-fn load(name: &str) -> Board {
-    load_board_file(&board_path(name), &mut WxLog::default()).expect("the board loads")
-}
-
 #[test]
 fn a_file_before_allegro_16_is_refused() {
     let message = load_board_file(&board_path("v13_header/v13_header.brd"), &mut WxLog::default()).expect_err("the board is refused");
@@ -40,11 +36,6 @@ pub(super) fn all_board_files() -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
-}
-
-#[test]
-fn the_importer_sets_the_legacy_design_settings_flag() {
-    assert!(load("TRS80_POWER/TRS80_POWER.brd").legacy.design_settings_loaded);
 }
 
 #[test]
@@ -93,12 +84,7 @@ fn allegro_net_settings_corpus() {
     assert!(with_classes > 0);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 pub(super) struct CachedBoards {

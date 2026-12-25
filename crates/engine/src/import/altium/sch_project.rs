@@ -8,7 +8,7 @@ use crate::geom::V2;
 use crate::import::common::wx_log::WxLog;
 use crate::kiid::Kiid;
 use crate::sch::annotate::symbol_ref;
-use crate::sch::embedded::EmbeddedFiles;
+use crate::pcb::embedded::EmbeddedFiles;
 use crate::sch::field::FieldId;
 use crate::sch::format::mils_to_iu;
 use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel, TopLevelSheetInfo};
@@ -131,10 +131,8 @@ fn reachable_screens(screens: &[LoadedScreen], targets: &HashMap<Kiid, usize>, r
             continue;
         }
         for item in &screens[screen].screen.items {
-            if let SchItem::Sheet(sheet) = item {
-                if let Some(&target) = targets.get(&sheet.uuid) {
-                    stack.push(target);
-                }
+            if let SchItem::Sheet(sheet) = item && let Some(&target) = targets.get(&sheet.uuid) {
+                stack.push(target);
             }
         }
     }

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_grid_helper.cpp (PCB_GRID_HELPER::queryVisible): the items a snap looks at
 // and their view boxes, held in a packed box tree.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::core::BoardItems;

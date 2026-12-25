@@ -10,9 +10,8 @@ use serde_json::{Value, json};
 
 use super::keymap::Action;
 use super::job_run;
-use super::palette::form::{ExportSpec, Form, JobSpec, Runner, Task};
+use super::palette::form::{ExportSpec, JobSpec, Runner, Task};
 use super::State;
-use crate::shell::feedback::Kind;
 
 const DRILL_ARGS: [ArgDef; 12] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["excellon", "gerber"]).default("\"excellon\""),
@@ -30,32 +29,17 @@ const DRILL_ARGS: [ArgDef; 12] = [
 ];
 
 const DRILL_JOB: JobSpec = JobSpec {
-    title: "Generate Drill Files",
-    name: "pcb.drill",
-    args: &DRILL_ARGS,
-    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist. Files with the same names are replaced.",
-    default_output: super::plot_board::output_directory,
     notice,
-    run: Runner::Worker(run_drill),
-    opens: false,
-    report: "",
-    file: false,
-    options: no_options,
-    verb: "Export",
     placeholder: "Path of the folder to write",
     preview: drill_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
     extras: Some(&super::plot_board::CHECKS_ONLY),
+    ..JobSpec::to_folder("Generate Drill Files", "pcb.drill", &DRILL_ARGS, super::plot_board::output_directory, Runner::Worker(run_drill))
 };
 
 const DRILL: ExportSpec = ExportSpec {
     shown: drill_shown,
     job: Some(&DRILL_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the drill files that your fab needs: the holes of the board, and a map of them to check.",
     labels: &[
         ("format", "Drill file format"),
@@ -78,6 +62,7 @@ const DRILL: ExportSpec = ExportSpec {
         ("drill_origin", &["Absolute", "Drill/place file origin"]),
         ("map_format", &["PostScript", "Gerber X2", "DXF", "SVG", "PDF"]),
     ],
+    ..ExportSpec::EMPTY
 };
 
 const POS_ARGS: [ArgDef; 11] = [
@@ -95,32 +80,17 @@ const POS_ARGS: [ArgDef; 11] = [
 ];
 
 const POS_JOB: JobSpec = JobSpec {
-    title: "Generate Placement Files",
-    name: "pcb.position",
-    args: &POS_ARGS,
-    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist. Files with the same names are replaced.",
-    default_output: output_directory,
     notice,
-    run: Runner::Worker(run_position),
-    opens: false,
-    report: "",
-    file: false,
     options: position_options,
-    verb: "Export",
-    placeholder: "Path of the output folder",
     preview: position_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
     extras: Some(&super::plot_board::CHECKS_ONLY),
+    ..JobSpec::to_folder("Generate Placement Files", "pcb.position", &POS_ARGS, output_directory, Runner::Worker(run_position))
 };
 
 const POSITION: ExportSpec = ExportSpec {
     shown: position_shown,
     job: Some(&POS_JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the position of each footprint, as the pick and place machine of your assembler takes it.",
     labels: &[
         ("format", "Format"),
@@ -136,23 +106,24 @@ const POSITION: ExportSpec = ExportSpec {
         ("variant", "Design variant"),
     ],
     choices: &[("format", &["Plain text", "CSV", "Gerber X3"]), ("units", &["Millimeters", "Inches"])],
+    ..ExportSpec::EMPTY
 };
-
-pub(super) fn no_options(_: &Engine) -> Vec<super::palette::form::JobOption> {
-    Vec::new()
-}
 
 fn position_options(engine: &Engine) -> Vec<super::palette::form::JobOption> {
     let variants = engine.design().board.as_ref().map(|(_, board)| board.variants.iter().map(|variant| variant.name.clone()).collect()).unwrap_or_default();
-    vec![super::palette::form::JobOption { arg: "variant", values: variants, chosen: None, follows: Vec::new(), ticked: None }]
+    vec![super::palette::form::JobOption::new("variant", variants, None)]
 }
 
-fn board_of(engine: &Engine) -> Option<&Path> {
+pub(super) fn board_path(engine: &Engine) -> Option<&Path> {
     engine.design().board.as_ref().map(|(path, _)| path.as_path())
 }
 
+pub(super) fn board_stem(engine: &Engine) -> Option<String> {
+    Some(board_path(engine)?.file_stem()?.to_string_lossy().into_owned())
+}
+
 pub(super) fn output_directory(engine: &Engine) -> Option<String> {
-    Some(board_of(engine)?.parent()?.to_string_lossy().into_owned())
+    Some(board_path(engine)?.parent()?.to_string_lossy().into_owned())
 }
 
 fn notice(engine: &Engine) -> Option<String> {
@@ -182,7 +153,7 @@ fn drill_preview(_: &Engine, args: &Value) -> Vec<String> {
 }
 
 fn run_drill(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
-    let board = board_of(engine).ok_or("The project has no board.")?;
+    let board = board_path(engine).ok_or("The project has no board.")?;
     let mut settings = args.clone();
     settings["excellon.oval_drill_route"] = json!(args["alt_drill_mode"].as_bool() == Some(false));
     if let Some((_, board)) = engine.design().board.as_ref() {
@@ -225,14 +196,13 @@ fn position_names(stem: &str, args: &Value) -> Vec<String> {
 }
 
 fn position_preview(engine: &Engine, args: &Value) -> Vec<String> {
-    let Some(stem) = board_of(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()) else { return Vec::new() };
-    position_names(&stem, args)
+    board_stem(engine).map(|stem| position_names(&stem, args)).unwrap_or_default()
 }
 
 fn run_position(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
-    let board = board_of(engine).ok_or("The project has no board.")?;
+    let board = board_path(engine).ok_or("The project has no board.")?;
     let format = args["format"].as_str().unwrap_or("ascii").to_owned();
-    let stem = board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = board_stem(engine).unwrap_or_default();
     let extension = match format.as_str() {
         "csv" => "csv",
         "gerber" => "gbr",
@@ -264,12 +234,7 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
 impl State {
     pub(super) fn fab_board(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
-        let Some(form) = Form::of_export(self, spec) else {
-            self.say(Kind::Refusal { near: None }, spec.job.map_or("Export", |job| job.title), "The project has no board.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(spec, spec.job.map_or("Export", |job| job.title), "The project has no board.");
     }
 }
 
@@ -285,10 +250,9 @@ pub mod scenes {
 
     pub fn drill_gerber(s: &mut State) {
         drill(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("format", "gerber");
-        }
-        super::super::palette::form::check(s);
+        });
     }
 
     pub fn position(s: &mut State) {

@@ -4,6 +4,8 @@ use std::{env, fs};
 
 use serde_json::Value;
 
+use crate::fs_util::ref_dir;
+
 const RUNS: usize = 3;
 const FPS: f64 = 120.0;
 const SIZE: &str = "1440x900";
@@ -62,7 +64,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
         i += 2;
     }
-    let source = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(BOARD);
+    let source = ref_dir().join(BOARD);
     let work = env::temp_dir().join("frame-times");
     let project = match copy_project(&source, &work.join("board")) {
         Ok(project) => project,

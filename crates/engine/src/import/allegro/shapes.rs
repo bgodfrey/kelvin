@@ -419,44 +419,22 @@ impl Builder<'_> {
         let (outline_list, shapes_list, graphic_list) = (header.ll_0x24_0x28, header.ll_shapes, header.ll_0x14);
         let mut new_items: Vec<Drawing> = Vec::new();
 
-        for block in self.walk(outline_list.head, outline_list.tail) {
-            match &block.data {
-                Data::Rect24(rect) => {
-                    if layer_is_zone(rect.layer) {
+        for (list, takes_rect_0e) in [(outline_list, false), (shapes_list, true)] {
+            for block in self.walk(list.head, list.tail) {
+                let (layer, coords, rotation) = match &block.data {
+                    Data::Rect24(rect) => (rect.layer, rect.coords, rect.rotation),
+                    Data::Rect0E(rect) if takes_rect_0e => (rect.layer, rect.coords, rect.rotation),
+                    Data::Shape(shape) => {
+                        if !layer_is_zone(shape.layer) {
+                            new_items.extend(self.build_polygon_shapes(block).into_iter().map(Drawing::Shape));
+                        }
                         continue;
                     }
-                    new_items.push(Drawing::Shape(self.build_rect(rect.layer, rect.coords, rect.rotation)));
+                    _ => continue,
+                };
+                if !layer_is_zone(layer) {
+                    new_items.push(Drawing::Shape(self.build_rect(layer, coords, rotation)));
                 }
-                Data::Shape(shape) => {
-                    if layer_is_zone(shape.layer) {
-                        continue;
-                    }
-                    new_items.extend(self.build_polygon_shapes(block).into_iter().map(Drawing::Shape));
-                }
-                _ => {}
-            }
-        }
-        for block in self.walk(shapes_list.head, shapes_list.tail) {
-            match &block.data {
-                Data::Rect0E(rect) => {
-                    if layer_is_zone(rect.layer) {
-                        continue;
-                    }
-                    new_items.push(Drawing::Shape(self.build_rect(rect.layer, rect.coords, rect.rotation)));
-                }
-                Data::Rect24(rect) => {
-                    if layer_is_zone(rect.layer) {
-                        continue;
-                    }
-                    new_items.push(Drawing::Shape(self.build_rect(rect.layer, rect.coords, rect.rotation)));
-                }
-                Data::Shape(shape) => {
-                    if layer_is_zone(shape.layer) {
-                        continue;
-                    }
-                    new_items.extend(self.build_polygon_shapes(block).into_iter().map(Drawing::Shape));
-                }
-                _ => {}
             }
         }
         for block in self.walk(graphic_list.head, graphic_list.tail) {

@@ -39,7 +39,7 @@ pub(super) const NET_INSPECTOR: QueryDef = QueryDef {
 
 fn net_inspector(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    let data = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    let data = design.open_connectivity()?;
     let board = design.pcb();
     let project = engine.project.as_ref().map(|project| &project.file);
     let settings = BoardDesignSettings::load(project, board);

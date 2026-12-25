@@ -1,4 +1,3 @@
-use std::sync::mpsc::Sender;
 
 use kelvin_ax::ax::{Framed, MarkDraw, MarkKind, Out, Reply, Syntax, format_of, show_in_window, syntax_of};
 use kelvin_engine::geom::V2;
@@ -7,6 +6,7 @@ use rune::{El, Key, KeyEvent, LineCap, Shape, Tx, canvas, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::{Value, json};
 
+use super::owner::Answer;
 use super::{State, View, reply_value};
 use crate::shell::chrome::{caps, lifted};
 use crate::shell::ghost_diff::to_screen;
@@ -39,7 +39,7 @@ fn only_clears(args: &Value) -> bool {
 }
 
 impl State {
-    pub(super) fn show_in_window(&mut self, mut args: Value, reply: Sender<Result<Value, String>>) {
+    pub(super) fn show_in_window(&mut self, mut args: Value, reply: Answer) {
         if only_clears(&args) {
             let answer = out_of(&mut args).map(|out| {
                 let cleared = self.agents.pointing.take().map_or(0, |held| held.marks.len());
@@ -128,7 +128,7 @@ fn tag(s: &State, placed: &mut Vec<Placed>, key: String, anchor: [f32; 2], away:
     let [width, height] = s.canvases[s.ui.view.canvas()].viewport();
     let [_, _, w, h] = rune::memo::layout(&key).unwrap_or([0.0, 0.0, TAG_CHAR * label.chars().count() as f32 + 12.0, TAG_HEIGHT]);
     let (w, h) = (w.max(1.0), h.max(1.0));
-    let mut x = (anchor[0] + away[0] - if away[0] < 0.0 { w } else { 0.0 }).clamp(TAG_EDGE, (width as f32 - w - TAG_EDGE).max(TAG_EDGE));
+    let x = (anchor[0] + away[0] - if away[0] < 0.0 { w } else { 0.0 }).clamp(TAG_EDGE, (width as f32 - w - TAG_EDGE).max(TAG_EDGE));
     let mut y = (anchor[1] + away[1] - if away[1] < 0.0 { h } else { 0.0 }).clamp(TAG_EDGE, (height as f32 - h - TAG_EDGE).max(TAG_EDGE));
     for _ in 0..placed.len() {
         let hit = placed.iter().find(|other| x < other.rect[0] + other.rect[2] && x + w > other.rect[0] && y < other.rect[1] + other.rect[3] && y + h > other.rect[1]);

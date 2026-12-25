@@ -490,7 +490,6 @@ pub(super) fn navigator_clearance(viewer: &Viewer3d, height: i32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{Look, TURNTABLE_FRAMES, Watch, save, turntable};
-    
     use std::process::Command;
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -541,27 +540,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(30), "the encoder is stopped, not awaited");
         assert!(!folder.exists());
         cancel.join().unwrap();
-    }
-
-    #[cfg(target_os = "macos")]
-    fn viewer_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<State> {
-        let mut rt = crate::shell::layout_tests::runtime(width, height);
-        rt.update(|s: &mut State, _| {
-            let path = crate::test_ref::demo_for(owner, "pic_programmer/pic_programmer.kicad_pro");
-            s.install(crate::shell::open::open(std::path::Path::new(path), s.look(), None).unwrap());
-            s.manager.shown = false;
-            s.run(crate::shell::keymap::Action::View3d);
-        });
-        let started = Instant::now();
-        while !rt.elements().iter().any(|e| e.key.as_deref() == Some("viewer3d")) {
-            assert!(started.elapsed() < Duration::from_secs(60), "the 3D view");
-            rt.update(|s: &mut State, _| {
-                s.take_3d_build(0.0);
-            });
-            rt.frame(1.0 / 60.0);
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        rt
     }
 
     #[test]

@@ -774,11 +774,9 @@ impl PcbIoEagle {
             let mut zones = Vec::new();
             let net_name = escape_name(net.attr("name"));
             let mut net_class = None;
-            if net.has_attribute("class") {
-                if let Some(class_name) = self.class_map.get(net.attr("class")).cloned() {
-                    self.net_settings.set_netclass_pattern_assignment(&net_name, &class_name);
-                    net_class = Some(class_name);
-                }
+            if net.has_attribute("class") && let Some(class_name) = self.class_map.get(net.attr("class")).cloned() {
+                self.net_settings.set_netclass_pattern_assignment(&net_name, &class_name);
+                net_class = Some(class_name);
             }
             self.xpath.value(&net_name);
             self.board.nets.push(net_name);
@@ -1026,6 +1024,5 @@ pub(super) fn append_circle_zone(zone: &mut Zone, center: V2, radius: i32, width
         ring(zone, radius - width / 2, 0);
     }
 }
-
 
 pub use super::pcb_io_eagle_load::{can_read_board, check_header, load_board, load_board_with_templates};

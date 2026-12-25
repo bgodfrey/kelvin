@@ -311,10 +311,8 @@ impl<T: Params + Default> JsonSettings<T> {
         if !self.create_if_missing && !path.is_file() {
             return Ok(false);
         }
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty() && !parent.is_dir()) {
-            if fs::create_dir(parent).is_err() {
-                return Ok(false);
-            }
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty() && !parent.is_dir()) && fs::create_dir(parent).is_err() {
+            return Ok(false);
         }
         if path.is_file() && fs::metadata(&path).map(|meta| meta.permissions().readonly()).unwrap_or(false) {
             return Ok(false);
@@ -378,11 +376,9 @@ impl<T: Params + Default> NestedSettings<T> {
         let settings = &mut self.settings;
         settings.doc.internals = Value::Null;
         let mut outcome = Err(SettingsError::NestedMissing(self.path.clone()));
-        if let Some(nested) = parent.get_json(&self.path) {
-            if nested.is_object() {
-                update_shallow(&mut settings.doc.internals, nested);
-                outcome = Ok(());
-            }
+        if let Some(nested) = parent.get_json(&self.path) && nested.is_object() {
+            update_shallow(&mut settings.doc.internals, nested);
+            outcome = Ok(());
         }
         if outcome.is_ok() {
             match settings.doc.get::<i32>("meta.version") {

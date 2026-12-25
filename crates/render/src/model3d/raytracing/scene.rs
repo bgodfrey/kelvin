@@ -698,6 +698,7 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         .filter(|(_, shown)| **shown)
         .flat_map(|((footprint, base_path), _)| footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).map(move |model| (model.filename.as_str(), base_path.as_str())))
         .collect();
+    cache.load_embedded(&adapter.board);
     let resolved = cache.preload_resolved(&requests);
     let mut resolved = resolved.into_iter();
     let mut shown_models: Vec<(usize, Vec<(&Model3d, PathBuf)>)> = Vec::new();

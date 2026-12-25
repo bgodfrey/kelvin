@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_parser.cpp: ParseBlock_0x03, 0x0C, 0x1C, 0x2D, 0x30 and 0x36.
 
 use super::block_types::*;
-use super::blocks::{decode_pad_type, layer_info, text_properties, BlockParser, Parsed, V172, V174};
+use super::blocks::{decode_pad_type, layer_key_next, text_properties, BlockParser, Parsed, V172, V174};
 use super::stream::{alt_hex, R};
 use super::structs::FmtVer;
 
@@ -54,10 +54,7 @@ impl BlockParser<'_, '_> {
     pub(super) fn block_0x0c(&mut self, offset: usize) -> R<Parsed> {
         let ver = self.ver;
         let s = &mut *self.stream;
-        s.skip(1)?;
-        let layer = layer_info(s)?;
-        let key = s.read_u32()?;
-        let next = s.read_u32()?;
+        let (layer, key, next) = layer_key_next(s)?;
         s.skip_u32(2)?;
         let (mut shape, mut drill_char) = (None, None);
         if ver < V172 {
@@ -237,10 +234,7 @@ impl BlockParser<'_, '_> {
     pub(super) fn block_0x30(&mut self, offset: usize) -> R<Parsed> {
         let ver = self.ver;
         let s = &mut *self.stream;
-        s.skip(1)?;
-        let layer = layer_info(s)?;
-        let key = s.read_u32()?;
-        let next = s.read_u32()?;
+        let (layer, key, next) = layer_key_next(s)?;
         self.skip_if(V172, 2)?;
         let font = if ver >= V172 { Some(text_properties(self.stream)?) } else { None };
         self.skip_if(V172, 1)?;

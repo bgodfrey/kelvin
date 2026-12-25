@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::out::quote;
 use kelvin_engine::pcb::parse_board;
+
+use crate::fs_util::{oracle_root, ref_dir};
 
 const KICAD_CLI_TIMEOUT: Duration = Duration::from_secs(900);
 const LONG_TEXT: usize = 500;
@@ -26,11 +28,11 @@ struct Shape {
 }
 
 fn root() -> PathBuf {
-    PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("barcode")
+    oracle_root().join("barcode")
 }
 
 fn template_header() -> String {
-    let path = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"))
+    let path = ref_dir()
         .join("kicad/qa/data/pcbnew/issue24525/issue24525.kicad_pcb");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let end = text.find("\t(gr_rect").expect("the template has a board outline after its setup");

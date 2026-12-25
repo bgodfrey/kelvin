@@ -7,7 +7,7 @@ use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, space
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::{TITLE, Viewer};
-use crate::shell::chrome::{Cut, group_label};
+use crate::library_list::{self, Line, ROW_H};
 use crate::shell::dialog_shell;
 use crate::shell::{PREVIEW, State};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -16,7 +16,6 @@ use kelvin_app::canvas::CANVAS_MARK;
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
 const TOOLBAR_H: f32 = 52.0;
-const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 250.0;
 const FOOTPRINT_W: f32 = 330.0;
 const NARROW_LIBRARY_W: f32 = 200.0;
@@ -84,21 +83,9 @@ fn library_line(s: &State, index: usize) -> El {
     let Some(entry) = v.libraries.get(index) else { return el() };
     let on = v.library == entry.name;
     let pick = entry.name.clone();
-    row().h(ROW_H)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .hover(c.hover).press(c.pressed)
-        .role("row")
-        .checked(on)
-        .label(format!("Library {}", entry.name))
-        .focusable(true)
-        .on_key(library_keys)
+    let line = Line { name: &entry.name, label: format!("Library {}", entry.name), on, wash: c.accent_wash, keys: library_keys };
+    library_list::line(c, line)
         .on_press(move |s: &mut State| s.fpv_click_library(&pick))
-        .child(Cut::Middle.text(entry.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
         .children(entry.pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
 }
 
@@ -112,25 +99,13 @@ fn footprint_line(s: &State, index: usize) -> El {
     let on = v.footprint == entry.name;
     let pick = entry.name.clone();
     let add = entry.name.clone();
-    row().h(ROW_H)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .hover(c.hover).press(c.pressed)
-        .role("row")
-        .checked(on)
-        .label(format!("{}:{}", v.library, entry.name))
-        .focusable(true)
-        .on_key(footprint_keys)
+    let line = Line { name: &entry.name, label: format!("{}:{}", v.library, entry.name), on, wash: c.accent_wash, keys: footprint_keys };
+    library_list::line(c, line)
         .on_press(move |s: &mut State| s.fpv_click_footprint(&pick))
         .on_double_press(move |s: &mut State| {
             s.fpv_click_footprint(&add);
             s.fpv_add_to_board();
         })
-        .child(Cut::Middle.text(entry.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
         .child(text(entry.pads.to_string()).font(ty::FIGURE).color(c.ink).w(28.0).shrink())
 }
 
@@ -160,28 +135,17 @@ fn filter_input(v: &Viewer, key: &'static str, label: &'static str, library: boo
 fn libraries(s: &State, v: &Viewer, width: f32) -> El {
     let c = &s.theme.c;
     let rows = col().key("fpv-library-rows").growth(GrowthSpec::default()).virtual_rows(v.libraries.len(), ROW_H, library_line_key, library_line);
-    let empty = v.libraries.is_empty().then(|| col().px(12.0).py(4.0).child(text("No library matches the filter.").font(ty::LABEL).color(c.ink_muted).wrap()));
-    col().w(width)
-        .shrink()
-        .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
-        .child(group_label(c, "Libraries"))
-        .child(filter_input(v, LIBRARY_FILTER, "Filter libraries", true))
-        .child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0).px(4.0)).child(rows).children(empty))
+    let empty = v.libraries.is_empty().then_some("No library matches the filter.");
+    library_list::pane(c, "Libraries", width, filter_input(v, LIBRARY_FILTER, "Filter libraries", true), rows, empty)
 }
 
 fn footprints(s: &State, v: &Viewer, width: f32) -> El {
     let c = &s.theme.c;
     let rows = col().key("fpv-footprint-rows").growth(GrowthSpec::default()).virtual_rows(v.footprints.len(), ROW_H, footprint_line_key, footprint_line);
     let empty = v.footprints.is_empty().then(|| {
-        let words = if v.library.is_empty() { "Choose a library." } else if v.footprint_filter.text.trim().is_empty() { "The library holds no footprint." } else { "No footprint matches the filter." };
-        col().px(12.0).py(4.0).child(text(words).font(ty::LABEL).color(c.ink_muted).wrap())
+        if v.library.is_empty() { "Choose a library." } else if v.footprint_filter.text.trim().is_empty() { "The library holds no footprint." } else { "No footprint matches the filter." }
     });
-    col().w(width)
-        .shrink()
-        .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
-        .child(group_label(c, "Footprints"))
-        .child(filter_input(v, FOOTPRINT_FILTER, "Filter footprints", false))
-        .child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0).px(4.0)).child(rows).children(empty))
+    library_list::pane(c, "Footprints", width, filter_input(v, FOOTPRINT_FILTER, "Filter footprints", false), rows, empty)
 }
 
 fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &Colors) -> El {
@@ -302,14 +266,10 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         key: "footprint-viewer",
         scrim: "footprint-viewer-scrim",
         content: "footprint-viewer-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
         subject: if v.library.is_empty() { None } else { Some(v.lib_id().unwrap_or_else(|| v.library.clone())) },
         width: WIDTH_SPEC,
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::fpv_close),
+        ..crate::dialogs::sheet_spec(TITLE, State::fpv_close)
     };
     let summary = match (v.library.is_empty(), v.footprints.len()) {
         (true, _) => "Read only \u{b7} no library".to_owned(),

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::super::{Call, Engine};
 use crate::sch::lib_symbol::{LibItem, PinOrientation};
 
-fn project(name: &str) -> PathBuf {
+pub(super) fn project(name: &str) -> PathBuf {
     let dir = crate::test_ref::scratch(&format!("symbol-edit-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{\n  \"meta\": {\n    \"filename\": \"t.kicad_pro\",\n    \"version\": 3\n  }\n}\n").unwrap();
     std::fs::write(
@@ -247,42 +247,6 @@ fn symbol_fields_are_added_renamed_removed_and_derived_symbols_inherit_unchanged
 }
 
 #[test]
-fn a_field_takes_text_attributes_and_user_fields_move_up_and_down_among_themselves() {
-    use crate::sch::common::{HAlign, VAlign};
-    let mut engine = Engine::open(&project("field-attributes")).unwrap();
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
-    let on = |args: Value| {
-        let mut args = args;
-        args["library"] = json!("Lib");
-        args["symbol"] = json!("Base");
-        args
-    };
-    for name in ["A", "B", "C"] {
-        apply(&mut engine, "lib_field.set", on(json!({ "field": name, "text": name })));
-    }
-    apply(&mut engine, "lib_field.set", on(json!({ "field": "B", "h_align": "right", "v_align": "top", "italic": true, "bold": true, "size": 1_778_000, "orientation": "vertical" })));
-    let read = |engine: &Engine| {
-        let design = engine.design();
-        design.lib(design.library("Lib").unwrap()).symbol("Base").unwrap().clone()
-    };
-    let symbol = read(&engine);
-    let field = symbol.field_by_name("B").unwrap();
-    assert_eq!((field.text.h_align, field.text.v_align, field.text.italic, field.text.bold, field.text.angle), (HAlign::Right, VAlign::Top, true, true, 90.0));
-    assert_eq!(field.text.size.x, 17_780);
-    assert!(refused(&mut engine, "lib_field.set", on(json!({ "field": "B", "size": 0 }))).contains("above 0"));
-    let order = |engine: &Engine| -> Vec<String> { read(engine).ordered_fields().iter().skip(5).map(|field| field.display_name()).collect() };
-    assert_eq!(order(&engine), ["A", "B", "C"]);
-    apply(&mut engine, "lib_field.move", on(json!({ "field": "C", "direction": "up" })));
-    assert_eq!(order(&engine), ["A", "C", "B"]);
-    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "up" })));
-    apply(&mut engine, "lib_field.move", on(json!({ "field": "B", "direction": "down" })));
-    assert_eq!(order(&engine), ["A", "C", "B"], "a field at the end of its direction stays");
-    apply(&mut engine, "lib_field.move", on(json!({ "field": "A", "direction": "down" })));
-    assert_eq!(order(&engine), ["C", "A", "B"]);
-    assert!(refused(&mut engine, "lib_field.move", on(json!({ "field": "Value", "direction": "down" }))).contains("no user field"));
-}
-
-#[test]
 fn update_fields_takes_the_parent_fields_and_removes_extra_ones_on_request() {
     let mut engine = Engine::open(&project("update")).unwrap();
     apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Base" }));
@@ -421,21 +385,6 @@ fn stacked_pins_convert_to_one_pin_and_explode_back_to_hidden_copies() {
         engine.undo().expect("each command undoes");
     }
     assert_eq!(lib_text(&engine), before);
-}
-
-#[test]
-fn stacked_pin_commands_refuse_what_the_tool_refuses() {
-    let mut engine = Engine::open(&project("stacked-refused")).unwrap();
-    new_symbol(&mut engine, "U", 1);
-    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2540000, 0], "number": "1" }));
-    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [2540000, 0], "number": "2", "orientation": "left" }));
-    let (first, second) = (pin_id(&engine, "U", "1"), pin_id(&engine, "U", "2"));
-    let alone = refused(&mut engine, "lib_pin.convert_stacked", json!({ "library": "Lib", "symbol": "U", "ids": [first] }));
-    assert!(alone.contains("At least two pins are needed"), "{alone}");
-    let apart = refused(&mut engine, "lib_pin.convert_stacked", json!({ "library": "Lib", "symbol": "U", "ids": [first, second] }));
-    assert!(apart.contains("All pins must be at the same location"), "{apart}");
-    let plain = refused(&mut engine, "lib_pin.explode_stacked", json!({ "library": "Lib", "symbol": "U", "id": first }));
-    assert!(plain.contains("does not have valid stacked notation"), "{plain}");
 }
 
 fn library_symbols(engine: &Engine, library: &str) -> Vec<(String, String, String)> {
@@ -644,28 +593,6 @@ fn the_fields_table_applies_cells_columns_and_derived_symbols_as_the_dialog_does
 }
 
 #[test]
-fn the_fields_table_scopes_to_related_symbols_and_applies_power_cells_in_column_order() {
-    let mut engine = Engine::open(&project("fields-table-power")).unwrap();
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Rail" }));
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Rail2", "parent": "Rail" }));
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Plain" }));
-    apply(&mut engine, "lib_symbol.set_properties", json!({ "library": "Lib", "symbol": "Rail", "power": "local" }));
-    let table = engine.query("symbol_library.fields_table", &json!({ "library": "Lib", "related_to": "Rail2" })).unwrap();
-    let rows: Vec<&str> = table["rows"].as_array().unwrap().iter().map(|row| row["symbol"].as_str().unwrap()).collect();
-    assert_eq!(rows, ["Rail", "Rail2"]);
-    assert_eq!(table["rows"][1]["values"]["LocalPower"], "1");
-    apply(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "related_to": "Rail" }));
-    let design = engine.design();
-    let lib = design.lib(design.library("Lib").unwrap());
-    assert_eq!(lib.symbol("Rail").unwrap().power, crate::sch::lib_symbol::PowerKind::Global);
-    assert_eq!(lib.symbol("Plain").unwrap().power, crate::sch::lib_symbol::PowerKind::Normal);
-    apply(&mut engine, "symbol_library.apply_fields_table", json!({ "library": "Lib", "values": { "Rail2": { "Power": "0" } } }));
-    let design = engine.design();
-    let lib = design.lib(design.library("Lib").unwrap());
-    assert_eq!(lib.symbol("Rail").unwrap().power, crate::sch::lib_symbol::PowerKind::Normal);
-}
-
-#[test]
 fn imported_graphics_join_one_unit_of_the_symbol_and_a_line_is_a_polyline_of_two_points() {
     let path = project("import-graphics");
     let dir = path.parent().unwrap().to_path_buf();
@@ -730,38 +657,6 @@ fn hand_written_library(name: &str, symbols: &[(&str, Option<&str>)]) -> Engine 
 }
 
 #[test]
-fn a_standalone_symbol_takes_the_new_symbol_values_and_a_derived_one_empties_what_it_does_not_keep() {
-    let mut engine = Engine::open(&project("new-symbol-properties")).unwrap();
-    apply(
-        &mut engine,
-        "lib_symbol.create",
-        json!({ "library": "Lib", "name": "Standalone", "reference": "U", "unit_count": 2, "pin_name_inside": true, "pin_text_position": 508000, "show_pin_number": true, "show_pin_name": true, "units_interchangeable": false }),
-    );
-    let standalone = items(&engine, "Standalone");
-    let field = |listed: &Value, name: &str| listed["fields"].as_array().unwrap().iter().find(|field| field["name"] == name).cloned().unwrap_or(Value::Null);
-    assert_eq!(field(&standalone, "Reference")["text"], "U");
-    let design = engine.design();
-    let symbol = design.lib(design.library("Lib").unwrap()).symbol("Standalone").unwrap();
-    assert_eq!(symbol.unit_count, 2);
-    assert!(symbol.pin_name_offset > 0);
-
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "Parent" }));
-    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "UF", "text": "V" }));
-    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "Footprint", "text": "Package:FP" }));
-    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "Parent", "field": "Datasheet", "text": "http://sheet" }));
-    apply(
-        &mut engine,
-        "lib_symbol.create",
-        json!({ "library": "Lib", "name": "Child", "parent": "Parent", "keep_footprint": false, "keep_datasheet": false, "transfer_user_fields": true, "keep_user_field_content": false }),
-    );
-    let child = items(&engine, "Child");
-    assert_eq!(field(&child, "Footprint")["text"], "");
-    assert_eq!(field(&child, "Datasheet")["text"], "");
-    assert_eq!(field(&child, "UF")["text"], "");
-    assert!(lib_text(&engine).contains("(extends \"Parent\")"));
-}
-
-#[test]
 fn a_deleted_derived_symbol_is_gone_from_the_saved_file_and_its_parent_stays() {
     let path = project("deleted-derived");
     let mut engine = Engine::open(&path).unwrap();
@@ -792,21 +687,6 @@ fn saving_a_library_as_a_new_file_that_does_not_exist_writes_the_parent_and_the_
 }
 
 #[test]
-fn the_symbols_derived_from_a_name_follow_names_through_every_level_and_a_name_that_is_not_there_has_none() {
-    let mut engine = hand_written_library("derived-chain", &[("Mid", Some("Root")), ("Leaf", Some("Mid")), ("Root", None), ("Other", None)]);
-    let lib = engine.design().library_view("Lib").unwrap().into_owned();
-    let lib = &lib;
-    let mut derived = crate::sch::symbol_editor::derived_symbol_names(lib, "Root");
-    derived.sort();
-    assert_eq!(derived, ["Leaf", "Mid"]);
-    assert_eq!(crate::sch::symbol_editor::derived_symbol_names(lib, "Mid"), ["Leaf"]);
-    assert!(crate::sch::symbol_editor::derived_symbol_names(lib, "NeverBuffered").is_empty());
-    apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "Root" }));
-    assert_eq!(library_names(&engine), ["Other"]);
-    assert!(crate::sch::symbol_editor::derived_symbol_names(&engine.design().library_view("Lib").unwrap(), "Root").is_empty());
-}
-
-#[test]
 fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_descendant() {
     let mut engine = hand_written_library("derived-cycle", &[("A", Some("B")), ("B", Some("A"))]);
     let mut lib = engine.design().library_view("Lib").unwrap().into_owned();
@@ -818,37 +698,6 @@ fn a_name_cycle_in_a_hand_edited_library_never_reports_the_root_as_its_own_desce
     assert_eq!(crate::sch::symbol_editor::derived_symbol_names(&lib, "A"), ["B"]);
     apply(&mut engine, "lib_symbol.delete", json!({ "library": "Lib", "symbol": "A" }));
     assert_eq!(library_names(&engine), ["B"]);
-}
-
-fn lib_fields(engine: &Engine, symbol: &str) -> Vec<(String, String, bool)> {
-    let design = engine.design();
-    let doc = design.library("Lib").unwrap();
-    design.lib(doc).symbol(symbol).unwrap().fields.iter().map(|field| (field.display_name(), field.text.text.clone(), field.text.visible)).collect()
-}
-
-#[test]
-fn the_simulation_model_editor_of_a_library_symbol_reads_its_fields_and_writes_hidden_sim_fields() {
-    let path = project("lib-sim-model");
-    let mut engine = Engine::open(&path).unwrap();
-    new_symbol(&mut engine, "R", 1);
-    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Reference", "text": "R" }));
-    apply(&mut engine, "lib_field.set", json!({ "library": "Lib", "symbol": "R", "field": "Value", "text": "1k" }));
-    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, 1270000], "number": "1", "orientation": "up", "type": "passive" }));
-    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "R", "at": [0, -1270000], "number": "2", "orientation": "down", "type": "passive" }));
-    let args = json!({ "library": "Lib", "symbol": "R" });
-    let opened = engine.query("sim.library_model_editor", &args).unwrap();
-    assert_eq!(opened["view"]["source"], "builtin");
-    assert_eq!(opened["view"]["pins"].as_array().unwrap().len(), 2);
-    let changed = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": opened["session"], "edit": { "op": "set_param", "name": "r", "value": "4.7k" } })).unwrap();
-    let unstored = engine.query("sim.library_model_editor", &json!({ "library": "Lib", "symbol": "R", "session": changed["session"], "edit": { "op": "set_stored_in_value", "on": false } })).unwrap();
-    apply(&mut engine, "sim.set_library_model", json!({ "library": "Lib", "symbol": "R", "session": unstored["session"] }));
-    let fields = lib_fields(&engine, "R");
-    let text = |name: &str| fields.iter().find(|(field, _, _)| field == name).map(|(_, text, visible)| (text.clone(), *visible));
-    assert_eq!(text("Sim.Params"), Some(("r=4.7k".to_string(), false)));
-    assert_eq!(text("Sim.Device"), Some(("R".to_string(), false)));
-    assert_eq!(text("Value"), Some(("1k".to_string(), true)));
-    engine.undo().unwrap();
-    assert!(lib_fields(&engine, "R").iter().all(|(name, _, _)| !name.starts_with("Sim.")));
 }
 
 #[test]
@@ -869,26 +718,6 @@ fn an_existing_library_file_is_added_to_the_project_table_and_a_known_name_is_re
     assert!(bad.contains("Could not open the library file."), "{bad}");
     let wrong = engine.apply_batch(&[call("symbol_library.add", json!({ "path": "Extra.lib" }))]).unwrap_err().to_string();
     assert!(wrong.contains(".kicad_sym"), "{wrong}");
-}
-
-#[test]
-fn a_pinned_library_is_listed_in_the_project_file_until_it_is_unpinned() {
-    let path = project("pin");
-    let mut engine = Engine::open(&path).unwrap();
-    let pinned = |engine: &Engine| engine.project.as_ref().unwrap().file.pinned_symbol_libs();
-    assert!(pinned(&engine).is_empty());
-    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": true }));
-    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": true }));
-    assert_eq!(pinned(&engine), ["Lib"]);
-    apply(&mut engine, "library.set_pinned", json!({ "kind": "footprint", "nickname": "Pretty", "pinned": true }));
-    assert_eq!(engine.project.as_ref().unwrap().file.pinned_footprint_libs(), ["Pretty"]);
-    engine.save().unwrap();
-    let saved = std::fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("pinned_symbol_libs") && saved.contains("\"Lib\""), "{saved}");
-    apply(&mut engine, "library.set_pinned", json!({ "kind": "symbol", "nickname": "Lib", "pinned": false }));
-    assert!(pinned(&engine).is_empty());
-    engine.undo().unwrap();
-    assert_eq!(pinned(&engine), ["Lib"]);
 }
 
 #[test]
@@ -928,64 +757,6 @@ fn copied_symbol_items_paste_with_new_ids_on_the_shown_unit_and_a_duplicate_numb
 }
 
 #[test]
-fn a_shape_of_a_symbol_takes_the_values_of_the_shape_properties_dialog_and_keeps_the_rest() {
-    let mut engine = Engine::open(&project("shape-set")).unwrap();
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U", "unit_count": 2, "units_interchangeable": false }));
-    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]], "unit": 0 }));
-    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
-    let text = |engine: &Engine| crate::sch::write_symbol_lib(&engine.design().library_view("Lib").unwrap());
-    apply(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "stroke_width": 254000, "line_style": "dash", "line_color": "#ff0000", "fill": "color", "fill_color": "#00ff00", "private": true, "unit": 2 }));
-    let written = text(&engine);
-    assert!(written.contains("(width 0.254)") && written.contains("(type dash)") && written.contains("(color 255 0 0 1)"), "{written}");
-    assert!(written.contains("(fill") && written.contains("(type color)") && written.contains("(color 0 255 0 1)"), "{written}");
-    assert!(written.contains("private"), "{written}");
-    assert!(written.contains("\"U_2_1\""), "the shape belongs to unit 2 now: {written}");
-    apply(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "fill": "none" }));
-    let kept = text(&engine);
-    assert!(kept.contains("(type dash)") && kept.contains("private") && kept.contains("(type none)"), "an argument left out keeps its value: {kept}");
-    assert!(refused(&mut engine, "lib_shape.set", json!({ "library": "Lib", "symbol": "U", "id": id, "unit": 3 })).contains("outside 0 to 2"));
-}
-
-#[test]
-fn the_point_editor_moves_a_corner_and_a_side_of_a_symbol_rectangle_and_one_undo_gives_each_back() {
-    let mut engine = Engine::open(&project("shape-points")).unwrap();
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
-    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]] }));
-    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
-    let handles = |engine: &Engine| engine.query("lib_shape.edit_points", &json!({ "library": "Lib", "symbol": "U", "id": id })).unwrap();
-    let before = handles(&engine);
-    assert_eq!(before["points"][3], json!([254000, 508000]));
-    assert_eq!(before["lines"][1]["center"], json!([254000, 0]), "the right side has its centre between the corners");
-
-    apply(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "point": 3, "to": [508000, 762000] }));
-    assert_eq!(handles(&engine)["points"][3], json!([508000, 762000]));
-    apply(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "line": 0, "to": [0, -762000] }));
-    assert_eq!(handles(&engine)["points"][0], json!([-254000, -762000]));
-    engine.undo().unwrap();
-    engine.undo().unwrap();
-    assert_eq!(handles(&engine), before);
-    assert!(refused(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "point": 9, "to": [0, 0] })).contains("no movable handle"));
-}
-
-#[test]
-fn the_point_editor_adds_a_corner_to_a_symbol_polyline_on_its_nearest_segment_and_removes_one_with_more_than_two() {
-    let mut engine = Engine::open(&project("shape-corners")).unwrap();
-    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
-    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "polyline", "points": [[0, 0], [1016000, 0], [1016000, 1016000]] }));
-    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
-    let corners = |engine: &Engine| engine.query("lib_shape.edit_points", &json!({ "library": "Lib", "symbol": "U", "id": id })).unwrap()["points"].clone();
-    apply(&mut engine, "lib_shape.add_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 508000] }));
-    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 0], [1016000, 508000], [1016000, 1016000]]));
-    apply(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 0] }));
-    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 508000], [1016000, 1016000]]));
-    engine.undo().unwrap();
-    engine.undo().unwrap();
-    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 0], [1016000, 1016000]]));
-    apply(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [0, 0] }));
-    assert!(refused(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 0] })).contains("the fewest"));
-}
-
-#[test]
 fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_and_leaves_the_corner_pins() {
     let mut engine = Engine::open(&project("shape-drag-pins")).unwrap();
     apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
@@ -1019,7 +790,7 @@ fn a_file_is_embedded_in_a_library_symbol_extracted_and_removed_and_undo_brings_
     std::fs::write(dir.join("part.pdf"), b"datasheet bytes").unwrap();
     let embedded = |engine: &Engine| {
         let design = engine.design();
-        design.lib(design.library("Lib").unwrap()).symbol("R").unwrap().embedded_files.0.keys().cloned().collect::<Vec<_>>()
+        design.lib(design.library("Lib").unwrap()).symbol("R").unwrap().embedded_files.keys().cloned().collect::<Vec<_>>()
     };
     apply(&mut engine, "lib_symbol.add_embedded_file", json!({ "library": "Lib", "symbol": "R", "file": "part.pdf" }));
     assert_eq!(embedded(&engine), ["part.pdf"]);

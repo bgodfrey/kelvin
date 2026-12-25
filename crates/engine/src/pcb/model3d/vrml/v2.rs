@@ -375,14 +375,10 @@ impl Wrl2 {
 
     fn read_fields(proc: &mut WrlProc, mut field: impl FnMut(&mut WrlProc, &str) -> Option<()>) -> Option<()> {
         Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(());
-            }
-            let glob = proc.read_name()?;
-            field(proc, &glob)?;
+        while let Some(name) = Self::next_field(proc)? {
+            field(proc, &name)?;
         }
+        Some(())
     }
 
     fn read_children(&mut self, proc: &mut WrlProc, parent: usize) -> Option<Vec<usize>> {
@@ -411,6 +407,25 @@ impl Wrl2 {
         }
     }
 
+    fn next_field(proc: &mut WrlProc) -> Option<Option<String>> {
+        if proc.peek() == b'}' {
+            proc.pop();
+            return Some(None);
+        }
+        proc.read_name().map(Some)
+    }
+
+    fn read_node_fields(&mut self, proc: &mut WrlProc, node: usize, fields: &[&str]) -> Option<usize> {
+        Self::open(proc)?;
+        while let Some(field) = Self::next_field(proc)? {
+            if !fields.contains(&field.as_str()) {
+                return None;
+            }
+            self.read_node(proc, node)?;
+        }
+        Some(node)
+    }
+
     fn read_transform(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let transform = TransformNode {
             center: [0.0; 3],
@@ -421,13 +436,8 @@ impl Wrl2 {
         };
         let node = self.new_node(Data::Transform(transform), parent);
         Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            let glob = proc.read_name()?;
-            match glob.as_str() {
+        while let Some(field) = Self::next_field(proc)? {
+            match field.as_str() {
                 "center" => {
                     let mut center = proc.read_sf_vec3f()?;
                     if self.apply_unit_conversion {
@@ -457,6 +467,7 @@ impl Wrl2 {
                 _ => return None,
             }
         }
+        Some(node)
     }
 
     fn transform_mut(&mut self, node: usize) -> &mut TransformNode {
@@ -469,13 +480,8 @@ impl Wrl2 {
     fn read_switch(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let node = self.new_node(Data::Switch { which_choice: -1, choices: Vec::new() }, parent);
         Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            let glob = proc.read_name()?;
-            match glob.as_str() {
+        while let Some(field) = Self::next_field(proc)? {
+            match field.as_str() {
                 "whichChoice" => {
                     let value = proc.read_sf_int()?;
                     if let Data::Switch { which_choice, .. } = &mut self.nodes[node].data {
@@ -491,40 +497,17 @@ impl Wrl2 {
                 _ => return None,
             }
         }
+        Some(node)
     }
 
     fn read_shape(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let node = self.new_node(Data::Shape { appearance: None, geometry: None }, parent);
-        Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            match proc.read_name()?.as_str() {
-                "appearance" | "geometry" => {
-                    self.read_node(proc, node)?;
-                }
-                _ => return None,
-            }
-        }
+        self.read_node_fields(proc, node, &["appearance", "geometry"])
     }
 
     fn read_appearance(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let node = self.new_node(Data::Appearance { material: None }, parent);
-        Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            match proc.read_name()?.as_str() {
-                "material" | "texture" | "textureTransform" => {
-                    self.read_node(proc, node)?;
-                }
-                _ => return None,
-            }
-        }
+        self.read_node_fields(proc, node, &["material", "texture", "textureTransform"])
     }
 
     fn read_material(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
@@ -566,13 +549,8 @@ impl Wrl2 {
         };
         let node = self.new_node(Data::FaceSet(face_set), parent);
         Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            let glob = proc.read_name()?;
-            match glob.as_str() {
+        while let Some(field) = Self::next_field(proc)? {
+            match field.as_str() {
                 "ccw" => {
                     let value = proc.read_sf_bool()?;
                     self.face_set_mut(node).ccw = value;
@@ -610,6 +588,7 @@ impl Wrl2 {
                 _ => return None,
             }
         }
+        Some(node)
     }
 
     fn face_set_mut(&mut self, node: usize) -> &mut FaceSetNode {
@@ -622,12 +601,8 @@ impl Wrl2 {
     fn read_line_set(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let node = self.new_node(Data::LineSet { color: None, coord: None }, parent);
         Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            match proc.read_name()?.as_str() {
+        while let Some(field) = Self::next_field(proc)? {
+            match field.as_str() {
                 "colorPerVertex" => {
                     proc.read_sf_bool()?;
                 }
@@ -640,23 +615,12 @@ impl Wrl2 {
                 _ => return None,
             }
         }
+        Some(node)
     }
 
     fn read_point_set(&mut self, proc: &mut WrlProc, parent: usize) -> Option<usize> {
         let node = self.new_node(Data::PointSet { color: None, coord: None }, parent);
-        Self::open(proc)?;
-        loop {
-            if proc.peek() == b'}' {
-                proc.pop();
-                return Some(node);
-            }
-            match proc.read_name()?.as_str() {
-                "color" | "coord" => {
-                    self.read_node(proc, node)?;
-                }
-                _ => return None,
-            }
-        }
+        self.read_node_fields(proc, node, &["color", "coord"])
     }
 
     fn read_vectors(&mut self, proc: &mut WrlProc, parent: usize, field: &str, empty: Data) -> Option<usize> {

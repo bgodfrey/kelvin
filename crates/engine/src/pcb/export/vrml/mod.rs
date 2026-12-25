@@ -16,6 +16,7 @@ use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::model3d::board_centre_mm;
+use crate::pcb::model3d::cache::embedded_models;
 use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::project::env_vars::Environment;
 use crate::project::Project;
@@ -72,6 +73,7 @@ pub fn board_vrml_text(
     resolver.substitute_missing_wrl = substitute_missing_wrl;
     let models = ModelOptions {
         resolver,
+        embedded: embedded_models(&board),
         footprint_libraries: project
             .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
             .unwrap_or_default(),

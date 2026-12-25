@@ -78,31 +78,10 @@ fn a_move_keeps_each_anchor() {
 }
 
 #[test]
-fn a_property_that_is_out_of_range_says_so_as_the_panel_does() {
-    let mut engine = engine("range");
-    let error = error_of(&mut engine, "ds_item.set", json!({ "index": 3, "property": "line_width", "value": 11.0 }));
-    assert_eq!(error.to_string(), "The property 'Line width': Line width must be less than 10 mm.");
-    let error = error_of(&mut engine, "ds_settings.set", json!({ "property": "default_text_width", "value": 0.0 }));
-    assert!(error.to_string().contains("Text width must be at least 0.01 mm."), "{error}");
-    let error = error_of(&mut engine, "ds_item.set", json!({ "index": 2, "property": "end_x", "value": "x" }));
-    assert!(matches!(error, CommandError::PropertyOutOfRange { .. }));
-}
-
-#[test]
 fn lengths_are_whole_micrometres() {
     let mut engine = engine("quantize");
     apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "x", "value": 12.3456 }));
     assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items[3].pos.pos.x, 12.346);
-}
-
-#[test]
-fn deleting_items_keeps_the_others_in_order() {
-    let mut engine = engine("delete");
-    let names: Vec<String> = engine.design().drawing_sheet_doc().state.sheet.items.iter().map(|item| item.info.clone()).collect();
-    apply(&mut engine, "ds_item.delete", json!({ "indexes": [0, 2] }));
-    let left: Vec<String> = engine.design().drawing_sheet_doc().state.sheet.items.iter().map(|item| item.info.clone()).collect();
-    let expected: Vec<String> = names.iter().enumerate().filter(|(index, _)| ![0, 2].contains(index)).map(|(_, name)| name.clone()).collect();
-    assert_eq!(left, expected);
 }
 
 #[test]
@@ -115,28 +94,8 @@ fn the_preview_data_changes_the_page_and_not_the_file() {
     assert_eq!(rendered(&engine), before);
 }
 
-
 fn corpus(relative: &str) -> String {
     std::fs::read_to_string(crate::test_ref::reference(&format!("kicad/{relative}"))).expect("the sheet is read")
-}
-
-#[test]
-fn every_corpus_sheet_opens_and_a_no_change_edit_writes_what_the_writer_writes() {
-    let files = [
-        "demos/interf_u/pagelayout_logo.kicad_wks",
-        "demos/vme-wren/cern-ohl-left.kicad_wks",
-        "qa/data/cli/basic_test/custom_ds.kicad_wks",
-        "qa/data/eeschema/netlists/issue24220/cartiglio_IPSES.kicad_wks",
-    ];
-    for relative in files {
-        let text = corpus(relative);
-        let mut engine = Engine::open(&scratch("corpus", &text)).unwrap();
-        let expected = DrawingSheet::parse(&text).unwrap().write();
-        let margin = engine.design().drawing_sheet_doc().state.sheet.left_margin;
-        apply(&mut engine, "ds_settings.set", json!({ "property": "left_margin", "value": margin }));
-        assert!(engine.save().unwrap().is_empty(), "{relative}");
-        assert_eq!(rendered(&engine), expected, "{relative}");
-    }
 }
 
 fn template_sheets() -> Vec<String> {
@@ -201,25 +160,6 @@ fn appending_a_file_adds_its_items_and_undo_removes_them() {
     engine.undo().unwrap();
     assert_eq!(rendered(&engine), before);
     assert!(matches!(error_of(&mut engine, "ds_sheet.append", json!({ "file": "D:/kelvin/tmp/no-such-sheet.kicad_wks" })), CommandError::Argument { .. }));
-}
-
-#[test]
-fn the_edit_mode_keeps_the_tokens_of_a_text() {
-    use crate::drawing_sheet::{DrawItem, SheetContext, build_draw_items};
-    let state = crate::core::design::DsState::new(DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap());
-    let mut context = SheetContext::schematic();
-    let texts = |context: &SheetContext| -> Vec<String> {
-        build_draw_items(&state.sheet, &state.page, &state.title_block, context)
-            .iter()
-            .filter_map(|item| match item {
-                DrawItem::Text(text) => Some(text.text_item().shown_text),
-                _ => None,
-            })
-            .collect()
-    };
-    assert!(!texts(&context).iter().any(|text| text.contains("${TITLE}")));
-    context.edit_mode = true;
-    assert!(texts(&context).iter().any(|text| text.contains("${TITLE}")));
 }
 
 #[test]

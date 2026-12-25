@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::Value;
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, text};
 use crate::shell::palette::form::Form;
 
 const KEEP: &str = "The value in force; the project's tuning defaults until you change it.";
@@ -24,24 +24,13 @@ static CONTROLS: [Control; 10] = [
 ];
 
 pub static TUNING_SETTINGS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Tuning Pattern Properties",
     command: "board.place_tuning_pattern",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save tuning changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn overriding(values: &Values) -> bool {
@@ -49,7 +38,7 @@ fn overriding(values: &Values) -> bool {
 }
 
 fn delay_domain(values: &Values) -> bool {
-    values.get("domain").and_then(Value::as_str) == Some("delay")
+    text(values, "domain") == "delay"
 }
 
 fn shown(values: &Values, name: &str) -> bool {

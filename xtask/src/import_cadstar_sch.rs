@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -9,7 +8,9 @@ use kelvin_engine::import::cadstar::sch_parser::CadstarSchArchive;
 use kelvin_engine::import::cadstar::sch_schematic::{BlockType, SymbolVariantType};
 use kelvin_engine::import::common::wx_log::WxLog;
 
+use crate::fs_util::{oracle_dir, ref_dir};
 use crate::import_eagle::{check_import, safe_name, ItemCounts};
+use crate::import_gate::{file_name, file_stem, fixtures, listed_files, root_page_pdf, run_sch, Tally};
 
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/io/cadstar";
 
@@ -20,27 +21,11 @@ pub const EXPECTED_ERRORS: &[(&str, &str)] = &[
 ];
 
 fn corpus() -> Vec<PathBuf> {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/cadstar");
-    let mut files: Vec<PathBuf> = [reference, fixtures]
-        .iter()
-        .filter_map(|dir| fs::read_dir(dir).ok())
-        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("csa")))
-        .collect();
-    files.sort();
-    files
+    listed_files(&[ref_dir().join(CORPUS_DIR), fixtures("cadstar")], &["csa"])
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        ["sch", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), false),
-        ["sch-pdf", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), true),
-        _ => {
-            eprintln!("usage: cargo xtask import-cadstar (sch | sch-pdf) [filter]");
-            ExitCode::FAILURE
-        }
-    }
+    run_sch("import-cadstar", args, sch_compare)
 }
 
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
@@ -80,32 +65,29 @@ fn pdf_problem(mut command: Command, pdf: &Path, root_page: &str, limit: Duratio
 }
 
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
-    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    let mut tally = Tally::default();
     for file in corpus() {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = file_name(&file);
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
-        let private = crate::fs_util::oracle_dir("import-cadstar-sch").join(safe_name(&name));
+        let private = oracle_dir("import-cadstar-sch").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
-        let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let stem = file_stem(&file);
         let expected_error = EXPECTED_ERRORS.iter().find(|(file, _)| *file == name).map(|(_, message)| *message);
         let mut log = WxLog::default();
         let imported = match (load_schematic_file(&file, &private, &stem, &mut log), expected_error) {
             (Ok(imported), None) => imported,
             (Err(error), Some(message)) if error.0 == message => {
-                refused += 1;
-                println!("{name}: refused as KiCad refuses it: {message}");
+                tally.refuse(&name, format_args!("refused as KiCad refuses it: {message}"));
                 continue;
             }
             (Err(error), _) => {
-                failed += 1;
-                println!("{name}: FAIL: the import fails: {}", error.0);
+                tally.fail(&name, format_args!("the import fails: {}", error.0));
                 continue;
             }
             (Ok(_), Some(message)) => {
-                failed += 1;
-                println!("{name}: FAIL: the import succeeds, KiCad refuses it: {message}");
+                tally.fail(&name, format_args!("the import succeeds, KiCad refuses it: {message}"));
                 continue;
             }
         };
@@ -118,29 +100,19 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             Err(error) => problems.push(format!("archive counts: {error}")),
         }
         if pdf {
-            let root_page = imported.schematic.screens[0].file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-            problems.extend(export_pdf(&private, &root_page));
+            problems.extend(root_page_pdf(&private, &imported.schematic));
         }
-        if problems.is_empty() {
-            passed += 1;
-            println!(
-                "{name}: pass; pages {}, items {counts:?}, library symbols {}, text variables {}, bus aliases {:?}, log lines {}",
-                counts.len(),
-                imported.library.symbols.len(),
-                imported.text_vars.len(),
-                imported.bus_aliases.keys().collect::<Vec<_>>(),
-                log.lines.len()
-            );
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!(
+            "pages {}, items {counts:?}, library symbols {}, text variables {}, bus aliases {:?}, log lines {}",
+            counts.len(),
+            imported.library.symbols.len(),
+            imported.text_vars.len(),
+            imported.bus_aliases.keys().collect::<Vec<_>>(),
+            log.lines.len(),
+        ));
     }
-    println!("import-cadstar sch: {passed} pass, {refused} refused as KiCad refuses them, {failed} failed");
+    let code = tally.finish("import-cadstar sch", "refused as KiCad refuses them");
     println!("{}", crate::oracle_run::child_process_line());
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    code
 }
 

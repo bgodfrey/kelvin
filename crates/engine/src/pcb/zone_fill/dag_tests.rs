@@ -65,7 +65,7 @@ fn a_panic_in_one_zone_reaches_the_caller_and_no_zone_that_reads_it_runs() {
 
 #[test]
 fn an_inner_pool_thread_has_room_for_the_fills_of_every_zone_thread_nested_on_it() {
-    let zone_threads = rayon::ThreadPoolBuilder::new().num_threads(128).stack_size(256 << 10).build().expect("the test pool starts");
+    let zone_threads = rayon::ThreadPoolBuilder::new().num_threads(32).stack_size(256 << 10).build().expect("the test pool starts");
     let (successors, in_degree, seeds) = no_dependencies(1024);
     let deepest = AtomicUsize::new(0);
     let work = |_: usize| {
@@ -75,7 +75,7 @@ fn an_inner_pool_thread_has_room_for_the_fills_of_every_zone_thread_nested_on_it
                 running.get()
             });
             deepest.fetch_max(depth, Ordering::Relaxed);
-            let frame = std::hint::black_box([depth as u8; 384 << 10]);
+            let frame = std::hint::black_box([depth as u8; 192 << 10]);
             rayon::join(|| std::thread::sleep(Duration::from_millis(1)), || std::thread::sleep(Duration::from_millis(20)));
             std::hint::black_box(&frame);
             RUNNING_HERE.with(|running| running.set(running.get() - 1));

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::core::sch_drag::DragFrame;
 use kelvin_engine::core::sch_edit::group_boxes;
-use kelvin_engine::core::{Call, Design, DocId};
+use kelvin_engine::core::{Design, DocId};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
@@ -356,10 +356,6 @@ impl Sheets {
         self.highlighted = connection;
     }
 
-    pub fn highlighted_items(&self) -> usize {
-        self.highlights.get(self.current).map_or(0, |highlight| highlight.items.len())
-    }
-
     pub fn highlight_matches(&mut self, schematic: &Schematic, names: &[String]) {
         self.highlights = nets_highlights(schematic, &self.settings, names);
     }
@@ -639,7 +635,7 @@ pub(super) fn directive_scene(s: &mut State, hidden: bool) {
         eprintln!("kelvin: scene set-up {}: the sheet holds no wire for the directive label", if hidden { "sheet-directive-hidden" } else { "sheet-directive" });
         return;
     };
-    s.engine_call(Call { command: "label.add".into(), args: serde_json::json!({ "document": document, "kind": "netclass_flag", "text": "Power", "at": [i64::from(x) * 100, i64::from(y) * 100] }) });
+    s.run_command("label.add", serde_json::json!({ "document": document, "kind": "netclass_flag", "text": "Power", "at": [i64::from(x) * 100, i64::from(y) * 100] }));
     let seeded = s.engine.as_ref().and_then(|engine| {
         let design = engine.design();
         let schematic = design.schematic.as_ref()?;
@@ -664,7 +660,7 @@ pub(super) fn alt_pins_scene(s: &mut State, shown: bool) {
         eprintln!("kelvin: scene set-up {name}: no current sheet document");
         return;
     };
-    s.engine_call(Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Analog_ADC:AD7380-4", "at": [15_000_000, 12_700_000], "annotate": false }) });
+    s.run_command("symbol.place", serde_json::json!({ "document": document, "lib_id": "Analog_ADC:AD7380-4", "at": [15_000_000, 12_700_000], "annotate": false }));
     let at = s.engine.as_ref().and_then(|engine| {
         let design = engine.design();
         let schematic = design.schematic.as_ref()?;
@@ -733,36 +729,28 @@ pub(super) fn sim_exclusion_scene(s: &mut State, marked: bool) {
     s.set_selection(HashSet::new());
 }
 
+pub(super) fn scene_top_file(s: &State) -> Option<String> {
+    let schematic = s.schematic()?;
+    let top = schematic.hierarchy.first()?.screen;
+    Some(schematic.screens[top].file.file_name()?.to_string_lossy().into_owned())
+}
+
+pub(super) fn add_scene_sheet(s: &mut State, document: &str) -> Option<Kiid> {
+    s.run_command("sheet.add", serde_json::json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }));
+    s.schematic()?.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+        SchItem::Sheet(sheet) if sheet.name() == "Power" => Some(sheet.uuid),
+        _ => None,
+    })
+}
+
 pub fn scene_inside(s: &mut State, cell: bool) {
-    use kelvin_engine::core::Call;
-    use serde_json::json;
     s.set_view(View::Schematic);
-    let Some(document) = s.engine.as_ref().and_then(|engine| {
-        let schematic = engine.design().schematic();
-        let current = schematic.hierarchy.first()?.screen;
-        Some(schematic.screens[current].file.file_name()?.to_string_lossy().into_owned())
-    }) else {
-        return;
-    };
-    s.engine_call(Call {
-        command: "sheet.add".into(),
-        args: json!({ "document": document, "name": "Power", "file": "power.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }),
-    });
-    let Some(sheet) = s.engine.as_ref().and_then(|engine| {
-        engine.design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
-            SchItem::Sheet(sheet) if sheet.name() == "Power" => Some(sheet.uuid),
-            _ => None,
-        })
-    }) else {
-        return;
-    };
+    let Some(document) = scene_top_file(s) else { return };
+    let Some(sheet) = add_scene_sheet(s, &document) else { return };
     for (name, shape) in [("VIN", "input"), ("VOUT", "output")] {
-        s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": name, "side": "left", "shape": shape }) });
+        s.run_command("sheet_pin.add", serde_json::json!({ "sheet": sheet.to_string(), "name": name, "side": "left", "shape": shape }));
     }
-    s.engine_call(Call {
-        command: "table.add".into(),
-        args: json!({ "document": document, "start": [50_800_000, 76_200_000], "end": [101_600_000, 101_600_000], "cells": ["Rail", "Volts", "VIN", "12", "VOUT", "5"] }),
-    });
+    s.run_command("table.add", serde_json::json!({ "document": document, "start": [50_800_000, 76_200_000], "end": [101_600_000, 101_600_000], "cells": ["Rail", "Volts", "VIN", "12", "VOUT", "5"] }));
     let picked = s.sheets.as_ref().and_then(|sheets| {
         let screen = sheets.screen(s.engine.as_ref()?.design().schematic());
         let id = if cell {

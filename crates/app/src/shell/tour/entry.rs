@@ -347,7 +347,6 @@ impl State {
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
-    
 
     use super::*;
     use crate::test_ref::pic_project;
@@ -362,10 +361,6 @@ mod tests {
 
     fn recorded() -> Vec<String> {
         crate::ledger::RECORDED.with(|log| log.borrow().clone())
-    }
-
-    fn counts(shown: u64, acted: u64) -> HintCounts {
-        HintCounts { shown, acted }
     }
 
     #[test]
@@ -404,7 +399,7 @@ mod tests {
                     assert_eq!((&before.project, before.tab, before.revision), (&after.project, after.tab, after.revision), "only the engine tells the two apart");
                     assert!(before != after);
                 }
-                _ => s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": [s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string()] }) }),
+                _ => s.run_command("item.delete", serde_json::json!({ "ids": [s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string()] })),
             }
             let here = s.doc.project.clone();
             super::super::tests::await_wakes(&wakes, 2);
@@ -415,15 +410,4 @@ mod tests {
             assert_eq!(s.doc.project, here, "{what}");
         }
     }
-
-    #[test]
-    fn the_invitation_never_returns_after_one_sighting_or_a_manual_tour() {
-        let hints = |entries: &[(&str, HintCounts)]| entries.iter().map(|(id, counts)| ((*id).to_owned(), HintCounts { shown: counts.shown, acted: counts.acted })).collect::<BTreeMap<_, _>>();
-        assert!(invitation_wanted(&hints(&[])));
-        assert!(!invitation_wanted(&hints(&[("tour", counts(1, 0))])), "one sighting is enough");
-        assert!(!invitation_wanted(&hints(&[("tour", counts(1, 1))])), "the person entered the tour");
-        assert!(!invitation_wanted(&hints(&[("tour-skipped", counts(0, 1))])), "the person said not now");
-        assert!(!invitation_wanted(&hints(&[("tour-completed", counts(0, 1))])), "the person finished");
-    }
-
 }

@@ -6,7 +6,7 @@ use kelvin_engine::properties::CoordType;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged, text};
+use crate::dialogs::{Button, Control, Dialog, Values, given, on, text};
 use crate::shell::palette::form::Form;
 
 const GRID: &str = "Grid Array Size";
@@ -62,24 +62,16 @@ static BUTTONS: [Button; 2] = [
 ];
 
 pub static CREATE_ARRAY: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Create Array",
     command: "board_item.create_array",
     controls: &CONTROLS,
     args,
     renamed: &[("stagger_rows", "stagger_along"), ("centred", "position"), ("centre", "centre_x"), ("clockwise", "direction"), ("arrange", "source"), ("reannotate", "references")],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Create array",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn circular(values: &Values) -> bool {
@@ -96,25 +88,18 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 pub(crate) fn args(values: &Values, form: &Form) -> Values {
-    let copy = |names: &[&str], args: &mut Values| {
-        for name in names {
-            if let Some(value) = values.get(*name) {
-                args.insert((*name).to_owned(), value.clone());
-            }
-        }
-    };
     let mut args = Values::new();
     args.insert("ids".into(), json!(form.ids));
     args.insert("kind".into(), json!(text(values, "kind")));
     if circular(values) {
         let centre = [values.get("centre_x"), values.get("centre_y")].map(|v| v.cloned().unwrap_or(json!(0)));
         args.insert("centre".into(), json!(centre));
-        copy(&["count", "angle_offset", "rotate_items"], &mut args);
-        let full = values.get("full_circle") == Some(&Value::Bool(true));
+        args.extend(given(values, ["count", "angle_offset", "rotate_items"]));
+        let full = on(values, "full_circle");
         args.insert("angle".into(), if full { json!(0) } else { values.get("angle").cloned().unwrap_or(json!(90)) });
         args.insert("clockwise".into(), json!(text(values, "direction") == "clockwise"));
     } else {
-        copy(&["nx", "ny", "dx", "dy", "offset_x", "offset_y", "stagger"], &mut args);
+        args.extend(given(values, ["nx", "ny", "dx", "dy", "offset_x", "offset_y", "stagger"]));
         args.insert("stagger_rows".into(), json!(text(values, "stagger_along") == "rows"));
         args.insert("centred".into(), json!(text(values, "position") == "centred"));
     }

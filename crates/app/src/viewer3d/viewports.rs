@@ -3,7 +3,7 @@
 
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::project::viewports_3d::{Viewport3d, viewports_3d};
-use rune::{Cursor, El, Key, col, el, row, spacer, text, text_input};
+use rune::{Cursor, El, col, row, spacer, text};
 use rune_kit::{RadioItem, glyphs};
 use serde_json::json;
 
@@ -12,6 +12,16 @@ use crate::shell::chrome::icon_button;
 use crate::shell::layers_panel::disclosure;
 use crate::theme::{motion, radius, space, text as ty};
 use crate::shell::feedback::Kind;
+use super::named_save::{NamedSave, save_row};
+
+static VIEWPORT: NamedSave = NamedSave {
+    key: "viewport3d",
+    noun: "viewport",
+    label: "Viewport name",
+    save: State::save_viewport_3d,
+    edit: |s| &mut s.viewer3d.viewport_name,
+    caption: |caption, _| caption,
+};
 
 fn stored(engine: Option<&Engine>) -> Vec<Viewport3d> {
     engine.and_then(|engine| engine.project.as_ref()).map(|project| viewports_3d(&project.file)).unwrap_or_default()
@@ -102,58 +112,6 @@ fn viewport_row(s: &State, viewport: &Viewport3d, current: bool) -> El {
         )
 }
 
-fn save_row(s: &State, viewports: &[Viewport3d]) -> El {
-    let c = &s.theme.c;
-    let name = s.viewer3d.viewport_name.text.trim().to_owned();
-    let exists = viewports.iter().any(|viewport| viewport.name == name);
-    let label = match (name.is_empty(), exists) {
-        (true, _) => "Save viewport".to_owned(),
-        (false, true) => format!("Overwrite {name}"),
-        (false, false) => format!("Save {name}"),
-    };
-    let input = text_input(&s.viewer3d.viewport_name, ty::LABEL).color(c.ink)
-        .key("viewport3d-name")
-        .label("Viewport name")
-        .placeholder("Viewport name", c.ink_muted.alpha(0.7))
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .px(8.0)
-        .py(4.0)
-        .radius(radius::KEYCAP)
-        .fill(c.well)
-        .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
-        .on_edit(|s: &mut State| &mut s.viewer3d.viewport_name)
-        .on_input_key(|s: &mut State, ev, _| match ev.key {
-            Key::Enter => {
-                s.save_viewport_3d();
-                true
-            }
-            _ => false,
-        });
-    col().gap(4.0)
-        .px(8.0)
-        .pb(4.0)
-        .child(row().h(28.0).child(input))
-        .child(
-            el().key("viewport3d-save")
-                .h(28.0)
-                .px(12.0)
-                .center()
-                .radius(radius::TIP)
-                .fill(c.well)
-                .border(0.5, c.edge)
-                .hover(c.hover)
-                .press(c.pressed)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(label.clone())
-                .on_press(|s: &mut State| s.save_viewport_3d())
-                .child(text(label).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink })),
-        )
-}
-
 pub fn section(s: &State) -> El {
     let viewports = stored(s.engine.as_ref());
     let matrix = s.viewer3d.camera.view_matrix;
@@ -167,6 +125,6 @@ pub fn section(s: &State) -> El {
             col().key("viewports3d-body")
                 .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
                 .children(viewports.iter().map(|viewport| viewport_row(s, viewport, current == Some(viewport.name.as_str()))))
-                .child(save_row(s, &viewports))
+                .child(save_row(&s.theme.c, &s.viewer3d.viewport_name, |name| viewports.iter().any(|viewport| viewport.name == name), &VIEWPORT))
         }))
 }

@@ -107,14 +107,18 @@ impl Drop for Span {
     }
 }
 
-pub struct Phase(Counter, u64, Span);
+pub struct Phase {
+    pairs: Counter,
+    start: u64,
+    _time: Span,
+}
 
 pub fn phase(pairs: Counter, time: Counter) -> Phase {
-    Phase(pairs, get(Counter::CollisionPairs), span(time))
+    Phase { pairs, start: get(Counter::CollisionPairs), _time: span(time) }
 }
 
 impl Drop for Phase {
     fn drop(&mut self) {
-        add(self.0, get(Counter::CollisionPairs) - self.1);
+        add(self.pairs, get(Counter::CollisionPairs) - self.start);
     }
 }

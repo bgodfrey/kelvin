@@ -151,7 +151,7 @@ mod pcb_convert;
 mod pcb_convert_polys;
 pub mod footprint_wizard;
 mod pcb_array;
-mod pcb_array_numbering;
+mod pcb_array_options;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -255,7 +255,10 @@ mod engine_route;
 pub(crate) use engine_open::board_item_map;
 use engine_open::{drawing_sheet_engine, no_libraries, read_project_settings, reload_drawing_sheet};
 mod pcb_route_auto;
-mod pcb_route_intent; pub mod focus_lens; #[cfg(test)] mod focus_lens_tests;
+mod pcb_route_intent;
+pub mod focus_lens;
+#[cfg(test)]
+mod focus_lens_tests;
 mod pcb_route_close;
 mod pcb_route_connect;
 mod pcb_route_couple;
@@ -403,7 +406,7 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
-mod pcb_array_numbering_tests;
+mod pcb_array_options_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
 #[cfg(test)]
@@ -519,6 +522,8 @@ mod sch_wire_label_tests;
 #[cfg(test)]
 mod sch_text_tests;
 #[cfg(test)]
+mod sheet_fixture_tests;
+#[cfg(test)]
 mod sch_net_rename_tests;
 #[cfg(test)]
 mod sch_net_navigator_tests;
@@ -616,16 +621,6 @@ pub struct Applied {
     pub diff: Diff,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<Value>,
-}
-
-impl Applied {
-    pub fn join(&mut self, next: Applied) {
-        self.revision = next.revision;
-        self.description = next.description;
-        self.diff.added.extend(next.diff.added);
-        self.diff.removed.extend(next.diff.removed);
-        self.diff.modified.extend(next.diff.modified);
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -739,7 +734,7 @@ const EMPTY_DRAWING_SHEET_FILE: &str = "empty.kicad_wks";
 #[derive(Debug)]
 pub struct Engine {
     design: Design,
-    fill_memo_owner: Option<crate::pcb::zone_fill::FillMemoOwner>,
+    _fill_memo_owner: Option<crate::pcb::zone_fill::FillMemoOwner>,
     pub project: Option<Project>,
     route: route_steps::RouteSession,
     undo: Vec<Entry>,
@@ -806,11 +801,15 @@ pub struct Early<'a> {
 
 impl Engine {
     pub fn aside(&self) -> Engine {
-        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.snapshot()) }
+        self.beside(self.design.snapshot())
     }
 
     pub fn board_aside(&self) -> Engine {
-        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(self.design.board_only()) }
+        self.beside(self.design.board_only())
+    }
+
+    fn beside(&self, design: Design) -> Engine {
+        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(design) }
     }
 
     pub fn empty() -> Engine {
@@ -869,7 +868,7 @@ impl Engine {
             ax_cache: Default::default(),
             run_job: std::sync::Arc::new(job::Job::default()),
             disk: Default::default(),
-            fill_memo_owner: None,
+            _fill_memo_owner: None,
             interrupt: None,
         }
     }

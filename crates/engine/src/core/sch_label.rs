@@ -221,10 +221,7 @@ fn label_convert(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let grid = GridSizes::of(args).of_kind(Grid::Current);
     for &id in args.ids("ids") {
         let doc = commit.find(id)?;
-        let found = match doc {
-            DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-        };
+        let found = commit.design().sch_item(doc, id);
         let Some(item) = found.filter(|item| text_type(item).is_some()) else {
             return Err(CommandError::argument("ids", format!("{id} is not a schematic label, text, or text box")));
         };

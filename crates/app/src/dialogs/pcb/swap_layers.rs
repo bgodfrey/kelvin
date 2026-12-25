@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -36,24 +36,14 @@ const fn rows() -> [Control; COPPER + 1] {
 static CONTROLS: [Control; COPPER + 1] = rows();
 
 pub static SWAP_LAYERS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Swap Layers",
     command: "board.swap_layers",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Swap layers",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn count(values: &Values) -> usize {

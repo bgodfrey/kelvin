@@ -15,7 +15,6 @@ use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::trigo::get_rotated;
 use crate::geom::vector2d::V2L;
 use crate::kiid::Kiid;
-use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{EDGE_CUTS, F_CU, PcbLayerId};
 use crate::pcb::pad::Pad;
@@ -29,7 +28,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_align::refuse_locked;
 use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
-use super::pcb_draw::{drawing_layer_in, line_thickness};
+use super::pcb_draw::{board_holding, drawing_layer_in, line_thickness};
 use super::pcb_item::BoardItem;
 use super::pcb_polygon_boolean::file_poly;
 use super::CommandError;
@@ -411,10 +410,7 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         grid_rounding,
         delete_source_items: args.bool("delete_source_items"),
     };
-    let max_error = match library {
-        Some(doc) => holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings).design.max_error,
-        None => commit.design().pcb().design.max_error,
-    };
+    let max_error = board_holding(commit.design(), library).design.max_error;
     let mut routine = Routine { params: &params, max_error, successes: 0, failures: 0, added: Vec::new() };
     let mut deleted = Vec::new();
     for (id, source, in_footprint) in &found {

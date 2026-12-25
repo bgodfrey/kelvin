@@ -93,10 +93,7 @@ impl State {
         let t = table(self);
         t.preset_error = None;
         let name = t.current_preset().and_then(|at| t.presets.get(at)).filter(|p| !p.read_only).map(|p| p.name.clone()).unwrap_or_default();
-        let mut edit = TextEdit::new(name);
-        edit.focused = true;
-        edit.set_selection(0, edit.text.len());
-        t.naming = Some(edit);
+        t.naming = Some(crate::cells::selected_edit(name));
     }
 
     pub fn fields_table_cancel_preset(&mut self) {

@@ -13,7 +13,6 @@ use super::{State, icons};
 use crate::theme::{motion, radius, space, text as ty};
 use crate::shell::feedback::Kind;
 
-pub const WIDTH: f32 = 240.0;
 const VISIBLE_ROWS: f32 = 14.0;
 const ROW_GAP: f32 = 1.0;
 const LIST_PAD: f32 = 4.0;
@@ -89,11 +88,6 @@ impl NetNavigator {
             }
         }
         nodes
-    }
-
-    #[cfg(test)]
-    pub fn visible_leaf_node(&self, nth: usize) -> Option<usize> {
-        self.visible().iter().enumerate().filter(|(_, node)| matches!(node, Node::Leaf(..))).nth(nth).map(|(index, _)| index)
     }
 
     fn leaves(&self) -> Vec<&Leaf> {
@@ -328,7 +322,7 @@ fn header(s: &State, navigator: &NetNavigator) -> El {
         .gap(2.0)
         .items_center()
         .child(text("Net navigator").font(ty::LABEL_STRONG).color(c.ink))
-        .child(text(navigator.nets.len().to_string()).font(ty::FIGURE).color(c.ink_muted).ml(6.0))
+        .child(text(navigator.nets.len().to_string()).font(ty::FIGURE).color(c.ink).ml(6.0))
         .child(spacer())
         .child(
             icon_button(c, "net-navigator-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)

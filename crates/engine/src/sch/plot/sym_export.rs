@@ -30,7 +30,8 @@ use crate::settings::settings_manager::SettingsManager;
 
 use super::field::plot_field;
 use super::job::eeschema_defaults;
-use super::resolve::{FieldOwner, letter_sub_reference};
+use super::resolve::FieldOwner;
+use crate::sch::connectivity::design::letter_sub_reference;
 use super::symbol::{LibPlot, plot_lib_symbol};
 use super::{
     Connectivity, DEFAULT_LINE_WIDTH_MILS, EeschemaDrawingDefaults, MILS, PlotContext, ProjectInfo, SchPlotOpts,

@@ -19,7 +19,6 @@ glyph!(CHECKS, "kelvin-checks", r#"<circle cx="8" cy="8" r="5.5"/><path d="M5.6 
 glyph!(INSPECT, "kelvin-inspect", r#"<path d="M2.5 5H13.5M2.5 11H13.5"/><circle cx="6" cy="5" r="1.5" fill="currentColor"/><circle cx="10" cy="11" r="1.5" fill="currentColor"/>"#);
 glyph!(MENU, "kelvin-menu", r#"<path d="M3 4.5H13M3 8H13M3 11.5H13"/>"#);
 glyph!(ANNOTATE, "kelvin-annotate", r#"<path d="M2.5 4.5H9.75L13.25 8L9.75 11.5H2.5Z"/><path d="M5.5 6L5 10M7.5 6L7 10M4.25 7.25H8.25M4 8.75H8"/>"#);
-glyph!(ASSIGN_FOOTPRINTS, "kelvin-assign-footprints", r#"<rect x="5" y="3" width="6" height="10" rx="1"/><path d="M2.75 5.5H5M2.75 8H5M2.75 10.5H5M11 5.5H13.25M11 8H13.25M11 10.5H13.25"/>"#);
 glyph!(MARK, "kelvin-mark", r#"<circle cx="8" cy="8" r="5.25" stroke-width="1.5"/><circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none"/>"#);
 glyph!(PART, "kelvin-part", r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><circle cx="6" cy="6" r="0.75" fill="currentColor" stroke="none"/>"#);
 glyph!(NET, "kelvin-net", r#"<circle cx="3.75" cy="8" r="1.5"/><circle cx="12.25" cy="4.5" r="1.5"/><circle cx="12.25" cy="11.5" r="1.5"/><path d="M5.25 8H8.5L10.75 4.5M8.5 8L10.75 11.5"/>"#);
@@ -54,7 +53,6 @@ glyph!(ROUTE_PAIR, "kelvin-route-pair", r#"<path d="M2.5 8.5H6L8.5 5H13.5M2.5 12
 glyph!(POLYLINE, "kelvin-polyline", r#"<path d="M2.5 12L6 5L9.5 10L13.5 3.5"/>"#);
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
 glyph!(CAMERA, "kelvin-camera", r#"<path d="M2.5 5.5H5L6 4H10L11 5.5H13.5V12.5H2.5Z"/><circle cx="8" cy="8.75" r="2.25"/>"#);
-glyph!(TURNTABLE, "kelvin-turntable", r#"<rect x="2" y="4.5" width="8.5" height="7" rx="1"/><path d="M10.5 7.25L14 5.25V10.75L10.5 8.75"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
 glyph!(PACKAGE, "kelvin-package", r#"<path d="M8 2L13.5 5V11L8 14L2.5 11V5L8 2Z"/><path d="M2.5 5L8 8L13.5 5M8 8V14"/>"#);
 glyph!(ADD, "kelvin-add", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);

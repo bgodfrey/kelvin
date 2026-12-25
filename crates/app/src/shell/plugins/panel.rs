@@ -10,7 +10,7 @@ use super::super::keymap::Action;
 use super::super::{State, inspector, parts};
 use super::params::{Consent, Field, abilities};
 use crate::project_manager::files;
-use crate::theme::{Colors, motion, radius, space, step, text as ty};
+use crate::theme::{Colors, radius, space, step, text as ty};
 use crate::shell::explain::{ErrorKind, describe, details, explain};
 
 const NAME_W: f32 = 112.0;

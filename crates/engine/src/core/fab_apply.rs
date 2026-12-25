@@ -167,10 +167,7 @@ fn apply_house(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let apply = args.bool("apply");
     let new_board = args.text("mode") == "new";
-    let board = match commit.design().board.as_ref() {
-        Some((_, board)) => (**board).clone(),
-        None => return Err(CommandError::Refused("the project has no board".to_string())),
-    };
+    let board = commit.design().loaded_board()?.clone();
     let project = commit.project_file().ok().cloned();
     let settings = BoardDesignSettings::load(project.as_ref(), &board);
     let defaults = BoardDesignSettings::from_board(&Board::default());
@@ -259,9 +256,7 @@ fn copy_setup(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     let has = |part: &str| wanted.is_empty() || wanted.iter().any(|wanted| wanted == part);
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
+    commit.design().loaded_board()?;
     let text = std::fs::read_to_string(&from).map_err(|error| CommandError::Refused(format!("cannot read {}: {error}", from.display())))?;
     let source = ProjectFile::load(&text).map_err(|error| CommandError::Refused(format!("{}: {error}", from.display())))?;
     let mut listed: Vec<Value> = Vec::new();

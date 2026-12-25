@@ -18,19 +18,7 @@ use super::text_vars::shown_text;
 use super::trigo::{rotate_point, rotate_point_about, EdaAngle, ANGLE_0};
 use super::units::{format_angle, format_double2str, ki_round, mils_to_iu, mm_to_iu};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum HAlign {
-    Left = -1,
-    Center = 0,
-    Right = 1,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum VAlign {
-    Top = -1,
-    Center = 0,
-    Bottom = 1,
-}
+pub use crate::font::{HAlign, VAlign};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderCache {
@@ -345,20 +333,12 @@ impl Parser<'_> {
         let cache_text = self.text();
         let angle = EdaAngle(self.parse_double("render cache angle")?);
         let mut glyphs = Vec::new();
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if !self.is("polygon") {
                 return Err(self.lx.expecting("polygon"));
             }
             let mut polygon = Vec::new();
-            while self.next()? != Tok::Right {
-                if self.lx.cur_tok() != Tok::Left {
-                    return Err(self.lx.expecting("("));
-                }
-                self.next()?;
+            while self.next_list()? {
                 if !self.is("pts") {
                     return Err(self.lx.expecting("pts"));
                 }
@@ -424,10 +404,7 @@ impl Parser<'_> {
                     }
                     text.base.visible = !hide;
                 }
-                "locked" => {
-                    text.locked = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "locked" => text.locked = self.closing(Self::parse_bool)?,
                 "unlocked" => {
                     if frame.is_none() {
                         return Err(self.lx.expecting("layer, effects, locked, render_cache or tstamp"));

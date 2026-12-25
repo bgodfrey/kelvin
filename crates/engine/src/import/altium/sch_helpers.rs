@@ -12,7 +12,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D as GeomV2D;
 use crate::geom::V2;
 use crate::sch::bounding_box::{lib_pin_bbox, shape_bbox, text_bbox, text_box_bbox};
-use crate::sch::common::{Color, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign, flip_h, flip_v};
+use crate::sch::common::{Color, EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::plot::{color4d, inverse_transform, transform_coordinate};
@@ -130,12 +130,12 @@ pub fn set_text_positioning(text: &mut EdaText, justification: i32, orientation:
     };
     let angle = match orientation {
         orientation::LEFTWARDS => {
-            horizontal = flip_h(horizontal);
+            horizontal = horizontal.flipped();
             0.0
         }
         orientation::UPWARDS => 90.0,
         orientation::DOWNWARDS => {
-            horizontal = flip_h(horizontal);
+            horizontal = horizontal.flipped();
             90.0
         }
         _ => 0.0,
@@ -149,19 +149,19 @@ pub fn adjust_field_for_symbol_orientation(text: &mut EdaText, symbol_orientatio
     let is_horizontal = text.angle == 0.0;
     if symbol_orientation == 1 {
         if is_horizontal {
-            text.h_align = flip_h(text.h_align);
+            text.h_align = text.h_align.flipped();
         }
         text.angle = if is_horizontal { 90.0 } else { 0.0 };
     } else if symbol_orientation == 2 {
-        text.h_align = flip_h(text.h_align);
+        text.h_align = text.h_align.flipped();
     } else if symbol_orientation == 3 {
         if !is_horizontal {
-            text.h_align = flip_h(text.h_align);
+            text.h_align = text.h_align.flipped();
         }
         text.angle = if is_horizontal { 90.0 } else { 0.0 };
     }
     if is_mirrored {
-        text.h_align = flip_h(text.h_align);
+        text.h_align = text.h_align.flipped();
     }
 }
 
@@ -169,9 +169,9 @@ pub fn adjust_text_for_symbol_orientation(text: &mut EdaText, symbol_orientation
     let rotations = symbol_orientation % 4;
     if is_mirrored {
         if text.angle == 0.0 {
-            text.h_align = flip_h(text.h_align);
+            text.h_align = text.h_align.flipped();
         } else {
-            text.v_align = flip_v(text.v_align);
+            text.v_align = text.v_align.flipped();
         }
     }
     for _ in 0..rotations {

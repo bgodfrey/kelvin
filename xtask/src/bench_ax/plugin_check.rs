@@ -8,6 +8,8 @@ use kelvin_engine::sexpr::{self, List, Node};
 use super::board::{property, read, text_of};
 use super::{Checking, Verdict};
 
+use crate::fs_util::{copy_tree, files_under};
+
 const BOARD: &str = "pic_programmer.kicad_pcb";
 const LIMIT: Duration = Duration::from_secs(300);
 const FOLDERS: [&str; 2] = ["silk-normalize", "silk_normalize"];
@@ -58,7 +60,7 @@ pub fn only_silk_references_changed(before: &Path, after: &Path) -> Result<(), S
 }
 
 fn plugin_folder(work: &Path) -> Option<PathBuf> {
-    let folders: BTreeSet<PathBuf> = super::report::files_under(work)
+    let folders: BTreeSet<PathBuf> = files_under(work)
         .into_iter()
         .filter(|path| path.extension().is_some_and(|e| e == "js" || e == "py"))
         .filter_map(|path| path.parent().map(Path::to_path_buf))
@@ -74,7 +76,7 @@ fn kelvin_binary(run_dir: &Path) -> Option<PathBuf> {
 
 fn run_plugin(checking: &Checking, folder: &Path) -> Result<PathBuf, String> {
     let copy = checking.scratch.join("plugin-run");
-    crate::fs_util::copy_tree(&checking.seeded, &copy).map_err(|error| error.to_string())?;
+    copy_tree(&checking.seeded, &copy).map_err(|error| error.to_string())?;
     let board = copy.join(BOARD);
     let mut command = if folder.join("kelvin-plugin.toml").exists() {
         let kelvin = kelvin_binary(checking.run_dir).ok_or("a Kelvin plugin, and no kelvin binary in mcp.json or BENCH_AX_KELVIN")?;

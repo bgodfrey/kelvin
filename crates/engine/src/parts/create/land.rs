@@ -408,6 +408,21 @@ fn chip_name(reference: &str, length: Range, width: Range, code: Option<&str>) -
     }
 }
 
+fn lead_name(family: &str, pins: usize, body: (f64, f64), pitch: f64, exposed_pad: Option<[f64; 2]>, thermal_vias: bool) -> String {
+    let (count, size) = match exposed_pad {
+        Some([x, y]) => ("-1EP", format!("_EP{}x{}mm", number(x), number(y))),
+        None => ("", String::new()),
+    };
+    let vias = if thermal_vias { "_ThermalVias" } else { "" };
+    format!("{family}-{pins}{count}_{}x{}mm_P{}mm{size}{vias}", number(body.0), number(body.1), number(pitch))
+}
+
+fn end_silk(footprint: &mut Footprint, width: f64, edge: f64) {
+    for y in [-edge, edge] {
+        line(footprint, (-width / 2.0, y), (width / 2.0, y), F_SILKS, SILK_WIDTH_MM);
+    }
+}
+
 fn gull(density: Density, pitch: f64) -> Fillets {
     fillets(LeadKind::GullWing, density, pitch)
 }
@@ -449,23 +464,13 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             fab_body(footprint, bw, bl, true);
             let rows_reach = ((*pins / 2) as f64 - 1.0) / 2.0 * pitch + found.width / 2.0;
             let edge = (bl / 2.0 + SILK_OFFSET_MM).max(rows_reach + 0.2);
-            for y in [-edge, edge] {
-                line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
-            }
+            end_silk(footprint, bw, edge);
             dot(footprint, (-found.centre(), -(rows_reach + 0.35)), 0.12);
             let family = family.clone().unwrap_or_else(|| "SOIC".to_string());
-            let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
                 exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
-                name.push_str("-1EP");
             }
-            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
-            if let Some(size) = exposed_pad {
-                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
-            }
-            if thermal_vias.is_some() {
-                name.push_str("_ThermalVias");
-            }
+            let name = lead_name(&family, *pins, (bw, bl), pitch, *exposed_pad, thermal_vias.is_some());
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
         Package::Sot { family, pins, pitch, span, body, lead_length, lead_width, land, density } => {
@@ -485,9 +490,7 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let (bw, bl) = (positive("body", body[0])?, positive("body", body[1])?);
             fab_body(footprint, bw, bl, true);
             let edge = (bl / 2.0 + SILK_OFFSET_MM).max(pitch + found.width / 2.0 + 0.2);
-            for y in [-edge, edge] {
-                line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
-            }
+            end_silk(footprint, bw, edge);
             dot(footprint, (-x, -(pitch + found.width / 2.0 + 0.35)), 0.12);
             let family = family.clone().unwrap_or_else(|| "SOT-23".to_string());
             let name = if *pins == 3 { family } else { format!("{family}-{pins}") };
@@ -510,18 +513,10 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             let first = -((counts.1 as f64 - 1.0) / 2.0 * pitch) - across.width / 2.0;
             dot(footprint, (-(across.outer / 2.0 + 0.3), first), 0.12);
             let family = family.clone().unwrap_or_else(|| "LQFP".to_string());
-            let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
                 exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
-                name.push_str("-1EP");
             }
-            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
-            if let Some(size) = exposed_pad {
-                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
-            }
-            if thermal_vias.is_some() {
-                name.push_str("_ThermalVias");
-            }
+            let name = lead_name(&family, *pins, (bw, bl), pitch, *exposed_pad, thermal_vias.is_some());
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
         Package::Qfn { family, pins, pins_x, pitch, span, span_y, lead_length, lead_width, exposed_pad, thermal_vias, density } => {
@@ -551,26 +546,16 @@ fn draw(package: &Package, reference: &str, footprint: &mut Footprint, notes: &m
             fab_body(footprint, bw, bl, true);
             if two_sided {
                 let edge = (bl / 2.0 + SILK_OFFSET_MM).max(rows_reach + 0.2);
-                for y in [-edge, edge] {
-                    line(footprint, (-bw / 2.0, y), (bw / 2.0, y), F_SILKS, SILK_WIDTH_MM);
-                }
+                end_silk(footprint, bw, edge);
             } else {
                 corner_silk(footprint, bw, bl, 0.5);
             }
             dot(footprint, (-(across.outer / 2.0 + 0.3), -(rows_reach - across.width / 2.0)), 0.12);
             let family = family.clone().unwrap_or_else(|| if two_sided { "DFN".to_string() } else { "QFN".to_string() });
-            let mut name = format!("{family}-{pins}");
             if let Some(size) = exposed_pad {
                 exposed(footprint, pins + 1, Exposed { size: *size, vias: *thermal_vias })?;
-                name.push_str("-1EP");
             }
-            name.push_str(&format!("_{}x{}mm_P{}mm", number(bw), number(bl), number(pitch)));
-            if let Some(size) = exposed_pad {
-                name.push_str(&format!("_EP{}x{}mm", number(size[0]), number(size[1])));
-            }
-            if thermal_vias.is_some() {
-                name.push_str("_ThermalVias");
-            }
+            let name = lead_name(&family, *pins, (bw, bl), pitch, *exposed_pad, thermal_vias.is_some());
             Ok(Drawn { name, courtyard: limits.courtyard })
         }
         Package::Bga { rows, columns, pitch, body, ball, pad: pad_size, depopulated, density } => {

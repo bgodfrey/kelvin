@@ -48,7 +48,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
-use millimetres::{fold_millimetres, from_millimetres, refuse_unknown};
+use millimetres::{first_of_each_name, fold_millimetres, from_millimetres, refuse_unknown};
 
 pub use board_rules::{global_targets, load_teardrops, pad_defaults, set_global_targets, store_teardrops, GlobalTargets, Teardrop, FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;

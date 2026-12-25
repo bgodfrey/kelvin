@@ -51,7 +51,7 @@ fn deletable(design: &Design, id: Kiid) -> Result<Option<(DocId, Deletable)>, Co
         Ok((doc, _)) => Ok(Some((doc, Deletable::Item(id)))),
         Err(CommandError::InsideItem { parent, .. }) => {
             let Ok((doc @ DocId::Screen(_), _)) = design.find_one(parent) else { return Ok(None) };
-            Ok(match design.screen(doc).items.iter().find(|item| item.uuid() == parent) {
+            Ok(match design.sch_item(doc, parent) {
                 Some(SchItem::Sheet(_)) => Some((doc, Deletable::SheetPin { sheet: parent, pin: id })),
                 Some(SchItem::Table(_)) => Some((doc, Deletable::TableCell { table: parent, cell: id })),
                 _ => None,

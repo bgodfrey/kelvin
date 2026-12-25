@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::import::common::imported_schematic::imported_schematic;
 use crate::import::easyeda::IoError;
 use crate::sch::common::KiidPath;
-use crate::sch::embedded::EmbeddedFiles;
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic};
 use crate::sch::screen::Screen;
 
 pub mod sch;
@@ -41,18 +41,7 @@ pub fn load_schematic_file(path: &Path, project_name: &str, properties: BTreeMap
     let mut screens = Vec::new();
     let mut sheet_screens = Vec::new();
     flatten(node, &mut screens, &mut sheet_screens);
-    let mut schematic = Schematic {
-        screens,
-        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-        sheet_screens,
-        hierarchy: Vec::new(),
-        project_name: project_name.to_string(),
-        embedded_fonts: false,
-        embedded_files: EmbeddedFiles::default(),
-        errors: Vec::new(),
-        bus_aliases: Vec::new(),
-        variants: Default::default(),
-    };
+    let mut schematic = imported_schematic(screens, sheet_screens, root_uuid, project_name);
     schematic.refresh_hierarchy();
     Ok(LoadedGeda { schematic, reports })
 }

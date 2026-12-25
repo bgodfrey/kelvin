@@ -2,6 +2,7 @@
 // parseSchematicSymbol, parseSheet, parseSchSheetPin, the instance sections, page and title block) and
 // eeschema/sch_screen.cpp (UpdateLocalLibSymbolLinks, FixupEmbeddedData).
 
+use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sexpr::{self, List};
@@ -12,11 +13,11 @@ use super::field::{Field, FieldId, FieldParent, MANDATORY_FIELDS, SHEET_MANDATOR
 use super::label::LabelShape;
 use super::lib_read::parse_lib_symbol;
 use super::read::{
-    R, Reader, bool_arg, child_lists, expect_list, f64_arg, int_arg, iu_arg, maybe_absent_bool, parse_err, parse_fill,
+    R, Reader, bool_arg, child_lists, lists_named, expect_list, f64_arg, int_arg, iu_arg, maybe_absent_bool, parse_err, parse_fill,
     parse_header, parse_stroke, string_arg, token, xy_arg,
 };
 use super::sch_read_items::GroupInfo;
-use super::screen::{LegacySymbolInstance, PageInfo, PageType, SchItem, Screen, TitleBlock};
+use super::screen::{LegacySymbolInstance, SchItem, Screen};
 use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::plot::{inverse_transform, transform_coordinate};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
@@ -173,11 +174,8 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
 
 impl SchReader {
     fn parse_lib_symbols(&mut self, item: &List, screen: &mut Screen) -> Result<(), SchError> {
-        for child in child_lists(item) {
+        for child in lists_named(item, 0, "symbol") {
             let child = child?;
-            if child.name() != "symbol" {
-                return Err(parse_err(child.span.start, "Expecting symbol"));
-            }
             let symbol = parse_lib_symbol(&mut self.r, child)?;
             screen.lib_symbols.insert(symbol.lib_id.format(), symbol);
         }
@@ -194,10 +192,10 @@ pub fn update_local_lib_symbol_links(screen: &mut Screen) {
     }
 }
 
-pub fn fixup_embedded_data(screen: &mut Screen, schematic_files: &super::embedded::EmbeddedFiles) {
+pub fn fixup_embedded_data(screen: &mut Screen, schematic_files: &crate::pcb::embedded::EmbeddedFiles) {
     for symbol in screen.lib_symbols.values_mut() {
-        for (name, file) in symbol.embedded_files.0.iter_mut() {
-            if let Some(source) = schematic_files.0.get(name) {
+        for (name, file) in symbol.embedded_files.iter_mut() {
+            if let Some(source) = schematic_files.get(name) {
                 file.compressed_encoded_data = source.compressed_encoded_data.clone();
                 file.data_hash = source.data_hash.clone();
             }
@@ -206,10 +204,10 @@ pub fn fixup_embedded_data(screen: &mut Screen, schematic_files: &super::embedde
 }
 
 fn parse_page_info(list: &List<'_>) -> R<PageInfo> {
-    let kind = PageType::parse(&string_arg(list, 0)?).ok_or_else(|| parse_err(list.span.start, "Invalid page type"))?;
-    let mut page = PageInfo::new(kind);
+    let kind = PageSizeType::from_name(&string_arg(list, 0)?).ok_or_else(|| parse_err(list.span.start, "Invalid page type"))?;
+    let mut page = PageInfo::with_user_size(kind);
     let mut next = 1;
-    if kind == PageType::User {
+    if kind == PageSizeType::User {
         let width = f64_arg(list, 1)?.clamp(25.4, 120000.0 * 0.0254);
         let height = f64_arg(list, 2)?.clamp(25.4, 120000.0 * 0.0254);
         page.set_user_size_mm(width, height);
@@ -463,17 +461,11 @@ impl SchReader {
     }
 
     fn parse_symbol_instances_token(&mut self, list: &List<'_>, symbol: &mut Symbol) -> R<()> {
-        for project in child_lists(list) {
+        for project in lists_named(list, 0, "project") {
             let project = project?;
-            if project.name() != "project" {
-                return Err(parse_err(project.span.start, "Expecting project"));
-            }
             let project_name = string_arg(project, 0)?;
-            for path in child_lists_from(project, 1) {
+            for path in lists_named(project, 1, "path") {
                 let path = path?;
-                if path.name() != "path" {
-                    return Err(parse_err(path.span.start, "Expecting path"));
-                }
                 let mut instance = SymbolInstance::new(KiidPath::parse(&string_arg(path, 0)?));
                 instance.project_name = project_name.clone();
                 for entry in child_lists_from(path, 1) {
@@ -601,17 +593,11 @@ impl SchReader {
 
     fn parse_sheet_instances_token(&mut self, list: &List<'_>, sheet: &Sheet) -> R<Vec<SheetInstance>> {
         let mut instances = Vec::new();
-        for project in child_lists(list) {
+        for project in lists_named(list, 0, "project") {
             let project = project?;
-            if project.name() != "project" {
-                return Err(parse_err(project.span.start, "Expecting project"));
-            }
             let project_name = string_arg(project, 0)?;
-            for path in child_lists_from(project, 1) {
+            for path in lists_named(project, 1, "path") {
                 let path = path?;
-                if path.name() != "path" {
-                    return Err(parse_err(path.span.start, "Expecting path"));
-                }
                 let mut instance = SheetInstance {
                     path: KiidPath::parse(&string_arg(path, 0)?),
                     page_number: String::new(),
@@ -677,11 +663,8 @@ impl SchReader {
     }
 
     fn parse_sheet_instances(&mut self, list: &List<'_>, screen: &mut Screen) -> R<()> {
-        for path in child_lists(list) {
+        for path in lists_named(list, 0, "path") {
             let path = path?;
-            if path.name() != "path" {
-                return Err(parse_err(path.span.start, "Expecting path"));
-            }
             let mut instance_path = KiidPath::parse(&string_arg(path, 0)?);
             if self.root && self.r.version < 20221002 {
                 instance_path.0.insert(0, self.root_uuid);
@@ -704,11 +687,8 @@ impl SchReader {
     }
 
     fn parse_symbol_instances(&mut self, list: &List<'_>, screen: &mut Screen) -> R<()> {
-        for path in child_lists(list) {
+        for path in lists_named(list, 0, "path") {
             let path = path?;
-            if path.name() != "path" {
-                return Err(parse_err(path.span.start, "Expecting path"));
-            }
             let mut instance = LegacySymbolInstance {
                 path: KiidPath::parse(&string_arg(path, 0)?),
                 reference: String::new(),

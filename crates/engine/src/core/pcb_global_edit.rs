@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::group::chosen_or_in_chosen;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::footprint_bbox;
@@ -19,8 +18,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_dimension::measurement_defaults;
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
-use super::footprint_edit::footprint_document;
-use super::pcb_draw::line_thickness;
+use super::pcb_draw::{line_thickness, target_board};
 use super::pcb_property::layer_by_name;
 use super::pcb_text::{is_back_layer, text_defaults};
 use super::CommandError;
@@ -195,14 +193,8 @@ struct Plan {
 fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     text_size_valid(args, "text_width")?;
     text_size_valid(args, "text_height")?;
-    let plan = match args.opt_text("document") {
-        Some(name) => {
-            let doc = footprint_document(commit.design(), name)?;
-            let holder = holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings);
-            plan(&holder, args)?
-        }
-        None => plan(commit.design().pcb(), args)?,
-    };
+    let board = target_board(commit.design(), args)?;
+    let plan = plan(&board, args)?;
     apply(commit, args, plan)
 }
 
@@ -251,8 +243,6 @@ fn apply(commit: &mut Commit, args: &Args, plan: Plan) -> Result<(), CommandErro
                         set(commit, visit.id, property, json!(size))?;
                     }
                 }
-            }
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
                 if args.bool("auto_thickness") {
                     set(commit, visit.id, "Auto Thickness", json!(true))?;
                 } else if let Some(thickness) = args.opt_int("thickness") {
@@ -280,20 +270,11 @@ fn apply(commit: &mut Commit, args: &Args, plan: Plan) -> Result<(), CommandErro
             if let (Kind::Field, Some(on)) = (visit.kind, args.opt_bool("visible")) {
                 set(commit, visit.id, "Visible", json!(on))?;
             }
-            if let Some(width) = args.opt_int("line_width") {
-                match visit.kind {
-                    Kind::Shape | Kind::TextBox => set(commit, visit.id, "Line Width", json!(width))?,
-                    Kind::Dimension => set(commit, visit.id, "Line Thickness", json!(width))?,
-                    _ => {}
-                }
-            }
         } else {
             let defaults = text_defaults(commit.project(), visit.layer);
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
+            if text {
                 set(commit, visit.id, "Width", json!(defaults.size.x))?;
                 set(commit, visit.id, "Height", json!(defaults.size.y))?;
-            }
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
                 set(commit, visit.id, "Thickness", json!(defaults.thickness))?;
                 set(commit, visit.id, "Italic", json!(defaults.italic))?;
                 if in_footprint {
@@ -313,7 +294,9 @@ fn apply(commit: &mut Commit, args: &Args, plan: Plan) -> Result<(), CommandErro
             if visit.kind == Kind::Barcode {
                 set(commit, visit.id, "Text Size", json!(defaults.size.y))?;
             }
-            let width = line_thickness(commit.project(), visit.layer);
+        }
+        let width = if specified { args.opt_int("line_width") } else { Some(i64::from(line_thickness(commit.project(), visit.layer))) };
+        if let Some(width) = width {
             match visit.kind {
                 Kind::Shape | Kind::TextBox => set(commit, visit.id, "Line Width", json!(width))?,
                 Kind::Dimension => set(commit, visit.id, "Line Thickness", json!(width))?,

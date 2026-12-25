@@ -1,9 +1,9 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and pcbnew/dialogs/dialog_pcb_page_settings.cpp: the paper and the title block of the board.
 
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::core::FileArg;
 use serde_json::json;
 
-use crate::pcb::page::{PageInfo, PageSizeType};
 use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::{EMBED_PREFIX, read_drawing_sheet};
 
@@ -62,7 +62,7 @@ pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str)
                     if key == BOARD_KEY {
                         design.board.as_ref()?.1.embedded_files.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
                     } else {
-                        design.schematic.as_ref()?.embedded_files.0.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                        design.schematic.as_ref()?.embedded_files.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
                     }
                 });
                 let (_, path) = found.ok_or_else(|| CommandError::argument("drawing_sheet", format!("there is no embedded file {embedded}")))?;
@@ -96,7 +96,7 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         let mils = |mm: f64| mm.clamp(MIN_USER_SIZE_MM, MAX_USER_SIZE_MM) * 1000.0 / 25.4;
         let (width, height) = (args.opt_number("width"), args.opt_number("height"));
         if let Some(argument) = width.map(|_| "width").or(height.map(|_| "height")).filter(|_| !user) {
-            return Err(CommandError::argument(argument, format!("only User paper takes a size: give paper \"User\" with it, not {}", page.type_name())));
+            return Err(CommandError::argument(argument, format!("only User paper takes a size: give paper \"User\" with it, not {}", page.type_as_string())));
         }
         if user && named.is_some() {
             page.set_width_mils(mils(width.unwrap_or(current.width_mils * 0.0254)));
@@ -125,7 +125,7 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     })
 }
 
-pub(super) fn patch_title(block: &mut crate::pcb::page::TitleBlock, args: &Args) {
+pub(super) fn patch_title(block: &mut crate::drawing_sheet::TitleBlock, args: &Args) {
     let set = |name: &str, field: &mut String| {
         if let Some(value) = args.opt_text(name) {
             *field = value.to_string();
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!((&*block.title, &*block.date, &*block.revision), ("Sensor", "2026-12-17", "B"));
         assert_eq!((&*block.comments[0], &*block.comments[8]), ("", "TOP"));
         engine.apply_batch(&[call("board.set_title_block", json!({"company":"HQ", "replace":true}))]).unwrap();
-        assert_eq!(engine.design().pcb().title_block, crate::pcb::page::TitleBlock { company: "HQ".into(), ..Default::default() });
+        assert_eq!(engine.design().pcb().title_block, crate::drawing_sheet::TitleBlock { company: "HQ".into(), ..Default::default() });
         engine.undo().unwrap();
         assert_eq!(engine.design().pcb().title_block, block);
     }
@@ -169,11 +169,11 @@ mod tests {
         let before = engine.design().board.as_ref().unwrap().1.page.clone();
         engine.apply_batch(&[call("board.set_page_settings", json!({ "paper": "A3", "portrait": true, "title": "Filter", "comment2": "checked" }))]).unwrap();
         let (_, board) = engine.design().board.as_ref().unwrap();
-        assert_eq!((board.page.type_name(), board.page.portrait, board.page.width_mils), ("A3", true, 11693.0));
+        assert_eq!((board.page.type_as_string(), board.page.portrait, board.page.width_mils), ("A3", true, 11693.0));
         assert_eq!((board.title_block.title.as_str(), board.title_block.comments[1].as_str()), ("Filter", "checked"));
         engine.apply_batch(&[call("board.set_page_settings", json!({ "paper": "User", "width": 100.0, "height": 50.0 }))]).unwrap();
         let (_, board) = engine.design().board.as_ref().unwrap();
-        assert_eq!((board.page.type_name(), board.page.portrait), ("User", false));
+        assert_eq!((board.page.type_as_string(), board.page.portrait), ("User", false));
         assert!((board.page.width_mils - 3937.007874).abs() < 1e-3);
         assert_eq!(board.title_block.title, "Filter");
         engine.undo().unwrap();

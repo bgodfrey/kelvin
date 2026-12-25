@@ -14,8 +14,8 @@ use crate::project::env_vars::Environment;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Design, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_delete::modify_footprint;
+use super::design::{DocId, Design};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
@@ -187,8 +187,7 @@ fn replace_models(commit: &mut Commit, replacements: &HashMap<String, String>) -
         .collect();
     let mut changes = Vec::new();
     for id in ids {
-        commit.modify(DocId::Board, id, |slot| {
-            let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+        modify_footprint(commit, id, |footprint| {
             let reference = footprint.reference().to_string();
             for model in &mut footprint.models {
                 if let Some(new_name) = replacements.get(&model.filename) {
@@ -262,7 +261,7 @@ pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, direc
 }
 
 fn missing_models_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    engine.design().board.as_ref().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    engine.design().open_board()?;
     let resolver = resolver_of(engine.design(), engine.project.as_ref());
     let missing = missing_models(engine.design(), &resolver, args.texts("directories"));
     Ok(json!(missing

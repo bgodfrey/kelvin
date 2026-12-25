@@ -13,8 +13,9 @@ use crate::pcb::polyline::LineChain;
 use crate::pcb::text::{HAlign, Text, VAlign};
 use crate::pcb::shape::{FillType, Shape, ShapeType, Stroke, StrokeColor};
 use crate::pcb::units::mm_to_iu;
+use crate::sch::common::Color;
 
-use super::buffer::{Color4, ImportedStroke};
+use super::buffer::ImportedStroke;
 use super::importer::GraphicsImporter;
 
 pub struct PcbImporter {
@@ -111,7 +112,7 @@ impl GraphicsImporter for PcbImporter {
         self.items.push(Drawing::Shape(line));
     }
 
-    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
+    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, _fill_color: Color) {
         let mut circle = Shape::new(ShapeType::Circle);
         if filled {
             circle.base.fill = FillType::FilledShape;
@@ -159,7 +160,7 @@ impl GraphicsImporter for PcbImporter {
         self.items.push(Drawing::Text(Box::new(item)));
     }
 
-    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, _fill_color: Color4) {
+    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, _fill_color: Color) {
         let mut chain = crate::geom::shape_line_chain::ShapeLineChain::new();
         for &vertex in vertices {
             chain.append(self.map_coordinate(vertex), false);
@@ -193,7 +194,7 @@ impl GraphicsImporter for PcbImporter {
     }
 }
 
-fn stroke_color(color: Color4) -> StrokeColor {
+fn stroke_color(color: Color) -> StrokeColor {
     StrokeColor { r: ki_round(color.r * 255.0), g: ki_round(color.g * 255.0), b: ki_round(color.b * 255.0), a: color.a }
 }
 

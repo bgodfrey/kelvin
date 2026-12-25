@@ -727,12 +727,7 @@ mod tests {
         assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
     }),
         ];
-        for &(label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(cases);
     }
 
     fn asset_from(port: u16, size_bytes: i64) -> Result<crate::remote_provider::symbol_import::FetchedAsset, String> {

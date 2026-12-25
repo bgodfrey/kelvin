@@ -8,7 +8,7 @@ use super::layer::*;
 use super::parser::FpFrame;
 use super::polyline::{LineChain, PolySegment};
 use super::trigo::rotate_point;
-use super::units::{format_internal_units, format_internal_units_xy};
+use super::units::{format_internal_units, format_internal_units_xy, push_internal_units_xy};
 
 pub const CTL_OMIT_PAD_NETS: u32 = 1 << 1;
 pub const CTL_OMIT_UUIDS: u32 = 1 << 2;
@@ -55,11 +55,15 @@ pub fn xy(point: V2) -> String {
     format_internal_units_xy(point.x, point.y)
 }
 
-pub fn fp_xy(point: V2, frame: Option<&FpFrame>) -> String {
+fn in_frame(point: V2, frame: Option<&FpFrame>) -> V2 {
     match frame {
-        Some(frame) => xy(rotate_point(point - frame.pos, -frame.orient)),
-        None => xy(point),
+        Some(frame) => rotate_point(point - frame.pos, -frame.orient),
+        None => point,
     }
+}
+
+pub fn fp_xy(point: V2, frame: Option<&FpFrame>) -> String {
+    xy(in_frame(point, frame))
 }
 
 pub fn yes_no(value: bool) -> &'static str {
@@ -151,9 +155,17 @@ impl<'b> Out<'b> {
 
     pub fn format_poly_pts(&mut self, chain: &LineChain, frame: Option<&FpFrame>) {
         self.print("(pts");
+        let mut text = String::new();
         for segment in chain.segments() {
             match segment {
-                PolySegment::Point(point) => self.print(&format!("(xy {})", fp_xy(point, frame))),
+                PolySegment::Point(point) => {
+                    let point = in_frame(point, frame);
+                    text.clear();
+                    text.push_str("(xy ");
+                    push_internal_units_xy(&mut text, point.x, point.y);
+                    text.push(')');
+                    self.print(&text);
+                }
                 PolySegment::Arc(arc) => self.print(&format!(
                     "(arc (start {}) (mid {}) (end {}))",
                     fp_xy(arc.start, frame),

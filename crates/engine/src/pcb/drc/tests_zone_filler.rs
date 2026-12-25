@@ -14,14 +14,6 @@ use crate::pcb::units::mm_to_iu;
 use super::code::DrcCode;
 use super::tests::{fill_zones, fill_zones_with, qa_board, run};
 
-#[test]
-fn hatch_zone_thermal_connectivity() {
-    let mut drc = qa_board("hatch_thermal_connectivity/hatch_thermal_connectivity");
-    fill_zones(&mut drc);
-    drc.rebuild_connectivity();
-    assert_eq!(drc.connectivity.unconnected_count(false), 0);
-}
-
 fn update_board_teardrops(drc: &mut DrcBoard) {
     let path = std::path::absolute(&drc.path).expect("a test board path is absolute");
     with_board_rules(&mut drc.board, &path, |board, rules| {

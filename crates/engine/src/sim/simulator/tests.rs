@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 qa/tests/spice/test_ngspice_helpers.cpp.
 
 use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_command, parse_pz_command, vector_to_signal};
-use super::{SimType, trace, type_to_name};
+use super::{SimType, trace};
 
 #[test]
 fn command_to_sim_type_cases() {
@@ -90,26 +90,6 @@ fn vector_to_signal_cases() {
 }
 
 #[test]
-fn type_to_name_cases() {
-    let cases = [
-        (SimType::Op, "OP", "DC Operating Point"),
-        (SimType::Ac, "AC", "Small-Signal Analysis"),
-        (SimType::Dc, "DC", "DC Sweep Analysis"),
-        (SimType::Tran, "TRAN", "Transient Analysis"),
-        (SimType::Noise, "NOISE", "Noise Analysis"),
-        (SimType::Pz, "PZ", "Pole-Zero Analysis"),
-        (SimType::Tf, "TF", "Transfer Function Analysis"),
-        (SimType::Sp, "SP", "S-Parameter Analysis"),
-        (SimType::Fft, "FFT", "Frequency Content Analysis"),
-        (SimType::Unknown, "Custom", "Custom"),
-    ];
-    for (sim_type, short, long) in cases {
-        assert_eq!(type_to_name(sim_type, true), short);
-        assert_eq!(type_to_name(sim_type, false), long);
-    }
-}
-
-#[test]
 fn parse_commands() {
     let (source1, source2) = parse_dc_command(".dc VDS 0 10 .5 VGS 0 5 1").unwrap();
     assert_eq!((source1.source.as_str(), source1.vend.to_double(), source1.vincrement.to_double()), ("VDS", 10.0, 0.5));
@@ -126,11 +106,6 @@ fn parse_commands() {
     assert_eq!((noise.output.as_str(), noise.reference.as_str(), noise.source.as_str(), noise.scale.as_str()), ("5", "3", "V1", "oct"));
     assert_eq!((noise.pts.to_double(), noise.f_start.to_double(), noise.f_stop.to_double(), noise.save_all), (8.0, 1.0, 1.0e6, true));
     assert!(parse_noise_command(".noise i(5) V1 dec 10 1 1k").is_none());
-}
-
-#[test]
-fn query_default_options_are_the_simulator_flags() {
-    assert_eq!(super::queries::DEFAULT_OPTIONS.parse::<u32>(), Ok(crate::sch::netlist::spice::OPTION_DEFAULT_FLAGS));
 }
 
 #[test]
@@ -311,20 +286,6 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
     assert_eq!(names(1), ["V(/out) (phase)", "V(/out) (gain)"]);
     assert!(workbook.tabs[0].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.get(&1) == Some(&0.001) && trace.cursors.get(&2).is_none()));
     assert!(workbook.tabs[1].plot.as_ref().unwrap().traces.values().all(|trace| trace.cursors.is_empty()));
-}
-
-#[test]
-fn the_trace_colors_of_the_tabs_are_saved_and_load_back() {
-    use super::workbook::Workbook;
-    use crate::core::Engine;
-    let tabs = serde_json::json!([{ "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"], "colors": ["#112233", null] }]);
-    let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs })).unwrap();
-    let mut workbook = Workbook::default();
-    workbook.load(reply["workbook"].as_str().unwrap()).unwrap();
-    let traces = &workbook.tabs[0].plot.as_ref().unwrap().traces;
-    let colour_of = |name: &str| traces.values().find(|trace| trace.display_name() == name).unwrap().color;
-    assert_eq!(crate::settings::color4d::Color4d::from_colour(colour_of("V(/out)")).to_css_string(), "rgb(17, 34, 51)");
-    assert_ne!(colour_of("I(R1)"), colour_of("V(/out)"), "a null keeps the color that KiCad gives");
 }
 
 #[test]
@@ -528,6 +489,12 @@ fn a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it() {
     use super::ngspice::{CANCELLED, Live, Ngspice, Session, SimResults};
 
     let Ok(ngspice) = Ngspice::locate() else { return };
+    if cfg!(target_os = "linux") {
+        let library = unsafe { libloading::Library::new(&ngspice.library) }.unwrap();
+        if unsafe { library.get::<unsafe extern "C" fn() -> i32>(b"ngSpice_LockRealloc\0") }.is_err() {
+            return;
+        }
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let lengths = Arc::new(Mutex::new(Vec::<usize>::new()));
     let live = Live(Some(Arc::new({

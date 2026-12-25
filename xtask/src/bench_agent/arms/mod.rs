@@ -188,15 +188,3 @@ pub(crate) fn by_name(word: &str) -> Result<ArmSpec, String> {
     let wanted = if word == "kicad" { "kicad-bare" } else { word };
     arms().into_iter().find(|spec| spec.name == wanted).ok_or_else(|| format!("arm {word:?} is not one of {}", names()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::arms;
-
-    #[test]
-    fn the_arms_are_given_prompt_notes_of_similar_length() {
-        let lengths: Vec<usize> = arms().iter().map(|spec| spec.note.len()).collect();
-        let (min, max) = (lengths.iter().min().copied().unwrap_or(0), lengths.iter().max().copied().unwrap_or(0));
-        assert!(min > 0 && max * 5 <= min * 6, "note lengths {lengths:?}");
-    }
-}

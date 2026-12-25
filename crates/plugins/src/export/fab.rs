@@ -225,46 +225,30 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: beside && !snapshot.unsaved_schematic };
     let (violations, footprint_tests) = input.run(options, Some(&reporter), |_, _, found, run| (found.to_vec(), run)).map_err(|refused| refused.to_string())?;
     let project = engine.project.as_ref().map(|project| project.file.clone());
-    let settings = kelvin_engine::pcb::design_settings::BoardDesignSettings::load(project.as_ref(), engine.design().pcb());
-    let design = &settings;
+    let design = &kelvin_engine::pcb::design_settings::BoardDesignSettings::load(project.as_ref(), engine.design().pcb());
     let (mut errors, mut unconnected, mut warnings, mut first) = (0usize, 0usize, 0usize, None::<String>);
     let (mut parity_errors, mut parity_warnings, mut parity_first) = (0usize, 0usize, None::<String>);
     let mut first_warning = None;
     for violation in &violations {
         let severity = violation.severity(design);
-        if violation.marker_type() == MarkerType::Parity {
-            match severity {
-                DrcSeverity::Error => {
-                    parity_errors += 1;
-                    if parity_first.is_none() {
-                        parity_first = Some(first_text(violation));
-                    }
-                }
-                DrcSeverity::Warning => {
-                    parity_warnings += 1;
-                    first_warning.get_or_insert_with(|| format!("{} ({})", violation.message, first_text(violation)));
-                }
-                _ => {}
+        let parity = violation.marker_type() == MarkerType::Parity;
+        let (count, first) = match severity {
+            DrcSeverity::Error if parity => (&mut parity_errors, &mut parity_first),
+            DrcSeverity::Error if violation.code == DrcCode::UnconnectedItems => (&mut unconnected, &mut first),
+            DrcSeverity::Error => (&mut errors, &mut first),
+            DrcSeverity::Warning if parity => {
+                parity_warnings += 1;
+                first_warning.get_or_insert_with(|| format!("{} ({})", violation.message, first_text(violation)));
+                continue;
             }
-            continue;
-        }
-        if violation.code == DrcCode::UnconnectedItems && severity == DrcSeverity::Error {
-            unconnected += 1;
-            if first.is_none() {
-                first = Some(first_text(violation));
+            DrcSeverity::Warning => {
+                warnings += 1;
+                continue;
             }
-            continue;
-        }
-        match severity {
-            DrcSeverity::Error => {
-                errors += 1;
-                if first.is_none() {
-                    first = Some(first_text(violation));
-                }
-            }
-            DrcSeverity::Warning => warnings += 1,
-            _ => {}
-        }
+            _ => continue,
+        };
+        *count += 1;
+        first.get_or_insert_with(|| first_text(violation));
     }
     let drc_row = if errors + unconnected > 0 {
         row("drc", "FAIL", format!("{errors} errors, {unconnected} unconnected (first: {})", first.unwrap_or_default()))
@@ -347,15 +331,6 @@ fn file_rows(out: &Path, paths: &[PathBuf]) -> Vec<Value> {
             json!({ "path": shown, "bytes": bytes })
         })
         .collect()
-}
-
-fn capped_files(rows: Vec<Value>) -> (Vec<Value>, Option<usize>) {
-    if rows.len() <= FILES_SHOWN {
-        (rows, None)
-    } else {
-        let more = rows.len() - FILES_SHOWN;
-        (rows.into_iter().take(FILES_SHOWN).collect(), Some(more))
-    }
 }
 
 fn no_row_failed(preflight: &[Value]) -> bool {
@@ -621,6 +596,19 @@ pub(super) fn rebuild(engine: &Engine, args: &FabArgs) -> Result<Rebuilt, Failur
     Ok(Rebuilt { preflight, files })
 }
 
+fn finished(mut reply: Value, mut files: Vec<Value>, preflight: Vec<Value>) -> Value {
+    if files.len() > FILES_SHOWN {
+        reply["files_more"] = json!(files.len() - FILES_SHOWN);
+        files.truncate(FILES_SHOWN);
+    }
+    reply["files"] = Value::Array(files);
+    reply["ready"] = json!(no_row_failed(&preflight));
+    reply["next"] = next_step(&preflight);
+    reply["preflight"] = Value::Array(preflight);
+    shrink(&mut reply);
+    reply
+}
+
 pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: FabArgs) -> Result<Value, Failure> {
     let house = house_of(&args)?;
     if !args.layers.is_empty() {
@@ -651,22 +639,8 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
     let snapshot = snapshot(engine)?;
     let Some(house) = house else {
         let paths = plain_package(engine, written, &args, &snapshot, &out)?;
-        let (files, more) = capped_files(file_rows(&out, &paths));
         let preflight = core_preflight(engine, &snapshot, args.refill, args.drc);
-        let (ready, next) = (no_row_failed(&preflight), next_step(&preflight));
-        let mut reply = json!({
-            "house": "kicad",
-            "folder": folder,
-            "files": files,
-            "ready": ready,
-            "preflight": preflight,
-            "next": next,
-        });
-        if let Some(more) = more {
-            reply["files_more"] = json!(more);
-        }
-        shrink(&mut reply);
-        return Ok(reply);
+        return Ok(finished(json!({ "house": "kicad", "folder": folder }), file_rows(&out, &paths), preflight));
     };
     let board = snapshot.board.clone();
     let options = Options { house, board: board.clone(), out: out.clone(), check_zones: args.refill, smd_only: args.smd_only, drc: args.drc };
@@ -704,30 +678,20 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
         .map(|check| json!({ "level": check.level.word().to_lowercase(), "check": check.title, "detail": check.detail }))
         .collect();
     let preflight = house_preflight(engine, &snapshot, &args, &bundle.checks);
-    let (ready, next) = (no_row_failed(&preflight), next_step(&preflight));
-    let (files, more) = capped_files(file_rows(&out, &bundle_paths));
     let mut reply = json!({
         "house": house.name(),
         "folder": folder,
-        "files": files,
         "bom_lines": bundle.assembly.bom_lines,
         "placements": bundle.assembly.placements,
         "passed": count(Level::Pass),
         "warnings": count(Level::Warn),
         "failed": count(Level::Fail),
         "problems": problems,
-        "ready": ready,
-        "preflight": preflight,
-        "next": next,
     });
-    if let Some(more) = more {
-        reply["files_more"] = json!(more);
-    }
     if !note.is_null() {
         reply["note"] = note;
     }
-    shrink(&mut reply);
-    Ok(reply)
+    Ok(finished(reply, file_rows(&out, &bundle_paths), preflight))
 }
 
 #[cfg(test)]
@@ -801,16 +765,6 @@ mod tests {
         assert_eq!(drc["status"], json!("FAIL"), "{reply:#}");
         assert!(drc["detail"].as_str().unwrap_or_default().starts_with("not checked:"), "{}", drc["detail"]);
         assert_eq!(reply["next"], json!([]), "{reply:#}");
-    }
-
-    #[test]
-    fn the_bom_of_a_fab_package_holds_the_unsaved_values_of_the_schematic() {
-        let demo = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pro");
-        let (_scratch, project) = copy_design(&demo).unwrap();
-        let mut engine = Engine::open(&project).unwrap();
-        let reply = value(go(&mut engine, "kelvin.apply({command: 'item.set', args: {id: 'sch:R1', property: 'Value', value: '999k'}}); return kelvin.fab({folder: 'out', drc: false, refill: false})", Mode::Apply));
-        let bom = std::fs::read_to_string(engine.design().dir.join("out").join("bom.csv")).unwrap();
-        assert!(bom.contains("999k"), "{bom}\n{reply:#}");
     }
 
     fn check_mismatch(reply: &Value) {

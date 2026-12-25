@@ -272,9 +272,9 @@ fn outline_items(board: &Board, source: &Source) -> BTreeSet<Kiid> {
     items
 }
 
-fn generated_zone(source: &Source, outline: &ShapeLineChain) -> Zone {
+pub(super) fn placement_zone(name: String, kind: PlacementSource, source: String, outline: &ShapeLineChain) -> Zone {
     let mut zone = Zone::new();
-    zone.name = format!("auto-placement-area-{}", source.key);
+    zone.name = name;
     zone.is_rule_area = true;
     zone.layers = Lset::all_cu();
     zone.placement_enabled = true;
@@ -283,8 +283,8 @@ fn generated_zone(source: &Source, outline: &ShapeLineChain) -> Zone {
     zone.do_not_allow_tracks = false;
     zone.do_not_allow_pads = false;
     zone.do_not_allow_footprints = false;
-    zone.placement_source_type = source.kind;
-    zone.placement_source = source.key.clone();
+    zone.placement_source_type = kind;
+    zone.placement_source = source;
     let mut chain = LineChain::default();
     for point in outline.cpoints() {
         chain.append(*point);
@@ -323,7 +323,7 @@ fn generate_rule_areas(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
             if source.kind == PlacementSource::GroupPlacement && items.is_empty() {
                 continue;
             }
-            let zone = generated_zone(&source, &ra_outline(board, &items));
+            let zone = placement_zone(format!("auto-placement-area-{}", source.key), source.kind, source.key.clone(), &ra_outline(board, &items));
             let zone_id = zone.uuid;
             let mut affected: BTreeSet<Kiid> = source.components.iter().map(|&at| board.footprints[at].uuid).collect();
             if let Some(old) = source.old_zone {

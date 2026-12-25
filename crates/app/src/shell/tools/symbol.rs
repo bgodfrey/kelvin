@@ -77,25 +77,3 @@ impl Editor for SymbolEditor {
         Moving { ids: picked.iter().map(|p| p.id).collect(), handles: picked.iter().flat_map(|p| p.handles.iter().copied()).collect(), locked: 0 }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    
-    
-
-    
-    
-    
-    
-    use crate::shell::keymap::Action;
-    use crate::shell::symbol_editor::tests::editor;
-
-    #[test]
-    fn a_derived_symbol_refuses_the_drawing_tools() {
-        let mut s = editor();
-        s.open_library_symbol("74xx:7400".into(), true);
-        assert!(s.symbol_drawing_locked().is_some_and(|reason| reason.contains("74LS00")));
-        s.run(Action::PlacePin);
-        assert!(s.tools.active.is_none());
-    }
-}

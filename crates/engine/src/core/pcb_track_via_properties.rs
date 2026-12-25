@@ -12,8 +12,7 @@ use crate::pcb::via_protection;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_edit::modify_via;
 use super::pcb_track_via_net;
 use super::CommandError;
 
@@ -129,10 +128,8 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>)
     });
     let replaced = first.map(|first| dialog_padstack(first, args)).transpose()?.flatten();
     if let Some(stack) = replaced {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via.padstack = stack.into();
-            }
+        modify_via(commit, id, |via| {
+            via.padstack = stack.into();
         })?;
     }
     for (name, property) in &VIA_LENGTHS {
@@ -146,10 +143,8 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>)
     if let Some(diameter) = args.opt_length("diameter")
         && original_size.is_some_and(|size| size.x != diameter || size.y != diameter)
     {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via.padstack.set_size(V2 { x: diameter, y: diameter }, edit_layer);
-            }
+        modify_via(commit, id, |via| {
+            via.padstack.set_size(V2 { x: diameter, y: diameter }, edit_layer);
         })?;
     }
     let mut set = |property: &str, value: Value| set_item_property(commit, id, None, property, &value);
@@ -188,10 +183,8 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>)
     }
     if let Some(mode) = args.opt_text("annular_rings").and_then(|choice| RINGS.iter().position(|key| *key == choice)) {
         let mode = [UnconnectedLayerMode::KeepAll, UnconnectedLayerMode::RemoveExceptStartAndEnd, UnconnectedLayerMode::RemoveAll, UnconnectedLayerMode::StartEndOnly][mode];
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via.padstack.unconnected_layer_mode = mode;
-            }
+        modify_via(commit, id, |via| {
+            via.padstack.unconnected_layer_mode = mode;
         })?;
     }
     let mut set = |property: &str, value: Value| set_item_property(commit, id, None, property, &value);
@@ -218,10 +211,8 @@ fn set_via(commit: &mut Commit, id: Kiid, args: &Args, first: Option<&Padstack>)
         set("Curved Teardrops", json!(on))?;
     }
     if let Some(preset) = args.opt_text("protection") {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                via_protection::set_via_configuration(via, preset);
-            }
+        modify_via(commit, id, |via| {
+            via_protection::set_via_configuration(via, preset);
         })?;
     }
     Ok(())

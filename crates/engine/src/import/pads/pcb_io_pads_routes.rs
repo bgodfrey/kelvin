@@ -359,10 +359,8 @@ impl PcbIoPads<'_> {
 
             let net_name = &self.board.nets[net_code as usize];
 
-            if let Some(cluster_id) = net_to_cluster_map.get(net_name) {
-                if let Some(group_index) = cluster_groups.get(cluster_id) {
-                    self.board.groups[*group_index].members.push(track.uuid());
-                }
+            if let Some(cluster_id) = net_to_cluster_map.get(net_name) && let Some(group_index) = cluster_groups.get(cluster_id) {
+                self.board.groups[*group_index].members.push(track.uuid());
             }
         }
     }

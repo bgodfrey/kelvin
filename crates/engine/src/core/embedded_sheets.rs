@@ -17,7 +17,7 @@ pub(super) fn sync_embedded_sheets_of(board: Option<&Board>, schematic: Option<&
     .into_iter()
     .collect();
     project.schematic_embedded_sheets = embedded_sheet_path(&project.file.schematic_drawing_sheet_file(), |name| {
-        schematic?.embedded_files.0.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+        schematic?.embedded_files.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
     })
     .into_iter()
     .collect();

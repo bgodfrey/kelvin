@@ -83,7 +83,7 @@ pub fn save_symbol(w: &mut Writer, symbol: &LibSymbol, lib_name: Option<&str>, l
         }
     }
     format_bool(w, "embedded_fonts", symbol.embedded_fonts);
-    if !embedded_files.0.is_empty() {
+    if !embedded_files.is_empty() {
         write_embedded(w, &embedded_files, true);
     }
     w.close();

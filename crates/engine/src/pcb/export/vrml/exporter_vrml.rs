@@ -89,6 +89,7 @@ pub struct VrmlOptions {
 
 pub struct ModelOptions {
     pub resolver: FilenameResolver,
+    pub embedded: HashMap<String, PathBuf>,
     pub footprint_libraries: Vec<(String, PathBuf)>,
     pub include_unspecified: bool,
     pub include_dnp: bool,
@@ -553,7 +554,7 @@ impl<'a> ExporterPcbVrml<'a> {
     }
 
     fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
-        let full = models.resolver.resolve_for_load(file_name, base_path)?;
+        let full = models.embedded.get(file_name).cloned().or_else(|| models.resolver.resolve_for_load(file_name, base_path))?;
         if let Some(&cached) = self.model_cache.get(&full) {
             return cached;
         }
@@ -566,7 +567,7 @@ impl<'a> ExporterPcbVrml<'a> {
     }
 
     fn write_linked_model(&mut self, models: &ModelOptions, model: &Model3d, base_path: &str, rot: [f64; 4], trans: [f64; 3]) {
-        let Some(src) = models.resolver.resolve_path(&model.filename, base_path) else { return };
+        let Some(src) = models.embedded.get(&model.filename).cloned().or_else(|| models.resolver.resolve_path(&model.filename, base_path)) else { return };
         let name = src.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let dst = models.subdir.join(format!("{name}.wrl"));
         if modified(&src) != modified(&dst) {

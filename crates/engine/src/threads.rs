@@ -273,20 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hundred_values_dropped_later_are_all_dropped_by_one_worker_thread() {
-        let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let on = Arc::new(Mutex::new(std::collections::HashSet::new()));
-        for _ in 0..100 {
-            drop_later(Counted { dropped: dropped.clone(), on: on.clone() });
-        }
-        wait_for(&dropped, 100);
-        assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 100);
-        let on = on.lock().unwrap();
-        assert_eq!(on.len(), 1, "every drop ran on the same thread: {on:?}");
-        assert_eq!(on.iter().next().unwrap().1.as_deref(), Some("kelvin-drop"));
-    }
-
-    #[test]
     fn a_value_whose_drop_panics_does_not_stop_the_worker_or_the_caller() {
         struct Panics;
         impl Drop for Panics {

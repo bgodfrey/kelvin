@@ -6,7 +6,7 @@ use kelvin_engine::pcb::layer::{CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, Lset
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, given, on};
 use crate::shell::State;
 use crate::shell::LayerId;
 use crate::shell::palette::form::{Form, Pick};
@@ -56,24 +56,15 @@ fn edit_embedded_files(s: &mut State) {
 }
 
 pub static FOOTPRINT_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Footprint Properties",
     command: "footprint.set_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |values, name| !matches!(name, "copper_layers" | "user_layers") || values.get("custom_stackup") == Some(&Value::Bool(true)),
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
+    shown: |values, name| !matches!(name, "copper_layers" | "user_layers") || on(values, "custom_stackup"),
     apply: "Save footprint changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn groups_of(text: &Value) -> Value {
@@ -89,14 +80,10 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in ["description", "keywords"] {
         args.insert(name.into(), text(name));
     }
-    for name in ["name", "overwrite"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["name", "overwrite"]));
     let ticked = |name: &str| values.get(name).cloned().unwrap_or_else(|| json!([]));
     args.insert("private_layers".into(), ticked("private_layers"));
-    let custom = if values.get("custom_stackup") == Some(&Value::Bool(true)) {
+    let custom = if on(values, "custom_stackup") {
         let copper = text("copper_layers").as_str().and_then(|count| count.parse::<i64>().ok()).unwrap_or(2);
         json!({ "copper_layers": copper, "user_layers": ticked("user_layers") })
     } else {
@@ -106,11 +93,7 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in ["clearance", "solder_mask_margin", "solder_paste_margin", "solder_paste_margin_ratio"] {
         args.insert(name.into(), optional(name));
     }
-    for name in ["type", "zone_connection", "board_only", "exclude_from_position_files", "exclude_from_bom", "dnp", "allow_solder_mask_bridges", "allow_missing_courtyard", "duplicate_pad_numbers_are_jumpers"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["type", "zone_connection", "board_only", "exclude_from_position_files", "exclude_from_bom", "dnp", "allow_solder_mask_bridges", "allow_missing_courtyard", "duplicate_pad_numbers_are_jumpers"]));
     args.insert("net_tie_pad_groups".into(), groups_of(&text("net_tie_pad_groups")));
     args.insert("jumper_pad_groups".into(), groups_of(&text("jumper_pad_groups")));
     args

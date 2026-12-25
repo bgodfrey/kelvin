@@ -11,7 +11,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::item_polygons::{geom_angle, pad_effective_polygon, pad_round_rect_corner_radius, pad_shape_pos, pad_to_polygon};
+use crate::pcb::item_polygons::{geom_angle, pad_effective_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape};
@@ -186,7 +186,7 @@ impl<'a> BrdItemsPlotter<'a> {
     }
 
     pub fn plot_pad(&mut self, footprint: usize, pad: &Pad, layer: PcbLayerId, color: Color4d, sketch_mode: bool) {
-        let shape_pos = pad_shape_pos(pad, layer);
+        let shape_pos = pad.shape_pos(layer);
         let mut metadata = GbrMetadata::default();
         self.mark_footprint_plotted(footprint);
         let plot_on_copper_layer = self.layer_mask.and(Lset::all_cu()).any();
@@ -241,7 +241,7 @@ impl<'a> BrdItemsPlotter<'a> {
                 _ => {
                     let mut outline = ShapePolySet::new();
                     let arc_high_def = (self.out.p().ius_per_decimil() * 2.0) as i32;
-                    pad_to_polygon(pad, &mut outline, layer, 0, arc_high_def, ErrorLoc::Inside, self.board.design.max_error);
+                    pad.transform_shape_to_polygon(&mut outline, layer, 0, arc_high_def, ErrorLoc::Inside, self.board.design.max_error);
                     self.out.p().thick_poly(&outline, width, None);
                 }
             }
@@ -252,7 +252,7 @@ impl<'a> BrdItemsPlotter<'a> {
             PadShape::Oval => self.out.p().flash_pad_oval(shape_pos, size, orient, data),
             PadShape::Rectangle => self.out.p().flash_pad_rect(shape_pos, size, orient, data),
             PadShape::RoundRect => {
-                self.out.p().flash_pad_round_rect(shape_pos, size, pad_round_rect_corner_radius(pad, layer), orient, data)
+                self.out.p().flash_pad_round_rect(shape_pos, size, pad.padstack.round_rect_radius(layer), orient, data)
             }
             PadShape::Trapezoid => {
                 let half_size = V2::new(size.x / 2, size.y / 2);
@@ -273,7 +273,7 @@ impl<'a> BrdItemsPlotter<'a> {
                         gerber.flash_pad_chamfer_round_rect(
                             shape_pos,
                             size,
-                            pad_round_rect_corner_radius(pad, layer),
+                            pad.padstack.round_rect_radius(layer),
                             props.chamfered_rect_ratio,
                             props.chamfered_rect_positions,
                             orient,

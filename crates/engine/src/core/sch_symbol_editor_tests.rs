@@ -4,45 +4,15 @@ use crate::kiid::Kiid;
 use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{R1, open_two_resistors};
 use super::design::SCHEMATIC_COPY;
 use super::{Call, Engine};
 
-const R1: &str = "eeeeeeee-0000-4000-8000-000000000001";
-const R2: &str = "eeeeeeee-0000-4000-8000-000000000002";
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
-
-fn pin() -> String {
-    format!("(symbol \"R_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"1\" {FONT})))")
-}
-
-fn symbol(id: &str, reference: &str, y: f64) -> String {
-    format!(
-        "(symbol (lib_id \"Lib:R\") (at 50.8 {y} 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
-         (uuid \"{id}\") (property \"Reference\" \"{reference}\" (at 53.34 {y} 90) {FONT}) \
-         (property \"Value\" \"10k\" (at 50.8 {y} 90) {FONT}) (property \"Footprint\" \"\" (at 50.8 {y} 0) {FONT}) \
-         (pin \"1\" (uuid \"{}\")) \
-         (instances (project \"t\" (path \"/eeeeeeee-0000-4000-8000-0000000000ff\" (reference \"{reference}\") (unit 1)))))",
-        id.replace("-00000000000", "-00000000001")
-    )
-}
 
 fn project(test: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("sch-editor-{test}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Lib:R\" \
-             (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 2.032 0 90) {FONT}) \
-             (property \"Value\" \"R\" (at 0 0 90) {FONT}) {})) {} {} (embedded_fonts no))\n",
-            pin(),
-            symbol(R1, "R1", 50.8),
-            symbol(R2, "R2", 63.5)
-        ),
-    )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
+    open_two_resistors(&dir)
 }
 
 fn call(engine: &mut Engine, command: &str, args: serde_json::Value) {

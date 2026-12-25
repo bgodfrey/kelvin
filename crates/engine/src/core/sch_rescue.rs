@@ -219,6 +219,25 @@ fn instances(design: &Design, requested: &LibId) -> Vec<Value> {
         .collect()
 }
 
+pub(super) struct Relink {
+    pub doc: DocId,
+    pub id: Kiid,
+    pub lib_id: LibId,
+    pub entry: LibSymbol,
+}
+
+pub(super) fn relink_symbols(commit: &mut Commit, changes: Vec<Relink>) -> Result<(), CommandError> {
+    for Relink { doc, id, lib_id, entry } in changes {
+        let Some(mut symbol) = commit.design().sch_symbol(doc, id).cloned() else { continue };
+        symbol.lib_id = lib_id;
+        symbol.lib_name.clear();
+        let entry = append_lib_symbol(commit, doc, &mut symbol, entry)?;
+        symbol.update_pins(Some(&entry));
+        commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
+    }
+    Ok(())
+}
+
 fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let wanted = args.opt_texts("symbols");
     let candidates: Vec<Candidate> = find_candidates(commit.design(), commit.project_file().ok())
@@ -239,7 +258,7 @@ fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comman
     let nickname = format!("{}-rescue", project_stem(commit.design()));
     let file = schematic.screens[schematic.top_levels[0].screen].file.with_file_name(format!("{nickname}.kicad_sym"));
     let library = rescue_library(commit, &nickname, file)?;
-    let mut changed: Vec<(usize, Kiid, LibId, LibSymbol)> = Vec::new();
+    let mut changed: Vec<Relink> = Vec::new();
     for candidate in &candidates {
         let Some(source) = candidate.cache.as_ref().or(candidate.lib.as_ref()) else { continue };
         let mut entry = source.clone();
@@ -254,25 +273,12 @@ fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comman
                 if let SchItem::Symbol(symbol) = item
                     && symbol.lib_id == candidate.requested
                 {
-                    changed.push((screen, symbol.uuid, candidate.new_id.clone(), cached.clone()));
+                    changed.push(Relink { doc: DocId::Screen(screen), id: symbol.uuid, lib_id: candidate.new_id.clone(), entry: cached.clone() });
                 }
             }
         }
     }
-    for (screen, id, new_id, entry) in changed {
-        let doc = DocId::Screen(screen);
-        let Some(mut symbol) = commit.design().screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-            _ => None,
-        }) else {
-            continue;
-        };
-        symbol.lib_id = new_id;
-        symbol.lib_name.clear();
-        let entry = append_lib_symbol(commit, doc, &mut symbol, entry)?;
-        symbol.update_pins(Some(&entry));
-        commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
-    }
+    relink_symbols(commit, changed)?;
     commit.output(json!({ "rescued": candidates.len(), "messages": [] }));
     Ok(())
 }

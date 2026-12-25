@@ -151,7 +151,7 @@ fn project_settings(file: &Path, schematic: &Schematic) -> (SchematicSettings, O
         .then(|| {
             let dir = file.parent().unwrap_or(Path::new("."));
             let embedded = kelvin_engine::project::embedded_sheet::embedded_sheet_path(&sheet_file, |name| {
-                schematic.embedded_files.0.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                schematic.embedded_files.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
             });
             let path = match embedded {
                 Some((_, path)) => path,

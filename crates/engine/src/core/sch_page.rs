@@ -1,9 +1,9 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and
 // eeschema/dialogs/dialog_eeschema_page_settings.cpp (onSavePageSettings: the settings that go to the other sheets).
 
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::core::FileArg;
 use crate::project::EMBED_PREFIX;
-use crate::sch::screen::{PageInfo, PageType, TitleBlock};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -67,10 +67,10 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let current = commit.design().screen_settings(index);
     let mut page = current.page.clone();
     if let Some(name) = args.opt_text("paper") {
-        let kind = PageType::parse(name).ok_or_else(|| CommandError::argument("paper", format!("{name} is not a paper size")))?;
+        let kind = PageSizeType::from_name(name).ok_or_else(|| CommandError::argument("paper", format!("{name} is not a paper size")))?;
         let portrait = args.opt_bool("portrait").unwrap_or(page.portrait);
-        page = PageInfo::new(kind);
-        if kind == PageType::User {
+        page = PageInfo::with_user_size(kind);
+        if kind == PageSizeType::User {
             let size = |name: &str, old: f64| args.opt_number(name).unwrap_or(old * 0.0254).clamp(MIN_USER_SIZE_MM, MAX_USER_SIZE_MM);
             page.set_user_size_mm(size("width", current.page.width_mils), size("height", current.page.height_mils));
         }
@@ -78,22 +78,8 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     } else if let Some(portrait) = args.opt_bool("portrait") {
         page.set_portrait(portrait);
     }
-    let texts = |block: &mut TitleBlock| {
-        let set = |name: &str, field: &mut String| {
-            if let Some(value) = args.opt_text(name) {
-                *field = value.to_string();
-            }
-        };
-        set("title", &mut block.title);
-        set("date", &mut block.date);
-        set("revision", &mut block.revision);
-        set("company", &mut block.company);
-        for (number, name) in EXPORTS[5..].iter().enumerate() {
-            set(name, &mut block.comments[number]);
-        }
-    };
     let mut block = current.title_block.clone();
-    texts(&mut block);
+    super::pcb_page::patch_title(&mut block, args);
     commit.edit_screen_settings(index, |settings| {
         settings.page = page.clone();
         settings.title_block = block.clone();

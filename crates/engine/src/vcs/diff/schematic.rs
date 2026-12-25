@@ -614,7 +614,7 @@ fn screen_changes(pair: &Pairing, old: &[SchItem], new: &[SchItem], changes: &mu
 }
 
 fn page_words(screen: &Screen) -> String {
-    format!("{:?}{}", screen.page.kind, if screen.page.portrait { " portrait" } else { "" })
+    format!("{:?}{}", screen.page.page_type, if screen.page.portrait { " portrait" } else { "" })
 }
 
 fn sheet_setup(before: &Screen, after: &Screen, sheet: usize, title: &str, changes: &mut Vec<Change>) {

@@ -183,10 +183,7 @@ impl PartDefinition {
                     pin.parse(c, ctx)?;
                     insert_first(&mut self.pins, pin.id, pin);
                 }
-                "ATTR" => {
-                    let value = AttributeValue::parse_new(c, ctx)?;
-                    insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-                }
+                "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
                 "PINEQUIVALENCE" => self.pin_equivalences.push(parse_pin_id_list(c, ctx)?),
                 "SWAPGROUP" => {
                     let mut group = SwapGroup { gate_name: attr(c, 0)?, ..Default::default() };
@@ -246,10 +243,7 @@ impl Part {
                     }
                     insert_first(&mut self.part_pins, pin.id, pin);
                 }
-                "ATTR" => {
-                    let value = AttributeValue::parse_new(c, ctx)?;
-                    insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-                }
+                "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
                 _ => ctx.log.warn_unknown_node(&c.name, &node.name),
             }
         }

@@ -1,10 +1,11 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_color_picker.cpp.
 
-use kelvin_engine::properties::value::Rgba;
+use kelvin_engine::sch::common::Color as Rgba;
 use kelvin_engine::settings::color4d::{COLOR_REFS, Color4d, NBCOLORS};
-use rune::{Color, Cursor, Drag, El, Key, Phase, TextEdit, Tx, col, color, el, row, spacer, text, text_input};
+use rune::{Cursor, Drag, El, Key, Phase, TextEdit, Tx, col, el, row, spacer, text, text_input};
 
 use super::super::State;
+use super::super::look::shown_color;
 use super::edit::Popup;
 use crate::theme::{Colors, radius, space, step, text as ty};
 
@@ -210,12 +211,8 @@ fn cancel(s: &mut State, host: Host, tx: &mut Tx) {
     }
 }
 
-fn shown(color: &Color4d) -> Color {
-    Color { r: color::srgb_decode(color.r as f32), g: color::srgb_decode(color.g as f32), b: color::srgb_decode(color.b as f32), a: color.a as f32 }
-}
-
 pub fn swatch(color: &Color4d, size: f32, c: &Colors) -> El {
-    el().size(size, size).radius(radius::KEYCAP).fill(shown(color)).border(0.5, c.edge)
+    el().size(size, size).radius(radius::KEYCAP).fill(shown_color(color)).border(0.5, c.edge)
 }
 
 fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
@@ -300,7 +297,7 @@ pub fn view(picker: &Picker, t: &crate::theme::Theme) -> El {
             el().h(SWATCH)
                 .grow(1.0)
                 .radius(radius::KEYCAP)
-                .fill(shown(&color))
+                .fill(shown_color(&color))
                 .border(0.5, c.edge)
                 .key(format!("defined-{ii}"))
                 .cursor(Cursor::Pointer)

@@ -9,7 +9,7 @@ use super::super::dock;
 use super::super::feedback::Kind;
 use super::super::frame::Frame;
 use super::super::open::Opening;
-use super::super::{BOARD, SHEET, State, View, stage, tools, viewer3d};
+use super::super::{SHEET, State, View, stage, tools, viewer3d};
 use crate::theme::{motion, radius, size, space, stroke};
 
 pub const DIVIDER: f32 = 9.0;

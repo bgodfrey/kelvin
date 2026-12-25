@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 pub use view::view;
 
+use crate::cells;
 use crate::shell::State;
 use crate::theme::kit;
 
@@ -614,12 +615,7 @@ impl State {
             return;
         }
         let shown = t.shown_cell(shown_row, column);
-        let mut edit = TextEdit::new(typed.unwrap_or(&shown));
-        if typed.is_none() {
-            edit.set_selection(0, edit.text.len());
-        }
-        edit.focused = true;
-        t.edit = edit;
+        t.edit = cells::typed_edit(typed, &shown);
         t.cell = Some((shown_row, column));
         t.status = None;
         tx.focus_when_shown("libfields-cell-edit", true);

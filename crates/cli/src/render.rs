@@ -1,11 +1,7 @@
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
-use kelvin_engine::pcb::connectivity::ConnectivityData;
-use kelvin_engine::project::drawing_sheet::DrawingSheet;
-use kelvin_engine::project::read_drawing_sheet;
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, Palette, ViewOptions};
-use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, build_sheet_scene, sheet_nets};
+use kelvin_render::pcb::{BoardScene, Palette, ViewOptions};
 use kelvin_render::{Camera, Scene};
 use serde_json::{Value, json};
 
@@ -53,15 +49,7 @@ fn render_sheet(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
         Some(page) => schematic.hierarchy.iter().position(|path| path.page_number == page).ok_or_else(|| format!("no sheet has page number {page}"))?,
         None => 0,
     };
-    let project = engine.project.as_ref();
-    let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
-    let mut context = SheetContext::new(schematic, index, &settings.text_vars);
-    context.drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref())).unwrap_or_else(|_| DrawingSheet::default_sheet());
-    let mut connectivity = Connectivity::defaults(&settings);
-    if let Some(nets) = sheet_nets(schematic, project.map(|p| &p.file), &settings).get(index) {
-        nets.apply(&mut connectivity);
-    }
-    let built = build_sheet_scene(&context, &SchRenderSettings::editor(&settings), &settings, &connectivity);
+    let built = kelvin_ax::ax::sheet_scene(engine, index);
     let (lo, hi) = region(args, SCH_IU_PER_MM)?.unwrap_or((V2::ZERO, built.page_size));
     let frame = Frame::new(lo, hi, args, SCH_IU_PER_MM)?;
     let (mut numbers, png) = frame.picture(&built.scene);
@@ -71,10 +59,7 @@ fn render_sheet(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
 
 fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     let (_, board) = engine.design().board.as_ref().ok_or("the project has no board")?;
-    let mut connected = kelvin_engine::pcb::board::Board::clone(board);
-    let connectivity = ConnectivityData::build(&mut connected);
-    let inputs = Inputs::from_connectivity(&connected, &connectivity);
-    drop(connected);
+    let inputs = kelvin_ax::rebuilt_inputs(board);
     let view = ViewOptions { palette: Palette::KiCad, ..ViewOptions::default() };
     let outline = board_outline_loops(board, board.design.max_error).into_iter().flatten().map(|p| (p, p)).reduce(|(a, b), (c, d)| {
         (V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(b.x.max(d.x), b.y.max(d.y)))

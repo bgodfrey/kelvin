@@ -168,11 +168,6 @@ pub(super) fn why(failure: &Failure) -> String {
     }
 }
 
-#[cfg(test)]
-fn label(failure: &Failure) -> String {
-    if failure.net.is_empty() { why(failure) } else { format!("{} · {}", display_net(&failure.net), why(failure)) }
-}
-
 fn failure_row(s: &State, index: usize, failure: &Failure) -> El {
     let c = &s.theme.c;
     row()

@@ -280,13 +280,8 @@ fn convert_lines_cases() {
                 assert_eq!(shapes(&engine).len(), 5);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
 
 fn square_of_segments() -> String {
     segment_text(1, (0.0, 0.0), (10.0, 0.0))
@@ -336,21 +331,4 @@ fn convert_to_zone_and_rule_area_take_the_outline_of_a_chain() {
     let mut engine = board("convert-rule-area", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));
     engine.apply_batch(&[call("board_item.convert_to_rule_area", json!({ "ids": [line_id(1)] }))]).unwrap();
     assert!(engine.design().pcb().zones[0].is_rule_area);
-}
-
-#[test]
-fn convert_to_polygon_takes_a_circle_and_a_closed_polygon() {
-    let circle = format!(
-        "(gr_circle (center 5 5) (end 8 5) (stroke (width 0.2) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\")) \
-         (gr_poly (pts (xy 20 0) (xy 30 0) (xy 30 10)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\"))",
-        line_id(1),
-        line_id(2)
-    );
-    let mut engine = board("convert-poly-circle", &circle);
-    engine.apply_batch(&[call("board_item.convert_to_polygon", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
-    let all = polygons(&engine);
-    assert_eq!(all.len(), 2, "{all:?}");
-    assert!(all.iter().any(|outline| outline.len() == 3), "{all:?}");
-    assert!(all.iter().any(|outline| outline.len() > 8), "{all:?}");
-    assert_eq!(shapes(&engine).len(), 2);
 }

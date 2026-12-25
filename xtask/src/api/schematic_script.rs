@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use kelvin_api::kiapi::common::commands as cmd;
@@ -16,11 +16,9 @@ use super::{error, ok, request, with_server, Snapshot, Tally};
 const SIZE_LIMIT: u64 = 1_500_000;
 const BOARD_TYPE_URL: &str = "type.googleapis.com/kiapi.board.types.Track";
 
-pub fn run_all(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<ApiServer>>>, ref_root: &Path, filter: Option<&str>, schematics: &mut usize) {
-    for path in super::super::corpus(&["kicad_sch"]) {
-        let relative = path.strip_prefix(ref_root).expect("corpus files are under the reference root").to_path_buf();
-        let name = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !name.contains(f)) || fs::metadata(&path).map_or(0, |meta| meta.len()) > SIZE_LIMIT {
+pub fn run_all(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<ApiServer>>>, filter: Option<&str>, schematics: &mut usize) {
+    for (path, name) in crate::corpus_cases(&["kicad_sch"], filter) {
+        if fs::metadata(&path).map_or(0, |meta| meta.len()) > SIZE_LIMIT {
             continue;
         }
         let Ok(engine) = Engine::open(&path) else { continue };

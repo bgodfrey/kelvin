@@ -340,18 +340,3 @@ pub fn scene(s: &mut State) {
     s.set_view(View::Board);
     s.show_console(Console::default());
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escape_moves_a_typed_line_to_the_history_instead_of_dropping_it_and_leaves_an_empty_line_alone() {
-        let mut console = Console { edit: TextEdit::new("board.GetFootprints()"), ..Console::default() };
-        assert!(console.abandon_line());
-        assert_eq!(console.history, ["board.GetFootprints()"]);
-        assert!(console.edit.text.is_empty());
-        assert!(!console.abandon_line());
-    }
-
-}

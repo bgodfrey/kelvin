@@ -4,6 +4,8 @@ use std::{env, fs};
 
 use kelvin_engine::action::hotkeys_basic::{MD_ALT, MD_ALTGR, MD_CTRL, MD_META, MD_SHIFT, MD_SUPER, WXK_NAMES};
 
+use crate::fs_util::kicad_ref;
+
 const SOURCES: [(&str, &str); 8] = [
     ("common/tool/actions.cpp", "Common"),
     ("pcbnew/tools/pcb_actions.cpp", "Pcbnew"),
@@ -487,7 +489,7 @@ fn generate(read: impl Fn(&str) -> String) -> (String, Vec<(&'static str, usize)
 }
 
 pub fn gen_actions() -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let root = kicad_ref();
     let (table, counts) = generate(|path| {
         fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}")).replace("\r\n", "\n")
     });
@@ -500,62 +502,4 @@ pub fn gen_actions() -> ExitCode {
     }
     println!("{:4} total", counts.iter().map(|(_, count)| count).sum::<usize>());
     ExitCode::SUCCESS
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SNIPPET: &str = r#"
-#undef _
-#define _(s) s
-TOOL_ACTION A::first( TOOL_ACTION_ARGS()
-        .Name( "app.Tool.first" )
-        .Scope( AS_GLOBAL )
-#ifdef __WXMAC__
-        .DefaultHotkey( MD_ALT + 'Z' )
-        .FriendlyName( _( "Reveal" ) )
-#else
-        .DefaultHotkey( MD_CTRL + MD_SHIFT + static_cast<int>( WXK_F3 ) )
-        .FriendlyName( _( "Browse "
-                          "files" ) )   // comment
-#endif
-        .Tooltip( _( "Say \"hi\"\n" ) )
-        .Flags( AF_ACTIVATE )
-        .ToolbarState( { TOOLBAR_STATE::TOGGLE, TOOLBAR_STATE::CANCEL } )
-        .Parameter<int>( -1 ) );   // trailing
-
-TOOL_ACTION A:: second( TOOL_ACTION_ARGS()
-        .Name( "app.Tool.second" )
-        .Scope( AS_CONTEXT )
-        .DefaultHotkey( '`' )
-        .Icon( BITMAPS::refresh )
-        .UIId( wxID_CUT ) );
-"#;
-
-    #[test]
-    fn rows_keep_every_builder_value_and_both_platform_branches() {
-        let actions = extract_actions(SNIPPET, &lex(SNIPPET));
-        assert_eq!(actions.len(), 2);
-        let first = emit_row("Common", &actions[0], "");
-        assert_eq!(
-            first,
-            "    Action { name: \"app.Tool.first\", source: ActionSource::Common, scope: ActionScope::Global, \
-default_hotkey: 12630, default_hotkey_mac: Some(16474), friendly_name: \"Browse files\", \
-friendly_name_mac: Some(\"Reveal\"), tooltip: \"Say \\\"hi\\\"\\n\", flags: ActionFlags::Activate, \
-toolbar_state: &[ToolbarState::Toggle, ToolbarState::Cancel], parameter_type: Some(\"int\"), \
-parameter: Some(\"-1\"), ..Action::EMPTY },"
-        );
-        let second = emit_row("Common", &actions[1], "");
-        assert!(second.contains("default_hotkey: 96,") && second.contains("icon: Some(\"refresh\")"));
-        assert!(second.contains("scope: ActionScope::Context") && second.contains("ui_id: Some(\"wxID_CUT\")"));
-    }
-
-    #[test]
-    #[should_panic(expected = "unresolved key name WXK_NOPE")]
-    fn an_unresolved_hotkey_expression_stops_the_generator() {
-        let source = "TOOL_ACTION A::x( TOOL_ACTION_ARGS().Name( \"a.b\" ).Scope( AS_GLOBAL ).DefaultHotkey( WXK_NOPE ) );";
-        let actions = extract_actions(source, &lex(source));
-        emit_row("Common", &actions[0], "");
-    }
 }

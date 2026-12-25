@@ -15,8 +15,7 @@ fn items(s: &State) -> Vec<SchItem> {
 #[test]
 fn a_move_that_ends_over_a_sheet_drops_the_items_into_it_and_undo_brings_them_back() {
     let path = std::path::Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.set_view(View::Schematic);
     s.ui.move_keeps_wires = false;
     let (sheet, body) = items(&s)

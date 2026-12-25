@@ -85,6 +85,7 @@ fn remembered_json(release: &Release) -> Value {
     json!({ "version": release.version, "page": release.page, "notes": release.notes, "assets": assets })
 }
 
+#[cfg(test)]
 pub fn answer(dir: &Path) -> Option<bool> {
     read(dir).pointer("/update/enabled").and_then(Value::as_bool)
 }

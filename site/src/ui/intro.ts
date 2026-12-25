@@ -1,47 +1,53 @@
 import { el } from './dom';
+import { wordmark } from './nav';
+import { playIntro } from '../slab';
 
-let ended = false;
+const skip = new AbortController();
 
 export function buildIntro(): HTMLElement {
   const root = el('div');
   root.id = 'intro';
-  root.setAttribute('aria-hidden', 'true');
   const canvas = el('canvas', 'slab');
   canvas.dataset.slab = 'intro';
-  const skip = el('button', 'skip-intro sr-only', 'Skip intro');
-  skip.type = 'button';
-  skip.tabIndex = 0;
-  skip.addEventListener('click', () => endIntro());
-  root.append(canvas);
-  document.body.append(skip);
+  const button = el('button', 'sr-only', 'Skip intro');
+  button.onclick = () => endIntro();
+  canvas.setAttribute('aria-hidden', 'true');
+  root.append(button, wordmark(), canvas);
   return root;
 }
 
-async function land(): Promise<void> {
-  const { introWord } = await import('../slab');
+function land(from: DOMRect): void {
   const mark = document.querySelector<SVGSVGElement>('#nav-mark svg');
-  const from = introWord();
-  if (!mark || !from) return;
+  const source = document.querySelector<HTMLCanvasElement>('#intro canvas.is-lit');
+  const path = mark?.querySelector('path');
+  if (!mark || !source || !path) return;
   const to = mark.getBoundingClientRect();
-  if (to.width === 0) return;
-  const twin = mark.cloneNode(true) as SVGSVGElement;
-  twin.classList.add('intro-twin');
-  twin.style.left = `${to.left}px`;
-  twin.style.top = `${to.top}px`;
-  twin.style.width = `${to.width}px`;
-  twin.style.height = `${to.height}px`;
+  if (!to.width || !from.width) return;
+  const scale = source.width / source.clientWidth;
+  const twin = el('canvas', 'intro-twin');
+  twin.width = Math.round(from.width * scale);
+  twin.height = Math.round(from.height * scale);
+  const ctx = twin.getContext('2d');
+  if (!ctx) return;
+  const bounds = path.getBBox();
+  ctx.scale(twin.width / bounds.width, twin.height / bounds.height);
+  ctx.translate(-bounds.x, -bounds.y);
+  ctx.clip(new Path2D(path.getAttribute('d')!), 'evenodd');
+  ctx.resetTransform();
+  const viewport = source.getBoundingClientRect();
+  ctx.drawImage(source, (viewport.left - from.left) * scale, (viewport.top - from.top) * scale);
+  twin.style.left = from.left + 'px';
+  twin.style.top = from.top + 'px';
+  twin.style.width = from.width + 'px';
+  twin.style.height = from.height + 'px';
+  twin.setAttribute('aria-hidden', 'true');
   document.body.append(twin);
   mark.style.visibility = 'hidden';
-  const start = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
-  twin.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'both' });
-  twin.querySelector('path')?.animate([{ fill: '#f05c25' }, { fill: '#c9744a' }], {
-    duration: 700,
-    easing: 'cubic-bezier(0.77, 0, 0.175, 1)',
-    fill: 'both',
-  });
-  const flight = twin.animate([{ transform: start }, { transform: 'none' }], {
-    duration: 700,
-    easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+  const end = `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width})`;
+  const flight = twin.animate([{ transform: 'none' }, { transform: end }], {
+    delay: 145,
+    duration: 545,
+    easing: 'cubic-bezier(.65,0,.18,1)',
     fill: 'both',
   });
   const done = () => {
@@ -51,28 +57,34 @@ async function land(): Promise<void> {
   flight.finished.then(done, done);
 }
 
-export function endIntro(instant = false): void {
-  if (ended) return;
-  ended = true;
-  const root = document.documentElement;
-  if (instant) root.classList.add('is-instant');
-  else void land();
-  document.getElementById('intro')?.classList.add('is-done');
-  document.querySelector('.skip-intro')?.remove();
-  root.classList.add('is-live');
+function endIntro(from?: DOMRect): void {
+  if (skip.signal.aborted) return;
+  skip.abort();
+  const intro = document.getElementById('intro')!;
+  if (from) {
+    land(from);
+    intro.classList.add('is-done');
+    intro.inert = true;
+    window.setTimeout(() => intro.remove(), 620);
+  } else {
+    document.documentElement.classList.add('is-instant');
+    intro.remove();
+  }
+  document.documentElement.classList.add('is-live');
 }
 
 export function initIntro(): void {
-  const query = new URLSearchParams(location.search);
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || query.has('nointro')) {
-    endIntro(true);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (location.hash || reduced.matches || scrollY > 0 || new URLSearchParams(location.search).has('nointro')) {
+    endIntro();
     return;
   }
-  const done = () => endIntro();
-  window.addEventListener('kelvin:intro-done', done);
-  for (const type of ['keydown', 'click', 'wheel', 'touchstart'] as const) {
-    window.addEventListener(type, () => endIntro(true), { passive: true, once: true });
+  const { signal } = skip;
+  for (const type of ['keydown', 'pointerdown', 'wheel', 'touchstart', 'pagehide'] as const) {
+    window.addEventListener(type, () => endIntro(), { passive: true, signal });
   }
-  window.setTimeout(done, 6000);
+  reduced.addEventListener('change', () => endIntro(), { signal });
+  const timeout = window.setTimeout(() => endIntro(), 4000);
+  signal.addEventListener('abort', () => clearTimeout(timeout));
+  void playIntro(document.querySelector<HTMLCanvasElement>('#intro canvas')!, signal).then(endIntro, () => endIntro());
 }

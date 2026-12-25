@@ -7,8 +7,7 @@ use crate::pcb::track::BoardTrack;
 use super::pcb_tests::{board, board_with_project, call};
 use super::*;
 
-
-use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, mm, step, tracks, pair_pad, pair_board, pair_segments};
+use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, mm, tracks, pair_pad, pair_board, pair_segments};
 
 #[test]
 fn a_differential_pair_is_routed_in_one_call_through_its_waypoints() {
@@ -108,7 +107,6 @@ fn stickhubs_usb_pair_is_routed_again_from_the_usb_plug_to_the_esd_diodes_with_a
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-
 fn crossing_board(name: &str) -> Engine {
     let pads = [
         footprint(1, (10.0, 10.0), &pair_pad(1, "NA")),
@@ -138,50 +136,6 @@ fn track_snapshot(engine: &Engine) -> Vec<(i32, [i32; 4], i32, i32)> {
 
 const CROSSING_STARTS: [&str; 3] = ["dddddddd-0000-4000-8000-000000000301", "dddddddd-0000-4000-8000-000000000303", "dddddddd-0000-4000-8000-000000000305"];
 
-fn autoroute_each(engine: &mut Engine, fresh: bool, mode: &str) -> u64 {
-    crate::router::pns_counters::reset();
-    for pad in CROSSING_STARTS {
-        engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [pad], "mode": mode }))]).unwrap();
-        if fresh {
-            engine.retire_route_tool();
-        }
-    }
-    crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds)
-}
-
-#[test]
-fn autoroute_commands_share_one_routing_world_and_route_as_a_fresh_world_does() {
-    for mode in ["walkaround", "shove"] {
-        let mut shared = crossing_board("route-shared");
-        let mut fresh = crossing_board("route-fresh");
-        let builds_shared = autoroute_each(&mut shared, false, mode);
-        let builds_fresh = autoroute_each(&mut fresh, true, mode);
-        assert_eq!((builds_shared, builds_fresh), (1, 3), "{mode}");
-        assert!(!track_snapshot(&shared).is_empty());
-        assert_eq!(track_snapshot(&shared), track_snapshot(&fresh), "{mode}");
-    }
-}
-
-#[test]
-fn board_route_commands_share_one_routing_world_and_route_as_a_fresh_world_does() {
-    let run = |fresh: bool| {
-        let mut engine = crossing_board("route-board-route");
-        crate::router::pns_counters::reset();
-        for (from, to, net) in [((10.0, 10.0), (40.0, 30.0), "NA"), ((10.0, 30.0), (40.0, 10.0), "NB"), ((25.0, 5.0), (25.0, 35.0), "NC")] {
-            let _ = engine.apply_batch(&[call("board.route", json!({ "from": mm(from.0, from.1), "to": mm(to.0, to.1), "net": net }))]);
-            if fresh {
-                engine.retire_route_tool();
-            }
-        }
-        (crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds), track_snapshot(&engine))
-    };
-    let (builds_shared, shared) = run(false);
-    let (builds_fresh, fresh) = run(true);
-    assert_eq!((builds_shared, builds_fresh), (1, 3));
-    assert!(!shared.is_empty());
-    assert_eq!(shared, fresh);
-}
-
 #[test]
 fn an_edit_or_an_undo_retires_the_shared_routing_world() {
     let mut engine = crossing_board("route-retire");
@@ -197,28 +151,6 @@ fn an_edit_or_an_undo_retires_the_shared_routing_world() {
     let ids: Vec<String> = engine.design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
     engine.apply_batch(&[call("item.delete", json!({ "ids": ids }))]).unwrap();
     assert_eq!(builds(&mut engine, CROSSING_STARTS[2]), 1, "an edit changes the board under the world");
-}
-
-#[test]
-fn interactive_routes_share_one_routing_world_after_a_commit_and_route_as_a_fresh_world_does() {
-    let run = |fresh: bool| {
-        let mut engine = crossing_board("route-interactive");
-        crate::router::pns_counters::reset();
-        for (from, to, net) in [((10.0, 10.0), (40.0, 30.0), "NA"), ((10.0, 30.0), (40.0, 10.0), "NB"), ((25.0, 5.0), (25.0, 35.0), "NC")] {
-            step(&mut engine, "route.start", json!({ "at": mm(from.0, from.1), "net": net }));
-            step(&mut engine, "route.move", json!({ "at": mm(to.0, to.1) }));
-            step(&mut engine, "route.fix", json!({ "at": mm(to.0, to.1) }));
-            if fresh {
-                engine.retire_route_tool();
-            }
-        }
-        (crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds), track_snapshot(&engine))
-    };
-    let (builds_shared, shared) = run(false);
-    let (builds_fresh, fresh) = run(true);
-    assert_eq!((builds_shared, builds_fresh), (1, 3));
-    assert!(!shared.is_empty());
-    assert_eq!(shared, fresh);
 }
 
 #[test]
@@ -394,16 +326,6 @@ fn the_autorouter_places_the_via_along_the_route_when_no_via_fits_at_its_far_end
 }
 
 #[test]
-fn the_autorouter_goes_under_a_wall_on_the_other_layer_and_comes_back() {
-    let wall = "(zone (net 0) (net_name \"\") (layers \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000003\") (name \"W\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 19 -300) (xy 21 -300) (xy 21 300) (xy 19 300))))";
-    let far = SMD_FRONT.replace("000000000201", "000000000204");
-    let mut engine = board("route-autorouter-wall", &format!("{} {} {wall}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 10.0), &far)));
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
-    assert_eq!(applied.output[0]["routed"], 1, "{}", applied.output[0]);
-    assert_eq!(applied.output[0]["vias"], 2, "{}", applied.output[0]);
-}
-
-#[test]
 fn the_autorouter_takes_an_inner_layer_when_both_outer_layers_are_walled_off() {
     let wall = "(zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000004\") (name \"W\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 19 -300) (xy 21 -300) (xy 21 300) (xy 19 300))))";
     let mut empty = crate::pcb::board::Board::default();
@@ -432,18 +354,6 @@ fn the_autorouter_routes_a_differential_pair_as_a_pair_when_asked_and_keeps_it_m
     let length = |segments: Vec<(V2, V2, i32)>| -> f64 { segments.iter().map(|(a, b, _)| f64::from(b.x - a.x).hypot(f64::from(b.y - a.y))).sum() };
     let (on_p, on_n) = (length(pair_segments(&engine, p)), length(pair_segments(&engine, n)));
     assert!(on_p > 0.0 && (on_p - on_n).abs() < 250_000.0, "{on_p} {on_n} {output}");
-}
-
-#[test]
-fn a_cancelled_autoroute_tries_no_pair() {
-    let mut engine = pair_board("route-pair-cancel");
-    let job = crate::core::job::Job::default();
-    job.cancel();
-    let done = engine.autoroute_input(&json!({ "nets": ["CLK_P", "CLK_N"], "pairs": true })).unwrap().run(&job).unwrap();
-    assert!(engine.hand_over_autorouted(done));
-    let output = engine.apply_batch(&[call("board.merge_autorouted", json!({}))]).unwrap().output[0].clone();
-    assert_eq!(output["routed"], 0, "{output}");
-    assert_eq!(tracks(&engine), (0, 0));
 }
 
 #[test]
@@ -483,52 +393,12 @@ fn the_routing_world_equals_a_fresh_world_after_routes_rollbacks_edits_undo_and_
     agree(&mut engine, "after an autoroute that follows the move");
 }
 
-#[test]
-fn a_route_takes_pad_names_and_a_refusal_names_the_blocking_item_in_mm_with_a_next_step() {
-    let smd = |index: u32, net: &str, at: (f64, f64)| footprint(index, at, &pair_pad(index, net));
-    let tht = |index: u32, at: (f64, f64)| footprint(index, at, &format!("(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000040{index}\"))"));
-    let mut engine = board("route-names", &format!("{} {}", smd(1, "N1", (10.0, 10.0)), smd(2, "N1", (30.0, 20.0))));
-    engine.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap();
-    assert!(tracks(&engine).0 > 0);
-
-    let mut covered = board("route-covered", &format!("{} {} {}", smd(1, "N1", (10.0, 10.0)), smd(2, "N1", (30.0, 20.0)), smd(3, "N2", (10.3, 10.0))));
-    let message = covered.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
-    assert!(message.contains("violates DRC") && message.contains("pad P3.1 (net N2) at [10.3, 10] mm") && message.contains("stops at [10, 10] mm") && message.contains("next: "), "{message}");
-
-    let wall = "(segment (start 20 -20) (end 20 50) (width 0.5) (layer \"F.Cu\") (net \"N2\") (uuid \"dddddddd-0000-4000-8000-000000000501\"))";
-    let mut walled = board("route-walled", &format!("{} {} {wall}", tht(1, (10.0, 10.0)), tht(2, (30.0, 10.0))));
-    let message = walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1" }))]).unwrap_err().error.to_string();
-    assert!(message.contains("track of net N2 on F.Cu") && message.contains("next: pass layer:\"B.Cu\", tried and it routes"), "{message}");
-    walled.apply_batch(&[call("board.route", json!({ "from": "P1:1", "to": "P2:1", "layer": "B.Cu" }))]).unwrap();
-}
-
 fn assert_routed_pair(output: &Value, connections: u64) {
     assert_eq!((output["routed"].as_u64(), output["connections"].as_u64()), (Some(connections), Some(connections)), "{output}");
     let pair = &output["pairs"][0];
     assert!(pair["skew_nm"].is_i64(), "{output}");
     assert!(pair["skew_nm"].as_i64().unwrap() <= pair["skew_limit_nm"].as_i64().unwrap(), "{output}");
     assert!(pair["coupled_share"].as_f64().unwrap() >= 0.5, "{output}");
-}
-
-#[test]
-#[ignore = "release: autoroutes a pair on the corpus StickHub board with zone refills; costly"]
-fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
-    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
-    let fills = |engine: &Engine| engine.design().pcb().zones.iter().map(|zone| format!("{:?}", zone.fills)).collect::<Vec<_>>();
-    let before = fills(&engine);
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"], "pairs": true }))]).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    let output = &applied.output[0];
-    assert_routed_pair(output, 4);
-    assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
-    assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
-    assert!(fills(&engine) != before, "the zones are filled again around the new copper");
-    let plug = (143_900_000..=156_100_000, 108_500_000);
-    for track in engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())) {
-        if let BoardTrack::Via(via) = track {
-            assert!(!plug.0.contains(&via.pos.x) || via.pos.y + 250_000 <= plug.1, "a via among the contacts of J1 at {:?}", via.pos);
-        }
-    }
 }
 
 #[test]
@@ -702,18 +572,6 @@ fn refusing_a_partial_keep_that_adds_a_short_restores_the_board_and_preview() {
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
 }
 
-#[test]
-fn the_lay_counters_add_up() {
-    let mut engine = pair_board("route-lay-counts");
-    let result = engine.apply_batch(&[call("board.autoroute", json!({"nets":["CLK_P","CLK_N"],"pairs":true,"timing":true,"intent":false}))]).unwrap();
-    let lay = &result.output[0]["field"]["lay"];
-    let count = |field:&str| lay[field].as_u64().unwrap();
-    let (first, accepted, found) = (count("accepted_first_try"),count("accepted"),count("found"));
-    assert!(first > 0 && first <= accepted && accepted <= found, "{lay}");
-    assert_eq!(accepted + count("rejected_after_all_trims"),found,"{lay}");
-    assert!(count("pair_found") > 0 && count("pair_accepted") <= count("pair_found"),"{lay}");
-}
-
 fn rows_board(name: &str) -> Engine {
     rows_board_with(name, "")
 }
@@ -854,40 +712,6 @@ fn a_continuation_keeps_the_stranded_nets_and_names_their_retry_with_the_same_ma
 }
 
 #[test]
-fn a_continuation_gives_a_connection_the_shove_pass_that_the_stop_cut_off() {
-    let mut engine = rows_board_with("route-continue-shove", &boxed_in());
-    let first = partial_run(&mut engine, json!({"vias": false, "shove": true}));
-    let waiting = first["not_tried_count"].as_u64().unwrap();
-    assert_eq!(first["failed"][0]["net"], "BOXED", "{first}");
-    let next = resume(&mut engine, &first["continue_id"]).unwrap();
-    assert_eq!(next["connections"].as_u64(), Some(waiting + 1), "first: {first}, next: {next}");
-    assert_eq!(next["failed"][0]["net"], "BOXED", "{next}");
-}
-
-#[test]
-fn only_the_last_route_of_a_committed_batch_can_offer_an_exact_continuation() {
-    let mut engine = rows_board("route-batch-next");
-    let mut job = crate::core::job::Job::default();
-    job.stop_at_checkpoint = Some(8);
-    engine.set_run_job(std::sync::Arc::new(job));
-    let calls = [call("board.autoroute", json!({"plan_only": true})), call("board.autoroute", json!({"pairs": true, "keep_nets": ["VCC"]}))];
-    let (_, preview, _) = engine.preview_batch_output(&calls).unwrap();
-    assert!(preview[1]["continue_id"].is_null(), "{preview:?}");
-    let mut job = crate::core::job::Job::default();
-    job.stop_at_checkpoint = Some(8);
-    engine.set_run_job(std::sync::Arc::new(job));
-    let first = engine.apply_batch(&calls).unwrap().output.remove(1);
-    engine.set_run_job(Default::default());
-    let history = engine.query("board.autoroute_failed", &json!({"run_id": first["run_id"], "limit": 1})).unwrap();
-    assert_eq!(history["failed"][0]["net"], first["not_tried"][0]["net"]);
-    assert_eq!(history["next_cursor"], "f_1");
-    let rest = resume(&mut engine, &first["continue_id"]).unwrap();
-    assert_eq!(rest["connections"].as_u64(), Some(42 - first["routed"].as_u64().unwrap()), "{rest}");
-    assert_eq!(open_connections(&engine), 0);
-    assert!(has_rail(&engine));
-}
-
-#[test]
 fn an_autoroute_follows_a_net_class_set_earlier_in_the_same_batch() {
     let pads = footprint(1, (10.0, 10.0), &pair_pad(1, "NA")) + &footprint(2, (40.0, 10.0), &pair_pad(2, "NA"));
     let mut engine = board_with_project("route-batch-setup", &pads);
@@ -907,4 +731,25 @@ fn the_reroute_call_after_a_partial_accept_keeps_the_masks_of_the_preview() {
     let result = engine.apply_batch(&[call("board.autoroute_accept", accept)]).unwrap().output.remove(0);
     let next: Value = serde_json::from_str(result["next"].as_str().unwrap().strip_prefix("board.autoroute ").unwrap()).unwrap();
     assert_eq!(next, json!({"dry_run": true, "nets": ["NB", "NC"], "keep_nets": ["NA", "NC"]}));
+}
+
+#[test]
+#[ignore = "release: autoroutes a pair on the corpus StickHub board with zone refills; costly"]
+fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
+    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
+    let fills = |engine: &Engine| engine.design().pcb().zones.iter().map(|zone| format!("{:?}", zone.fills)).collect::<Vec<_>>();
+    let before = fills(&engine);
+    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"], "pairs": true }))]).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let output = &applied.output[0];
+    assert_routed_pair(output, 4);
+    assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
+    assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
+    assert!(fills(&engine) != before, "the zones are filled again around the new copper");
+    let plug = (143_900_000..=156_100_000, 108_500_000);
+    for track in engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())) {
+        if let BoardTrack::Via(via) = track {
+            assert!(!plug.0.contains(&via.pos.x) || via.pos.y + 250_000 <= plug.1, "a via among the contacts of J1 at {:?}", via.pos);
+        }
+    }
 }

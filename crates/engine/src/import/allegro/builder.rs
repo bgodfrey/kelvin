@@ -190,10 +190,8 @@ impl<'a> Builder<'a> {
         let mut seen: HashSet<LayerInfo> = HashSet::new();
         for list in [header.ll_shapes, header.ll_0x24_0x28, header.ll_0x14] {
             for block in self.walk(list.head, list.tail) {
-                if let Some(info) = try_layer_from_block(block) {
-                    if seen.insert(info) {
-                        found.push(info);
-                    }
+                if let Some(info) = try_layer_from_block(block) && seen.insert(info) {
+                    found.push(info);
                 }
             }
         }

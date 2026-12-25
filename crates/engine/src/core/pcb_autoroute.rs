@@ -77,7 +77,7 @@ fn uuid_of(board: &Board, item: ItemRef) -> Kiid {
 fn route_selected_anchors(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let board = engine.design().pcb();
     let items = selected_items(board, args.ids("items"))?;
-    let edges = engine.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?.unconnected_edges();
+    let edges = engine.design().open_connectivity()?.unconnected_edges();
     let mut anchors = Vec::new();
     for item in items {
         for (index, at) in anchors_of(&edges, item) {
@@ -122,7 +122,7 @@ fn autoroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let board = commit.design().pcb();
     let layer = copper_layer(board, args.text("layer"))?;
     let items = selected_items(board, args.ids("items"))?;
-    let edges = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?.unconnected_edges();
+    let edges = commit.design().open_connectivity()?.unconnected_edges();
 
     let nets = board.nets.clone();
     let mut tool = command_tool(commit)?;
@@ -184,9 +184,7 @@ pub(super) const AUTOROUTE_INTENT: QueryDef = QueryDef {
 
 fn autoroute_intent(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".into()));
-    }
+    design.open_board()?;
     let inputs = super::pcb_route::RouterInputs::of(design, engine.project.as_ref(), None, None);
     let intent = super::pcb_route_intent::DesignIntent::read(design, &inputs, args)?.expect("intent is enabled for its query");
     intent.page(design.pcb(), args)

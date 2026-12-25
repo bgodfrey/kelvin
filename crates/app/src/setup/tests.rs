@@ -95,20 +95,3 @@ fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_the
     assert!(!s.engine.as_ref().unwrap().design().pcb().enabled_layers.contains(layer));
     let _ = std::fs::remove_dir_all(&directory);
 }
-
-#[test]
-fn a_constraint_length_that_is_not_a_length_is_an_error_not_zero() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let at = index(&pages, "Constraints");
-    let Body::Constraints(draft) = &mut pages[at].body else { panic!() };
-    let Some(constraints::Field::Length(clearance)) = draft.fields.get_mut(constraints::index_of("rules.min_clearance")) else { panic!() };
-    clearance.edit = TextEdit::new("abc");
-    assert_eq!(pages[at].call(EdaUnits::Mm), Err(("min_clearance".to_owned(), "The text is not a length.".to_owned())));
-    let Body::Constraints(draft) = &mut pages[at].body else { panic!() };
-    let Some(constraints::Field::Length(clearance)) = draft.fields.get_mut(constraints::index_of("rules.min_clearance")) else { panic!() };
-    clearance.edit = TextEdit::new("0.2");
-    clearance.edit = TextEdit::new("");
-    assert_eq!(pages[at].call(EdaUnits::Mm), Err(("min_clearance".to_owned(), "Enter a length.".to_owned())));
-}

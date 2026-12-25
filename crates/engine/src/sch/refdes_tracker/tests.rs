@@ -190,12 +190,7 @@ mod refdes_tracker_units {
                 }
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
     #[test]
@@ -256,12 +251,7 @@ mod refdes_tracker_units {
                 assert_eq!(next(&mut restored, &ic, &unused(), &[], 1), 2);
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 }
@@ -436,15 +426,6 @@ mod issue24314_power_flag_designators {
     }
 
     #[test]
-    fn single_power_flag_survives_round_trip() {
-        let serialized = tracker(&["#FLG1"]).serialize();
-        assert!(!serialized.is_empty());
-        let second = restored(&serialized);
-        assert_eq!(second.size(), 1);
-        assert!(second.contains("#FLG1"));
-    }
-
-    #[test]
     fn deserialize_legacy_prefix_only_power_flag() {
         let tracker = restored("C254,C257-258,#PWR304");
         for name in ["C254", "C257", "C258", "#PWR304"] {
@@ -472,12 +453,7 @@ mod issue24314_power_flag_designators {
                 assert!(restored(&serialized).contains("304"));
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
     #[test]

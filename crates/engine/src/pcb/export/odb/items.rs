@@ -1,13 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/odbpp/odb_feature.cpp (FEATURES_MANAGER::InitFeatureList, AddVia,
 // AddViaDrillHole).
 
-use std::collections::VecDeque;
-
 use crate::font::layout::split_lines;
 use crate::font::text::TextItem;
-use crate::font::{get_font, Glyph, Metrics};
+use crate::font::{get_font, Metrics};
 use crate::geom::shape::ErrorLoc;
-use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::footprint::Footprint;
@@ -27,6 +24,7 @@ use crate::pcb::text_vars::{shown_text, table_cell_shown_text, textbox_shown_tex
 use crate::pcb::track::{BoardTrack, Via};
 use crate::pcb::zone::TeardropType;
 
+use super::super::layer_items::{text_parts, TextPart};
 use super::attribute::{Attr, Drill, PadUsage};
 use super::eda::FeatureIdType;
 use super::features::FeaturesManager;
@@ -143,70 +141,21 @@ impl Odb<'_> {
         }
         let pen_width = pen_width.abs();
         let label = || Attr::String(line.to_string());
-        let push_points = |features: &mut FeaturesManager, points: &mut VecDeque<V2>| {
-            if points.len() < 2 {
-                return;
-            }
-            if points.len() < 3 {
-                features.add_feature_line(points[0], points[points.len() - 1], pen_width as i64);
-                features.add_attribute_to_last(label());
-            } else {
-                for ii in 0..points.len() - 1 {
-                    features.add_feature_line(points[ii], points[ii + 1], pen_width as i64);
-                    features.add_attribute_to_last(label());
-                }
-            }
-            points.clear();
-        };
-        let mut points: VecDeque<V2> = VecDeque::new();
-        for glyph in font.draw(line, pos, V2::ZERO, &attrs, &Metrics::DEFAULT) {
-            match &glyph {
-                Glyph::Stroke(_) => {
-                    for segment in glyph.stroke_segments() {
-                        let (p1, p2) = (segment.start, segment.end);
-                        if points.is_empty() {
-                            points.push_back(p1);
-                            points.push_back(p2);
-                        } else if Some(&p1) == points.back() {
-                            points.push_back(p2);
-                        } else if Some(&p2) == points.front() {
-                            points.push_front(p1);
-                        } else if Some(&p1) == points.front() {
-                            points.push_front(p2);
-                        } else if Some(&p2) == points.back() {
-                            points.push_back(p1);
-                        } else {
-                            push_points(features, &mut points);
-                            points.push_back(p1);
-                            points.push_back(p2);
-                        }
-                    }
-                }
-                Glyph::Outline(outline) => {
-                    let mut glyph_set = ShapePolySet::new();
-                    for polygon in &outline.polygons {
-                        let mut chains = vec![ShapeLineChain::from_points(&polygon.outline, true)];
-                        chains.extend(polygon.holes.iter().map(|hole| ShapeLineChain::from_points(hole, true)));
-                        glyph_set.add_polygon(&chains);
-                    }
-                    if glyph_set.has_holes() {
-                        glyph_set.fracture(true);
-                    }
-                    for index in 0..glyph_set.outline_count() {
-                        let chain = glyph_set.coutline(index).clone();
-                        if chain.point_count() < 3 {
-                            continue;
-                        }
-                        let mut poly_set = ShapePolySet::new();
-                        poly_set.add_outline(&chain);
-                        features.add_contour(&poly_set, 0, FillType::FilledShape);
+        for part in text_parts(&font, line, pos, &attrs) {
+            match part {
+                TextPart::Strokes(points) => {
+                    for (&start, &end) in points.iter().zip(points.iter().skip(1)) {
+                        features.add_feature_line(start, end, pen_width as i64);
                         features.add_attribute_to_last(label());
                     }
                 }
+                TextPart::Outline(chain) => {
+                    let mut poly_set = ShapePolySet::new();
+                    poly_set.add_outline(&chain);
+                    features.add_contour(&poly_set, 0, FillType::FilledShape);
+                    features.add_attribute_to_last(label());
+                }
             }
-        }
-        if !points.is_empty() {
-            push_points(features, &mut points);
         }
     }
 

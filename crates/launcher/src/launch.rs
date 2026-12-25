@@ -222,8 +222,9 @@ mod tests {
 
     fn script(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let write = "printf '#!/bin/sh\\n%s\\n' \"$1\" > \"$0\" && chmod 755 \"$0\"";
+        let written = std::process::Command::new("/bin/sh").args(["-c", write]).arg(path).arg(text).status().unwrap();
+        assert!(written.success());
     }
 
     impl Setup {
@@ -493,7 +494,7 @@ mod tests {
         assert!(layout::in_use(&layout::presence(&state, "0.2.1")), "the version is in use while its command runs");
         std::fs::write(&release, b"").unwrap();
         assert_eq!(runner.join().unwrap().unwrap(), 0);
-        assert!(!layout::in_use(&layout::presence(&state, "0.2.1")), "and is free when the command ends");
+        assert!(layout::tests::comes_free(&layout::presence(&state, "0.2.1")), "and is free when the command ends");
         let _ = std::fs::remove_dir_all(&setup.root);
     }
 

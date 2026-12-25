@@ -11,6 +11,7 @@ use crate::kiid::Kiid;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
+use super::pcb_edit::modify_zone;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
 use super::pcb_property::layer_by_name;
@@ -86,10 +87,8 @@ fn swap_layers(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         commit.modify(DocId::Board, id, |slot| *slot = Item::Board(BoardItem::Track(swapped)))?;
     }
     for (id, layers) in zones {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Zone(zone)) = slot {
-                zone.set_layer_set(layers);
-            }
+        modify_zone(commit, id, |zone| {
+            zone.set_layer_set(layers);
         })?;
     }
     for (id, name) in drawings {

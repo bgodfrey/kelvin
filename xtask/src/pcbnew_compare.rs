@@ -3,6 +3,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
+use crate::fs_util::kicad_ref;
 use crate::cli_jobs::kelvin_binary;
 use crate::kicad_cli;
 use crate::kipy::{kipy_python, work_root};
@@ -45,10 +46,10 @@ fn options(arguments: &[&str]) -> Result<Options, String> {
         }
     }
     if parsed.boards.is_empty() && parsed.calls == Some("pyapi_font_only.py") {
-        parsed.boards = vec![PathBuf::from(FONT_BOARD), crate::fs_util::kicad_ref().join("qa/data/pcbnew/issue22475/issue22475.kicad_pcb")];
+        parsed.boards = vec![PathBuf::from(FONT_BOARD), kicad_ref().join("qa/data/pcbnew/issue22475/issue22475.kicad_pcb")];
     }
     if parsed.boards.is_empty() {
-        parsed.boards = BOARDS.iter().map(|board| crate::fs_util::kicad_ref().join(board)).collect();
+        parsed.boards = BOARDS.iter().map(|board| kicad_ref().join(board)).collect();
     }
     Ok(parsed)
 }

@@ -15,7 +15,7 @@ use super::core::Accessor;
 use super::effects::{Effect, LabelOrigin};
 use super::acc_sch_symbol::{lib_symbol, sch_item, sch_pin, sch_symbol, symbol_class};
 use super::item::{ItemMut, ItemRef};
-use super::value::{Rgba, Value};
+use super::value::Value;
 
 pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
     match class {
@@ -44,12 +44,12 @@ pub fn accessor(class: &str, name: &str) -> Option<Accessor> {
 }
 
 fn rgba(color: Color) -> Value {
-    Value::Color(Rgba { r: color.r, g: color.g, b: color.b, a: color.a })
+    Value::Color(color)
 }
 
 fn color(value: Value) -> Color {
     match value {
-        Value::Color(c) => Color { r: c.r, g: c.g, b: c.b, a: c.a },
+        Value::Color(color) => color,
         _ => panic!("the property value is not a colour"),
     }
 }
@@ -99,20 +99,12 @@ fn sch_field(name: &str) -> Option<Accessor> {
         "Text Size" => text_size(),
         "Horizontal Justification" => read_write(
             |cx, i| match i {
-                ItemRef::SchField(f) => Ok(Value::Enum(match field_justify::effective_horiz(f, &cx.owner) {
-                    HAlign::Left => -1,
-                    HAlign::Center => 0,
-                    HAlign::Right => 1,
-                })),
+                ItemRef::SchField(f) => Ok(Value::Enum(field_justify::effective_horiz(f, &cx.owner) as i32)),
                 _ => wrong_item(),
             },
             |cx, i, v| {
                 if let ItemMut::SchField(f) = i {
-                    let align = match int(v) {
-                        -1 => HAlign::Left,
-                        1 => HAlign::Right,
-                        _ => HAlign::Center,
-                    };
+                    let align = HAlign::from_value(int(v));
                     field_justify::set_effective_horiz(f, &cx.owner, align);
                 }
                 Ok(())
@@ -120,20 +112,12 @@ fn sch_field(name: &str) -> Option<Accessor> {
         ),
         "Vertical Justification" => read_write(
             |cx, i| match i {
-                ItemRef::SchField(f) => Ok(Value::Enum(match field_justify::effective_vert(f, &cx.owner) {
-                    VAlign::Top => -1,
-                    VAlign::Center => 0,
-                    VAlign::Bottom => 1,
-                })),
+                ItemRef::SchField(f) => Ok(Value::Enum(field_justify::effective_vert(f, &cx.owner) as i32)),
                 _ => wrong_item(),
             },
             |cx, i, v| {
                 if let ItemMut::SchField(f) = i {
-                    let align = match int(v) {
-                        -1 => VAlign::Top,
-                        1 => VAlign::Bottom,
-                        _ => VAlign::Center,
-                    };
+                    let align = VAlign::from_value(int(v));
                     field_justify::set_effective_vert(f, &cx.owner, align);
                 }
                 Ok(())
@@ -191,28 +175,6 @@ fn line_mut<'a>(item: &'a mut ItemMut) -> &'a mut Line {
     }
 }
 
-fn wire_style(style: LineStyle) -> i32 {
-    match style {
-        LineStyle::Default => -1,
-        LineStyle::Solid => 0,
-        LineStyle::Dash => 1,
-        LineStyle::Dot => 2,
-        LineStyle::DashDot => 3,
-        LineStyle::DashDotDot => 4,
-    }
-}
-
-fn wire_style_from(value: i32) -> LineStyle {
-    match value {
-        0 => LineStyle::Solid,
-        1 => LineStyle::Dash,
-        2 => LineStyle::Dot,
-        3 => LineStyle::DashDot,
-        4 => LineStyle::DashDotDot,
-        _ => LineStyle::Default,
-    }
-}
-
 fn sch_line(name: &str) -> Option<Accessor> {
     match name {
         "Start X" => read_write(|_, i| Ok(Value::Int(line_of(i).start.x)), |_, i, v| {
@@ -255,15 +217,15 @@ fn sch_line(name: &str) -> Option<Accessor> {
             |_, i| {
                 let l = line_of(i);
                 let style = if l.layer == LineLayer::Notes && l.stroke.style == LineStyle::Default { LineStyle::Solid } else { l.stroke.style };
-                Ok(Value::Enum(wire_style(style)))
+                Ok(Value::Enum(style as i32))
             },
             |_, i, v| {
-                line_mut(i).stroke.style = wire_style_from(int(v));
+                line_mut(i).stroke.style = LineStyle::from_value(int(v).into());
                 Ok(())
             },
         ),
-        "Wire Style" => read_write(|_, i| Ok(Value::Enum(wire_style(line_of(i).stroke.style))), |_, i, v| {
-            line_mut(i).stroke.style = wire_style_from(int(v));
+        "Wire Style" => read_write(|_, i| Ok(Value::Enum(line_of(i).stroke.style as i32)), |_, i, v| {
+            line_mut(i).stroke.style = LineStyle::from_value(int(v).into());
             Ok(())
         }),
         "Line Width" => read_write(|_, i| Ok(Value::Int(line_of(i).stroke.width)), |_, i, v| {
@@ -335,10 +297,8 @@ fn sch_sheet(name: &str) -> Option<Accessor> {
                 _ => wrong_item(),
             },
             |_, i, v| {
-                if let ItemMut::SchSheet(s) = i {
-                    if let Some(f) = s.fields.iter_mut().find(|f| f.id == FieldId::SheetName) {
-                        f.text.text = string(v);
-                    }
+                if let ItemMut::SchSheet(s) = i && let Some(f) = s.fields.iter_mut().find(|f| f.id == FieldId::SheetName) {
+                    f.text.text = string(v);
                 }
                 Ok(())
             },
@@ -453,8 +413,8 @@ const DEFAULT_WIRE_WIDTH_MILS: f64 = 6.0;
 
 fn bus_entry(name: &str) -> Option<Accessor> {
     match name {
-        "Wire Style" => read_write(|_, i| Ok(Value::Enum(wire_style(bus_entry_of(i).stroke.style))), |_, i, v| {
-            bus_entry_mut(i).stroke.style = wire_style_from(int(v));
+        "Wire Style" => read_write(|_, i| Ok(Value::Enum(bus_entry_of(i).stroke.style as i32)), |_, i, v| {
+            bus_entry_mut(i).stroke.style = LineStyle::from_value(int(v).into());
             Ok(())
         }),
         "Line Width" => read_write(

@@ -3,16 +3,9 @@ use serde_json::{Value, json};
 use crate::pcb::track::BoardTrack;
 
 use super::pcb_tests::{board, call};
+use super::route_run_tests::Rng;
+use super::route_tests::footprint;
 use super::*;
-
-fn footprint(index: u32, at: (f64, f64), pad: &str) -> String {
-    format!(
-        "(footprint \"P\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-00000000000{index}\") (at {} {}) \
-         (property \"Reference\" \"P{index}\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-00000000010{index}\") (effects (font (size 1 1) (thickness 0.15)))) \
-         {pad})",
-        at.0, at.1
-    )
-}
 
 fn pad(index: u32, net: &str, tht: bool) -> String {
     if tht {
@@ -80,22 +73,6 @@ fn attack_a_previewed_route_does_not_stay_in_the_kept_world() {
         let (a, b) = (second(&mut previewed), second(&mut fresh));
         assert_eq!(a.is_ok(), b.is_ok(), "{command}");
         assert_eq!(snap(&previewed), snap(&fresh), "{command}: NB routed after a preview of NA must equal NB routed on a fresh board");
-    }
-}
-
-
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
     }
 }
 
@@ -366,11 +343,7 @@ fn route_sizes_survive_cases() {
                 assert!(engine.route_sizes().use_custom_track_via, "custom sizes lost after a refused batch");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 

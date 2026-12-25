@@ -5,7 +5,7 @@ use crate::shell::chrome::Cut;
 use kelvin_engine::pcb::layer::Lset;
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, text};
 
 use super::{FpFields, LAYER, ORIENTATION, cell_key, table};
 use crate::shell::{LayerId, State};
@@ -80,10 +80,7 @@ pub fn step(s: &mut State, delta: isize, tx: &mut Tx) {
     let index = (at + delta).clamp(0, last) as usize;
     pick.index = Some(index);
     if pick.column == ORIENTATION {
-        let mut edit = TextEdit::new(&pick.choices[index].value);
-        edit.set_selection(0, edit.text.len());
-        edit.focused = true;
-        t.edit = edit;
+        t.edit = crate::cells::selected_edit(&pick.choices[index].value);
     }
     tx.scroll_into_view_in(LIST, option_key(index));
 }

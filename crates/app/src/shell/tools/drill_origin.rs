@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (DrillOrigin, DoSetDrillOrigin): one click sets the drill and place file origin and the tool ends; the reset action sets it to 0, 0. pcbnew/tools/pcb_control.cpp (GridResetOrigin): the grid origin goes back to 0, 0. common/tool/common_tools.cpp (GridSetOrigin): one click sets the grid origin and the tool ends.
 
-use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use rune::{Drag, Mods, Phase};
 use serde_json::json;
@@ -34,7 +33,7 @@ pub fn set(s: &mut State, at: V2, kind: &str) {
         set_footprint_grid(s, at);
         return;
     }
-    s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": kind, "point": [at.x, at.y] }) });
+    s.run_command("board.set_origin", json!({ "type": kind, "point": [at.x, at.y] }));
 }
 
 fn set_footprint_grid(s: &mut State, at: V2) {
@@ -49,6 +48,6 @@ pub fn reset_grid(s: &mut State) {
     if s.ui.view == View::Footprint {
         set_footprint_grid(s, V2::ZERO);
     } else if s.ui.view == View::Board {
-        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [0, 0] }) });
+        s.run_command("board.set_origin", json!({ "type": "grid", "point": [0, 0] }));
     }
 }

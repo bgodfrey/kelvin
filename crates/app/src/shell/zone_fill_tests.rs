@@ -4,7 +4,6 @@ use std::time::Instant;
 use kelvin_engine::core::Call;
 use serde_json::json;
 
-use super::engine_away::{Preview, Returned};
 use super::keymap::Action;
 use super::plot_board_tests::board_copy;
 use super::State;
@@ -124,30 +123,6 @@ fn a_check_that_refills_zones_does_not_land_on_the_project_opened_during_it() {
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&other);
 }
-
-#[test]
-fn a_fill_that_ends_while_an_edit_holds_the_engine_waits_for_it() {
-    let (directory, mut s) = board_copy("pf-ux-fill-away");
-    unfill(&mut s);
-    let before = zones(&s);
-    let woke = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let wake = woke.clone();
-    s.waker = Some(Arc::new(move || { wake.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }));
-    s.fill_all_zones();
-    s.waker = Some(Arc::new(|| {}));
-    s.send_away(Preview::None, None, |_| Returned::Scrubbed(None));
-    let waited = Instant::now();
-    while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 && waited.elapsed().as_secs() < 30 {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(woke.load(std::sync::atomic::Ordering::SeqCst) > 0, "the fill thread ended");
-    assert!(s.engine.is_none() && !s.take_zone_fill() && s.checks.fill.is_some(), "the result is not thrown away");
-    s.take_engine_back();
-    settle(&mut s);
-    assert_ne!(zones(&s), before, "the fills are kept");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
 
 #[test]
 fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {

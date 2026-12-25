@@ -15,7 +15,7 @@ use crate::pcb::padstack::{DrillShape, PadShape};
 use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_180};
 use crate::pcb::units::format_g;
-use super::base::{at, convert, transform_text_to_baseline, wx_split};
+use super::base::{at, convert, read_number, transform_text_to_baseline, wx_split};
 use super::common::unescape_html;
 use super::IoError;
 use super::pcb_parser::*;
@@ -29,33 +29,18 @@ impl PcbParser {
         let mut rad = V2D::new(10.0, 10.0);
         let (mut is_far, mut cw) = (false, false);
         let mut pos = 0usize;
-        let read_number = |pos: &mut usize, out: &mut String| {
-            let mut ch = char_at(*pos);
-            while ch == ' ' || ch == ',' {
-                *pos += 1;
-                ch = char_at(*pos);
-            }
-            while ch.is_ascii_digit() || ch == '.' || ch == '-' {
-                out.push(ch);
-                *pos += 1;
-                if *pos == data.len() {
-                    break;
-                }
-                ch = char_at(*pos);
-            }
-        };
         loop {
             let sym = char_at(pos);
             pos += 1;
             if sym == 'M' {
                 let (mut x, mut y) = (String::new(), String::new());
-                read_number(&mut pos, &mut x);
-                read_number(&mut pos, &mut y);
+                read_number(&data, &mut pos, &mut x);
+                read_number(&data, &mut pos, &mut y);
                 arc_start = V2D::new(convert(&x)?, convert(&y)?);
             } else if sym == 'A' {
                 let mut fields: [String; 7] = Default::default();
                 for field in &mut fields {
-                    read_number(&mut pos, field);
+                    read_number(&data, &mut pos, field);
                 }
                 is_far = fields[3] == "1";
                 cw = fields[4] == "1";

@@ -72,10 +72,6 @@ impl ArcChordParams {
         self.half_chord
     }
 
-    pub fn chord_unit_vec(&self) -> V2D {
-        V2D::new(self.ux, self.uy)
-    }
-
     pub fn normal_unit_vec(&self) -> V2D {
         V2D::new(self.nx, self.ny)
     }
@@ -90,10 +86,6 @@ impl ArcChordParams {
 
     pub fn center_offset(&self) -> f64 {
         self.center_offset
-    }
-
-    pub fn chord_midpoint(&self) -> V2D {
-        V2D::new(self.midx, self.midy)
     }
 
     pub fn ux(&self) -> f64 {

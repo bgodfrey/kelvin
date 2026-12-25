@@ -3,33 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Run KiCad DRC and Gerber export in GitHub Actions | Kelvin</title>
-    <meta name="description" content="Run KiCad DRC, ERC, and Gerber export in GitHub Actions using Kelvin's CLI, which takes kicad-cli subcommands and builds fab packages on every push." />
+    <title>KiCad DRC, ERC and Gerber export in GitHub Actions | Kelvin</title>
+    <meta name="description" content="Check KiCad projects on every push with a copyable GitHub Actions workflow. Run DRC and ERC, export Gerbers and keep the reports when checks fail." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>Run KiCad DRC and Gerber export in GitHub&nbsp;Actions</h1>
-      <p class="doc-lead">
-        To run KiCad DRC and Gerber export in GitHub Actions, download Kelvin's Linux build in one step and call it with the same subcommands as <code>kicad-cli</code>. One job runs <code>kelvin pcb drc</code>, <code>kelvin sch erc</code> and <code>kelvin pcb fab</code> on every push, with <strong>no KiCad install</strong> and no Docker image.
-      </p>
-      <div class="doc-cta">
-        <a class="btn btn--primary" href="#workflow">Get the workflow</a>
-        <a class="btn btn--secondary" href="/speed/">CLI benchmarks</a>
+      <h1>KiCad checks in GitHub Actions</h1>
+      <p class="doc-lead">Run design rule checks, electrical rule checks and Gerber export on every push. Kelvin reads your KiCad 10 project directly on a Linux runner, without a separate KiCad installation.</p>
+      <div class="guide-figure">
+        <div class="workflow"><span>DRC</span><span>ERC</span><span>Fab output</span><small>25 s on the PIC programmer demo with Kelvin 0.2.0</small></div>
       </div>
-
-      <dl class="spec">
-        <div><dt>whole job on a clean board</dt><dd>25<small>s</small></dd></div>
-        <div><dt>DRC exit code on a violation</dt><dd>5</dd></div>
-        <div><dt>Linux download, checked against SHA256SUMS</dt><dd>104.4<small>MB</small></dd></div>
-        <div><dt>apt packages, KiCad or <code>KICAD_*</code> variables needed</dt><dd>None</dd></div>
-        <div><dt>runner image tested</dt><dd>ubuntu-24.04</dd></div>
-        <div><dt>JLCPCB, PCBWay and OSH Park presets</dt><dd>3</dd></div>
-      </dl>
-
       <h2 id="workflow">The workflow</h2>
-      <p>Save this as <code>.github/workflows/kelvin.yml</code> and change the board paths. It ran as written on a hosted <code>ubuntu-24.04</code> runner on December 18, 2026, with KiCad's PIC programmer demo as the board. The test repository is <a href="https://github.com/hridaya423/kelvin-ci-check">kelvin-ci-check</a>.</p>
+      <p>Save this as <code>.github/workflows/kelvin.yml</code> and change the board paths. The example pins Kelvin 0.2.3. We measured the <a href="#timings">original run</a> with Kelvin 0.2.0 on GitHub’s <code>ubuntu-24.04</code> runner using KiCad’s PIC programmer demo on December 18, 2026.</p>
       <div class="term doc-hero" data-name="workflow" data-copy>
         <div class="term-head"><span>.github/workflows/kelvin.yml</span></div>
         <pre><code><span class="k">name</span>: Kelvin checks
@@ -40,7 +27,7 @@
   contents: read
 
 <span class="k">env</span>:
-  KELVIN_VERSION: 0.2.2
+  KELVIN_VERSION: 0.2.3
 
 <span class="k">jobs</span>:
   board:
@@ -52,22 +39,29 @@
         id: cache
         uses: actions/cache@v4
         with:
-          path: kelvin-dl
+          path: ${{ runner.temp }}/kelvin-dl
           key: kelvin-${{ env.KELVIN_VERSION }}-linux-x86_64
 
-      - name: Download and verify Kelvin
+      - name: Download Kelvin
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           base=https://github.com/hridaya423/kelvin/releases/download/v${KELVIN_VERSION}
-          mkdir kelvin-dl &amp;&amp; cd kelvin-dl
+          mkdir -p "$RUNNER_TEMP/kelvin-dl"
+          cd "$RUNNER_TEMP/kelvin-dl"
           curl -fsSLO $base/Kelvin-linux-x86_64.tar.xz
           curl -fsSLO $base/SHA256SUMS
-          grep ' Kelvin-linux-x86_64.tar.xz$' SHA256SUMS | sha256sum -c -
 
-      - name: Install Kelvin
+      - name: Verify and install Kelvin
         run: |
-          tar -xJf kelvin-dl/Kelvin-linux-x86_64.tar.xz
-          echo "$PWD/Kelvin/app-${KELVIN_VERSION}/bin" &gt;&gt; "$GITHUB_PATH"
+          cd "$RUNNER_TEMP/kelvin-dl"
+          grep ' Kelvin-linux-x86_64.tar.xz$' SHA256SUMS | sha256sum -c -
+          tar -xJf Kelvin-linux-x86_64.tar.xz -C "$RUNNER_TEMP"
+          app="$RUNNER_TEMP/Kelvin/app-${KELVIN_VERSION}"
+          echo "$app/bin" &gt;&gt; "$GITHUB_PATH"
+          config=$(mktemp -d "$RUNNER_TEMP/kelvin-config.XXXXXX")
+          echo "XDG_CONFIG_HOME=$config" &gt;&gt; "$GITHUB_ENV"
+          mkdir -p "$config/kelvin/10.0"
+          cp "$app/share/kicad/template/"{fp,sym}-lib-table "$config/kelvin/10.0/"
 
       - run: kelvin version
 
@@ -93,11 +87,25 @@
         <p><strong>Use 0.2.1 or later.</strong> In Kelvin 0.2.0, <code>kelvin pcb fab</code> stalled during zone refill with two threads or fewer, and a hosted runner has two CPUs. 0.2.1 fixes it: on two CPUs the fab step of this workflow finished in about 20 s. If you pin 0.2.0, set <code>RAYON_NUM_THREADS: 4</code> on the fab step.</p>
       </div>
 
+      <p>For a local run, see the <a href="/manual/command-line/">command-line reference</a>. To compare the same commands with <code>kicad-cli</code>, see the <a href="/speed/">speed and memory results</a>.</p>
+      <dl class="spec">
+        <div><dt>whole job on a clean board</dt><dd>25<small>s</small></dd></div>
+        <div><dt>DRC exit code on a violation</dt><dd>5</dd></div>
+        <div><dt>Linux download, checked against SHA256SUMS</dt><dd>106.6<small>MB</small></dd></div>
+        <div><dt>apt packages, KiCad or <code>KICAD_*</code> variables needed</dt><dd>None</dd></div>
+        <div><dt>runner image tested</dt><dd>ubuntu-24.04</dd></div>
+        <div><dt>JLCPCB, PCBWay and OSH Park presets</dt><dd>3</dd></div>
+      </dl>
+
+      <h2 id="libraries">Why does a clean board fail DRC in CI?</h2>
+      <p>On a fresh Linux runner, Kelvin can find the footprints on disk but still lack the tables that map library names to files. Look for <code>lib_footprint_issues</code> in <code>drc.rpt</code> or <code>footprint_link_issues</code> in <code>erc.rpt</code>.</p>
+      <p>The install step copies <code>fp-lib-table</code> and <code>sym-lib-table</code> into a temporary settings folder. We tested the commands with Kelvin 0.2.3 on Linux. The PIC programmer demo went from 41 DRC and 44 ERC warnings to zero, with the same board and the same checks. If you use custom libraries, include their tables and files too.</p>
+
       <h2 id="steps">What each step does</h2>
       <dl class="tools">
-        <div><dt>cache</dt><dd>Keeps the 104 MB download between runs. On the tested runner it saved no time: restoring took 3 s and downloading took 3 s. Keep it to spare the release server.</dd></div>
-        <div><dt>verify</dt><dd>Checks the archive against the release's <code>SHA256SUMS</code> before anything runs.</dd></div>
-        <div><dt>install</dt><dd>Unpacks to <code>Kelvin/</code> in about 7 s and puts <code>Kelvin/app-0.2.2/bin</code> on <code>PATH</code>. KiCad's stock symbols and footprints ship in <code>Kelvin/app-0.2.2/share/kicad</code>, so library tables that use <code>${KICAD10_FOOTPRINT_DIR}</code> resolve with no setup.</dd></div>
+        <div><dt>cache</dt><dd>Keeps the 107 MB download between runs. On the tested runner it saved no time: restoring took 3 s and downloading took 3 s. Keep it to spare the release server.</dd></div>
+        <div><dt>verify</dt><dd>Checks the archive against <code>SHA256SUMS</code> on every run, including cache hits.</dd></div>
+        <div><dt>install</dt><dd>Unpacks to <code>Kelvin/</code> in about 7 s and puts <code>Kelvin/app-0.2.3/bin</code> on <code>PATH</code>. KiCad's stock symbols and footprints ship in <code>Kelvin/app-0.2.3/share/kicad</code>, and the install step loads their tables.</dd></div>
         <div><dt>drc</dt><dd>Writes <code>drc.rpt</code> and exits 5 when it finds a violation.</dd></div>
         <div><dt>erc</dt><dd>The same for the schematic, with <code>erc.rpt</code>.</dd></div>
         <div><dt>fab</dt><dd>Writes Gerbers and drill files, also zipped, a BOM, a placement CSV, a preflight image and a JSON report into <code>fab/</code>. Its <code>--help</code> says it exits 5 when a preflight row fails.</dd></div>
@@ -105,7 +113,7 @@
       </dl>
 
       <h2 id="timings">Step timings</h2>
-      <p>Seconds per step on the hosted runner. GitHub reports whole seconds, so 0 means under a second. The runs are public: <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335030541">clean, first run</a>, <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335317884">clean, cached</a> and <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335664758">violation</a>.</p>
+      <p>Kelvin 0.2.0 on the hosted runner, in seconds. GitHub rounds down to whole seconds. Compare the <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335030541">clean, first run</a>, <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335317884">clean, cached</a> and <a href="https://github.com/hridaya423/kelvin-ci-check/actions/runs/50335664758">violation</a>.</p>
       <div class="table-wrap">
         <table class="dt dt--wide">
           <thead><tr><th scope="col">Step</th><th scope="col" class="num">Clean, first run</th><th scope="col" class="num">Clean, cached</th><th scope="col" class="num">Violation</th></tr></thead>
@@ -132,13 +140,14 @@ Saved DRC Report to drc.rpt</span>
 <span class="bad">Error: Process completed with exit code 5.</span></code></pre>
       </div>
       <p class="term-cap">Two tracks crossing, one solder mask bridge and one dangling track. The macOS build reports the same four and the same exit code.</p>
+      <p>A successful job can still have fabrication warnings. Our demo produced a 12-file Gerber archive and five warnings, including missing part numbers and uneven copper coverage. Review the fab report before ordering boards.</p>
       <p>ERC and the fab step are skipped after a failure. The upload step has <code>if: always()</code>, so <code>drc.rpt</code> is still attached to the failed run.</p>
 
       <h2 id="notes">Notes</h2>
       <ul class="dots">
         <li>With both <code>push</code> and <code>pull_request</code>, a branch with an open pull request runs the job twice. Use <code>on: { push: { branches: [main] }, pull_request: }</code> to run it once.</li>
-        <li><code>Kelvin/kelvin</code> starts the desktop app. CI wants <code>Kelvin/app-0.2.2/bin/kelvin</code>, the program of that one version.</li>
-        <li><code>kelvin version</code> prints the bare number, <code>0.2.2</code>, so a step can check it.</li>
+        <li><code>Kelvin/kelvin</code> starts the desktop app. CI wants <code>Kelvin/app-0.2.3/bin/kelvin</code>, the program of that one version.</li>
+        <li><code>kelvin version</code> prints the bare number, <code>0.2.3</code>, so a step can check it.</li>
         <li>If you already run <code>kicad-cli</code> in the <code>kicad/kicad</code> Docker image or through KiBot, Kelvin takes the same <code>pcb</code>, <code>sch</code>, <code>fp</code>, <code>sym</code> and <code>jobset</code> subcommands, so one step can switch at a time.</li>
       </ul>
     </main>

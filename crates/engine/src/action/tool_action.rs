@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 include/tool/tool_action.h and common/tool/tool_action.cpp.
 
-use super::hotkeys_basic::key_name_from_key_code;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionScope {
@@ -155,16 +154,6 @@ impl<'a> BoundAction<'a> {
         (self.hot_key == matched_hot_key && self.hot_key != self.action.get_default_hot_key())
             || (self.hot_key_alt == matched_hot_key && self.hot_key_alt != self.action.default_hotkey_alt)
     }
-
-    pub fn get_tooltip(&self, include_hotkey: bool) -> String {
-        let mut tooltip = self.action.tooltip_text().to_string();
-
-        if include_hotkey && self.hot_key != 0 {
-            tooltip.push_str(&format!("  ({})", key_name_from_key_code(self.hot_key)));
-        }
-
-        tooltip
-    }
 }
 
 #[cfg(test)]
@@ -206,14 +195,7 @@ mod tests {
                     assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
-
-
-
 
 }

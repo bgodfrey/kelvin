@@ -35,18 +35,9 @@ impl Parser<'_> {
                     target.pos = V2 { x: self.parse_board_units("target x position")?, y: self.parse_board_units("target y position")? };
                     self.need_right()?;
                 }
-                "size" => {
-                    target.size = self.parse_board_units("target size")?;
-                    self.need_right()?;
-                }
-                "width" => {
-                    target.width = self.parse_board_units("target thickness")?;
-                    self.need_right()?;
-                }
-                "layer" => {
-                    target.layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "size" => target.size = self.closing(|p| p.parse_board_units("target size"))?,
+                "width" => target.width = self.closing(|p| p.parse_board_units("target thickness"))?,
+                "layer" => target.layer = self.closing(Self::parse_board_item_layer)?,
                 "tstamp" | "uuid" => target.uuid = self.parse_uuid()?,
                 _ => return Err(self.lx.expecting("x, plus, at, size, width, layer, uuid, or tstamp")),
             }

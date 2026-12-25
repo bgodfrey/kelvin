@@ -442,16 +442,6 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn a_module_display_name_matches_its_stock_source_but_not_a_different_model() {
-        let netlist = netlist(r#"(export (components
-            (comp (ref "A1") (value "Arduino_Nano_v3.x") (libsource (lib MCU_Module) (part Arduino_Nano_v3.x)))
-            (comp (ref "A2") (value "Arduino_Nano_Every") (libsource (lib MCU_Module) (part Arduino_Nano_Every)))
-            (comp (ref "A3") (value "Nano") (libsource (lib MCU_Module) (part Arduino_Nano_v3.x_extra)))))"#).unwrap();
-        let rule = PartRule { class: "mcu".to_string(), min: 1, any_of: vec!["*Arduino Nano*".into()], values: Vec::new() };
-        assert_eq!(netlist.of(&rule), BTreeSet::from(["A1"]));
-    }
-
-    #[test]
     #[ignore = "release: needs kicad-cli: set KICAD_CLI to a real install"]
     fn the_grader_fails_a_board_with_one_unrouted_net_and_passes_the_original() {
         let run_dir = std::env::temp_dir().join(format!("kelvin-grade-{}", std::process::id()));

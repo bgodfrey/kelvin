@@ -6,7 +6,7 @@ use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 use crate::shell::feedback::Kind;
@@ -16,24 +16,14 @@ static CONTROLS: [Control; 1] = [Control::new(ArgDef::new("reference", ArgKind::
 static BUTTONS: [Button; 1] = [Button { label: "Get and Move", press: get_and_move }];
 
 pub static GET_FOOTPRINT: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Get and Move Footprint",
     command: "board.find_footprint",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "",
     buttons: &BUTTONS,
     default: Some(0),
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, _: &Form) -> Values {

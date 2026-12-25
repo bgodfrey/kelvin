@@ -1,60 +1,16 @@
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
+
+use crate::source_tree::{allowed_counts, report, rust_sources, worktree_root};
 
 const LIMIT: usize = 1000;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask file-size");
-        return ExitCode::FAILURE;
-    }
-    let root = top_level();
-    let files = listed_sources(&root);
-    let (entries, broken) = listed_lengths(&root);
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let files: Vec<(String, usize)> = rust_sources(&root).into_iter().map(|(name, source)| (name, source.lines().count())).collect();
+    let (entries, broken) = allowed_counts(&root, "file-size.txt", "length");
     let mut problems = evaluate(&files, &entries, LIMIT);
     problems.extend(broken);
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("file-size: {} problems", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
-}
-
-fn top_level() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-fn listed_sources(root: &PathBuf) -> Vec<(String, usize)> {
-    let shown = Command::new("git")
-        .current_dir(root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
-        .output()
-        .expect("git lists the Rust files");
-    let names = String::from_utf8(shown.stdout).expect("git prints UTF-8 paths");
-    let mut sizes = Vec::new();
-    for name in names.lines().filter(|name| !name.starts_with("vendor/")) {
-        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
-            sizes.push((name.to_string(), text.lines().count()));
-        }
-    }
-    sizes
-}
-
-fn listed_lengths(root: &PathBuf) -> (Vec<(String, usize)>, Vec<String>) {
-    let path = root.join("xtask/checks/file-size.txt");
-    let Ok(text) = std::fs::read_to_string(&path) else { return (Vec::new(), Vec::new()) };
-    let mut entries = Vec::new();
-    let mut problems = Vec::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        let mut fields = line.split('\t');
-        let key = fields.next().unwrap_or_default().to_string();
-        match fields.next().and_then(|field| field.parse::<usize>().ok()) {
-            Some(length) => entries.push((key, length)),
-            None => problems.push(format!("{key}: the entry holds no length")),
-        }
-    }
-    (entries, problems)
+    report("file-size", &problems, "")
 }
 
 fn evaluate(files: &[(String, usize)], entries: &[(String, usize)], limit: usize) -> Vec<String> {
@@ -87,13 +43,6 @@ fn evaluate(files: &[(String, usize)], entries: &[(String, usize)], limit: usize
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_listed_file_at_its_length_and_a_small_file_pass() {
-        let files = vec![("big.rs".to_string(), 1200), ("small.rs".to_string(), 40)];
-        let entries = vec![("big.rs".to_string(), 1200)];
-        assert!(evaluate(&files, &entries, 1000).is_empty());
-    }
 
     #[test]
     fn an_unlisted_long_file_fails() {

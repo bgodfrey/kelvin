@@ -7,6 +7,8 @@ use super::oracle::{self, describe, no_new_violations};
 use super::seed::{edit_file, replace_once, without_items};
 use super::{Checking, Task, Verdict};
 
+use crate::fs_util::files_under;
+
 const PIC: &str = "pic_programmer.kicad_pcb";
 const MIXER: &str = "multichannel_mixer.kicad_pcb";
 const STICKHUB: &str = "StickHub.kicad_pcb";
@@ -535,7 +537,7 @@ fn check_fab(checking: &Checking) -> Vec<Verdict> {
         Ok(pcb) => pcb,
         Err(reason) => return vec![Verdict::new("read", false, reason)],
     };
-    let files = super::report::files_under(&fab);
+    let files = files_under(&fab);
     if files.is_empty() {
         return vec![Verdict::new("fab/", false, "no files in fab/")];
     }

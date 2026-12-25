@@ -8,6 +8,8 @@ use prost::Message;
 
 use super::{describe, items_difference};
 
+use crate::fs_util::oracle_dir;
+
 #[derive(Default)]
 pub(super) struct Goldens {
     open: Option<Open>,
@@ -24,7 +26,7 @@ struct Open {
 
 pub(super) fn directory(source: &str) -> PathBuf {
     let stem = Path::new(source).file_stem().expect("a board file").to_owned();
-    crate::fs_util::oracle_dir("ipc").join(stem)
+    oracle_dir("ipc").join(stem)
 }
 
 fn file(dir: &Path, sequence: usize, label: &str, extension: &str) -> PathBuf {
@@ -112,7 +114,7 @@ impl Goldens {
 
     pub(super) fn summary(&self) -> String {
         if self.boards == 0 {
-            return format!("KiCad goldens: none under {}, no reply was compared with KiCad", crate::fs_util::oracle_dir("ipc").display());
+            return format!("KiCad goldens: none under {}, no reply was compared with KiCad", oracle_dir("ipc").display());
         }
         format!("KiCad goldens: {} of {} replies equal KiCad's on {} of {} boards", self.equal, self.replies, self.boards, crate::kipy::BOARDS.len())
     }

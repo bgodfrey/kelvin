@@ -13,7 +13,7 @@ use crate::project::project_file::ProjectFile;
 use crate::properties::effects::{Effect, Sink};
 use crate::properties::single::Surroundings;
 use crate::properties::symbol_view::Owner;
-use crate::properties::value::Rgba;
+use crate::sch::common::Color;
 use crate::kiid::Kiid;
 use crate::properties::walk::{walk_drawing, walk_footprint, walk_sch_item};
 use crate::properties::{self, Choices, Cx, Display, ItemMut, ItemRef, LayerLimit, PropError, Property, Value, ValueKind};
@@ -250,7 +250,7 @@ fn json_to_value(prop: &Property, limit: Option<LayerLimit>, json: &Json, doc: D
             Ok(Value::Enum(number))
         }
         ValueKind::Color => {
-            Ok(Value::Color(Rgba { r: channel(json, "r")?, g: channel(json, "g")?, b: channel(json, "b")?, a: channel(json, "a")? }))
+            Ok(Value::Color(Color { r: channel(json, "r")?, g: channel(json, "g")?, b: channel(json, "b")?, a: channel(json, "a")? }))
         }
         ValueKind::OptInt => match json {
             Json::Null => Ok(Value::OptInt(None)),

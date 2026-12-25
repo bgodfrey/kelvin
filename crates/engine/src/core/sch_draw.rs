@@ -9,6 +9,7 @@ use crate::font::get_font;
 use crate::font::text::pen_size_for_bold;
 use crate::geom::V2;
 use crate::geom::trigo::test_segment_hit;
+use crate::kiid::Kiid;
 use crate::sch::bounding_box::{bus_entry_bbox, text_box as text_box_extent, text_pen_width};
 use crate::sch::common::{EdaText, FillType, HAlign, LineStyle, Stroke, VAlign};
 use crate::sch::format::mils_to_iu;
@@ -158,46 +159,52 @@ fn bus_entry_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn transfer_text(design: &Design, args: &Args, item: &mut EdaText) -> Result<(), CommandError> {
-    let size = match args.opt_int("size") {
-        Some(nm) if !(10_000..=1_000_000_000).contains(&nm) => {
-            return Err(CommandError::argument("size", format!("{nm} nm is outside 0.01 mm to 1000 mm")));
-        }
-        Some(nm) => to_iu("size", nm)?,
-        None => design.drawing.default_text_size,
-    };
+    let size = args.opt_int("size").map(text_size).transpose()?.unwrap_or(design.drawing.default_text_size);
     item.text = convert_refs_to_kiids(design, args.text("text"));
+    format_text(args, item, size);
+    Ok(())
+}
+
+pub(super) fn text_size(nm: i64) -> Result<i32, CommandError> {
+    if !(10_000..=1_000_000_000).contains(&nm) {
+        return Err(CommandError::argument("size", format!("{nm} nm is outside 0.01 mm to 1000 mm")));
+    }
+    to_iu("size", nm)
+}
+
+pub(super) fn format_text(args: &Args, item: &mut EdaText, size: i32) {
     item.size = V2::new(size, size);
     if args.bool("bold") {
         item.thickness = pen_size_for_bold(size);
         item.bold = true;
     }
     item.italic = args.bool("italic");
-    item.h_align = match args.text("h_justify") {
+    item.h_align = h_align(args.text("h_justify"));
+    item.v_align = v_align(args.text("v_justify"));
+    item.angle = if args.bool("vertical") { 90.0 } else { 0.0 };
+}
+
+pub(super) fn h_align(name: &str) -> HAlign {
+    match name {
         "left" => HAlign::Left,
         "right" => HAlign::Right,
         _ => HAlign::Center,
-    };
-    item.v_align = match args.text("v_justify") {
-        "top" => VAlign::Top,
-        "bottom" => VAlign::Bottom,
-        _ => VAlign::Center,
-    };
-    item.angle = if args.bool("vertical") { 90.0 } else { 0.0 };
-    Ok(())
-}
-
-pub(crate) fn line_style(name: &str) -> LineStyle {
-    match name {
-        "solid" => LineStyle::Solid,
-        "dash" => LineStyle::Dash,
-        "dot" => LineStyle::Dot,
-        "dash_dot" => LineStyle::DashDot,
-        "dash_dot_dot" => LineStyle::DashDotDot,
-        _ => LineStyle::Default,
     }
 }
 
-fn line_width(args: &Args, name: &str) -> Result<i32, CommandError> {
+pub(super) fn v_align(name: &str) -> VAlign {
+    match name {
+        "top" => VAlign::Top,
+        "bottom" => VAlign::Bottom,
+        _ => VAlign::Center,
+    }
+}
+
+pub(crate) fn line_style(name: &str) -> LineStyle {
+    LineStyle::from_token(name).unwrap_or(LineStyle::Default)
+}
+
+pub(super) fn line_width(args: &Args, name: &str) -> Result<i32, CommandError> {
     match args.int(name) {
         width if width < 0 => Err(CommandError::argument(name, "the width is negative".to_string())),
         width => to_iu(name, width),
@@ -255,20 +262,8 @@ fn text_box_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.add(doc, Item::Sch(SchItem::TextBox(text_box)))
 }
 
-fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let doc = schematic_document_for_commit(commit, args)?;
-    let points: Vec<V2> = args.points("points").iter().map(|&point| point_iu("points", point)).collect::<Result<_, _>>()?;
-    let (kind, count) = match args.text("kind") {
-        "circle" => (ShapeKind::Circle, 2),
-        "arc" => (ShapeKind::Arc, 3),
-        "bezier" => (ShapeKind::Bezier, 4),
-        _ => (ShapeKind::Rectangle, 2),
-    };
-    if points.len() != count {
-        return Err(CommandError::argument("points", format!("a {} takes {count} points, not {}", args.text("kind"), points.len())));
-    }
-    let width = line_width(args, "stroke_width")?;
-    let mut shape = Shape::new(kind, new_id(args));
+pub(super) fn shape_through(kind: ShapeKind, id: Kiid, points: Vec<V2>) -> Result<Shape, CommandError> {
+    let mut shape = Shape::new(kind, id);
     match kind {
         ShapeKind::Arc => {
             let (start, mid, end) = (points[0], points[1], points[2]);
@@ -283,16 +278,39 @@ fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             shape.bezier_c2 = points[2];
             shape.end = points[3];
         }
+        ShapeKind::Poly => shape.points = points,
         _ => {
             shape.start = points[0];
             shape.end = points[1];
         }
     }
-    shape.stroke = Stroke::new(width, line_style(args.text("line_style")));
-    shape.fill.kind = match args.text("fill") {
+    Ok(shape)
+}
+
+pub(super) fn fill_type(name: &str) -> FillType {
+    match name {
         "outline" => FillType::Outline,
         "background" => FillType::Background,
+        "color" => FillType::Color,
         _ => FillType::None,
+    }
+}
+
+fn shape_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let doc = schematic_document_for_commit(commit, args)?;
+    let points: Vec<V2> = args.points("points").iter().map(|&point| point_iu("points", point)).collect::<Result<_, _>>()?;
+    let (kind, count) = match args.text("kind") {
+        "circle" => (ShapeKind::Circle, 2),
+        "arc" => (ShapeKind::Arc, 3),
+        "bezier" => (ShapeKind::Bezier, 4),
+        _ => (ShapeKind::Rectangle, 2),
     };
+    if points.len() != count {
+        return Err(CommandError::argument("points", format!("a {} takes {count} points, not {}", args.text("kind"), points.len())));
+    }
+    let width = line_width(args, "stroke_width")?;
+    let mut shape = shape_through(kind, new_id(args), points)?;
+    shape.stroke = Stroke::new(width, line_style(args.text("line_style")));
+    shape.fill.kind = fill_type(args.text("fill"));
     commit.add(doc, Item::Sch(SchItem::Shape(shape)))
 }

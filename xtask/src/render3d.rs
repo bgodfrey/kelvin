@@ -5,6 +5,7 @@ use std::{env, fs};
 
 use kelvin_engine::jobs::Job;
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::model3d::{prepare, Models, BOARDS, MODEL_BOARDS, STEP_BOARDS};
 
 const SIDES: [&str; 6] = ["top", "bottom", "left", "right", "front", "back"];
@@ -223,7 +224,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     };
     let models = matches!(gate, Gate::Models | Gate::Step | Gate::Quality);
     let dropping = matches!(gate, Gate::Models | Gate::Quality);
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
+    let oracle = oracle_root().join(directory);
     if gate == Gate::Presets {
         let args: Vec<&str> = [command].into_iter().chain(filter).collect();
         if let Some(code) = with_preset_settings(&oracle, &args) {
@@ -232,7 +233,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
     }
     let Some(filter) = filter else { return compare_each(command, &boards) };
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/render3d");
-    let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
+    let demos = kicad_ref().join("demos");
     let models_dir = crate::kicad_cli::install().join("share/kicad/3dmodels");
     let (mut pictures, mut largest, mut failed) = (0, 0.0f64, Vec::new());
     let (mut dropped, mut absent) = (0, 0);
@@ -310,7 +311,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
 }
 
 pub fn bench(board: Option<&str>) -> ExitCode {
-    let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
+    let demos = kicad_ref().join("demos");
     let board = board.map_or_else(|| demos.join("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"), PathBuf::from);
     let argv: Vec<String> = ["kelvin", "pcb", "render", "-o", "bench.png"].iter().map(|s| s.to_string()).chain([board.to_string_lossy().into_owned()]).collect();
     let job = match kelvin_ax::cli::job_from_argv(&argv) {

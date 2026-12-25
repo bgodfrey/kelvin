@@ -102,6 +102,62 @@ impl Inspector<'_> {
         self.engine.eval_rules_reporting(self.board, ty, a, b, layer, lines)
     }
 
+    fn report_constraint(&self, lines: &mut Vec<String>, header: &str, ty: DrcConstraintType, item: ItemId, layer: PcbLayerId) -> Constraint {
+        self.report_header(lines, header, &[item], None);
+        let constraint = self.eval(ty, Some(item), None, layer, lines);
+        if self.compile_error {
+            self.report_compile_error(lines);
+        }
+        constraint
+    }
+
+    pub(super) fn report_rule(&self, lines: &mut Vec<String>, header: &str, ty: DrcConstraintType, shown: [ItemId; 2], items: [ItemId; 2], layer: Option<PcbLayerId>) -> Constraint {
+        self.report_header(lines, header, &shown, layer);
+        let constraint = self.eval(ty, Some(items[0]), Some(items[1]), layer.unwrap_or(UNDEFINED_LAYER), lines);
+        if self.compile_error {
+            self.report_compile_error(lines);
+        }
+        constraint
+    }
+
+    fn error_page(&self, title: &str, header: &str, items: &[ItemId], layer: Option<PcbLayerId>) -> ReportPage {
+        let mut page = ReportPage::new(title);
+        self.report_header(&mut page.lines, header, items, layer);
+        if self.compile_error {
+            self.report_compile_error(&mut page.lines);
+        }
+        page
+    }
+
+    pub(super) fn report_min_clearance(&self, lines: &mut Vec<String>, constraint: &Constraint) {
+        lines.push(String::new());
+        lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+    }
+
+    fn report_net_clearance(&self, lines: &mut Vec<String>, ty: DrcConstraintType, a: ItemId, b: Option<ItemId>, layer: PcbLayerId) {
+        let board = self.board.board;
+        let same_net =
+            b.is_some_and(|b| is_connected(board, a) && is_connected(board, b) && a.net(board).unwrap_or(0) == b.net(board).unwrap_or(0));
+        if same_net {
+            lines.push(String::new());
+            lines.push("Items belong to the same net. Clearance is 0.".to_string());
+        } else {
+            let constraint = self.eval(ty, Some(a), b, layer, lines);
+            self.report_min_clearance(lines, &constraint);
+        }
+        lines.extend([String::new(), String::new(), String::new()]);
+    }
+
+    fn report_physical_clearance(&self, lines: &mut Vec<String>, ty: DrcConstraintType, rule_name: &str, a: ItemId, b: Option<ItemId>, layer: PcbLayerId) {
+        let constraint = self.eval(ty, Some(a), b, layer, lines);
+        if self.engine.has_rules_for_constraint_type(ty) {
+            self.report_min_clearance(lines, &constraint);
+        } else {
+            lines.push(String::new());
+            lines.push(format!("No '{rule_name}' constraints defined."));
+        }
+    }
+
     fn courtyard_note(&self, lines: &mut Vec<String>) {
         if self.courtyard_error {
             lines.push(String::new());
@@ -121,11 +177,7 @@ impl Inspector<'_> {
         resolved: impl Fn(&Inspector, &Constraint) -> String,
     ) -> ReportPage {
         let mut page = ReportPage::new(title);
-        self.report_header(&mut page.lines, header, &[item], None);
-        let constraint = self.eval(ty, Some(item), None, layer, &mut page.lines);
-        if self.compile_error {
-            self.report_compile_error(&mut page.lines);
-        }
+        let constraint = self.report_constraint(&mut page.lines, header, ty, item, layer);
         page.lines.push(String::new());
         page.lines.push(resolved(self, &constraint));
         page
@@ -172,58 +224,34 @@ impl Inspector<'_> {
         }
         if kind == PCB_PAD_T {
             let mut page = ReportPage::new("Solder Paste");
-            self.report_header(&mut page.lines, "Solder paste absolute clearance resolution for:", &[item], None);
-            let constraint = self.eval(SolderPasteAbsMargin, Some(item), None, UNDEFINED_LAYER, &mut page.lines);
-            if self.compile_error {
-                self.report_compile_error(&mut page.lines);
-            }
+            let constraint = self.report_constraint(&mut page.lines, "Solder paste absolute clearance resolution for:", SolderPasteAbsMargin, item, UNDEFINED_LAYER);
             page.lines.push(String::new());
             page.lines.push(format!("Resolved solder paste absolute clearance: {}.", self.report_opt(&constraint)));
-            self.report_header(&mut page.lines, "Solder paste relative clearance resolution for:", &[item], None);
-            let constraint = self.eval(SolderPasteRelMargin, Some(item), None, UNDEFINED_LAYER, &mut page.lines);
-            if self.compile_error {
-                self.report_compile_error(&mut page.lines);
-            }
+            let constraint = self.report_constraint(&mut page.lines, "Solder paste relative clearance resolution for:", SolderPasteRelMargin, item, UNDEFINED_LAYER);
             page.lines.extend([String::new(), String::new(), String::new()]);
             page.lines.push(format!("Resolved solder paste relative clearance: {}.", self.report_opt(&constraint)));
             pages.push(page);
         }
         if matches!(kind, PCB_FIELD_T | PCB_TEXT_T | PCB_TEXTBOX_T) {
             let mut page = ReportPage::new("Text Size");
-            self.report_header(&mut page.lines, "Text height resolution for:", &[item], None);
-            let constraint = self.eval(TextHeight, Some(item), None, UNDEFINED_LAYER, &mut page.lines);
-            if self.compile_error {
-                self.report_compile_error(&mut page.lines);
-            }
+            let constraint = self.report_constraint(&mut page.lines, "Text height resolution for:", TextHeight, item, UNDEFINED_LAYER);
             page.lines.push(String::new());
             page.lines.push(min_opt_max("height")(self, &constraint));
             page.lines.extend([String::new(), String::new(), String::new()]);
-            self.report_header(&mut page.lines, "Text thickness resolution for:", &[item], None);
-            let constraint = self.eval(TextThickness, Some(item), None, UNDEFINED_LAYER, &mut page.lines);
-            if self.compile_error {
-                self.report_compile_error(&mut page.lines);
-            }
+            let constraint = self.report_constraint(&mut page.lines, "Text thickness resolution for:", TextThickness, item, UNDEFINED_LAYER);
             page.lines.push(String::new());
             page.lines.push(min_opt_max("thickness")(self, &constraint));
             pages.push(page);
         }
 
         let mut keepouts = ReportPage::new("Keepouts");
-        self.report_header(&mut keepouts.lines, "Keepout resolution for:", &[item], None);
-        let constraint = self.eval(Disallow, Some(item), None, layer, &mut keepouts.lines);
-        if self.compile_error {
-            self.report_compile_error(&mut keepouts.lines);
-        }
+        let constraint = self.report_constraint(&mut keepouts.lines, "Keepout resolution for:", Disallow, item, layer);
         self.courtyard_note(&mut keepouts.lines);
         keepouts.lines.push(String::new());
         keepouts.lines.push(if constraint.disallow_flags != 0 { "Item <b>disallowed</b> at current location." } else { "Item allowed at current location." }.to_string());
         pages.push(keepouts);
 
-        let mut assertions = ReportPage::new("Assertions");
-        self.report_header(&mut assertions.lines, "Assertions for:", &[item], None);
-        if self.compile_error {
-            self.report_compile_error(&mut assertions.lines);
-        }
+        let mut assertions = self.error_page("Assertions", "Assertions for:", &[item], None);
         self.courtyard_note(&mut assertions.lines);
         self.engine.process_assertions_reporting(self.board, item, &mut assertions.lines);
         pages.push(assertions);
@@ -247,10 +275,6 @@ impl Inspector<'_> {
         let (Some(a), b) = (main, aux) else { return Err(InspectError::NoReport) };
         let mut layer = self.active;
         let items = |with_b: bool| -> Vec<ItemId> { std::iter::once(a).chain(b.filter(|_| with_b)).collect() };
-        let same_net = |a: ItemId, b: Option<ItemId>| match b {
-            Some(b) if is_connected(board, a) && is_connected(board, b) => a.net(board).unwrap_or(0) == b.net(board).unwrap_or(0),
-            _ => false,
-        };
         let mut page;
         match code {
             DrcCode::DiffPairUncoupledLengthTooLong => {
@@ -271,22 +295,9 @@ impl Inspector<'_> {
                 page.lines.push(String::new());
                 page.lines.push(format!("Resolved max uncoupled length: {}.", self.report_max(&constraint)));
             }
-            DrcCode::TextHeight | DrcCode::TextThickness => {
-                let (title, header, ty, word) = if code == DrcCode::TextHeight {
-                    ("Text Height", "Text height resolution for:", TextHeight, "height")
-                } else {
-                    ("Text Thickness", "Text thickness resolution for:", TextThickness, "thickness")
-                };
-                page = ReportPage::new(title);
-                self.report_header(&mut page.lines, header, &[a], None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
-                let constraint = self.eval(ty, Some(a), b, layer, &mut page.lines);
-                page.lines.push(String::new());
-                page.lines.push(format!("Resolved {word} constraints: min {}; max {}.", self.report_min(&constraint), self.report_max(&constraint)));
-            }
-            DrcCode::TrackWidth
+            DrcCode::TextHeight
+            | DrcCode::TextThickness
+            | DrcCode::TrackWidth
             | DrcCode::TrackAngle
             | DrcCode::TrackSegmentLength
             | DrcCode::ViaDiameter
@@ -294,6 +305,8 @@ impl Inspector<'_> {
             | DrcCode::DrillOutOfRange
             | DrcCode::MicroviaDrillOutOfRange => {
                 let (title, header, ty, word) = match code {
+                    DrcCode::TextHeight => ("Text Height", "Text height resolution for:", TextHeight, "height"),
+                    DrcCode::TextThickness => ("Text Thickness", "Text thickness resolution for:", TextThickness, "thickness"),
                     DrcCode::TrackWidth => ("Track Width", "Track width resolution for:", TrackWidth, "width"),
                     DrcCode::TrackAngle => ("Track Angle", "Track Angle resolution for:", TrackAngle, "angle"),
                     DrcCode::TrackSegmentLength => ("Track Segment Length", "Track segment length resolution for:", TrackSegmentLength, "segment length"),
@@ -301,68 +314,32 @@ impl Inspector<'_> {
                     DrcCode::AnnularWidth => ("Via Annulus", "Via annular width resolution for:", AnnularWidth, "annular width"),
                     _ => ("Hole Size", "Hole size resolution for:", HoleSize, "hole size"),
                 };
-                page = ReportPage::new(title);
-                self.report_header(&mut page.lines, header, &[a], None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
+                page = self.error_page(title, header, &[a], None);
                 let constraint = self.eval(ty, Some(a), b, layer, &mut page.lines);
                 page.lines.push(String::new());
                 page.lines.push(format!("Resolved {word} constraints: min {}; max {}.", self.report_min(&constraint), self.report_max(&constraint)));
             }
             DrcCode::ConnectionWidth => {
-                page = ReportPage::new("Connection Width");
-                self.report_header(&mut page.lines, "Connection width resolution for:", &items(true), None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
+                page = self.error_page("Connection Width", "Connection width resolution for:", &items(true), None);
                 let constraint = self.eval(ConnectionWidth, Some(a), b, layer, &mut page.lines);
                 page.lines.push(String::new());
                 page.lines.push(format!("Resolved min connection width: {}.", self.report_min(&constraint)));
             }
             DrcCode::HoleClearance => {
-                page = ReportPage::new("Hole Clearance");
-                self.report_header(&mut page.lines, "Hole clearance resolution for:", &items(true), None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
-                if same_net(a, b) {
-                    page.lines.push(String::new());
-                    page.lines.push("Items belong to the same net. Clearance is 0.".to_string());
-                } else {
-                    let constraint = self.eval(HoleClearance, Some(a), b, layer, &mut page.lines);
-                    page.lines.push(String::new());
-                    page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
-                }
-                page.lines.extend([String::new(), String::new(), String::new()]);
+                page = self.error_page("Hole Clearance", "Hole clearance resolution for:", &items(true), None);
+                self.report_net_clearance(&mut page.lines, HoleClearance, a, b, layer);
                 self.report_header(&mut page.lines, "Physical hole clearance resolution for:", &items(true), Some(layer));
-                let constraint = self.eval(PhysicalHoleClearance, Some(a), b, layer, &mut page.lines);
-                page.lines.push(String::new());
-                if !self.engine.has_rules_for_constraint_type(PhysicalHoleClearance) {
-                    page.lines.push("No 'physical_hole_clearance' constraints defined.".to_string());
-                } else {
-                    page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
-                }
+                self.report_physical_clearance(&mut page.lines, PhysicalHoleClearance, "physical_hole_clearance", a, b, layer);
             }
             DrcCode::DrilledHolesTooClose => {
-                page = ReportPage::new("Hole to Hole");
-                self.report_header(&mut page.lines, "Hole-to-hole clearance resolution for:", &items(true), None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
+                page = self.error_page("Hole to Hole", "Hole-to-hole clearance resolution for:", &items(true), None);
                 let constraint = self.eval(HoleToHole, Some(a), b, UNDEFINED_LAYER, &mut page.lines);
-                page.lines.push(String::new());
-                page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                self.report_min_clearance(&mut page.lines, &constraint);
             }
             DrcCode::EdgeClearance => {
-                page = ReportPage::new("Edge Clearance");
-                self.report_header(&mut page.lines, "Edge clearance resolution for:", &items(true), None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
+                page = self.error_page("Edge Clearance", "Edge clearance resolution for:", &items(true), None);
                 let constraint = self.eval(EdgeClearance, Some(a), b, layer, &mut page.lines);
-                page.lines.push(String::new());
-                page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                self.report_min_clearance(&mut page.lines, &constraint);
             }
             DrcCode::Clearance => {
                 let b_item = b;
@@ -378,35 +355,13 @@ impl Inspector<'_> {
                 } else if let Some(smd) = b_item.and_then(|b| (b.kicad_type(board) == PCB_PAD_T).then_some(b)).and_then(smd_layer) {
                     layer = smd;
                 }
-                page = ReportPage::new("Clearance");
-                self.report_header(&mut page.lines, "Clearance resolution for:", &items(true), Some(layer));
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
-                if same_net(a, b) {
-                    page.lines.push(String::new());
-                    page.lines.push("Items belong to the same net. Clearance is 0.".to_string());
-                } else {
-                    let constraint = self.eval(Clearance, Some(a), b, layer, &mut page.lines);
-                    page.lines.push(String::new());
-                    page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
-                }
-                page.lines.extend([String::new(), String::new(), String::new()]);
+                page = self.error_page("Clearance", "Clearance resolution for:", &items(true), Some(layer));
+                self.report_net_clearance(&mut page.lines, Clearance, a, b, layer);
                 self.report_header(&mut page.lines, "Physical clearance resolution for:", &items(true), Some(layer));
-                let constraint = self.eval(PhysicalClearance, Some(a), b, layer, &mut page.lines);
-                page.lines.push(String::new());
-                if !self.engine.has_rules_for_constraint_type(PhysicalClearance) {
-                    page.lines.push("No 'physical_clearance' constraints defined.".to_string());
-                } else {
-                    page.lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
-                }
+                self.report_physical_clearance(&mut page.lines, PhysicalClearance, "physical_clearance", a, b, layer);
             }
             DrcCode::AssertionFailure => {
-                page = ReportPage::new("Assertions");
-                self.report_header(&mut page.lines, "Assertions for:", &[a], None);
-                if self.compile_error {
-                    self.report_compile_error(&mut page.lines);
-                }
+                page = self.error_page("Assertions", "Assertions for:", &[a], None);
                 self.engine.process_assertions_reporting(self.board, a, &mut page.lines);
             }
             _ => return Err(InspectError::NoReport),

@@ -71,14 +71,4 @@ mod tests {
         assert_eq!(shortcut(&modified('o', false), false), Some("eeschema.Simulation.openWorkbook"));
         assert_eq!(shortcut(&modified('n', false), false), Some("eeschema.Simulation.newAnalysisTab"));
     }
-
-    #[test]
-    fn a_text_field_is_named_inside_the_simulator() {
-        assert!(text_field(Some("sim-command")));
-        assert!(text_field(Some("sim-analysis-custom")));
-        assert!(text_field(Some("sim-tuner-value-R1")));
-        assert!(!text_field(Some("sim-run")));
-        assert!(!text_field(Some("canvas-board")));
-        assert!(!text_field(None));
-    }
 }

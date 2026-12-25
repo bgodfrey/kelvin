@@ -119,7 +119,7 @@ pub(super) fn take_back(s: &mut State, m: &Move) {
     } else {
         let command = if s.ui.view == View::Footprint { "footprint_item.delete" } else { "item.delete" };
         let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
-        s.engine_call(Call { command: command.into(), args: json!({ "ids": ids }) });
+        s.run_command(command, json!({ "ids": ids }));
     }
     s.set_selection(HashSet::new());
 }
@@ -141,7 +141,7 @@ fn drop_where_shown(s: &mut State, m: &Move) {
     }
     let command = if s.ui.view == View::Footprint { "footprint_item.move" } else { "item.move" };
     let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
-    s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+    s.run_command(command, json!({ "ids": ids, "dx": dx, "dy": dy }));
 }
 
 fn positioned(s: &State, placing: &Placing, m: &Move, at: V2) -> Call {

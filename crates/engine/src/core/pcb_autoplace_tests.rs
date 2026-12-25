@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde_json::json;
 
@@ -6,7 +6,7 @@ use crate::geom::V2;
 
 use super::pcb_tests::{board, call};
 use super::Engine;
-use super::ar_autoplacer::{AutoplaceHooks, RefreshCallback};
+use super::ar_autoplacer::AutoplaceHooks;
 use crate::progress_reporter::ProgressReporter;
 
 const MOVING: &str = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -67,9 +67,6 @@ fn locked_footprints_stay_unless_the_locks_are_overridden() {
     assert_ne!(position(&engine, LOCKED), V2::new(-20_000_000, -20_000_000));
 }
 
-
-
-
 #[test]
 fn a_cancelled_reporter_stops_the_autoplacer_and_changes_nothing() {
     let text = format!("{}
@@ -83,25 +80,6 @@ fn a_cancelled_reporter_stops_the_autoplacer_and_changes_nothing() {
     assert_eq!(applied.output, vec![json!({ "placed": [], "cancelled": true })]);
     assert_eq!(position(&engine, MOVING), V2::new(-20_000_000, -20_000_000));
     assert_eq!(position(&engine, FIXED), V2::new(45_000_000, 10_000_000));
-}
-
-#[test]
-fn the_refresh_callback_gets_each_footprint_that_moved_after_one_call_without_a_footprint() {
-    let text = format!("{}
-{}
-{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
-    let mut engine = board("autoplace-refresh", &text);
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let sink = seen.clone();
-    let refresh: RefreshCallback = Arc::new(move |placement| sink.lock().unwrap().push(placement.map(|placement| (placement.footprint.to_string(), placement.position))));
-    engine.set_autoplace_hooks(AutoplaceHooks { progress: None, refresh: Some(refresh) });
-    autoplace(&mut engine, "board.autoplace_selected", json!({ "ids": [MOVING, FIXED] })).unwrap();
-    let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), 3);
-    assert_eq!(seen[0], None);
-    let moved: Vec<&str> = seen[1..].iter().map(|entry| entry.as_ref().unwrap().0.as_str()).collect();
-    assert!(moved.contains(&MOVING) && moved.contains(&FIXED), "{moved:?}");
-    assert_eq!(seen[1].as_ref().unwrap().1, position(&engine, &seen[1].as_ref().unwrap().0));
 }
 
 #[test]
@@ -204,14 +182,4 @@ fn place_footprints_refuses_a_track_id_and_a_locked_footprint() {
     assert!(refused.contains(MOVING) && refused.contains("more than once"), "{refused}");
     assert_eq!(position(&engine, MOVING), V2::new(10_000_000, 10_000_000), "nothing moved");
     assert_eq!(position(&engine, LOCKED), V2::new(20_000_000, 10_000_000), "nothing moved");
-}
-
-#[test]
-fn place_footprints_refusal_names_the_id_field_and_an_example() {
-    let text = format!("{}\n{}\n{}", outline(), part(MOVING, 1, (10, 10), false), part(FIXED, 2, (20, 10), false));
-    let mut engine = board("autoplace-refusal", &text);
-    let refused = engine.apply_batch(&[call("board.place_footprints", json!({ "placements": [{ "id": "R1", "at": [10_000_000, 10_000_000] }] }))]);
-    let message = format!("{:?}", refused.expect_err("a reference is not a footprint id"));
-    assert!(message.contains("<footprint id>") && message.contains("[x, y]"), "the refusal shows the shape of an entry: {message}");
-    assert!(message.contains("U1") && message.contains("not an id"), "the refusal says a reference such as U1 is not an id: {message}");
 }

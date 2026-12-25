@@ -134,63 +134,34 @@ fn line_points(world: &World<'_>, path: &ItemSet, idx: usize) -> Vec<(i32, i32)>
 
 #[test]
 fn tuning_path_pad_via_pad_cases() {
-    let cases: [(&str, fn()); 3] = [
-        ("topology_assemble_tuning_path_pad_via_pad_without_board_items", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = world(&resolver);
-            let ids = pad_via_pad(&mut world);
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = world(&resolver);
+    let ids = pad_via_pad(&mut world);
+    let topo = Topology::new(World::ROOT, Some(&iface));
+    let assemble = |items: &TuningBoardItems, start: ItemId| {
+        let (mut start_pad, mut end_pad) = (None, None);
+        let path = topo.assemble_tuning_path(&world, &iface, items, start, Some(&mut start_pad), Some(&mut end_pad));
+        (path, start_pad, end_pad)
+    };
 
-            let topo = Topology::new(World::ROOT, Some(&iface));
-            let mut start_pad = None;
-            let mut end_pad = None;
-            let path = topo.assemble_tuning_path(&world, &iface, &TuningBoardItems::default(), ids.s1, Some(&mut start_pad), Some(&mut end_pad));
+    let (path, start_pad, end_pad) = assemble(&TuningBoardItems::default(), ids.s1);
+    assert_eq!(path.items.len(), 3, "without board items");
+    assert_eq!(line_points(&world, &path, 0), vec![(0, 0), (3000000, 0)]);
+    assert!(matches!(path.items[1], SetEntry::Stored(id) if id == ids.via));
+    assert_eq!(line_points(&world, &path, 2), vec![(3000000, 0), (6000000, 0)]);
+    assert_eq!((start_pad, end_pad), (None, None));
 
-            assert_eq!(path.items.len(), 3);
-            assert_eq!(line_points(&world, &path, 0), vec![(0, 0), (3000000, 0)]);
-            assert!(matches!(path.items[1], SetEntry::Stored(id) if id == ids.via));
-            assert_eq!(line_points(&world, &path, 2), vec![(3000000, 0), (6000000, 0)]);
-            assert_eq!((start_pad, end_pad), (None, None));
-        }),
-        ("topology_assemble_tuning_path_pad_via_pad_clips_into_pads_and_via", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = world(&resolver);
-            let ids = pad_via_pad(&mut world);
+    let (path, start_pad, end_pad) = assemble(&board_items(), ids.s1);
+    assert_eq!((start_pad, end_pad), (Some(ids.pad_a), Some(ids.pad_b)), "clips into the pads and the via");
+    assert_eq!(path.items.len(), 3);
+    assert_eq!(line_points(&world, &path, 0), vec![(0, 0), (500000, 0), (2750000, 0), (3000000, 0)]);
+    assert!(matches!(path.items[1], SetEntry::Stored(id) if id == ids.via));
+    assert_eq!(line_points(&world, &path, 2), vec![(3000000, 0), (3250000, 0), (5500000, 0), (6000000, 0)]);
 
-            let topo = Topology::new(World::ROOT, Some(&iface));
-            let mut start_pad = None;
-            let mut end_pad = None;
-            let path = topo.assemble_tuning_path(&world, &iface, &board_items(), ids.s1, Some(&mut start_pad), Some(&mut end_pad));
-
-            assert_eq!((start_pad, end_pad), (Some(ids.pad_a), Some(ids.pad_b)));
-            assert_eq!(path.items.len(), 3);
-            assert_eq!(line_points(&world, &path, 0), vec![(0, 0), (500000, 0), (2750000, 0), (3000000, 0)]);
-            assert!(matches!(path.items[1], SetEntry::Stored(id) if id == ids.via));
-            assert_eq!(line_points(&world, &path, 2), vec![(3000000, 0), (3250000, 0), (5500000, 0), (6000000, 0)]);
-        }),
-        ("topology_assemble_tuning_path_starts_from_via", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = world(&resolver);
-            let ids = pad_via_pad(&mut world);
-
-            let topo = Topology::new(World::ROOT, Some(&iface));
-            let mut start_pad = None;
-            let mut end_pad = None;
-            let path = topo.assemble_tuning_path(&world, &iface, &board_items(), ids.via, Some(&mut start_pad), Some(&mut end_pad));
-
-            let pads = BTreeSet::from([start_pad, end_pad]);
-            assert_eq!(pads, BTreeSet::from([Some(ids.pad_a), Some(ids.pad_b)]));
-            assert_eq!(path.items.len(), 3);
-        }),
-    ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    let (path, start_pad, end_pad) = assemble(&board_items(), ids.via);
+    assert_eq!(BTreeSet::from([start_pad, end_pad]), BTreeSet::from([Some(ids.pad_a), Some(ids.pad_b)]), "starts from the via");
+    assert_eq!(path.items.len(), 3);
 }
 
 #[test]

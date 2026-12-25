@@ -30,6 +30,10 @@ fn project_document() -> ct::DocumentSpecifier {
     ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeProject as i32, project: None, identifier: None }
 }
 
+pub(super) fn other_board(document: &ct::DocumentSpecifier) -> ct::DocumentSpecifier {
+    ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() }
+}
+
 pub(super) fn pcb_document(snapshot: &Snapshot) -> ct::DocumentSpecifier {
     let name = snapshot.path.file_name().expect("a board file").to_string_lossy().into_owned();
     ct::DocumentSpecifier {

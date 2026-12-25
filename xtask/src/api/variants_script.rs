@@ -6,7 +6,7 @@ use kelvin_api::kiapi::common::{ApiResponse, ApiStatusCode};
 use kelvin_api::nng::RequestClient;
 use kelvin_api::server::ApiServer;
 
-use super::common_script::pcb_document;
+use super::common_script::{other_board, pcb_document};
 use super::{error, ok, request, with_server, Snapshot, Tally};
 
 const DEFAULT_NAME: &str = "< Default >";
@@ -17,7 +17,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         tally.response(name, label, &got, &expected);
     };
     let document = pcb_document(snapshot);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let original: Vec<(String, String)> = with_server(shared, |api| {
         api.engine.design().board.as_ref().expect("a board").1.variants.iter().map(|variant| (variant.name.clone(), variant.description.clone())).collect()
     });

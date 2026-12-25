@@ -164,10 +164,6 @@ impl Footprint {
 }
 
 impl FootprintVariant {
-    pub fn has_field_value(&self, name: &str) -> bool {
-        self.fields.contains_key(name)
-    }
-
     pub fn get_field_value(&self, name: &str) -> &str {
         self.fields.get(name).map_or("", String::as_str)
     }

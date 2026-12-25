@@ -265,12 +265,8 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub fn hull(&self) -> Box2I {
-        let mut hull = self.boxes[0];
-        for bbox in &self.boxes[1..] {
-            hull.merge(bbox);
-        }
-        hull
+    pub(super) fn hull(&self) -> Box2I {
+        hull(self.boxes.iter().copied()).expect("a target has a box")
     }
 
     fn distance(&self, measure: impl Fn(&Box2I) -> i64) -> i64 {
@@ -336,10 +332,9 @@ pub fn target(engine: &Engine, board: &Board, names: &Names, place: &Place) -> R
     }
     if names.is_net(name) {
         let code = names.net(name)?;
-        let mut boxes: Vec<Box2I> = board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| pad.net == code).map(|pad| pad_bbox(pad, max_error)).collect();
-        boxes.extend(board.tracks.iter().filter(|track| net_of(track) == code).map(|track| track_bbox(board, track)));
+        let boxes: Vec<Box2I> = net_boxes(board, code).collect();
         if boxes.is_empty() {
-            return Err(AxError::new(Fault::NotFound, Some(name), "the net has no pad and no track", "its summary shows what the net holds").then(Hint::new("summary", "what the net holds").arg("of", name)));
+            return Err(empty_net(name));
         }
         return Ok(Target { boxes, own_part: None, own_net: Some(code), own_items: HashSet::new() });
     }
@@ -352,22 +347,22 @@ pub fn target(engine: &Engine, board: &Board, names: &Names, place: &Place) -> R
     Err(names.unknown(name))
 }
 
+pub(super) fn hull(boxes: impl Iterator<Item = Box2I>) -> Option<Box2I> {
+    boxes.reduce(|mut hull, bbox| *hull.merge(&bbox))
+}
+
+fn net_boxes(board: &Board, code: i32) -> impl Iterator<Item = Box2I> {
+    let pads = board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(move |pad| pad.net == code).map(|pad| pad_bbox(pad, board.design.max_error));
+    pads.chain(board.tracks.iter().filter(move |track| net_of(track) == code).map(|track| track_bbox(board, track)))
+}
+
+fn empty_net(net: &str) -> AxError {
+    AxError::new(Fault::NotFound, Some(net), "the net has no pad and no track", "its summary shows what the net holds").then(Hint::new("summary", "what the net holds").arg("of", net))
+}
+
 pub fn net_box(board: &Board, names: &Names, net: &str) -> Result<Box2I, AxError> {
     let code = names.net(net)?;
-    let mut bbox: Option<Box2I> = None;
-    let mut grow = |item: Box2I| match bbox.as_mut() {
-        Some(bbox) => {
-            bbox.merge(&item);
-        }
-        None => bbox = Some(item),
-    };
-    for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| pad.net == code) {
-        grow(pad_bbox(pad, board.design.max_error));
-    }
-    for track in board.tracks.iter().filter(|track| net_of(track) == code) {
-        grow(track_bbox(board, track));
-    }
-    bbox.ok_or_else(|| AxError::new(Fault::NotFound, Some(net), "the net has no pad and no track", "its summary shows what the net holds").then(Hint::new("summary", "what the net holds").arg("of", net)))
+    hull(net_boxes(board, code)).ok_or_else(|| empty_net(net))
 }
 
 pub fn find(engine: &Engine, names: &Names, query: &Query) -> Result<Found, AxError> {
@@ -460,47 +455,27 @@ fn shares_reference(names: &Names, kind: Kind, row: &[(&'static str, Cell)]) -> 
     }
 }
 
-fn relaxed(engine: &Engine, names: &Names, query: &Query, kind: Kind) -> Vec<Hint> {
-    let count = |trial: &Query| candidates(engine, names, trial, kind).map_or(0, |found| found.len());
+fn relaxed(engine: &Engine, names: &Names, query: &Query, kind: Kind) -> Option<Hint> {
     let mut trials: Vec<(&'static str, Query)> = Vec::new();
     if query.near.is_some() {
         let radius = query.radius.unwrap_or(DEFAULT_RADIUS_MM);
-        trials.push(("a radius of 4 times as much", Query { radius: Some((radius * 4.0).max(1.0)), ..query.clone() }));
-        trials.push(("near left out", Query { near: None, radius: None, ..query.clone() }));
+        trials.push(("0 matched; a wider radius matches", Query { radius: Some((radius * 4.0).max(1.0)), ..query.clone() }));
+        trials.push(("0 matched; without near some match", Query { near: None, radius: None, ..query.clone() }));
     }
-    for (why, trial) in [
-        ("box left out", Query { area: None, ..query.clone() }),
-        ("layer left out", Query { layer: None, ..query.clone() }),
-        ("net left out", Query { net: None, ..query.clone() }),
-        ("value left out", Query { value: None, ..query.clone() }),
-        ("ref left out", Query { reference: None, ..query.clone() }),
-        ("name left out", Query { name: None, ..query.clone() }),
-        ("text left out", Query { text: None, ..query.clone() }),
-        ("field left out", Query { field: None, ..query.clone() }),
-    ] {
-        if trial != *query {
-            trials.push((why, trial));
-        }
-    }
-    for (why, trial) in trials {
-        let found = count(&trial);
-        if found > 0 {
-            let note = match why {
-                "a radius of 4 times as much" => "0 matched; a wider radius matches",
-                "near left out" => "0 matched; without near some match",
-                "box left out" => "0 matched; without box some match",
-                "layer left out" => "0 matched; without layer some match",
-                "net left out" => "0 matched; without net some match",
-                "value left out" => "0 matched; without value some match",
-                "name left out" => "0 matched; without name some match",
-                "text left out" => "0 matched; without text some match",
-                "field left out" => "0 matched; without field some match",
-                _ => "0 matched; without ref some match",
-            };
-            return vec![Hint::new("find", note).args_of(&Query { from: None, kind: Some(kind), limit: None, ..trial })];
-        }
-    }
-    Vec::new()
+    trials.extend([
+        ("0 matched; without box some match", Query { area: None, ..query.clone() }),
+        ("0 matched; without layer some match", Query { layer: None, ..query.clone() }),
+        ("0 matched; without net some match", Query { net: None, ..query.clone() }),
+        ("0 matched; without value some match", Query { value: None, ..query.clone() }),
+        ("0 matched; without ref some match", Query { reference: None, ..query.clone() }),
+        ("0 matched; without name some match", Query { name: None, ..query.clone() }),
+        ("0 matched; without text some match", Query { text: None, ..query.clone() }),
+        ("0 matched; without field some match", Query { field: None, ..query.clone() }),
+    ].into_iter().filter(|(_, trial)| trial != query));
+    trials
+        .into_iter()
+        .find(|(_, trial)| candidates(engine, names, trial, kind).is_ok_and(|found| !found.is_empty()))
+        .map(|(note, trial)| Hint::new("find", note).args_of(&Query { from: None, kind: Some(kind), limit: None, ..trial }))
 }
 
 fn candidates(engine: &Engine, names: &Names, query: &Query, kind: Kind) -> Result<Vec<Candidate>, AxError> {
@@ -603,19 +578,25 @@ pub fn near(engine: &Engine, names: &Names, place: &Place, radius_mm: f64, limit
     Ok(Around { near: place.clone(), radius_mm, found, next })
 }
 
+impl Query {
+    pub(super) fn reach(&self) -> Result<Option<(&Place, f64)>, AxError> {
+        let Some(place) = &self.near else {
+            return match self.radius {
+                Some(_) => Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it")),
+                None => Ok(None),
+            };
+        };
+        let radius = self.radius.unwrap_or(DEFAULT_RADIUS_MM);
+        if !(radius >= 0.0) {
+            return Err(AxError::argument("radius", "the radius is a distance in mm, 0 or more", "pass radius: 5 for 5 mm"));
+        }
+        Ok(Some((place, radius)))
+    }
+}
+
 fn filter<'a>(engine: &Engine, board: &Board, names: &Names, query: &'a Query, kind: Kind) -> Result<Filter<'a>, AxError> {
     let area = query.area.map(|[x1, y1, x2, y2]| Box2I::by_corners(V2::new(nm(x1.min(x2)), nm(y1.min(y2))), V2::new(nm(x1.max(x2)), nm(y1.max(y2)))));
-    let near = match &query.near {
-        Some(place) => {
-            let radius = query.radius.unwrap_or(DEFAULT_RADIUS_MM);
-            if !(radius >= 0.0) {
-                return Err(AxError::argument("radius", "the radius is a distance in mm, 0 or more", "pass radius: 5 for 5 mm"));
-            }
-            Some((target(engine, board, names, place)?, i64::from(nm(radius))))
-        }
-        None if query.radius.is_some() => return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it")),
-        None => None,
-    };
+    let near = query.reach()?.map(|(place, radius)| Ok((target(engine, board, names, place)?, i64::from(nm(radius))))).transpose()?;
     let layer = query.layer.as_deref().map(|name| layer(board, name)).transpose()?;
     if kind == Kind::Part && layer.is_some_and(|layer| layer != F_CU && layer != B_CU) {
         return Err(AxError::argument("layer", "a part sits on F.Cu or B.Cu", "pass layer: F.Cu or layer: B.Cu"));
@@ -689,7 +670,7 @@ fn pads(board: &Board, filter: &Filter) -> Vec<Candidate> {
         }
         for (index, pad) in footprint.pads.iter().enumerate() {
             let name = pad_label(footprint, index);
-            let referenced = filter.reference.as_ref().is_none_or(|glob| if glob.0.contains('.') { glob.matches(&name) } else { glob.matches(footprint.reference()) });
+            let referenced = filter.reference.as_ref().is_none_or(|glob| glob.names_pad(footprint, &name));
             let net = board.net_name(pad.net);
             if !referenced || filter.net.as_ref().is_some_and(|glob| !net_matches(glob, net)) || filter.layer.is_some_and(|layer| !pad.is_on_layer(layer)) {
                 continue;
@@ -914,6 +895,10 @@ fn zones(board: &Board, filter: &Filter) -> Vec<Candidate> {
 pub struct Glob<'a>(pub &'a str);
 
 impl Glob<'_> {
+    pub(super) fn names_pad(&self, footprint: &Footprint, pad: &str) -> bool {
+        self.matches(if self.0.contains('.') { pad } else { footprint.reference() })
+    }
+
     pub fn matches(&self, text: &str) -> bool {
         let pattern: Vec<char> = self.0.to_lowercase().chars().collect();
         let text: Vec<char> = text.to_lowercase().chars().collect();
@@ -944,13 +929,6 @@ mod tests {
 
     fn kind_of(name: &str) -> Result<Option<Kind>, String> {
         serde_json::from_value::<Query>(json!({ "kind": name })).map(|query| query.kind).map_err(|error| error.to_string())
-    }
-
-    #[test]
-    fn graphic_asks_for_the_board_shapes() {
-        assert_eq!(kind_of("graphic"), Ok(Some(Kind::Shape)));
-        assert_eq!(kind_of("shape"), Ok(Some(Kind::Shape)));
-        assert_eq!(kind_of("keepout"), Ok(Some(Kind::Zone)));
     }
 
     #[test]

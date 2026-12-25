@@ -162,10 +162,8 @@ impl PcbIoPads<'_> {
     pub(super) fn get_mapped_layer(&self, pads_layer: i32) -> PcbLayerId {
         for info in &self.layer_infos {
             if info.pads_layer_num == pads_layer {
-                if let Some(layer) = self.layer_map.get(&info.name) {
-                    if *layer != UNDEFINED_LAYER {
-                        return *layer;
-                    }
+                if let Some(layer) = self.layer_map.get(&info.name) && *layer != UNDEFINED_LAYER {
+                    return *layer;
                 }
                 return self.layer_mapper.get_auto_map_layer(pads_layer, info.layer_type);
             }
@@ -526,54 +524,43 @@ impl PcbIoPads<'_> {
         let parser = self.parser;
 
         for polyline in &parser.board_outlines {
-            let pts = &polyline.points;
+            self.add_polyline(&polyline.points, polyline.closed, polyline.width, EDGE_CUTS);
+        }
+    }
 
-            if pts.len() < 2 {
+    fn add_polyline(&mut self, pts: &[pads::ArcPoint], closed: bool, width: f64, layer: PcbLayerId) {
+        for pair in pts.windows(2) {
+            let (p1, p2) = (&pair[0], &pair[1]);
+
+            if (p1.x - p2.x).abs() < 0.001 && (p1.y - p2.y).abs() < 0.001 {
                 continue;
             }
 
-            for i in 0..pts.len() - 1 {
-                let (p1, p2) = (&pts[i], &pts[i + 1]);
+            self.add_segment(p1, p2, width, layer);
+        }
 
-                if (p1.x - p2.x).abs() < 0.001 && (p1.y - p2.y).abs() < 0.001 {
-                    continue;
-                }
+        if closed && pts.len() > 2 {
+            let (p_last, p_first) = (&pts[pts.len() - 1], &pts[0]);
 
-                let mut shape = Shape::new(ShapeType::Segment);
-
-                if p2.is_arc {
-                    self.set_pcb_shape_arc(&mut shape, p1, p2);
-                } else {
-                    shape.base.start = V2 { x: self.scale_coord(p1.x, true), y: self.scale_coord(p1.y, false) };
-                    shape.base.end = V2 { x: self.scale_coord(p2.x, true), y: self.scale_coord(p2.y, false) };
-                }
-
-                shape.base.stroke.width = self.scale_size(polyline.width);
-                shape.set_layer(EDGE_CUTS);
-                self.board.drawings.push(Drawing::Shape(shape));
-            }
-
-            if polyline.closed && pts.len() > 2 {
-                let (p_last, p_first) = (&pts[pts.len() - 1], &pts[0]);
-
-                let needs_closing = (p_last.x - p_first.x).abs() > 0.001 || (p_last.y - p_first.y).abs() > 0.001;
-
-                if needs_closing {
-                    let mut shape = Shape::new(ShapeType::Segment);
-
-                    if p_first.is_arc {
-                        self.set_pcb_shape_arc(&mut shape, p_last, p_first);
-                    } else {
-                        shape.base.start = V2 { x: self.scale_coord(p_last.x, true), y: self.scale_coord(p_last.y, false) };
-                        shape.base.end = V2 { x: self.scale_coord(p_first.x, true), y: self.scale_coord(p_first.y, false) };
-                    }
-
-                    shape.base.stroke.width = self.scale_size(polyline.width);
-                    shape.set_layer(EDGE_CUTS);
-                    self.board.drawings.push(Drawing::Shape(shape));
-                }
+            if (p_last.x - p_first.x).abs() > 0.001 || (p_last.y - p_first.y).abs() > 0.001 {
+                self.add_segment(p_last, p_first, width, layer);
             }
         }
+    }
+
+    fn add_segment(&mut self, p1: &pads::ArcPoint, p2: &pads::ArcPoint, width: f64, layer: PcbLayerId) {
+        let mut shape = Shape::new(ShapeType::Segment);
+
+        if p2.is_arc {
+            self.set_pcb_shape_arc(&mut shape, p1, p2);
+        } else {
+            shape.base.start = V2 { x: self.scale_coord(p1.x, true), y: self.scale_coord(p1.y, false) };
+            shape.base.end = V2 { x: self.scale_coord(p2.x, true), y: self.scale_coord(p2.y, false) };
+        }
+
+        shape.base.stroke.width = self.scale_size(width);
+        shape.set_layer(layer);
+        self.board.drawings.push(Drawing::Shape(shape));
     }
 
     fn load_dimensions(&mut self) {
@@ -744,51 +731,7 @@ impl PcbIoPads<'_> {
                 continue;
             }
 
-            if pts.len() < 2 {
-                continue;
-            }
-
-            for i in 0..pts.len() - 1 {
-                let (p1, p2) = (&pts[i], &pts[i + 1]);
-
-                if (p1.x - p2.x).abs() < 0.001 && (p1.y - p2.y).abs() < 0.001 {
-                    continue;
-                }
-
-                let mut shape = Shape::new(ShapeType::Segment);
-
-                if p2.is_arc {
-                    self.set_pcb_shape_arc(&mut shape, p1, p2);
-                } else {
-                    shape.base.start = V2 { x: self.scale_coord(p1.x, true), y: self.scale_coord(p1.y, false) };
-                    shape.base.end = V2 { x: self.scale_coord(p2.x, true), y: self.scale_coord(p2.y, false) };
-                }
-
-                shape.base.stroke.width = self.scale_size(graphic.width);
-                shape.set_layer(graphic_layer);
-                self.board.drawings.push(Drawing::Shape(shape));
-            }
-
-            if graphic.closed && pts.len() > 2 {
-                let (p_last, p_first) = (&pts[pts.len() - 1], &pts[0]);
-
-                let needs_closing = (p_last.x - p_first.x).abs() > 0.001 || (p_last.y - p_first.y).abs() > 0.001;
-
-                if needs_closing {
-                    let mut shape = Shape::new(ShapeType::Segment);
-
-                    if p_first.is_arc {
-                        self.set_pcb_shape_arc(&mut shape, p_last, p_first);
-                    } else {
-                        shape.base.start = V2 { x: self.scale_coord(p_last.x, true), y: self.scale_coord(p_last.y, false) };
-                        shape.base.end = V2 { x: self.scale_coord(p_first.x, true), y: self.scale_coord(p_first.y, false) };
-                    }
-
-                    shape.base.stroke.width = self.scale_size(graphic.width);
-                    shape.set_layer(graphic_layer);
-                    self.board.drawings.push(Drawing::Shape(shape));
-                }
-            }
+            self.add_polyline(pts, graphic.closed, graphic.width, graphic_layer);
         }
     }
 

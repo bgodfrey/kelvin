@@ -1,12 +1,12 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_library.cpp, eeschema/sim/sim_library_spice.cpp and
 // eeschema/sim/spice_library_parser.cpp.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::model::SimModel;
 use super::spice_grammar::{Rule, parse_source};
-use super::{Reporter, Severity, SimError};
+use super::{Reporter, Severity, SimError, files};
 
 pub const LIBRARY_FIELD: &str = "Sim.Library";
 pub const NAME_FIELD: &str = "Sim.Name";
@@ -68,10 +68,10 @@ impl SimLibrary {
 }
 
 pub fn safe_read_file(file_path: &str) -> Result<String, SimError> {
-    if !std::path::Path::new(file_path).is_file() {
+    if !files::is_file(Path::new(file_path)) {
         return Err(SimError(format!("File '{file_path}' does not exist.")));
     }
-    let bytes = std::fs::read(file_path).map_err(|_| SimError(format!("Cannot open file '{file_path}'.")))?;
+    let bytes = files::read(Path::new(file_path)).map_err(|_| SimError(format!("Cannot open file '{file_path}'.")))?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(if cfg!(windows) { text.replace("\r\n", "\n") } else { text })
 }
@@ -90,7 +90,7 @@ fn library_selector(rule: Rule) -> bool {
 }
 
 fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, queue: &mut Vec<(String, String)>, including: &mut Vec<PathBuf>) {
-    let identity = std::fs::canonicalize(file_path).unwrap_or_else(|_| PathBuf::from(file_path));
+    let identity = files::identity(Path::new(file_path));
     if including.contains(&identity) {
         reporter.report(&format!("File '{file_path}' includes itself."), Severity::Error);
         return;

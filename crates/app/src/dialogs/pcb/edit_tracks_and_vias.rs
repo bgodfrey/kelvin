@@ -5,7 +5,7 @@ use kelvin_engine::pcb::via_protection;
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, filled, on};
 use crate::shell::palette::form::Form;
 
 const EMPTY: &str = "Empty: leave unchanged.";
@@ -42,24 +42,13 @@ static CONTROLS: [Control; 18] = [
 ];
 
 pub static EDIT_TRACKS_AND_VIAS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Set Track and Via Properties",
     command: "board.edit_tracks_and_vias",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Apply and Close",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -71,12 +60,8 @@ fn shown(values: &Values, name: &str) -> bool {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| *name != "selected_only") {
-        if let Some(value) = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some("")) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    args.extend(filled(values, CONTROLS.iter().map(|control| control.def.name).filter(|name| *name != "selected_only")));
+    if on(values, "selected_only") {
         args.insert("selection".into(), json!(form.ids));
     }
     args

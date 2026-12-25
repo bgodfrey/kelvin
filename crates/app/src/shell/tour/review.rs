@@ -83,7 +83,7 @@ impl State {
         self.agent_bar.edit_at = 0;
         self.agent_bar.preview_off = None;
         let (reply, _) = std::sync::mpsc::channel();
-        self.propose(0, calls, None, None, reply);
+        self.propose(0, calls, None, None, reply.into());
     }
 
     pub(super) fn tour_copper(&self) -> (usize, i64) {

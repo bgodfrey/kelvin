@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_canvas/eda_3d_canvas.cpp (DoRePaint): the GPU side of the 3D view, which draws
 // the board before the interface pass and puts the picture into the slot of the 3D view.
 
+use std::sync::{Arc, Weak};
+
 use kelvin_app::canvas::slot_rect;
 use kelvin_render::CompositeTarget;
 use kelvin_render::model3d::canvas::Canvas3d;
-use kelvin_render::model3d::pbr::{Backdrop, ModelArrays, StudioCanvas, View};
+use kelvin_render::model3d::pbr::{Backdrop, ModelArrays, StudioCanvas, StudioScene, View};
 use rune::compose::{DeviceKey, Frame};
 use rune::render::EffectSite;
 
@@ -12,12 +14,43 @@ use super::MARK;
 use super::preview::PREVIEW_MARK;
 use crate::shell::State;
 
+#[derive(Default)]
+pub(super) struct ShownScene(Weak<StudioScene>);
+
+impl ShownScene {
+    pub(super) fn replace(&mut self, scene: &Arc<StudioScene>) -> bool {
+        let new = !std::ptr::eq(self.0.as_ptr(), Arc::as_ptr(scene));
+        if new {
+            self.0 = Arc::downgrade(scene);
+        }
+        new
+    }
+}
+
 struct Gpu {
     key: DeviceKey,
     canvas: Canvas3d,
     studio: Option<StudioCanvas>,
-    generation: u64,
-    marked: (usize, u64),
+    scene: ShownScene,
+    marked: Option<Option<Arc<Vec<kelvin_render::model3d::marks::Sheet>>>>,
+}
+
+impl Gpu {
+    fn new(key: DeviceKey, device: &wgpu::Device) -> Gpu {
+        Gpu { key, canvas: Canvas3d::new(device), studio: None, scene: ShownScene::default(), marked: None }
+    }
+
+    fn show_scene(&mut self, scene: &Arc<StudioScene>) -> bool {
+        if !self.scene.replace(scene) {
+            return false;
+        }
+        self.canvas.reset_scene();
+        if let Some(studio) = &mut self.studio {
+            studio.reset_scene();
+        }
+        self.marked = None;
+        true
+    }
 }
 
 #[derive(Default)]
@@ -47,13 +80,10 @@ impl Viewer3dGpu {
         let preview = &mut f.rt.state.viewer3d.preview;
         let Some(built) = &preview.built else { return };
         if self.preview.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0, marked: (0, 0) });
+            self.preview = Some(Gpu::new(key, device));
         }
         let gpu = self.preview.as_mut().expect("made above");
-        if gpu.generation != preview.generation {
-            gpu.canvas.reset_scene();
-            gpu.generation = preview.generation;
-        }
+        gpu.show_scene(&built.studio);
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
         preview.scale = scale;
         preview.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
@@ -71,16 +101,11 @@ impl Viewer3dGpu {
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0, marked: (0, 0) });
+            self.gpu = Some(Gpu::new(key, device));
         }
         let gpu = self.gpu.as_mut().expect("made above");
-        if gpu.generation != viewer.generation {
-            gpu.canvas.reset_scene();
-            if let Some(studio) = &mut gpu.studio {
-                studio.reset_scene();
-            }
+        if gpu.show_scene(&built.studio) {
             viewer.studio_gpu = None;
-            gpu.generation = viewer.generation;
         }
         let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
         viewer.scale = f.rt.env.scale;
@@ -92,10 +117,10 @@ impl Viewer3dGpu {
         }
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
         viewer.gizmo.set_axis_colors(axes);
-        let marks = (viewer.xray_marks.as_ref().map_or(0, |marks| std::sync::Arc::as_ptr(marks) as usize), viewer.generation);
-        if gpu.marked != marks {
+        let same = gpu.marked.as_ref().is_some_and(|shown| shown.as_ref().map(Arc::as_ptr) == viewer.xray_marks.as_ref().map(Arc::as_ptr));
+        if !same {
             gpu.canvas.set_marks(device, queue, &built.adapter, viewer.xray_marks.as_ref().map_or(&[], |marks| marks.as_slice()));
-            gpu.marked = marks;
+            gpu.marked = Some(viewer.xray_marks.clone());
         }
         gpu.canvas.aim_marks(&viewer.camera);
         if viewer.cfg.render_engine != 0 {

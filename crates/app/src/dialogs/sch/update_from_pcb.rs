@@ -1,12 +1,10 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_update_from_pcb.cpp (DIALOG_UPDATE_FROM_PCB: the options, the dry run, the update, the report).
 
-use kelvin_engine::core::{ArgDef, ArgKind, Call};
-use serde_json::Value;
+use kelvin_engine::core::{ArgDef, ArgKind};
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, dry_run};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
-use crate::shell::feedback::Kind;
 
 static CONTROLS: [Control; 10] = [
     Control::new(ArgDef::new("relink_footprints", ArgKind::Bool, "").default("false"), "Re-link footprints to schematic symbols based on their reference designators", "Options"),
@@ -23,7 +21,7 @@ static CONTROLS: [Control; 10] = [
     Control::new(ArgDef::new("allow_unconstrained_pin_swaps", ArgKind::Bool, "").default("false"), "Allow unconstrained pin swaps", ""),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Perform dry run", press: dry_run }];
+static BUTTONS: [Button; 1] = [Button { label: "Perform dry run", press: report_dry_run }];
 
 pub static UPDATE_FROM_PCB: Dialog = Dialog {
     report: "Changes to Be Applied",
@@ -31,38 +29,21 @@ pub static UPDATE_FROM_PCB: Dialog = Dialog {
     title: "Update Schematic from PCB",
     command: "schematic.update_from_board",
     controls: &CONTROLS,
-    args,
-    renamed: &[],
     shown: |_, name| name != "allow_unconstrained_pin_swaps",
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update Schematic",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn load(s: &State, form: &mut Form) {
     form.toggle("allow_unconstrained_pin_swaps", s.ui.eeschema.input_allow_unconstrained_pin_swaps);
 }
 
-fn args(values: &Values, _: &Form) -> Values {
-    values.clone()
-}
-
-fn dry_run(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut args = form.values();
-    args.insert("dry_run".into(), Value::Bool(true));
-    let result = s.engine_apply(Call { command: "schematic.update_from_board".into(), args: Value::Object(args) });
-    if let Err(error) = result {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
+fn report_dry_run(s: &mut State) {
+    if dry_run(s) {
+        form::record_messages(s);
+        form::check(s);
     }
-    form::record_messages(s);
-    form::check(s);
 }

@@ -418,17 +418,18 @@ impl ConnectivityData {
     }
 
     pub fn ratsnest_for_component(&self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
-        let pads: BTreeSet<ItemRef> =
-            (0..board.footprints[footprint].pads.len()).map(|p| ItemRef::Pad { footprint: footprint as u32, pad: p as u32 }).collect();
-        let nets: BTreeSet<i32> = pads.iter().map(|&p| board.item_net(p)).collect();
-        self.clean_edges(nets).into_iter().filter(|e| pads.contains(&e.source) || pads.contains(&e.target)).collect()
+        self.ratsnest_of_pads(board, footprint, |source, target| source || target)
     }
 
     pub fn ratsnest_for_component_external(&self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
+        self.ratsnest_of_pads(board, footprint, |source, target| source != target)
+    }
+
+    fn ratsnest_of_pads(&self, board: &Board, footprint: usize, wanted: impl Fn(bool, bool) -> bool) -> Vec<UnconnectedEdge> {
         let pads: BTreeSet<ItemRef> =
             (0..board.footprints[footprint].pads.len()).map(|p| ItemRef::Pad { footprint: footprint as u32, pad: p as u32 }).collect();
         let nets: BTreeSet<i32> = pads.iter().map(|&p| board.item_net(p)).collect();
-        self.clean_edges(nets).into_iter().filter(|e| pads.contains(&e.source) != pads.contains(&e.target)).collect()
+        self.clean_edges(nets).into_iter().filter(|e| wanted(pads.contains(&e.source), pads.contains(&e.target))).collect()
     }
 
     fn clean_edges(&self, nets: impl IntoIterator<Item = i32>) -> Vec<UnconnectedEdge> {
@@ -504,8 +505,7 @@ impl ConnectivityData {
 
     pub fn connected_items_clean(&self, board: &Board, item: ItemRef, ignore_nets: bool, exclude_zones: bool) -> Vec<ItemRef> {
         let (mode, net) = connected_items_search(board, item, ignore_nets);
-        let clusters = self.algo.search_clean_clusters(board, mode, exclude_zones, net);
-        self.items_of_clusters_holding(&clusters, item)
+        self.algo.clean_cluster_parents(item, mode, exclude_zones, net)
     }
 
     fn items_of_clusters_holding(&self, clusters: &[CnCluster], item: ItemRef) -> Vec<ItemRef> {

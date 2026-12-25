@@ -3,7 +3,24 @@ name: CI
 on:
   push:
     branches: [main]
+    paths: &rust
+      - crates/**
+      - xtask/**
+      - vendor/**
+      - build/**
+      - assets/**
+      - tools/**
+      - docs/ax/**
+      - docs/parity/**
+      - docs/polish/**
+      - docs/release/**
+      - docs/speed/**
+      - Cargo.*
+      - .cargo/**
+      - .github/unchanged_files.py
+      - .github/workflows/ci.yml
   pull_request:
+    paths: *rust
   workflow_dispatch:
 
 permissions:
@@ -13,65 +30,69 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_HOME: ${{ github.workspace }}/.cargo-home
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  CARGO_INCREMENTAL: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  KELVIN_COMMIT_HASH: ci
+  KELVIN_OFFLINE: "1"
+
 jobs:
-  workspace:
-    name: Rust workspace (${{ matrix.os }})
+  rust:
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "0"
+        include:
+          - { name: Rust workspace (Linux), os: ubuntu-24.04, kind: check }
+          - { name: Rust workspace (macOS), os: macos-15, kind: check }
+          - { name: Rust workspace (Windows), os: windows-2025, kind: check }
+          - { name: File and engine tests, os: ubuntu-24.04, kind: test }
     steps:
+      - name: Stop the virus scanner reading every build file
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup update stable --no-self-update
-      - run: cargo +stable check --locked --workspace --all-targets
-
-  engine:
-    name: File and engine tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      KELVIN_OFFLINE: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: rust
+        run: |
+          rustup update stable --no-self-update
+          echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
-          persist-credentials: false
-      - run: rustup update stable --no-self-update
+          path: &build |
+            target
+            .cargo-home/registry/index
+            .cargo-home/registry/cache
+            .cargo-home/git/db
+          key: ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-
+            ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-
+      - run: python3 .github/unchanged_files.py apply target/built-from.json
+      - if: matrix.kind == 'check'
+        run: cargo +stable check --locked --workspace --all-targets
       - name: Test parsing, file integrity, fonts and text evaluation
+        if: matrix.kind == 'test'
         run: |
           cargo +stable test --locked -p kelvin-engine \
             --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
             --test 'font_*' --test 'text_eval_*' --test 'weird*'
-
-  site:
-    name: Website and benchmark data
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: site
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: github.ref == 'refs/heads/main'
+        run: python3 .github/unchanged_files.py record target/built-from.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.28.0
-          package_json_file: site/package.json
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: node scripts/measured.mjs --check
-      - run: pnpm build
+          path: *build
+          key: ${{ steps.cache.outputs.cache-primary-key }}

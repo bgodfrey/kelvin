@@ -77,11 +77,6 @@ impl Xray {
         &self.network.setup
     }
 
-    pub fn set_loads(&mut self, loads: Vec<Load>) -> Result<(), XrayError> {
-        self.probed().clear();
-        self.network.set_loads(loads)
-    }
-
     fn probed(&self) -> MutexGuard<'_, Probed> {
         self.probed.lock().unwrap_or_else(PoisonError::into_inner)
     }

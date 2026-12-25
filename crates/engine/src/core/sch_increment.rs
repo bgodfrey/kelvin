@@ -8,7 +8,7 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::Item;
 use super::CommandError;
 
 pub(super) const TEXT_INCREMENT: CommandDef = CommandDef {
@@ -55,10 +55,7 @@ fn text_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let mut selection = Vec::new();
     for &id in args.ids("ids") {
         let doc = commit.find(id)?;
-        let found = match doc {
-            DocId::Screen(_) => commit.design().screen(doc).items.iter().find(|item| item.uuid() == id),
-            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-        };
+        let found = commit.design().sch_item(doc, id);
         let Some(item) = found else { continue };
         let Some(kind) = incrementable(item) else { continue };
         let text = match item {

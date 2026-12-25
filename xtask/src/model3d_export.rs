@@ -1,8 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::model3d::{prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
 use crate::oracle_run::{is_known_failure, stored};
 
@@ -648,8 +649,8 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     let Some(&(_, format, extension, options)) = FORMATS.iter().find(|(name, _, _, _)| *name == case) else {
         return ExitCode::FAILURE;
     };
-    let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-export");
+    let demos = kicad_ref().join("demos");
+    let oracle = oracle_root().join("3d-export");
     let (mut boards, mut equal, mut known, mut failed) = (0, 0, 0, Vec::new());
     let with_models = case.contains("-models");
     let board_list: &[&str] = if case.ends_with("-fixture") { &[FIXTURE_BOARD] } else if case.ends_with("-cuts") { CUTS_BOARDS } else if with_models { STEP_BOARDS } else { BOARDS };

@@ -404,46 +404,23 @@ impl SchParser<'_> {
         lib.show_pin_numbers = false;
     }
 
-    fn rotate_mirror_shape(lt_symbol: &LtSymbol, shape: &mut Shape) {
+    fn rotate_mirror_shape<T>(lt_symbol: &LtSymbol, item: &mut T, rotate: fn(&mut T, V2, bool), mirror: fn(&mut T, i32, FlipDirection)) {
         match lt_symbol.symbol_orientation {
-            Orientation::R90 => shape_rotate(shape, V2::ZERO, false),
+            Orientation::R90 => rotate(item, V2::ZERO, false),
             Orientation::R180 => {
-                shape_rotate(shape, V2::ZERO, false);
-                shape_rotate(shape, V2::ZERO, false);
+                rotate(item, V2::ZERO, false);
+                rotate(item, V2::ZERO, false);
             }
-            Orientation::R270 => shape_rotate(shape, V2::ZERO, true),
-            Orientation::M0 => shape_mirror(shape, 0, FlipDirection::LeftRight),
+            Orientation::R270 => rotate(item, V2::ZERO, true),
+            Orientation::M0 => mirror(item, 0, FlipDirection::LeftRight),
             Orientation::M90 => {
-                shape_mirror(shape, 0, FlipDirection::TopBottom);
-                shape_rotate(shape, V2::ZERO, false);
+                mirror(item, 0, FlipDirection::TopBottom);
+                rotate(item, V2::ZERO, false);
             }
-            Orientation::M180 => shape_mirror(shape, 0, FlipDirection::TopBottom),
+            Orientation::M180 => mirror(item, 0, FlipDirection::TopBottom),
             Orientation::M270 => {
-                shape_mirror(shape, 0, FlipDirection::TopBottom);
-                shape_rotate(shape, V2::ZERO, true);
-            }
-            Orientation::R0 => {}
-        }
-    }
-
-    fn rotate_mirror_text(lt_symbol: &LtSymbol, text: &mut Text) {
-        let text = &mut text.text;
-        match lt_symbol.symbol_orientation {
-            Orientation::R90 => text_rotate(text, V2::ZERO, false),
-            Orientation::R180 => {
-                text_rotate(text, V2::ZERO, false);
-                text_rotate(text, V2::ZERO, false);
-            }
-            Orientation::R270 => text_rotate(text, V2::ZERO, true),
-            Orientation::M0 => text_mirror(text, 0, FlipDirection::LeftRight),
-            Orientation::M90 => {
-                text_mirror(text, 0, FlipDirection::TopBottom);
-                text_rotate(text, V2::ZERO, false);
-            }
-            Orientation::M180 => text_mirror(text, 0, FlipDirection::TopBottom),
-            Orientation::M270 => {
-                text_mirror(text, 0, FlipDirection::TopBottom);
-                text_rotate(text, V2::ZERO, true);
+                mirror(item, 0, FlipDirection::TopBottom);
+                rotate(item, V2::ZERO, true);
             }
             Orientation::R0 => {}
         }
@@ -502,27 +479,27 @@ impl SchParser<'_> {
                 let offset = to_kicad_point(lt_symbol.offset) + self.origin_offset;
                 for index in 0..lt_symbol.lines.len() {
                     let mut shape = self.create_sym_line(lt_symbol, index);
-                    Self::rotate_mirror_shape(lt_symbol, &mut shape);
+                    Self::rotate_mirror_shape(lt_symbol, &mut shape, shape_rotate, shape_mirror);
                     push_moved(screen, SchItem::Shape(shape), offset);
                 }
                 for index in 0..lt_symbol.circles.len() {
                     let mut shape = self.create_sym_circle(lt_symbol, index);
-                    Self::rotate_mirror_shape(lt_symbol, &mut shape);
+                    Self::rotate_mirror_shape(lt_symbol, &mut shape, shape_rotate, shape_mirror);
                     push_moved(screen, SchItem::Shape(shape), offset);
                 }
                 for index in 0..lt_symbol.arcs.len() {
                     let mut shape = self.create_sym_arc(lt_symbol, index);
-                    Self::rotate_mirror_shape(lt_symbol, &mut shape);
+                    Self::rotate_mirror_shape(lt_symbol, &mut shape, shape_rotate, shape_mirror);
                     push_moved(screen, SchItem::Shape(shape), offset);
                 }
                 for index in 0..lt_symbol.rectangles.len() {
                     let mut shape = self.create_sym_rect(lt_symbol, index);
-                    Self::rotate_mirror_shape(lt_symbol, &mut shape);
+                    Self::rotate_mirror_shape(lt_symbol, &mut shape, shape_rotate, shape_mirror);
                     push_moved(screen, SchItem::Shape(shape), offset);
                 }
                 for index in 0..lt_symbol.texts.len() {
                     let mut text = self.create_sym_text(lt_symbol, index);
-                    Self::rotate_mirror_text(lt_symbol, &mut text);
+                    Self::rotate_mirror_shape(lt_symbol, &mut text.text, text_rotate, text_mirror);
                     push_moved(screen, SchItem::Text(text), offset);
                 }
                 self.add_asc_sym_as_subsheet(asc, lt_symbol, screen);

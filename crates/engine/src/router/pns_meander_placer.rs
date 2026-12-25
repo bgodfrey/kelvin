@@ -168,25 +168,10 @@ impl MeanderPlacer {
         let gap = self.sizes.diff_pair_gap;
         let net_class = self.net_class.as_deref();
 
-        let cur_delay = self.orig_path_delay(world);
-        let desired_delay_min = self.settings.target_length_delay.min();
-        let desired_delay_opt = self.settings.target_length_delay.opt();
-        let desired_delay_max = self.settings.target_length_delay.max();
-        let delay_difference_opt = desired_delay_opt - cur_delay;
-        let cur_length = self.orig_path_length(world);
-
-        let length_diff_min =
-            iface.calculate_length_for_delay(desired_delay_opt - desired_delay_min, self.current_width, false, gap, layer, net_class);
-        let mut length_diff_opt =
-            iface.calculate_length_for_delay(delay_difference_opt.abs(), self.current_width, false, gap, layer, net_class);
-        let length_diff_max =
-            iface.calculate_length_for_delay(desired_delay_max - desired_delay_opt, self.current_width, false, gap, layer, net_class);
-
-        length_diff_opt = if delay_difference_opt > 0 { length_diff_opt } else { -length_diff_opt };
-
-        self.settings.target_length.set_min(cur_length + length_diff_opt - length_diff_min);
-        self.settings.target_length.set_opt(cur_length + length_diff_opt);
-        self.settings.target_length.set_max(cur_length + length_diff_opt + length_diff_max);
+        let (length, delay) = (self.orig_path_length(world), self.orig_path_delay(world));
+        set_time_domain_target(&mut self.settings, length, delay, |difference| {
+            iface.calculate_length_for_delay(difference, self.current_width, false, gap, layer, net_class)
+        });
     }
 
     pub fn move_to(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, end_item: Option<ItemId>) -> bool {
@@ -381,6 +366,18 @@ impl MeanderPlacer {
         self.last_status
     }
 
+}
+
+pub(super) fn set_time_domain_target(settings: &mut MeanderSettings, cur_length: i64, cur_delay: i64, length_for: impl Fn(i64) -> i64) {
+    let desired_delay = settings.target_length_delay;
+    let delay_difference_opt = desired_delay.opt() - cur_delay;
+    let length_diff_min = length_for(desired_delay.opt() - desired_delay.min());
+    let length_diff_opt = length_for(delay_difference_opt.abs());
+    let length_diff_max = length_for(desired_delay.max() - desired_delay.opt());
+    let length_diff_opt = if delay_difference_opt > 0 { length_diff_opt } else { -length_diff_opt };
+    settings.target_length.set_min(cur_length + length_diff_opt - length_diff_min);
+    settings.target_length.set_opt(cur_length + length_diff_opt);
+    settings.target_length.set_max(cur_length + length_diff_opt + length_diff_max);
 }
 
 pub(super) fn join_shapes(mut pre: ShapeLineChain, mut tuned: ShapeLineChain, mut post: ShapeLineChain, keep_endpoints: bool) -> ShapeLineChain {

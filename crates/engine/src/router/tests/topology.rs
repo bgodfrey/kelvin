@@ -97,12 +97,7 @@ fn topology_leading_ratline_cases() {
             assert!(!topo.leading_rat_line(&mut world, &line(&[(0, 0), (1000000, 0)], W), &mut rat_line));
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -147,12 +142,7 @@ fn topology_assemble_trivial_path_cases() {
             assert!(topo.assemble_trivial_path(&world, via, None, false).items.is_empty());
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 fn cluster_world(world: &mut World<'_>) -> (crate::router::pns_item::ItemId, crate::router::pns_item::ItemId) {
@@ -184,11 +174,6 @@ fn topology_assemble_cluster_cases() {
             assert_eq!(topo.assemble_cluster(&world, via, F_CU, 2.0, NetHandle::NULL).items, vec![via]);
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 

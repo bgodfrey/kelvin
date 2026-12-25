@@ -31,10 +31,6 @@ struct Args {
     json: bool,
 }
 
-fn failure(code: i32, message: String) -> Outcome {
-    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 fn exit_code(error: &PartError) -> i32 {
     match error {
         PartError::BadNumber(_) | PartError::EmptyQuery => ERR_ARGS,
@@ -63,16 +59,16 @@ fn parse(args: &[String]) -> Result<Args, String> {
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    let Some((command, rest)) = args.split_first() else { return failure(ERR_ARGS, USAGE.to_string()) };
+    let Some((command, rest)) = args.split_first() else { return Outcome::failed(ERR_ARGS, USAGE) };
     if command == "check" {
         return check::run(rest);
     }
     if command == "create-part" && rest.iter().any(|word| word == "--help" || word == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n\n{}", spec_help()), ..Outcome::default() };
+        return Outcome::said(format!("{USAGE}\n\n{}", spec_help()));
     }
     let parsed = match parse(rest) {
         Ok(parsed) => parsed,
-        Err(message) => return failure(ERR_ARGS, format!("{message}\n{USAGE}")),
+        Err(message) => return Outcome::failed(ERR_ARGS, format!("{message}\n{USAGE}")),
     };
     let mut fetcher = Fetcher::for_user();
     fetcher.refresh = parsed.refresh;
@@ -80,22 +76,22 @@ pub fn run(args: &[String]) -> Outcome {
         "import" => run_import(&fetcher, &parsed),
         "search" => run_search(&fetcher, &parsed),
         "create-part" => run_create(&parsed),
-        "--help" | "-h" => Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() },
-        other => failure(ERR_ARGS, format!("unknown parts command {other}\n{USAGE}")),
+        "--help" | "-h" => Outcome::said(format!("{USAGE}\n")),
+        other => Outcome::failed(ERR_ARGS, format!("unknown parts command {other}\n{USAGE}")),
     }
 }
 
 fn run_import(fetcher: &Fetcher, args: &Args) -> Outcome {
     if args.words.is_empty() {
-        return failure(ERR_ARGS, format!("name at least one part number\n{USAGE}"));
+        return Outcome::failed(ERR_ARGS, format!("name at least one part number\n{USAGE}"));
     }
     let numbers: Vec<(&String, Result<PartNumber, PartError>)> = args.words.iter().map(|word| (word, PartNumber::parse(word))).collect();
     if !args.json && let Some(error) = numbers.iter().find_map(|(_, number)| number.as_ref().err()) {
-        return failure(exit_code(error), error.to_string());
+        return Outcome::failed(exit_code(error), error);
     }
     let library = match PartLibrary::open(&args.project) {
         Ok(library) => library,
-        Err(error) => return failure(exit_code(&error), error.to_string()),
+        Err(error) => return Outcome::failed(exit_code(&error), error),
     };
     let mut outcome = Outcome::default();
     let (mut reports, mut failed) = (Vec::new(), Vec::new());
@@ -175,10 +171,10 @@ fn describe_created(report: &CreateReport, project: &Path) -> String {
 }
 
 fn run_create(args: &Args) -> Outcome {
-    let Some(path) = &args.spec else { return failure(ERR_ARGS, format!("name the part spec with --spec\n{USAGE}")) };
+    let Some(path) = &args.spec else { return Outcome::failed(ERR_ARGS, format!("name the part spec with --spec\n{USAGE}")) };
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) => return failure(ERR_INVALID_INPUT_FILE, format!("{} could not be read: {error}", path.display())),
+        Err(error) => return Outcome::failed(ERR_INVALID_INPUT_FILE, format!("{} could not be read: {error}", path.display())),
     };
     let created = PartLibrary::open(&args.project).and_then(|library| {
         let report = create_part(&library, &parse_spec(&text)?, args.replace)?;
@@ -187,23 +183,23 @@ fn run_create(args: &Args) -> Outcome {
     match created {
         Ok((library, report)) => {
             let stdout = if args.json { serde_json::to_string(&report).expect("a report is plain data") + "\n" } else { describe_created(&report, &library.project_dir) };
-            Outcome { stdout, ..Outcome::default() }
+            Outcome::said(stdout)
         }
-        Err(error) => failure(exit_code(&error), error.to_string()),
+        Err(error) => Outcome::failed(exit_code(&error), error),
     }
 }
 
 fn run_search(fetcher: &Fetcher, args: &Args) -> Outcome {
     let query = args.words.join(" ");
     if query.is_empty() {
-        return failure(ERR_ARGS, format!("name what to search for\n{USAGE}"));
+        return Outcome::failed(ERR_ARGS, format!("name what to search for\n{USAGE}"));
     }
     let result = match search(fetcher, &query, args.limit) {
         Ok(result) => result,
-        Err(error) => return failure(exit_code(&error), error.to_string()),
+        Err(error) => return Outcome::failed(exit_code(&error), error),
     };
     if args.json {
-        return Outcome { stdout: serde_json::to_string(&result).expect("a result is plain data") + "\n", ..Outcome::default() };
+        return Outcome::said(serde_json::to_string(&result).expect("a result is plain data") + "\n");
     }
     let mut text = String::new();
     if result.parts.is_empty() {
@@ -222,5 +218,5 @@ fn run_search(fetcher: &Fetcher, args: &Args) -> Outcome {
             let _ = writeln!(text, "no part number here is exactly {query:?}; check the one you pick, then: kelvin parts import <C-number>");
         }
     }
-    Outcome { stdout: text, ..Outcome::default() }
+    Outcome::said(text)
 }

@@ -407,12 +407,8 @@ impl ContentManager {
         let Ok(entries) = zip::entries(&archive) else { return icons };
         for entry in &entries {
             let Some(parts) = split_archive_entry_name(&entry.name) else { continue };
-            if let [package, file] = parts.as_slice() {
-                if file == "icon.png" {
-                    if let Ok(data) = zip::read(&archive, entry) {
-                        icons.insert(package.clone(), data);
-                    }
-                }
+            if let [package, file] = parts.as_slice() && file == "icon.png" && let Ok(data) = zip::read(&archive, entry) {
+                icons.insert(package.clone(), data);
             }
         }
         icons

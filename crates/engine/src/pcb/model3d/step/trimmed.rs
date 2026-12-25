@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2 as PlanePoint, Triangulation};
 use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::alias::Surface;

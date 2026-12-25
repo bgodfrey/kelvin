@@ -1,6 +1,7 @@
 use std::ops::Range;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
+
+use crate::source_tree::{rust_sources, worktree_root};
 
 const PORT_LINE: &str = "// Port of ";
 const FORCED_NOTE: &str = "// Forced by ";
@@ -14,21 +15,9 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let top = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    let root = PathBuf::from(String::from_utf8(top.stdout).expect("git prints a UTF-8 path").trim_end());
-    let listed = Command::new("git")
-        .current_dir(&root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
-        .output()
-        .expect("git lists the Rust files");
-    let listing = String::from_utf8(listed.stdout).expect("git prints UTF-8 paths");
+    let root = worktree_root();
     let (mut comments, mut lines, mut files) = (0, 0, 0);
-    for name in listing.lines().filter(|name| !name.starts_with("vendor/")) {
-        let path = root.join(name);
-        if !path.exists() {
-            continue;
-        }
-        let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+    for (name, source) in rust_sources(&root) {
         let found = forbidden(&source);
         if found.is_empty() {
             continue;
@@ -39,7 +28,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             let stripped = stripped(&source, &found);
             assert!(code_words(&source).eq(code_words(&stripped)), "{name}: the removal changed code");
             lines += source.lines().count() - stripped.lines().count();
-            std::fs::write(&path, stripped).unwrap_or_else(|error| panic!("{name}: {error}"));
+            std::fs::write(root.join(&name), stripped).unwrap_or_else(|error| panic!("{name}: {error}"));
         } else {
             for comment in &found {
                 let line = source[..comment.start].matches('\n').count() + 1;
@@ -71,7 +60,7 @@ fn line_start(source: &str, at: usize) -> usize {
     source[..at].rfind('\n').map_or(0, |newline| newline + 1)
 }
 
-fn line_end(source: &str, at: usize) -> usize {
+pub(crate) fn line_end(source: &str, at: usize) -> usize {
     source[at..].find('\n').map_or(source.len(), |newline| at + newline)
 }
 
@@ -99,33 +88,38 @@ fn comments(source: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        match bytes[at] {
-            b'/' if bytes.get(at + 1) == Some(&b'/') => {
-                let end = line_end(source, at);
-                found.push(at..end);
-                at = end;
-            }
-            b'/' if bytes.get(at + 1) == Some(&b'*') => {
-                let end = block_comment_end(bytes, at);
-                found.push(at..end);
-                at = end;
-            }
-            b'"' => at = string_end(bytes, at),
-            b'\'' => at = quote_end(source, at),
-            byte if byte.is_ascii_alphanumeric() || byte == b'_' => {
-                let word_end = at + bytes[at..].iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
-                at = match &source[at..word_end] {
-                    "r" | "br" | "cr" => raw_string_end(bytes, word_end).unwrap_or(word_end),
-                    _ => word_end,
-                };
-            }
-            _ => at += 1,
+        let end = token_end(source, at);
+        if bytes[at] == b'/' && end > at + 1 {
+            found.push(at..end);
         }
+        at = end;
     }
     found
 }
 
-fn block_comment_end(bytes: &[u8], start: usize) -> usize {
+pub(crate) fn token_end(source: &str, at: usize) -> usize {
+    let bytes = source.as_bytes();
+    match bytes[at] {
+        b'/' if bytes.get(at + 1) == Some(&b'/') => line_end(source, at),
+        b'/' if bytes.get(at + 1) == Some(&b'*') => block_comment_end(bytes, at),
+        b'"' => string_end(bytes, at),
+        b'\'' => quote_end(source, at),
+        byte if byte.is_ascii_alphanumeric() || byte == b'_' => {
+            let end = word_end(bytes, at);
+            match &source[at..end] {
+                "r" | "br" | "cr" => raw_string_end(bytes, end).unwrap_or(end),
+                _ => end,
+            }
+        }
+        _ => at + 1,
+    }
+}
+
+pub(crate) fn word_end(bytes: &[u8], at: usize) -> usize {
+    at + bytes[at..].iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count()
+}
+
+pub(crate) fn block_comment_end(bytes: &[u8], start: usize) -> usize {
     let mut depth = 0;
     let mut at = start;
     while at < bytes.len() {
@@ -147,7 +141,7 @@ fn block_comment_end(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn string_end(bytes: &[u8], start: usize) -> usize {
+pub(crate) fn string_end(bytes: &[u8], start: usize) -> usize {
     let mut at = start + 1;
     while at < bytes.len() {
         match bytes[at] {
@@ -159,7 +153,7 @@ fn string_end(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn raw_string_end(bytes: &[u8], after_prefix: usize) -> Option<usize> {
+pub(crate) fn raw_string_end(bytes: &[u8], after_prefix: usize) -> Option<usize> {
     let hashes = bytes[after_prefix..].iter().take_while(|byte| **byte == b'#').count();
     let open = after_prefix + hashes;
     if bytes.get(open) != Some(&b'"') {

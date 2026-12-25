@@ -228,14 +228,9 @@ pub fn view(s: &State, p: &ImageConverter, window: [f32; 2]) -> El {
         key: "image-converter",
         scrim: "image-converter-scrim",
         content: "image-converter-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
         height_hint: Some(height),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_image_converter),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_image_converter)
     };
     let problem = p.size_problem();
     let (summary, error) = match (&problem, &p.status) {

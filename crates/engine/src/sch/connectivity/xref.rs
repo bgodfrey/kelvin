@@ -13,7 +13,7 @@ use super::graph::ConnectionGraph;
 use super::items::ItemType;
 use super::netclass::NetClasses;
 
-const PIN_FUNCTIONS: [&str; 9] = [
+pub(in crate::sch) const PIN_FUNCTIONS: [&str; 9] = [
     "SHORT_NET_NAME(",
     "NET_NAME(",
     "NET_CLASS(",
@@ -54,19 +54,30 @@ pub fn pin_nets(design: &Design, graph: &ConnectionGraph, net_classes: &NetClass
     pins
 }
 
-fn alt_list(pin: &Pin) -> String {
+pub(in crate::sch) fn alt_list(pin: &Pin) -> String {
     pin.alternates.keys().cloned().collect::<Vec<_>>().join(", ")
 }
 
-fn instance_lib_pin<'l>(pin: &SymbolPin, lib: Option<&'l LibSymbol>) -> Option<&'l Pin> {
+pub(in crate::sch) fn instance_lib_pin<'l>(pin: &SymbolPin, lib: Option<&'l LibSymbol>) -> Option<&'l Pin> {
     match pin.lib_pin.and_then(|index| lib?.items.get(index)) {
         Some(LibItem::Pin(lib_pin)) => Some(lib_pin),
         _ => None,
     }
 }
 
-fn shown_pin_name(pin: &SymbolPin) -> String {
+pub(in crate::sch) fn shown_pin_name(pin: &SymbolPin) -> String {
     if pin.alt.is_empty() { pin.base_name.clone() } else { pin.alt.clone() }
+}
+
+pub(in crate::sch) fn net_function(function: &str, net: &str, local_name: &str, net_class_name: &str) -> String {
+    if function.starts_with("SHORT_NET_NAME") {
+        if local_name.to_lowercase().starts_with("unconnected") { "NC" } else { local_name }
+    } else if function.starts_with("NET_NAME") {
+        net
+    } else {
+        net_class_name
+    }
+    .to_string()
 }
 
 impl Design<'_> {
@@ -80,13 +91,7 @@ impl Design<'_> {
                 if item.uuid() == uuid {
                     return Some((sheet, Some((info.screen, index))));
                 }
-                let child = match item {
-                    SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == uuid),
-                    SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == uuid),
-                    SchItem::Table(table) => table.cells.iter().any(|cell| cell.uuid == uuid),
-                    _ => false,
-                };
-                if child {
+                if item.has_child(uuid) {
                     return Some((sheet, None));
                 }
             }
@@ -185,13 +190,7 @@ impl Design<'_> {
 
     fn pin_net_function(&self, function: &str, pin: &SymbolPin, sheet: usize) -> String {
         let Some(info) = self.pin_nets.get().and_then(|pins| pins.get(&(sheet, pin.uuid))) else { return String::new() };
-        if function.starts_with("SHORT_NET_NAME") {
-            if info.local_name.to_lowercase().starts_with("unconnected") { "NC".to_string() } else { info.local_name.clone() }
-        } else if function.starts_with("NET_NAME") {
-            info.net.clone()
-        } else {
-            info.net_class_name.clone()
-        }
+        net_function(function, &info.net, &info.local_name, &info.net_class_name)
     }
 
     pub(super) fn pin_function(&self, screen: usize, symbol: &Symbol, sheet: usize, token: &str) -> Option<String> {

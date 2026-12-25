@@ -13,7 +13,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, B_CRTYD, EDGE_CUTS, F_CRTYD, F_CU, MARGIN, RESCUE};
 use prost::Message;
 
-use super::common_script::pcb_document;
+use super::common_script::{other_board, pcb_document};
 use super::{error, ok, request, with_server, Snapshot, Tally};
 
 const MANDATORY: [PcbLayerId; 4] = [F_CRTYD, B_CRTYD, EDGE_CUTS, MARGIN];
@@ -48,7 +48,7 @@ impl Gate<'_> {
 pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<ApiServer>>>, name: &str, snapshot: &Snapshot, token: &str) {
     let mut gate = Gate { tally, client, name };
     let document = pcb_document(snapshot);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let (enabled0, count0) = with_server(shared, |api| {
         let board = &api.engine.design().board.as_ref().expect("a board").1;
         (board.enabled_layers, board.copper_layer_count)

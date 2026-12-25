@@ -10,8 +10,7 @@ fn project_plugin(project: &std::path::Path, id: &str, permissions: &str, entry:
     let dir = project.join(".kelvin/plugins").join(id);
     std::fs::create_dir_all(dir.join(entry).parent().unwrap()).unwrap();
     let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"{entry}\"\nmounts = [\"mcp\"]\npermissions = [{permissions}]\n");
-    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
-    std::fs::write(dir.join(entry), source).unwrap();
+    crate::testing::write_plugin(&dir, &manifest, entry, source);
     dir
 }
 
@@ -71,8 +70,7 @@ fn an_edit_four_folders_deep_reaches_the_next_run() {
     for (id, entry) in [("deep", "a/b/c/d/index.js"), ("hidden", ".lib/x.js")] {
         let dir = user.join(id);
         std::fs::create_dir_all(dir.join(entry).parent().unwrap()).unwrap();
-        std::fs::write(dir.join("kelvin-plugin.toml"), format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"{entry}\"\npermissions = [\"board.read\"]\n")).unwrap();
-        std::fs::write(dir.join(entry), "return 'old'").unwrap();
+        crate::testing::write_plugin(&dir, &format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"{entry}\"\npermissions = [\"board.read\"]\n"), entry, "return 'old'");
     }
     let mut registry = crate::Registry::at(None, user.clone());
     for (id, entry) in [("deep", "a/b/c/d/index.js"), ("hidden", ".lib/x.js")] {
@@ -187,4 +185,19 @@ fn contract_the_preview_script_of_an_attached_agents_plugin_is_refused_what_its_
         }
     }
     assert!(looser.is_empty(), "{looser:#?}");
+}
+
+#[test]
+fn contract_a_plugin_test_that_is_stopped_begins_no_run_of_its_script() {
+    kelvin_engine::project::protect_user_settings();
+    let folder = engine("stopped-test").design().dir.clone();
+    let dir = project_plugin(&folder, "quick", "\"board.read\"", "index.js", "return 1");
+    let plugin = Plugin::load(&dir, Scope::Project).unwrap();
+    let board = std::fs::read_dir(&folder).unwrap().flatten().map(|file| file.path()).find(|path| path.extension().is_some_and(|end| end == "kicad_pcb")).unwrap();
+    for stops in [false, true] {
+        let stop = crate::Stopper::default();
+        let runner = Runner::stopped_by(Caller::Attached(Level::Project), stop.clone());
+        let tested = crate::test(&runner, &plugin, &board, &Default::default(), &[], |_| if stops { stop.stop() });
+        assert_eq!(tested.err().map(|failure| failure.error), stops.then(|| "cancelled".to_owned()));
+    }
 }

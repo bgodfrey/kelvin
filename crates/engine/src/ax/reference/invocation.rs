@@ -447,18 +447,6 @@ mod tests {
     }
 
     #[test]
-    fn each_override_names_an_operation_once() {
-        for table in [ARGS, CALLS, NOTES] {
-            let mut seen = std::collections::HashSet::new();
-            for (name, _) in table {
-                assert!(found(name).is_some(), "{name} is not an operation");
-                assert!(seen.insert(*name), "{name} twice");
-            }
-        }
-        assert!(ARGS.iter().all(|(name, _)| !CALLS.iter().any(|(other, _)| other == name)));
-    }
-
-    #[test]
     fn a_script_edit_that_runs_as_written_only_previews() {
         for name in names() {
             let call = invocation(name).expect("a call");

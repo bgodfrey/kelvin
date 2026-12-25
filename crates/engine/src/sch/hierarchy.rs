@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use crate::kiid::Kiid;
 
 use super::common::KiidPath;
-use super::embedded::EmbeddedFiles;
+use crate::pcb::embedded::EmbeddedFiles;
 use super::lib_symbol::str_num_cmp;
 use super::eeschema_helpers::same_file;
 use super::sch_read::{fixup_embedded_data, parse_root_sheet, parse_sub_sheet};
@@ -214,8 +214,8 @@ fn move_to_schematic(schematic: &mut Schematic, screen: &mut Screen) {
     if let Some(fonts) = screen.embedded_fonts {
         schematic.embedded_fonts = fonts;
     }
-    for (name, file) in &screen.embedded_files.0 {
-        schematic.embedded_files.0.insert(name.clone(), file.clone());
+    for (name, file) in &screen.embedded_files {
+        schematic.embedded_files.insert(name.clone(), file.clone());
     }
 }
 

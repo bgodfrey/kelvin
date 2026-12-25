@@ -10,6 +10,7 @@ use kelvin_engine::project::backup::sha256_hex;
 use serde_json::{Value, json};
 
 use super::host::Host;
+use crate::fs_util::{copy_tree, kicad_ref};
 use crate::proc_stats::Sampler;
 
 const USAGE: &str = "usage: cargo xtask bench-attach [--board NAME] [--mode review|auto|trusted] [--kelvin BIN] [--steps FILE] [--label TEXT] [--out FILE]
@@ -211,11 +212,11 @@ fn execute(args: &[&str]) -> Result<(), String> {
     if !kelvin.is_file() {
         return Err(format!("build kelvin and kelvin-app first (cargo build --locked --bin kelvin-app --bin kelvin); no {}", kelvin.display()));
     }
-    let source = crate::fs_util::kicad_ref().join("demos").join(&flags.board);
+    let source = kicad_ref().join("demos").join(&flags.board);
     let run = std::path::absolute(std::env::temp_dir().join(format!("kelvin-bench-attach-{}-{}", flags.board, std::process::id()))).map_err(|e| e.to_string())?;
     let _ = fs::remove_dir_all(&run);
     for folder in ["work", "seed"] {
-        crate::fs_util::copy_tree(&source, &run.join(folder)).map_err(|e| e.to_string())?;
+        copy_tree(&source, &run.join(folder)).map_err(|e| e.to_string())?;
     }
     fs::write(run.join("job.json"), json!({"family": "app", "name": flags.board, "mode": flags.mode, "expect": {"app": {"kind": {"Change": {}}}}}).to_string()).map_err(|e| e.to_string())?;
     let (host, endpoint) = Host::start(&run, &kelvin)?;

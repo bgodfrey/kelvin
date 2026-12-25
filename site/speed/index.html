@@ -3,33 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Faster DRC and Gerber export than kicad-cli | Kelvin</title>
-    <meta name="description" content="Kelvin beat kicad-cli 10.0.8 on all 138 measured jobs across KiCad demo boards: 9.3x median speedup, 81% less peak RAM, and 21x faster Jetson Thor DRC." />
+    <title>PCB benchmarks | Kelvin vs KiCad DRC, exports and memory</title>
+    <meta name="description" content="Compare Kelvin with KiCad 10.0.8 on 106 full commands. See timings and peak memory by board, download the data and check how we measured each job." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>Faster DRC, ERC and Gerber export than <span class="nowrap">kicad-cli</span></h1>
-      <p class="doc-lead">
-        <code>kelvin</code> takes <code>kicad-cli</code> subcommands and beat <code>kicad-cli</code> 10.0.8 on <strong>all 138 comparable jobs</strong> across KiCad's demo boards. On the Jetson AGX Thor baseboard, DRC ran 21× faster and Gerber export 13× faster. Across 106 whole CLI processes measured on December 17, 2026, Kelvin finished <strong>9.3× faster</strong> at the median and used 81% less peak memory.
-      </p>
-      <div class="doc-cta">
-        <a class="btn btn--primary" href="/#download">Download Kelvin</a>
-        <a class="btn btn--secondary" href="/ci/">Run it in CI</a>
-      </div>
-
-      <dl class="spec">
-        <div><dt>comparable jobs faster</dt><dd>138<small>of 138</small></dd></div>
-        <div><dt>median speedup, whole processes</dt><dd>9.3×</dd></div>
-        <div><dt>less peak RAM at the median</dt><dd>81%</dd></div>
-        <div><dt>Jetson Thor DRC, 29.0 s to 1.39 s</dt><dd>21×</dd></div>
-        <div><dt>Jetson Thor Gerbers, 11.6 s to 0.91 s</dt><dd>13×</dd></div>
-        <div><dt>Kelvin commit measured</dt><dd class="mono">94b3c46</dd></div>
-      </dl>
-
-      <h2 id="timings">Headline board timings</h2>
-      <p>Both bars in a row start together and grow at the same rate. Kelvin's stops when its job is done.</p>
+      <h1>Kelvin vs KiCad benchmarks</h1>
+      <p class="doc-lead">On the Jetson AGX Thor board, Kelvin ran a design rule check in <strong>1.39 seconds</strong>. KiCad took 29.0 seconds. Across 106 full commands on Windows, Kelvin’s median speedup was <strong>9.3×</strong> and median peak memory fell by <strong>81%</strong>.</p>
+      <h2 id="results">Compare by board and job</h2>
+      <div id="benchmarks" class="guide-figure"></div>
+      <h2 id="timings">How fast are design checks and exports?</h2>
+      <p>Each pair of bars uses the same time scale. Shorter means faster.</p>
       <div class="race">
         <p class="race-key"><span>kicad-cli 10.0.8</span><span>Kelvin, perf build</span></p>
         <div class="race-row">
@@ -107,26 +93,10 @@
       </div>
       <p class="race-note">Median of 3 timed runs after a warm-up, Intel Core i9-13900K on Windows. KiCad's IPC-2581 export hit the 600 s limit, and its STEP export of the Video board exited with error 2 while Kelvin's took 1.35 s. Neither row counts toward a speedup.</p>
 
-      <h2 id="memory">Memory</h2>
+      <h2 id="memory">How much memory does Kelvin use?</h2>
       <p>Idle memory with the Jetson AGX Thor board open, median of 3 runs, and peak memory of three CLI jobs from the same speed run.</p>
       <div class="race" style="--race-ms: 900ms">
         <p class="race-key"><span>KiCad 10.0.8</span><span>Kelvin</span></p>
-        <div class="race-row">
-          <p class="race-name">Idle, board open<small>Jetson AGX Thor</small></p>
-          <div class="race-bars">
-            <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">587 MB</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.4126"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">242 MB</span></div>
-          </div>
-          <p class="race-gain">−59%</p>
-        </div>
-        <div class="race-row">
-          <p class="race-name">DRC peak</p>
-          <div class="race-bars">
-            <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">2,493 MiB</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.1600"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">399 MiB</span></div>
-          </div>
-          <p class="race-gain">−84%</p>
-        </div>
         <div class="race-row">
           <p class="race-name">ERC peak</p>
           <div class="race-bars">
@@ -143,6 +113,22 @@
           </div>
           <p class="race-gain">−86%</p>
         </div>
+        <div class="race-row">
+          <p class="race-name">DRC peak</p>
+          <div class="race-bars">
+            <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">2,493 MiB</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.1600"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">399 MiB</span></div>
+          </div>
+          <p class="race-gain">−84%</p>
+        </div>
+        <div class="race-row">
+          <p class="race-name">Idle, board open<small>Jetson AGX Thor</small></p>
+          <div class="race-bars">
+            <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">587 MiB</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.4126"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">242 MiB</span></div>
+          </div>
+          <p class="race-gain">−59%</p>
+        </div>
       </div>
 
       <h2 id="frames">Canvas frame times</h2>
@@ -155,12 +141,21 @@
             <tr><th scope="row">Machine</th><td>Intel Core i9-13900K, Windows, no compiler running at the start</td></tr>
             <tr><th scope="row">Builds</th><td>Kelvin <code>perf</code> build at commit <code>94b3c4699</code> against <code>kicad-cli</code> 10.0.8, December 17, 2026</td></tr>
             <tr><th scope="row">Runs</th><td>Median of 3 timed runs per job after a warm-up. KiCad ran first in every whole-process pair, so file caching may favour the second side.</td></tr>
-            <tr><th scope="row">Rows</th><td>106 whole CLI processes, 15 in-process phase timers and 17 derived estimates. The median speedup uses the 106 whole processes only. None of them is interactive DRC in the GUI.</td></tr>
+            <tr><th scope="row">Rows</th><td>Kelvin finished faster in all 138 comparable jobs. The 106 whole commands determine the median speedup. The remaining 15 timed steps and 17 estimates measure parts of a command. For each estimate, we subtracted two KiCad process times.</td></tr>
             <tr><th scope="row">Outputs</th><td>All 217 counts both sides report, such as files, zones and violations, agreed. Byte sizes differed on 31 of the 106 rows that report them.</td></tr>
           </tbody>
         </table>
       </div>
       <p>The <a href="https://github.com/hridaya423/kelvin/blob/main/docs/speed/scoreboard.md">scoreboard</a> lists every row, and the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/speed/README.md">benchmark README</a> has the command to repeat it.</p>
+
+      <h2 id="try">Time a check on your own board</h2>
+      <p>Both tools read the <a href="/kicad/">same KiCad 10 files</a>. Use a copy of your project. Run both tools in that folder with the same board and library settings. On macOS or Linux, use the paths to your <a href="/mcp/#binary">Kelvin executable</a> and <code>kicad-cli</code> if they aren’t on your path.</p>
+      <div class="term" data-name="time a DRC">
+        <div class="term-head"><span>macOS or Linux terminal</span></div>
+        <pre><code><span class="p">$ </span><span class="cmd">time kicad-cli pcb drc -o kicad.rpt board.kicad_pcb</span>
+<span class="p">$ </span><span class="cmd">time kelvin pcb drc -o kelvin.rpt board.kicad_pcb</span></code></pre>
+      </div>
+      <p>Replace <code>board.kicad_pcb</code> with your filename. Warm up each tool once, then take the middle of three elapsed times per tool. Compare the two reports as well. A faster check is only useful if you understand any difference in the violations.</p>
 
       <h2 id="ci">Use Kelvin in CI</h2>
       <p><code>kelvin</code> takes <code>kicad-cli</code> subcommands, and <code>kelvin pcb fab</code> builds JLCPCB, PCBWay and OSH Park packages. The <a href="/ci/">GitHub Actions guide</a> runs DRC, ERC and Gerber export on every push.</p>

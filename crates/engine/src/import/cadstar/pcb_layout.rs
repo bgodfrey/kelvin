@@ -638,11 +638,7 @@ impl Layout {
                     let board = parse_board(c, ctx)?;
                     insert_first(&mut self.boards, board.id.clone(), board);
                 }
-                "FIGURE" => {
-                    let mut figure = Figure::default();
-                    figure.parse(c, ctx)?;
-                    insert_first(&mut self.figures, figure.id.clone(), figure);
-                }
+                "FIGURE" => insert_figure(&mut self.figures, c, ctx)?,
                 "AREA" => {
                     let area = parse_area(c, ctx)?;
                     insert_first(&mut self.areas, area.id.clone(), area);

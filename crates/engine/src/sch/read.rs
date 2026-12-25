@@ -114,21 +114,21 @@ pub fn child_lists<'b, 'a>(list: &'b List<'a>) -> impl Iterator<Item = R<&'b Lis
     list.args().iter().map(expect_list)
 }
 
+pub(super) fn lists_named<'b, 'a>(list: &'b List<'a>, skip: usize, name: &'static str) -> impl Iterator<Item = R<&'b List<'a>>> {
+    list.args().iter().skip(skip).map(move |node| {
+        let child = expect_list(node)?;
+        if child.name() == name { Ok(child) } else { Err(parse_err(child.span.start, format!("Expecting {name}"))) }
+    })
+}
+
 pub fn parse_stroke(list: &List<'_>, stroke: &mut Stroke) -> R<()> {
     for child in child_lists(list) {
         let child = child?;
         match child.name() {
             "width" => stroke.width = ki_round(f64_arg(child, 0)? * IU_PER_MM),
             "type" => {
-                stroke.style = match child.args().first().and_then(token) {
-                    Some("dash") => LineStyle::Dash,
-                    Some("dot") => LineStyle::Dot,
-                    Some("dash_dot") => LineStyle::DashDot,
-                    Some("dash_dot_dot") => LineStyle::DashDotDot,
-                    Some("solid") => LineStyle::Solid,
-                    Some("default") => LineStyle::Default,
-                    _ => return Err(parse_err(child.span.start, "Expecting solid, dash, dash_dot, dash_dot_dot, dot or default")),
-                }
+                let style = child.args().first().and_then(token).and_then(LineStyle::from_token);
+                stroke.style = style.ok_or_else(|| parse_err(child.span.start, "Expecting solid, dash, dash_dot, dash_dot_dot, dot or default"))?;
             }
             "color" => stroke.color = stroke_color_args(child)?,
             _ => return Err(parse_err(child.span.start, "Expecting width, type, or color")),
@@ -299,44 +299,4 @@ fn validate_hyperlink(url: &str) -> bool {
     }
 }
 
-pub fn convert_to_new_overbar_notation(old: &str) -> String {
-    if old == "~" {
-        return old.to_string();
-    }
-    let chars: Vec<char> = old.chars().collect();
-    let mut out = String::with_capacity(old.len());
-    let mut in_overbar = false;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '~' {
-            let next = chars.get(i + 1).copied();
-            if next == Some('~') {
-                if chars.get(i + 2) == Some(&'{') {
-                    out.push_str("~~{}");
-                    i += 1;
-                    continue;
-                }
-                out.push('~');
-                i += 2;
-                continue;
-            } else if next == Some('{') {
-                return old.to_string();
-            } else {
-                out.push_str(if in_overbar { "}" } else { "~{" });
-                in_overbar = !in_overbar;
-                i += 1;
-                continue;
-            }
-        } else if matches!(c, ' ' | '}' | ')') && in_overbar {
-            out.push('}');
-            in_overbar = false;
-        }
-        out.push(c);
-        i += 1;
-    }
-    if in_overbar {
-        out.push('}');
-    }
-    out
-}
+pub use crate::pcb::overbar::convert_to_new_overbar_notation;

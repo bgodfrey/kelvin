@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input};
 use crate::shell::palette::form_report::Details;
@@ -50,24 +50,17 @@ static BUTTONS: [Button; 4] = [
 ];
 
 pub static DESIGN_BLOCK_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Design Block Properties",
     command: "design_block.set_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
     check,
     apply: "Save design block changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn open(s: &mut State, block: &str) {

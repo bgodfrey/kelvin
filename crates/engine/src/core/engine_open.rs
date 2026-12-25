@@ -103,20 +103,8 @@ impl Engine {
                         },
                     );
                     crate::trace::mark("engine open: schematic and board loaded");
-                    let schematic = match (schematic, extension.as_str()) {
-                        (None, _) => None,
-                        (Some(schematic), "kicad_sch") => Some(schematic.map_err(OpenError::Schematic)?),
-                        (Some(schematic), _) => schematic.map_err(|error| load_errors.push(error.to_string())).ok(),
-                    };
-                    let board = match board {
-                        Some(Ok(board)) => Some(board),
-                        Some(Err(error)) if extension == "kicad_pcb" => return Err(error),
-                        Some(Err(error)) => {
-                            load_errors.push(error.to_string());
-                            None
-                        }
-                        None => None,
-                    };
+                    let schematic = opened(schematic.map(|loaded| loaded.map_err(OpenError::Schematic)), extension == "kicad_sch", &mut load_errors)?;
+                    let board = opened(board, extension == "kicad_pcb", &mut load_errors)?;
                     (Some(project), schematic, board)
                 }
                 Err(error) if draft.is_empty() && project_file_damage(&error, &project_file) => {
@@ -221,69 +209,19 @@ impl Engine {
         if let Some(project) = project.as_mut() {
             read_project_settings(&mut design, &project.file);
             settings_moved |= sch_project::update_project_bus_aliases(&design, &mut project.file);
-            match crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()) {
-                Ok(sheet) => design.drawing_sheet = sheet,
-                Err(error) => {
-                    load_errors.push(format!("{error}. Kelvin uses the default drawing sheet for page output."));
-                    design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::default_sheet();
-                }
-            }
+            load_errors.extend(read_drawing_sheet(&mut design, project));
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
         let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
         let mut engine = Engine {
-            identity: Arc::default(),
-            design,
             project,
-            route: route_steps::RouteSession::default(),
-            undo: Vec::new(),
-            redo: Vec::new(),
-            revision: 0,
-            newest_revision: 0,
             modified: if board_modified { BTreeSet::from([DocId::Board]) } else { BTreeSet::new() },
-            project_modified: false,
-            project_marked_in_draft: false,
             settings_moved,
             local_settings_moved,
             board_project_pending,
-            dirty_zones: BTreeSet::new(),
             load_errors,
-            kept_sheets: Vec::new(),
-            drc_rules_modified: false,
-            autoplace_hooks: Default::default(),
-            empty_drawing_sheet_pending: false,
-            free_pads: false,
-            pending_fill: None,
-            pending_autoroute: None,
-            autoroute_reports: Default::default(),
-            drafting: None,
-            agent_run: None,
-            check_reported: Default::default(),
-            pending_marks: Vec::new(),
-            checkpoints: Default::default(),
-            poisoned: None,
-            #[cfg(any(test, debug_assertions))]
-            panic_in_undo: false,
-            courtyard_cache: Default::default(),
-            courtyard_facts: Default::default(),
-            snap_index: Default::default(),
-            board_items: Default::default(),
-            board_lineage: Default::default(),
-            edits: Default::default(),
-            coedit: Default::default(),
-            actor: Default::default(),
-            rebasing: false,
-            mingled: false,
-            board_children: Default::default(),
-            app_host: None,
-            app_requests: Vec::new(),
-            first_save: Default::default(),
-            ax_cache: Default::default(),
-            run_job: Arc::new(job::Job::default()),
-            settings_read: Default::default(),
-            disk: Default::default(),
-            fill_memo_owner,
-            interrupt: None,
+            _fill_memo_owner: fill_memo_owner,
+            ..Engine::around(design)
         };
         engine.disk.note(engine.stamped_files().iter().map(PathBuf::as_path));
         engine.disk.keep_earlier(&seen_at_start);
@@ -300,48 +238,39 @@ fn project_file_damage(error: &ProjectError, project_file: &Path) -> bool {
     }
 }
 
+fn opened<T>(loaded: Option<Result<T, OpenError>>, asked_for: bool, load_errors: &mut Vec<String>) -> Result<Option<T>, OpenError> {
+    match loaded.transpose() {
+        Err(error) if !asked_for => {
+            load_errors.push(error.to_string());
+            Ok(None)
+        }
+        loaded => loaded,
+    }
+}
+
 fn open_without_project(path: &Path, extension: &str, load_errors: &mut Vec<String>) -> Result<(Option<sch::Schematic>, Option<(PathBuf, Board)>), OpenError> {
-    let schematic_file = (extension == "kicad_sch").then(|| path.to_path_buf()).or_else(|| Some(path.with_extension("kicad_sch"))).filter(|file| file.is_file());
-    let board_file = (extension == "kicad_pcb").then(|| path.to_path_buf()).or_else(|| Some(path.with_extension("kicad_pcb"))).filter(|file| file.is_file());
-    let schematic = match schematic_file {
-        Some(file) => match load_fixed(&file) {
-            Ok(loaded) => Some(loaded),
-            Err(error) if extension == "kicad_sch" => return Err(OpenError::Schematic(error)),
-            Err(error) => {
-                load_errors.push(error.to_string());
-                None
-            }
-        },
-        None => None,
-    };
-    let board = match board_file {
-        Some(file) => match load_board(file, None) {
-            Ok(board) => Some(board),
-            Err(error) if extension == "kicad_pcb" => return Err(error),
-            Err(error) => {
-                load_errors.push(error.to_string());
-                None
-            }
-        },
-        None => None,
-    };
+    let beside = |extension: &str| Some(path.with_extension(extension)).filter(|file| file.is_file());
+    let schematic = beside("kicad_sch").map(|file| load_fixed(&file).map_err(OpenError::Schematic));
+    let schematic = opened(schematic, extension == "kicad_sch", load_errors)?;
+    let board = opened(beside("kicad_pcb").map(|file| load_board(file, None)), extension == "kicad_pcb", load_errors)?;
     Ok((schematic, board))
 }
 
 pub(super) fn reload_drawing_sheet(design: &mut Design, project: &mut Project) -> Option<String> {
-    if project.resolve_drawing_sheets() {
-        return match crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()) {
-            Ok(sheet) => {
-                design.drawing_sheet = sheet;
-                None
-            }
-            Err(error) => {
-                design.drawing_sheet = DrawingSheet::default_sheet();
-                Some(format!("{error}. Kelvin uses the default drawing sheet for page output."))
-            }
-        };
+    if project.resolve_drawing_sheets() { read_drawing_sheet(design, project) } else { None }
+}
+
+fn read_drawing_sheet(design: &mut Design, project: &Project) -> Option<String> {
+    match crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()) {
+        Ok(sheet) => {
+            design.drawing_sheet = sheet;
+            None
+        }
+        Err(error) => {
+            design.drawing_sheet = DrawingSheet::default_sheet();
+            Some(format!("{error}. Kelvin uses the default drawing sheet for page output."))
+        }
     }
-    None
 }
 
 pub(super) fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
@@ -370,60 +299,7 @@ pub(super) fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, 
 pub(super) fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Engine {
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
-    Engine {
-        identity: Arc::default(),
-        design,
-        project: None,
-        route: route_steps::RouteSession::default(),
-        undo: Vec::new(),
-        redo: Vec::new(),
-        revision: 0,
-        newest_revision: 0,
-        modified: BTreeSet::new(),
-        project_modified: false,
-        project_marked_in_draft: false,
-        settings_moved: false,
-        local_settings_moved: false,
-        board_project_pending: false,
-        dirty_zones: BTreeSet::new(),
-        load_errors: Vec::new(),
-        kept_sheets: Vec::new(),
-        drc_rules_modified: false,
-        autoplace_hooks: Default::default(),
-        empty_drawing_sheet_pending: false,
-            free_pads: false,
-            pending_fill: None,
-            pending_autoroute: None,
-            autoroute_reports: Default::default(),
-            drafting: None,
-            agent_run: None,
-            check_reported: Default::default(),
-            pending_marks: Vec::new(),
-            checkpoints: Default::default(),
-            poisoned: None,
-            #[cfg(any(test, debug_assertions))]
-            panic_in_undo: false,
-            courtyard_cache: Default::default(),
-            courtyard_facts: Default::default(),
-            snap_index: Default::default(),
-            board_items: Default::default(),
-            board_lineage: Default::default(),
-            edits: Default::default(),
-            coedit: Default::default(),
-            actor: Default::default(),
-            rebasing: false,
-            mingled: false,
-            board_children: Default::default(),
-            app_host: None,
-            app_requests: Vec::new(),
-            first_save: Default::default(),
-            ax_cache: Default::default(),
-            run_job: Arc::new(job::Job::default()),
-            settings_read: Default::default(),
-        disk: Default::default(),
-            fill_memo_owner: None,
-            interrupt: None,
-    }
+    Engine::around(design)
 }
 
 pub(super) fn no_libraries() -> LibraryManager {

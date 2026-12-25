@@ -3,33 +3,41 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kelvin vs KiCad 10: native .kicad_pcb editor | Kelvin</title>
-    <meta name="description" content="Kelvin opens and saves KiCad 10 projects natively in one Rust GPU window, beats kicad-cli on all 138 measured jobs, and lets you switch back anytime." />
+    <title>Kelvin vs KiCad 10 | A Rust PCB editor for the same files</title>
+    <meta name="description" content="Kelvin is a free, open-source Rust port of KiCad 10. Compare file compatibility, design rule checks, routing and when to keep using KiCad." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>Kelvin vs KiCad 10: a faster editor for KiCad&nbsp;files</h1>
-      <p class="doc-lead">
-        Kelvin is a free Rust editor that opens and saves KiCad 10 projects (<code>.kicad_pro</code>, <code>.kicad_sch</code>, <code>.kicad_pcb</code>) as they are, and its command line beat <code>kicad-cli</code> on <strong>all 138 measured jobs</strong>. All six editors share one GPU window, under the same GPL-3.0-or-later licence as KiCad. You can go back to KiCad 10 at any time.
-      </p>
-      <div class="doc-cta">
-        <a class="btn btn--primary" href="/#download">Download Kelvin</a>
-        <a class="btn btn--secondary" href="/speed/">See the benchmarks</a>
+      <h1>Kelvin vs KiCad 10</h1>
+      <p class="doc-lead">Kelvin is a free, open-source KiCad alternative <a href="#rust">written in Rust</a>. It opens and saves KiCad 10 projects, so you can switch editors without converting your board or schematic.</p>
+      <div class="guide-figure">
+        <div class="file-name">pic_programmer.kicad_pcb</div>
+        <div class="round-trip">
+          <div><div class="board-sample"><img src="/shots/board-1280.webp" width="1280" height="800" alt="PIC programmer layout"></div>Original<code>1ca70b62…5e69c8fb</code></div>
+          <div><div class="board-sample"><img src="/shots/board-1280.webp" width="1280" height="800" alt="The same PIC programmer layout after saving in Kelvin"></div>After Kelvin<code>1ca70b62…5e69c8fb</code></div>
+        </div>
+        <div class="key-steps"><a href="#compatibility">Verify the save</a><a href="/speed/">Speed and memory</a></div>
       </div>
 
+      <h2 id="performance">Can I run checks faster on the same board?</h2>
+      <p>On the Jetson AGX Thor baseboard, a design rule check took <strong>1.39 seconds in Kelvin</strong> and 29.0 seconds in KiCad 10.0.8. Both commands read the same <code>.kicad_pcb</code> file. These are command-line timings on Windows. See <a href="/speed/">all 138 timing comparisons</a> and peak memory by board.</p>
+      <p>Try Kelvin on a copy first. If your production process depends on KiCad’s exact checks, keep KiCad as the final check before fabrication. <a href="#better">See where the editors differ</a>.</p>
+      <h2 id="compatibility">Can I save a board and reopen it in KiCad?</h2>
+      <p>Yes. Kelvin uses KiCad’s project, schematic and board formats. In the KiCad 10 test set, all 767 files were byte-identical after a save with no edits.</p>
       <dl class="spec">
         <div><dt>KiCad 10 files re-saved byte-identical</dt><dd>767</dd></div>
         <div><dt>legacy files equal to <code>kicad-cli</code> upgrade</dt><dd>349</dd></div>
-        <div><dt>CLI jobs faster than <code>kicad-cli</code></dt><dd>138<small>of 138</small></dd></div>
+        <div><dt>full commands faster than <code>kicad-cli</code></dt><dd>106<small>of 106</small></dd></div>
         <div><dt>editors in one GPU window</dt><dd>6</dd></div>
-        <div><dt>importers, Altium to P-CAD</dt><dd>11</dd></div>
+        <div><dt>design tools supported for import</dt><dd>14</dd></div>
         <div><dt>KiCad settings touched</dt><dd>None</dd></div>
       </dl>
 
+      <p>Copy the PIC programmer demo to a writable folder. On Linux, you’ll find it in <code>Kelvin/app-0.2.3/share/kicad/demos/pic_programmer</code>. Run these commands in the copy because <code>upgrade --force</code> rewrites the board in place. See <a href="/mcp/#binary">where to find the Kelvin executable</a>.</p>
       <div class="term doc-hero" data-name="round trip">
-        <div class="term-head"><span>Round trip on the PIC programmer demo, Kelvin 0.2.0</span></div>
+        <div class="term-head"><span>PIC programmer demo, Kelvin 0.2.3</span></div>
         <pre><code><span class="p">$ </span><span class="cmd">shasum -a 256 &lt; pic_programmer.kicad_pcb</span>
 <span class="k">1ca70b620506818eb0227e2863bbd573d1fec1672072dc43d0dbe8475e69c8fb</span><span class="o">  -</span>
 <span class="p">$ </span><span class="cmd">kelvin pcb upgrade --force pic_programmer.kicad_pcb</span>
@@ -37,31 +45,36 @@
 <span class="p">$ </span><span class="cmd">shasum -a 256 &lt; pic_programmer.kicad_pcb</span>
 <span class="k">1ca70b620506818eb0227e2863bbd573d1fec1672072dc43d0dbe8475e69c8fb</span><span class="o">  -</span></code></pre>
       </div>
-      <p class="term-cap">Kelvin parses the whole board and writes it back. The hash does not move, because Kelvin keeps KiCad's formatting, field order and coordinate rounding.</p>
+      <p class="term-cap">Both SHA-256 checksums match. The saved board has exactly the same bytes as the original.</p>
 
-      <h2 id="glance">At a glance</h2>
+      <h2 id="glance">Which editor fits your workflow?</h2>
       <div class="table-wrap">
         <table class="dt dt--cmp dt--wide">
-          <thead><tr><th scope="col">Area</th><th scope="col">KiCad 10.0.8</th><th scope="col">Kelvin 0.2.0 beta</th></tr></thead>
+          <thead><tr><th scope="col">Area</th><th scope="col">KiCad 10.0.8</th><th scope="col">Kelvin %VITE_KELVIN_VERSION% beta</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Language and renderer</th><td>C++, wxWidgets, OpenGL or Cairo</td><td>Rust, about 938,000 lines, a native <code>wgpu</code> canvas</td></tr>
+            <tr><th scope="row">Language and renderer</th><td>C++, wxWidgets, OpenGL or Cairo</td><td>Rust with a native <code>wgpu</code> canvas</td></tr>
             <tr><th scope="row">Windows</th><td>Separate windows for Board, Schematic, 3D, Gerber, Footprint and Symbol</td><td>All six editors as tabs in one GPU window, with split view</td></tr>
             <tr><th scope="row">File format</th><td>KiCad 10 S-expression files</td><td>The same files; 767 corpus files re-save byte-identical</td></tr>
-            <tr><th scope="row">Routing</th><td>Push-and-shove; autorouting through external tools such as Freerouting</td><td>Ported push-and-shove, plus a built-in autorouter for 2-layer boards and selected nets</td></tr>
+            <tr><th scope="row">Routing</th><td>Push-and-shove; autorouting through external tools such as Freerouting</td><td>Ported push-and-shove, plus a <a href="/manual/board/#autoroute">built-in autorouter</a> for 2-layer boards and selected nets</td></tr>
             <tr><th scope="row">CLI and CI</th><td><code>kicad-cli</code></td><td>Takes <code>kicad-cli</code> commands (<code>pcb</code>, <code>sch</code>, <code>fp</code>, <code>sym</code>, <code>jobset</code>), plus <code>fab</code> and <code>diff</code></td></tr>
-            <tr><th scope="row">CLI speed and RAM</th><td>Baseline</td><td>Faster on 138 of 138 jobs; 9.3× at the median; 81% less peak RAM. Jetson Thor DRC: 29.0 s to 1.39 s. Idle with that board open: 587 MB to 242 MB.</td></tr>
-            <tr><th scope="row">Importers</th><td>Built-in importers</td><td>Altium, Allegro, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, Fabmaster, gEDA, LTspice, PADS, P-CAD</td></tr>
+            <tr><th scope="row">CLI speed and RAM</th><td>Baseline</td><td>Across 106 full commands, the median speedup was 9.3× and median peak memory fell by 81%. With the Jetson board open and idle, Kelvin used 242 MiB and KiCad used 587 MiB. <a href="/speed/#method">How we measured</a></td></tr>
+            <tr><th scope="row">Importers</th><td>Built-in importers</td><td><a href="/manual/from-kicad-and-altium/#import-a-board-or-schematic">Boards and schematics from 14 tools</a>, including Altium Designer, EAGLE, EasyEDA and LTspice</td></tr>
             <tr><th scope="row">AI and MCP</th><td>Community plugins and servers</td><td>Optional built-in <a href="/mcp/">4-tool MCP server</a> with live preview and undo</td></tr>
             <tr><th scope="row">Settings</th><td>KiCad's config folder</td><td>Its own folder; KiCad's settings stay untouched</td></tr>
           </tbody>
         </table>
       </div>
 
+      <h2 id="rust">Is Kelvin a Rust port of KiCad?</h2>
+      <p>Yes. Kelvin ports KiCad 10.0.8 to Rust. Its <a href="https://github.com/hridaya423/kelvin/tree/main/crates/engine">design engine</a> reads KiCad files directly. The editor uses <code>wgpu</code> to draw the board, and the <a href="/mcp/">MCP server</a> can work on the same project without launching KiCad.</p>
+      <p>Kelvin keeps KiCad’s push-and-shove router for manual routing. To try the <a href="/manual/board/#autoroute">built-in Rust autorouter</a>, select a few nets on a two-layer board and press <kbd>Shift</kbd>+<kbd>F</kbd>. Review the proposed tracks, keep the ones you want, refill zones and run a <a href="/manual/checks/">design rule check</a>.</p>
+      <p>Kelvin has its own releases. If your team depends on a particular KiCad behaviour, check the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md">documented differences</a> and try one board before switching.</p>
+
       <h2 id="roundtrip">What round-trips byte-identical</h2>
       <p>Across KiCad 10.0.8's own demo and QA corpus, 767 KiCad 10 files load and re-save byte-identical in Kelvin, and 349 files in older formats match what <code>kicad-cli ... upgrade</code> writes. Gerber, drill, DRC and ERC output is checked against <code>kicad-cli</code>. Every intended difference is listed in <a href="https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md">deviations.md</a>.</p>
 
       <h2 id="better">Where KiCad 10 is still better</h2>
-      <p>Kelvin 0.2.2 is an early beta maintained by one person. Stay on KiCad 10, or work on a git branch, when you need these.</p>
+      <p>Kelvin %VITE_KELVIN_VERSION% is an early beta maintained by one person. Stay on KiCad 10, or work on a git branch, when you need these.</p>
       <ul class="dots">
         <li><strong>Field record.</strong> KiCad has hundreds of contributors and decades of production boards behind it.</li>
         <li><strong>Signed packages.</strong> Kelvin's Windows and Linux packages are unsigned, and there are no distro packages yet. The macOS app is signed and notarized.</li>
@@ -71,9 +84,10 @@
       </ul>
 
       <h2 id="back">Moving a project back to KiCad</h2>
-      <p>There is no export step. Save in Kelvin, close the project, and open the same <code>.kicad_pro</code>, <code>.kicad_sch</code> or <code>.kicad_pcb</code> in KiCad 10. Kelvin keeps KiCad's formatting and rounding and its own settings folder, so your git diff holds only the edits you made.</p>
+      <p>There is no export step. Save in Kelvin, close the project, and open the same <code>.kicad_pro</code>, <code>.kicad_sch</code> or <code>.kicad_pcb</code> in KiCad 10. Review the changes in git before you commit them.</p>
       <p>Kelvin's settings live in <code>~/Library/Preferences/kelvin/10.0</code> on macOS, <code>%APPDATA%\kelvin\10.0</code> on Windows and <code>~/.config/kelvin/10.0</code> on Linux.</p>
 
+      <p><a href="/#download">Download Kelvin</a> to try a copy of your board, or check <a href="/compare/">which files you can bring from another PCB editor</a>.</p>
       <div class="note">
         <p>Kelvin is an independent project, not affiliated with or endorsed by the KiCad project or LF Projects. Credit for over 30 years of open-source EDA belongs to KiCad's contributors; the repository's <code>NOTICE</code> and <code>docs/credits/KICAD-AUTHORS.txt</code> name them. If KiCad helps your work, <a href="https://www.kicad.org/donate/">support its fund drive</a>.</p>
       </div>

@@ -5,6 +5,7 @@ use std::time::Duration;
 use std::fs;
 
 use kelvin_engine::jobs::SchNetlistFormat;
+use crate::fs_util::{corpus_name, copy_writable, kicad_ref, oracle_dir};
 use crate::oracle_run::{is_known_failure, run_logged};
 use kelvin_engine::sch;
 
@@ -49,7 +50,7 @@ impl Tally {
 }
 
 fn failure_reason(path: &str, format: &str) -> String {
-    let failed = crate::fs_util::oracle_dir("netlist").join(format).join(path).with_extension(format!("kicad_sch.{format}.failed"));
+    let failed = oracle_dir("netlist").join(format).join(path).with_extension(format!("kicad_sch.{format}.failed"));
     fs::read_to_string(failed).ok().and_then(|text| text.lines().find(|line| !line.trim().is_empty()).map(|line| line.trim().to_owned())).unwrap_or_default()
 }
 
@@ -59,28 +60,28 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let mut failed = false;
     for (name, format) in formats {
         let mut tally = Tally::default();
-        for root in roots.iter().filter(|root| filter.is_none_or(|f| display(root).contains(f))) {
+        for root in roots.iter().filter(|root| filter.is_none_or(|f| corpus_name(root).contains(f))) {
             let expected = match oracle(root, name) {
                 Ok(Some(text)) => text,
                 Ok(None) => {
-                    tally.kicad_failed.push(display(root));
+                    tally.kicad_failed.push(corpus_name(root));
                     continue;
                 }
                 Err(error) => {
-                    tally.kelvin_failed.push((display(root), format!("oracle: {error}")));
+                    tally.kelvin_failed.push((corpus_name(root), format!("oracle: {error}")));
                     continue;
                 }
             };
             match export(root, format) {
                 Ok(written) => {
-                    let written = normalize(&written, &crate::fs_util::kicad_ref());
+                    let written = normalize(&written, &kicad_ref());
                     let expected = normalize(&expected, &shared_work());
                     match first_difference(&written, &expected) {
                         None => tally.equal += 1,
-                        Some(reason) => tally.different.push((display(root), reason)),
+                        Some(reason) => tally.different.push((corpus_name(root), reason)),
                     }
                 }
-                Err(error) => tally.kelvin_failed.push((display(root), error.to_string())),
+                Err(error) => tally.kelvin_failed.push((corpus_name(root), error.to_string())),
             }
         }
         println!(
@@ -112,12 +113,12 @@ pub fn fill_oracle(args: &[&str]) -> ExitCode {
     let roots = project_roots();
     for (name, _) in formats {
         let (mut stored, mut failed) = (0, 0);
-        for root in roots.iter().filter(|root| filter.is_none_or(|f| display(root).contains(f))) {
+        for root in roots.iter().filter(|root| filter.is_none_or(|f| corpus_name(root).contains(f))) {
             match oracle(root, name) {
                 Ok(Some(_)) => stored += 1,
                 Ok(None) => failed += 1,
                 Err(error) => {
-                    println!("ERROR {}: {error}", display(root));
+                    println!("ERROR {}: {error}", corpus_name(root));
                     failed += 1;
                 }
             }
@@ -161,7 +162,7 @@ fn select<'a>(args: &[&'a str]) -> (Vec<(&'static str, Option<SchNetlistFormat>)
 }
 
 fn shared_work() -> PathBuf {
-    crate::fs_util::oracle_dir("netlist").join("work")
+    oracle_dir("netlist").join("work")
 }
 
 fn work_root() -> PathBuf {
@@ -176,10 +177,6 @@ fn root_forms(root: &Path) -> [String; 3] {
 fn shared_paths(text: &str) -> String {
     let (private, shared) = (root_forms(&work_root()), root_forms(&shared_work()));
     private.iter().zip(&shared).fold(text.to_string(), |text, (from, to)| replace_ignore_ascii_case(&text, from, to))
-}
-
-fn display(path: &Path) -> String {
-    path.strip_prefix(crate::fs_util::kicad_ref()).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
 fn project_roots() -> Vec<PathBuf> {
@@ -214,8 +211,8 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
-    let relative = root.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
-    let out = crate::fs_util::oracle_dir("netlist").join(format).join(relative).with_extension(format!("kicad_sch.{format}"));
+    let relative = root.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
+    let out = oracle_dir("netlist").join(format).join(relative).with_extension(format!("kicad_sch.{format}"));
     let failed = out.with_extension(format!("{format}.failed"));
     if failed.exists() {
         return Ok(None);
@@ -293,7 +290,7 @@ fn mirror_corpus() -> Result<(), String> {
     if marker.exists() {
         return Ok(());
     }
-    let root = crate::fs_util::kicad_ref();
+    let root = kicad_ref();
     let mut pending = vec![root.join("demos"), root.join("qa/data")];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
@@ -309,11 +306,7 @@ fn mirror_corpus() -> Result<(), String> {
             }
             let copy = work_root().join(path.strip_prefix(&root).expect("corpus files are under the reference root"));
             fs::create_dir_all(copy.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
-            fs::copy(&path, &copy).map_err(|e| e.to_string())?;
-            let mut permissions = fs::metadata(&copy).map_err(|e| e.to_string())?.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            permissions.set_readonly(false);
-            fs::set_permissions(&copy, permissions).map_err(|e| e.to_string())?;
+            copy_writable(&path, &copy).map_err(|e| e.to_string())?;
         }
     }
     fs::write(&marker, "").map_err(|e| e.to_string())

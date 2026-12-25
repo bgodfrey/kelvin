@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/geda/pcb_io_geda.cpp: LoadBoard, mapLayer, parseVia, parseElement, parseLayer and
 // parseNetList.
 
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::core::pcb_item::BoardItem;
 use crate::core::pcb_transform::{flip_item, FlipContext};
 use crate::geom::shape::FlipDirection;
@@ -11,7 +12,6 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::page::{PageInfo, PageSizeType};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::PadShape;
 use crate::pcb::polyline::LineChain;
@@ -524,7 +524,7 @@ pub(super) fn load_board(bytes: &[u8]) -> R<Board> {
             if parameters.len() > 4 {
                 let width = parse_int(&parameters[3], conv_unit)?;
                 let height = parse_int(&parameters[4], conv_unit)?;
-                let mut page = PageInfo::of_type(PageSizeType::A3);
+                let mut page = PageInfo::standard(PageSizeType::A3, false);
                 page.set_width_mils(f64::from(width) / IU_PER_MILS);
                 page.set_height_mils(f64::from(height) / IU_PER_MILS);
                 board.page = page;

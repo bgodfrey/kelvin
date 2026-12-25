@@ -14,7 +14,7 @@ use crate::pcb::dimension::Dimension;
 use crate::pcb::dimension_geom::dimension_to_polygon;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
-use crate::pcb::item_polygons::{geom_angle, pad_shape_pos, pad_to_polygon};
+use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::text_polygons::draw_rotation;
 use crate::pcb::shape::LineStyle;
 use crate::pcb::shape_hatch::transform_shape_to_poly_set;
@@ -97,9 +97,9 @@ pub fn footprint_pads_to_poly_set(
             }
             let mut dummy = pad.clone();
             dummy.padstack.copper_layer_mut(layer).shape.size = dummy_size;
-            pad_to_polygon(&dummy, buffer, layer, 0, max_error, error_loc, max_error);
+            dummy.transform_shape_to_polygon(buffer, layer, 0, max_error, error_loc, max_error);
         } else {
-            pad_to_polygon(pad, buffer, layer, pad_clearance.x, max_error, error_loc, max_error);
+            pad.transform_shape_to_polygon(buffer, layer, pad_clearance.x, max_error, error_loc, max_error);
         }
     }
 }
@@ -267,9 +267,9 @@ pub fn plot_layer_outlines(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
                         if plot_opt.drill_marks == SMALL_DRILL_SHAPE {
                             drill = small_drill.min(drill);
                         }
-                        out.p().thick_circle(pad_shape_pos(pad, layer), drill, USE_DEFAULT_LINE_WIDTH, None);
+                        out.p().thick_circle(pad.shape_pos(layer), drill, USE_DEFAULT_LINE_WIDTH, None);
                     } else {
-                        out.p().thick_oval(pad_shape_pos(pad, layer), pad.size(layer), geom_angle(pad.padstack.orientation), USE_DEFAULT_LINE_WIDTH, None);
+                        out.p().thick_oval(pad.shape_pos(layer), pad.size(layer), geom_angle(pad.padstack.orientation), USE_DEFAULT_LINE_WIDTH, None);
                     }
                 }
             }

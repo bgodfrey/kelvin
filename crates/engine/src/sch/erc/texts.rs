@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::drawing_sheet::{
-    DrawItem, PageInfo as DsPageInfo, PageSizeType, SheetContext, TitleBlock as DsTitleBlock, build_draw_items,
+    DrawItem, PageInfo, SheetContext, build_draw_items,
 };
 use crate::geom::V2;
 use crate::project::drawing_sheet::DrawingSheet;
@@ -102,21 +102,7 @@ impl Erc<'_, '_> {
     fn drawing_sheet_texts(&self) -> Vec<(String, V2)> {
         let loaded = self.netlist.loaded;
         let root = self.netlist.design.screen(self.sheet_screen(loaded.hierarchy[0]));
-        let page = &root.page;
-        let page_type = PageSizeType::from_name(page.kind.name()).expect("every schematic page type is a drawing sheet page type");
-        let page_info = if page_type == PageSizeType::User {
-            DsPageInfo::new(page_type, false, (page.width_mils, page.height_mils))
-        } else {
-            DsPageInfo::standard(page_type, page.portrait)
-        };
-        let block = &root.title_block;
-        let title_block = DsTitleBlock {
-            title: block.title.clone(),
-            date: block.date.clone(),
-            revision: block.revision.clone(),
-            company: block.company.clone(),
-            comments: block.comments.clone(),
-        };
+        let page_info = PageInfo::from_stored(&root.page);
         let mut context = SheetContext::schematic();
         context.file_name = "dummyFilename".into();
         context.sheet_name = "dummySheet".into();
@@ -124,7 +110,7 @@ impl Erc<'_, '_> {
         context.kicad_version = Some("10.0.8".into());
         context.flags.for_erc_drc = true;
         context.project.text_vars = self.netlist.design.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        build_draw_items(&DrawingSheet::default_sheet(), &page_info, &title_block, &context)
+        build_draw_items(&DrawingSheet::default_sheet(), &page_info, &root.title_block, &context)
             .into_iter()
             .filter_map(|item| match item {
                 DrawItem::Text(text) => Some((text.text, text.position)),

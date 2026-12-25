@@ -17,12 +17,14 @@ use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
+use super::super::sch_item::placed_symbol;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::design::{Design, DocId, Item};
 use super::super::queries::QueryDef;
 use super::super::sch_change_symbols::append_lib_symbol;
+use super::super::sch_create::{add_user_field, index_of_field};
 use super::super::{CommandError, Engine};
 use super::export::library_symbol;
 
@@ -79,14 +81,7 @@ fn candidates(design: &Design) -> (Vec<Candidate>, Vec<(String, String, bool)>) 
         .into_iter()
         .map(|reference| {
             let screen = &schematic.screens[reference.screen].screen;
-            let lib_id = screen
-                .items
-                .iter()
-                .find_map(|item| match item {
-                    SchItem::Symbol(symbol) if symbol.uuid == reference.symbol => Some(symbol.lib_id.clone()),
-                    _ => None,
-                })
-                .unwrap_or_default();
+            let lib_id = placed_symbol(screen, reference.symbol).map(|symbol| symbol.lib_id.clone()).unwrap_or_default();
             Candidate { screen: reference.screen, symbol: reference.symbol, reference: reference.reference, lib_id, orphan: reference.lib.is_none(), row: 0 }
         })
         .collect();
@@ -154,25 +149,15 @@ fn symbol_library_links(engine: &Engine, _args: &Args) -> Result<Value, CommandE
 fn reset_other_fields(symbol: &mut Symbol, lib: &LibSymbol) {
     let position = symbol.position;
     for lib_field in lib.ordered_fields() {
-        let index = if lib_field.id.is_mandatory() {
-            symbol.fields.iter().position(|field| field.id == lib_field.id)
-        } else {
-            symbol.field_by_name(&lib_field.display_name())
-        };
-        let index = match index {
+        let index = match index_of_field(symbol, lib_field) {
             Some(index) => index,
             None if lib_field.id.is_mandatory() => continue,
             None => {
-                let ordinal = symbol.next_field_ordinal();
-                let mut field = Field::new(FieldId::User, &lib_field.display_name(), ordinal);
-                let (id, name, ordinal) = (field.id, field.name.clone(), field.ordinal);
-                field = lib_field.clone();
-                field.id = id;
-                field.name = name;
-                field.ordinal = ordinal;
+                let index = add_user_field(symbol, lib_field);
+                let field = &mut symbol.fields[index];
+                *field = Field { id: field.id, name: field.name.clone(), ordinal: field.ordinal, ..lib_field.clone() };
                 field.text.pos = position + lib_field.text.pos;
-                symbol.fields.push(field);
-                symbol.fields.len() - 1
+                index
             }
         };
         let field = &mut symbol.fields[index];
@@ -221,7 +206,7 @@ fn symbol_set_library_links(commit: &mut Commit, args: &Args) -> Result<(), Comm
     }
     for (symbol_id, screen, id, lib) in targets {
         let doc = DocId::Screen(screen);
-        let Some(SchItem::Symbol(current)) = commit.design().screen(doc).items.iter().find(|item| item.uuid() == symbol_id) else { continue };
+        let Some(SchItem::Symbol(current)) = commit.design().sch_item(doc, symbol_id) else { continue };
         let mut symbol = current.clone();
         let proxy = unescape_string(&symbol.lib_id.item_name);
         if let Some(value) = symbol.fields.iter_mut().find(|field| field.id == FieldId::Value)

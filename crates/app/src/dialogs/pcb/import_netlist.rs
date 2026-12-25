@@ -1,13 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_import_netlist.cpp (DIALOG_IMPORT_NETLIST: the netlist file, the way footprints match symbols, the options, Load and Test Netlist as the dry run, Update PCB as the import, the report).
 
-use kelvin_engine::core::{ArgDef, ArgKind, Call};
-use serde_json::Value;
+use kelvin_engine::core::{ArgDef, ArgKind};
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, dry_run};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 use crate::shell::palette::form_import::ImportDraft;
-use crate::shell::feedback::Kind;
 
 const MATCHES: [&str; 2] = ["timestamp", "reference"];
 
@@ -24,7 +22,7 @@ static CONTROLS: [Control; 7] = [
     Control::new(ArgDef::new("recent", ArgKind::Text, "The netlists that were imported last."), "Recent files", ""),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Load and Test Netlist", press: dry_run }];
+static BUTTONS: [Button; 1] = [Button { label: "Load and Test Netlist", press: test_netlist }];
 
 pub static IMPORT_NETLIST: Dialog = Dialog {
     report: "Changes to apply:",
@@ -33,18 +31,12 @@ pub static IMPORT_NETLIST: Dialog = Dialog {
     command: "board.import_netlist",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown: |_, name| name != "recent",
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update PCB",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn load(s: &State, form: &mut Form) {
@@ -58,14 +50,9 @@ fn args(values: &Values, _: &Form) -> Values {
     args
 }
 
-fn dry_run(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut args = form.values();
-    args.insert("dry_run".into(), Value::Bool(true));
-    if let Err(error) = s.engine_apply(Call { command: "board.import_netlist".into(), args: Value::Object(args) }) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
+fn test_netlist(s: &mut State) {
+    if dry_run(s) {
+        form::record_messages(s);
+        form::check(s);
     }
-    form::record_messages(s);
-    form::check(s);
 }

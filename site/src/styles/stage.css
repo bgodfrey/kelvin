@@ -1,47 +1,3 @@
-.sec {
-  display: block;
-}
-
-@media (max-width: 899px), (orientation: portrait) {
-  .sec {
-    scroll-margin-top: 32px;
-  }
-}
-
-.stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 56px 20px 64px;
-}
-
-.stage--hero {
-  padding-top: 104px;
-}
-
-.stage > * {
-  order: 2;
-}
-
-.stage > .m0 {
-  order: 0;
-}
-
-.stage > .slab {
-  order: 1;
-  display: block;
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent), linear-gradient(transparent, #000 8%, #000 92%, transparent);
-  mask-composite: intersect;
-}
-
-.stage > .m0 + .m0 {
-  margin-top: -12px;
-}
-
 #intro {
   position: fixed;
   inset: 0;
@@ -54,21 +10,28 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  max-height: 235vw;
+  margin-block: auto;
   display: block;
 }
 
+@media (max-aspect-ratio: 2/5) {
+  #intro .slab {
+    mask-image: linear-gradient(transparent, #000 8% 92%, transparent);
+  }
+}
 #intro.is-done {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
   transition:
-    opacity 380ms var(--ease) 200ms,
-    visibility 0s linear 580ms;
+    opacity 330ms var(--ease) 300ms,
+    visibility 0s linear 610ms;
 }
 
 #intro.is-done .slab {
   opacity: 0;
-  transition: opacity 240ms var(--ease);
+  transition: opacity 135ms ease-out;
 }
 
 .intro-twin {
@@ -78,90 +41,194 @@
   pointer-events: none;
 }
 
-html.is-instant #intro.is-done,
-html.is-instant #intro.is-done .slab {
-  transition: none;
-}
-
-.reveal {
-  translate: 0 14px;
-  transition: translate 700ms var(--ease);
-  transition-delay: calc(260ms + var(--d, 0ms));
-}
-
-html.is-live .reveal {
-  translate: 0 0;
-}
-
-html.is-instant .reveal {
-  transition: none;
-}
-
-.will-arrive .h2,
-.will-arrive .sub {
-  transition:
-    opacity 520ms var(--ease),
-    translate 640ms var(--ease);
-}
-
-.will-arrive .sub {
-  transition-delay: 70ms;
-}
-
-.will-arrive:not(.is-in) .h2,
-.will-arrive:not(.is-in) .sub {
+.heart-fill,
+.pulse {
   opacity: 0;
-  translate: 0 16px;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .reveal {
-    translate: 0 0;
+.heart-fill {
+  transform-origin: 1065px 90px;
+  transition: opacity 0.18s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .support:has(.open-sponsor:hover) + .heart .heart-fill {
+    opacity: 1;
+  }
+  .open-star:hover svg {
+    color: #b76a00;
+    transform: rotate(72deg);
+  }
+  .open-star svg {
+    transition:
+      transform 280ms var(--ease),
+      color 120ms;
   }
 }
-
-@media (min-width: 900px) and (orientation: landscape) {
-  .stage,
-  .stage--hero {
-    display: block;
-    padding: 0;
-    gap: 0;
-    aspect-ratio: 1600 / var(--h, 900);
-    container-type: inline-size;
-    overflow: hidden;
-    --u: calc(100cqw / 1600);
+.support:has(.open-sponsor:focus-visible) + .heart .heart-fill {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .is-live:not(.is-instant) .hero :is(.reveal, .hero-cta, .pcb) {
+    animation: arrive 0.62s var(--ease) var(--delay, 0.465s) backwards;
   }
-
-  .stage > .slab {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    aspect-ratio: auto;
-    mask-image: none;
+  .hero p {
+    --delay: 0.525s;
   }
-
-  .stage > .m0 + .m0 {
-    margin-top: 0;
+  .hero-cta {
+    --delay: 0.585s;
   }
-
-  .stage .sub,
-  .stage .files-app,
-  .stage .imp-target {
-    --floor: var(--t-m);
+  .hero .pcb {
+    --delay: 0.645s;
   }
-
-  .stage :is(.points, .task, .mem-table, .tabs, .caption, .sponsor, .open-actions, .point-name, .feat, .dl-row) {
-    --floor: var(--t-s);
+  .is-live:not(.is-instant) .pic-board {
+    transform-origin: 42% 24%;
+    animation: overview 1.7s cubic-bezier(0.19, 0.72, 0.21, 1) 0.6s backwards;
   }
-
-  .stage .abs {
-    font-size: max(calc(var(--fs) * var(--u)), var(--floor, var(--t-xs)));
-    position: absolute;
-    left: var(--l, auto);
-    right: var(--r, auto);
-    top: var(--t);
-    width: var(--w, max-content);
-    transform: translate(var(--tx, 0), var(--ty, 0));
+  .is-live:not(.is-instant) .pic-board :is(.front, .back) {
+    animation: populate 1s cubic-bezier(0.31, 0.27, 0.14, 1) 0.75s backwards;
+  }
+  .is-live:not(.is-instant) .pic-board .front {
+    animation-delay: 0.86s;
+  }
+  .is-live:not(.is-instant) .pic-board .signal {
+    animation: transmit 1.45s cubic-bezier(0.33, 0.02, 0.34, 1) 1.24s;
+  }
+  .will-arrive:is(h2, .bench, .tokens, .pal, .heart):not(.is-in) {
+    opacity: 0;
+  }
+  h2.is-in,
+  .bench.is-in,
+  .tokens.is-in,
+  .pal.is-in {
+    animation: arrive 0.56s var(--ease) backwards;
+  }
+  .bench.is-in .job {
+    animation: arrive 0.42s var(--ease) calc(0.06s + var(--row) * 34ms) backwards;
+  }
+  .bench.is-in .lane-rail i {
+    animation: grow 0.72s var(--ease) 0.24s backwards;
+  }
+  .tokens.is-in .token-row svg {
+    animation: populate 1.12s cubic-bezier(0.24, 0.56, 0.36, 1) 0.1s backwards;
+  }
+  .heart.is-in {
+    animation: populate 1.15s cubic-bezier(0.37, 0.02, 0.23, 1) backwards;
+  }
+  .heart.is-in .pulse {
+    stroke-dasharray: 54 2260;
+    animation: conduct 1.28s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+  }
+  .pal.is-in:not(.is-editing) .pal-input {
+    animation: type 0.45s steps(5) 0.13s backwards;
+  }
+  .pal.is-in:not(.is-editing) .pal-row {
+    animation: arrive 0.42s var(--ease) calc(0.28s + var(--row) * 0.062s) backwards;
+  }
+  .pal.is-in:not(.is-editing) .terminal-wire {
+    animation: connect 0.48s var(--ease) calc(0.4s + var(--row) * 0.062s) backwards;
+  }
+  .lead-wire {
+    transition: stroke 0.18s var(--ease);
+  }
+  .pal-row {
+    transition: background-color 120ms;
+  }
+  .pal-row[aria-selected='true'] .lead-wire path {
+    animation: light 0.28s var(--ease);
+  }
+  .pal-row[aria-selected='true'] .terminal-wire:before {
+    animation: contact 0.2s 0.13s backwards;
+  }
+  .support:has(.open-sponsor:is(:hover, :focus-visible)) + .heart .heart-fill {
+    animation: beat 0.58s var(--ease);
+  }
+}
+@keyframes overview {
+  from {
+    transform: scale(1.19) translateX(1.3%);
+  }
+}
+@keyframes transmit {
+  0% {
+    stroke-dashoffset: 0.12;
+    opacity: 0;
+  }
+  10%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes populate {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  to {
+    clip-path: inset(-10% 0 -10% 0);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+@keyframes contact {
+  from {
+    opacity: 0;
+    scale: 0.78;
+  }
+}
+@keyframes type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 calc(100% - 2.8em) 0 0);
+  }
+}
+@keyframes connect {
+  from {
+    opacity: 0;
+    clip-path: inset(-20% 0 -20% 110%);
+  }
+  to {
+    clip-path: inset(-20% 0 -20% -20%);
+  }
+}
+@keyframes light {
+  from {
+    stroke: #f6ae6d;
+  }
+  to {
+    stroke: #b84d10;
+  }
+}
+@keyframes beat {
+  30% {
+    scale: 1.06;
+  }
+  70% {
+    scale: 0.98;
+  }
+}
+@keyframes conduct {
+  0% {
+    stroke-dashoffset: -770;
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -2300;
+    opacity: 0;
   }
 }

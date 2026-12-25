@@ -1,7 +1,6 @@
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::scratch;
-use crate::ax::Query;
+use super::{rows, scratch};
 use crate::core::Engine;
 
 const ROOT: &str = r#"(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0") (uuid "eeeeeeee-0000-4000-8000-0000000000ff") (paper "A4")
@@ -31,11 +30,6 @@ fn opened() -> Engine {
     std::fs::write(dir.join("t.kicad_sch"), ROOT).unwrap();
     std::fs::write(dir.join("child.kicad_sch"), CHILD).unwrap();
     Engine::open(&dir.join("t.kicad_sch")).unwrap()
-}
-
-fn rows(engine: &Engine, query: Value) -> Value {
-    let query: Query = serde_json::from_value(query).unwrap();
-    serde_json::to_value(engine.ax().find(&query).unwrap().rows).unwrap()
 }
 
 #[test]

@@ -1,54 +1,50 @@
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { el } from './dom';
-
-gsap.registerPlugin(ScrollTrigger);
-
-export function pinViews(sec: HTMLElement): void {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const stage = sec.querySelector<HTMLElement>('.stage')!;
-  const tablist = sec.querySelector<HTMLElement>('.tabs')!;
-  const heading = sec.querySelector<HTMLElement>('h2')!;
-  const foot = sec.querySelector<HTMLElement>('.view-foot')!;
-  const count = sec.querySelectorAll('.tab').length;
-  gsap.matchMedia().add('(min-width: 900px) and (orientation: landscape)', () => {
-    const bottom = () => foot.offsetTop + foot.offsetHeight;
-    if (bottom() - heading.offsetTop > innerHeight) return;
-    const rail = el('span', 'pin-rail');
-    const fill = el('i');
-    rail.setAttribute('aria-hidden', 'true');
-    rail.hidden = true;
-    rail.append(fill);
-    tablist.append(rail);
-    let lastView = -1;
-    const st = ScrollTrigger.create({
-      trigger: stage,
-      pin: true,
-      anticipatePin: 1,
-      invalidateOnRefresh: true,
-      refreshPriority: 1,
-      start: () => `top+=${Math.round((heading.offsetTop + bottom()) / 2)} center`,
-      end: () => `+=${Math.round(innerHeight * 1.3)}`,
-      onToggle: (s) => {
-        rail.hidden = !s.isActive;
-      },
-      onUpdate: (s) => {
-        fill.style.transform = `scaleX(${s.progress})`;
-        const next = Math.min(count - 1, Math.floor(s.progress * count));
-        if (next !== lastView) {
-          lastView = next;
-          sec.dispatchEvent(new CustomEvent('kelvin:view', { detail: next }));
-        }
-      },
-    });
-    const pick = (e: Event) => {
-      const i = (e as CustomEvent<number>).detail;
-      scrollTo({ top: st.start + ((i + 0.5) / count) * (st.end - st.start), behavior: 'instant' });
-    };
-    sec.addEventListener('kelvin:pick', pick);
-    return () => {
-      sec.removeEventListener('kelvin:pick', pick);
-      rail.remove();
-    };
+export function pinViews(section: HTMLElement, stage: HTMLElement, count: number, scrub: (value: number) => void) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let pending = false;
+  let selected = 0;
+  let target: number | null = null;
+  const last = count - 1;
+  const update = () => {
+    pending = false;
+    if (motion.matches) return;
+    const travel = section.offsetHeight - stage.offsetHeight;
+    if (!travel) return;
+    const top = section.getBoundingClientRect().top;
+    if (target !== null && Math.abs(scrollY - target) < 2) return;
+    target = null;
+    const step = last * Math.max(0, Math.min(1, -top / travel));
+    const whole = Math.floor(step);
+    const t = Math.max(0, Math.min(1, (step - whole - 0.18) / 0.64));
+    selected = whole + (t >= 0.5 ? 1 : 0);
+    scrub(whole + t * t * (3 - 2 * t));
+  };
+  const schedule = () => {
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(update);
+    }
+  };
+  const watch = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) {
+      window.addEventListener('scroll', schedule, { passive: true });
+      schedule();
+    } else {
+      window.removeEventListener('scroll', schedule);
+      update();
+    }
   });
+  watch.observe(section);
+  new ResizeObserver(schedule).observe(stage);
+  motion.addEventListener('change', () => {
+    if (motion.matches) scrub(selected);
+    else schedule();
+  });
+  return (index: number) => {
+    selected = index;
+    if (motion.matches) return;
+    const travel = section.offsetHeight - stage.offsetHeight;
+    if (!travel) return;
+    target = scrollY + section.getBoundingClientRect().top + (index / last) * travel;
+    window.scrollTo({ top: target, behavior: 'instant' });
+  };
 }

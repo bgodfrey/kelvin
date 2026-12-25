@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rayon::prelude::*;
 
 use crate::geom::convert_basic_shapes_to_polygon::{
-    transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon, transform_ring_to_polygon,
+ transform_circle_to_polygon, transform_oval_to_polygon, transform_ring_to_polygon,
 };
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -20,6 +20,7 @@ use crate::pcb::item_polygons::pad_effective_polygon;
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::plot::brditems_textbox::textbox_text_to_poly_set;
+use crate::pcb::plot::layer_outlines::track_to_polygon;
 use crate::pcb::shape_hatch::transform_shape_to_poly_set;
 use crate::pcb::table_geom::draw_borders;
 use crate::pcb::textbox::TextBox;
@@ -106,22 +107,7 @@ impl BoardAdapter {
     }
 
     pub(super) fn track_to_polygon(&self, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32) {
-        let max_error = self.max_error();
-        match track {
-            BoardTrack::Via(via) => {
-                transform_circle_to_polygon(buffer, via.pos, via.width(layer) / 2 + clearance, max_error, ErrorLoc::Inside)
-            }
-            BoardTrack::Track(track) => {
-                let mut width = track.width + 2 * clearance;
-                if is_solder_mask_layer(layer) {
-                    width += 2 * track.solder_mask_expansion(&self.board);
-                }
-                match track.mid {
-                    Some(mid) => transform_arc_to_polygon(buffer, track.start, mid, track.end, width, max_error, ErrorLoc::Inside),
-                    None => transform_oval_to_polygon(buffer, track.start, track.end, width, max_error, ErrorLoc::Inside, 0),
-                }
-            }
-        }
+        track_to_polygon(&self.board, track, buffer, layer, clearance, self.max_error(), ErrorLoc::Inside);
     }
 
     fn transform_fp_shapes_to_poly_set(&self, footprint: &Footprint, layer: PcbLayerId, buffer: &mut ShapePolySet) -> Result<(), ViewerError> {

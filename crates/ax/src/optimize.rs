@@ -2,12 +2,10 @@
 
 use std::path::PathBuf;
 
-use kelvin_engine::core::{Call, Engine};
 use serde_json::{json, Map, Value};
 
-use crate::cli::{Outcome, gate};
-use crate::fab::failure;
-use crate::stitch::save;
+use crate::board_command::{self, BoardEdit, Report};
+use crate::cli::Outcome;
 
 pub(crate) const USAGE: &str = "usage: kelvin pcb optimize-tracks BOARD [--net NAME]... [--track UUID]... [--effort low|medium|full] [--remove-loops]\n\
                                                               [-o FILE.kicad_pcb] [--dry-run] [--force]\n\
@@ -20,16 +18,7 @@ at each one). --remove-loops also removes other lines between the same two joint
 --dry-run only reports. Nothing is written when the checks that do {save: true} runs hold the change (new DRC\n\
 or ERC errors, changed rules, pads off their nets; exit code 1); --force writes anyway.";
 
-#[derive(Debug, PartialEq)]
-struct Options {
-    board: PathBuf,
-    output: Option<PathBuf>,
-    args: Map<String, Value>,
-    dry_run: bool,
-    force: bool,
-}
-
-fn options(args: &[String]) -> Result<Options, String> {
+fn options(args: &[String]) -> Result<BoardEdit, String> {
     let (mut board, mut output, mut dry_run, mut force) = (None, None, false, false);
     let (mut nets, mut tracks) = (Vec::new(), Vec::new());
     let mut call = Map::new();
@@ -54,11 +43,11 @@ fn options(args: &[String]) -> Result<Options, String> {
     if !tracks.is_empty() {
         call.insert("items".to_string(), json!(tracks));
     }
-    Ok(Options { board: board.ok_or("no board given")?, output, args: call, dry_run, force })
+    Ok(BoardEdit { board: board.ok_or("no board given")?, output, args: call, dry_run, force })
 }
 
-fn summary(report: &Value) -> String {
-    format!(
+fn describe(report: &Value) -> Report {
+    let mut text = format!(
         "{} of {} lines optimized: {} tracks became {}, {} mm shorter\n\
          left as they are: {} on differential pairs, {} with arcs, {} locked\n",
         report["optimized"],
@@ -69,46 +58,16 @@ fn summary(report: &Value) -> String {
         report["skipped"]["diff_pair"],
         report["skipped"]["arcs"],
         report["skipped"]["locked"],
-    )
+    );
+    let changed = report["optimized"] != 0 || report["loops_removed"] != 0;
+    if !changed {
+        text.push_str("Nothing optimized: the board is unchanged\n");
+    }
+    Report { code: 0, text, changed }
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
-    let _claim = match (!options.dry_run).then(|| crate::claim::take(&options.board)).transpose() {
-        Ok(claim) => claim,
-        Err(message) => return failure(1, message),
-    };
-    let mut engine = match Engine::open(&options.board) {
-        Ok(engine) => engine,
-        Err(error) => return failure(3, format!("{}: {error}", options.board.display())),
-    };
-    let call = Call { command: "board.optimize_tracks".to_string(), args: Value::Object(options.args) };
-    let report = match gate::board_edit(&mut engine, call) {
-        Ok(report) => report,
-        Err(error) => return failure(1, error),
-    };
-    let mut stdout = summary(&report);
-    if report["optimized"] == 0 && report["loops_removed"] == 0 {
-        stdout.push_str("Nothing optimized: the board is unchanged\n");
-    } else if !options.dry_run {
-        if let Err(why) = gate::holds(&mut engine) {
-            if !options.force {
-                return Outcome { code: 1, stdout, stderr: format!("nothing was written: {why}\n--force writes it anyway\n"), ..Outcome::default() };
-            }
-            stdout.push_str(&format!("Saving because of --force, although {why}\n"));
-        }
-        match save(&mut engine, options.output.as_deref()) {
-            Ok(written) => written.iter().for_each(|path| stdout.push_str(&format!("Saved {}\n", path.display()))),
-            Err(message) => return Outcome { code: 1, stdout, stderr: format!("{message}\n"), ..Outcome::default() },
-        }
-    }
-    Outcome { stdout, ..Outcome::default() }
+    board_command::with_options(args, USAGE, options, |options| board_command::edit(options, "board.optimize_tracks", describe))
 }
 
 #[cfg(test)]

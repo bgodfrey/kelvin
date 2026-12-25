@@ -57,7 +57,7 @@ fn place() -> Value {
     json!({ "type": ["string", "array"], "items": { "type": "number" }, "description": "Name or [x,y] mm." })
 }
 
-fn object(properties: Value, required: &[&str]) -> Value {
+pub fn object(properties: Value, required: &[&str]) -> Value {
     let mut schema = json!({ "type": "object", "properties": properties });
     if !required.is_empty() {
         schema["required"] = json!(required);

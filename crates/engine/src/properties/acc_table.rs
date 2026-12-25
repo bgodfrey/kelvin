@@ -1,51 +1,17 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_table.cpp, pcbnew/pcb_tablecell.cpp, eeschema/sch_table.cpp, eeschema/sch_tablecell.cpp: the getters and setters of PCB_TABLE, PCB_TABLECELL, SCH_TABLE and SCH_TABLECELL.
 
 use crate::geom::V2;
-use crate::pcb::shape::{LineStyle as PcbStyle, StrokeColor};
-use crate::sch::common::{Color, FillType, LineStyle as SchStyle};
+use crate::pcb::shape::{LineStyle, StrokeColor};
+use crate::sch::common::{Color, FillType};
 
 use super::access::*;
 use super::core::Accessor;
 use super::effects::Effect;
 use super::item::{ItemMut, ItemRef};
-use super::value::{Rgba, Value};
-
-fn pcb_style(style: PcbStyle) -> i32 {
-    if style == PcbStyle::Default { PcbStyle::Solid as i32 } else { style as i32 }
-}
-
-pub(super) fn sch_style(style: SchStyle) -> i32 {
-    match style {
-        SchStyle::Default | SchStyle::Solid => 0,
-        SchStyle::Dash => 1,
-        SchStyle::Dot => 2,
-        SchStyle::DashDot => 3,
-        SchStyle::DashDotDot => 4,
-    }
-}
-
-pub(super) fn pcb_style_from(value: i32) -> PcbStyle {
-    match value {
-        1 => PcbStyle::Dash,
-        2 => PcbStyle::Dot,
-        3 => PcbStyle::DashDot,
-        4 => PcbStyle::DashDotDot,
-        _ => PcbStyle::Solid,
-    }
-}
-
-pub(super) fn sch_style_from(value: i32) -> SchStyle {
-    match value {
-        1 => SchStyle::Dash,
-        2 => SchStyle::Dot,
-        3 => SchStyle::DashDot,
-        4 => SchStyle::DashDotDot,
-        _ => SchStyle::Solid,
-    }
-}
+use super::value::Value;
 
 fn pcb_color(color: StrokeColor) -> Value {
-    Value::Color(Rgba { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a })
+    Value::Color(Color { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a })
 }
 
 fn to_pcb_color(value: Value) -> StrokeColor {
@@ -53,13 +19,9 @@ fn to_pcb_color(value: Value) -> StrokeColor {
     StrokeColor { r: (c.r * 255.0).round() as i32, g: (c.g * 255.0).round() as i32, b: (c.b * 255.0).round() as i32, a: c.a }
 }
 
-fn sch_color(color: Color) -> Value {
-    Value::Color(Rgba { r: color.r, g: color.g, b: color.b, a: color.a })
-}
-
-fn to_sch_color(value: Value) -> Color {
-    let Value::Color(c) = value else { wrong_item() };
-    Color { r: c.r, g: c.g, b: c.b, a: c.a }
+fn sch_color(value: Value) -> Color {
+    let Value::Color(color) = value else { wrong_item() };
+    color
 }
 
 fn pcb_table<'a>(item: &'a ItemRef) -> &'a crate::pcb::table::Table {
@@ -113,7 +75,7 @@ fn set_sch_position(table: &mut crate::sch::items::Table, pos: V2) {
 }
 
 macro_rules! table_accessors {
-    ($name:expr, $of:ident, $mut:ident, $position:ident, $set_position:ident, $style:ident, $style_from:ident, $color:ident, $to_color:ident) => {
+    ($name:expr, $of:ident, $mut:ident, $position:ident, $set_position:ident, $color:path, $to_color:ident) => {
         match $name {
             "Start X" => read_write(|_, i| Ok(Value::Int($position($of(i)).x)), |_, i, v| {
                 let table = $mut(i);
@@ -139,8 +101,8 @@ macro_rules! table_accessors {
                 $mut(i).border_stroke.width = int(v);
                 Ok(())
             }),
-            "Border Style" => read_write(|_, i| Ok(Value::Enum($style($of(i).border_stroke.style))), |_, i, v| {
-                $mut(i).border_stroke.style = $style_from(int(v));
+            "Border Style" => read_write(|_, i| Ok(Value::Enum($of(i).border_stroke.style.or_solid() as i32)), |_, i, v| {
+                $mut(i).border_stroke.style = LineStyle::from_value(int(v).into()).or_solid();
                 Ok(())
             }),
             "Border Color" => read_write(|_, i| Ok($color($of(i).border_stroke.color)), |_, i, v| {
@@ -159,8 +121,8 @@ macro_rules! table_accessors {
                 $mut(i).separators_stroke.width = int(v);
                 Ok(())
             }),
-            "Separators Style" => read_write(|_, i| Ok(Value::Enum($style($of(i).separators_stroke.style))), |_, i, v| {
-                $mut(i).separators_stroke.style = $style_from(int(v));
+            "Separators Style" => read_write(|_, i| Ok(Value::Enum($of(i).separators_stroke.style.or_solid() as i32)), |_, i, v| {
+                $mut(i).separators_stroke.style = LineStyle::from_value(int(v).into()).or_solid();
                 Ok(())
             }),
             "Separators Color" => read_write(|_, i| Ok($color($of(i).separators_stroke.color)), |_, i, v| {
@@ -173,11 +135,11 @@ macro_rules! table_accessors {
 }
 
 pub fn pcb_table_class(name: &str) -> Option<Accessor> {
-    table_accessors!(name, pcb_table, pcb_table_mut, pcb_position, set_pcb_position, pcb_style, pcb_style_from, pcb_color, to_pcb_color)
+    table_accessors!(name, pcb_table, pcb_table_mut, pcb_position, set_pcb_position, pcb_color, to_pcb_color)
 }
 
 pub fn sch_table_class(name: &str) -> Option<Accessor> {
-    table_accessors!(name, sch_table, sch_table_mut, sch_position, set_sch_position, sch_style, sch_style_from, sch_color, to_sch_color)
+    table_accessors!(name, sch_table, sch_table_mut, sch_position, set_sch_position, Value::Color, sch_color)
 }
 
 pub fn table_cell(name: &str) -> Option<Accessor> {
@@ -213,8 +175,8 @@ pub fn sch_table_cell(name: &str) -> Option<Accessor> {
                 Ok(())
             },
         ),
-        "Background Fill Color" => read_write(|_, i| Ok(sch_color(cell(i).fill.color)), |_, i, v| {
-            cell_mut(i).fill.color = to_sch_color(v);
+        "Background Fill Color" => read_write(|_, i| Ok(Value::Color(cell(i).fill.color)), |_, i, v| {
+            cell_mut(i).fill.color = sch_color(v);
             Ok(())
         }),
         _ => table_cell(name),

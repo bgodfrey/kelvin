@@ -81,11 +81,6 @@ fn chamfer_cases() {
     do_chamfer_test_checks(seg((0, 0), (1000, 0)), seg((0, 0), (0, 100)), params(150, 150), None);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 

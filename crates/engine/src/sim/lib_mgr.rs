@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::import::common::embedded_files::decompress_and_decode;
 use crate::project::EMBED_PREFIX;
 use crate::project::env_vars::{Environment, versioned_env_var_name};
-use crate::sch::embedded::EmbeddedFiles;
+use crate::pcb::embedded::EmbeddedFiles;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::std_sort;
 
@@ -18,7 +18,7 @@ use super::model::{
     Resolve, SIM_DEVICE_FIELD, SIM_DEVICE_SUBTYPE_FIELD, SIM_PARAMS_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value,
 };
 use super::value::Notation;
-use super::{Reporter, Severity, SimError};
+use super::{Reporter, Severity, SimError, files};
 
 pub struct LibModel {
     pub name: String,
@@ -61,7 +61,6 @@ impl SimLibMgr {
 
     pub fn with_embedded_files(mut self, files: &EmbeddedFiles) -> SimLibMgr {
         self.embedded = files
-            .0
             .iter()
             .filter_map(|(name, file)| decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true).map(|(data, _)| (name.clone(), data)))
             .collect();
@@ -77,12 +76,9 @@ impl SimLibMgr {
         let name = link.strip_prefix(EMBED_PREFIX)?;
         let (_, data) = self.embedded.iter().find(|(file, _)| file == name)?;
         let directory = std::env::temp_dir().join("kelvin-embed");
-        std::fs::create_dir_all(&directory).ok()?;
         let digest = data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
         let file = directory.join(format!("{digest:016x}_{name}"));
-        if !file.is_file() {
-            std::fs::write(&file, data).ok()?;
-        }
+        files::keep(&file, data).ok()?;
         Some(full_path(&file))
     }
 
@@ -109,7 +105,7 @@ impl SimLibMgr {
         if name.starts_with("kicad-embed://") {
             return String::new();
         }
-        if Path::new(&name).is_file() {
+        if files::is_file(Path::new(&name)) {
             return full_path(Path::new(&name));
         }
         if file_name.starts_with("${") || file_name.starts_with("$(") {
@@ -121,13 +117,13 @@ impl SimLibMgr {
                 base.push(std::path::MAIN_SEPARATOR);
             }
             let candidate = self.expand(&(base + &name));
-            if Path::new(&candidate).is_file() {
+            if files::is_file(Path::new(&candidate)) {
                 return full_path(Path::new(&candidate));
             }
         }
         if !name.starts_with(':') {
             let candidate = self.expand(&format!("${{{}}}{}{name}", versioned_env_var_name("3DMODEL_DIR"), std::path::MAIN_SEPARATOR));
-            if Path::new(&candidate).is_file() {
+            if files::is_file(Path::new(&candidate)) {
                 return full_path(Path::new(&candidate));
             }
         }
@@ -150,7 +146,7 @@ impl SimLibMgr {
         project_dir
             .chain(local_variables)
             .map(|dir| create_file_path(&dir))
-            .find(|candidate| Path::new(candidate).exists())
+            .find(|candidate| files::exists(Path::new(candidate)))
             .map(|candidate| full_path(Path::new(&candidate)))
             .unwrap_or_default()
     }
@@ -165,16 +161,16 @@ impl SimLibMgr {
         }
         let expanded = self.expand(library_path).replace('\\', "/");
         let path = Path::new(&expanded);
-        if path.is_absolute() && path.exists() {
+        if path.is_absolute() && files::exists(path) {
             return full_path(path);
         }
         let project_path = self.project_absolute_path(&expanded);
-        if Path::new(&project_path).exists() {
+        if files::exists(Path::new(&project_path)) {
             return project_path;
         }
         let spice_lib_dir = std::env::var("SPICE_LIB_DIR").unwrap_or_default();
         let spice_lib_path = if spice_lib_dir.is_empty() { None } else { Some(full_path(&Path::new(&spice_lib_dir).join(&expanded))) };
-        if let Some(found) = spice_lib_path.as_ref().filter(|p| Path::new(p).exists()) {
+        if let Some(found) = spice_lib_path.as_ref().filter(|p| files::exists(Path::new(p))) {
             return found.clone();
         }
         match spice_lib_path.filter(|p| *p != project_path) {
@@ -194,7 +190,7 @@ impl SimLibMgr {
             let dir = Path::new(&relative).parent().map(Path::to_path_buf).unwrap_or_default();
             full = full_path(&dir.join(lib_path));
         }
-        if !Path::new(&full).exists() {
+        if !files::exists(Path::new(&full)) {
             full = lib_path.to_string();
         }
         self.resolve_library_path(&full, reporter)

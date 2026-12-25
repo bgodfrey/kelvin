@@ -27,3 +27,10 @@ impl Drop for SceneDir {
     }
 }
 
+
+pub fn copy_files(from: impl AsRef<Path>, to: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(from)?.flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+    }
+    Ok(())
+}

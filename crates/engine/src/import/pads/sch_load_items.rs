@@ -22,7 +22,6 @@ use super::common::pads_line_style_to_kicad;
 use super::pcb_io_pads::from_utf8;
 use super::sch_load::{opc_power_style, Loader};
 use super::sch_schematic_builder::{compute_label_orientation, PadsSchSchematicBuilder};
-use super::sch_symbol_builder::sch_line_style;
 use super::sch_symbol_power::build_kicad_power_symbol;
 use super::sch_types::{GraphicType, SchSignal, SymbolGraphic, TextItem};
 
@@ -320,7 +319,7 @@ impl Loader<'_> {
 
     fn primitive_items(&self, prim: &SymbolGraphic, ox: f64, oy: f64) -> Vec<SchItem> {
         let stroke_width = if prim.line_width > 0.0 { mils(ki_round(prim.line_width)) } else { 0 };
-        let line_style = sch_line_style(pads_line_style_to_kicad(prim.line_style));
+        let line_style = pads_line_style_to_kicad(prim.line_style);
         let stroke = || Stroke::new(stroke_width, line_style);
         let mut items = Vec::new();
 

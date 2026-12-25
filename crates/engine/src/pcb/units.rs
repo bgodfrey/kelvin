@@ -34,19 +34,49 @@ fn format_fixed_trimmed(value: f64, digits: usize) -> String {
     buf
 }
 
-pub fn format_internal_units(value: i32) -> String {
-    let magnitude = value.unsigned_abs();
-    let (whole, fraction) = (magnitude / 1_000_000, magnitude % 1_000_000);
-    let sign = if value < 0 { "-" } else { "" };
-    if fraction == 0 {
-        return format!("{sign}{whole}");
+fn push_digits(out: &mut String, value: u32, mut place: u32) {
+    let mut rest = value;
+    while place > 0 {
+        out.push(char::from(b'0' + (rest / place) as u8));
+        rest %= place;
+        place /= 10;
     }
-    let digits = format!("{fraction:06}");
-    format!("{sign}{whole}.{}", digits.trim_end_matches('0'))
+}
+
+fn push_internal_units(out: &mut String, value: i32) {
+    if value < 0 {
+        out.push('-');
+    }
+    let magnitude = value.unsigned_abs();
+    let (whole, mut fraction) = (magnitude / 1_000_000, magnitude % 1_000_000);
+    push_digits(out, whole, 10u32.pow(whole.checked_ilog10().unwrap_or(0)));
+    if fraction != 0 {
+        out.push('.');
+        let mut place = 100_000;
+        while fraction != 0 {
+            out.push(char::from(b'0' + (fraction / place) as u8));
+            fraction %= place;
+            place /= 10;
+        }
+    }
+}
+
+pub fn push_internal_units_xy(out: &mut String, x: i32, y: i32) {
+    push_internal_units(out, x);
+    out.push(' ');
+    push_internal_units(out, y);
+}
+
+pub fn format_internal_units(value: i32) -> String {
+    let mut out = String::with_capacity(12);
+    push_internal_units(&mut out, value);
+    out
 }
 
 pub fn format_internal_units_xy(x: i32, y: i32) -> String {
-    format!("{} {}", format_internal_units(x), format_internal_units(y))
+    let mut out = String::with_capacity(24);
+    push_internal_units_xy(&mut out, x, y);
+    out
 }
 
 pub fn format_angle(degrees: f64) -> String {

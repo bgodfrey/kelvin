@@ -116,10 +116,6 @@ impl Netlist {
         }
     }
 
-    pub fn any_footprints_linked(&self) -> bool {
-        self.components.iter().any(|component| !component.fpid.is_empty())
-    }
-
 }
 
 fn parse_component(comp: &List) -> Result<Component, String> {

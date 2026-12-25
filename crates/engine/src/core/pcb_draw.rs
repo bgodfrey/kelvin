@@ -3,7 +3,10 @@
 // getClampedRadiusEnd), common/preview_items/arc_geom_manager.cpp and pcbnew/board_design_settings.cpp
 // (GetLayerClass, GetLineThickness and the `defaults` line widths).
 
+use std::borrow::Cow;
+
 use crate::geom::V2;
+use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::layer::{B_CRTYD, B_FAB, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_SILKS, PcbLayerId};
@@ -196,14 +199,19 @@ pub fn line_thickness(project: Option<&Project>, layer: PcbLayerId) -> i32 {
     value
 }
 
-pub(super) fn target_board<'a>(design: &'a Design, args: &Args) -> Result<std::borrow::Cow<'a, crate::pcb::board::Board>, CommandError> {
-    match args.declares("document").then(|| args.opt_text("document")).flatten() {
-        Some(document) => {
-            let doc = footprint_document(design, document)?;
-            Ok(std::borrow::Cow::Owned(holder_board(design.footprint(doc), None, &design.footprint_editor.settings)))
-        }
-        None => Ok(std::borrow::Cow::Borrowed(design.pcb())),
+pub(super) fn board_holding(design: &Design, footprint: Option<DocId>) -> Cow<'_, Board> {
+    match footprint {
+        Some(doc) => Cow::Owned(holder_board(design.footprint(doc), None, &design.footprint_editor.settings)),
+        None => Cow::Borrowed(design.pcb()),
     }
+}
+
+fn target_footprint(design: &Design, args: &Args) -> Result<Option<DocId>, CommandError> {
+    args.declares("document").then(|| args.opt_text("document")).flatten().map(|document| footprint_document(design, document)).transpose()
+}
+
+pub(super) fn target_board<'a>(design: &'a Design, args: &Args) -> Result<Cow<'a, Board>, CommandError> {
+    Ok(board_holding(design, target_footprint(design, args)?))
 }
 
 pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, CommandError> {
@@ -211,24 +219,13 @@ pub(super) fn drawing_layer(commit: &Commit, args: &Args) -> Result<PcbLayerId, 
 }
 
 pub(super) fn drawing_layer_of(design: &Design, args: &Args) -> Result<PcbLayerId, CommandError> {
-    let doc = match args.declares("document").then(|| args.opt_text("document")).flatten() {
-        Some(document) => Some(footprint_document(design, document)?),
-        None => None,
-    };
-    drawing_layer_in(design, doc, args)
+    drawing_layer_in(design, target_footprint(design, args)?, args)
 }
 
 pub(super) fn drawing_layer_in(design: &Design, doc: Option<DocId>, args: &Args) -> Result<PcbLayerId, CommandError> {
-    let holder;
-    let board = match doc {
-        Some(doc) => {
-            holder = holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
-            &holder
-        }
-        None => design.pcb(),
-    };
+    let board = board_holding(design, doc);
     let name = args.text("layer");
-    layer_by_name(board, name)
+    layer_by_name(&board, name)
         .filter(|&layer| board.enabled_layers.contains(layer))
         .ok_or_else(|| CommandError::argument("layer", format!("{name:?} is not an enabled layer of the board")))
 }

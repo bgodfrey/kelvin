@@ -82,14 +82,12 @@ pub fn row_state(e: El, c: &Colors, state: RowState) -> El {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldState {
-    ReadOnly,
     Editable,
     Edited,
 }
 
 pub fn field_state(e: El, c: &Colors, state: FieldState) -> El {
     match state {
-        FieldState::ReadOnly => e.fill(Color::TRANSPARENT),
         FieldState::Editable => e.fill(c.hover),
         FieldState::Edited => e.fill(c.hover).child(
             el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.edited_dot).a11y_hidden(),
@@ -227,10 +225,6 @@ pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
     glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
 }
 
-pub fn step_button(c: &Colors, key: String, glyph: &'static Icon, size: f32) -> El {
-    button_face(c, key, size, false).child(icon(glyph, size * 4.0 / 7.0).color(c.ink))
-}
-
 pub fn picture_button(c: &Colors, key: String, picture: &rune::Pixels, size: f32, active: bool) -> El {
     let side = size * 4.0 / 7.0;
     button_face(c, key, size, active).child(el().w(side).h(side).pixels_fit(picture, rune::SurfaceFit::Fit))
@@ -316,6 +310,16 @@ pub fn choice_mark(c: &Colors, open: bool) -> El {
 
 pub fn sort_mark(c: &Colors, ascending: bool) -> El {
     icon(if ascending { &rune_kit::glyphs::CHEVRON_UP } else { &rune_kit::glyphs::CHEVRON_DOWN }, 12.0).color(c.ink).a11y_hidden()
+}
+
+pub fn tick(c: &Colors, ticked: bool) -> El {
+    el().size(14.0, 14.0)
+        .center()
+        .radius(radius::CHECK)
+        .border(1.0, if ticked { c.ink } else { c.ink_muted })
+        .fill(if ticked { c.ink } else { Color::TRANSPARENT })
+        .motion(motion::FAST)
+        .child(icon(&rune_kit::glyphs::CHECK_SMALL, 12.0).color(c.panel).opacity(if ticked { 1.0 } else { 0.0 }).opacity_motion(motion::flip(ticked)))
 }
 
 pub fn group_label(c: &Colors, title: &str) -> El {

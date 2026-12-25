@@ -345,7 +345,7 @@ pub fn scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
 
 pub fn alignment_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     scene(s, at, points_per_mm);
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+    let Some(board) = s.board() else { return };
     let part = |name: &str| board.footprints.iter().find(|fp| fp.reference() == name);
     let (Some(column), Some(moving)) = (part("R1"), part("R6")) else { return };
     let (id, start) = (moving.uuid, moving.pos);
@@ -360,7 +360,7 @@ pub fn alignment_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
 
 pub fn slant_scene(s: &mut State, points_per_mm: f64, pinned: bool) {
     s.set_view(View::Board);
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+    let Some(board) = s.board() else { return };
     let part = |name: &str| board.footprints.iter().find(|fp| fp.reference() == name);
     let (Some(first), Some(second), Some(moving)) = (part("C2"), part("U2"), part("R6")) else { return };
     let (id, start, [a, b]) = (moving.uuid, moving.pos, [first.pos, second.pos]);
@@ -387,7 +387,7 @@ pub fn gap_scene(s: &mut State, gap: i32, axis: usize, points_per_mm: f64) {
     const ROW: V2 = V2::new(150_000_000, 20_000_000);
     const ASIDE: i32 = 8_000_000;
     s.set_view(View::Board);
-    let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+    let Some(board) = s.board() else { return };
     let named = |name: &str| board.footprints.iter().find(|fp| fp.reference() == name).and_then(|fp| Some((fp.uuid, body(board, fp)?)));
     let (Some(low), Some(high), Some(moved)) = (named("R1"), named("R2"), named("R3")) else { return };
     let size = if axis == 0 { moved.1.hi.x - moved.1.lo.x } else { moved.1.hi.y - moved.1.lo.y };
@@ -395,11 +395,11 @@ pub fn gap_scene(s: &mut State, gap: i32, axis: usize, points_per_mm: f64) {
     let places = [(low, at(-(size + gap), 0)), (high, at(size + gap, 0)), (moved, at(0, ASIDE))];
     for ((id, extent), centre) in places {
         let by = centre - V2::new(extent.lo.x / 2 + extent.hi.x / 2, extent.lo.y / 2 + extent.hi.y / 2);
-        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": by.x, "dy": by.y }) });
+        s.run_command("item.move", serde_json::json!({ "ids": [id.to_string()], "dx": by.x, "dy": by.y }));
     }
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     s.canvases[BOARD].jump_to(([f64::from(ROW.x), f64::from(ROW.y)], points_per_mm * 1e-6));
-    let Some(from) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|fp| fp.uuid == moved.0)).map(|fp| fp.pos) else { return };
+    let Some(from) = s.board().and_then(|board| board.footprints.iter().find(|fp| fp.uuid == moved.0)).map(|fp| fp.pos) else { return };
     s.set_selection([moved.0].into_iter().collect());
     s.ui.pointer = Some(screen(s, from));
     s.run(super::super::keymap::Action::Move);
@@ -432,16 +432,7 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
         let said = |word: &str, value: i64| format!("{word} {}", tidy(&length_text(value, s.doc.cursor.units)));
         let lines: Vec<String> = std::iter::once(said("Gap", length)).chain(pitch.map(|pitch| said("Pitch", pitch))).collect();
-        let glyphs = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);
-        let rows = lines.len();
-        let label = col().key(format!("guide-gap-{axis}"))
-            .px(crate::theme::step::S1H).py(crate::theme::step::HALF)
-            .radius(radius::KEYCAP)
-            .fill(s.theme.c.ground)
-            .transition(motion::at_once())
-            .instant_changes()
-            .children(lines.into_iter().enumerate().map(|(k, line)| text(line).font(ty::BODY_STRONG.features("'tnum' 1")).color(if k == 0 { s.theme.c.ink } else { s.theme.c.ink_muted })));
-        labels.push(centred_on(s, middle, axis, glyphs, rows).child(label));
+        labels.push(length_pill(s, format!("guide-gap-{axis}"), middle, axis, lines));
     };
     let mut best: [Option<i32>; 2] = [None; 2];
     let decided = |axis: usize| guided.gaps.iter().any(|gap| gap.axis == axis);
@@ -471,6 +462,22 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     out.extend(labels);
     out.extend(pills);
     out
+}
+
+fn length_pill(s: &State, key: String, at: [f32; 2], axis: usize, lines: Vec<String>) -> El {
+    let glyphs = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);
+    let rows = lines.len();
+    let c = &s.theme.c;
+    let pill = col()
+        .key(key)
+        .px(crate::theme::step::S1H)
+        .py(crate::theme::step::HALF)
+        .radius(radius::KEYCAP)
+        .fill(c.ground)
+        .transition(motion::at_once())
+        .instant_changes()
+        .children(lines.into_iter().enumerate().map(|(k, line)| text(line).font(ty::BODY_STRONG.features("'tnum' 1")).color(if k == 0 { c.ink } else { c.ink_muted })));
+    centred_on(s, at, axis, glyphs, rows).child(pill)
 }
 
 fn centred_on(s: &State, [x, y]: [f32; 2], axis: usize, glyphs: usize, rows: usize) -> El {

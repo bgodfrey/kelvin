@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 pub use view::view;
 
+use crate::cells;
 use crate::shell::model::{Units, field_length};
 use crate::shell::palette::form::length_nm;
 use crate::shell::{State, View};
@@ -329,8 +330,7 @@ impl State {
         if count == 0 {
             return;
         }
-        let column = (t.active.1 as isize + columns).clamp(0, COLUMNS.len() as isize - 1) as usize;
-        let row = (t.active.0 as isize + rows).clamp(0, count as isize - 1) as usize;
+        let (row, column) = cells::step(t.active, rows, columns, (count, COLUMNS.len()));
         t.active = (row, column);
         tx.scroll_into_view(row_key(t, row));
         tx.scroll_into_view(cell_key(row, column));
@@ -368,12 +368,7 @@ impl State {
             }
             Kind::Text | Kind::Length => {
                 let shown = t.row_text(row, column);
-                let mut edit = TextEdit::new(typed.unwrap_or(&shown));
-                if typed.is_none() {
-                    edit.set_selection(0, edit.text.len());
-                }
-                edit.focused = true;
-                t.edit = edit;
+                t.edit = cells::typed_edit(typed, &shown);
                 t.cell = Some((row, column));
                 t.invalid = None;
                 t.status = None;

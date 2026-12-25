@@ -298,6 +298,17 @@ struct Placement {
     pad2: u32,
 }
 
+pub(crate) fn color_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>, stamps: Option<wgpu::RenderPassTimestampWrites<'_>>) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+        depth_stencil_attachment: None,
+        timestamp_writes: stamps,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
 impl Renderer {
     pub fn new(device: &wgpu::Device) -> Renderer {
         let limit = u64::from(device.limits().max_storage_buffer_binding_size).min(device.limits().max_buffer_size);

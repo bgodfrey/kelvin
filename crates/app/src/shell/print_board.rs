@@ -14,7 +14,6 @@ use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Pick, Runner, Task};
 use super::{plot, plot_board};
 use super::State;
-use crate::shell::feedback::Kind;
 
 const PRINTER: &str = "printer_name";
 
@@ -133,7 +132,7 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
     if args["send_to_printer"].as_bool() != Some(true) {
         return Ok(task);
     }
-    let stem = engine.design().board.as_ref().and_then(|(path, _)| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = super::fab_board::board_stem(engine).unwrap_or_default();
     let pdf = directory.join(format!("{stem}.pdf"));
     let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
     let (printer, output_file) = (text("printer_name"), text("print_output_file"));
@@ -150,10 +149,7 @@ fn preview(engine: &Engine, args: &Value) -> Vec<String> {
 
 impl State {
     pub(super) fn print_board(&mut self) {
-        let Some(mut form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Print", "The project has no board.");
-            return;
-        };
+        let Some(mut form) = self.export_form(&SPEC, "Print", "The project has no board.") else { return };
         if let Some(engine) = self.engine.as_mut() {
             super::layers_panel::sync_visible_items(engine, &self.appearance);
             plot_board::board_defaults(&mut form, engine);
@@ -167,8 +163,7 @@ impl State {
             field.pick_empty = "System default printer";
         }
         form.fill(PRINTER, &self.palette.printers.remembered);
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.show_form(form);
         self.palette.printers.pending = self.find_printers();
         super::palette::form::check(self);
     }

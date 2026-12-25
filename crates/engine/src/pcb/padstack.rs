@@ -5,7 +5,7 @@ use crate::geom::V2;
 use super::layer::*;
 use super::layer_map::LayerMap;
 use super::lexer::{Result, Tok};
-use super::out::{iu, Out};
+use super::out::{iu, quote, Out};
 use super::parser::Parser;
 use super::shape::Shape;
 use super::trigo::{EdaAngle, ANGLE_45, ANGLE_90};
@@ -343,31 +343,13 @@ impl Parser<'_> {
                 "enabled" => td.enabled = self.parse_maybe_absent_bool(true)?,
                 "allow_two_segments" => td.allow_two_tracks = self.parse_maybe_absent_bool(true)?,
                 "prefer_zone_connections" => td.on_pads_in_zones = !self.parse_maybe_absent_bool(false)?,
-                "best_length_ratio" => {
-                    td.best_length_ratio = self.parse_double("teardrop best length ratio")?;
-                    self.need_right()?;
-                }
-                "max_length" => {
-                    td.max_len = self.parse_board_units("teardrop max length")?;
-                    self.need_right()?;
-                }
-                "best_width_ratio" => {
-                    td.best_width_ratio = self.parse_double("teardrop best width ratio")?;
-                    self.need_right()?;
-                }
-                "max_width" => {
-                    td.max_width = self.parse_board_units("teardrop max width")?;
-                    self.need_right()?;
-                }
-                "curve_points" => {
-                    td.curved_edges = self.parse_int("teardrop curve points count")? > 0;
-                    self.need_right()?;
-                }
+                "best_length_ratio" => td.best_length_ratio = self.closing(|p| p.parse_double("teardrop best length ratio"))?,
+                "max_length" => td.max_len = self.closing(|p| p.parse_board_units("teardrop max length"))?,
+                "best_width_ratio" => td.best_width_ratio = self.closing(|p| p.parse_double("teardrop best width ratio"))?,
+                "max_width" => td.max_width = self.closing(|p| p.parse_board_units("teardrop max width"))?,
+                "curve_points" => td.curved_edges = self.closing(|p| p.parse_int("teardrop curve points count"))? > 0,
                 "curved_edges" => td.curved_edges = self.parse_maybe_absent_bool(true)?,
-                "filter_ratio" => {
-                    td.filter_ratio = self.parse_double("teardrop filter ratio")?;
-                    self.need_right()?;
-                }
+                "filter_ratio" => td.filter_ratio = self.closing(|p| p.parse_double("teardrop filter ratio"))?,
                 _ => return Err(self.lx.expecting("enabled, allow_two_segments, prefer_zone_connections, best_length_ratio, max_length, best_width_ratio, max_width, curve_points or filter_ratio")),
             }
         }
@@ -412,11 +394,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn parse_drill_layers(&mut self, drill: &mut DrillProps, what: &str) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if self.is("size") {
                 let size = self.parse_board_units(what)?;
                 drill.size = V2 { x: size, y: size };
@@ -441,11 +419,7 @@ impl Parser<'_> {
         } else {
             return Err(self.lx.expecting("counterbore or countersink"));
         });
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if self.is("size") {
                 props.size = self.parse_board_units("post machining size")?;
             } else if self.is("depth") {
@@ -462,6 +436,30 @@ impl Parser<'_> {
 }
 
 impl Out<'_> {
+    pub(super) fn format_extra_drilling(&mut self, ps: &Padstack) {
+        for (name, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {
+            if drill.size.x > 0 {
+                let (start, end) = (quote(&drill.start.name()), quote(&drill.end.name()));
+                self.print(&format!("({name} (size {}) (layers {start} {end}))", iu(drill.size.x)));
+            }
+        }
+        for (name, props) in [("front_post_machining", &ps.front_post_machining), ("back_post_machining", &ps.back_post_machining)] {
+            let Some(mode) = props.mode else { continue };
+            let mode = if mode == PostMachiningMode::Counterbore { "counterbore" } else { "countersink" };
+            self.print(&format!("({name} {mode}"));
+            if props.size > 0 {
+                self.print(&format!(" (size {})", iu(props.size)));
+            }
+            if props.depth > 0 {
+                self.print(&format!(" (depth {})", iu(props.depth)));
+            }
+            if props.angle > 0 {
+                self.print(&format!(" (angle {})", format_double2str(props.angle as f64 / 10.0)));
+            }
+            self.print(")");
+        }
+    }
+
     pub fn format_teardrop_parameters(&mut self, td: &Teardrop) {
         self.print(&format!(
             "(teardrops (best_length_ratio {}) (max_length {}) (best_width_ratio {}) (max_width {})",

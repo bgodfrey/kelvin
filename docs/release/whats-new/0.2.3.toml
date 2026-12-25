@@ -1,0 +1,30 @@
+version = "0.2.3"
+
+[[item]]
+id = "x-ray"
+title = "X-ray"
+sentence = "See where the board loses voltage or gets warm, and widen the tracks that cause it."
+button = "Open X-ray"
+action = "kelvin.View.xray"
+view = "board"
+
+[[item]]
+id = "chip-check"
+title = "Check my board before I order it"
+sentence = "Your agent compares each chip with its datasheet and shows the page behind every finding. Look under Chips in Checks."
+button = "Open Checks"
+action = "kelvin.Shell.checks"
+
+[[item]]
+id = "kicad-11"
+title = "KiCad 11 files"
+sentence = "Open, edit and save projects from KiCad 11. Anything Kelvin cannot show stays in the file."
+button = "Open project"
+action = "kicad.Control.openProject"
+
+[[item]]
+id = "agent-simulation"
+title = "Agents can simulate your circuit"
+sentence = "With All access, a connected agent can run SPICE on the open schematic. The simulator is locked away from the rest of your computer."
+button = "Open agent bar"
+action = "kelvin.Agent.bar"

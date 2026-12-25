@@ -39,7 +39,7 @@ pub use unfold::start_unfold;
 use unfold::unfold_start;
 
 fn staged(s: &mut State, command: &str, args: serde_json::Value) {
-    s.engine_call(Call { command: command.into(), args });
+    s.run_command(command, args);
 }
 
 const WIRE_WIDTH: f64 = 1_524.0;
@@ -768,7 +768,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     }
     if kind == Kind::BusEntry {
         let direction = draw(s).map_or(ENTRIES[0], |d| ENTRIES[d.entry]);
-        s.engine_call(Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": nm(at), "direction": direction }) });
+        s.run_command("bus_entry.add", json!({ "document": document, "at": nm(at), "direction": direction }));
         return;
     }
     if let Some(label) = kind.label() {
@@ -796,7 +796,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     let command = if kind == Kind::Junction { "junction.add" } else { "no_connect.add" };
-    s.engine_call(Call { command: command.into(), args: json!({ "document": document, "at": nm(at) }) });
+    s.run_command(command, json!({ "document": document, "at": nm(at) }));
 }
 
 fn finish_corners(s: &mut State, tx: &mut Tx) {
@@ -814,19 +814,13 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         let source = draw(s).and_then(|d| d.source.take());
         if let Some(source) = source {
             s.tools.active = None;
-            s.engine_call(Call {
-                command: "sheet.add_from_file".into(),
-                args: json!({ "document": document, "source": source.to_string_lossy(), "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }),
-            });
+            s.run_command("sheet.add_from_file", json!({ "document": document, "source": source.to_string_lossy(), "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }));
             return;
         }
         let block = draw(s).and_then(|d| d.block.take());
         if let Some(block) = block {
             s.tools.active = None;
-            s.engine_call(Call {
-                command: "design_block.place_as_sheet".into(),
-                args: json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }),
-            });
+            s.run_command("design_block.place_as_sheet", json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }));
             return;
         }
         s.open_symbol_form("sheet.add", tx);
@@ -853,7 +847,7 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         return;
     }
     if kind == Kind::Table {
-        s.engine_call(Call { command: "table.add".into(), args: json!({ "document": document, "start": nm(corners[0]), "end": nm(corners[1]) }) });
+        s.run_command("table.add", json!({ "document": document, "start": nm(corners[0]), "end": nm(corners[1]) }));
         return;
     }
     commit_shape(s, kind, corners, &document);
@@ -867,7 +861,7 @@ fn commit_shape(s: &mut State, kind: Kind, corners: Vec<V2>, document: &str) {
         _ => "arc",
     };
     let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
-    s.engine_call(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": name, "points": points }) });
+    s.run_command("shape.add", json!({ "document": document, "kind": name, "points": points }));
 }
 
 fn sheet_pin(s: &mut State, at: V2) {
@@ -876,7 +870,7 @@ fn sheet_pin(s: &mut State, at: V2) {
             s.say(crate::shell::feedback::Kind::Refusal { near: None }, "No sheet here", "Click over the sheet.");
             return;
         };
-        s.engine_call(Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": name, "side": hit.side, "shape": shape, "offset": hit.offset }) });
+        s.run_command("sheet_pin.add", json!({ "sheet": sheet.to_string(), "name": name, "side": hit.side, "shape": shape, "offset": hit.offset }));
         super::super::sheet_sync::placed(s);
         return;
     }
@@ -1106,7 +1100,7 @@ fn finish(s: &mut State) {
         s.tools.active = None;
         if !points.is_empty() {
             let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
-            s.engine_call(Call { command: "bus.unfold".into(), args: json!({ "bus": unfold.bus.to_string(), "member": unfold.member, "at": nm(unfold.at), "points": points }) });
+            s.run_command("bus.unfold", json!({ "bus": unfold.bus.to_string(), "member": unfold.member, "at": nm(unfold.at), "points": points }));
         }
         return;
     }
@@ -1119,7 +1113,7 @@ fn finish(s: &mut State) {
     if let Some(source) = source_segment {
         args["source"] = json!(source.to_string());
     }
-    s.engine_call(Call { command: command.into(), args });
+    s.run_command(command, args);
     if quit {
         s.tools.active = None;
     }
@@ -1133,7 +1127,7 @@ fn finish_polygon(s: &mut State) {
         return;
     }
     let points: Vec<[i64; 2]> = corners.into_iter().map(nm).collect();
-    s.engine_call(Call { command: "rule_area.add".into(), args: json!({ "document": document, "points": points }) });
+    s.run_command("rule_area.add", json!({ "document": document, "points": points }));
 }
 
 pub fn on_key(s: &mut State, key: &Key) -> bool {
@@ -1230,9 +1224,7 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let Some((cursor, anchored)) = draw.cursor else { return Vec::new() };
     let c = &s.theme.c;
     let p = screen(s, cursor);
-    let arm = 9.0;
-    let cross = Shape::new().line([p[0] - arm, p[1]], [p[0] + arm, p[1]], 1.0, LineCap::Butt, c.accent).line([p[0], p[1] - arm], [p[0], p[1] + arm], 1.0, LineCap::Butt, c.accent);
-    let mut out = vec![canvas(preview(s, draw, cursor)).key("draw-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), canvas(cross).key("draw-cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    let mut out = draw_marks::preview_and_cross(s, preview(s, draw, cursor), p);
     out.extend(cues(s, draw, cursor));
     if draw.kind == Kind::TextBox
         && let [first] = draw.corners.as_slice()

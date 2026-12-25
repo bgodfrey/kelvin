@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::sch::common::{FillType, LineStyle, Stroke};
+use crate::sch::common::{FillType, Stroke};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType as LibPinType};
 use crate::sch::shape::{Shape, ShapeKind};
@@ -18,18 +18,6 @@ use super::sch_types::*;
 
 const PADS_SCH_TEXT_HEIGHT_SCALE: f64 = 0.50;
 const PADS_SCH_TEXT_WIDTH_SCALE: f64 = 0.46;
-
-pub(super) fn sch_line_style(style: crate::pcb::shape::LineStyle) -> LineStyle {
-    use crate::pcb::shape::LineStyle as Pcb;
-    match style {
-        Pcb::Default => LineStyle::Default,
-        Pcb::Solid => LineStyle::Solid,
-        Pcb::Dash => LineStyle::Dash,
-        Pcb::Dot => LineStyle::Dot,
-        Pcb::DashDot => LineStyle::DashDot,
-        Pcb::DashDotDot => LineStyle::DashDotDot,
-    }
-}
 
 pub struct PadsSchSymbolBuilder<'a> {
     params: &'a Parameters,
@@ -331,7 +319,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
             }
         };
 
-        shape.stroke = Stroke::new(self.line_width(graphic), sch_line_style(pads_line_style_to_kicad(graphic.line_style)));
+        shape.stroke = Stroke::new(self.line_width(graphic), pads_line_style_to_kicad(graphic.line_style));
         if graphic.filled {
             shape.fill.kind = FillType::Outline;
         }
@@ -344,7 +332,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
         }
 
         let line_width = self.line_width(graphic);
-        let line_style = sch_line_style(pads_line_style_to_kicad(graphic.line_style));
+        let line_style = pads_line_style_to_kicad(graphic.line_style);
         let mut result = Vec::new();
 
         for pair in graphic.points.windows(2) {

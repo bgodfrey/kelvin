@@ -248,10 +248,10 @@ fn a_version_that_runs_is_never_deleted_and_a_busy_lock_stops_the_tidy() {
     let old = add(install, "0.1.0", Standing::Confirmed);
     let newest = add(install, "0.3.0", Standing::Confirmed);
     layout::confirm(&install.state, "0.3.0").unwrap();
-    let _runs = layout::hold(&install.state, "0.1.0", Duration::from_millis(200)).unwrap();
+    let runs = layout::hold(&install.state, "0.1.0", Duration::from_millis(200)).unwrap();
     tidy(install, &fixture.work, "0.3.0");
     assert!(old.exists(), "a copy of that version is open");
-    drop(_runs);
+    runs.unlock().unwrap();
     let held = journal::lock(&fixture.work).unwrap().unwrap();
     tidy(install, &fixture.work, "0.3.0");
     assert!(old.exists(), "another copy holds the lock");

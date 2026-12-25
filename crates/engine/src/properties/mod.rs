@@ -74,7 +74,6 @@ pub fn rules_editor_names() -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-
 fn class_name(kind: Kind) -> &'static str {
     match kind {
         Kind::Footprint => "FOOTPRINT",
@@ -196,10 +195,8 @@ pub fn set_named(cx: &Cx, item: &mut ItemMut, name: &str, named: &[Listed], valu
     if !prop.kind.accepts(&value) {
         return Err(PropError::WrongType { expected: prop.kind });
     }
-    if let (ValueKind::Enum(Choices::Fixed(choices)), Value::Enum(v)) = (prop.kind, &value) {
-        if !choices.iter().any(|(c, _)| c == v) {
-            return Err(PropError::NotAChoice(*v));
-        }
+    if let (ValueKind::Enum(Choices::Fixed(choices)), Value::Enum(v)) = (prop.kind, &value) && !choices.iter().any(|(c, _)| c == v) {
+        return Err(PropError::NotAChoice(*v));
     }
     if let Some(validator) = prop.validator {
         validator.check(cx, &view, &value)?;

@@ -14,7 +14,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU, IN1_CU, USER_1};
 use kelvin_engine::pcb::track::BoardTrack;
 
-use super::common_script::pcb_document;
+use super::common_script::{other_board, pcb_document};
 use super::{error, ok, request, with_server, Snapshot, Tally};
 
 pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<ApiServer>>>, name: &str, snapshot: &Snapshot, token: &str) {
@@ -23,7 +23,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         tally.response(name, label, &got, &expected);
     };
     let document = pcb_document(snapshot);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     selection(&mut send, shared, &document, &other, token);
     layers(&mut send, shared, &document, &other, token);
     appearance(&mut send, token);

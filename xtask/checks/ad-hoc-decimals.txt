@@ -18,9 +18,9 @@ shell/engine_away.rs|eprintln!("kelvin: engine command {ran_ms:.1} ms, back afte
 shell/engine_away.rs|eprintln!("kelvin: headless engine wait {:.3} ms at {:.3} ms", waited.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
 shell/inspector/edit.rs|eprintln!("kelvin: engine command {:.1} ms on the frame (inspector)", started.elapsed().as_secs_f64() * 1000.0);
 shell/mod.rs|"kelvin: {} opened: engine {:.0} ms, first sheet scene {:.0} ms, board scene {:.0} ms",
-shell/mod.rs|eprintln!("kelvin: engine command {:.1} ms on the frame ({})", started.elapsed().as_secs_f64() * 1000.0, calls.first().map_or("", |call| call.command.as_str()));
+shell/engine_calls.rs|eprintln!("kelvin: engine command {:.1} ms on the frame ({})", started.elapsed().as_secs_f64() * 1000.0, calls.first().map_or("", |call| call.command.as_str()));
 shell/mod.rs|eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
-shell/mod.rs|eprintln!("kelvin: headless rebuild wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+shell/rebuild.rs|eprintln!("kelvin: headless rebuild wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
 shell/mod.rs|self.zoom.set(format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0));
 shell/palette/form.rs|self.fill(name, &trim_zeros(&format!("{value:.6}")));
 shell/palette/form_import.rs|Some(format!("{}, {} \u{d7} {} {unit} at scale {}", held.join(" and "), size(width), size(height), trim(&format!("{scale:.6}"))))

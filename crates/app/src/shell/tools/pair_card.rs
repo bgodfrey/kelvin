@@ -151,7 +151,7 @@ pub fn suffix(s: &State) -> String {
 }
 
 pub(super) fn names(s: &State) -> Vec<(PcbLayerId, String)> {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return Vec::new() };
+    let Some(board) = s.board() else { return Vec::new() };
     board.enabled_layers.cu_stack().into_iter().map(|layer| (layer, board.layer_name(layer))).collect()
 }
 

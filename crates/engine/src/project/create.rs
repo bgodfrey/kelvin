@@ -40,11 +40,6 @@ pub fn new_project_file(chosen: &Path, create_new_dir: bool) -> PathBuf {
     dir.join(format!("{name}.kicad_pro"))
 }
 
-pub fn folder_has_files(project_file: &Path) -> bool {
-    let Some(dir) = project_file.parent() else { return false };
-    std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| e.path().is_file()))
-}
-
 fn ensure_folder(project_file: &Path) -> Result<(), CreateError> {
     let dir = project_file.parent().unwrap_or(Path::new("")).to_path_buf();
     if !dir.is_dir() && std::fs::create_dir_all(&dir).is_err() {

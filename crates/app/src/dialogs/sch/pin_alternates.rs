@@ -7,8 +7,7 @@ use kelvin_engine::sch::lib_symbol::LibItem;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
-use super::text;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Values, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::feedback::Kind;
@@ -19,24 +18,15 @@ static CONTROLS: [Control; 2] = [
 ];
 
 pub static PIN_ALTERNATES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Pin Alternates",
     command: "symbol.pin_alt",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Save alternate functions",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn rows(s: &State, id: Kiid) -> Vec<Value> {

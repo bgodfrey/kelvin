@@ -409,6 +409,19 @@ impl Group {
     }
 }
 
+pub(super) fn insert_attribute(attributes: &mut BTreeMap<String, AttributeValue>, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
+    let value = AttributeValue::parse_new(node, ctx)?;
+    insert_first(attributes, value.attribute_id.clone(), value);
+    Ok(())
+}
+
+pub(super) fn insert_figure(figures: &mut BTreeMap<String, Figure>, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
+    let mut figure = Figure::default();
+    figure.parse(node, ctx)?;
+    insert_first(figures, figure.id.clone(), figure);
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Figure {
     pub id: String,
@@ -443,10 +456,7 @@ impl Figure {
                 "FIX" => self.fixed = true,
                 "GROUPREF" => self.group_id = attr(c, 0)?,
                 "REUSEBLOCKREF" => self.reuse_block_ref.parse(c, ctx)?,
-                "ATTR" => {
-                    let value = AttributeValue::parse_new(c, ctx)?;
-                    insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-                }
+                "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
                 _ => ctx.log.warn_unknown_node(&c.name, &location),
             }
         }
@@ -549,11 +559,7 @@ impl Symdef {
             "PT" => self.origin.parse(c)?,
             "STUB" => self.stub = true,
             "VERSION" => self.version = attr_long(c, 0)?,
-            "FIGURE" => {
-                let mut figure = Figure::default();
-                figure.parse(c, ctx)?;
-                insert_first(&mut self.figures, figure.id.clone(), figure);
-            }
+            "FIGURE" => insert_figure(&mut self.figures, c, ctx)?,
             "TEXT" => {
                 let mut text = Text::default();
                 text.parse(c, ctx, true)?;
@@ -564,10 +570,7 @@ impl Symdef {
                 location.parse(c, ctx)?;
                 insert_first(&mut self.text_locations, location.attribute_id.clone(), location);
             }
-            "ATTR" => {
-                let value = AttributeValue::parse_new(c, ctx)?;
-                insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-            }
+            "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -639,10 +642,7 @@ impl Connection {
             "HIDDEN" => self.hidden = true,
             "GROUPREF" => self.group_id = attr(c, 0)?,
             "REUSEBLOCKREF" => self.reuse_block_ref.parse(c, ctx)?,
-            "ATTR" => {
-                let value = AttributeValue::parse_new(c, ctx)?;
-                insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-            }
+            "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -697,10 +697,7 @@ impl Net {
             }
             "NETCLASSREF" => self.net_class_id = attr(c, 0)?,
             "SPACINGCLASS" => self.spacing_class_id = attr(c, 0)?,
-            "ATTR" => {
-                let value = AttributeValue::parse_new(c, ctx)?;
-                insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-            }
+            "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
             _ => return Ok(false),
         }
         Ok(true)

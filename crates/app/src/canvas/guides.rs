@@ -586,18 +586,7 @@ mod tests {
         assert!(edge.lines.is_empty());
     }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
-                let message = if let Some(text) = payload.downcast_ref::<String>() {
-                    text.clone()
-                } else if let Some(text) = payload.downcast_ref::<&str>() {
-                    (*text).to_owned()
-                } else {
-                    String::new()
-                };
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_cases::run_cases(cases);
     }
 
 

@@ -595,13 +595,25 @@ impl ScopedDrc {
     }
 }
 
+struct OpenedDrc {
+    path: PathBuf,
+    drc: DrcBoard,
+    rules: Option<String>,
+    rules_file: String,
+}
+
 impl DrcInput {
-    pub fn item_texts(self, units: EdaUnits, items: &[Kiid]) -> Vec<String> {
-        let DrcInput { path, board, project, .. } = self;
+    fn open(self) -> OpenedDrc {
+        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
         let drc = DrcBoard::new(&path, board, project);
+        OpenedDrc { path, drc, rules, rules_file }
+    }
+
+    pub fn item_texts(self, units: EdaUnits, items: &[Kiid]) -> Vec<String> {
+        let drc = self.open().drc;
         let expr = drc.expr_board();
         let context = ReportContext::new(&expr, units, drc.state.board_uuid, String::new(), String::new());
         items.iter().map(|&uuid| context.item_text(uuid)).collect()
@@ -611,12 +623,8 @@ impl DrcInput {
         for footprint in Arc::make_mut(&mut self.board).footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
             super::pcb_item::move_footprint(footprint, offset);
         }
-        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
-        let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
-        board.synchronize_properties();
-        let moving: Vec<usize> = board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
-        let mut drc = DrcBoard::new(&path, board, project);
+        let OpenedDrc { mut drc, rules, rules_file, .. } = self.open();
+        let moving: Vec<usize> = drc.board.footprints.iter().enumerate().filter(|(_, footprint)| moved.contains(&footprint.uuid)).map(|(index, _)| index).collect();
         drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, _) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
@@ -624,11 +632,7 @@ impl DrcInput {
     }
 
     pub fn matching_items(self, text: Option<&str>, index: usize, units: EdaUnits) -> Result<(String, Vec<(Kiid, String)>), CommandError> {
-        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
-        let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
-        board.synchronize_properties();
-        let mut drc = DrcBoard::new(&path, board, project);
+        let OpenedDrc { mut drc, rules, rules_file, .. } = self.open();
         drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = match text {
@@ -653,11 +657,7 @@ impl DrcInput {
     }
 
     pub fn inspect<T>(self, units: EdaUnits, active: &str, use_inspector: impl FnOnce(&Inspector) -> T) -> T {
-        let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
-        let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
-        board.synchronize_properties();
-        let mut drc = DrcBoard::new(&path, board, project);
+        let OpenedDrc { mut drc, rules, rules_file, .. } = self.open();
         drc.finish_connectivity();
         let expr = drc.expr_board();
         let (engine, error) = DrcEngine::with_rules_text(&expr, rules.as_deref(), &rules_file);
@@ -668,11 +668,7 @@ impl DrcInput {
     }
 
     pub fn marker_report(self, markers: &DrcMarkers, units: EdaUnits, severities: i32, json: bool) -> String {
-        let DrcInput { path, board, project, .. } = self;
-        let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
-        board.synchronize_properties();
-        let mut drc = DrcBoard::new(&path, board, project);
+        let OpenedDrc { path, mut drc, .. } = self.open();
         drc.finish_connectivity();
         let expr = drc.expr_board();
         let context = ReportContext::new(&expr, units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());

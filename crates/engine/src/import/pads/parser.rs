@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::common::{bytes_to_text, parse_int};
+use super::parser_decal::{read_finger, read_thermal, set_corner};
 use super::parser_types::*;
 use super::stream::{stoi, stoi_auto_base, Iss};
 use crate::pcb::export::Severity;
@@ -42,7 +43,7 @@ pub struct Parser {
     pub log: PadsLog,
     text: Vec<String>,
     next_line: usize,
-    pushed_line: Option<String>,
+    pub(super) pushed_line: Option<String>,
 }
 
 pub(super) const INT_MIN: i32 = i32::MIN;
@@ -198,6 +199,15 @@ impl Parser {
         None
     }
 
+    pub(super) fn read_data_line(&mut self) -> Option<String> {
+        let line = self.read_line()?;
+        if line.starts_with('*') {
+            self.push_back_line(line);
+            return None;
+        }
+        Some(line)
+    }
+
     pub(super) fn push_back_line(&mut self, line: String) {
         self.pushed_line = Some(line);
     }
@@ -213,11 +223,7 @@ impl Parser {
     }
 
     fn parse_section_pcb(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let token = iss.next_word();
             match token.as_str() {
@@ -263,14 +269,7 @@ impl Parser {
     }
 
     fn parse_section_parts(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with("*REMARK*") {
-                continue;
-            }
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             if line.starts_with('}') || line.starts_with('{') {
                 continue;
             }
@@ -361,26 +360,8 @@ impl Parser {
             }
 
             for _ in 0..labels {
-                let mut attr = Attribute::default();
                 let Some(line) = self.read_line() else { break };
-                let mut iss_attr = Iss::new(&line);
-                let (mut visible_str, mut mirrored_str, mut right_reading_str) = (String::new(), String::new(), String::new());
-                iss_attr.word(&mut visible_str);
-                iss_attr.f64(&mut attr.x);
-                iss_attr.f64(&mut attr.y);
-                iss_attr.f64(&mut attr.orientation);
-                iss_attr.i32(&mut attr.level);
-                iss_attr.f64(&mut attr.height);
-                iss_attr.f64(&mut attr.width);
-                iss_attr.word(&mut mirrored_str);
-                iss_attr.word(&mut attr.hjust);
-                iss_attr.word(&mut attr.vjust);
-                if !iss_attr.fail() {
-                    attr.visible = matches!(visible_str.as_str(), "VALUE" | "FULL_NAME" | "NAME" | "FULL_BOTH" | "BOTH");
-                    attr.mirrored = mirrored_str == "M";
-                    iss_attr.word(&mut right_reading_str);
-                    attr.right_reading = right_reading_str == "Y" || right_reading_str == "ORTHO";
-                }
+                let mut attr = Attribute::parse(&line, &["M"]);
                 if self.has_font_lines {
                     let Some(font_line) = self.read_line() else { break };
                     attr.font_info = font_line;
@@ -469,11 +450,7 @@ impl Parser {
         };
 
         let mut current_net: Option<usize> = None;
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let mut token = iss.next_word();
             if token == "SIGNAL" {
@@ -482,42 +459,20 @@ impl Parser {
                 self.nets.push(net);
                 let index = self.nets.len() - 1;
                 current_net = Some(index);
-                loop {
-                    let mut pin_token = String::new();
-                    iss.word(&mut pin_token);
-                    if iss.fail() {
-                        break;
-                    }
-                    if pin_token == ".REUSE." {
-                        let (mut instance, mut rsignal) = (String::new(), String::new());
-                        iss.word(&mut instance);
-                        iss.word(&mut rsignal);
-                        if !iss.fail() {
-                            if let Some(pin) = self.nets[index].pins.last_mut() {
-                                pin.reuse_instance = instance;
-                                pin.reuse_signal = rsignal;
-                            }
-                        }
-                        continue;
-                    }
-                    for expanded in expand_shortcut_pin(&pin_token) {
-                        let mut pin = NetPin::default();
-                        if parse_pin_token(&expanded, &mut pin) {
-                            self.nets[index].pins.push(pin);
-                        }
-                    }
+                iss.word(&mut token);
+                if iss.fail() {
+                    continue;
                 }
-            } else if let Some(index) = current_net {
+            }
+            if let Some(index) = current_net {
                 loop {
                     if token == ".REUSE." {
                         let (mut instance, mut rsignal) = (String::new(), String::new());
                         iss.word(&mut instance);
                         iss.word(&mut rsignal);
-                        if !iss.fail() {
-                            if let Some(pin) = self.nets[index].pins.last_mut() {
-                                pin.reuse_instance = instance;
-                                pin.reuse_signal = rsignal;
-                            }
+                        if !iss.fail() && let Some(pin) = self.nets[index].pins.last_mut() {
+                            pin.reuse_instance = instance;
+                            pin.reuse_signal = rsignal;
                         }
                     } else {
                         for expanded in expand_shortcut_pin(&token) {
@@ -537,11 +492,7 @@ impl Parser {
     }
 
     fn parse_section_via(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let mut name = String::new();
             let mut drill = 0.0;
@@ -583,12 +534,7 @@ impl Parser {
                         if shape == "S" {
                             iss2.f64(&mut corner);
                             if !iss2.fail() {
-                                if corner < 0.0 {
-                                    layer_data.corner_radius = -corner;
-                                    layer_data.chamfered = true;
-                                } else {
-                                    layer_data.corner_radius = corner;
-                                }
+                                set_corner(&mut layer_data, corner);
                             }
                         }
                     }
@@ -601,48 +547,18 @@ impl Parser {
                         }
                     }
                     "OF" | "RF" => {
-                        let (mut ori, mut length, mut offset) = (0.0, 0.0, 0.0);
-                        iss2.f64(&mut ori);
-                        iss2.f64(&mut length);
-                        iss2.f64(&mut offset);
-                        if !iss2.fail() {
-                            layer_data.rotation = ori;
-                            layer_data.size_b = length;
-                            layer_data.finger_offset = offset;
-                        }
+                        read_finger(&mut iss2, &mut layer_data);
                     }
                     "RT" | "ST" => {
-                        let (mut ori, mut intd, mut spkwid) = (0.0, 0.0, 0.0);
-                        let mut spknum = 4;
-                        iss2.f64(&mut ori);
-                        iss2.f64(&mut intd);
-                        iss2.f64(&mut spkwid);
-                        iss2.i32(&mut spknum);
-                        if !iss2.fail() {
-                            layer_data.thermal_spoke_orientation = ori;
-                            layer_data.thermal_outer_diameter = intd;
-                            layer_data.thermal_spoke_width = spkwid;
-                            layer_data.thermal_spoke_count = spknum;
-                        }
+                        read_thermal(&mut iss2, &mut layer_data);
                     }
                     "O" | "OC" => {}
                     "RC" => {
-                        let (mut ori, mut length, mut offset, mut corner) = (0.0, 0.0, 0.0, 0.0);
-                        iss2.f64(&mut ori);
-                        iss2.f64(&mut length);
-                        iss2.f64(&mut offset);
-                        if !iss2.fail() {
-                            layer_data.rotation = ori;
-                            layer_data.size_b = length;
-                            layer_data.finger_offset = offset;
+                        if read_finger(&mut iss2, &mut layer_data) {
+                            let mut corner = 0.0;
                             iss2.f64(&mut corner);
                             if !iss2.fail() {
-                                if corner < 0.0 {
-                                    layer_data.corner_radius = -corner;
-                                    layer_data.chamfered = true;
-                                } else {
-                                    layer_data.corner_radius = corner;
-                                }
+                                set_corner(&mut layer_data, corner);
                             }
                         }
                     }
@@ -690,10 +606,8 @@ impl Parser {
             self.via_defs.insert(name, def);
         }
 
-        if self.parameters.default_signal_via.is_empty() {
-            if let Some(first) = self.via_defs.keys().next() {
-                self.parameters.default_signal_via = first.clone();
-            }
+        if self.parameters.default_signal_via.is_empty() && let Some(first) = self.via_defs.keys().next() {
+            self.parameters.default_signal_via = first.clone();
         }
     }
 }

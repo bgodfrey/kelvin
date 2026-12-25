@@ -21,7 +21,6 @@ pub(crate) use super::drawing_order::cmp_drawings;
 use super::zone::{cmp_footprint_zones, Zone};
 use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
-use super::shape::ShapeType;
 use super::sort::{stable_sort_by_less, str_num_cmp};
 use super::text::{Field, FieldId, FpText, Text};
 use super::trigo::{EdaAngle, ANGLE_0};
@@ -245,8 +244,7 @@ impl Default for Footprint {
 
 impl Parser<'_> {
     fn parse_local_margin(&mut self, what: &str) -> Result<Option<i32>> {
-        let value = self.parse_board_units(what)?;
-        self.need_right()?;
+        let value = self.closing(|p| p.parse_board_units(what))?;
         Ok(Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0)))
     }
 
@@ -270,8 +268,7 @@ impl Parser<'_> {
             let token = self.keyword();
             match token.as_str() {
                 "version" => {
-                    let version = self.parse_int("version")?;
-                    self.need_right()?;
+                    let version = self.closing(|p| p.parse_int("version"))?;
                     self.required_version = self.required_version.max(version);
                     self.too_recent = self.required_version > crate::backplane::board_file_version();
                     self.lx.set_knows_bar(self.required_version >= 20240706);
@@ -314,16 +311,8 @@ impl Parser<'_> {
                     }
                 }
                 "transform" if crate::backplane::compatible() => self.parse_footprint_transform(&mut fp)?,
-                "descr" => {
-                    self.lx.need_symbol_or_number()?;
-                    fp.lib_description = self.text();
-                    self.need_right()?;
-                }
-                "tags" => {
-                    self.lx.need_symbol_or_number()?;
-                    fp.keywords = self.text();
-                    self.need_right()?;
-                }
+                "descr" => fp.lib_description = self.closing(Self::parse_text)?,
+                "tags" => fp.keywords = self.closing(Self::parse_text)?,
                 "property" => self.parse_footprint_property(&mut fp)?,
                 "path" => {
                     self.lx.need_symbol_or_number()?;
@@ -369,10 +358,7 @@ impl Parser<'_> {
                         fp.net_tie_pad_groups.push(self.text());
                     }
                 }
-                "duplicate_pad_numbers_are_jumpers" => {
-                    fp.duplicate_pad_numbers_are_jumpers = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "duplicate_pad_numbers_are_jumpers" => fp.duplicate_pad_numbers_are_jumpers = self.closing(Self::parse_bool)?,
                 "jumper_pad_groups" => {
                     let mut current: Option<usize> = None;
                     loop {
@@ -398,15 +384,11 @@ impl Parser<'_> {
                 "solder_mask_margin" => fp.solder_mask_margin = self.parse_local_margin("local solder mask margin value")?,
                 "solder_paste_margin" => fp.solder_paste_margin = self.parse_local_margin("local solder paste margin value")?,
                 "solder_paste_ratio" | "solder_paste_margin_ratio" => {
-                    let value = self.parse_double("local solder paste margin ratio value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_double("local solder paste margin ratio value"))?;
                     fp.solder_paste_margin_ratio = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0.0));
                 }
                 "clearance" => fp.clearance = self.parse_local_margin("local clearance value")?,
-                "zone_connect" => {
-                    fp.zone_connection = self.parse_int("zone connection value")?;
-                    self.need_right()?;
-                }
+                "zone_connect" => fp.zone_connection = self.closing(|p| p.parse_int("zone connection value"))?,
                 "thermal_width" | "thermal_gap" => {
                     self.parse_board_units(&token)?;
                     self.need_right()?;
@@ -473,10 +455,7 @@ impl Parser<'_> {
                     let model = self.parse_3d_model()?;
                     fp.models.push(model);
                 }
-                "embedded_fonts" => {
-                    fp.embedded_fonts = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "embedded_fonts" => fp.embedded_fonts = self.closing(Self::parse_bool)?,
                 "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
                 "point" => {
                     let point = self.parse_point()?;
@@ -496,11 +475,7 @@ impl Parser<'_> {
                 }
                 "component_classes" => {
                     let mut names = BTreeSet::new();
-                    while self.next()? != Tok::Right {
-                        if self.lx.cur_tok() != Tok::Left {
-                            return Err(self.lx.expecting("("));
-                        }
-                        self.next()?;
+                    while self.next_list()? {
                         if !self.is("class") {
                             return Err(self.lx.expecting("class"));
                         }
@@ -677,11 +652,7 @@ impl Parser<'_> {
 
     fn parse_footprint_stackup(&mut self, fp: &mut Footprint) -> Result<()> {
         let mut layers = Lset::EMPTY;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if !self.is("layer") {
                 return Err(self.lx.expecting("layer"));
             }

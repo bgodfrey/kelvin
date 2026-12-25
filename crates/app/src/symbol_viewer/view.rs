@@ -3,11 +3,11 @@
 
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, spacer, text};
+use rune::{El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, Select, SelectAppearance, TextInput};
 
 use super::{TITLE, Viewer};
-use crate::shell::chrome::{Cut, group_label};
+use crate::library_list::{self, Line, ROW_H};
 use crate::shell::dialog_shell;
 use crate::shell::{PREVIEW, State};
 use crate::theme::{radius, space, text as ty};
@@ -16,7 +16,6 @@ use kelvin_app::canvas::CANVAS_MARK;
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 760.0;
 const TOOLBAR_H: f32 = 52.0;
-const ROW_H: f32 = 28.0;
 const LIBRARY_W: f32 = 250.0;
 const SYMBOL_W: f32 = 330.0;
 const FILTER_H: f32 = 28.0;
@@ -73,21 +72,9 @@ fn library_line(s: &State, index: usize) -> El {
     let Some(entry) = v.libraries.get(index) else { return el() };
     let on = v.library == entry.name;
     let pick = entry.name.clone();
-    row().h(ROW_H)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.selected_wash } else { Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .hover(c.hover).press(c.pressed)
-        .role("row")
-        .checked(on)
-        .label(format!("Library {}", entry.name))
-        .focusable(true)
-        .on_key(library_keys)
+    let line = Line { name: &entry.name, label: format!("Library {}", entry.name), on, wash: c.selected_wash, keys: library_keys };
+    library_list::line(c, line)
         .on_press(move |s: &mut State| s.sv_click_library(&pick))
-        .child(Cut::Middle.text(entry.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
         .children(entry.pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
 }
 
@@ -101,25 +88,13 @@ fn symbol_line(s: &State, index: usize) -> El {
     let on = v.symbol == entry.name;
     let pick = entry.name.clone();
     let add = entry.name.clone();
-    row().h(ROW_H)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(if on { c.selected_wash } else { Color::TRANSPARENT })
-        .cursor(Cursor::Pointer)
-        .hover(c.hover).press(c.pressed)
-        .role("row")
-        .checked(on)
-        .label(format!("{}:{}", v.library, entry.name))
-        .focusable(true)
-        .on_key(symbol_keys)
+    let line = Line { name: &entry.name, label: format!("{}:{}", v.library, entry.name), on, wash: c.selected_wash, keys: symbol_keys };
+    library_list::line(c, line)
         .on_press(move |s: &mut State| s.sv_click_symbol(&pick))
         .on_double_press(move |s: &mut State| {
             s.sv_click_symbol(&add);
             s.sv_add_to_schematic();
         })
-        .child(Cut::Middle.text(entry.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
         .child(text(entry.pins.to_string()).font(ty::FIGURE).color(c.ink).w(28.0).shrink())
 }
 
@@ -149,28 +124,17 @@ fn filter_input(v: &Viewer, key: &'static str, label: &'static str, library: boo
 fn libraries(s: &State, v: &Viewer) -> El {
     let c = &s.theme.c;
     let rows = col().key("sv-library-rows").growth(GrowthSpec::default()).virtual_rows(v.libraries.len(), ROW_H, library_line_key, library_line);
-    let empty = v.libraries.is_empty().then(|| col().px(12.0).py(4.0).child(text("No library matches the filter.").font(ty::LABEL).color(c.ink_muted).wrap()));
-    col().w(LIBRARY_W)
-        .shrink()
-        .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
-        .child(group_label(c, "Libraries"))
-        .child(filter_input(v, LIBRARY_FILTER, "Filter libraries", true))
-        .child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0).px(4.0)).child(rows).children(empty))
+    let empty = v.libraries.is_empty().then_some("No library matches the filter.");
+    library_list::pane(c, "Libraries", LIBRARY_W, filter_input(v, LIBRARY_FILTER, "Filter libraries", true), rows, empty)
 }
 
 fn symbols(s: &State, v: &Viewer) -> El {
     let c = &s.theme.c;
     let rows = col().key("sv-symbol-rows").growth(GrowthSpec::default()).virtual_rows(v.symbols.len(), ROW_H, symbol_line_key, symbol_line);
     let empty = v.symbols.is_empty().then(|| {
-        let words = if v.library.is_empty() { "Choose a library." } else if v.symbol_filter.text.trim().is_empty() { "The library holds no symbol." } else { "No symbol matches the filter." };
-        col().px(12.0).py(4.0).child(text(words).font(ty::LABEL).color(c.ink_muted).wrap())
+        if v.library.is_empty() { "Choose a library." } else if v.symbol_filter.text.trim().is_empty() { "The library holds no symbol." } else { "No symbol matches the filter." }
     });
-    col().w(SYMBOL_W)
-        .shrink()
-        .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
-        .child(group_label(c, "Symbols"))
-        .child(filter_input(v, SYMBOL_FILTER, "Filter symbols", false))
-        .child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0).px(4.0)).child(rows).children(empty))
+    library_list::pane(c, "Symbols", SYMBOL_W, filter_input(v, SYMBOL_FILTER, "Filter symbols", false), rows, empty)
 }
 
 fn preview(s: &State, v: &Viewer) -> El {
@@ -271,14 +235,10 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         key: "symbol-viewer",
         scrim: "symbol-viewer-scrim",
         content: "symbol-viewer-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
         subject: Some(if v.library_path.is_empty() { "[no library selected]".to_owned() } else { v.library_path.clone() }),
         width: dialog_shell::Width::Wide { ideal: WIDTH, max: WIDTH * 1.4 },
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::sv_close),
+        ..crate::dialogs::sheet_spec(TITLE, State::sv_close)
     };
     let summary = match (v.library.is_empty(), v.symbols.len()) {
         (true, _) => "Read only \u{b7} no library".to_owned(),

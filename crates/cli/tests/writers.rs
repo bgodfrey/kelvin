@@ -1,42 +1,17 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-writers-{name}-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "common/folder.rs"]
+mod folder;
+#[path = "common/run.rs"]
+mod run;
+#[path = "common/two_nets.rs"]
+mod two_nets;
 
-fn kelvin(dir: &Path, args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .current_dir(dir)
-        .args(args)
-        .env("KELVIN_OFFLINE", "1")
-        .env("KELVIN_PARTS_CACHE", dir.join("cache"))
-        .env("KICAD_CONFIG_HOME", dir.join("config"))
-        .env_remove("KELVIN_LEVEL")
-        .output()
-        .unwrap();
-    (output.status.code().unwrap_or(-1), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
-}
-
-fn two_nets() -> String {
-    let pads: String = [(1, "A", 105, 105), (2, "A", 125, 105), (3, "B", 105, 120), (4, "B", 125, 120)]
-        .iter()
-        .map(|(n, net, x, y)| {
-            let code = if *net == "A" { 1 } else { 2 };
-            format!(
-                "(footprint \"P\" (layer \"F.Cu\") (uuid \"22222222-0000-4000-8000-00000000000{n}\") (at {x} {y}) (property \"Reference\" \"U{n}\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"33333333-0000-4000-8000-00000000000{n}\")) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net {code} \"{net}\") (uuid \"44444444-0000-4000-8000-00000000000{n}\")))\n"
-            )
-        })
-        .collect();
-    format!(
-        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (net 1 \"A\") (net 2 \"B\")\n(gr_rect (start 100 96) (end 140 130) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"11111111-1111-1111-1111-111111111401\"))\n{pads})\n"
-    )
-}
+use folder::folder;
+use run::kelvin;
+use two_nets::two_nets;
 
 fn track_plugin(dir: &Path, id: &str, end: [i64; 2]) {
     let (code, out, err) = kelvin(dir, &["plugin", "scaffold", id, "--dir", "."]);

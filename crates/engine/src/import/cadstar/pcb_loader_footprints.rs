@@ -513,19 +513,17 @@ impl CadstarPcbArchiveLoader {
                 return Err(IoError(format!("Unable to find component '{}' in the library (Symdef ID: '{}')", comp.name, comp.symdef_id)));
             };
             let mut footprint = duplicate_footprint(lib_footprint);
-            if let Some(part) = self.a.parts.part_definitions.get(&comp.part_id) {
-                if part.definition.pins.len() == footprint.pads.len() {
-                    for pin in part.definition.pins.values() {
-                        let mut pin_name = pin.name.clone();
-                        if pin_name.is_empty() {
-                            pin_name = pin.identifier.clone();
-                        }
-                        if pin_name.is_empty() {
-                            pin_name = pin.id.to_string();
-                        }
-                        let index = get_pad_reference(&footprint, pin.id)?;
-                        footprint.pads[index].number = pin_name;
+            if let Some(part) = self.a.parts.part_definitions.get(&comp.part_id) && part.definition.pins.len() == footprint.pads.len() {
+                for pin in part.definition.pins.values() {
+                    let mut pin_name = pin.name.clone();
+                    if pin_name.is_empty() {
+                        pin_name = pin.identifier.clone();
                     }
+                    if pin_name.is_empty() {
+                        pin_name = pin.id.to_string();
+                    }
+                    let index = get_pad_reference(&footprint, pin.id)?;
+                    footprint.pads[index].number = pin_name;
                 }
             }
             if !comp.pad_exceptions.is_empty() {

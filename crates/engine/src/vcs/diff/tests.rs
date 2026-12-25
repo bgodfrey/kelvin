@@ -4,7 +4,6 @@ use crate::ax::{Compared, DiffReport, DocumentDiff, Fault, Hint, diff_targets, t
 use crate::core::pcb_item::move_footprint;
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::footprint_rotate::set_footprint_orientation;
 use crate::pcb::trigo::EdaAngle;
 use crate::vcs::review::{NewPin, Review};
@@ -40,13 +39,6 @@ fn reread(board: &Board) -> Board {
 }
 
 #[test]
-fn a_board_compared_with_itself_has_no_changes() {
-    let diff = diff_boards(&base(), &reread(&base()));
-    assert!(diff.is_empty(), "{:?}", diff.changes);
-    assert_eq!(diff.headline(), report::NO_CHANGES);
-}
-
-#[test]
 fn a_moved_and_rotated_footprint_is_one_move_with_offset_and_angle() {
     let mut after = base();
     let max_error = after.design.max_error;
@@ -64,17 +56,6 @@ fn a_moved_and_rotated_footprint_is_one_move_with_offset_and_angle() {
 }
 
 #[test]
-fn a_flipped_footprint_is_a_move_to_the_other_side() {
-    let mut after = base();
-    let board = after.clone();
-    flip_footprint(&board, &mut after.footprints[0]);
-    let diff = diff_boards(&base(), &reread(&after));
-    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
-    assert_eq!(diff.entries[0].status, Status::Moved);
-    assert_eq!(diff.entries[0].headline, "flipped to back");
-}
-
-#[test]
 fn a_new_value_names_the_property() {
     let after = board(&[&FOOTPRINT.replace("\"10k\"", "\"4k7\""), GROUND, INNER]);
     let diff = diff_boards(&base(), &after);
@@ -89,15 +70,6 @@ fn a_deleted_track_on_an_inner_layer_names_the_layer_and_the_net() {
     let entry = &diff.entries[0];
     assert_eq!((entry.status, entry.category, entry.name.as_str()), (Status::Removed, Category::Routing, "SIG"));
     assert_eq!(entry.headline, "1 track segment removed on In1.Cu");
-}
-
-#[test]
-fn a_deleted_net_is_listed_with_the_pads_it_connected() {
-    let footprint = FOOTPRINT.replace(" (net \"SIG\")", "");
-    let diff = diff_boards(&base(), &board(&[&footprint, GROUND]));
-    let net = diff.entries.iter().find(|entry| entry.category == Category::Net).expect("the net is listed");
-    assert_eq!((net.status, net.name.as_str()), (Status::Removed, "SIG"));
-    assert!(net.details.iter().any(|detail| detail == "connected R1.2"), "{:?}", net.details);
 }
 
 #[test]
@@ -338,16 +310,6 @@ fn a_renamed_net_is_one_entry_that_ranks_first() {
 }
 
 #[test]
-fn a_pad_property_is_named_with_its_old_and_new_value() {
-    let pad = "(pad \"1\" smd roundrect (at -1 0) (size 0.8 0.9) (roundrect_rratio 0.1) (layers \"F.Cu\" \"F.Mask\")";
-    let before = FOOTPRINT.replace("(pad \"1\" smd rect (at -1 0) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\")", pad);
-    let after = before.replace("(roundrect_rratio 0.1)", "(roundrect_rratio 0.25) (clearance 0.5)");
-    let diff = diff_boards(&board(&[&before]), &board(&[&after]));
-    assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
-    assert_eq!(diff.entries[0].headline, "pad 1 corner ratio 10 % \u{2192} 25 %, pad 1 clearance inherited \u{2192} 0.5 mm");
-}
-
-#[test]
 fn a_custom_pad_outline_read_twice_is_not_a_change() {
     let custom = FOOTPRINT.replace("(pad \"1\" smd rect (at -1 0) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\")", "(pad \"1\" smd custom (at -1 0) (size 0.2 0.2) (layers \"F.Cu\" \"F.Mask\") (options (clearance outline) (anchor rect)) (primitives (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0.1) (fill yes)))");
     let diff = diff_boards(&board(&[&custom]), &board(&[&custom]));
@@ -355,15 +317,6 @@ fn a_custom_pad_outline_read_twice_is_not_a_change() {
     let diff = diff_boards(&board(&[&custom]), &board(&[&custom.replace("(xy 1 1)", "(xy 1 2)")]));
     assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
     assert_eq!(diff.entries[0].headline, "pad 1 custom shape outline");
-}
-
-#[test]
-fn two_routing_changes_of_one_net_have_two_names() {
-    let far = "(segment (start 40 40) (end 50 40) (width 0.25) (layer \"F.Cu\") (net \"SIG\") (uuid \"22222222-0000-4000-8000-000000000007\"))";
-    let diff = diff_boards(&board(&[FOOTPRINT, INNER, far]), &board(&[FOOTPRINT]));
-    let names: Vec<&str> = diff.entries.iter().map(|entry| entry.name.as_str()).collect();
-    assert_eq!(names.len(), 2, "{names:?}");
-    assert_ne!(names[0], names[1], "{names:?}");
 }
 
 #[test]

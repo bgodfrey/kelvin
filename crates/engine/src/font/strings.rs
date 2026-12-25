@@ -56,6 +56,9 @@ pub fn escape_string(source: &str, context: EscapeContext) -> String {
 }
 
 pub fn unescape_string(source: &str) -> String {
+    if !source.contains('{') {
+        return source.to_string();
+    }
     let chars: Vec<char> = source.chars().collect();
     let source_len = chars.len();
     if source_len <= 2 {

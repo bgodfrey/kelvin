@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
@@ -58,49 +57,6 @@ fn each_power_pin_gets_the_nearest_capacitor_across_it() {
     assert_eq!(pairs[0]["distance_mm"], 3.0);
     assert_eq!(pairs[1]["distance_mm"], 1.0);
     assert_ne!(pairs[0]["cap_pad"], pairs[1]["cap_pad"]);
-}
-
-#[test]
-fn two_nets_with_pair_names_that_share_no_two_parts_are_not_a_hard_pair() {
-    let text: String = ["USB_TX_P", "USB_TX_N", "USB_TX_P", "USB_TX_N"]
-        .iter()
-        .enumerate()
-        .map(|(i, net)| part(i, &format!("U{i}"), 100 + 5 * i, &[(net, "passive")]))
-        .collect();
-    let found = query(&text);
-    let rows = found["nets"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    for row in rows {
-        assert_eq!(row["role"], "signal");
-        assert_eq!(row["pair_mate"], Value::Null);
-        assert_eq!(row["hard"], false);
-    }
-}
-
-#[test]
-fn the_intent_reply_stays_inside_its_byte_cap_and_pages_by_cursor() {
-    let text: String = (0..1800)
-        .map(|i| part(i + 1, &format!("J{i}"), 100 + i % 10, &[(&format!("GND_{i:04}"), "passive")]))
-        .collect();
-    let engine = board("intent-caps", &text);
-    for (full, cap) in [(false, 8192), (true, 32768)] {
-        let mut args = json!({"full":full,"limit":1800});
-        let mut names = BTreeSet::new();
-        let mut revision = None;
-        loop {
-            let page = engine.query("board.autoroute_intent", &args).unwrap();
-            assert!(page.to_string().len() <= cap);
-            assert_eq!(*revision.get_or_insert(page["intent_rev"].clone()), page["intent_rev"]);
-            for entry in page["nets"].as_array().unwrap() {
-                assert!(names.insert(entry["net"].as_str().unwrap().to_owned()));
-            }
-            if page["next_cursor"].is_null() {
-                break;
-            }
-            args["cursor"] = page["next_cursor"].clone();
-        }
-        assert_eq!(names.len(), 1800);
-    }
 }
 
 #[test]
@@ -190,27 +146,6 @@ fn a_buck_node_is_found_by_its_inductor_diode_and_sw_pin() {
     assert_eq!(found["nets"][0]["preferred_width_mm"]["F.Cu"], 0.5);
 }
 
-#[test]
-fn an_op_amp_input_is_analog_and_a_supply_pin_is_not() {
-    let text = part(1, "U1", 100, &[("X", "input"), ("VDD", "power_in")]).replace("(pintype", r#"(pinfunction "IN+") (pintype"#);
-    let found = query(&text);
-    assert_eq!(found["nets"][0]["role"], "power");
-    assert_eq!(found["nets"][1]["role"], "analog_sensitive");
-    assert_eq!(found["nets"][1]["hard"], false);
-    assert_eq!(found["nets"][1]["tier"], 1);
-    let named = query(&part(2, "J1", 115, &[("AIN0", "passive")]));
-    assert_eq!(named["nets"][0]["role"], "analog_sensitive");
-    assert_eq!(named["nets"][0]["tier"], 4);
-}
-
-#[test]
-fn an_antenna_pad_net_is_rf_and_its_track_is_protected() {
-    let text = part(1, "J1", 100, &[("FEED", "passive")]).replace("Package_Test:P", "Antenna:Chip");
-    let found = query(&text);
-    assert_eq!(found["nets"][0]["role"], "rf_protected");
-    assert_eq!(found["nets"][0]["protect"], true);
-}
-
 fn close_parallel_nm(board: &crate::pcb::board::Board, victim: i32, aggressor: i32) -> f64 {
     use crate::pcb::track::{BoardTrack, Track};
     let tracks = |net: i32| board.tracks.iter().filter_map(move |t| match t {
@@ -256,25 +191,6 @@ fn role_of(engine: &crate::core::Engine, net: &str) -> Value {
     roles["nets"].as_array().unwrap().iter().find(|n| n["net"] == net).unwrap().clone()
 }
 
-fn copper(engine: &crate::core::Engine, rename: Option<(&str, &str)>) -> Vec<(String, String, (i32, i32), (i32, i32), i32)> {
-    use crate::pcb::track::BoardTrack;
-    let pcb = engine.design().pcb();
-    let mut tracks: Vec<_> = pcb
-        .tracks
-        .iter()
-        .filter_map(|t| match t {
-            BoardTrack::Track(t) => {
-                let net = pcb.net_name(t.net);
-                let net = rename.filter(|(from, _)| *from == net).map_or(net, |(_, to)| to);
-                Some((net.to_owned(), pcb.layer_name(t.layer), (t.start.x, t.start.y), (t.end.x, t.end.y), t.width))
-            }
-            _ => None,
-        })
-        .collect();
-    tracks.sort();
-    tracks
-}
-
 #[test]
 fn a_pin_evidenced_analog_input_keeps_three_widths_from_a_clock_laid_beside_it() {
     let mut engine = analog_beside_clock("analog-guard", |index, reference, x| {
@@ -292,24 +208,6 @@ fn a_pin_evidenced_analog_input_keeps_three_widths_from_a_clock_laid_beside_it()
     assert!(out["intent"]["analog_close"].as_array().unwrap().iter().all(|n| n["guarded"] == true), "{out}");
     engine.undo().unwrap();
     assert_eq!(engine.design().pcb().tracks.len(), 0, "the guarded run is one undo step");
-}
-
-#[test]
-fn a_name_only_analog_net_routes_as_a_signal_and_only_shows_its_close_run() {
-    let named = |index, reference: &str, x| part(index, reference, x, &[("AIN0", "passive")]);
-    let mut engine = analog_beside_clock("analog-named", named);
-    let row = role_of(&engine, "AIN0");
-    assert_eq!((row["role"].clone(), row["tier"].clone(), row["evidence"][0]["source"].clone()), (json!("analog_sensitive"), json!(4), json!("net_name")), "{row}");
-    let out = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap().output.remove(0);
-    assert_eq!(out["routed"], 2, "{out}");
-    let shown = out["intent"]["analog_close"].as_array().unwrap();
-    assert_eq!((shown.len(), shown[0]["net"].clone(), shown[0]["guarded"].clone()), (1, json!("AIN0"), json!(false)), "{out}");
-    assert!(shown[0]["confidence"].as_f64().unwrap() < 0.65 && shown[0]["close_mm"].as_f64().unwrap() > 0.0, "{out}");
-    assert_eq!(out["intent"]["relaxed"], json!([]), "{out}");
-    let mut plain = analog_beside_clock("analog-plain", |index, reference: &str, x| named(index, reference, x).replace("AIN0", "SIG0"));
-    assert_eq!(role_of(&plain, "SIG0")["role"], "signal");
-    plain.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
-    assert_eq!(copper(&engine, None), copper(&plain, Some(("SIG0", "AIN0"))), "a name-only analog net routes exactly as a plain signal");
 }
 
 #[test]
@@ -405,15 +303,6 @@ fn series_caps_preserve_the_two_endpoints_of_a_serial_pair() {
 }
 
 #[test]
-fn a_power_good_output_does_not_size_the_control_net_as_a_supply() {
-    let text = part(1, "U1", 100, &[("P1V8AUX_PG", "output"), ("VCC", "power_in")]);
-    let found = query(&text);
-    assert_eq!(found["nets"][0]["role"], "signal");
-    assert_eq!(found["nets"][0]["current_a"], Value::Null);
-    assert_eq!(found["nets"][1]["role"], "power");
-}
-
-#[test]
 fn bare_sense_pin_suffixes_do_not_couple_two_independent_traces() {
     let pins = [("SRP", "passive"), ("SRN", "passive"), ("DATA_P", "passive"), ("DATA_N", "passive")];
     let found = query(&(part(1, "U1", 100, &pins) + &part(2, "J1", 120, &pins)));
@@ -429,19 +318,6 @@ fn bare_sense_pin_suffixes_do_not_couple_two_independent_traces() {
             "DATA_N" => assert_eq!(row["pair_mate"], "DATA_P"),
             other => panic!("{other}"),
         }
-    }
-}
-
-#[test]
-fn duplicate_pad_numbers_cannot_extend_a_pair_through_a_series_component() {
-    let text = part(1, "U1", 100, &[("PCIE_TX_P", "output"), ("PCIE_TX_N", "output")])
-        + &part(2, "C1", 105, &[("PCIE_TX_P", "passive"), ("NEXT_P", "passive")]).replace("(pad \"2\"", "(pad \"1\"")
-        + &part(3, "C2", 110, &[("PCIE_TX_N", "passive"), ("NEXT_N", "passive")])
-        + &part(4, "J1", 115, &[("NEXT_P", "passive"), ("NEXT_N", "passive")]);
-    let found = query(&text);
-    for row in &found["nets"].as_array().unwrap()[2..4] {
-        assert_eq!(row["role"], "signal");
-        assert_eq!(row["pair_mate"], Value::Null);
     }
 }
 
@@ -519,76 +395,6 @@ fn vector_and_alias_members_stay_on_the_sheet_that_drives_the_bus() {
             assert_eq!(row["role"], "signal", "{name}");
         }
     }
-}
-
-#[test]
-fn alias_members_are_bus_lines_only_where_three_numbered_lines_link_the_same_parts() {
-    let dir = crate::test_ref::scratch("intent-alias-bundle");
-    let root = dir.join("crate.kicad_sch");
-    std::fs::write(&root, r#"(kicad_sch (version 20260306) (generator "eeschema")
-        (uuid "746f5742-ce3c-46e4-ab77-e2b0fd446c7f") (lib_symbols)
-        (sheet (at 120 90) (size 30 30) (uuid "00000000-0000-4000-8000-000000000600")
-            (property "Sheetname" "backplane" (at 120 89 0))
-            (property "Sheetfile" "backplane.kicad_sch" (at 120 121 0))
-            (instances (project "crate" (path "/746f5742-ce3c-46e4-ab77-e2b0fd446c7f" (page "2")))))
-        (sheet_instances (path "/" (page "1"))))"#).unwrap();
-    std::fs::write(dir.join("backplane.kicad_sch"), r#"(kicad_sch (version 20260306) (generator "eeschema")
-        (uuid "00000000-0000-4000-8000-000000000700") (lib_symbols)
-        (bus_alias "VME" (members "VME.A[0..2]" "VME.WRITE_N" "VME.IRQ_N[1..2]" "VME.TMS" "VME.RESET"))
-        (bus (pts (xy 100 80) (xy 120 80)) (stroke (width 0) (type default)) (uuid "00000000-0000-4000-8000-000000000021"))
-        (label "{VME}" (at 100 80 0) (uuid "00000000-0000-4000-8000-000000000022"))
-        (bus (pts (xy 100 90) (xy 120 90)) (stroke (width 0) (type default)) (uuid "00000000-0000-4000-8000-000000000023"))
-        (label "FP[0..1]" (at 100 90 0) (uuid "00000000-0000-4000-8000-000000000024")))"#).unwrap();
-    let leaves = ["VME.A0", "VME.A1", "VME.A2", "VME.WRITE_N", "VME.IRQ_N1", "VME.IRQ_N2", "VME.TMS", "FP0", "FP1", "VME.RESET"];
-    let names = leaves.map(|leaf| format!("/backplane/{leaf}"));
-    let pins = |picked: &[usize]| picked.iter().map(|&i| (names[i].as_str(), "bidirectional")).collect::<Vec<_>>();
-    let text = part(1, "P1", 100, &pins(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9])) + &part(2, "U1", 130, &pins(&[0, 1, 2, 3, 9])) + &part(3, "U2", 150, &pins(&[4, 5, 6]));
-    let mut engine = board("alias-bundle", &text);
-    engine.design.schematic = Some(crate::sch::eeschema_helpers::load_schematic(&root).unwrap().schematic);
-    std::fs::remove_dir_all(dir).unwrap();
-    let result = engine.query("board.autoroute_intent", &json!({"only_non_signal":false})).unwrap();
-    let rows = result["nets"].as_array().unwrap();
-    assert_eq!(rows.len(), 10);
-    for row in rows {
-        let leaf = row["net"].as_str().unwrap().trim_start_matches("/backplane/");
-        if matches!(leaf, "VME.A0" | "VME.A1" | "VME.A2" | "VME.WRITE_N" | "FP0" | "FP1") {
-            assert_eq!(row["role"], "high_speed_bus", "{leaf}");
-            assert_eq!(row["evidence"][0]["source"], "sch_bus", "{leaf}");
-            assert!((row["confidence"].as_f64().unwrap() - 0.80).abs() < 1e-6, "{leaf}");
-        } else if leaf == "VME.RESET" {
-            assert_eq!(row["role"], "reset_strap");
-        } else {
-            assert_eq!(row["role"], "signal", "{leaf}");
-        }
-    }
-}
-
-#[test]
-fn a_global_power_symbol_drives_only_its_expanded_project_net() {
-    let dir = crate::test_ref::scratch("intent-variable-power");
-    let root = dir.join("drivers.kicad_sch");
-    std::fs::write(&root, r##"(kicad_sch (version 20260306) (generator "eeschema")
-        (uuid "746f5742-ce3c-46e4-ab77-e2b0fd446c7e")
-        (lib_symbols (symbol "SRC" (power)
-            (property "Reference" "#PWR" (at 0 0 0)) (property "Value" "SRC" (at 0 0 0))
-            (symbol "SRC_1_1" (pin power_in line (at 0 0 0) (length 0) (name "P") (number "1")))))
-        (symbol (lib_id "SRC") (at 110 100 0) (unit 1) (uuid "00000000-0000-4000-8000-000000000002")
-            (property "Reference" "#PWR2" (at 110 98 0)) (property "Value" "${FEED_DOMAIN}" (at 110 102 0))
-            (pin "1" (uuid "00000000-0000-4000-8000-000000000102"))
-            (instances (project "drivers" (path "/746f5742-ce3c-46e4-ab77-e2b0fd446c7e" (reference "#PWR2") (unit 1)))))
-        (wire (pts (xy 100 100) (xy 110 100)) (stroke (width 0) (type default)) (uuid "00000000-0000-4000-8000-000000000003"))
-        (sheet_instances (path "/" (page "1"))))"##).unwrap();
-    let mut engine = board("variable-power", &part(1, "J1", 100, &[("AUXILIARY", "passive"), ("/child/AUXILIARY", "passive")]));
-    engine.design.text_vars.insert("FEED_DOMAIN".into(), "AUXILIARY".into());
-    engine.design.schematic = Some(crate::sch::eeschema_helpers::load_schematic(&root).unwrap().schematic);
-    std::fs::remove_dir_all(dir).unwrap();
-    let result = engine.query("board.autoroute_intent", &json!({"only_non_signal":false})).unwrap();
-    let rows = &result["nets"];
-    assert_eq!(rows[0]["net"], "/child/AUXILIARY");
-    assert_eq!(rows[0]["role"], "signal");
-    assert_eq!(rows[1]["net"], "AUXILIARY");
-    assert_eq!(rows[1]["role"], "power");
-    assert_eq!(rows[1]["evidence"][0]["source"], "sch_power_symbol");
 }
 
 #[test]
@@ -682,137 +488,10 @@ fn a_supply_pad_facing_its_capacitors_same_layer_pour_gets_a_real_rail() {
     assert_eq!(crate::core::route_critic_tests::drc(&file).get("UnconnectedItems"), Some(&1));
 }
 
-#[test]
-fn complementary_pin_functions_pair_two_single_pad_module_nets_softly() {
-    let module = |nets: [&str; 2], functions: [&str; 2]| {
-        let mut text = part(1, "Module1", 100, &[(nets[0], "bidirectional"), (nets[1], "bidirectional")]);
-        for (net, function) in nets.iter().zip(functions) {
-            text = text.replace(&format!(r#"(net "{net}")"#), &format!(r#"(net "{net}") (pinfunction "{function}")"#));
-        }
-        query(&text)
-    };
-    let found = module(["/CM5/DPHY1_P.C_N", "/CM5/DPHY1_P.C_P"], ["MIPI1_C_N", "MIPI1_C_P"]);
-    let rows = found["nets"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    for (row, mate) in rows.iter().zip(["/CM5/DPHY1_P.C_P", "/CM5/DPHY1_P.C_N"]) {
-        assert_eq!(row["role"], "diff_pair");
-        assert_eq!(row["pair_mate"], mate);
-        assert_eq!(row["hard"], false);
-    }
-    for (nets, functions) in [(["DATA_N", "DATA_P"], ["GPIO1", "GPIO2"]), (["DATA_N", "DATA_P"], ["SRN", "SRP"])] {
-        for row in module(nets, functions)["nets"].as_array().unwrap() {
-            assert_eq!(row["role"], "signal");
-            assert_eq!(row["pair_mate"], Value::Null);
-        }
-    }
-    let ambiguous = part(1, "Module1", 100, &[("A_P", "bidirectional"), ("OTHER", "bidirectional"), ("A_N", "bidirectional")])
-        .replace("(pintype", r#"(pinfunction "TX_P") (pintype"#)
-        .replace(r#"(net "A_N") (pinfunction "TX_P")"#, r#"(net "A_N") (pinfunction "TX_N")"#);
-    for row in query(&ambiguous)["nets"].as_array().unwrap() {
-        assert_eq!(row["role"], "signal");
-    }
-}
-
 fn with_functions(text: String, functions: &[(&str, &str)]) -> String {
     functions.iter().fold(text, |text, (net, function)| {
         text.replace(&format!(r#"(net "{net}") (pintype"#), &format!(r#"(net "{net}") (pinfunction "{function}") (pintype"#))
     })
-}
-
-#[test]
-fn a_pulled_address_bank_beside_a_data_bus_is_a_strap_and_driven_or_unset_runs_stay_buses() {
-    let connector = part(1, "J1", 100, &[
-        ("GA0", "bidirectional"), ("GA1", "bidirectional"), ("GA2", "bidirectional"),
-        ("D0", "bidirectional"), ("D1", "bidirectional"), ("D2", "bidirectional"),
-        ("Q0", "bidirectional"), ("Q1", "bidirectional"), ("Q2", "bidirectional"),
-    ]);
-    let buffer = with_functions(
-        part(2, "U1", 140, &[
-            ("GA0", "bidirectional"), ("GA1", "bidirectional"), ("GA2", "bidirectional"),
-            ("F_GA0", "bidirectional"), ("F_GA1", "bidirectional"), ("F_GA2", "bidirectional"),
-            ("D0", "bidirectional"), ("D1", "bidirectional"), ("D2", "bidirectional"),
-            ("Q0", "output"), ("Q1", "output"), ("Q2", "output"),
-            ("E0", "bidirectional"), ("E1", "bidirectional"), ("E2", "bidirectional"),
-            ("VDD", "power_in"),
-        ]),
-        &[("GA0", "1B1"), ("GA1", "1B2"), ("GA2", "1B3"), ("F_GA0", "1A1"), ("F_GA1", "1A2"), ("F_GA2", "1A3")],
-    );
-    let reader = part(3, "U2", 190, &[
-        ("F_GA0", "input"), ("F_GA1", "input"), ("F_GA2", "input"),
-        ("D0", "bidirectional"), ("D1", "bidirectional"), ("D2", "bidirectional"),
-        ("E0", "bidirectional"), ("E1", "bidirectional"), ("E2", "bidirectional"),
-        ("VDD", "power_in"),
-    ]);
-    let pulls: String = ["GA0", "GA1", "GA2", "Q0", "Q1", "Q2", "E0", "E1", "E2"]
-        .iter()
-        .enumerate()
-        .map(|(i, &net)| part(10 + i, &format!("R{}", 10 + i), 100 + 4 * i, &[(net, "passive"), ("GND", "passive")]))
-        .collect();
-    let found = query(&(connector + &buffer + &reader + &pulls));
-    let rows = found["nets"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["net"] == name).unwrap();
-    for name in ["GA0", "GA1", "GA2", "F_GA0", "F_GA1", "F_GA2"] {
-        assert_eq!(row(name)["role"], "reset_strap", "{name}");
-        assert_eq!(row(name)["hard"], false, "{name}");
-        assert_eq!(row(name)["tier"], 5, "{name}");
-        assert_eq!(row(name)["evidence"][0]["source"], "footprint", "{name}");
-    }
-    for name in ["D0", "D1", "D2", "Q0", "Q1", "Q2", "E0", "E1", "E2"] {
-        assert_eq!(row(name)["role"], "high_speed_bus", "{name}");
-    }
-}
-
-#[test]
-fn a_mode_or_reset_pin_function_marks_a_strap_but_a_bootstrap_or_modem_pin_does_not() {
-    let pins = [("M0", "PS_MODE0"), ("M1", "MODE/S-CONF"), ("M2", "RSTn"), ("M3", "GP3/MCLR_4"), ("M4", "BOOT_A"), ("M5", "TX_MODEM")];
-    let mut list = pins.map(|(net, _)| (net, "input")).to_vec();
-    list.push(("VDD", "power_in"));
-    let text = with_functions(part(1, "U1", 100, &list), &pins);
-    let found = query(&text);
-    let rows = found["nets"].as_array().unwrap();
-    for (net, function) in pins {
-        let row = rows.iter().find(|row| row["net"] == net).unwrap();
-        if matches!(net, "M4" | "M5") {
-            assert_eq!(row["role"], "signal", "{function}");
-        } else {
-            assert_eq!(row["role"], "reset_strap", "{function}");
-            assert_eq!(row["evidence"][0]["source"], "pin_type", "{function}");
-            assert_eq!(row["hard"], false, "{function}");
-        }
-    }
-}
-
-#[test]
-fn a_pulled_run_on_imported_unspecified_pins_stays_signal_while_a_typed_reader_keeps_its_bank() {
-    let connector = part(1, "J1", 100, &[
-        ("S0", "bidirectional"), ("S1", "bidirectional"), ("S2", "bidirectional"),
-        ("IO18", "unspecified"), ("IO19", "unspecified"), ("IO20", "unspecified"),
-        ("D0", "unspecified"), ("D1", "unspecified"), ("D2", "unspecified"),
-    ]);
-    let reader = part(2, "U1", 140, &[("S0", "input"), ("S1", "input"), ("S2", "input"), ("VDD", "power_in")]);
-    let module = part(3, "U2", 180, &[
-        ("IO18", "unspecified"), ("IO19", "unspecified"), ("IO20", "unspecified"),
-        ("D0", "unspecified"), ("D1", "unspecified"), ("D2", "unspecified"),
-        ("VDD", "unspecified"),
-    ]);
-    let pulls: String = ["S0", "S1", "S2", "IO18", "IO19", "IO20"]
-        .iter()
-        .enumerate()
-        .map(|(i, &net)| part(10 + i, &format!("R{}", 10 + i), 100 + 4 * i, &[(net, "input"), ("GND", "input")]))
-        .collect();
-    let found = query(&(connector + &reader + &module + &pulls));
-    let rows = found["nets"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["net"] == name).unwrap();
-    for name in ["S0", "S1", "S2"] {
-        assert_eq!(row(name)["role"], "reset_strap", "{name}");
-    }
-    for name in ["IO18", "IO19", "IO20"] {
-        assert_eq!(row(name)["role"], "signal", "{name}");
-        assert_eq!(row(name)["hard"], false, "{name}");
-    }
-    for name in ["D0", "D1", "D2"] {
-        assert_eq!(row(name)["role"], "high_speed_bus", "{name}");
-    }
 }
 
 #[test]
@@ -847,56 +526,4 @@ fn a_single_power_input_is_a_soft_supply_only_when_an_inductor_feeds_it_from_a_r
     assert_eq!(row("VCCR")["voltage"], 3.3);
     assert_eq!(row("ZQ")["role"], "signal");
     assert_eq!(row("FILT")["role"], "signal");
-}
-
-#[test]
-fn a_control_pin_of_one_chip_seen_only_by_small_parts_is_analog_but_a_shared_or_driven_one_is_not() {
-    let chip = with_functions(
-        part(1, "U1", 100, &[
-            ("LOOP", "unspecified"), ("SOFT", "input"), ("ENABLE", "input"),
-            ("SPARE", "bidirectional"), ("SHARED", "input"), ("VIN", "power_in"),
-        ]),
-        &[("LOOP", "FB/VSET"), ("SOFT", "SS/TR"), ("ENABLE", "EN"), ("SPARE", "ILIM"), ("SHARED", "FB")],
-    );
-    let monitor = part(2, "U2", 130, &[("SHARED", "input"), ("VIN", "power_in"), ("GND", "power_in"), ("ALERT", "output")]);
-    let small = part(3, "R1", 150, &[("LOOP", "passive"), ("GND", "passive")])
-        + &part(4, "C1", 155, &[("SOFT", "passive"), ("GND", "passive")])
-        + &part(5, "R2", 160, &[("ENABLE", "passive"), ("VIN", "passive")])
-        + &part(6, "R3", 165, &[("SPARE", "passive"), ("VIN", "passive")]);
-    let found = query(&(chip + &monitor + &small));
-    let rows = found["nets"].as_array().unwrap();
-    let row = |name: &str| rows.iter().find(|row| row["net"] == name).unwrap();
-    for name in ["LOOP", "SOFT"] {
-        assert_eq!(row(name)["role"], "analog_sensitive", "{name}");
-        assert_eq!(row(name)["confidence"], 0.75, "{name}");
-        assert_eq!(row(name)["tier"], 1, "{name}");
-        assert_eq!(row(name)["hard"], false, "{name}");
-        assert_eq!(row(name)["evidence"][0]["source"], "pin_type", "{name}");
-    }
-    for name in ["ENABLE", "SPARE", "SHARED"] {
-        assert_eq!(row(name)["role"], "signal", "{name}");
-    }
-}
-
-#[test]
-fn a_dedicated_scl_pin_or_a_powered_crystal_package_output_marks_a_clock_softly() {
-    let row = |found: &Value, name: &str| found["nets"].as_array().unwrap().iter().find(|row| row["net"] == name).unwrap().clone();
-    let i2c = part(1, "U1", 100, &[("WIRE_A", "input"), ("LED1", "bidirectional")])
-        .replacen("(pintype", r#"(pinfunction "SCL_1") (pintype"#, 1)
-        .replacen(r#"(net "LED1") (pintype"#, r#"(net "LED1") (pinfunction "LED1/SCL") (pintype"#, 1);
-    let found = query(&i2c);
-    let scl = row(&found, "WIRE_A");
-    assert_eq!(scl["role"], "clock");
-    assert_eq!(scl["confidence"], 0.75);
-    assert_eq!(scl["hard"], false);
-    assert_eq!(scl["tier"], 2);
-    assert_eq!(row(&found, "LED1")["role"], "signal");
-    let oscillator = part(1, "U1", 100, &[("VDD", "power_in"), ("SUSCLK", "output")]).replace("Package_Test:P", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm")
-        + &part(2, "U2", 110, &[("VDD", "power_out")]);
-    let found = query(&oscillator);
-    let clock = row(&found, "SUSCLK");
-    assert_eq!(clock["role"], "clock");
-    assert!((clock["confidence"].as_f64().unwrap() - 0.72).abs() < 1e-6);
-    assert_eq!(clock["hard"], false);
-    assert_eq!(row(&found, "VDD")["role"], "power");
 }

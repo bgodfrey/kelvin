@@ -111,34 +111,10 @@ fn check_via_hole(run: &mut DrcRun, item: ItemId, exceed_micro: bool, exceed_std
     };
     let constraint = run.engine.eval_rules(run.board, DrcConstraintType::HoleSize, Some(item), None, UNDEFINED_LAYER);
     let drill = run.via_drill_value(via, item);
-    if constraint.severity(run.engine) == Severity::Ignore {
-        return;
-    }
-    let mut fail_min = false;
-    let mut fail_max = false;
-    let mut constraint_value = 0;
-    if constraint.value.has_min() && drill < constraint.value.min() {
-        fail_min = true;
-        constraint_value = constraint.value.min();
-    }
-    if constraint.value.has_max() && drill > constraint.value.max() {
-        fail_max = true;
-        constraint_value = constraint.value.max();
-    }
-    if !fail_min && !fail_max {
-        return;
-    }
+    let Some(detail) = run.out_of_range_detail(&constraint, "hole", drill) else { return };
     let mut violation = run.item(code, &[item], via.pos, UNDEFINED_LAYER);
     violation.path = Some((via.pos, via.pos - V2::new(drill, drill).resize(drill / 2)));
-    let mut name = constraint.name(run.engine);
-    if fail_min {
-        if constraint.implicit_min {
-            name = "board setup constraints".to_string();
-        }
-        violation.set_error_detail(&run.format_msg("(%s min hole %s; actual %s)", &name, constraint_value as f64, drill as f64));
-    } else {
-        violation.set_error_detail(&run.format_msg("(%s max hole %s; actual %s)", &name, constraint_value as f64, drill as f64));
-    }
+    violation.set_error_detail(&detail);
     violation.rule = run.violating_rule(&constraint);
     run.report_violation(violation);
 }

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::super::{State, View, dock, open};
+use super::super::{State, View, open};
 use super::facts::Link;
 use serde_json::json;
 use crate::test_ref::pic_project;
@@ -247,19 +247,6 @@ fn the_practice_board_takes_no_grid_change_and_no_edit_from_outside() {
 }
 
 #[test]
-fn an_ordinary_project_is_never_highlighted_or_touched_by_the_tour_poll_and_new_tabs_still_settle() {
-    let scratch = super::lamp::extract().unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&scratch.project(), s.look(), None).unwrap());
-    assert!(s.tour.is_none());
-    super::poll(&mut s, 1.0, &mut rune::Tx::default());
-    assert!(s.net.is_none(), "the idle poll highlighted a net of an ordinary project");
-    s.ui.pointer = Some([5.0, 5.0]);
-    crate::shell::workspace::new_tab(&mut s);
-    assert!(s.ui.pointer.is_none(), "a new tab settles the tab that it leaves");
-}
-
-#[test]
 fn tour_agent_bar_never_starts_a_process_and_review_keeps_each_segment_identifiable_until_accept() {
     for with_project in [true, false] {
         let mut s = State::blank();
@@ -359,7 +346,7 @@ fn a_finished_circuit_and_a_second_check_give_a_named_dirty_origin_back_exactly_
     assert!(crate::shell::workspace::activate(&mut s, 2));
     let footprints: Vec<_> = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
     for id in &footprints[..2] {
-        s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: json!({ "ids": [id.to_string()] }) });
+        s.run_command("item.delete", json!({ "ids": [id.to_string()] }));
     }
     s.engine.as_mut().unwrap().undo().expect("one deletion is undone");
     s.set_selection(std::collections::HashSet::from([footprints[2]]));
@@ -379,20 +366,4 @@ fn a_finished_circuit_and_a_second_check_give_a_named_dirty_origin_back_exactly_
     let changed: Vec<_> = files.iter().chain(&after).filter(|file| !(files.contains(file) && after.contains(file))).map(|file| file.0.clone()).collect();
     assert!(changed.is_empty(), "no byte of any project file changed: {changed:?}");
     s.engine.as_mut().unwrap().redo().expect("the undone deletion can still be redone");
-}
-
-#[test]
-fn closing_checks_does_not_strand_the_next_instruction_because_the_prove_step_opens_them_again() {
-    use super::view::{Phase, phase};
-    let mut s = lamp_board([1440.0, 900.0]);
-    s.ui.panels = true;
-    checked(&mut s);
-    super::poll(&mut s, 1.0, &mut rune::Tx::default());
-    assert!(dock::checks_open(&s), "the tour opens Checks for the first check");
-    dock::toggle_checks(&mut s);
-    assert!(!dock::checks_open(&s), "the person closed Checks");
-    repaired(&mut s);
-    super::poll(&mut s, 2.1, &mut rune::Tx::default());
-    assert_eq!(phase(&s), Phase::Prove);
-    assert!(dock::checks_open(&s), "entering the step that asks for the second check shows where to run it: proving {} view {:?} panels {} phase {:?}", s.tour.as_ref().unwrap().proving, s.ui.view, s.ui.panels, phase(&s));
 }

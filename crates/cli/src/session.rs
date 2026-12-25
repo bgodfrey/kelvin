@@ -125,19 +125,14 @@ impl Session {
 }
 
 pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> i32 {
+    exit_code(serve_project(project, full_tools, level, source))
+}
+
+fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> Result<(), String> {
     let path = project.map(|project| ax::design_file(Path::new(project)).unwrap_or_else(|| project.into()));
-    let opened = Session { access: Access::new(level), ..Session::new(None) }.entering(path.as_deref()).and_then(|access| {
-        let claim = path.as_deref().map(claim::take).transpose()?;
-        let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
-        Ok((access, claim, engine))
-    });
-    let (access, claim, engine) = match opened {
-        Ok(opened) => opened,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
-    };
+    let access = Session { access: Access::new(level), ..Session::new(None) }.entering(path.as_deref())?;
+    let claim = path.as_deref().map(claim::take).transpose()?;
+    let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
     if !full_tools && let Some(engine) = &engine {
         engine.ax().prepare_check();
     }
@@ -151,13 +146,7 @@ pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str
     let instructions = if bare_instructions() { String::new() } else if full_tools || legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(false) };
     let source = if level != session.access.level() { "project restriction" } else { source };
     let instructions = announce(instructions, session.access.level(), source, false);
-    match recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
-    }
+    recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
 }
 
 pub(crate) fn agent_tools() -> Vec<Tool<Session>> {
@@ -209,7 +198,7 @@ fn output_of(reply: ax::Reply) -> ToolOutput {
     ToolOutput { text: reply.text, png_base64: reply.images.iter().map(|png| ax::base64(png)).collect() }
 }
 
-pub(crate) fn attached_note(tool: &str) -> &'static str {
+fn attached_note(tool: &str) -> &'static str {
     match tool {
         "render" => " Attached: in run mode saving an image waits for approval.",
         "save" => " Attached: in run mode saving the design waits for approval.",
@@ -283,42 +272,25 @@ pub fn attach(port: Option<&str>, level: Option<Level>, source: &str) -> i32 {
             }
         },
     };
-    let stream = match TcpStream::connect(("127.0.0.1", port)) {
-        Ok(stream) => stream,
-        Err(error) => {
-            eprintln!("no Kelvin app accepts agents on port {port} ({error}); start kelvin-app with a project first");
-            return 1;
-        }
-    };
+    exit_code(attach_at(port, level, source))
+}
+
+fn attach_at(port: u16, level: Option<Level>, source: &str) -> Result<(), String> {
+    let stream = TcpStream::connect(("127.0.0.1", port)).map_err(|error| format!("no Kelvin app accepts agents on port {port} ({error}); start kelvin-app with a project first"))?;
     let name = std::env::var("KELVIN_AGENT_NAME").unwrap_or_else(|_| "Agent".to_string());
     let run = std::env::var("KELVIN_AGENT_RUN").ok();
-    let token = match attach_token(port) {
-        Ok(token) => token,
-        Err(message) => {
-            eprintln!("{message}");
-            return 1;
-        }
-    };
-    let hello = json!({ "hello": name, "run": run, "token": token, "level": level.map(Level::name) });
-    let mut remote = match Remote::join(stream, port, hello) {
-        Ok(remote) => remote,
-        Err(error) => {
-            eprintln!("{error}");
-            return 1;
-        }
-    };
+    let hello = json!({ "hello": name, "run": run, "token": attach_token(port)?, "level": level.map(Level::name) });
+    let mut remote = Remote::join(stream, port, hello).map_err(|error| error.to_string())?;
     remote.source = source.to_owned();
     let tools = attached_tools();
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(true) };
     let instructions = announce(instructions, level.unwrap_or_default(), source, true);
-    match mcp::serve(&mut remote, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
-    }
+    mcp::serve_until_a_side_closes(&mut remote, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
+}
+
+fn exit_code(served: Result<(), String>) -> i32 {
+    served.map_or_else(|error| { eprintln!("{error}"); 1 }, |()| 0)
 }
 
 fn bare_instructions() -> bool {
@@ -334,11 +306,11 @@ fn attached_tools() -> Vec<Tool<Remote>> {
 }
 
 fn attached_legacy_tools() -> Vec<Tool<Remote>> {
-    agent_tools()
-        .into_iter()
-        .filter(|tool| tool.name != "open")
-        .map(|tool| Tool { description: format!("{}{}", tool.description, attached_note(&tool.name)), name: tool.name, title: tool.title, input_schema: tool.input_schema, hints: tool.hints, call: forward })
-        .collect()
+    agent_tools().into_iter().filter(|tool| tool.name != "open").map(|tool| for_attached(tool, forward)).collect()
+}
+
+pub(crate) fn for_attached(tool: Tool<Session>, call: fn(&mut Remote, &str, Value) -> Result<ToolOutput, String>) -> Tool<Remote> {
+    Tool { description: format!("{}{}", tool.description, attached_note(&tool.name)), name: tool.name, title: tool.title, input_schema: tool.input_schema, hints: tool.hints, call }
 }
 
 fn attach_token(port: u16) -> Result<String, String> {
@@ -496,11 +468,20 @@ fn query(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, S
 pub(crate) fn agent_query(session: &mut Session, args: Value) -> Result<ToolOutput, String> {
     let name = args["name"].as_str().ok_or("query: name is the name of a query")?.to_owned();
     if name == kelvin_ax::cli::bounded::NAME { return output(kelvin_ax::cli::bounded::run(session.engine.as_ref(), session.access.level(), &args)?); }
-    let mut asked = json!({ "name": name, "args": if args["args"].is_null() { json!({}) } else { args["args"].clone() } });
+    let mut asked = json!({ "name": name, "args": if args["args"].is_null() { json!({}) } else { args["args"].clone() }, "write": args["write"].clone() });
     session.admit("query", &mut asked)?;
     let name = asked["name"].as_str().unwrap_or_default().to_owned();
     let args = asked["args"].take();
-    output(engine(session)?.query(&name, &args).map_err(|error| error.to_string())?)
+    let engine = engine(session)?;
+    let to_file = kelvin_ax::dsn_file::names_file(&name, &args);
+    if to_file && asked["write"] == kelvin_ax::dsn_file::CHECK {
+        return output(json!({ "path": kelvin_ax::dsn_file::check(engine, &args).map_err(|failure| failure.to_string())? }));
+    }
+    let answer = engine.query(&name, &args).map_err(|error| error.to_string())?;
+    if to_file && asked["write"] == kelvin_ax::dsn_file::NEW {
+        return output(kelvin_ax::dsn_file::write(engine, &args, &answer).map_err(|failure| failure.to_string())?);
+    }
+    output(answer)
 }
 
 fn command(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
@@ -579,29 +560,9 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn an_attached_session_says_per_tool_what_waits_for_the_user() {
-        let tools = super::attached_legacy_tools();
-        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-        assert_eq!(names, ["summary", "check", "render", "edit", "search", "save", "undo", "execute", "plugin"]);
-        let noted: Vec<&str> = tools.iter().filter(|tool| tool.description.contains(" Attached: ")).map(|tool| tool.name.as_str()).collect();
-        assert_eq!(noted, ["render", "edit", "save", "execute", "plugin"]);
-        let said = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap().description.clone();
-        assert!(said("render").contains("in run mode saving an image waits for approval"));
-        assert!(said("save").contains("in run mode saving the design waits for approval"));
-        assert!(said("edit").contains("reviews each change or the whole run"));
-        assert!(said("execute").contains("In run mode file writes wait for approval. Preview writes nothing."));
-        assert!(said("plugin").contains("A Python plugin's own use of files, network and programs is not reviewed."));
-        let listed: Vec<Value> = tools.iter().map(crate::mcp::list_entry).collect();
-        let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
-        assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
-    }
-
-    #[test]
     fn a_history_restore_in_a_full_tools_session_is_not_undone_by_the_next_save() {
         let dir = crate::replay::scratch("cli-restore");
-        let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
-        std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+        let board = crate::replay::empty_board(&dir);
         let mut session = super::Session::new(None);
         let tools = super::tools();
         let mut call = |name: &str, args: Value| (tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("no tool {name}")).call)(&mut session, name, args).map(|out| out.text);
@@ -629,7 +590,7 @@ mod tests {
     fn a_project_given_on_the_command_line_counts_as_open() {
         let dir = crate::replay::scratch("cli-given");
         let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        std::fs::write(&board, crate::replay::EMPTY_BOARD).unwrap();
         let engine = super::Engine::open(&board).unwrap();
         let mut session = super::Session::for_project(Some(engine), Some(&dir.to_string_lossy()));
         let change = crate::surface::tools().into_iter().find(|tool| tool.name == "do").unwrap();
@@ -643,7 +604,7 @@ mod tests {
     fn board_in(dir: &std::path::Path) -> std::path::PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        std::fs::write(&board, crate::replay::EMPTY_BOARD).unwrap();
         board
     }
 

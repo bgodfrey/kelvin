@@ -6,7 +6,9 @@ import '../styles/sections.css';
 import '../styles/cta.css';
 import '../styles/polish.css';
 import '../styles/docs.css';
-import { fillStars, wireNav } from '../ui/nav';
+import { wireNav } from '../ui/nav';
+import { enhance } from './guide';
+import '../styles/guide.css';
 import { trackSections } from '../ui/seen';
 
 const page = location.pathname;
@@ -14,7 +16,18 @@ const track = (event: string, props: Record<string, unknown>) => window.posthog?
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 wireNav(document.getElementById('nav')!);
-fillStars(document.querySelector<HTMLAnchorElement>('.nav-star')!);
+enhance(page.replace(/index\.html$/, ''));
+
+const scrollAreas = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    if (target.scrollWidth > target.clientWidth || target.scrollHeight > target.clientHeight) {
+      target.setAttribute('tabindex', '0');
+    } else {
+      target.removeAttribute('tabindex');
+    }
+  }
+});
+for (const area of document.querySelectorAll('.table-wrap, .term pre, .bindings')) scrollAreas.observe(area);
 
 function copyText(pre: HTMLPreElement): string {
   const cmds = [...pre.querySelectorAll('.cmd')];
@@ -46,31 +59,16 @@ for (const term of document.querySelectorAll<HTMLElement>('.term')) {
 }
 
 for (const tabs of document.querySelectorAll<HTMLElement>('.doc-tabs')) {
-  const panels = [...tabs.querySelectorAll<HTMLElement>('.tab-panel')];
-  const list = document.createElement('div');
-  list.className = 'tab-list';
-  list.setAttribute('role', 'tablist');
-  list.setAttribute('aria-label', tabs.dataset.label ?? 'Options');
-  list.style.setProperty('--n', String(panels.length));
-  const chip = document.createElement('i');
-  chip.className = 'tab-chip';
-  chip.setAttribute('aria-hidden', 'true');
-  list.append(chip);
-  const buttons = panels.map((panel, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.id = `${panel.id}-tab`;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-controls', panel.id);
-    b.textContent = panel.dataset.tab ?? '';
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', b.id);
-    b.addEventListener('click', () => {
+  const list = tabs.querySelector<HTMLElement>('.tab-list')!;
+  const buttons = [...list.querySelectorAll('button')];
+  const panels = buttons.map((button) => document.getElementById(button.getAttribute('aria-controls')!)!);
+  buttons.forEach((button, i) => {
+    panels[i].setAttribute('role', 'tabpanel');
+    panels[i].setAttribute('aria-labelledby', button.id);
+    button.addEventListener('click', () => {
       select(i);
-      track('docs_tab', { tab: b.textContent });
+      track('docs_tab', { tab: button.textContent });
     });
-    list.append(b);
-    return b;
   });
   const select = (at: number, focus = false) => {
     buttons.forEach((b, i) => {
@@ -78,7 +76,6 @@ for (const tabs of document.querySelectorAll<HTMLElement>('.doc-tabs')) {
       b.tabIndex = i === at ? 0 : -1;
       panels[i].hidden = i !== at;
     });
-    list.style.setProperty('--i', String(at));
     if (focus) buttons[at].focus();
   };
   list.addEventListener('keydown', (e) => {
@@ -89,13 +86,23 @@ for (const tabs of document.querySelectorAll<HTMLElement>('.doc-tabs')) {
     e.preventDefault();
     select((to + buttons.length) % buttons.length, true);
   });
-  tabs.prepend(list);
-  select(0);
+  const fromHash = () => panels.findIndex((p) => '#' + p.id === location.hash);
+  select(Math.max(0, fromHash()));
+  addEventListener('hashchange', () => {
+    const at = fromHash();
+    if (at >= 0) select(at);
+  });
 }
 
-const side = document.querySelector<HTMLElement>('.doc-side');
-const here = side?.querySelector<HTMLElement>('[aria-current]');
-if (side && here && side.scrollWidth > side.clientWidth) side.scrollLeft = here.offsetLeft - (side.clientWidth - here.offsetWidth) / 2;
+const side = document.getElementById('docs-index')!;
+if ('popover' in side) {
+  const mobile = matchMedia('(max-width: 899px)');
+  const menu = () => {
+    side.popover = mobile.matches ? 'auto' : null;
+  };
+  mobile.addEventListener('change', menu);
+  menu();
+}
 
 const toc = document.querySelector<HTMLElement>('.doc-toc');
 if (toc) {
@@ -113,7 +120,9 @@ if (toc) {
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) at = heads.length - 1;
     if (at === current) return;
     current = at;
-    links.forEach((a, i) => (i === at ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current')));
+    links.forEach((a, i) =>
+      i === at ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current'),
+    );
     toc.classList.toggle('is-live', at >= 0);
     if (at < 0) return rail.style.setProperty('--toc-fill', '0');
     const a = links[at];
@@ -149,4 +158,5 @@ else {
 
 trackSections(document.querySelectorAll('.doc h2[id]'));
 
+document.documentElement.classList.add('js');
 document.documentElement.dataset.ready = '1';

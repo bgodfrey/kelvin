@@ -150,7 +150,7 @@ impl PadsSchParser {
                 "CAM" | "MISC" => i = skip_brace_delimited_section(&lines, i),
                 "FIELDS" => i = self.parse_section_fields(&lines, i),
                 "SHT" => i = self.parse_section_sht(&lines, i),
-                "CAE" => i = parse_section_cae(&lines, i),
+                "CAE" => i = section_end(&lines, i),
                 "TEXT" => i = self.parse_section_text(&lines, i),
                 "LINES" => i = self.parse_section_lines(&lines, i),
                 "CAEDECAL" => i = self.parse_section_caedecal(&lines, i),
@@ -177,10 +177,8 @@ impl PadsSchParser {
                 if attr.name == "Ref.Des." && attr.value.is_empty() {
                     attr.value = part.reference.clone();
                 }
-                if let Some(value) = part.attr_overrides.get(&attr.name) {
-                    if attr.value.is_empty() {
-                        attr.value = value.clone();
-                    }
+                if let Some(value) = part.attr_overrides.get(&attr.name) && attr.value.is_empty() {
+                    attr.value = value.clone();
                 }
             }
         }
@@ -209,16 +207,8 @@ impl PadsSchParser {
     }
 
     fn parse_section_sch(&mut self, lines: &[String], start_line: usize) -> usize {
-        let mut i = start_line + 1;
-        while i < lines.len() {
-            let line = lines[i].as_str();
-            if is_section_marker(line) {
-                return i - 1;
-            }
-            if line.is_empty() {
-                i += 1;
-                continue;
-            }
+        let end = section_end(lines, start_line);
+        for line in lines[start_line + 1..=end].iter().filter(|line| !line.is_empty()) {
             let mut iss = Iss::new(line);
             let keyword = iss.next_word();
             let p = &mut self.parameters;
@@ -301,10 +291,8 @@ impl PadsSchParser {
                     }
                 }
                 "DEFAULT" => {
-                    if iss.next_word() == "FONT" {
-                        if let Some(name) = quoted_name(&iss.rest()) {
-                            p.default_font = name;
-                        }
+                    if iss.next_word() == "FONT" && let Some(name) = quoted_name(&iss.rest()) {
+                        p.default_font = name;
                     }
                 }
                 "BORDER" => {
@@ -328,30 +316,20 @@ impl PadsSchParser {
                 }
                 _ => {}
             }
-            i += 1;
         }
-        lines.len() - 1
+        end
     }
 
     fn parse_section_fields(&mut self, lines: &[String], start_line: usize) -> usize {
-        let mut i = start_line + 1;
-        while i < lines.len() {
-            let line = lines[i].as_str();
-            if is_section_marker(line) {
-                return i - 1;
-            }
-            if line.is_empty() || !line.starts_with('"') {
-                i += 1;
-                continue;
-            }
+        let end = section_end(lines, start_line);
+        for line in lines[start_line + 1..=end].iter().filter(|line| line.starts_with('"')) {
             if let Some(close_quote) = line[1..].find('"').map(|p| p + 1) {
                 let field_name = line[1..close_quote].to_string();
                 let field_value = if close_quote + 1 < line.len() { trim_start_blank(&line[close_quote + 1..]).to_string() } else { String::new() };
                 self.parameters.fields.insert(field_name, field_value);
             }
-            i += 1;
         }
-        lines.len() - 1
+        end
     }
 
     fn parse_section_sht(&mut self, lines: &[String], start_line: usize) -> usize {
@@ -552,15 +530,8 @@ impl PadsSchParser {
     }
 }
 
-fn parse_section_cae(lines: &[String], start_line: usize) -> usize {
-    let mut i = start_line + 1;
-    while i < lines.len() {
-        if is_section_marker(&lines[i]) {
-            return i - 1;
-        }
-        i += 1;
-    }
-    lines.len() - 1
+pub(super) fn section_end(lines: &[String], start_line: usize) -> usize {
+    (start_line + 1..lines.len()).find(|&i| is_section_marker(&lines[i])).unwrap_or(lines.len()) - 1
 }
 
 fn skip_brace_delimited_section(lines: &[String], start_line: usize) -> usize {

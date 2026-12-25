@@ -65,7 +65,7 @@ pub fn run(args: &[String]) -> Outcome {
     });
     match result {
         Ok(()) => Outcome::default(),
-        Err(message) => Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() },
+        Err(message) => Outcome::failed(1, message),
     }
 }
 

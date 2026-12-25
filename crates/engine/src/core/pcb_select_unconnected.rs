@@ -6,9 +6,10 @@ use serde_json::{Value as Json, json};
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
+use crate::pcb::connectivity::UnconnectedEdge;
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_net_query::board_of;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
@@ -61,18 +62,12 @@ fn footprint_of(item: ItemRef) -> Option<u32> {
     }
 }
 
-fn parts(engine: &Engine) -> Result<(&Board, &ConnectivityData), CommandError> {
-    let design = engine.design();
-    let data = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
-    Ok((design.pcb(), data))
-}
-
 fn listed(board: &Board, footprints: &[u32]) -> Json {
     json!({ "items": footprints.iter().map(|&at| board.footprints[at as usize].uuid.to_string()).collect::<Vec<_>>() })
 }
 
 fn select_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let (board, data) = parts(engine)?;
+    let (board, data) = board_of(engine)?;
     let mut found: Vec<u32> = Vec::new();
     for pad in pads_of(board, args.ids("ids")) {
         for edge in data.ratsnest_for_pad(board, pad) {
@@ -85,7 +80,7 @@ fn select_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError
 }
 
 fn grab_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let (board, data) = parts(engine)?;
+    let (board, data) = board_of(engine)?;
     let mut found: Vec<u32> = Vec::new();
     for pad in pads_of(board, args.ids("ids")) {
         let mut nearest: Option<(i32, u32)> = None;

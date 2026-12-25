@@ -6,7 +6,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::describe::{item_description, item_map};
 use serde_json::json;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged, subject_line};
+use crate::dialogs::{Button, Control, Dialog, Values, subject_line};
 use crate::shell::State;
 use crate::shell::model::Units;
 use crate::shell::palette::form::Form;
@@ -26,18 +26,10 @@ pub static GROUP_PROPERTIES: Dialog = Dialog {
     command: "board_group.set",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save group changes",
     buttons: &[Button { label: "Add Item…", press: |s| s.start_pick_member() }, Button { label: "Remove Item", press: remove_member }],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn open(s: &mut State) {

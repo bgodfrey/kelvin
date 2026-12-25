@@ -7,7 +7,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::common::{DEFAULT_PIN_NAME_OFFSET_MILS, LibId};
-use super::embedded::EmbeddedFiles;
+use crate::pcb::embedded::EmbeddedFiles;
 use super::field::{Field, FieldId, MANDATORY_FIELDS, next_field_ordinal};
 use super::format::mils_to_iu;
 use super::shape::Shape;
@@ -40,6 +40,37 @@ pub enum PinShape {
     OutputLow,
     FallingEdgeClock,
     NonLogic,
+}
+
+impl PinType {
+    pub const ALL: [PinType; 12] = [
+        PinType::Input,
+        PinType::Output,
+        PinType::Bidi,
+        PinType::TriState,
+        PinType::Passive,
+        PinType::Nic,
+        PinType::Unspecified,
+        PinType::PowerIn,
+        PinType::PowerOut,
+        PinType::OpenCollector,
+        PinType::OpenEmitter,
+        PinType::Nc,
+    ];
+}
+
+impl PinShape {
+    pub const ALL: [PinShape; 9] = [
+        PinShape::Line,
+        PinShape::Inverted,
+        PinShape::Clock,
+        PinShape::InvertedClock,
+        PinShape::InputLow,
+        PinShape::ClockLow,
+        PinShape::OutputLow,
+        PinShape::FallingEdgeClock,
+        PinShape::NonLogic,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

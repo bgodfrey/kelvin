@@ -84,12 +84,6 @@ fn eda_text_fields(key: &mut String, text: &EdaText) {
     );
 }
 
-pub fn text_key(text: &Text, footprint: Option<&Footprint>, flags: i32) -> String {
-    let mut key = String::new();
-    write_text_key(&mut key, text, footprint, flags);
-    key
-}
-
 fn write_text_key(key: &mut String, text: &Text, footprint: Option<&Footprint>, flags: i32) {
     let base = &text.base;
     key.push_str("text");
@@ -236,7 +230,7 @@ fn digest(text: &str) -> u128 {
     (high.finish() as u128) << 64 | low.finish() as u128
 }
 
-pub fn footprint_digest(board: &Board, footprint: &Footprint, flags: i32, pad_flash: impl Fn(usize, PcbLayerId) -> bool) -> u128 {
+fn footprint_head(footprint: &Footprint, flags: i32) -> String {
     let mut key = String::from("footprint");
     board_item(&mut key, Lset::of(&[footprint.layer]), flags);
     if flags & HASH_POS != 0 {
@@ -245,6 +239,11 @@ pub fn footprint_digest(board: &Board, footprint: &Footprint, flags: i32, pad_fl
     if flags & HASH_ROT != 0 {
         let _ = write!(key, " {}", angle_key(footprint.orient.degrees()));
     }
+    key
+}
+
+pub fn footprint_digest(board: &Board, footprint: &Footprint, flags: i32, pad_flash: impl Fn(usize, PcbLayerId) -> bool) -> u128 {
+    let mut key = footprint_head(footprint, flags);
     let first = digest(&key);
     let mut items: Vec<u128> = Vec::with_capacity(footprint.drawings.len() + footprint.pads.len());
     for drawing in &footprint.drawings {
@@ -287,15 +286,7 @@ pub fn footprint_key(
     flags: i32,
     pad_flash: impl Fn(usize, PcbLayerId) -> bool,
 ) -> Vec<String> {
-    let mut key = String::from("footprint");
-    board_item(&mut key, Lset::of(&[footprint.layer]), flags);
-    if flags & HASH_POS != 0 {
-        let _ = write!(key, " {},{}", footprint.pos.x, footprint.pos.y);
-    }
-    if flags & HASH_ROT != 0 {
-        let _ = write!(key, " {}", angle_key(footprint.orient.degrees()));
-    }
-    let mut keys = vec![key];
+    let mut keys = vec![footprint_head(footprint, flags)];
     keys.extend(footprint_item_keys(board, footprint, flags, pad_flash));
     keys
 }

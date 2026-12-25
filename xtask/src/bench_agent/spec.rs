@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::arms::ArmSpec;
 use super::prng::Rng;
 use super::{app, change, design, fabcheck, library, review, route, setup, sim};
+use crate::fs_util::copy_tree;
 use crate::bench_ax::CLOSING;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -191,7 +192,7 @@ pub fn full_prompt(job: &Job, spec: &ArmSpec) -> String {
 pub fn fill(seeding: &Seeding, folder: &Path) -> Result<(), String> {
     fs::create_dir_all(folder).map_err(|e| format!("create {}: {e}", folder.display()))?;
     if let Some(from) = &seeding.copy {
-        crate::fs_util::copy_tree(from, folder).map_err(|e| e.to_string())?;
+        copy_tree(from, folder).map_err(|e| e.to_string())?;
         make_writable(folder)?;
     }
     for (name, text) in &seeding.write {

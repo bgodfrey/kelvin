@@ -33,6 +33,16 @@ pub fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+#[track_caller]
+pub fn run_cases(cases: &[(&str, fn())]) {
+    for (label, case) in cases {
+        if let Err(payload) = std::panic::catch_unwind(case) {
+            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
+            panic!("{label}: {message}");
+        }
+    }
+}
+
 pub fn route_evidence(name: &str, rows: &[serde_json::Value]) {
     use std::io::Write;
 

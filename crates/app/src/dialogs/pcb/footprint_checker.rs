@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::dialogs::{Button, Dialog, Values, no_check, title_key, unchanged};
+use crate::dialogs::{Button, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::feedback::Kind;
@@ -23,20 +23,13 @@ pub static FOOTPRINT_CHECKER: Dialog = Dialog {
     idle: "Check Footprint lists the problems of the open footprint.",
     title: "Footprint Checker",
     command: "footprint.checker",
-    controls: &[],
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Check Footprint",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
     closed: |s, _| forget_toasts(s),
+    ..Dialog::PLAIN
 };
 
 static BUTTONS: [Button; 3] = [

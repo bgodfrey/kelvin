@@ -122,9 +122,9 @@ fn execute(kind: DocKind, request: &Request) -> Result<Outcome, String> {
 }
 
 pub fn run(kind: DocKind, args: &[String]) -> Outcome {
-    let failed = |message: String| Outcome { code: 2, stderr: format!("{message}\n"), ..Outcome::default() };
+    let failed = |message: String| Outcome::failed(2, message);
     match parse(kind, args) {
-        Ok(None) => Outcome { stdout: format!("{}\n", usage(kind)), ..Outcome::default() },
+        Ok(None) => Outcome::said(format!("{}\n", usage(kind))),
         Ok(Some(request)) => execute(kind, &request).unwrap_or_else(failed),
         Err(message) => failed(message),
     }

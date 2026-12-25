@@ -83,9 +83,9 @@ fn part(s: &State, name: &str) -> Option<String> {
 
 fn proposed(s: &mut State, calls: Vec<Call>, asked: Vec<Call>) {
     s.set_view(View::Board);
-    s.agents.sessions.push((1, "Claude".into(), 0.0));
+    s.agents.seat(1, "Claude");
     let (reply, _) = std::sync::mpsc::channel();
-    s.propose(1, calls, Some(asked), None, reply);
+    s.propose(1, calls, Some(asked), None, reply.into());
     s.agent_status("edit".into());
 }
 
@@ -163,7 +163,7 @@ pub(in crate::shell) fn check_run(s: &mut State, connected: bool, outcome: Optio
 
 pub fn working(s: &mut State) {
     if working_run(s) {
-        s.agents.sessions.push((1, "Claude".into(), 0.0));
+        s.agents.seat(1, "Claude");
         s.agent_status("Looking at the board".into());
     }
 }
@@ -320,7 +320,7 @@ pub fn stale(s: &mut State) {
 
 pub fn presence_why(s: &mut State) {
     s.set_view(View::Board);
-    s.agents.sessions.push((1, "Claude".into(), 0.0));
+    s.agents.seat(1, "Claude");
     s.agent_status(super::super::agent::activity("execute", &json!({ "why": "Moving 6 capacitors near U3" })));
 }
 

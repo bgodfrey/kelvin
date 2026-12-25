@@ -23,7 +23,7 @@ pub(super) const NET_COLORS: QueryDef = QueryDef {
 
 fn net_colors(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    design.open_connectivity()?;
     let board = design.pcb();
     let project = engine.project.as_ref().map(|project| &project.file);
     let net_settings = NetSettings::load(project, &board.legacy);

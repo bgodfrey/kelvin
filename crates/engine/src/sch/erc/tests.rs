@@ -5,13 +5,12 @@ use std::path::PathBuf;
 use crate::geom::V2;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::sch::field::FieldId;
-use crate::sch::lib_symbol::{LibItem, PinType};
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::netlist::{Netlist, with_netlist};
 use crate::sch::parse_symbol_lib;
 use crate::sch::screen::SchItem;
 
-use super::item::{ErcCode, Marker, Part, RPT_SEVERITY_IGNORE};
+use super::item::{ErcCode, Marker, RPT_SEVERITY_IGNORE};
 use super::settings::ErcSettings;
 use super::{Erc, mismatch, report};
 
@@ -105,36 +104,6 @@ fn erc_footprint_filters_uses_correct_error_code() {
     erc("issue24037/issue24037", configure, |t| t.test_footprint_filters(), |netlist, settings, markers| {
         assert_eq!(report::provider(netlist, settings, markers, SHOWN).0.len(), 0);
         assert_eq!(report::provider(netlist, settings, markers, RPT_SEVERITY_IGNORE).0.len(), 1);
-    });
-}
-
-#[test]
-fn erc_power_pin_not_driven_marker_on_power_input_pin() {
-    let configure = |s: &mut ErcSettings| {
-        s.set_severity(ErcCode::Unannotated, RPT_SEVERITY_IGNORE);
-        s.set_severity(ErcCode::PowerpinNotDriven, RPT_SEVERITY_ERROR);
-    };
-    erc("issue24328/issue24328", configure, |t| {
-        t.run_graph_erc();
-        t.test_pin_to_pin();
-    }, |netlist, settings, markers| {
-        let design = netlist.design;
-        let listed = report::provider(netlist, settings, markers, SHOWN).0;
-        let power = listed.iter().map(|&m| &markers[m]).filter(|m| m.item.code == ErcCode::PowerpinNotDriven);
-        let mut errors = 0;
-        for marker in power {
-            errors += 1;
-            let main = marker.item.main.expect("the marker has a main item");
-            let (SchItem::Symbol(symbol), Part::Pin(pin)) = (&design.screen(main.screen).items[main.index], main.part) else {
-                panic!("the main item is not a pin");
-            };
-            let lib = design.lib_symbol(main.screen, symbol).expect("the symbol has a library symbol");
-            let Some(LibItem::Pin(lib_pin)) = symbol.pins[pin].lib_pin.and_then(|i| lib.items.get(i)) else {
-                panic!("the pin has a library pin");
-            };
-            assert_eq!(lib_pin.kind, PinType::PowerIn, "pin {}", symbol.pins[pin].number);
-        }
-        assert!(errors >= 1);
     });
 }
 

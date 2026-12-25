@@ -2,6 +2,8 @@ use super::*;
 use crate::shell::feedback::Kind;
 
 mod stage;
+mod steps;
+pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, turned_3d};
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
@@ -64,11 +66,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", stage::layer_menu),
     ("nets-filtered", stage::nets_filtered),
-    ("panel-layers-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Layers, false)),
-    ("panel-objects-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Objects, false)),
-    ("panel-nets-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Nets, false)),
-    ("panel-nets-all-open", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Nets, true)),
-    ("panel-layers-all-open", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Layers, true)),
     ("panel-layers-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Layers, false)),
     ("panel-objects-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Objects, false)),
     ("panel-nets-presets", |s| stage::panel_disclosures(s, layers_panel::appearance::Tab::Nets, false)),
@@ -231,14 +228,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update-footprints-report", stage::update_footprints_report),
     ("cleanup-graphics", |s| {
         for _ in 0..2 {
-            s.engine_call(Call { command: "board.add_line".into(), args: json!({ "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "layer": "F.Silkscreen" }) });
+            s.run_command("board.add_line", json!({ "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "layer": "F.Silkscreen" }));
         }
         dialog_scene(s, Action::CleanupGraphics, &[], &["merge_rects", "delete_redundant"]);
         (crate::dialogs::pcb::CLEANUP_GRAPHICS.buttons[0].press)(s);
     }),
     ("cleanup-tracks", |s| {
         for _ in 0..2 {
-            s.engine_call(Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 }) });
+            s.run_command("board.add_track", json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 }));
         }
         dialog_scene(s, Action::CleanupTracks, &[], &[]);
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
@@ -330,11 +327,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("get-footprint", |s| {
         s.set_view(View::Board);
         s.run(Action::GetAndMoveFootprint);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.fill("reference", "R1");
             form.picker = Some(0);
-        }
-        palette::form::check(s);
+        });
     }),
     ("generators-empty", |s| {
         s.set_view(View::Board);
@@ -345,34 +341,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("footprint-pinned-library", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
+        open_footprint(s, "footprints:TO-92");
         s.run(Action::LibraryPin);
         palette::menu::open_tree_menu(s, [330.0, 150.0], None, Some((kelvin_engine::library::LibraryKind::Footprint, "footprints".into())));
     }),
     ("push-pad-properties", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
+        open_footprint(s, "footprints:TO-92");
         let odd = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
         s.selected = std::sync::Arc::new(odd.into_iter().collect());
         s.run(Action::PushPadSettings);
     }),
     ("footprint-properties", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
+        open_footprint(s, "footprints:TO-92");
         s.run(Action::FootprintProperties);
     }),
     ("footprint-properties-layers", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
+        open_footprint(s, "footprints:TO-92");
         s.run(Action::FootprintProperties);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.toggle("custom_stackup", true);
             form.choose("copper_layers", "4");
             form.fill("user_layers", "User.1, User.2");
             form.fill("private_layers", "Dwgs.User");
-        }
-        palette::form::check(s);
+        });
     }),
     ("board-group-entered", stage::board_group_entered),
     ("footprint-wizard", |s| stage::footprint_wizard_scene(s, false)),
@@ -388,15 +379,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("outset-layer", |s| {
         dialog_scene(s, Action::OutsetItems, &[], &[]);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             if let Some(field) = form.fields.iter_mut().find(|f| f.def.name == "copy_layers") {
                 field.input = palette::form::Input::Toggle(Some(false));
             }
             form.fill("layer", "F.Silkscreen");
             let dialog = form.dialog.expect("a dialog form");
             (dialog.changed)(form, "copy_layers");
-        }
-        palette::form::check(s);
+        });
     }),
     ("update-pcb", stage::update_pcb),
     ("update-pcb-report", stage::update_pcb_report),
@@ -412,7 +402,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             })
         });
         for name in ["MPN", "Supplier", "Tolerance"] {
-            s.engine_call(kelvin_engine::core::Call { command: "symbol.field_add".into(), args: json!({ "id": symbol.map(|id| id.to_string()), "name": name }) });
+            s.run_command("symbol.field_add", json!({ "id": symbol.map(|id| id.to_string()), "name": name }));
         }
         sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
         if let Some(form) = s.palette.form.as_mut() {
@@ -421,11 +411,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("update-symbols-match", |s| {
         sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("scope", "reference");
             form.fill("reference", "R*");
-        }
-        palette::form::check(s);
+        });
     }),
     ("update-symbols-messages", |s| {
         sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
@@ -517,7 +506,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("force-show-fields-off", |s| board_display::force_show_fields_scene(s, false)),
     ("board-display-origin", |s| {
         s.ui.view = View::Board;
-        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.run_command("board.set_origin", json!({ "type": "grid", "point": [100_000_000, 80_000_000] }));
         s.ui.pcbnew.pcb_display_origin_mode = 2;
         s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
         s.ui.pointer = Some([700.0, 400.0]);
@@ -525,7 +514,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("board-page-limits", |s| {
         s.ui.view = View::Board;
-        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let Some(board) = s.board() else { return };
         let mils_to_nm = 25_400.0;
         let corner = V2::new((board.page.width_mils * mils_to_nm) as i32, (board.page.height_mils * mils_to_nm) as i32);
         let insets = s.panel_insets(View::Board);
@@ -569,7 +558,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("highlight-two-nets", |s| {
         s.set_view(View::Board);
-        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let Some(board) = s.board() else { return };
         let mut seen = HashSet::new();
         let pads: Vec<Kiid> = board.footprints.iter().flat_map(|f| f.pads.iter()).filter(|pad| pad.net > 0 && seen.insert(pad.net)).take(2).map(|pad| pad.uuid).collect();
         s.selected = std::sync::Arc::new(pads.into_iter().collect());
@@ -632,10 +621,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("rehatch", |s| {
         s.ui.view = View::Board;
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_rectangle".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [125_000_000, 75_000_000], "width": 300_000 }) });
+        s.run_command("board.add_rectangle", serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [125_000_000, 75_000_000], "width": 300_000 }));
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().pcb().drawings.last().map(|drawing| drawing.uuid())) else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": id.to_string(), "property": "Fill", "value": "Cross-hatch" }) });
-        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 10_000_000, "dy": 8_000_000 }) });
+        s.run_command("item.set", serde_json::json!({ "id": id.to_string(), "property": "Fill", "value": "Cross-hatch" }));
+        s.run_command("item.move", serde_json::json!({ "ids": [id.to_string()], "dx": 10_000_000, "dy": 8_000_000 }));
     }),
     ("offset-tool", |s| {
         s.ui.view = View::Board;
@@ -650,11 +639,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("microwave-gap-carry", |s| {
         s.ui.palette_open = true;
         palette::open_form(s, "board.add_microwave_gap");
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.fill_length("size", 2_000_000);
             form.fill_length("track_width", 1_500_000);
-        }
-        palette::form::check(s);
+        });
         palette::form::apply(s);
         tools::moved(s, [720.0, 380.0], &mut Tx::default());
     }),
@@ -667,40 +655,34 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         let mut ids = Vec::new();
         for (start, end) in [([100_000_000, 60_000_000], [125_000_000, 60_000_000]), ([100_000_000, 75_000_000], [125_000_000, 75_000_000]), ([100_000_000, 60_000_000], [112_000_000, 78_000_000])] {
-            s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": start, "end": end, "width": 400_000 }) });
+            s.run_command("board.add_line", serde_json::json!({ "layer": "F.Silkscreen", "start": start, "end": end, "width": 400_000 }));
             ids.extend(s.last_added.first().map(|id| id.to_string()));
         }
-        s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+        s.run_command("board_item.group", serde_json::json!({ "ids": ids }));
         s.set_selection(s.last_added.first().copied().into_iter().collect());
     }),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
-        let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
+        let Some(id) = s.board().and_then(|board| board.zones.first().map(|zone| zone.uuid)) else { return };
         s.set_selection(std::iter::once(id).collect());
         s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
     }),
     ("footprint-dimensions", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
         let call = |command: &str, args: serde_json::Value| kelvin_engine::core::Call { command: command.into(), args };
         s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
         s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
         s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
     }),
     ("footprint-point-editor", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_arc".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "center": [0, 0], "start": [2_000_000, 0], "end": [0, 2_000_000], "clockwise": true }) });
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
+        s.run_command("board.add_arc", serde_json::json!({ "document": document, "layer": "F.SilkS", "center": [0, 0], "start": [2_000_000, 0], "end": [0, 2_000_000], "clockwise": true }));
         s.set_selection(s.last_added.first().copied().into_iter().collect());
         let canvas = &mut s.canvases[FOOTPRINT];
         canvas.jump_to(([0.0, 0.0], canvas.viewport()[0].max(1.0) / 12_000_000.0));
     }),
     ("footprint-pad-point-editor", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
         let pad = s.engine.as_ref().and_then(|engine| {
             let doc = engine.design().document(&document).ok()?;
             engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)
@@ -708,33 +690,25 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_selection(pad.into_iter().collect());
     }),
     ("footprint-text-box-point-editor", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_text_box".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-3_000_000, 1_200_000], "end": [3_000_000, 4_400_000], "text": "TO-92 pin 1 left" }) });
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
+        s.run_command("board.add_text_box", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-3_000_000, 1_200_000], "end": [3_000_000, 4_400_000], "text": "TO-92 pin 1 left" }));
         let text_box = s.last_added.first().copied();
         s.set_selection(text_box.into_iter().collect());
     }),
     ("footprint-dimension-point-editor", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_dimension_aligned".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 6_000_000 }) });
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
+        s.run_command("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 6_000_000 }));
         let dimension = s.last_added.first().copied();
         s.set_selection(dimension.into_iter().collect());
     }),
     ("footprint-rule-area", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_rule_area".into(), args: serde_json::json!({ "document": document, "layer": "F.Cu", "points": [[-4_000_000, -4_000_000], [4_000_000, -4_000_000], [4_000_000, 4_000_000], [-4_000_000, 4_000_000]] }) });
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
+        s.run_command("board.add_rule_area", serde_json::json!({ "document": document, "layer": "F.Cu", "points": [[-4_000_000, -4_000_000], [4_000_000, -4_000_000], [4_000_000, 4_000_000], [-4_000_000, 4_000_000]] }));
     }),
     ("footprint-text-table", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
-        let Some(document) = s.footprint_editor.open.clone() else { return };
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_text".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }) });
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }) });
+        let Some(document) = open_footprint(s, "footprints:TO-92") else { return };
+        s.run_command("board.add_text", serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }));
+        s.run_command("board.add_table", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }));
         let table = s.engine.as_ref().and_then(|engine| {
             let doc = engine.design().document(&document).ok()?;
             engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
@@ -753,10 +727,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("page-settings-board", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("paper", "User");
-        }
-        palette::form::check(s);
+        });
     }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
@@ -780,15 +753,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("image-properties", tools::image_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("footprint-context-menu", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        open_footprint(s, "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm");
         let ids = s.footprint_editor.board.as_ref().map(|board| board.footprints[0].pads.iter().take(3).map(|pad| pad.uuid).collect()).unwrap_or_default();
         s.set_selection(ids);
         palette::menu::open(s, [640.0, 260.0]);
     }),
     ("footprint-tools-menu", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+        open_footprint(s, "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm");
         palette::menu::toggle_flyout(s, "board-tool-more", &board_strip::FLYOUT);
         if let Some(menu) = s.palette.menu.as_mut() {
             menu.open = Some(3);
@@ -948,13 +919,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-context-zoom", palette::scenes::symbol_context_zoom),
     ("symbol-actions-flyout", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Device:R".into(), true);
+        open_symbol(s, "Device:R");
         s.symbol_editor.actions_open = true;
     }),
     ("lib-shape-properties", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+        open_symbol(s, "Amplifier_Operational:LM2904");
         let shape = s.symbol_editor.parts.iter().find(|part| part.shape).map(|part| part.id);
         s.set_selection(shape.into_iter().collect());
         s.run(Action::Properties);
@@ -965,8 +934,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
     }),
     ("symbol-editor-colors", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Device:R".into(), true);
+        open_symbol(s, "Device:R");
         s.ui.symbol_editor.use_eeschema_color_settings = false;
         s.ui.symbol_editor.base.params.appearance_color_theme = "_builtin_classic".into();
         s.rebuild_symbol(true);
@@ -987,13 +955,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
     ("preferences-theme-files", crate::preferences::scenes::theme_files),
     ("new-symbol", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        open_symbol(s, "Amplifier_Operational:LM358");
         s.run(Action::SymbolNewSymbol);
     }),
     ("new-symbol-derived", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        open_symbol(s, "Amplifier_Operational:LM358");
         s.run(Action::SymbolNewSymbol);
         if let Some(form) = s.palette.form.as_mut() {
             form.fill("parent", "LM358");
@@ -1010,8 +976,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::ToggleOverrideItemColors);
     }),
     ("pin-properties", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Device:R".into(), true);
+        open_symbol(s, "Device:R");
         let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
             kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
             _ => None,
@@ -1023,14 +988,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("pin-properties-alternates", crate::shell::palette::form_alternates::scenes::open),
     ("import-symbols", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        open_symbol(s, "Amplifier_Operational:LM358");
         s.choose_symbols_to_import("Amplifier_Operational".into(), crate::test_ref::corpus("kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym").into());
         confirm::mark_rows(s, None, false);
     }),
     ("update-symbol-fields", |s| {
-        s.show_symbol_editor();
-        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        open_symbol(s, "Amplifier_Operational:LM358");
         s.run(Action::SymbolUpdateFields);
         if let Some(form) = s.palette.form.as_mut() {
             form.tick("fields", "Reference", false);
@@ -1049,22 +1012,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("palette-menus-search", palette::scenes::menus_search),
     ("footprint-dialog-display-origin", |s| {
         s.set_view(View::Board);
-        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.run_command("board.set_origin", json!({ "type": "grid", "point": [100_000_000, 80_000_000] }));
         s.ui.pcbnew.pcb_display_origin_mode = 2;
         s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
         select_footprints(s, &["U1"]);
         crate::dialogs::open(s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
     }),
     ("footprint-editor-display-origin", |s| {
-        s.show_footprint_editor();
-        s.open_library_footprint("footprints:TO-92".into(), true);
+        open_footprint(s, "footprints:TO-92");
         s.ui.footprint_editor.origin_invert_x_axis = true;
         s.ui.footprint_editor.origin_invert_y_axis = true;
         s.ui.pointer = Some([700.0, 400.0]);
         s.update_readouts();
     }),
     ("inspect-via-display-origin", |s| {
-        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.run_command("board.set_origin", json!({ "type": "grid", "point": [100_000_000, 80_000_000] }));
         s.ui.pcbnew.pcb_display_origin_mode = 2;
         s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
         inspector::scene(s, "via", false);
@@ -1123,7 +1085,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-fields-dialog", |s| {
         inspector::scene(s, "sheet", false);
         for _ in 0..2 {
-            s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": s.shown_selection()[0].to_string() }) });
+            s.run_command("symbol.field_add", json!({ "id": s.shown_selection()[0].to_string() }));
         }
         s.item_action(model::ItemAction::FieldProperties);
         if let Some(form) = s.palette.form.as_mut() {
@@ -1859,7 +1821,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-wheel", crate::simulator::scenes::wheel),
     ("simulator-zoom", crate::simulator::scenes::zoom),
-    ("kiway-lib-edit", kiway::lib_edit_scene),
+    ("kiway-lib-edit", super::palette::scenes::symbol_library),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
@@ -2112,3 +2074,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-inspector", |s| footprint_editor::scene(s, "pad-selected")),
     ("footprint-pad-form", |s| { footprint_editor::scene(s, "pad-selected"); s.item_action(model::ItemAction::PadProperties); }),
 ];
+
+pub(super) fn open_footprint(s: &mut State, name: &str) -> Option<String> {
+    s.show_footprint_editor();
+    s.open_library_footprint(name.into(), true);
+    s.footprint_editor.open.clone()
+}
+
+pub(super) fn open_symbol(s: &mut State, name: &str) {
+    s.show_symbol_editor();
+    s.open_library_symbol(name.into(), true);
+}

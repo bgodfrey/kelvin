@@ -11,8 +11,8 @@ use kelvin_engine::core::Call;
 use kelvin_engine::core::job::Job;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::plot::fmt::fixed;
-use rune::{Cursor, El, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
-use rune_kit::{TextInput, glyphs};
+use rune::{Cursor, El, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune_kit::TextInput;
 use serde_json::{Value, json};
 
 use super::{autoroute_card, autoroute_intent};
@@ -25,7 +25,7 @@ use super::super::checks::panel_kit;
 use super::super::chrome::{Weight, button_caps_if};
 use super::super::parts::section_heading;
 use super::super::State;
-use crate::theme::{motion, radius, space, step, text as ty};
+use crate::theme::{radius, space, step, text as ty};
 
 const ROUTER_STACK: usize = 8 << 20;
 const ROWS_SHOWN: f32 = 6.0;
@@ -598,13 +598,6 @@ fn heading(s: &State, words: &str) -> El {
 
 fn net_row(s: &State, name: String, connections: usize, ticked: bool) -> El {
     let c = &s.theme.c;
-    let mark = el().size(14.0, 14.0)
-        .center()
-        .radius(radius::CHECK)
-        .border(1.0, if ticked { c.ink } else { c.ink_muted })
-        .fill(if ticked { c.ink } else { rune::Color::TRANSPARENT })
-        .motion(motion::FAST)
-        .child(icon(&glyphs::CHECK_SMALL, 12.0).color(c.panel).opacity(if ticked { 1.0 } else { 0.0 }).opacity_motion(motion::flip(ticked)));
     let pressed = name.clone();
     row().key(format!("autoroute-net-{name}"))
         .h(space::ROW_H)
@@ -619,7 +612,7 @@ fn net_row(s: &State, name: String, connections: usize, ticked: bool) -> El {
         .checked(ticked)
         .label(display_net(&name))
         .on_press(move |s: &mut State| toggle_net(s, &pressed))
-        .child(mark)
+        .child(crate::shell::chrome::tick(c, ticked))
         .child(Cut::Middle.text(display_net(&name)).font(ty::MONO).color(c.ink).grow(1.0).min_w(0.0))
         .child(text(connections.to_string()).font(ty::FIGURE).color(c.ink))
 }

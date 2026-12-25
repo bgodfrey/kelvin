@@ -857,8 +857,6 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
         self.finish_to(coord[0]);
     }
 
-    fn flash_regular_polygon(&mut self, _shape_pos: V2, _diameter: i32, _corner_count: i32, _orient: EdaAngle, _data: PlotData) {}
-
     fn text(&mut self, pos: V2, color: &Color4d, text: &str, spec: &TextSpec, data: PlotData) {
         let multiline = spec.multiline && text.contains('\n');
         if needs_graphic_text(self.text_as_lines, text, multiline) {

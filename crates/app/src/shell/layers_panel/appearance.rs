@@ -193,6 +193,7 @@ pub fn project_layer_bits(engine: &Engine) -> u128 {
     text.and_then(|text| parse_hex_bits(&text, PCB_LAYER_ID_COUNT as u32)).unwrap_or(u128::MAX)
 }
 
+#[cfg(test)]
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {
     let Some((path, text)) = local_text(engine, appearance, layers, active)? else { return Ok(None) };
     write_local(&path, &text)?;
@@ -203,6 +204,7 @@ fn write_local(path: &Path, text: &str) -> Result<(), String> {
     kelvin_engine::atomic_file::write(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+#[cfg(test)]
 pub fn local_text(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<(PathBuf, String)>, String> {
     Ok(local_settings(engine, appearance, layers, active)?.map(|(path, local)| (path, local.write())))
 }

@@ -4,8 +4,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Checks | Kelvin</title>
-    <meta name="description" content="This page shows how to run KiCad&amp;#39;s three design checks in Kelvin (DRC for the board, ERC for the schematic, and Parity between the two), work through..." />
+    <title>PCB design and electrical rule checks | Kelvin DRC and ERC</title>
+    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/checks.md" title="Read this chapter in Markdown" />
+    <meta name="description" content="Run DRC on a board or ERC on a schematic. Find violations on the canvas and compare results with KiCad before you send a design to fabrication." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
@@ -17,7 +18,7 @@
 <h2 id="open-checks">Open Checks</h2>
 <p>Press <code>Alt+C</code> or click <strong>Checks</strong> in the title bar. The button displays the error and warning counts from the last run, and its tooltip reports the current state: <strong>Running</strong>, <strong>Incomplete</strong>, <strong>Cancelled</strong>, <strong>Out of date</strong>, or <strong>Not checked yet</strong>. A result becomes <strong>Out of date</strong> whenever the design changes after a check finishes.</p>
 <p>Use the segmented control at the top of the panel to switch between <strong>DRC</strong>, <strong>ERC</strong>, and <strong>Parity</strong>. DRC requires an open board and ERC requires an open schematic; if you open the panel from the wrong view, it tells you.</p>
-<p><figure class="shot"><div class="shot-frame"><img src="/manual/images/checks-drc.png" alt="Checks open on the right after a DRC run: the DRC, ERC, and Parity tabs, the error and warning counts, the list of violations, and the detail of the selected one." width="1440" height="900" loading="lazy" /></div><figcaption>Checks open on the right after a DRC run: the DRC, ERC, and Parity tabs, the error and warning counts, the list of violations, and the detail of the selected one.</figcaption></figure></p>
+<figure class="shot"><div class="shot-frame"><img src="/manual/images/checks-drc.png" alt="Checks open on the right after a DRC run: the DRC, ERC, and Parity tabs, the error and warning counts, the list of violations, and the detail of the selected one." width="1440" height="900" loading="lazy" /></div><figcaption>Checks open on the right after a DRC run: the DRC, ERC, and Parity tabs, the error and warning counts, the list of violations, and the detail of the selected one.</figcaption></figure>
 <h2 id="run-a-check">Run a check</h2>
 <p>Click <strong>Run DRC</strong> or <strong>Run ERC</strong> at the bottom of the panel. You can also start them from <strong>Inspect &gt; Design Rules Checker</strong> in the board editor, <strong>Inspect &gt; Electrical Rules Checker</strong> in the schematic editor, or the command palette.</p>
 <p>While a check runs, the panel displays the current phase and a <strong>Cancel</strong> button. If you edit the design while a check is running, Kelvin discards the result and prompts you to run it again.</p>

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use crate::pcb::board_stackup::synchronize_with_board;
-use crate::pcb::item::{PCB_ARC_T, PCB_FIELD_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use crate::pcb::layer::*;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::setup::StackupItemType;
@@ -27,24 +26,6 @@ pub struct LayerEntity {
 }
 
 impl Odb<'_> {
-    fn item_order(&self, item: Item) -> (Option<usize>, i32) {
-        match item {
-            Item::Track(index) => (
-                None,
-                match &self.board.tracks[index] {
-                    BoardTrack::Via(_) => PCB_VIA_T,
-                    BoardTrack::Track(track) if track.mid.is_some() => PCB_ARC_T,
-                    BoardTrack::Track(_) => PCB_TRACE_T,
-                },
-            ),
-            Item::Zone(_) => (None, PCB_ZONE_T),
-            Item::Drawing(index) => (None, self.board.drawings[index].kicad_type()),
-            Item::Field(fp, _) => (Some(fp), PCB_FIELD_T),
-            Item::FootprintDrawing(fp, index) => (Some(fp), self.board.footprints[fp].drawings[index].kicad_type()),
-            Item::Pad(fp, _) => (Some(fp), PCB_PAD_T),
-        }
-    }
-
     pub(super) fn new_layer_entity(&self, items: BTreeMap<i32, Vec<Item>>, layer: PcbLayerId, name: &str) -> LayerEntity {
         LayerEntity {
             items,
@@ -78,7 +59,7 @@ impl Odb<'_> {
         }
         for &code in &self.net_order {
             let Some(items) = entity.items.get_mut(&code) else { continue };
-            items.sort_by_key(|&item| self.item_order(item));
+            items.sort_by_key(|&item| item.order(self.board));
             if items.is_empty() {
                 continue;
             }

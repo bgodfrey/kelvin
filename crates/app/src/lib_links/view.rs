@@ -79,14 +79,9 @@ pub fn view(s: &State, links: &LibLinks, window: [f32; 2]) -> El {
         key: "lib-links",
         scrim: "lib-links-scrim",
         content: "lib-links-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: dialog_shell::Width::Wide { ideal: WIDTH, max: WIDTH * 1.4 },
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_lib_links),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_lib_links)
     };
     let (summary, error) = match &links.status {
         Some((message, error)) => (Some(message.clone()), *error),

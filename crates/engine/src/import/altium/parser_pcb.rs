@@ -371,10 +371,8 @@ pub fn altium_layer_from_name(name: &str, log: &mut Log) -> u32 {
     {
         return found;
     }
-    if let Some(rest) = name.strip_prefix("MECHANICAL") {
-        if let Some(value) = wx_to_ulong(rest) {
-            return (layer::V7_MECHANICAL_BASE as i32).wrapping_add(value as i32) as u32;
-        }
+    if let Some(rest) = name.strip_prefix("MECHANICAL") && let Some(value) = wx_to_ulong(rest) {
+        return (layer::V7_MECHANICAL_BASE as i32).wrapping_add(value as i32) as u32;
     }
     log.push(format!("Unknown mapping of the Altium layer '{name}'."));
     layer::UNKNOWN

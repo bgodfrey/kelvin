@@ -215,11 +215,7 @@ impl Parser<'_> {
     pub fn parse_setup(&mut self) -> Result<()> {
         let mut design = self.board_mut().design.clone();
         design.solder_mask_min_width = 0;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let key = self.text();
             match key.as_str() {
                 "stackup" => self.parse_board_stackup(&mut design)?,
@@ -308,26 +304,11 @@ impl Parser<'_> {
                     self.parse_defaults(&mut design)?;
                     self.board_mut().legacy.design_settings_loaded = true;
                 }
-                "pad_to_mask_clearance" => {
-                    design.solder_mask_expansion = self.parse_board_units(&key)?;
-                    self.need_right()?;
-                }
-                "solder_mask_min_width" => {
-                    design.solder_mask_min_width = self.parse_board_units(&key)?;
-                    self.need_right()?;
-                }
-                "pad_to_paste_clearance" => {
-                    design.solder_paste_margin = self.parse_board_units(&key)?;
-                    self.need_right()?;
-                }
-                "pad_to_paste_clearance_ratio" => {
-                    design.solder_paste_margin_ratio = self.parse_double(&key)?;
-                    self.need_right()?;
-                }
-                "allow_soldermask_bridges_in_footprints" => {
-                    design.allow_soldermask_bridges_in_fps = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "pad_to_mask_clearance" => design.solder_mask_expansion = self.closing(|p| p.parse_board_units(&key))?,
+                "solder_mask_min_width" => design.solder_mask_min_width = self.closing(|p| p.parse_board_units(&key))?,
+                "pad_to_paste_clearance" => design.solder_paste_margin = self.closing(|p| p.parse_board_units(&key))?,
+                "pad_to_paste_clearance_ratio" => design.solder_paste_margin_ratio = self.closing(|p| p.parse_double(&key))?,
+                "allow_soldermask_bridges_in_footprints" => design.allow_soldermask_bridges_in_fps = self.closing(Self::parse_bool)?,
                 "tenting" => {
                     let (front, back) = self.parse_front_back_opt_bool(true)?;
                     (design.tent_vias_front, design.tent_vias_back) = (front.unwrap_or(false), back.unwrap_or(false));
@@ -340,22 +321,10 @@ impl Parser<'_> {
                     let (front, back) = self.parse_front_back_opt_bool(false)?;
                     (design.plug_vias_front, design.plug_vias_back) = (front.unwrap_or(false), back.unwrap_or(false));
                 }
-                "capping" => {
-                    design.cap_vias = self.parse_bool()?;
-                    self.need_right()?;
-                }
-                "filling" => {
-                    design.fill_vias = self.parse_bool()?;
-                    self.need_right()?;
-                }
-                "aux_axis_origin" => {
-                    design.aux_origin = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
-                "grid_origin" => {
-                    design.grid_origin = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
+                "capping" => design.cap_vias = self.closing(Self::parse_bool)?,
+                "filling" => design.fill_vias = self.closing(Self::parse_bool)?,
+                "aux_axis_origin" => design.aux_origin = self.closing(Self::parse_xy_values)?,
+                "grid_origin" => design.grid_origin = self.closing(Self::parse_xy_values)?,
                 "visible_elements" => {
                     let visible = self.lx.parse_hex()? | MIN_VISIBILITY_MASK;
                     self.board_mut().legacy.visible_items = Some(legacy_visible_items(visible));
@@ -387,11 +356,7 @@ impl Parser<'_> {
     }
 
     fn parse_defaults(&mut self, design: &mut DesignSettings) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let key = self.text();
             let line_class = match key.as_str() {
                 "copper_line_width" => Some(LAYER_CLASS_COPPER),
@@ -485,11 +450,7 @@ impl Parser<'_> {
 
     fn parse_zone_defaults(&mut self) -> Result<()> {
         let mut dropped = std::collections::BTreeMap::new();
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if !self.is("property") {
                 return Err(self.lx.unexpected());
             }
@@ -505,11 +466,7 @@ impl Parser<'_> {
         let mut seen = Lset::EMPTY;
         let mut duplicated = false;
         let mut dielectric_index = 1;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if !self.is("layer") {
                 if self.is("copper_finish") {
                     self.lx.need_symbol()?;

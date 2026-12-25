@@ -4,9 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/compare.mjs && vite",
+    "compare": "node scripts/compare.mjs",
     "manual": "node scripts/manual.mjs",
-    "build": "node scripts/manual.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/manual.mjs && node scripts/compare.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "bake": "python3 bake/scenes.py",
     "shots": "node scripts/shot-sizes.mjs",
@@ -16,8 +17,7 @@
   },
   "dependencies": {
     "@fontsource-variable/red-hat-mono": "^5.3.1",
-    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
-    "gsap": "^3.15.1"
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1"
   },
   "devDependencies": {
     "marked": "^18.4.2",

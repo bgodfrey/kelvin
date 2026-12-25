@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_plot.cpp (DIALOG_PLOT::applyPlotSettings: the plot options that the Plot dialog writes into the board, with the layers that the board does not use selected).
 
+use crate::core::args::set_if_given;
 use crate::core::FileArg;
 use serde_json::{Map, Value, json};
 
@@ -174,9 +175,7 @@ fn plot_settings_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             plot.sketch_dnp_fps_on_fab_layers = dnp == "crossout";
             plot.crossout_dnp_fps_on_fab_layers = dnp == "crossout";
         }
-        if let Some(on) = args.opt_bool("black_and_white") {
-            plot.black_and_white = on;
-        }
+        set_if_given(&mut plot.black_and_white, args.opt_bool("black_and_white"));
         if let Some(precision) = args.opt_int("gerber_precision") {
             plot.set_gerber_precision(precision as i32);
         }
@@ -187,9 +186,7 @@ fn plot_settings_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             plot.dxf_units_inch = units == "in";
         }
         for (name, flag) in FLAGS {
-            if let Some(on) = args.opt_bool(name) {
-                *flag(plot) = on;
-            }
+            set_if_given(flag(plot), args.opt_bool(name));
         }
         Ok(())
     })?;

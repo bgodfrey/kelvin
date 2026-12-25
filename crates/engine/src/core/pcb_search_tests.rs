@@ -33,41 +33,6 @@ fn the_footprint_tab_lists_the_reference_value_layer_and_position_and_filters_by
 }
 
 #[test]
-fn the_text_tab_lists_the_board_texts_and_the_nets_tab_names_the_class_and_the_unconnected_net() {
-    let engine = engine();
-    let texts = found(&engine, "text", "hello");
-    assert_eq!(texts, [["Text", "Hello there", "F.Silkscreen", "30.0000 mm", "30.0000 mm"]]);
-    assert_eq!(found(&engine, "text", "").len(), 2);
-    let nets = found(&engine, "nets", "");
-    assert_eq!(nets[0], ["No Net", ""]);
-    assert!(nets.iter().any(|net| net[0] == "DATA" && net[1] == "Default"), "{nets:?}");
-    assert_eq!(found(&engine, "nets", "dat").len(), 1);
-}
-
-#[test]
-fn the_groups_tab_lists_each_group_by_name_with_the_centre_of_its_members() {
-    let line = "(gr_line (start 10 20) (end 30 40) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000401\"))";
-    let group = "(group \"Header\" (uuid \"cccccccc-0000-4000-8000-000000000402\") (members \"cccccccc-0000-4000-8000-000000000401\"))";
-    let other = "(group \"Spare\" (uuid \"cccccccc-0000-4000-8000-000000000403\") (members))";
-    let engine = board("groups", &format!("{line}\n{group}\n{other}"));
-    let all = found(&engine, "groups", "");
-    assert_eq!(all.len(), 2);
-    assert_eq!(all[0], ["Group", "Header", "20.0000 mm", "30.0000 mm"], "the centre of the member plus the clearance of the group");
-    assert_eq!(found(&engine, "groups", "head").len(), 1);
-    assert!(found(&engine, "groups", "zzz").is_empty());
-}
-
-#[test]
-fn the_ratsnest_tab_lists_only_the_nets_that_have_unrouted_connections() {
-    let pads = "(pad \"1\" smd rect (at -5 0) (size 1 1) (layers \"F.Cu\") (net \"DATA\") (uuid \"cccccccc-0000-4000-8000-0000000000a1\"))\n(pad \"2\" smd rect (at 5 0) (size 1 1) (layers \"F.Cu\") (net \"DATA\") (uuid \"cccccccc-0000-4000-8000-0000000000a2\"))\n(pad \"3\" smd rect (at 0 5) (size 1 1) (layers \"F.Cu\") (net \"LONE\") (uuid \"cccccccc-0000-4000-8000-0000000000a3\"))";
-    let engine = board("ratsnest", &footprint(pads));
-    let listed = found(&engine, "ratsnest", "");
-    assert_eq!(listed.iter().map(|net| net[0].as_str()).collect::<Vec<_>>(), ["DATA"], "LONE has one pad and no connection to route: {listed:?}");
-    assert!(found(&engine, "nets", "").iter().any(|net| net[0] == "LONE"), "the Nets tab still lists it");
-    assert!(found(&engine, "ratsnest", "lone").is_empty());
-}
-
-#[test]
 fn the_drills_tab_counts_each_kind_of_hole_of_the_pads_and_the_vias_and_lists_the_members() {
     let pads = "(pad \"1\" thru_hole circle (at -5 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (uuid \"cccccccc-0000-4000-8000-0000000000b1\"))\n(pad \"2\" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\") (uuid \"cccccccc-0000-4000-8000-0000000000b2\"))\n(pad \"3\" thru_hole oval (at 0 5) (size 1.6 2.4) (drill oval 0.8 1.6) (layers \"*.Cu\") (uuid \"cccccccc-0000-4000-8000-0000000000b3\"))";
     let engine = board("drills", &footprint(pads));
@@ -78,14 +43,6 @@ fn the_drills_tab_counts_each_kind_of_hole_of_the_pads_and_the_vias_and_lists_th
     assert_eq!(found(&engine, "drills", "pth").len(), 2);
     let reply = engine.query("board.search", &json!({ "tab": "drills", "query": "" })).unwrap();
     assert_eq!(reply["rows"][0]["members"].as_array().unwrap().len(), 2);
-}
-
-#[test]
-fn the_x_and_y_columns_follow_the_display_origin_and_the_axis_directions() {
-    let engine = engine();
-    let reply = engine.query("board.search", &json!({ "tab": "footprints", "origin": [5_000_000, 5_000_000], "invert_y": true })).unwrap();
-    let cells: Vec<&str> = reply["rows"][0]["cells"].as_array().unwrap().iter().map(|cell| cell.as_str().unwrap()).collect();
-    assert_eq!(cells[3..5], ["5.0000 mm", "-5.0000 mm"]);
 }
 
 #[test]

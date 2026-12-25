@@ -76,7 +76,7 @@ impl State {
     }
 
     pub(in crate::shell) fn tour_inspect_net(&mut self, code: i32) {
-        let ids: HashSet<Kiid> = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == code).map(|pad| pad.uuid).collect()).unwrap_or_default();
+        let ids: HashSet<Kiid> = self.board().map(|board| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == code).map(|pad| pad.uuid).collect()).unwrap_or_default();
         self.set_selection(ids);
     }
 

@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 
 use crate::core::Engine;
-use crate::core::sch_import_tests::{call, project, root_items, source_file};
+use crate::core::sheet_fixture_tests::root_items;
+use crate::core::sch_import_tests::{call, project, source_file};
 use crate::sch::screen::SchItem;
 
 fn run(engine: &mut Engine, command: &str, args: Value) -> (Vec<String>, u64, usize) {

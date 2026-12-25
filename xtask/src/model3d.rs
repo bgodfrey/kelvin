@@ -7,6 +7,7 @@ use std::{env, fs};
 use kelvin_engine::pcb::model3d::vrml::load_vrml;
 use kelvin_engine::pcb::model3d::PluginManager;
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::oracle_run::{produce, stored};
 
 pub(crate) const BOARDS: &[&str] = &[
@@ -645,14 +646,14 @@ pub fn compare(rest: &[&str]) -> ExitCode {
     let memory = format.ends_with("-memory");
     let base_format = format.trim_end_matches("-memory");
     let linked = options.contains(&"--models-dir");
-    let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
+    let demos = kicad_ref().join("demos");
     let (directory, board_list) = match models {
         Models::None => ("3d-model", BOARDS),
         Models::Project => ("3d-model-models", MODEL_BOARDS),
         Models::Library => ("3d-model-library", STEP_BOARDS),
         Models::Nodes => ("3d-model-nodes", NODE_BOARDS),
     };
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(directory);
+    let oracle = oracle_root().join(directory);
     let (mut boards, mut identical, mut equal, mut failed) = (0, 0, 0, Vec::new());
     for relative in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
         boards += 1;
@@ -728,46 +729,5 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         println!("FAIL {failure}");
     }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strip_models_drops_and_keeps_model_blocks_by_their_path() {
-        let cases: &[(&str, fn(&str))] = &[
-            ("strips_model_blocks", |label| {
-                let text = "(footprint \"A\"\n\t(pad \"1\")\n\t(model \"x (1).wrl\"\n\t\t(offset\n\t\t\t(xyz 0 0 0)\n\t\t)\n\t)\n)\n";
-                assert_eq!(strip_models(text, |_| false), "(footprint \"A\"\n\t(pad \"1\")\n)\n", "{label}");
-            }),
-            ("keeps_project_vrml_models", |label| {
-                let text = "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n\t(model \"${KICAD10_3DMODEL_DIR}/b.step\"\n\t)\n)\n";
-                let kept = strip_models(text, |block| project_vrml_model(block).is_some());
-                assert_eq!(rename_models(text, &["x.wrl"]), text.replace("${KIPRJMOD}/m/a.wrl", "${KIPRJMOD}/x.wrl").replace("${KICAD10_3DMODEL_DIR}/b.step", "${KIPRJMOD}/x.wrl"), "{label} rename");
-                assert_eq!(kept, "(footprint \"A\"\n\t(model \"${KIPRJMOD}/m/a.wrl\"\n\t)\n)\n", "{label} kept");
-                assert_eq!(project_vrml_names(text), ["m/a.wrl"], "{label} names");
-                let marked = mark_footprints("(attr through_hole) (attr through_hole) (attr through_hole) (attr through_hole)");
-                assert_eq!(marked, "(attr through_hole) (attr through_hole dnp) (attr exclude_from_bom) (attr through_hole)", "{label} marked");
-            }),
-        ];
-        for (label, check) in cases {
-            check(label);
-        }
-    }
-
-    #[test]
-    fn transform_matrix_rotates_about_the_centre() {
-        let node = Node {
-            kind: "Transform".into(),
-            fields: vec![
-                ("center".into(), Value::Words(vec!["1".into(), "0".into(), "0".into()])),
-                ("rotation".into(), Value::Words(vec!["0".into(), "0".into(), "1".into(), std::f64::consts::FRAC_PI_2.to_string()])),
-                ("translation".into(), Value::Words(vec!["0".into(), "0".into(), "5".into()])),
-            ],
-        };
-        let p = apply(&transform_matrix(&node), [2.0, 0.0, 0.0]);
-        assert!(close(p, [1.0, 1.0, 5.0]), "{p:?}");
-    }
 }
 

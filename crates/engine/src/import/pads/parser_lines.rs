@@ -21,6 +21,10 @@ pub(super) fn corner_points(line: &str, xloc: f64, yloc: f64) -> Vec<ArcPoint> {
     if ciss.fail() {
         return vec![ArcPoint::new(xloc + dx, yloc + dy)];
     }
+    bbox_arc_points(xloc, yloc, start_angle_tenths, delta_angle_tenths, bbox).to_vec()
+}
+
+pub(super) fn bbox_arc_points(xloc: f64, yloc: f64, start_angle_tenths: i32, delta_angle_tenths: i32, bbox: [f64; 4]) -> [ArcPoint; 2] {
     let [bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y] = bbox;
     let cx = (bbox_min_x + bbox_max_x) / 2.0;
     let cy = (bbox_min_y + bbox_max_y) / 2.0;
@@ -34,7 +38,30 @@ pub(super) fn corner_points(line: &str, xloc: f64, yloc: f64) -> Vec<ArcPoint> {
     let end_x = cx + radius * end_angle_rad.cos();
     let end_y = cy + radius * end_angle_rad.sin();
     let arc = Arc { cx: xloc + cx, cy: yloc + cy, radius, start_angle, delta_angle };
-    vec![ArcPoint::new(xloc + start_x, yloc + start_y), ArcPoint::with_arc(xloc + end_x, yloc + end_y, arc)]
+    [ArcPoint::new(xloc + start_x, yloc + start_y), ArcPoint::with_arc(xloc + end_x, yloc + end_y, arc)]
+}
+
+struct Piece {
+    shape_type: String,
+    corners: i32,
+    width: f64,
+    level: i32,
+    restrictions: String,
+}
+
+impl Piece {
+    fn parse(line: &str) -> Piece {
+        let mut iss = Iss::new(line);
+        let mut piece = Piece { shape_type: String::new(), corners: 0, width: 0.0, level: 0, restrictions: String::new() };
+        let mut flags = 0;
+        iss.word(&mut piece.shape_type);
+        iss.i32(&mut piece.corners);
+        iss.f64(&mut piece.width);
+        iss.i32(&mut flags);
+        iss.i32(&mut piece.level);
+        iss.word(&mut piece.restrictions);
+        piece
+    }
 }
 
 impl Parser {
@@ -45,12 +72,10 @@ impl Parser {
             c1.f64(&mut x1);
             c1.f64(&mut y1);
         }
-        if corners >= 2 {
-            if let Some(line) = self.read_line() {
-                let mut c2 = Iss::new(&line);
-                c2.f64(&mut x2);
-                c2.f64(&mut y2);
-            }
+        if corners >= 2 && let Some(line) = self.read_line() {
+            let mut c2 = Iss::new(&line);
+            c2.f64(&mut x2);
+            c2.f64(&mut y2);
         }
         let cx = xloc + (x1 + x2) / 2.0;
         let cy = yloc + (y1 + y2) / 2.0;
@@ -58,13 +83,17 @@ impl Parser {
         ArcPoint::with_arc(cx + radius, cy, Arc { cx, cy, radius, start_angle: 0.0, delta_angle: 360.0 })
     }
 
-    pub(super) fn parse_section_lines(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+    fn read_corners(&mut self, corners: i32, xloc: f64, yloc: f64) -> Vec<ArcPoint> {
+        let mut points = Vec::new();
+        for _ in 0..corners {
+            let Some(line) = self.read_data_line() else { break };
+            points.extend(corner_points(&line, xloc, yloc));
+        }
+        points
+    }
 
+    pub(super) fn parse_section_lines(&mut self) {
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let (mut name, mut kind) = (String::new(), String::new());
             let (mut xloc, mut yloc) = (0.0, 0.0);
@@ -100,31 +129,13 @@ impl Parser {
 
             if kind == "BOARD" {
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        return;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    let mut width = 0.0;
-                    let (mut piece_flags, mut level) = (0, 0);
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    piss.f64(&mut width);
-                    piss.i32(&mut piece_flags);
-                    piss.i32(&mut level);
+                    let Some(line) = self.read_data_line() else { break };
+                    let Piece { shape_type, corners, width, .. } = Piece::parse(&line);
 
                     if shape_type == "CLOSED" || shape_type == "OPEN" || shape_type == "BRDCLS" {
-                        let mut polyline = Polyline { layer: 0, width, closed: shape_type == "CLOSED" || shape_type == "BRDCLS", points: Vec::new() };
-                        for _ in 0..corners {
-                            let Some(line) = self.read_line() else { break };
-                            if line.starts_with('*') {
-                                self.push_back_line(line);
-                                return;
-                            }
-                            polyline.points.extend(corner_points(&line, xloc, yloc));
+                        let polyline = Polyline { layer: 0, width, closed: shape_type == "CLOSED" || shape_type == "BRDCLS", points: self.read_corners(corners, xloc, yloc) };
+                        if self.pushed_line.is_some() {
+                            return;
                         }
                         if !polyline.points.is_empty() {
                             self.board_outlines.push(polyline);
@@ -134,10 +145,8 @@ impl Parser {
                         self.board_outlines.push(Polyline { layer: 0, width, closed: true, points: vec![point] });
                     } else {
                         for _ in 0..corners {
-                            let Some(line) = self.read_line() else { break };
-                            if line.starts_with('*') {
-                                self.push_back_line(line);
-                                return;
+                            if self.read_data_line().is_none() {
+                                break;
                             }
                         }
                     }
@@ -151,29 +160,12 @@ impl Parser {
                 let mut has_arwln = false;
 
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        break;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    let mut width = 0.0;
-                    let (mut piece_flags, mut level) = (0, 0);
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    piss.f64(&mut width);
-                    piss.i32(&mut piece_flags);
-                    piss.i32(&mut level);
+                    let Some(line) = self.read_data_line() else { break };
+                    let Piece { shape_type, corners, level, .. } = Piece::parse(&line);
                     dim.layer = level;
 
                     for j in 0..corners {
-                        let Some(line) = self.read_line() else { break };
-                        if line.starts_with('*') {
-                            self.push_back_line(line);
-                            break;
-                        }
+                        let Some(line) = self.read_data_line() else { break };
                         let mut ciss = Iss::new(&line);
                         let (mut dx, mut dy) = (0.0, 0.0);
                         ciss.f64(&mut dx);
@@ -209,11 +201,7 @@ impl Parser {
                 }
 
                 for t in 0..text_count {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        break;
-                    }
+                    let Some(line) = self.read_data_line() else { break };
                     let mut tiss = Iss::new(&line);
                     let (mut tx, mut ty) = (0.0, 0.0);
                     tiss.f64(&mut tx);
@@ -249,53 +237,18 @@ impl Parser {
                     self.dimensions.push(dim);
                 }
             } else if matches!(kind.as_str(), "KEEPOUT" | "RESTRICTVIA" | "RESTRICTROUTE" | "RESTRICTAREA" | "PLACEMENT_KEEPOUT") {
-                let mut keepout = Keepout::default();
-                match kind.as_str() {
-                    "KEEPOUT" | "RESTRICTAREA" => {
-                        keepout.keepout_type = KeepoutType::All;
-                        keepout.no_traces = true;
-                        keepout.no_vias = true;
-                        keepout.no_copper = true;
-                    }
-                    "RESTRICTVIA" => {
-                        keepout.keepout_type = KeepoutType::Via;
-                        keepout.no_traces = false;
-                        keepout.no_vias = true;
-                        keepout.no_copper = false;
-                    }
-                    "RESTRICTROUTE" => {
-                        keepout.keepout_type = KeepoutType::Route;
-                        keepout.no_traces = true;
-                        keepout.no_vias = false;
-                        keepout.no_copper = false;
-                    }
-                    _ => {
-                        keepout.keepout_type = KeepoutType::Placement;
-                        keepout.no_traces = false;
-                        keepout.no_vias = false;
-                        keepout.no_copper = false;
-                        keepout.no_components = true;
-                    }
-                }
+                let (keepout_type, no_traces, no_vias, no_copper) = match kind.as_str() {
+                    "KEEPOUT" | "RESTRICTAREA" => (KeepoutType::All, true, true, true),
+                    "RESTRICTVIA" => (KeepoutType::Via, false, true, false),
+                    "RESTRICTROUTE" => (KeepoutType::Route, true, false, false),
+                    _ => (KeepoutType::Placement, false, false, false),
+                };
+                let no_components = kind == "PLACEMENT_KEEPOUT";
+                let mut keepout = Keepout { keepout_type, no_traces, no_vias, no_copper, no_components, ..Keepout::default() };
 
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        break;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    let mut width = 0.0;
-                    let (mut piece_flags, mut level) = (0, 0);
-                    let mut restrictions = String::new();
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    piss.f64(&mut width);
-                    piss.i32(&mut piece_flags);
-                    piss.i32(&mut level);
-                    piss.word(&mut restrictions);
+                    let Some(line) = self.read_data_line() else { break };
+                    let Piece { shape_type, corners, width, level, restrictions } = Piece::parse(&line);
 
                     if level > 0 {
                         keepout.layers.push(level);
@@ -330,14 +283,7 @@ impl Parser {
                         let point = self.read_circle_piece(corners, xloc, yloc);
                         keepout.outline.push(point);
                     } else {
-                        for _ in 0..corners {
-                            let Some(line) = self.read_line() else { break };
-                            if line.starts_with('*') {
-                                self.push_back_line(line);
-                                break;
-                            }
-                            keepout.outline.extend(corner_points(&line, xloc, yloc));
-                        }
+                        keepout.outline.extend(self.read_corners(corners, xloc, yloc));
                     }
                 }
                 if !keepout.outline.is_empty() {
@@ -345,21 +291,8 @@ impl Parser {
                 }
             } else if kind == "COPPER" || kind == "COPCUT" {
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        return;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    let mut width = 0.0;
-                    let (mut piece_flags, mut level) = (0, 0);
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    piss.f64(&mut width);
-                    piss.i32(&mut piece_flags);
-                    piss.i32(&mut level);
+                    let Some(line) = self.read_data_line() else { break };
+                    let Piece { shape_type, corners, width, level, .. } = Piece::parse(&line);
 
                     let mut copper = CopperShape {
                         name: name.clone(),
@@ -374,14 +307,7 @@ impl Parser {
                         let point = self.read_circle_piece(corners, xloc, yloc);
                         copper.outline.push(point);
                     } else {
-                        for _ in 0..corners {
-                            let Some(line) = self.read_line() else { break };
-                            if line.starts_with('*') {
-                                self.push_back_line(line);
-                                break;
-                            }
-                            copper.outline.extend(corner_points(&line, xloc, yloc));
-                        }
+                        copper.outline = self.read_corners(corners, xloc, yloc);
                     }
                     if !copper.outline.is_empty() {
                         self.copper_shapes.push(copper);
@@ -389,21 +315,8 @@ impl Parser {
                 }
             } else if kind == "LINES" {
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        return;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    let mut width = 0.0;
-                    let (mut piece_flags, mut level) = (0, 0);
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    piss.f64(&mut width);
-                    piss.i32(&mut piece_flags);
-                    piss.i32(&mut level);
+                    let Some(line) = self.read_data_line() else { break };
+                    let Piece { shape_type, corners, width, level, .. } = Piece::parse(&line);
 
                     let mut graphic = GraphicLine {
                         name: name.clone(),
@@ -417,14 +330,7 @@ impl Parser {
                         let point = self.read_circle_piece(corners, xloc, yloc);
                         graphic.points.push(point);
                     } else {
-                        for _ in 0..corners {
-                            let Some(line) = self.read_line() else { break };
-                            if line.starts_with('*') {
-                                self.push_back_line(line);
-                                break;
-                            }
-                            graphic.points.extend(corner_points(&line, xloc, yloc));
-                        }
+                        graphic.points = self.read_corners(corners, xloc, yloc);
                     }
                     if !graphic.points.is_empty() {
                         self.graphic_lines.push(graphic);
@@ -432,32 +338,17 @@ impl Parser {
                 }
             } else {
                 for _ in 0..pieces {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        return;
-                    }
-                    let mut piss = Iss::new(&line);
-                    let mut shape_type = String::new();
-                    let mut corners = 0;
-                    piss.word(&mut shape_type);
-                    piss.i32(&mut corners);
-                    for _ in 0..corners {
-                        let Some(line) = self.read_line() else { break };
-                        if line.starts_with('*') {
-                            self.push_back_line(line);
-                            return;
+                    let Some(line) = self.read_data_line() else { break };
+                    for _ in 0..Piece::parse(&line).corners {
+                        if self.read_data_line().is_none() {
+                            break;
                         }
                     }
                 }
             }
 
             for _ in 0..text_count {
-                let Some(line) = self.read_line() else { break };
-                if line.starts_with('*') {
-                    self.push_back_line(line);
-                    return;
-                }
+                let Some(line) = self.read_data_line() else { break };
                 let mut tiss = Iss::new(&line);
                 let mut text = Text::default();
                 tiss.f64(&mut text.location.x);
@@ -482,11 +373,7 @@ impl Parser {
                 tiss.word(&mut text.vjust);
 
                 if self.has_font_lines {
-                    let Some(line) = self.read_line() else { break };
-                    if line.starts_with('*') {
-                        self.push_back_line(line);
-                        return;
-                    }
+                    let Some(line) = self.read_data_line() else { break };
                     if let (Some(bracket_start), Some(bracket_end)) = (line.find('<'), line.find('>')) {
                         let face_end = if bracket_end > bracket_start { bracket_end } else { line.len() };
                         text.font_face = line[bracket_start + 1..face_end].to_string();
@@ -500,11 +387,7 @@ impl Parser {
                     };
                 }
 
-                let Some(line) = self.read_line() else { break };
-                if line.starts_with('*') {
-                    self.push_back_line(line);
-                    return;
-                }
+                let Some(line) = self.read_data_line() else { break };
                 text.content = line;
                 self.texts.push(text);
             }

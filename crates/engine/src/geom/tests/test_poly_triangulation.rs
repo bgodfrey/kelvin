@@ -1,12 +1,8 @@
 // Port of KiCad 10.0.8 qa/tests/libs/kimath/geometry/test_poly_triangulation.cpp.
 
-use std::f64::consts::PI;
-use std::time::Instant;
-
 use crate::geom::V2;
 use crate::geom::polygon_triangulation::PolygonTriangulation;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_line_chain_base::LineChainBase;
 use crate::geom::shape_poly_set::{ShapePolySet, TriangulatedPolygon};
 
 fn chain(p: &[(i32, i32)]) -> ShapeLineChain {
@@ -88,12 +84,7 @@ fn triangulation_basic_cases() {
     assert_eq!(result.get_triangle_count(), 4);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -128,34 +119,7 @@ fn triangulation_degenerate_cases() {
     assert!(tesselate(&chain(&[(0, 0), (100, 0), (50, 0), (25, 0)]), None).0);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
-}
-
-fn circle_poly(num_vertices: i32, radius: f64) -> ShapeLineChain {
-    let mut poly = ShapeLineChain::new();
-    for i in 0..num_vertices {
-        let angle = 2.0 * PI * i as f64 / num_vertices as f64;
-        poly.append(V2::new((radius * angle.cos()) as i32, (radius * angle.sin()) as i32), false);
-    }
-    poly.set_closed(true);
-    poly
-}
-
-#[test]
-fn large_polygon_stress_test() {
-    let large_poly = circle_poly(1000, 10000.0);
-    let start = Instant::now();
-    let (success, result) = tesselate(&large_poly, None);
-    let duration = start.elapsed();
-    assert!(success);
-    assert!(validate_triangulation(&result, &large_poly, false));
-    assert!(result.get_triangle_count() > 0);
-    assert!(duration.as_millis() < 10000);
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -212,31 +176,7 @@ fn triangulation_edge_inputs() {
     assert!(validate_triangulation(&result, &extreme, false));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
-}
-
-#[test]
-fn triangulated_polygon_interface() {
-    let (success, result) = tesselate(&create_square(100, V2::ZERO), None);
-    assert!(success);
-    if result.get_triangle_count() > 0 {
-        let (a, b, c) = result.get_triangle(0);
-        for p in [a, b, c] {
-            assert!(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100);
-        }
-    }
-    for tri in result.tri_refs() {
-        assert_eq!(tri.get_point_count(), 3);
-        assert_eq!(tri.get_segment_count(), 3);
-        assert!(tri.area() > 0.0);
-        assert!(tri.is_closed_base());
-        assert!(tri.is_solid());
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]

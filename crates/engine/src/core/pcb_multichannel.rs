@@ -39,7 +39,7 @@ pub(super) const MULTICHANNEL_AREAS: QueryDef = QueryDef {
         ArgDef::new("anchor", ArgKind::Id, "The footprint uuid in the reference area that stays fixed in the preview; differs from source. Needed only for a preview; omit otherwise."),
         ArgDef::new("after", ArgKind::Point, "Proposed position [x, y] in nanometres of the source footprint; each target reports a preview or a skip reason. Needed only for a preview; omit otherwise."),
     ],
-    run: multichannel_areas,
+    run: analyse,
 };
 
 pub(super) const REPEAT_LAYOUT: CommandDef = CommandDef {
@@ -142,10 +142,6 @@ fn analyse(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         }
         Ok(result)
     })
-}
-
-fn multichannel_areas(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    analyse(engine, args)
 }
 
 fn options_of(board: &Board, areas: &[RuleArea], ref_at: usize, args: &Args) -> Result<Options, CommandError> {

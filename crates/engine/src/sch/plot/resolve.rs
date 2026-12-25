@@ -7,16 +7,18 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::drawing_sheet::TitleBlock;
 use crate::drawing_sheet::environment_text_var;
 use crate::geom::V2;
 use crate::font::strings::{ExpandFlags, expand_text_vars, resolve_text_vars, restore_escaped_markers, unescape_string};
 use crate::sch::common::KiidPath;
+use crate::sch::connectivity::design::unit_sub_reference;
 use crate::sch::field::{Field, FieldId, SHEET_MANDATORY_FIELDS};
 use crate::sch::label::{Label, LabelKind, LabelShape};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::netlist::spice::{convert_to_spice_markup, model_pin_numbers};
 use crate::sch::operating_point::{SimProject, operating_point_pin, shown_operating_point};
-use crate::sch::screen::{SchItem, TitleBlock};
+use crate::sch::screen::SchItem;
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::Symbol;
 use crate::sim::lib_mgr::SymbolModelInput;
@@ -76,19 +78,6 @@ fn electrical_type_label(shape: LabelShape) -> &'static str {
         LabelShape::Unspecified => "Passive",
         LabelShape::Dot | LabelShape::Round | LabelShape::Diamond | LabelShape::Rectangle => "???",
     }
-}
-
-pub fn letter_sub_reference(mut unit: i32, initial: u32) -> String {
-    let mut suffix = String::new();
-    loop {
-        let u = (unit - 1) % 26;
-        suffix.insert(0, char::from_u32(initial.wrapping_add(u as u32)).unwrap_or('?'));
-        unit = (unit - u) / 26;
-        if unit <= 0 {
-            break;
-        }
-    }
-    suffix
 }
 
 fn title_block_var(title_block: &TitleBlock, token: &mut String, project: &ProjectInfo) -> bool {
@@ -258,28 +247,8 @@ impl PlotContext<'_> {
     }
 
     pub fn sub_reference(&self, symbol: &Symbol, unit: i32, add_separator: bool) -> String {
-        if let Some(name) = self.lib_symbol(symbol).and_then(|lib| lib.unit_display_names.get(&unit)).filter(|name| !name.is_empty()) {
-            let mut sub = String::new();
-            if self.project.subpart_id_separator != 0 && add_separator {
-                sub.push(char::from_u32(self.project.subpart_id_separator).unwrap_or('?'));
-            }
-            sub.push_str(name);
-            return sub;
-        }
-        if unit < 1 {
-            return String::new();
-        }
-        let mut sub = String::new();
-        if self.project.subpart_id_separator != 0 && add_separator {
-            sub.push(char::from_u32(self.project.subpart_id_separator).unwrap_or('?'));
-        }
-        let first = self.project.subpart_first_id;
-        if (b'0' as u32..=b'9' as u32).contains(&first) {
-            sub.push_str(&unit.to_string());
-        } else {
-            sub.push_str(&letter_sub_reference(unit, first));
-        }
-        sub
+        let separator = if add_separator { self.project.subpart_id_separator } else { 0 };
+        unit_sub_reference(self.lib_symbol(symbol).map(|lib| &lib.unit_display_names), unit, separator, self.project.subpart_first_id)
     }
 
     pub fn symbol_ref(&self, symbol: &Symbol, include_unit: bool) -> String {

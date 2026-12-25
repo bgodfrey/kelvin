@@ -177,10 +177,8 @@ fn violates_multiple_of(x: f64, multiple_of: f64) -> bool {
 impl<T: Number> Numeric<T> {
     fn validate(&self, pointer: &str, instance: &Value, value: T, errors: &mut Errors) {
         let mut message = String::new();
-        if let Some(multiple_of) = self.multiple_of {
-            if value.to_f64() != 0.0 && violates_multiple_of(value.to_f64(), multiple_of) {
-                message.push_str(&format!("instance is not a multiple of {}", Value::from(multiple_of)));
-            }
+        if let Some(multiple_of) = self.multiple_of && value.to_f64() != 0.0 && violates_multiple_of(value.to_f64(), multiple_of) {
+            message.push_str(&format!("instance is not a multiple of {}", Value::from(multiple_of)));
         }
         if let Some(maximum) = self.maximum {
             if self.exclusive_maximum && value >= maximum {
@@ -346,15 +344,11 @@ impl Schemas {
         if !known {
             error(errors, pointer, instance, "unexpected instance type");
         }
-        if let Some(values) = &typed.enumeration {
-            if !values.iter().any(|value| numbers_equal(instance, value)) {
-                error(errors, pointer, instance, "instance not found in required enum");
-            }
+        if let Some(values) = &typed.enumeration && !values.iter().any(|value| numbers_equal(instance, value)) {
+            error(errors, pointer, instance, "instance not found in required enum");
         }
-        if let Some(constant) = &typed.constant {
-            if !numbers_equal(constant, instance) {
-                error(errors, pointer, instance, "instance not const");
-            }
+        if let Some(constant) = &typed.constant && !numbers_equal(constant, instance) {
+            error(errors, pointer, instance, "instance not const");
         }
         for logic in &typed.logic {
             self.validate(*logic, pointer, instance, errors);
@@ -453,20 +447,14 @@ impl Schemas {
 impl StringRules {
     fn validate(&self, pointer: &str, instance: &Value, text: &str, errors: &mut Errors) {
         let length = text.chars().count();
-        if let Some(minimum) = self.min_length {
-            if length < minimum {
-                error(errors, pointer, instance, format!("instance is too short as per minLength:{minimum}"));
-            }
+        if let Some(minimum) = self.min_length && length < minimum {
+            error(errors, pointer, instance, format!("instance is too short as per minLength:{minimum}"));
         }
-        if let Some(maximum) = self.max_length {
-            if length > maximum {
-                error(errors, pointer, instance, format!("instance is too long as per maxLength: {maximum}"));
-            }
+        if let Some(maximum) = self.max_length && length > maximum {
+            error(errors, pointer, instance, format!("instance is too long as per maxLength: {maximum}"));
         }
-        if let Some((regex, source)) = &self.pattern {
-            if !regex.is_match(text) {
-                error(errors, pointer, instance, format!("instance does not match regex pattern: {source}"));
-            }
+        if let Some((regex, source)) = &self.pattern && !regex.is_match(text) {
+            error(errors, pointer, instance, format!("instance does not match regex pattern: {source}"));
         }
     }
 }

@@ -95,7 +95,7 @@ pub struct MemberTrack {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetStyle {
     pub wire_width: i32,
-    pub schematic_color: super::value::Rgba,
+    pub schematic_color: crate::sch::common::Color,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

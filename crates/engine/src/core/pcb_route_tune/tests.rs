@@ -129,12 +129,12 @@ fn a_short_net_is_meandered_into_its_window() {
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
     let before = measure(&with(fixture.board(), &laid), &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(29_500_000, 30_500_000)).unwrap();
     assert!((11_000_000..=12_000_000).contains(&before), "{before}");
-    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
-    assert!((29_500_000..=30_500_000).contains(&length), "{length}");
+    let Tuned::Reached { changes } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
     assert!(changes.iter().all(|change| matches!(change, BoardChange::Add { .. })));
     assert!(changes.len() > 10, "a meander has many segments, got {}", changes.len());
     let tuned = with(fixture.board(), &changes);
-    assert_eq!(measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(29_500_000, 30_500_000)), Ok(length));
+    let length = measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(29_500_000, 30_500_000)).unwrap();
+    assert!((29_500_000..=30_500_000).contains(&length), "{length}");
     assert_eq!(drc(&fixture.file, fixture.project(), &tuned, &CHECKS), []);
     println!("12 mm direct way: {before} -> {length} nm with {} segments", changes.len());
 }
@@ -143,13 +143,13 @@ fn a_short_net_is_meandered_into_its_window() {
 fn a_net_over_its_window_is_long_and_an_unreachable_window_is_short() {
     let fixture = Fixture::new("limits", &two_pads(12.0), &rules(5.0, 8.0));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
-    let Tuned::Long { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(5_000_000, 8_000_000)], &Job::default()).unwrap() else { panic!("not long") };
-    assert!(length > 8_000_000 && reason.contains("'match'"), "{length} {reason}");
+    let Tuned::Long { reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(5_000_000, 8_000_000)], &Job::default()).unwrap() else { panic!("not long") };
+    assert!(reason.contains("'match'"), "{reason}");
 
     let fixture = Fixture::new("unreachable", &two_pads(3.0), &rules(900.0, 901.0));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(103.0, 100.0), 200_000)];
-    let Tuned::Short { length, reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(900_000_000, 901_000_000)], &Job::default()).unwrap() else { panic!("not short") };
-    assert!(length < 900_000_000 && reason.contains("short of rule 'match'"), "{length} {reason}");
+    let Tuned::Short { reason } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(900_000_000, 901_000_000)], &Job::default()).unwrap() else { panic!("not short") };
+    assert!(reason.contains("short of rule 'match'"), "{reason}");
 }
 
 #[test]
@@ -171,9 +171,10 @@ fn a_meander_avoids_copper_beside_the_way() {
     let fixture = Fixture::new("wall", &wall, &rules(19.5, 20.5));
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
     let kept: Vec<BoardTrack> = fixture.board().tracks.iter().cloned().collect();
-    let Tuned::Reached { changes, length } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(19_500_000, 20_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
-    assert!((19_500_000..=20_500_000).contains(&length), "{length}");
+    let Tuned::Reached { changes } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(19_500_000, 20_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
     let tuned = with(fixture.board(), &changes);
+    let length = measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(19_500_000, 20_500_000)).unwrap();
+    assert!((19_500_000..=20_500_000).contains(&length), "{length}");
     assert_eq!(tuned.tracks.iter().take(kept.len()).cloned().collect::<Vec<_>>(), kept);
     assert_eq!(drc(&fixture.file, fixture.project(), &tuned, &[DrcCode::Clearance, DrcCode::ShortingItems, DrcCode::TracksCrossing, DrcCode::LengthOutOfRange]), []);
 }
@@ -217,14 +218,15 @@ fn a_net_of_pic_programmer_is_tuned_without_a_new_violation() {
     let started = std::time::Instant::now();
     let outcome = tune(&stripped, &inputs, &laid, net, &[window(min, max)], &Job::default()).unwrap();
     println!("{name}: tuned in {:?}", started.elapsed());
-    let Tuned::Reached { changes, length } = outcome else {
+    let Tuned::Reached { changes } = outcome else {
         match outcome {
-            Tuned::Short { length, reason } | Tuned::Long { length, reason } => panic!("{name}: {length}: {reason}"),
+            Tuned::Short { reason } | Tuned::Long { reason } => panic!("{name}: {reason}"),
             Tuned::Reached { .. } => unreachable!(),
         }
     };
-    assert!((min..=max).contains(&length), "{length} not in {min}..{max}");
     let tuned = with(&stripped, &changes);
+    let length = measure(&tuned, &file, project, &engine.design().rules_source(), net, &window(min, max)).unwrap();
+    assert!((min..=max).contains(&length), "{length} not in {min}..{max}");
     assert_eq!(drc_refilled(&file, project, &tuned, &CHECKS[..8]), before);
     assert_eq!(drc(&file, project, &tuned, &[DrcCode::LengthOutOfRange]), []);
     println!("{name}: {now} -> {length} nm");
@@ -345,15 +347,14 @@ fn each_from_to_window_of_a_net_is_met_on_its_own_segment() {
     let named = |rule: &str, min: i64, max: i64| Window { min: Some(min), max: Some(max), rule: rule.to_string() };
     let windows = [named("first", 17_500_000, 18_500_000), named("second", 21_500_000, 22_500_000)];
     let outcome = tune(fixture.board(), &fixture.inputs(), &laid, 1, &windows, &Job::default()).unwrap();
-    let Tuned::Reached { changes, length } = outcome else {
+    let Tuned::Reached { changes } = outcome else {
         match outcome {
-            Tuned::Short { length, reason } | Tuned::Long { length, reason } => panic!("{length}: {reason}"),
+            Tuned::Short { reason } | Tuned::Long { reason } => panic!("{reason}"),
             Tuned::Reached { .. } => unreachable!(),
         }
     };
     let tuned = with(fixture.board(), &changes);
     let lengths: Vec<i64> = windows.iter().map(|window| measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, window).unwrap()).collect();
-    assert_eq!(length, lengths[0]);
     assert!((17_500_000..=18_500_000).contains(&lengths[0]) && (21_500_000..=22_500_000).contains(&lengths[1]), "{lengths:?}");
     assert_eq!(drc(&fixture.file, fixture.project(), &tuned, &CHECKS), []);
 
@@ -370,6 +371,8 @@ fn a_length_rule_set_without_saving_is_the_tuning_target() {
         .apply_batch(&[super::super::pcb_tests::call("drc_rules.set", serde_json::json!({ "text": rules(29.5, 30.5) }))])
         .unwrap();
     let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
-    let Tuned::Reached { length, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
+    let Tuned::Reached { changes } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
+    let tuned = with(fixture.board(), &changes);
+    let length = measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(29_500_000, 30_500_000)).unwrap();
     assert!((29_500_000..=30_500_000).contains(&length), "{length}");
 }

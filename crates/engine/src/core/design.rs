@@ -107,6 +107,10 @@ impl RulesText {
 
 const PAD_BOXES_KEPT: usize = 8;
 
+pub(super) fn no_board() -> CommandError {
+    CommandError::Refused("the design has no board".to_string())
+}
+
 impl Design {
     pub fn snapshot(&self) -> Design {
         let mut copy = self.schematic_snapshot();
@@ -217,6 +221,14 @@ impl Design {
 
     pub fn loaded_board(&self) -> Result<&Board, CommandError> {
         self.board.as_ref().map(|(_, board)| &**board).ok_or_else(|| CommandError::Refused("the project has no board".to_owned()))
+    }
+
+    pub fn open_board(&self) -> Result<&Board, CommandError> {
+        self.board.as_ref().map(|(_, board)| &**board).ok_or_else(no_board)
+    }
+
+    pub fn open_connectivity(&self) -> Result<&ConnectivityData, CommandError> {
+        self.connectivity().ok_or_else(no_board)
     }
 
     pub fn schematic(&self) -> &Schematic {
@@ -870,8 +882,8 @@ impl Design {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenSettings {
-    pub page: crate::sch::screen::PageInfo,
-    pub title_block: crate::sch::screen::TitleBlock,
+    pub page: crate::drawing_sheet::PageInfo,
+    pub title_block: crate::drawing_sheet::TitleBlock,
     pub root_page: Option<String>,
 }
 

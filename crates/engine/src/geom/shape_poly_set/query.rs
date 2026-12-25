@@ -8,6 +8,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::seg::{Ecoord, Seg};
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_line_chain_base::report_hit;
 use crate::geom::stl_sort::sort_by;
 use crate::geom::util::ki_round_l;
 use crate::geom::vector2d::{ECOORD_MAX, V2, V2D};
@@ -92,16 +93,7 @@ impl ShapePolySet {
     pub fn collide_seg(&self, seg: &Seg, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
         let mut nearest = V2::ZERO;
         let dist_sq = self.squared_distance_to_seg(seg, if location.is_some() { Some(&mut nearest) } else { None });
-        if dist_sq == 0 || dist_sq < Seg::square(clearance) {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (dist_sq as f64).sqrt() as i32;
-            }
-            return true;
-        }
-        false
+        report_hit(dist_sq, Seg::square(clearance), nearest, actual, location)
     }
 
     pub fn collide_point(&self, p: V2, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
@@ -110,16 +102,7 @@ impl ShapePolySet {
         }
         let mut nearest = V2::ZERO;
         let dist_sq = self.squared_distance_nearest(p, false, if location.is_some() { Some(&mut nearest) } else { None });
-        if dist_sq == 0 || dist_sq < Seg::square(clearance) {
-            if let Some(l) = location {
-                *l = nearest;
-            }
-            if let Some(a) = actual {
-                *a = (dist_sq as f64).sqrt() as i32;
-            }
-            return true;
-        }
-        false
+        report_hit(dist_sq, Seg::square(clearance), nearest, actual, location)
     }
 
     pub fn collide_shape(
@@ -252,6 +235,33 @@ impl ShapePolySet {
         false
     }
 
+    fn nearest_segment(
+        &self,
+        polygon_index: i32,
+        mut nearest: Option<&mut V2>,
+        distance: impl Fn(&Seg) -> Ecoord,
+        nearest_point: impl Fn(&Seg) -> V2,
+    ) -> Ecoord {
+        let mut it = self.citerate_segments_with_holes_outline(polygon_index);
+        let mut min_distance = distance(&it.get(self));
+        if let Some(n) = nearest.as_deref_mut() {
+            *n = nearest_point(&it.get(self));
+        }
+        it.advance(self);
+        while it.valid() && min_distance > 0 {
+            let s = it.get(self);
+            let current_distance = distance(&s);
+            if current_distance < min_distance {
+                if let Some(n) = nearest.as_deref_mut() {
+                    *n = nearest_point(&s);
+                }
+                min_distance = current_distance;
+            }
+            it.advance(self);
+        }
+        min_distance
+    }
+
     pub fn squared_distance_to_polygon(&self, point: V2, polygon_index: i32, nearest: Option<&mut V2>) -> Ecoord {
         if self.contains_single(point, polygon_index, 1, false) {
             if let Some(n) = nearest {
@@ -259,25 +269,7 @@ impl ShapePolySet {
             }
             return 0;
         }
-        let mut nearest = nearest;
-        let mut it = self.citerate_segments_with_holes_outline(polygon_index);
-        let mut min_distance = it.get(self).squared_distance(point);
-        if let Some(n) = nearest.as_deref_mut() {
-            *n = it.get(self).nearest_point(point);
-        }
-        it.advance(self);
-        while it.valid() && min_distance > 0 {
-            let s = it.get(self);
-            let current_distance = s.squared_distance(point);
-            if current_distance < min_distance {
-                if let Some(n) = nearest.as_deref_mut() {
-                    *n = s.nearest_point(point);
-                }
-                min_distance = current_distance;
-            }
-            it.advance(self);
-        }
-        min_distance
+        self.nearest_segment(polygon_index, nearest, |s| s.squared_distance(point), |s| s.nearest_point(point))
     }
 
     pub fn squared_distance_to_polygon_seg(&self, segment: &Seg, polygon_index: i32, nearest: Option<&mut V2>) -> Ecoord {
@@ -293,25 +285,7 @@ impl ShapePolySet {
         if contours.iter().map(|chain| chain.segment_count().max(1)).sum::<i32>() >= PRUNED_FROM_SEGMENTS {
             return squared_distance_pruned(contours, segment, nearest);
         }
-        let mut nearest = nearest;
-        let mut it = self.citerate_segments_with_holes_outline(polygon_index);
-        let mut min_distance = it.get(self).squared_distance_seg(segment);
-        if let Some(n) = nearest.as_deref_mut() {
-            *n = it.get(self).nearest_point_seg(segment);
-        }
-        it.advance(self);
-        while it.valid() && min_distance > 0 {
-            let s = it.get(self);
-            let current_distance = s.squared_distance_seg(segment);
-            if current_distance < min_distance {
-                if let Some(n) = nearest.as_deref_mut() {
-                    *n = s.nearest_point_seg(segment);
-                }
-                min_distance = current_distance;
-            }
-            it.advance(self);
-        }
-        if min_distance < 0 { 0 } else { min_distance }
+        self.nearest_segment(polygon_index, nearest, |s| s.squared_distance_seg(segment), |s| s.nearest_point_seg(segment)).max(0)
     }
 
     pub fn squared_distance_nearest(&self, point: V2, _outline_only: bool, nearest: Option<&mut V2>) -> Ecoord {

@@ -1,4 +1,3 @@
-use kelvin_engine::core::Call;
 use kelvin_engine::fab::stackup::Preset;
 use serde_json::Value;
 
@@ -17,7 +16,7 @@ pub(super) fn show(s: &mut State, args: Value) {
         if !applied && answer.reply == Reply::Ok {
             let mut args = args;
             args["apply"] = Value::Bool(true);
-            s.engine_call(Call { command: "fab.apply_house".to_owned(), args });
+            s.run_command("fab.apply_house", args);
         }
     })
     .html(&confirm::html_lines(&lines.join("\n")))

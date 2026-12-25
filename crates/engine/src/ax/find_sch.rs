@@ -18,7 +18,7 @@ use crate::sch::pin_type_token;
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
-use super::find::{Candidate, Cell, DEFAULT_RADIUS_MM, Filter, Glob, Place, Query, Target, net_matches};
+use super::find::{Candidate, Cell, Filter, Glob, Place, Query, Target, net_matches};
 use super::geometry::segment_box_distance;
 use super::names::Names;
 use super::{mm, sch_mm};
@@ -67,12 +67,8 @@ fn sch_iu(mm: f64) -> i32 {
 
 fn sch_filter<'a>(engine: &Engine, names: &Names, query: &'a Query) -> Result<Filter<'a>, AxError> {
     let area = query.area.map(|[x1, y1, x2, y2]| Box2I::by_corners(V2::new(sch_iu(x1.min(x2)), sch_iu(y1.min(y2))), V2::new(sch_iu(x1.max(x2)), sch_iu(y1.max(y2)))));
-    let near = match &query.near {
-        Some(place) => {
-            let radius = query.radius.unwrap_or(DEFAULT_RADIUS_MM);
-            if !(radius >= 0.0) {
-                return Err(AxError::argument("radius", "the radius is a distance in mm, 0 or more", "pass radius: 5 for 5 mm"));
-            }
+    let near = match query.reach()? {
+        Some((place, radius)) => {
             let radius_iu = (radius * 10_000.0).round() as i64;
             let boxes = match place {
                 Place::Point([x, y]) => vec![Box2I::by_corners(V2::new(sch_iu(*x), sch_iu(*y)), V2::new(sch_iu(*x), sch_iu(*y)))],
@@ -106,7 +102,6 @@ fn sch_filter<'a>(engine: &Engine, names: &Names, query: &'a Query) -> Result<Fi
             };
             Some((Target { boxes, own_part: None, own_net: None, own_items: HashSet::new() }, radius_iu))
         }
-        None if query.radius.is_some() => return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it")),
         None => None,
     };
     Ok(Filter { reference: query.reference.as_deref().map(Glob), value: query.value.as_deref().map(Glob), net: query.net.as_deref().map(Glob), layer: None, area, near })

@@ -15,7 +15,7 @@ use crate::sch::screen::SchItem;
 
 use super::check::Totals;
 use super::error::{AxError, Fault};
-use super::find::{Cell, copper_layers};
+use super::find::{Cell, copper_layers, hull};
 use super::names::{Names, id_of, item_name, pad_label, shown_net};
 use super::{Hint, mm, sch_mm};
 
@@ -274,18 +274,7 @@ fn is_power(symbol: &crate::sch::symbol::Symbol) -> bool {
 pub fn outline(board: &Board) -> Option<Box2I> {
     let footprint_edges = board.footprints.iter().flat_map(|footprint| footprint.drawings.iter().map(move |drawing| (Some(&**footprint), drawing)));
     let edges = board.drawings.iter().map(|drawing| (None, drawing)).chain(footprint_edges).filter(|(_, drawing)| drawing.layer() == EDGE_CUTS);
-    let mut bbox: Option<Box2I> = None;
-    for (footprint, drawing) in edges {
-        if let (Drawing::Shape(_), Some(item)) = (drawing, drawing_bbox(board, footprint, drawing)) {
-            match bbox.as_mut() {
-                Some(bbox) => {
-                    bbox.merge(&item);
-                }
-                None => bbox = Some(item),
-            }
-        }
-    }
-    bbox
+    hull(edges.filter(|(_, drawing)| matches!(drawing, Drawing::Shape(_))).filter_map(|(footprint, drawing)| drawing_bbox(board, footprint, drawing)))
 }
 
 #[derive(Debug, Clone, Serialize)]

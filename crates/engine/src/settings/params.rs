@@ -300,10 +300,8 @@ impl<T: ParamValue> Spec for Param<T> {
         match json::at(doc, &self.path) {
             Some(json) => match T::from_json(json) {
                 Some(mut value) => {
-                    if let Some((min, max)) = &self.limits {
-                        if value.outside(min, max) {
-                            value = self.default.clone();
-                        }
+                    if let Some((min, max)) = &self.limits && value.outside(min, max) {
+                        value = self.default.clone();
                     }
                     if self.reset_if_empty && value.is_empty_list() {
                         value = self.default.clone();
@@ -412,10 +410,8 @@ impl Spec for ParamScaled {
             None => {}
         }
         let mut value = ki_round(file_value * self.inv_scale);
-        if let Some((min, max)) = self.limits {
-            if value > max || value < min {
-                value = self.default;
-            }
+        if let Some((min, max)) = self.limits && (value > max || value < min) {
+            value = self.default;
         }
         *field = value;
     }

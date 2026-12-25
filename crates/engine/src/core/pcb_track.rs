@@ -43,7 +43,7 @@ pub(super) const ADD_TRACK: CommandDef = CommandDef {
         ArgDef::new("width", ArgKind::Integer, WIDTH_DOC),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.SingleTrack"],
-    run: add_track,
+    run: |commit, args| place_track(commit, args, None),
 };
 
 pub(super) const ADD_TRACK_ARC: CommandDef = CommandDef {
@@ -180,6 +180,10 @@ fn split_adjacent_segment(commit: &mut Commit, track: &Track, at: V2) -> Result<
     if track.mid.is_some() || at == track.start || at == track.end {
         return Ok(());
     }
+    split_track(commit, track, at)
+}
+
+pub(super) fn split_track(commit: &mut Commit, track: &Track, at: V2) -> Result<(), CommandError> {
     commit.modify(DocId::Board, track.uuid, |item| {
         if let Item::Board(BoardItem::Track(BoardTrack::Track(track))) = item {
             track.end = at;
@@ -210,12 +214,12 @@ fn place_track(commit: &mut Commit, args: &Args, mid: Option<V2>) -> Result<(), 
             .ok_or_else(|| CommandError::argument("width", format!("{width} is not a track width")))?,
         None => import_track_width(board, commit.project(), start_item, layer, start)?,
     };
-    let split_track = |item: Option<Picked>| match item {
+    let picked_track = |item: Option<Picked>| match item {
         Some(Picked::Track(track)) => Some(track.clone()),
         _ => None,
     };
-    let start_split = split_track(start_item);
-    let end_split = split_track(pick_single_item(board, end, layer, net).filter(|item| item.net() == net));
+    let start_split = picked_track(start_item);
+    let end_split = picked_track(pick_single_item(board, end, layer, net).filter(|item| item.net() == net));
     let track = Track {
         start,
         mid,
@@ -238,10 +242,6 @@ fn place_track(commit: &mut Commit, args: &Args, mid: Option<V2>) -> Result<(), 
         split_adjacent_segment(commit, &track, end)?;
     }
     Ok(())
-}
-
-fn add_track(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    place_track(commit, args, None)
 }
 
 fn add_track_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

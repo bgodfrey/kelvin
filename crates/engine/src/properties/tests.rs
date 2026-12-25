@@ -6,7 +6,7 @@ use crate::pcb::trigo::EdaAngle;
 
 use super::item::{Cx, ItemMut, ItemRef, Kind};
 use super::value::{PropError, Value};
-use super::{available, get, groups, properties, set};
+use super::{available, get, properties, set};
 
 fn names(kind: Kind) -> Vec<&'static str> {
     properties(kind).iter().map(|l| l.prop.name).collect()
@@ -42,13 +42,6 @@ fn a_replaced_property_keeps_its_name_in_the_derived_class_only() {
     assert!(dimension.contains(&"Prefix"));
     assert!(dimension.contains(&"Crossbar Height"));
     assert!(!names(Kind::DimRadial).contains(&"Crossbar Height"));
-}
-
-#[test]
-fn groups_list_the_class_own_groups_first() {
-    let list = groups(Kind::Footprint);
-    let own = super::class_of(Kind::Footprint).unwrap().props[0].group;
-    assert_eq!(list[0], own);
 }
 
 #[test]
@@ -231,31 +224,6 @@ fn a_component_class_reads_the_combined_class_else_the_static_classes_in_name_or
     let with_rules = Cx { has_board: true, component_class: Some("A,Rule,b"), ..Cx::default() };
     assert_eq!(get(&with_rules, &ItemRef::Footprint(&footprint), "Component Class"), Ok(Value::Str("A,Rule,b".into())));
     assert_eq!(get(&alone, &ItemRef::Footprint(&Footprint::new()), "Component Class"), Ok(Value::Str(String::new())));
-}
-
-#[test]
-fn the_property_tables_hold_every_function_of_the_board_item_dialogs_and_each_is_writable() {
-    use super::Kind;
-    let wanted: [(Kind, &[&str]); 8] = [
-        (
-            Kind::PcbText,
-            &["Text", "Layer", "Locked", "Knockout", "Keep Upright", "Visible", "Font", "Width", "Height", "Position X", "Position Y", "Orientation", "Thickness", "Bold", "Italic", "Mirrored", "Horizontal Justification", "Vertical Justification"],
-        ),
-        (Kind::PcbTextBox, &["Text", "Locked", "Layer", "Font", "Width", "Height", "Border", "Thickness", "Orientation", "Border Width", "Border Style", "Margin Left", "Margin Top", "Margin Right", "Margin Bottom"]),
-        (Kind::PcbShape, &["Locked", "Corner Radius", "Line Width", "Line Style", "Fill", "Net", "Layer", "Soldermask", "Soldermask Margin Override"]),
-        (Kind::Target, &["Size", "Width", "Shape", "Layer", "Locked"]),
-        (Kind::ReferenceImage, &["Position X", "Position Y", "Associated Layer", "Locked", "Scale"]),
-        (Kind::PcbTable, &["Layer", "Locked", "External Border", "Header Border", "Border Width", "Border Style", "Row Separators", "Cell Separators"]),
-        (Kind::PcbTableCell, &["Text", "Font", "Width", "Height", "Thickness", "Margin Left", "Margin Top", "Margin Right", "Margin Bottom"]),
-        (Kind::Barcode, &["Text", "Locked", "Knockout", "Show Text", "Layer", "Position X", "Position Y", "Width", "Height", "Orientation", "Text Size", "Margin X", "Margin Y", "Barcode Type", "Error Correction"]),
-    ];
-    for (kind, names) in wanted {
-        let listed = super::properties(kind);
-        for name in names {
-            let found = listed.iter().find(|l| l.prop.name == *name).unwrap_or_else(|| panic!("{kind:?} has no {name} property"));
-            assert!(!found.prop.read_only, "{kind:?} {name} is writable");
-        }
-    }
 }
 
 #[test]

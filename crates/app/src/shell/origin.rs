@@ -85,7 +85,7 @@ impl State {
 
     pub fn board_origin_transforms(&self) -> OriginTransforms {
         let settings = &self.ui.pcbnew;
-        let design = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &board.design);
+        let design = self.board().map(|board| &board.design);
         let origin = match (settings.pcb_display_origin_mode, design) {
             (1, Some(design)) => design.aux_origin,
             (2, Some(design)) => design.grid_origin,

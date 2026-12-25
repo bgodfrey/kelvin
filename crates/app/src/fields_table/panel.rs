@@ -5,12 +5,12 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconBut
 
 use super::presets::Preset;
 use super::{Column, FieldsTable, table};
+use crate::cells::{self, AddField, ROW_H};
 use crate::shell::chrome::{Cut, group_label};
 use crate::shell::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const SIDE_W: f32 = 300.0;
-const ROW_H: f32 = 28.0;
 
 fn field_row(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
     let k = &t.kit;
@@ -25,22 +25,8 @@ fn field_row(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
         .build(k)
         .key(format!("fields-group-{at}"))
         .label(format!("Group by {}", column.label));
-    let name = row()
-        .key(format!("fields-field-{at}"))
-        .grow(1.0)
-        .min_w(0.0)
-        .h(ROW_H - 4.0)
-        .px(4.0)
-        .items_center()
-        .radius(radius::TIP)
-        .hover(c.hover).press(c.pressed)
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("button")
-        .label(format!("Edit field {}", column.label))
+    let name = cells::field_name(format!("fields-field-{at}"), &column.label, c)
         .help(if selected { "Close the field." } else { "Rename, relabel, reorder or remove this field." })
-        .motion(motion::FAST)
-        .child(Cut::Tail.text(column.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))
         .on_press(move |s: &mut State| s.fields_table_select_field(at));
     let line = row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().radius(radius::TIP).hover(c.hover).press(c.pressed).child(show).child(name).child(group);
     let body = col().child(line);
@@ -125,29 +111,17 @@ fn detail(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
 }
 
 fn add_field(t: &FieldsTable, c: &Colors) -> El {
-    let k = &t.kit;
-    let input = TextInput::new(&t.new_field)
-        .width(None)
-        .label("New field name")
-        .placeholder("New field name")
-        .text_style(ty::LABEL)
-        .height(ROW_H)
-        .invalid(t.new_error.is_some())
-        .on_edit(|s: &mut State| &mut table(s).new_field)
-        .on_change(|s: &mut State, _| table(s).new_error = None)
-        .on_submit(|s: &mut State, tx| s.fields_table_add_field(tx))
-        .build(k)
-        .key("fields-new");
-    let button = Button::new("Add field")
-        .control_size(ControlSize::Regular)
-        .icon(&icons::ADD)
-        .disabled(t.new_field.text.is_empty())
-        .help("Every symbol gets the field, and the column shows in the table.")
-        .on_press_tx(|s: &mut State, tx| s.fields_table_add_field(tx))
-        .build(k)
-        .key("fields-add");
-    let error = t.new_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
-    col().px(space::ROW_PAD).py(8.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(button)).children(error)
+    let add = AddField {
+        key: "fields",
+        edit: &t.new_field,
+        error: t.new_error.as_deref(),
+        disabled: t.new_field.text.is_empty(),
+        help: "Every symbol gets the field, and the column shows in the table.",
+        field: |s| &mut table(s).new_field,
+        changed: |s| table(s).new_error = None,
+        add: |s, tx| s.fields_table_add_field(tx),
+    };
+    cells::add_field(&t.kit, add, c)
 }
 
 fn include(t: &FieldsTable, c: &Colors) -> El {

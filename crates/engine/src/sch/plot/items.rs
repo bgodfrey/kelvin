@@ -10,7 +10,7 @@ use crate::geom::{V2, V2L};
 use crate::kiid::Kiid;
 use crate::sch::common::{Color, LineStyle, Stroke};
 use crate::sch::items::{Bitmap, BusEntry, Junction, Line, LineLayer, NoConnect};
-use crate::sch::line_hop::{build_wire_with_hop_shape, wire_pieces, WirePiece};
+use crate::sch::hop_over::{build_wire_with_hop_shape, HopPiece};
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
@@ -74,19 +74,18 @@ pub fn plot_line_with_hops<'a>(plotter: &mut dyn Plotter, line: &Line, overlappi
     let line_width = effective_pen_width(line_pen_width(line, ctx), ctx.render);
     plotter.set_current_line_width(line_width, None);
     let arc_radius = ctx.settings.default_line_width as f64 * ctx.settings.hop_over_scale();
-    let wire_shape = build_wire_with_hop_shape(line, overlapping, arc_radius);
     let resolved = line_color(line, ctx);
     let color = Color { r: resolved.r, g: resolved.g, b: resolved.b, a: resolved.a };
     let style = line_style(line, ctx);
     let unconnected = Connectivity { default_net_class: ctx.connectivity.default_net_class.clone(), items: HashMap::new() };
     let unconnected_ctx = PlotContext { connectivity: &unconnected, ..*ctx };
-    for piece in wire_pieces(&wire_shape) {
+    for piece in build_wire_with_hop_shape(line, overlapping, arc_radius) {
         match piece {
-            WirePiece::Segment(start, end) => {
+            HopPiece::Segment { start, end } => {
                 let copy = Line { start, end, stroke: Stroke { color, style, ..line.stroke }, ..line.clone() };
                 plot_line(plotter, &copy, false, &unconnected_ctx);
             }
-            WirePiece::Arc(start, mid, end) => {
+            HopPiece::Arc { start, mid, end } => {
                 let mut arc = Shape::new(ShapeKind::Arc, Kiid::NIL);
                 arc.stroke = Stroke { width: line_width, style: LineStyle::Solid, color };
                 arc.set_arc_geometry(start, mid, end);

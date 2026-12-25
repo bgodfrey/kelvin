@@ -7,6 +7,7 @@ use std::{env, fs, thread};
 
 use serde_json::{Value, json};
 
+use crate::fs_util::copy_tree;
 use crate::frame_times::{self, Action};
 
 const BENCH_BOARDS: &str = "C:/kelvin-build/bench/boards";
@@ -165,14 +166,14 @@ fn prepare(boards: &[&str], work: &Path) -> Result<Vec<PathBuf>, String> {
         let bench = Path::new(BENCH_BOARDS).join(board);
         if !bench.exists() {
             let partial = Path::new(BENCH_BOARDS).join(format!("{board}.partial-{}", std::process::id()));
-            crate::fs_util::copy_tree(&reference.join(board), &partial).map_err(|error| error.to_string())?;
+            copy_tree(&reference.join(board), &partial).map_err(|error| error.to_string())?;
             if fs::rename(&partial, &bench).is_err() {
                 let _ = fs::remove_dir_all(&partial);
             }
         }
         let copy = work.join("boards").join(board);
         let _ = fs::remove_dir_all(&copy);
-        crate::fs_util::copy_tree(&bench, &copy).map_err(|error| error.to_string())?;
+        copy_tree(&bench, &copy).map_err(|error| error.to_string())?;
         let project = fs::read_dir(&copy)
             .map_err(|error| format!("cannot read {}: {error}", copy.display()))?
             .flatten()

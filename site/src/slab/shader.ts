@@ -74,7 +74,7 @@ vec3 heatColor(float h) {
   return c;
 }
 
-float heatOf(vec2 tm, vec2 dpos, bool nearPtr) {
+float heatOf(vec2 tm) {
   float a = tm.x;
   bool rail = tm.y > 199.5;
   bool steel = tm.y > 99.5 && !rail;
@@ -89,9 +89,9 @@ float heatOf(vec2 tm, vec2 dpos, bool nearPtr) {
       if (back >= 0.0 && back < uRail.z * 8.0) h = uRail.w * exp(-back / uRail.z);
     }
   } else if (a > 0.0005 && uFlags.x > 0.5) {
-    float cool = smoothstep(uDone[g], uDone[g] + 1.9, uTime);
+    float cool = smoothstep(uDone[g], uDone[g] + 1.05, uTime);
     if (cool < 0.999) {
-      float run = age < 4.5 ? exp(-age / 0.5) : 0.0;
+      float run = age < 4.5 ? exp(-age / 0.31) : 0.0;
       float hold = uHold[g];
       h = max(run, hold) * (1.0 - cool) * (1.0 - uCool);
     }
@@ -99,11 +99,6 @@ float heatOf(vec2 tm, vec2 dpos, bool nearPtr) {
   if (!rail && a > 0.0005 && uFlags.x > 0.5) {
     float p = uPulse[g];
     if (p > a && p - a < 1.8) h = max(h, exp(-(p - a) / 0.20) * smoothstep(0.0, 0.05, p - a));
-  }
-  if (nearPtr) {
-    vec2 d = (dpos - uPtr.xy) * vec2(1.0, uTexSize.y / uTexSize.x);
-    float d2 = dot(d, d);
-    if (d2 < 0.03) h = max(h, uPtr.z * 0.55 * exp(-d2 / 0.0035));
   }
   return h;
 }
@@ -114,27 +109,26 @@ float presentOf(vec2 tm) {
   return smoothstep(0.0, 0.035, (tm.y > 199.5 ? uRail.y : uTime) - tm.x);
 }
 
-float glowHeat(vec2 uv, bool nearPtr) {
+float glowHeat(vec2 uv) {
   vec2 r = vec2(14.0) / uTexSize;
   float s = 0.0;
   for (int i = 0; i < 8; i++) {
     vec2 q = uv + GLOW_DIRS[i] * r;
     vec2 tm = timAt(ivec2(floor(q * uTimSize)));
-    s += heatOf(tm, q, nearPtr) * presentOf(tm);
+    s += heatOf(tm) * presentOf(tm);
   }
   return s * 0.125;
 }
 
-vec3 envMap(vec3 r, vec2 at) {
+float studio(vec3 r, vec2 at) {
   vec2 q = r.xy + at;
-  float dome = smoothstep(-1.0, 1.0, dot(q, vec2(-0.55, -0.83)));
+  float sky = smoothstep(-0.9, 0.85, dot(q, vec2(-0.34, -0.94)));
   float s = dot(q, vec2(0.80, 0.60));
-  float u1 = (fract(s / 1.1 + 0.35) - 0.5) * 1.1;
-  float u2 = (fract(s / 0.7 + 0.10) - 0.5) * 0.7;
-  float band = exp(-u1 * u1 / 0.05);
-  float thin = exp(-u2 * u2 / 0.014);
-  float rim = smoothstep(0.45, 1.0, dot(r.xy, vec2(-0.55, -0.83)));
-  return vec3(0.36 + 0.16 * dome + 0.34 * band + 0.10 * thin + 0.30 * rim * rim);
+  float key = exp(-pow(abs(s + 0.23) * 5.7, 2.0));
+  float flag = exp(-pow(abs(s - 0.11) * 6.0, 2.0));
+  float strip = exp(-pow(abs(s - 0.38) * 16.0, 2.0));
+  float rim = smoothstep(0.56, 0.97, dot(r.xy, vec2(-0.55, -0.83)));
+  return 0.39 + 0.21 * sky + 0.26 * key + 0.16 * strip - 0.16 * flag + 0.42 * rim;
 }
 
 void main() {
@@ -147,15 +141,10 @@ void main() {
   float grain = (hash(px * 0.71 + 3.1) - 0.5) * 0.012
               + (fbm(px * 0.035) - 0.5) * 0.016
               + (fbm(px * 0.004 + 9.0) - 0.5) * 0.012;
-  vec3 ceramic = vec3(0.931, 0.931, 0.935) * shade + grain;
+  vec3 ceramic = vec3(0.965, 0.965, 0.961) * shade + grain * 0.72;
   ceramic = mix(ceramic, ceramic * vec3(0.985, 0.992, 1.0), clamp(1.0 - shade, 0.0, 1.0));
 
-  bool nearPtr = false;
-  if (uPtr.z > 0.005) {
-    vec2 dp = (uv - uPtr.xy) * vec2(1.0, uTexSize.y / uTexSize.x);
-    nearPtr = dot(dp, dp) < 0.04;
-  }
-  bool anyHeat = uFlags.x > 0.5 || uFlags.y > 0.5 || nearPtr;
+  bool anyHeat = uFlags.x > 0.5 || uFlags.y > 0.5;
   vec3 col = ceramic;
 
   if (mask > 0.001 || anyHeat) {
@@ -176,11 +165,11 @@ void main() {
 
       float age = (tn.y > 199.5 ? uRail.y : uTime) - arr;
       float present = arr > 1e5 ? 0.0 : (arr < 0.0005 ? 1.0 : smoothstep(0.0, 0.035, age));
-      float heat = anyHeat ? heatOf(tm, uv, nearPtr) : 0.0;
+      float heat = anyHeat ? heatOf(tm) : 0.0;
 
       if (maybeGlow) {
         float nearHot = heat * present;
-        if (dOut > 0.0) nearHot = mix(nearHot, glowHeat(uv, nearPtr), smoothstep(0.0, 6.0, dOut));
+        if (dOut > 0.0) nearHot = mix(nearHot, glowHeat(uv), smoothstep(0.0, 6.0, dOut));
         if (nearHot > 0.002) {
           float win = clamp(1.0 - dOut / 88.0, 0.0, 1.0);
           float glow = pow(nearHot, 1.3) * exp(-dOut / (5.0 + 15.0 * nearHot)) * win;
@@ -209,18 +198,21 @@ void main() {
           if (nl > 0.94) nxy *= sqrt(0.94 / nl);
           vec3 N = vec3(nxy, sqrt(1.0 - dot(nxy, nxy)));
           vec3 R = reflect(vec3(0.0, 0.0, -1.0), N);
-          vec2 shift = vec2(0.0, clamp(sp.y - 0.5, -1.0, 1.0) * 0.16) + (uPtr.xy - uv) * vec2(1.0, uTexSize.y / uTexSize.x) * 0.55 * uPtr.z;
+          vec2 shift = vec2(0.0, clamp(sp.y - 0.5, -1.0, 1.0) * 0.16) + (uPtr.xy - uv) * vec2(1.0, uTexSize.y / uTexSize.x) * 0.18 * uPtr.z;
           float scratch = (hash(vec2(floor(px.y * 1.3), 7.0)) - 0.5) * 0.045 + (vnoise(vec2(px.x * 0.02, px.y * 0.9)) - 0.5) * 0.045;
           vec2 at = (sp - 0.5) * vec2(1.1, 1.1 * uView) + vec2(shift.x, shift.y * 2.2 + scratch);
-          vec3 env = envMap(R, at);
+          float rough = (vnoise(vec2(px.x * 0.007, px.y * 0.82)) - 0.5)
+                      + 0.35 * (vnoise(vec2(px.x * 0.03, px.y * 0.47)) - 0.5);
+          float env = studio(R, at + vec2(0.0, rough * 0.06));
           float wallOcc = mix(clamp(0.50 + 0.55 * shade, 0.72, 1.12), 1.0, smoothstep(0.0, 3.6, sd));
-          float lit = env.r + (hash(vec2(floor(px.y * 1.3), 3.0)) - 0.5) * 0.022;
+          float lit = env + rough * (0.08 + 0.04 * core) + (hash(floor(px)) - 0.5) * 0.018;
           vec3 cold = mix(vec3(0.34, 0.14, 0.08), vec3(0.60, 0.29, 0.17), smoothstep(0.12, 0.30, lit));
-          cold = mix(cold, vec3(0.80, 0.46, 0.29), smoothstep(0.28, 0.48, lit));
+          cold = mix(cold, vec3(0.79, 0.43, 0.26), smoothstep(0.28, 0.48, lit));
           cold = mix(cold, vec3(0.95, 0.65, 0.48), smoothstep(0.48, 0.70, lit));
           cold = mix(cold, vec3(1.0, 0.82, 0.68), smoothstep(0.70, 0.92, lit));
           cold = mix(cold, vec3(1.0, 0.93, 0.86), smoothstep(0.92, 1.25, lit));
-          cold *= wallOcc;
+          float fresnel = pow(1.0 - N.z, 3.0);
+          cold = mix(cold, vec3(1.0, 0.88, 0.73), fresnel * 0.72) * wallOcc;
 
           vec3 copper = cold;
           if (heat > 0.02) {
@@ -228,11 +220,11 @@ void main() {
             float edgeCool = (1.0 - inner) * 0.16 + (1.0 - core) * 0.07;
             float h2 = clamp(heat + (flow - 0.5) * 0.10 * mol - edgeCool * smoothstep(0.05, 0.5, heat) * (1.0 - smoothstep(0.85, 1.0, heat)), 0.0, 1.0);
             vec3 hot = heatColor(h2) * (0.80 + 0.30 * N.z);
-            hot += vec3(1.0, 0.90, 0.70) * max(env.r - 0.85, 0.0) * (0.22 + 0.16 * mol) + vec3(0.9, 0.5, 0.2) * (env.r - 0.6) * 0.10;
+            hot += vec3(1.0, 0.90, 0.70) * max(env - 0.85, 0.0) * (0.22 + 0.16 * mol) + vec3(0.9, 0.5, 0.2) * (env - 0.6) * 0.10;
             float streak = smoothstep(0.52, 0.80, fbm(vec2(px.x * 0.0045 - uClock * 0.22, px.y * 0.028 + 3.0)));
             hot += vec3(1.0, 0.78, 0.46) * streak * 0.14 * mol * inner;
             hot *= mix(0.78, 1.0, smoothstep(0.0, 2.6, sd));
-            float hotMix = smoothstep(0.02, 0.26, heat);
+            float hotMix = smoothstep(0.07, 0.48, heat);
             copper = mix(cold, hot, hotMix);
             copper += vec3(1.0, 0.9, 0.7) * pow(heat, 3.0) * 0.30;
           }

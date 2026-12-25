@@ -6,7 +6,7 @@ use kelvin_engine::sch::{pin_shape_token, pin_type_token};
 use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, subject_line};
+use crate::dialogs::{Control, Dialog, Values, given, subject_line};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_alternates::{AlternatesDraft, Alternate, SECTION, sync_from_fields};
@@ -67,24 +67,16 @@ fn pin_changed(form: &mut Form, name: &str) {
 }
 
 pub static PIN_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Pin Properties",
     command: "lib_pin.set",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown: pin_shown,
     changed: pin_changed,
-    key: title_key,
-    check: no_check,
     apply: "Save pin changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn selected_pin(s: &State) -> Option<(String, String, Pin)> {
@@ -139,11 +131,7 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("id".to_owned(), json!(form.ids.first()));
     args.insert("library".to_owned(), json!(pooled(0)));
     args.insert("symbol".to_owned(), json!(pooled(1)));
-    for name in ["name", "number", "type", "shape", "orientation", "length", "name_size", "number_size", "visible"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(given(values, ["name", "number", "type", "shape", "orientation", "length", "name_size", "number_size", "visible"]));
     let coordinate = |name: &str| values.get(name).and_then(Value::as_i64).unwrap_or(0);
     args.insert("at".to_owned(), json!([coordinate("x"), coordinate("y")]));
     for (name, all, slot) in [("unit", "all_units", 2), ("body_style", "all_body_styles", 3)] {

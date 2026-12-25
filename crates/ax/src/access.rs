@@ -57,6 +57,8 @@ impl Access {
             let args = &step["args"];
             let needed = if kelvin_engine::core::project::find_project_op(name).is_some() {
                 project_needs(name, args, project)
+            } else if !preview && crate::dsn_file::names_file(name, args) {
+                Level::Project
             } else if let Some(op) = operation(name) {
                 let level = level_for(&op, args);
                 if preview && level <= Level::Design {
@@ -121,6 +123,9 @@ impl Access {
                 let Some(op) = operation(name) else { return Ok(()) };
                 let mut calls = [Call { command: name.to_owned(), args: args["args"].clone() }];
                 self.level.require(level_for(&op, &calls[0].args), &calls[0].command)?;
+                if !args["write"].is_null() {
+                    self.level.require(Level::Project, &calls[0].command)?;
+                }
                 if calls[0].args["copy_models"] == true {
                     self.level.require(Level::All, &calls[0].command)?;
                 }

@@ -221,23 +221,6 @@ pub fn check_no_next_nodes(parent: &XNode, index: usize, log: &mut Log) {
     }
 }
 
-pub fn get_number_of_child_nodes(node: &XNode) -> i64 {
-    node.children.len() as i64
-}
-
-pub fn get_number_of_steps_for_reporting(root: &XNode, sub_node_children_to_count: &[&str]) -> i64 {
-    let mut retval = 0;
-    for level1 in &root.children {
-        for name in sub_node_children_to_count {
-            if level1.name == *name {
-                retval += get_number_of_child_nodes(level1);
-            }
-        }
-        retval += 1;
-    }
-    retval
-}
-
 pub fn insert_first<K: Ord, V>(map: &mut std::collections::BTreeMap<K, V>, key: K, value: V) {
     map.entry(key).or_insert(value);
 }

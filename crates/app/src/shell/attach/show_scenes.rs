@@ -6,7 +6,7 @@ use super::{State, View};
 
 fn shown(s: &mut State, args: Value) -> Option<Value> {
     let (tx, answer) = channel();
-    s.show_in_window(args, tx);
+    s.show_in_window(args, tx.into());
     let canvas = s.ui.view.canvas();
     s.canvases[canvas].land();
     answer.recv().ok()?.ok()

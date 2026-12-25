@@ -13,6 +13,7 @@ use crate::pcb::expr::item::{ItemId, all_items, each_item};
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
+use super::find::hull;
 use super::names::{Names, lone_box, design_uuid_name, id_of, item_name, sch_instance_name, uuid_name};
 use super::reference::unknown_name;
 use super::units::{Measure, SCH_NM, length, measure, raw_integer};
@@ -481,13 +482,7 @@ fn touched(before: &Before, engine: &Engine, diff: &Diff) -> Option<Box2I> {
         let names = engine.ax().names;
         boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
     }
-    hull(boxes)
-}
-
-fn hull(boxes: Vec<Box2I>) -> Option<Box2I> {
-    let mut all = boxes.into_iter();
-    let first = all.next()?;
-    Some(all.fold(first, |mut hull, bbox| *hull.merge(&bbox)).inflated_by(TOUCHED_MARGIN_NM))
+    Some(hull(boxes.into_iter())?.inflated_by(TOUCHED_MARGIN_NM))
 }
 
 pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
@@ -504,7 +499,7 @@ pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
         });
     }
     boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
-    hull(boxes)
+    Some(hull(boxes.into_iter())?.inflated_by(TOUCHED_MARGIN_NM))
 }
 
 fn box_json(area: Box2I) -> Value {

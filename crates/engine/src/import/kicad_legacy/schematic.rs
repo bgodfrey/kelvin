@@ -2,6 +2,7 @@
 // loadPageSettings, loadSheet, loadBitmap, loadJunction, loadNoConnect, loadWire, loadBusEntry, loadText, loadBusAlias),
 // sch_io_kicad_legacy_helpers.cpp (parseHex, parseDouble) and eeschema/sch_sheet.cpp (AutoplaceFields).
 
+use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::font::text::pen_size_for_bold;
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -15,7 +16,7 @@ use crate::sch::legacy_lib::helpers::{
     LegacyLibError, LineReader, R, first, from_utf8, is_eol, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string,
     skip_space, str_compare,
 };
-use crate::sch::screen::{PageInfo, PageType, SchItem, Screen, TitleBlock};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::{Sheet, SheetSide};
 use crate::sch::text::Text;
 
@@ -215,11 +216,11 @@ impl<'a> SchReader<'a> {
     fn load_page_settings(&mut self, screen: &mut Screen, line: &'a [u8]) -> R<()> {
         let line = str_compare("$Descr", line).expect("the caller matched $Descr");
         let (name, line) = parse_unquoted_string(&self.reader, line, false)?;
-        let Some(kind) = PageType::parse(&name) else { return self.reader.error("invalid page size", line) };
-        let mut page = PageInfo::new(kind);
+        let Some(kind) = PageSizeType::from_name(&name) else { return self.reader.error("invalid page size", line) };
+        let mut page = PageInfo::with_user_size(kind);
         let (width, line) = parse_int(&self.reader, line)?;
         let (height, line) = parse_int(&self.reader, line)?;
-        if kind == PageType::User {
+        if kind == PageSizeType::User {
             for (value, is_width) in [(width, true), (height, false)] {
                 let value = f64::from(value).max(10.0);
                 if is_width { page.width_mils = value } else { page.height_mils = value }

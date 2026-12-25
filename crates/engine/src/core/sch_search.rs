@@ -257,17 +257,21 @@ fn groups(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
     (vec!["Name", "Page", "X", "Y"], rows)
 }
 
+pub(super) fn units_of(args: &Args) -> EdaUnits {
+    match args.opt_text("units").unwrap_or("mm") {
+        "mil" => EdaUnits::Mils,
+        "in" => EdaUnits::Inch,
+        _ => EdaUnits::Mm,
+    }
+}
+
 fn search(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
     if design.schematic.is_none() {
         return Err(CommandError::Refused("the design has no schematic".to_string()));
     }
     let query = args.opt_text("query").unwrap_or_default();
-    let units = match args.opt_text("units").unwrap_or("mm") {
-        "mil" => EdaUnits::Mils,
-        "in" => EdaUnits::Inch,
-        _ => EdaUnits::Mm,
-    };
+    let units = units_of(args);
     let pane = Pane {
         matcher: (!query.is_empty()).then(|| CombinedMatcher::new(&query.to_uppercase())),
         units,

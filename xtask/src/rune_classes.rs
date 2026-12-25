@@ -1,33 +1,16 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
+
+use crate::source_tree::{listed_sources, report, worktree_root};
 
 const BANNED: [&str; 6] = ["set_class", "object_setClass", "method_setImplementation", "method_exchangeImplementations", "class_replaceMethod", "class_addMethod"];
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask rune-class-check");
-        return ExitCode::FAILURE;
-    }
-    let top = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    let root = PathBuf::from(String::from_utf8(top.stdout).expect("git prints a UTF-8 path").trim_end());
-    let listed = Command::new("git")
-        .current_dir(&root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "vendor/rune/*.rs", "crates/*.rs"])
-        .output()
-        .expect("git lists the source files");
-    let files: Vec<(String, String)> = String::from_utf8(listed.stdout)
-        .expect("git prints UTF-8 paths")
-        .lines()
-        .filter_map(|name| std::fs::read_to_string(root.join(name)).ok().map(|source| (name.to_string(), source)))
-        .collect();
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let files = listed_sources(&root, &["vendor/rune/*.rs", "crates/*.rs"]);
     let allowed = std::fs::read_to_string(root.join("xtask/checks/rune-classes.txt")).unwrap_or_default();
     let problems = evaluate(&files, &allowed);
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("rune-class-check: {} problems; Rune makes its own classes and never changes the class of an object it did not create, nor adds or replaces a method on a class it did not create (dependencies are not read; AccessKit's adapter is the one known exception)", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    report("rune-class-check", &problems, "; Rune makes its own classes and never changes the class of an object it did not create, nor adds or replaces a method on a class it did not create (dependencies are not read; AccessKit's adapter is the one known exception)")
 }
 
 fn count(source: &str) -> usize {

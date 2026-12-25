@@ -112,11 +112,11 @@ pub fn files_of(engine: &kelvin_engine::core::Engine, target: &Target) -> Vec<(S
         Target::Symbol(lib_id) => {
             let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
             let held = engine.design().library(library).and_then(|doc| engine.design().lib(doc).symbol(symbol));
-            held.map(|held| held.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect())
+            held.map(|held| held.embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect())
         }
         Target::BoardFootprint(id) => engine.design().board.as_ref().and_then(|_| engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid == *id)).map(|footprint| footprint.embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
         Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
-        Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect()),
+        Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
     }
     .unwrap_or_default()
 }

@@ -22,6 +22,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sch::LibSymbol;
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -223,10 +224,7 @@ fn selection(design: &Design, current: &SheetPath, args: &Args) -> Result<(Vec<K
 }
 
 fn symbol_on<'a>(schematic: &'a Schematic, screen: usize, id: Kiid) -> Option<&'a Symbol> {
-    schematic.screens[screen].screen.items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
-        _ => None,
-    })
+    placed_symbol(&schematic.screens[screen].screen, id)
 }
 
 pub(super) fn all_references(schematic: &Schematic) -> Vec<Reference> {

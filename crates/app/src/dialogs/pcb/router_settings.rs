@@ -4,7 +4,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::Value;
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values};
 use crate::shell::palette::form::Form;
 
 const OPTIONS: [&str; 12] = [
@@ -45,24 +45,13 @@ static CONTROLS: [Control; 12] = [
 ];
 
 pub static ROUTER_SETTINGS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Interactive Router Settings",
     command: "route.set_settings",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save router settings",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {

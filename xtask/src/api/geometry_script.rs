@@ -23,6 +23,7 @@ use kelvin_engine::pcb::polyline::file_poly;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::properties::ItemRef;
 
+use super::common_script::other_board;
 use super::{error, ok, request, Snapshot, Tally};
 
 const TRACKS_CHECKED: usize = 200;
@@ -96,7 +97,7 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
         let expected = cmd::GetBoundingBoxResponse { items: items.clone(), boxes: boxes.clone() };
         out.push((format!("GetBoundingBox (footprints, {label})"), request(token, &get), ok(token, &expected)));
     }
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let get_other = cmd::GetBoundingBox { header: Some(ct::ItemHeader { document: Some(other.clone()), container: None, field_mask: None }), items: items.clone(), mode: 0 };
     out.push(("GetBoundingBox (other board)".to_string(), request(token, &get_other), error(token, ApiStatusCode::AsUnhandled, "no handler available for request of type kiapi.common.commands.GetBoundingBox")));
 

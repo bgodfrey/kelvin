@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::pad_primitives;
 use super::track_via_properties::{PADSTACK_MODES, layer_of_label, mode_of, set_edit_layers};
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, text, subject_line};
+use crate::dialogs::{Control, Dialog, Picker, Values, on, subject_line, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -172,45 +172,33 @@ static CONTROLS: [Control; NAMES] = [
 ];
 
 pub static BOARD_PAD_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Pad Properties",
     command: "board.set_pad_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
     key: key_of,
     check,
     apply: "Save pad changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static FOOTPRINT_PAD_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Pad Properties of a Library Footprint",
     command: "footprint.set_pad_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown: shown_in_library,
     changed,
     key: key_of,
     check,
     apply: "Save pad changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn check(values: &Values) -> Option<(&'static str, String)> {
@@ -271,7 +259,7 @@ fn shown(values: &Values, name: &str) -> bool {
         "copper_smd" => matches!(kind, "smd" | "connector"),
         "zone_custom_shape" => shape.starts_with("custom"),
         "teardrop_prefer_zone_connection" | "teardrop_allow_two_tracks" | "teardrop_width_to_size_filter_percent" | "teardrop_length_percent" | "teardrop_max_length" | "teardrop_width_percent" | "teardrop_max_width" | "teardrop_curved_edges" => {
-            values.get("teardrops") == Some(&Value::Bool(true))
+            on(values, "teardrops")
         }
         _ => true,
     }
@@ -578,7 +566,7 @@ fn args(values: &Values, form: &Form) -> Values {
     } else if variant.is_none() {
         args.insert("copper_layers".into(), json!("none"));
     }
-    let layers: Vec<String> = TECHNICAL.iter().filter(|(name, ..)| values.get(*name) == Some(&Value::Bool(true))).map(|(_, layer, _)| layer_name(layer.0)).collect();
+    let layers: Vec<String> = TECHNICAL.iter().filter(|(name, ..)| on(values, name)).map(|(_, layer, _)| layer_name(layer.0)).collect();
     args.insert("technical_layers".into(), json!(layers));
     args
 }

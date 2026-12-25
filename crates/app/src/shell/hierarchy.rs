@@ -137,10 +137,6 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
         )
 }
 
-pub fn view(s: &State, sheets: &Sheets) -> El {
-    view_in(s, sheets, VISIBLE_ROWS * space::ROW_H + space::CONTROL + 4.0)
-}
-
 pub fn view_in(s: &State, sheets: &Sheets, room: f32) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Sheets);

@@ -1,5 +1,4 @@
-use std::path::PathBuf;
-use std::sync::mpsc::Sender;
+use std::sync::PoisonError;
 
 use kelvin_ax::access::{Access, Level};
 use kelvin_ax::attach::tool_name;
@@ -8,19 +7,8 @@ use kelvin_engine::core::QUERIES;
 use kelvin_plugins::Failure;
 use serde_json::{Value, json};
 
+use super::owner::Answer;
 use super::{State, calls_of};
-
-#[derive(Default)]
-pub(super) struct SessionLevel {
-    asked: Option<Level>,
-    entered: Option<(PathBuf, Access)>,
-}
-
-impl SessionLevel {
-    pub(super) fn asked(level: Option<Level>) -> SessionLevel {
-        SessionLevel { asked: level, entered: None }
-    }
-}
 
 impl State {
     pub(in crate::shell) fn level_of(&mut self, session: u64) -> Level {
@@ -29,16 +17,17 @@ impl State {
 
     fn access_of(&mut self, session: u64) -> Result<Access, String> {
         let dir = self.engine.as_ref().ok_or("the app has no project open")?.design().dir.clone();
-        let held = self.agents.levels.entry(session).or_default();
-        if let Some((root, access)) = &held.entered
+        let owner = self.agents.owners.get(session).ok_or("this call has no agent that is connected now")?;
+        let mut entered = owner.entered.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((root, access)) = entered.as_ref()
             && *root == dir
         {
             return Ok(access.clone());
         }
         let configured = self.agent_bar.home.as_ref().map(|home| crate::shell::agentbar::agents::level(&home.config)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
-        let level = held.asked.map_or(configured, |asked| asked.min(configured));
+        let level = owner.asked.map_or(configured, |asked| asked.min(configured));
         let access = Access::new(level).entering(&dir).map_err(|failure| failure.to_string())?;
-        held.entered = Some((dir, access.clone()));
+        *entered = Some((dir, access.clone()));
         Ok(access)
     }
 
@@ -62,7 +51,7 @@ impl State {
             return failure.to_string();
         }
         let configured = self.agent_bar.home.as_ref().and_then(|home| crate::shell::agentbar::agents::level(&home.config).ok()).unwrap_or_default();
-        let asked = self.agents.levels.get(&session).and_then(|held| held.asked);
+        let asked = self.agents.owners.get(session).and_then(|owner| owner.asked);
         let pin = self.engine.as_ref().and_then(|engine| kelvin_ax::access::pinned_level(&engine.design().dir));
         let below_session_access = configured.min(asked.unwrap_or(configured));
         let effective = below_session_access.min(pin.unwrap_or(configured));
@@ -89,7 +78,7 @@ impl State {
         Ok(false)
     }
 
-    pub(super) fn agent_step(&mut self, session: u64, tool: &str, args: &Value, reply: Sender<Result<Value, String>>, reviewed: bool) {
+    pub(super) fn agent_step(&mut self, session: u64, tool: &str, args: &Value, reply: Answer, reviewed: bool) {
         let name = args["name"].as_str().unwrap_or_default().to_owned();
         let sargs = if args["args"].is_null() { json!({}) } else { args["args"].clone() };
         let level = self.level_of(session);
@@ -147,7 +136,7 @@ pub(in crate::shell) fn allow_every_level(s: &mut State) {
 mod tests {
     use serde_json::json;
 
-    use super::{Level, SessionLevel, State};
+    use super::{Level, State};
     use crate::shell::attach::tests::{ask, pic_programmer};
     use crate::shell::open;
 
@@ -163,7 +152,7 @@ mod tests {
         std::fs::write(template.join("tpl.kicad_pro"), "{}").unwrap();
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         super::allow_every_level(&mut s);
         let board = std::fs::read(project.with_extension("kicad_pcb")).unwrap();
         for (name, args) in [
@@ -188,8 +177,8 @@ mod tests {
         let project = pic_programmer("level-read");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
-        s.agents.levels.insert(1, SessionLevel::asked(Some(Level::Read)));
+        let _agent = s.agents.door()(1, Some(Level::Read));
+        s.agent_events();
         let revision = s.engine.as_ref().unwrap().revision();
         let moved = json!({ "ids": ["pcb:U1"], "dx": "1mm" });
         for (tool, args) in [("edit", json!({ "calls": [{ "command": "item.move", "args": moved }] })), ("item_move", moved.clone()), ("save", json!({})), ("undo", json!({}))] {

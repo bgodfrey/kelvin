@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  <title>U2 serial EEPROM with two bus pull-ups and a bypass capacitor</title>
+  <path stroke="#197355" stroke-width="3" d="M196 267V112H905M196 291V504H540M540 112V173M540 411V504M401 230H314V504M401 275H314M401 320H314M401 365H314M684 263H1060M684 352H1060M778 112V162M905 112V162M778 228V263M905 228V352"/>
+  <g stroke="#ab422c" stroke-width="3.5">
+    <path d="M524 87L540 68L556 87H540V112M516 504H564L540 526Z"/>
+    <path d="M172 267H220M172 291H220" stroke-width="6"/>
+    <rect x="765" y="162" width="26" height="66"/>
+    <rect x="892" y="162" width="26" height="66"/>
+    <path d="M401 230H440M401 275H440M401 320H440M401 365H440M645 263H684M645 352H684M540 173V208M540 380V411"/>
+    <rect x="440" y="208" width="205" height="172" fill="#fff6dc"/>
+  </g>
+  <g fill="#197355">
+    <circle cx="540" cy="112" r="6"/><circle cx="778" cy="112" r="6"/>
+    <circle cx="778" cy="263" r="6"/><circle cx="905" cy="352" r="6"/>
+    <circle cx="314" cy="275" r="6"/><circle cx="314" cy="320" r="6"/><circle cx="314" cy="365" r="6"/><circle cx="314" cy="504" r="6"/>
+  </g>
+  <g font-family="monospace" font-size="23" fill="#25354d">
+    <g text-anchor="middle">
+      <text x="540" y="52">+3.3V</text><text x="540" y="559">GND</text>
+      <text x="540" y="238" fill="#a14732">VCC</text><text x="540" y="366" fill="#a14732">GND</text>
+      <text x="540" y="302" font-size="26">24C64</text>
+      <text x="653" y="185">U2</text>
+    </g>
+    <text x="455" y="238">A0</text><text x="455" y="283">A1</text><text x="455" y="328">A2</text><text x="455" y="373">WP</text>
+    <text x="588" y="271">SDA</text><text x="588" y="360">SCL</text>
+    <text x="92" y="267">C1</text><text x="92" y="300">100nF</text>
+    <text x="803" y="182">R1</text><text x="803" y="215">4.7k</text>
+    <text x="930" y="182">R2</text><text x="930" y="215">4.7k</text>
+    <g fill="#197355" font-size="25">
+      <text x="1017" y="247">SDA</text><text x="1017" y="336">SCL</text>
+    </g>
+  </g>
+</svg>

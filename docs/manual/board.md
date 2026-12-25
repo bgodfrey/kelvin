@@ -142,3 +142,14 @@ Open the **Layers** tab of the appearance panel (`Alt+L`) in the left sidebar to
 - **Clearances, constraints, and counts:** Open **Inspect > Clearance Resolution** to see why two items have a given clearance, **Inspect > Constraints Resolution** to see which constraints apply to an item, and **Inspect > Show Board Statistics** to count board items. Edit custom rules in **Tools > DRC Rule Editor**.
 - **Footprints and libraries:** Run **Inspect > Compare Footprint with Library** to check a placed footprint against its library, or **Tools > Update Footprints from Library...** to refresh footprints. Press `Ctrl+E` (**Open in Footprint Editor**) to open the selected footprint in the footprint editor.
 - **Ratsnest:** The ratsnest shows unrouted connections as thin lines. Control it with **Show Ratsnest**, **Curved Ratsnest Lines**, and **Local Ratsnest** (for one footprint). Run **Hide Net in Ratsnest** and **Show Net in Ratsnest** to hide or restore one net's lines.
+
+## X-ray: voltage loss, current and heat
+
+Run **X-ray** from the command palette on a routed board to see how much voltage each part loses on its way from the supply, where the copper is crowded, and where the board gets warm. `Esc` closes it.
+
+- **Where the power comes in:** Kelvin reads the supply from the design. When it cannot tell, it asks you to pick the connector or pin.
+- **Currents:** Without them, X-ray shows each path for a current it assumes and says so. Select a part and enter what it draws from its datasheet to get its real loss. The answers are kept in `.kelvin/xray.json` in the project.
+- **Results:** Parts are listed worst first. Select one to colour its path on the board, in 2D or 3D, and to find the track that loses the most.
+- **Make these tracks wider:** Kelvin widens the tracks where most is lost, as far as the design rules allow. **Undo** takes it back.
+
+Fill zones first (`B`), because X-ray calculates only copper that is on the board. It treats the supply as steady: it does not cover start-up peaks or high-frequency noise. Heat is an estimate for a board in still air. From a shell, use `kelvin pcb xray BOARD.kicad_pcb`.

@@ -46,7 +46,7 @@ pub fn make_blocks(s: &mut State) {
         ("design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "Scene blocks", "overwrite": true })),
         ("design_block.save_sheet", json!({ "sheet": path, "library": "Blocks", "name": "Sockets", "description": "The sockets of the programmer", "keywords": "socket connector", "overwrite": true })),
     ] {
-        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+        s.run_command(command, args);
     }
 }
 

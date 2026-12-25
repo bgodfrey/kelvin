@@ -2,29 +2,18 @@
 
 use super::common::{parse_double, parse_int};
 use super::parser::Parser;
+use super::parser_lines::bbox_arc_points;
 use super::parser_types::*;
 use super::stream::Iss;
 
 const M_PI: f64 = std::f64::consts::PI;
 
-fn bbox_arc_points(xloc: f64, yloc: f64, start_angle_tenths: i32, delta_angle_tenths: i32, bbox: [f64; 4]) -> [ArcPoint; 2] {
-    let [bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y] = bbox;
-    let cx = (bbox_min_x + bbox_max_x) / 2.0;
-    let cy = (bbox_min_y + bbox_max_y) / 2.0;
-    let radius = (bbox_max_x - bbox_min_x) / 2.0;
-    let start_angle = start_angle_tenths as f64 / 10.0;
-    let delta_angle = delta_angle_tenths as f64 / 10.0;
-    let start_angle_rad = start_angle * M_PI / 180.0;
-    let start_x = cx + radius * start_angle_rad.cos();
-    let start_y = cy + radius * start_angle_rad.sin();
-    let end_angle_rad = (start_angle + delta_angle) * M_PI / 180.0;
-    let end_x = cx + radius * end_angle_rad.cos();
-    let end_y = cy + radius * end_angle_rad.sin();
-    let arc = Arc { cx: xloc + cx, cy: yloc + cy, radius, start_angle, delta_angle };
-    [ArcPoint::new(xloc + start_x, yloc + start_y), ArcPoint::with_arc(xloc + end_x, yloc + end_y, arc)]
-}
-
 impl Parser {
+    fn push_implicit_via(&mut self, route: usize, default_via_name: &str, pt: &ArcPoint) {
+        let name = if default_via_name.is_empty() { &self.parameters.default_signal_via } else { default_via_name }.to_string();
+        self.routes[route].vias.push(Via { name, location: Point { x: pt.x, y: pt.y } });
+    }
+
     pub(super) fn parse_section_routes(&mut self) {
         let mut current_route: Option<usize> = None;
         let mut current_track = Track::default();
@@ -43,12 +32,10 @@ impl Parser {
             let first = line.as_bytes()[0];
             if first == b'*' {
                 if line.starts_with("*SIGNAL*") {
-                    if in_track {
-                        if let Some(route) = current_route {
-                            self.routes[route].tracks.push(current_track.clone());
-                            current_track.points.clear();
-                            in_track = false;
-                        }
+                    if in_track && let Some(route) = current_route {
+                        self.routes[route].tracks.push(current_track.clone());
+                        current_track.points.clear();
+                        in_track = false;
                     }
                     prev_is_plane_connection = false;
                     has_pending_arc_center = false;
@@ -82,12 +69,10 @@ impl Parser {
             }
 
             if !first.is_ascii_digit() && first != b'-' && first != b'+' {
-                if in_track {
-                    if let Some(route) = current_route {
-                        self.routes[route].tracks.push(current_track.clone());
-                        current_track.points.clear();
-                        in_track = false;
-                    }
+                if in_track && let Some(route) = current_route {
+                    self.routes[route].tracks.push(current_track.clone());
+                    current_track.points.clear();
+                    in_track = false;
                 }
                 prev_is_plane_connection = false;
 
@@ -274,34 +259,19 @@ impl Parser {
                 effective_layer = current_track.layer;
             }
 
-            if !via_name.is_empty() {
-                if let Some(route) = current_route {
-                    self.routes[route].vias.push(Via { name: via_name.clone(), location: Point { x: pt.x, y: pt.y } });
-                }
+            if !via_name.is_empty() && let Some(route) = current_route {
+                self.routes[route].vias.push(Via { name: via_name.clone(), location: Point { x: pt.x, y: pt.y } });
             }
 
-            if has_power && via_name.is_empty() && !is_unrouted && !is_pad_connection {
-                if let Some(route) = current_route {
-                    let mut implicit_via = Via::default();
-                    if !default_via_name.is_empty() {
-                        implicit_via.name = default_via_name.clone();
-                    } else if !self.parameters.default_signal_via.is_empty() {
-                        implicit_via.name = self.parameters.default_signal_via.clone();
-                    }
-                    implicit_via.location = Point { x: pt.x, y: pt.y };
-                    self.routes[route].vias.push(implicit_via);
-                }
+            if has_power && via_name.is_empty() && !is_unrouted && !is_pad_connection && let Some(route) = current_route {
+                self.push_implicit_via(route, &default_via_name, &pt);
             }
 
-            if has_teardrop {
-                if let Some(route) = current_route {
-                    self.routes[route].teardrops.push(teardrop);
-                }
+            if has_teardrop && let Some(route) = current_route {
+                self.routes[route].teardrops.push(teardrop);
             }
-            if has_jumper {
-                if let Some(route) = current_route {
-                    self.routes[route].jumpers.push(jumper);
-                }
+            if has_jumper && let Some(route) = current_route {
+                self.routes[route].jumpers.push(jumper);
             }
 
             if is_plane_connection && prev_is_plane_connection {
@@ -318,10 +288,8 @@ impl Parser {
             if is_plane_connection && !prev_is_plane_connection {
                 if in_track {
                     current_track.points.push(pt);
-                    if let Some(route) = current_route {
-                        if current_track.points.len() > 1 {
-                            self.routes[route].tracks.push(current_track.clone());
-                        }
+                    if let Some(route) = current_route && current_track.points.len() > 1 {
+                        self.routes[route].tracks.push(current_track.clone());
                     }
                     current_track.points.clear();
                     in_track = false;
@@ -337,10 +305,8 @@ impl Parser {
             }
 
             if !is_plane_connection && prev_is_plane_connection {
-                if in_track && current_track.points.len() > 1 {
-                    if let Some(route) = current_route {
-                        self.routes[route].tracks.push(current_track.clone());
-                    }
+                if in_track && current_track.points.len() > 1 && let Some(route) = current_route {
+                    self.routes[route].tracks.push(current_track.clone());
                 }
                 prev_is_plane_connection = false;
                 if is_pad_connection {
@@ -361,14 +327,7 @@ impl Parser {
                         && (pt.y - last_plane_connection_pt.y).abs() < 0.001
                     {
                         if let Some(route) = current_route {
-                            let mut implicit_via = Via::default();
-                            if !default_via_name.is_empty() {
-                                implicit_via.name = default_via_name.clone();
-                            } else if !self.parameters.default_signal_via.is_empty() {
-                                implicit_via.name = self.parameters.default_signal_via.clone();
-                            }
-                            implicit_via.location = Point { x: pt.x, y: pt.y };
-                            self.routes[route].vias.push(implicit_via);
+                            self.push_implicit_via(route, &default_via_name, &pt);
                         }
                     }
                     current_track.layer = effective_layer;
@@ -383,10 +342,8 @@ impl Parser {
             if is_pad_connection {
                 if in_track && !current_track.points.is_empty() {
                     current_track.points.push(pt);
-                    if let Some(route) = current_route {
-                        if current_track.points.len() > 1 {
-                            self.routes[route].tracks.push(current_track.clone());
-                        }
+                    if let Some(route) = current_route && current_track.points.len() > 1 {
+                        self.routes[route].tracks.push(current_track.clone());
                     }
                     current_track.points.clear();
                     in_track = false;
@@ -410,11 +367,9 @@ impl Parser {
                         let back = current_track.points.last().expect("a track in progress has a point");
                         let same_location = pt.x == back.x && pt.y == back.y;
                         if same_location {
-                            if !has_power {
-                                if let Some(route) = current_route {
-                                    let name = if default_via_name.is_empty() { "STANDARDVIA".to_string() } else { default_via_name.clone() };
-                                    self.routes[route].vias.push(Via { name, location: Point { x: pt.x, y: pt.y } });
-                                }
+                            if !has_power && let Some(route) = current_route {
+                                let name = if default_via_name.is_empty() { "STANDARDVIA".to_string() } else { default_via_name.clone() };
+                                self.routes[route].vias.push(Via { name, location: Point { x: pt.x, y: pt.y } });
                             }
                         } else if !has_power {
                             connect = false;
@@ -437,19 +392,13 @@ impl Parser {
             }
         }
 
-        if in_track {
-            if let Some(route) = current_route {
-                self.routes[route].tracks.push(current_track);
-            }
+        if in_track && let Some(route) = current_route {
+            self.routes[route].tracks.push(current_track);
         }
     }
 
     pub(super) fn parse_section_text(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let mut text = Text::default();
             iss.f64(&mut text.location.x);
@@ -482,36 +431,34 @@ impl Parser {
                 }
             }
 
-            if self.has_font_lines {
-                if let Some(line) = self.read_line() {
-                    let mut fiss = Iss::new(&line);
-                    let mut font_style_part = String::new();
-                    fiss.word(&mut font_style_part);
-                    if let Some(colon_pos) = font_style_part.find(':') {
-                        text.font_style = font_style_part[..colon_pos].to_string();
-                        let remaining = &font_style_part[colon_pos + 1..];
-                        if let Some(second_colon) = remaining.find(':') {
-                            text.font_height = parse_double(&remaining[..second_colon], 0.0);
-                            text.font_descent = parse_double(&remaining[second_colon + 1..], 0.0);
-                        } else {
-                            text.font_height = parse_double(remaining, 0.0);
-                        }
+            if self.has_font_lines && let Some(line) = self.read_line() {
+                let mut fiss = Iss::new(&line);
+                let mut font_style_part = String::new();
+                fiss.word(&mut font_style_part);
+                if let Some(colon_pos) = font_style_part.find(':') {
+                    text.font_style = font_style_part[..colon_pos].to_string();
+                    let remaining = &font_style_part[colon_pos + 1..];
+                    if let Some(second_colon) = remaining.find(':') {
+                        text.font_height = parse_double(&remaining[..second_colon], 0.0);
+                        text.font_descent = parse_double(&remaining[second_colon + 1..], 0.0);
                     } else {
-                        text.font_style = font_style_part;
+                        text.font_height = parse_double(remaining, 0.0);
                     }
+                } else {
+                    text.font_style = font_style_part;
+                }
 
-                    match (line.find('<'), line.find('>')) {
-                        (Some(bracket_start), Some(bracket_end)) => {
-                            let face_end = if bracket_end > bracket_start { bracket_end } else { line.len() };
-                            text.font_face = line[bracket_start + 1..face_end].to_string();
+                match (line.find('<'), line.find('>')) {
+                    (Some(bracket_start), Some(bracket_end)) => {
+                        let face_end = if bracket_end > bracket_start { bracket_end } else { line.len() };
+                        text.font_face = line[bracket_start + 1..face_end].to_string();
+                    }
+                    _ => {
+                        let mut rest = fiss.rest();
+                        if rest.starts_with(' ') {
+                            rest.remove(0);
                         }
-                        _ => {
-                            let mut rest = fiss.rest();
-                            if rest.starts_with(' ') {
-                                rest.remove(0);
-                            }
-                            text.font_face = rest;
-                        }
+                        text.font_face = rest;
                     }
                 }
             }
@@ -528,11 +475,7 @@ impl Parser {
     }
 
     pub(super) fn parse_section_board(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let (mut name, mut kind) = (String::new(), String::new());
             let (mut xloc, mut yloc) = (0.0, 0.0);
@@ -596,12 +539,10 @@ impl Parser {
                         c1.f64(&mut x1);
                         c1.f64(&mut y1);
                     }
-                    if corners >= 2 {
-                        if let Some(line) = self.read_line() {
-                            let mut c2 = Iss::new(&line);
-                            c2.f64(&mut x2);
-                            c2.f64(&mut y2);
-                        }
+                    if corners >= 2 && let Some(line) = self.read_line() {
+                        let mut c2 = Iss::new(&line);
+                        c2.f64(&mut x2);
+                        c2.f64(&mut y2);
                     }
                     let cx = xloc + (x1 + x2) / 2.0;
                     let cy = yloc + (y1 + y2) / 2.0;

@@ -414,7 +414,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-
     #[test]
     fn imported_design_rules_and_a_report_that_cannot_be_written_are_named_as_in_kicad() {
         const EAGLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>

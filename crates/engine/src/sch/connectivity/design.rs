@@ -212,27 +212,8 @@ impl<'a> Design<'a> {
     }
 
     pub fn sub_reference(&self, screen: usize, symbol: &Symbol, unit: i32, add_separator: bool) -> String {
-        if let Some(name) = self.lib_symbol(screen, symbol).and_then(|lib| lib.unit_display_names.get(&unit)).filter(|n| !n.is_empty()) {
-            let mut sub = String::new();
-            if self.subpart_id_separator != 0 && add_separator {
-                sub.extend(char::from_u32(self.subpart_id_separator));
-            }
-            sub.push_str(name);
-            return sub;
-        }
-        let mut sub = String::new();
-        if unit < 1 {
-            return sub;
-        }
-        if self.subpart_id_separator != 0 && add_separator {
-            sub.extend(char::from_u32(self.subpart_id_separator));
-        }
-        if (u32::from('0')..=u32::from('9')).contains(&self.subpart_first_id) {
-            sub.push_str(&unit.to_string());
-        } else {
-            sub.push_str(&letter_sub_reference(unit, self.subpart_first_id));
-        }
-        sub
+        let separator = if add_separator { self.subpart_id_separator } else { 0 };
+        unit_sub_reference(self.lib_symbol(screen, symbol).map(|lib| &lib.unit_display_names), unit, separator, self.subpart_first_id)
     }
 
     pub fn symbol_value(&self, screen: usize, symbol: &Symbol, sheet: usize) -> String {
@@ -247,6 +228,23 @@ impl<'a> Design<'a> {
     pub fn is_local_power(lib: Option<&LibSymbol>) -> bool {
         lib.is_some_and(|lib| lib.power == PowerKind::Local)
     }
+}
+
+pub fn unit_sub_reference(display_names: Option<&BTreeMap<i32, String>>, unit: i32, separator: u32, first_id: u32) -> String {
+    let display_name = display_names.and_then(|names| names.get(&unit)).filter(|name| !name.is_empty());
+    if display_name.is_none() && unit < 1 {
+        return String::new();
+    }
+    let mut sub = String::new();
+    if separator != 0 {
+        sub.extend(char::from_u32(separator));
+    }
+    match display_name {
+        Some(name) => sub.push_str(name),
+        None if (u32::from('0')..=u32::from('9')).contains(&first_id) => sub.push_str(&unit.to_string()),
+        None => sub.push_str(&letter_sub_reference(unit, first_id)),
+    }
+    sub
 }
 
 pub fn letter_sub_reference(unit: i32, initial: u32) -> String {

@@ -24,6 +24,7 @@ use crate::sch::symbol::{Symbol, SymbolInstance};
 use crate::sch::text::Text;
 use crate::sch::{std_sort, wires, write_selection};
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args, document_arg};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -640,14 +641,8 @@ fn annotate_pasted(
         {
             let design = commit.design();
             let symbol_refs = |reference: &Reference| {
-                design
-                    .screen(DocId::Screen(reference.screen))
-                    .items
-                    .iter()
-                    .find_map(|item| match item {
-                        SchItem::Symbol(symbol) if symbol.uuid == reference.symbol => Some(annotate::symbol_ref(symbol, &reference.sheet_path)),
-                        _ => None,
-                    })
+                placed_symbol(design.screen(DocId::Screen(reference.screen)), reference.symbol)
+                    .map(|symbol| annotate::symbol_ref(symbol, &reference.sheet_path))
                     .unwrap_or_default()
             };
             let hierarchy = &design.schematic().hierarchy;

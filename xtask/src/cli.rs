@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{fs, thread};
 
 use kelvin_ax::cli;
 use kelvin_engine::jobs::jobset::Jobset;
@@ -11,6 +11,7 @@ use kelvin_engine::project::json;
 use serde_json::Value;
 
 use super::corpus;
+use crate::fs_util::kicad_ref;
 use crate::oracle_run::count_child_code;
 
 struct Reference {
@@ -168,7 +169,7 @@ fn compare(source: &Value, written: &Value, path: &str, delta: &mut Delta) -> Re
 }
 
 fn job_sources() -> String {
-    let dir = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/common/jobs");
+    let dir = kicad_ref().join("common/jobs");
     let mut text = String::new();
     for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
         if entry.path().extension().is_some_and(|e| e == "cpp") {

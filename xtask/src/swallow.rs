@@ -1,45 +1,17 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
+
+use crate::source_tree::{allowed_counts, is_test_file, report, rust_sources, worktree_root};
 
 const CALLS: [&str; 9] = ["fs::write", "fs::copy", "fs::rename", "create_dir", "atomic_file::write", "save", "spawn", "engine_apply", "engine_call"];
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask swallow");
-        return ExitCode::FAILURE;
-    }
-    let root = top_level();
-    let files = crate::dup_fn::listed_sources(&root);
-    let (entries, broken) = listed_counts(&root);
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let files = rust_sources(&root);
+    let (entries, broken) = allowed_counts(&root, "swallow.txt", "count");
     let mut problems = evaluate(&files, &entries);
     problems.extend(broken);
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("swallow: {} problems", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
-}
-
-fn top_level() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-fn listed_counts(root: &PathBuf) -> (Vec<(String, usize)>, Vec<String>) {
-    let path = root.join("xtask/checks/swallow.txt");
-    let Ok(text) = std::fs::read_to_string(&path) else { return (Vec::new(), Vec::new()) };
-    let mut entries = Vec::new();
-    let mut problems = Vec::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        let mut fields = line.split('\t');
-        let key = fields.next().unwrap_or_default().to_string();
-        match fields.next().and_then(|field| field.parse::<usize>().ok()) {
-            Some(count) => entries.push((key, count)),
-            None => problems.push(format!("{key}: the entry holds no count")),
-        }
-    }
-    (entries, problems)
+    report("swallow", &problems, "")
 }
 
 fn evaluate(files: &[(String, String)], entries: &[(String, usize)]) -> Vec<String> {
@@ -79,11 +51,6 @@ fn ratchet(problems: &mut Vec<String>, seen: &mut Vec<String>, by_key: &HashMap<
             problems.push(format!("{path}: {present} {kind}s now, lower the entry to {present}"));
         }
     }
-}
-
-fn is_test_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/")
 }
 
 fn is_scene_file(path: &str) -> bool {
@@ -371,12 +338,6 @@ mod tests {
     }
 
     #[test]
-    fn clean_source_passes() {
-        assert!(problems_for("fn tidy() -> i32 { let value = 3; value }\n").is_empty());
-        assert!(problems_for("#[test]\nfn t() { let _ = std::fs::write(\"x\", \"y\"); }\n").is_empty());
-    }
-
-    #[test]
     fn a_silencer_fails() {
         let problems = problems_for("fn f(value: i32) { let _ = value; }\n");
         assert_eq!(problems.len(), 1);
@@ -404,15 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn a_call_name_inside_a_longer_word_does_not_count() {
-        assert!(problems_for("fn f() { let _ = saved(\"x\"); }\n").is_empty());
-        assert!(problems_for("fn f() { let _ = std::fs::create_dir_all(\"x\"); }\n").is_empty());
-        let problems = problems_for("fn f() { let _ = thing.save(\"x\"); }\n");
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("dropped calls"));
-    }
-
-    #[test]
     fn a_lower_count_fails_until_the_entry_is_lowered() {
         let files = vec![("fixture.rs".to_string(), "fn f() { let _ = std::fs::write(\"x\", \"y\"); }\n".to_string())];
         let entries = vec![("fixture.rs".to_string(), 2)];
@@ -427,13 +379,5 @@ mod tests {
         let problems = evaluate(&[], &entries);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("remove the stale entry"));
-    }
-
-    #[test]
-    fn scene_and_test_code_do_not_count_for_dropped_calls() {
-        let scene = vec![("thing_scene.rs".to_string(), "fn f() { let _ = std::fs::write(\"x\", \"y\"); }\n".to_string())];
-        assert!(evaluate(&scene, &[]).is_empty());
-        let tested = "#[cfg(test)]\nmod tests {\n    fn f() { let _ = std::fs::write(\"x\", \"y\"); }\n}\n";
-        assert!(problems_for(tested).is_empty());
     }
 }

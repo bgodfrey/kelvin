@@ -14,9 +14,11 @@ use crate::pcb::zone::Zone;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::pcb_edit::modify_zone;
 use super::design::{Design, DocId, Item};
 use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
 use super::pcb_item::{BoardItem, BoardRef};
+use super::pcb_table_paste::table_of_cell;
 use super::CommandError;
 
 pub(super) const DELETE: CommandDef = CommandDef {
@@ -58,13 +60,6 @@ fn footprint_of(design: &Design, id: Kiid) -> Option<&Footprint> {
                 || footprint.groups.iter().any(|group| group.uuid == id))
     })
     .map(|footprint| &**footprint)
-}
-
-fn table_of(design: &Design, id: Kiid) -> Option<Kiid> {
-    design.pcb().drawings.iter().find_map(|drawing| match drawing {
-        Drawing::Table(table) if table.cells.iter().any(|cell| cell.textbox.uuid == id) => Some(table.uuid),
-        _ => None,
-    })
 }
 
 pub(super) fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
@@ -147,10 +142,8 @@ fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         _ => None,
     };
     if let Some((zone, hole)) = single_zone {
-        return commit.modify(DocId::Board, zone, |item| {
-            if let Item::Board(BoardItem::Zone(zone)) = item {
-                remove_cutout(zone, hole);
-            }
+        return modify_zone(commit, zone, |zone| {
+            remove_cutout(zone, hole);
         });
     }
     let plan: Vec<(Kiid, Deletion)> = selection
@@ -159,8 +152,8 @@ fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let deletion = match footprint_of(design, id) {
                 Some(footprint) if footprint.fields.iter().any(|field| field.text.uuid == id) => Deletion::HideField(footprint.uuid),
                 Some(footprint) => Deletion::RemoveChild(footprint.uuid),
-                None => match table_of(design, id) {
-                    Some(table) => Deletion::ClearCell(table),
+                None => match table_of_cell(&design.pcb().drawings, id) {
+                    Some(table) => Deletion::ClearCell(table.uuid),
                     None => Deletion::Remove,
                 },
             };

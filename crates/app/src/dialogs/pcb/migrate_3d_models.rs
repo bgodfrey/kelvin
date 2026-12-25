@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Pick};
 use crate::shell::palette::form_report::Details;
@@ -31,24 +31,16 @@ static CONTROLS: [Control; FIXED + ROWS] = controls();
 static BUTTONS: [Button; 2] = [Button { label: "Add Search Folder", press: add_search_folder }, Button { label: "Open External File…", press: open_external_file }];
 
 pub static MIGRATE_3D_MODELS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Migrate 3D Models",
     command: "board.migrate_3d_models",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown: |_, name| !name.starts_with("model_"),
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Replace Models",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn unresolved_notice(count: i64) -> String {

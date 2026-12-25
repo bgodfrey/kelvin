@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 pub use export::Tab;
 pub use view::view;
 
+use crate::cells;
 use crate::shell::State;
 use crate::shell::palette::form;
 use crate::theme::kit;
@@ -566,16 +567,7 @@ impl State {
             self.fields_table_set(row, column, value);
             return;
         }
-        let mut edit = TextEdit::new(match typed {
-            Some(typed) => typed,
-            None if shown == INDETERMINATE => "",
-            None => &shown,
-        });
-        if typed.is_none() {
-            edit.set_selection(0, edit.text.len());
-        }
-        edit.focused = true;
-        t.edit = edit;
+        t.edit = cells::typed_edit(typed, if shown == INDETERMINATE { "" } else { &shown });
         t.cell = Some((row, column));
         t.invalid = None;
         t.status = None;
@@ -603,10 +595,7 @@ impl State {
         let refused = !unchanged && value != INDETERMINATE && !self.fields_table_set(row, column, &value);
         let t = table(self);
         if refused {
-            let mut edit = TextEdit::new(value);
-            edit.set_selection(0, edit.text.len());
-            edit.focused = true;
-            t.edit = edit;
+            t.edit = cells::selected_edit(value);
             t.cell = Some((row, column));
             t.active = (row, column);
             t.invalid = Some((row, column));

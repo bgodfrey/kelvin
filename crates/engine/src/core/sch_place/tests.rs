@@ -6,6 +6,7 @@ use crate::geom::V2;
 use crate::sch::common::LineStyle;
 use crate::sch::screen::SchItem;
 
+use super::super::sheet_fixture_tests::open_sheet;
 use super::super::{Call, Engine};
 
 const G: i32 = 12_700;
@@ -16,14 +17,7 @@ fn dir(name: &str) -> PathBuf {
 }
 
 fn engine(dir: &std::path::Path) -> Engine {
-    let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-         (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), "cccccccc-0000-4000-8000-0000000000ff", "", "")
 }
 
 fn run(engine: &mut Engine, command: &str, mut args: Value) -> Result<(), String> {
@@ -87,11 +81,7 @@ fn rule_area_outline_cases() {
                 assert!(rule_area("rule-after", &[(0, 0), (10, 0), (10, 10), (0, 0), (5, 5)]).is_err());
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 
@@ -197,20 +187,14 @@ const SYMBOL: &str = "cccccccc-0000-4000-8000-0000000000a1";
 
 fn engine_with_symbol(name: &str, orientation: i32) -> Engine {
     let file = dir(name).join("t.kicad_sch");
-    std::fs::write(
+    open_sheet(
         &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) \
-             (symbol (lib_id \"Device:R\") (at 50.8 50.8 {orientation}) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
-             (uuid \"{SYMBOL}\") \
-             (property \"Reference\" \"R1\" (at 53.34 49.53 0) (effects (font (size 1.27 1.27)) (justify left))) \
-             (property \"Value\" \"10k\" (at 53.34 52.07 0) (effects (font (size 1.27 1.27)) (justify left)))) \
-             (embedded_fonts no))\n"
-        ),
+        "cccccccc-0000-4000-8000-0000000000ff",
+        "",
+        &format!("(symbol (lib_id \"Device:R\") (at 50.8 50.8 {orientation}) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+                  (uuid \"{SYMBOL}\") (property \"Reference\" \"R1\" (at 53.34 49.53 0) (effects (font (size 1.27 1.27)) (justify left))) \
+                  (property \"Value\" \"10k\" (at 53.34 52.07 0) (effects (font (size 1.27 1.27)) (justify left))))"),
     )
-    .unwrap();
-    Engine::open(&file).unwrap()
 }
 
 fn the_symbol(engine: &Engine) -> crate::sch::symbol::Symbol {

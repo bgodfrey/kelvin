@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+use super::sheet_fixture_tests::open_sheet;
 use super::{Call, Engine};
 
 const ROOT: &str = "eeeeeeee-0000-4000-8000-0000000000ff";
@@ -41,16 +42,15 @@ fn the_embedded_sheet_of_a_corpus_board_project_opens_as_a_file_that_exists() {
 fn a_schematic_embeds_its_drawing_sheet_in_the_step_that_sets_the_link_and_undo_and_redo_follow() {
     let dir = scratch("sch");
     let file = dir.join("t.kicad_sch");
-    std::fs::write(&file, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n")).unwrap();
-    let mut engine = Engine::open(&file).unwrap();
+    let mut engine = open_sheet(&file, ROOT, "", "");
     let default_items = engine.design().drawing_sheet.items.len();
     assert!(default_items > 1);
 
     let missing = Call { command: "schematic.set_page_settings".to_string(), args: json!({ "drawing_sheet": "kicad-embed://own.kicad_wks" }) };
     assert!(engine.apply_batch(&[missing]).is_err(), "a link to a file that is not embedded is refused");
     apply(&mut engine, "schematic.set_page_settings", json!({ "drawing_sheet_embed": "own.kicad_wks" }));
-    let embedded = engine.design().schematic().embedded_files.0.get("own.kicad_wks").expect("the file is embedded");
-    assert_eq!(embedded.kind, crate::sch::embedded::EmbeddedFileType::Worksheet);
+    let embedded = engine.design().schematic().embedded_files.get("own.kicad_wks").expect("the file is embedded");
+    assert_eq!(embedded.file_type, crate::pcb::embedded::EmbeddedFileType::Worksheet);
     let project = engine.project.as_ref().unwrap();
     assert_eq!(project.file.schematic_drawing_sheet_file(), "kicad-embed://own.kicad_wks");
     let path = project.schematic_drawing_sheet_file.clone().expect("the link resolves to a file");
@@ -58,7 +58,7 @@ fn a_schematic_embeds_its_drawing_sheet_in_the_step_that_sets_the_link_and_undo_
     assert_eq!(engine.design().drawing_sheet.items.len(), 1, "the sheet is the embedded empty one");
 
     engine.undo().unwrap();
-    assert!(engine.design().schematic().embedded_files.0.is_empty());
+    assert!(engine.design().schematic().embedded_files.is_empty());
     assert_eq!(engine.project.as_ref().unwrap().schematic_drawing_sheet_file, None);
     assert_eq!(engine.design().drawing_sheet.items.len(), default_items);
     engine.redo().unwrap();
@@ -67,7 +67,7 @@ fn a_schematic_embeds_its_drawing_sheet_in_the_step_that_sets_the_link_and_undo_
 
     apply(&mut engine, "schematic.set_page_settings", json!({ "drawing_sheet": "" }));
     assert_eq!(engine.design().drawing_sheet.items.len(), default_items, "the default sheet returns while the embedded copy stays in the file");
-    assert!(engine.design().schematic().embedded_files.0.contains_key("own.kicad_wks"));
+    assert!(engine.design().schematic().embedded_files.contains_key("own.kicad_wks"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

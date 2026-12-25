@@ -1,4 +1,4 @@
-use super::{ARG_NAMES, AxError, CommandError, DEFAULT_QUERY_LIMIT, Deserialize, Engine, Fault, Format, Hint, Out, Query, Reply, Syntax, Value, facade, json, parse, search_names, trimmed};
+use super::{format_of, syntax_of, with_choices, ARG_NAMES, AxError, CommandError, DEFAULT_QUERY_LIMIT, Deserialize, Engine, Fault, Format, Hint, Out, Query, Reply, Syntax, Value, facade, json, parse, search_names, trimmed};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11,6 +11,8 @@ struct QueryArgs {
     args: Value,
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    write: Option<String>,
 }
 
 fn missing_query(name: &str, given: &Value) -> AxError {
@@ -32,6 +34,18 @@ fn missing_query(name: &str, given: &Value) -> AxError {
 }
 
 pub(super) fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxError> {
+    query_by(engine, args, out, &|name, args| engine.query(name, args))
+}
+
+pub fn simulation(engine: &Engine, mut args: Value, syntax: Syntax, stop: &dyn Fn() -> bool) -> Result<Reply, String> {
+    let syntax = syntax_of(&mut args, syntax);
+    let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
+    let out = Out { format, syntax };
+    let given = args.clone();
+    query_by(engine, args, out, &|name, args| kelvin_plugins::apart::query(engine, name, args, stop)).map_err(|error| out.error(&with_choices("query", &given, error)))
+}
+
+fn query_by(engine: &Engine, args: Value, out: Out, run: &dyn Fn(&str, &Value) -> Result<Value, CommandError>) -> Result<Reply, AxError> {
     let args: QueryArgs = parse("query", args)?;
     if args.limit == Some(0) {
         return Err(AxError::argument("limit", "the limit is 1 or more", format!("leave it out for {DEFAULT_QUERY_LIMIT}")));
@@ -58,8 +72,11 @@ pub(super) fn query(engine: &Engine, args: Value, out: Out) -> Result<Reply, AxE
     {
         return Err(AxError::new(Fault::Refused, Some(&args.name), "ax query only reads the open design", "look up the operation with kelvin ax search and use its documented interface"));
     }
+    if args.write.is_some() {
+        return Err(AxError::new(Fault::Refused, Some(&args.name), "an agent attached to the desktop app cannot write this file", "leave out path to read the text, or run the plan in a standalone session"));
+    }
     let resolved = engine.ax().resolve_query(&args.name, &given)?;
-    let value = engine.query(&args.name, &resolved).map_err(|error| match error {
+    let value = run(&args.name, &resolved).map_err(|error| match error {
         CommandError::UnknownCommand(_) => missing_query(&args.name, &given),
         CommandError::Argument { name, reason } => AxError::argument(&name, reason, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("prose", true)),
         CommandError::Arguments(problems) => AxError::arguments(&args.name, problems, "search lists the arguments").then(Hint::new("search", "the arguments of the query").arg("query", args.name.as_str()).arg("prose", true)),

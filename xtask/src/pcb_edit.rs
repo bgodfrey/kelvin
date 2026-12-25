@@ -8,6 +8,7 @@ use kelvin_engine::core::{Call, DocId, Engine};
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use serde_json::{Value, json};
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::connectivity::{differences, differences_either_way, edges_of, expected_edges, ignored};
 use crate::core::{Rng, hash, random_calls};
 use crate::oracle_run::{KICAD_BOARD_LOAD_CRASH_EXIT_CODE, json_output};
@@ -317,8 +318,8 @@ fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
     }
     let seed = numbers.first().copied().unwrap_or(1);
     let count = numbers.get(1).map_or(2000, |&count| count as usize);
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
+    let ref_root = kicad_ref();
+    let oracle_root = oracle_root();
     let upgrade_root = oracle_root.join("upgrade/pcb-io");
     let work_root = oracle_root.join("pcb-edit");
     let per_board = count.div_ceil(BOARDS.len());
@@ -710,8 +711,8 @@ mod tests {
 }
 
 pub fn tables(args: &[&str]) -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let work_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-tables");
+    let ref_root = kicad_ref();
+    let work_root = oracle_root().join("pcb-tables");
     let count = args.first().and_then(|value| value.parse::<usize>().ok()).unwrap_or(8);
     let at = [10_000_000, 20_000_000];
     let _ = fs::create_dir_all(&work_root);

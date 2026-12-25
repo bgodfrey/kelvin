@@ -214,10 +214,8 @@ impl SchLoader<'_> {
 
     pub fn parse_image(&mut self, props: &Props) {
         let elem = AschImage::new(props);
-        if let Some(component) = self.components.get(&elem.owner.ownerindex) {
-            if component.currentpartid != elem.owner.ownerpartid {
-                return;
-            }
+        if let Some(component) = self.components.get(&elem.owner.ownerindex) && component.currentpartid != elem.owner.ownerpartid {
+            return;
         }
         let sum = elem.location + elem.corner;
         let center = V2::new(sum.x / 2, sum.y / 2) + self.sheet_offset;

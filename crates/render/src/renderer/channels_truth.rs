@@ -1,13 +1,12 @@
 use kelvin_engine::geom::V2;
 
 use super::*;
-use crate::headless::headless_device;
+use crate::headless::{headless_device, texture_rgba};
 use crate::scene::{Emphasis, LayerStyle, Shape};
 
 struct Side {
     renderer: Renderer,
     target: wgpu::Texture,
-    readback: wgpu::Buffer,
     size: (u32, u32),
 }
 
@@ -25,9 +24,7 @@ impl Side {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin channels"), size: u64::from(row) * u64::from(size.1), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-        Side { renderer, target, readback, size }
+        Side { renderer, target, size }
     }
 
     fn frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene, camera: &Camera) -> Vec<u8> {
@@ -36,34 +33,12 @@ impl Side {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin channels") });
         self.renderer.render_layers(device, queue, &mut encoder, scene, camera, size);
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kelvin channels"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = color_pass(&mut encoder, "kelvin channels", &view, wgpu::LoadOp::Clear(wgpu::Color::BLACK), None);
             let target = CompositeTarget { format: wgpu::TextureFormat::Rgba8Unorm, linear: false, size: [size.0, size.1] };
             self.renderer.composite(device, queue, &mut pass, target, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         }
-        let row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &self.target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &self.readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
-            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        );
         queue.submit([encoder.finish()]);
-        self.readback.slice(..).map_async(wgpu::MapMode::Read, |result| result.expect("map the frame"));
-        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the frame");
-        let mapped = self.readback.slice(..).get_mapped_range().expect("read the frame");
-        let mut rgba = Vec::with_capacity((size.0 * size.1 * 4) as usize);
-        for y in 0..size.1 as usize {
-            rgba.extend_from_slice(&mapped[y * row as usize..y * row as usize + size.0 as usize * 4]);
-        }
-        drop(mapped);
-        self.readback.unmap();
-        rgba
+        texture_rgba(device, queue, &self.target, size)
     }
 
     fn slices(&self) -> u32 {

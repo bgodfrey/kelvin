@@ -505,18 +505,10 @@ impl CuSegment {
     }
 
     pub fn paths_be_arc(&self, s2: &BeArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
-        let bsc = BeCircle { pos: s2.pos, radius: s2.radius };
-        let mut result: Vec<PathConnection> = self
-            .paths_be_circle(&bsc, max_weight, max_squared_weight)
-            .into_iter()
-            .filter(|pc| s2.angle_between_start_and_end(pc.a2.to_v2()) < s2.end_angle)
-            .collect();
-        if result.len() < 2 {
-            for bsp in [BePoint { pos: s2.start_point }, BePoint { pos: s2.end_point }] {
-                result.extend(self.paths_be_point(&bsp, max_weight, max_squared_weight).into_iter().filter(|pc| !s2.cuts(pc)));
-            }
-        }
-        result
+        s2.paths_from(
+            |circle| self.paths_be_circle(circle, max_weight, max_squared_weight),
+            |point| self.paths_be_point(point, max_weight, max_squared_weight),
+        )
     }
 
     pub fn paths_cu_circle(&self, s2: &CuCircle, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
@@ -657,18 +649,10 @@ impl CuCircle {
     }
 
     pub fn paths_be_arc(&self, s2: &BeArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
-        let bsc = BeCircle { pos: s2.pos, radius: s2.radius };
-        let mut result: Vec<PathConnection> = self
-            .paths_be_circle(&bsc, max_weight, max_squared_weight)
-            .into_iter()
-            .filter(|pc| s2.angle_between_start_and_end(pc.a2.to_v2()) < s2.end_angle)
-            .collect();
-        if result.len() < 2 {
-            for bsp in [BePoint { pos: s2.start_point }, BePoint { pos: s2.end_point }] {
-                result.extend(self.paths_be_point(&bsp, max_weight, max_squared_weight).into_iter().filter(|pc| !s2.cuts(pc)));
-            }
-        }
-        result
+        s2.paths_from(
+            |circle| self.paths_be_circle(circle, max_weight, max_squared_weight),
+            |point| self.paths_be_point(point, max_weight, max_squared_weight),
+        )
     }
 
     pub fn paths_cu_circle(&self, s2: &CuCircle, max_weight: f64, _max_squared_weight: f64) -> Vec<PathConnection> {
@@ -788,18 +772,10 @@ impl CuArc {
     }
 
     pub fn paths_be_arc(&self, s2: &BeArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
-        let bsc = BeCircle { pos: s2.pos, radius: s2.radius };
-        let mut result: Vec<PathConnection> = self
-            .paths_be_circle(&bsc, max_weight, max_squared_weight)
-            .into_iter()
-            .filter(|pc| s2.angle_between_start_and_end(pc.a2.to_v2()) < s2.end_angle)
-            .collect();
-        if result.len() < 2 {
-            for bsp in [BePoint { pos: s2.start_point }, BePoint { pos: s2.end_point }] {
-                result.extend(self.paths_be_point(&bsp, max_weight, max_squared_weight).into_iter().filter(|pc| !s2.cuts(pc)));
-            }
-        }
-        result
+        s2.paths_from(
+            |circle| self.paths_be_circle(circle, max_weight, max_squared_weight),
+            |point| self.paths_be_point(point, max_weight, max_squared_weight),
+        )
     }
 
     pub fn paths_cu_arc(&self, s2: &CuArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
@@ -841,6 +817,17 @@ impl CuArc {
 }
 
 impl BeArc {
+    fn paths_from(&self, to_circle: impl Fn(&BeCircle) -> Vec<PathConnection>, to_point: impl Fn(&BePoint) -> Vec<PathConnection>) -> Vec<PathConnection> {
+        let mut result = to_circle(&BeCircle { pos: self.pos, radius: self.radius });
+        result.retain(|pc| self.angle_between_start_and_end(pc.a2.to_v2()) < self.end_angle);
+        if result.len() < 2 {
+            for pos in [self.start_point, self.end_point] {
+                result.extend(to_point(&BePoint { pos }).into_iter().filter(|pc| !self.cuts(pc)));
+            }
+        }
+        result
+    }
+
     fn cuts(&self, pc: &PathConnection) -> bool {
         segment_intersects_arc(pc.a1.to_v2(), pc.a2.to_v2(), self.pos, self.radius as f64, self.start_angle, self.end_angle)
     }

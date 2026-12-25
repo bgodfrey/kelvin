@@ -1,8 +1,7 @@
 use kelvin_engine::core::{Call, Engine};
 use serde_json::{Value, json};
 
-use crate::Outcome;
-use crate::tests_agent::{BOARD, go};
+use crate::tests_agent::{BOARD, go, returned};
 
 fn project(name: &str) -> Engine {
     let dir = crate::testing::scratch(name);
@@ -21,13 +20,6 @@ fn project(name: &str) -> Engine {
         ])
         .unwrap();
     engine
-}
-
-fn returned(outcome: &Outcome) -> Value {
-    match &outcome.result {
-        Ok(value) => value.clone().unwrap_or(Value::Null),
-        Err(failure) => panic!("{failure}"),
-    }
 }
 
 fn page(engine: &Engine, page: &str) -> Value {

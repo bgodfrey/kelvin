@@ -326,14 +326,8 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         key: "export3d",
         scrim: "export3d-scrim",
         content: "export3d-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::close_export_dialog),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_export_dialog)
     };
     let key = "export3d-ok".to_owned();
     let label = Format::of(d.path()).map_or_else(|| "Export".to_owned(), |format| format!("Export {}", format.name()));

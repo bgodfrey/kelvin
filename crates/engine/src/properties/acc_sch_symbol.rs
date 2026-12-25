@@ -526,33 +526,6 @@ pub fn lib_symbol(name: &str) -> Option<Accessor> {
     }
 }
 
-const PIN_TYPES: [PinType; 12] = [
-    PinType::Input,
-    PinType::Output,
-    PinType::Bidi,
-    PinType::TriState,
-    PinType::Passive,
-    PinType::Nic,
-    PinType::Unspecified,
-    PinType::PowerIn,
-    PinType::PowerOut,
-    PinType::OpenCollector,
-    PinType::OpenEmitter,
-    PinType::Nc,
-];
-
-const PIN_SHAPES: [PinShape; 9] = [
-    PinShape::Line,
-    PinShape::Inverted,
-    PinShape::Clock,
-    PinShape::InvertedClock,
-    PinShape::InputLow,
-    PinShape::ClockLow,
-    PinShape::OutputLow,
-    PinShape::FallingEdgeClock,
-    PinShape::NonLogic,
-];
-
 const PIN_ORIENTATIONS: [PinOrientation; 4] = [PinOrientation::Right, PinOrientation::Left, PinOrientation::Up, PinOrientation::Down];
 
 fn pin_of<'a>(item: &'a ItemRef) -> &'a Pin {
@@ -650,11 +623,11 @@ pub fn sch_pin(name: &str) -> Option<Accessor> {
             },
         ),
         "Electrical Type" => read_write(|cx, i| Ok(Value::Enum(pin_type(cx, i))), |_, i, v| {
-            pin_mut(i).kind = PIN_TYPES[int(v) as usize];
+            pin_mut(i).kind = PinType::ALL[int(v) as usize];
             Ok(())
         }),
         "Graphic Style" => read_write(|cx, i| Ok(Value::Enum(pin_shape(cx, i))), |_, i, v| {
-            pin_mut(i).shape = PIN_SHAPES[int(v) as usize];
+            pin_mut(i).shape = PinShape::ALL[int(v) as usize];
             Ok(())
         }),
         "Position X" => read_write(|_, i| Ok(Value::Int(pin_of(i).position.x)), |_, i, v| {

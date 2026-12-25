@@ -83,14 +83,9 @@ pub fn view(s: &State, d: &DatabaseSettingsDialog, window: [f32; 2]) -> El {
         key: "database-settings",
         scrim: "database-settings-scrim",
         content: "database-settings-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
         subject: d.path.file_name().map(|name| name.to_string_lossy().into_owned()),
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::close_database_settings),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_database_settings)
     };
     let footer = Footer::Actions {
         summary: Some("Testing leaves the library file unchanged.".to_owned()),

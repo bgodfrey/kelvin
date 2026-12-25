@@ -14,17 +14,13 @@ connect_agents/mod.rs	file	3
 database_settings/mod.rs	settings	1
 database_settings/scenes.rs	file	2
 dialogs/mod.rs	settings	4
-dialogs/pcb/cleanup_graphics.rs	whole design	1
-dialogs/pcb/cleanup_tracks.rs	whole design	1
+dialogs/mod.rs	whole design	1
 dialogs/pcb/design_block_properties.rs	whole design	1
 dialogs/pcb/filter_selection.rs	whole design	1
 dialogs/pcb/get_footprint.rs	whole design	1
-dialogs/pcb/import_netlist.rs	whole design	1
 dialogs/pcb/migrate_3d_models.rs	whole design	2
 dialogs/pcb/multichannel.rs	whole design	2
 dialogs/pcb/multichannel_generate.rs	whole design	1
-dialogs/pcb/reannotate.rs	whole design	1
-dialogs/pcb/update_pcb.rs	whole design	1
 dialogs/pcb/zone_manager.rs	whole design	2
 dialogs/sch/assign_netclass.rs	whole design	4
 dialogs/sch/bus_migration.rs	file	3
@@ -33,7 +29,6 @@ dialogs/sch/change_symbols.rs	whole design	1
 dialogs/sch/find.rs	whole design	4
 dialogs/sch/pin_alternates.rs	file	3
 dialogs/sch/rescue.rs	whole design	1
-dialogs/sch/update_from_pcb.rs	whole design	1
 drawing_sheet_editor/mod.rs	whole design	1
 drawing_sheet_editor/panel.rs	whole design	3
 drawing_sheet_editor/tree.rs	whole design	1
@@ -114,20 +109,22 @@ shell/agentbar/run.rs	process	1
 shell/agentbar/run.rs	wait	9
 shell/agentbar/store.rs	file	6
 shell/append_board.rs	whole design	1
-shell/attach.rs	wait	8
+shell/attach.rs	wait	3
 shell/attach.rs	whole design	1
 shell/attach/benchmark.rs	file	1
+shell/attach/level.rs	wait	1
+shell/attach/owner.rs	wait	1
 shell/attach/review.rs	wait	1
 shell/attach/sheet_ghost.rs	wait	1
 shell/attach/show_scenes.rs	wait	1
 shell/attach/wire.rs	file	7
-shell/attach/wire.rs	wait	5
+shell/attach/wire.rs	wait	2
 shell/autoplace.rs	wait	4
 shell/autoplace.rs	whole design	1
 shell/board_display.rs	whole design	1
 shell/board_outputs.rs	file	3
 shell/bom.rs	whole design	2
-shell/checks/datasheets_scene.rs	file	7
+shell/checks/datasheets_scene.rs	file	5
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1
 shell/checks/inspect.rs	whole design	1
@@ -135,13 +132,14 @@ shell/checks/run.rs	wait	2
 shell/chooser.rs	whole design	3
 shell/chooser_columns.rs	settings	2
 shell/chooser_online.rs	wait	1
-shell/clipboard.rs	whole design	2
+shell/clipboard.rs	whole design	1
 shell/console.rs	process	1
 shell/datasheet.rs	file	2
 shell/datasheet.rs	process	1
 shell/design_blocks.rs	whole design	2
 shell/engine_away.rs	wait	4
 shell/engine_away.rs	whole design	2
+shell/engine_calls.rs	whole design	3
 shell/export_3d.rs	file	4
 shell/export_3d.rs	whole design	1
 shell/export_studio.rs	file	1
@@ -154,13 +152,9 @@ shell/import_board.rs	file	1
 shell/import_board.rs	whole design	1
 shell/import_sheet.rs	file	2
 shell/import_sheet.rs	whole design	1
-shell/inspector/gate.rs	whole design	1
 shell/job_run.rs	file	1
 shell/keymap/manual.rs	file	2
 shell/kicad_action.rs	whole design	2
-shell/kicad_menu_source.rs	file	1
-shell/kicad_source.rs	file	1
-shell/kiway.rs	whole design	5
 shell/language.rs	settings	1
 shell/layers_panel/appearance.rs	file	1
 shell/layers_panel/appearance.rs	whole design	1
@@ -171,10 +165,9 @@ shell/layers_panel/viewports.rs	whole design	1
 shell/library_load.rs	wait	1
 shell/menu_reach_tests/board_only.rs	file	3
 shell/menu_reach_tests/schematic_only.rs	file	1
-shell/mod.rs	wait	5
-shell/mod.rs	whole design	3
-shell/multichannel_scenes.rs	file	4
+shell/mod.rs	wait	1
 shell/model.rs	whole design	1
+shell/multichannel_scenes.rs	file	4
 shell/net_inspector.rs	whole design	1
 shell/net_navigator.rs	whole design	2
 shell/netlist.rs	file	3
@@ -191,7 +184,7 @@ shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/palette/report/gh.rs	process	1
 shell/pcb/jobs.rs	wait	1
-shell/pcb/tables.rs	wait	5
+shell/pcb/tables.rs	wait	4
 shell/plot.rs	file	4
 shell/plot.rs	settings	1
 shell/plot_board.rs	whole design	2
@@ -207,11 +200,12 @@ shell/print_board.rs	file	2
 shell/print_board.rs	process	2
 shell/print_board.rs	settings	1
 shell/project_less_save.rs	whole design	1
+shell/rebuild.rs	wait	4
 shell/repair_board.rs	whole design	2
 shell/repeat.rs	whole design	1
 shell/saving.rs	file	1
 shell/saving.rs	wait	2
-shell/scene_dir.rs	file	3
+shell/scene_dir.rs	file	5
 shell/scene_table.rs	file	1
 shell/scene_table.rs	whole design	1
 shell/scene_table/stage.rs	file	1
@@ -224,7 +218,6 @@ shell/sheet_sync.rs	whole design	1
 shell/sheets.rs	wait	1
 shell/stage.rs	file	1
 shell/stage.rs	whole design	1
-shell/sync_selection.rs	whole design	1
 shell/toolbar_config.rs	file	1
 shell/tools/block.rs	whole design	1
 shell/tools/bounding_boxes.rs	whole design	1
@@ -258,7 +251,7 @@ shell/workspace/bom.rs	file	2
 shell/workspace/bom.rs	whole design	1
 shell/workspace/circuit.rs	whole design	2
 shell/workspace/memory.rs	file	1
-shell/workspace/scenes.rs	file	4
+shell/workspace/scenes.rs	file	2
 shell/workspace/sync.rs	wait	1
 shell/xray/answers.rs	file	4
 shell/xray/scenes.rs	wait	2
@@ -284,7 +277,7 @@ vcs/compare/load.rs	wait	1
 vcs/compare/mod.rs	file	2
 vcs/mod.rs	file	1
 vcs/scenes.rs	file	5
-vcs/tests_dialogs.rs	file	9
+vcs/tests_dialogs.rs	file	5
 viewer3d/appearance.rs	settings	2
 viewer3d/export.rs	file	1
 viewer3d/mod.rs	wait	4

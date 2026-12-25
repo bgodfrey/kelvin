@@ -112,11 +112,7 @@ impl Placer<'_, '_> {
     }
 }
 
-pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules: &RulesSource, via: Via) -> Option<String> {
-    let (net, position) = (via.net, via.pos);
-    let mut board = board.clone();
-    board.tracks.push(BoardTrack::Via(via));
-    let via_item = ItemId::Track(board.tracks.len() as u32 - 1);
+pub(super) fn with_drc_engine<R>(mut board: Board, project: Option<&Project>, rules: &RulesSource, run: impl FnOnce(&ExprBoard, &DrcEngine) -> R) -> R {
     let file = project.map(|project| &project.file);
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
@@ -125,15 +121,26 @@ pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules: &Rul
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
     expr.set_component_classes(classes);
     let (engine, _) = DrcEngine::with_rules_text(&expr, rules.text, &rules.name);
-    let placer = Placer { expr: &expr, engine: &engine, epsilon: expr.drc_epsilon(), via: via_item, net, position };
-    for item in all_items(&board) {
-        if item == via_item || skipped(&board, item) {
-            continue;
+    run(&expr, &engine)
+}
+
+pub(super) fn violates_drc(board: &Board, project: Option<&Project>, rules: &RulesSource, via: Via) -> Option<String> {
+    let (net, position) = (via.net, via.pos);
+    let mut board = board.clone();
+    board.tracks.push(BoardTrack::Via(via));
+    let via_item = ItemId::Track(board.tracks.len() as u32 - 1);
+    with_drc_engine(board, project, rules, |expr, engine| {
+        let board = expr.board;
+        let placer = Placer { expr, engine, epsilon: expr.drc_epsilon(), via: via_item, net, position };
+        for item in all_items(board) {
+            if item == via_item || skipped(board, item) {
+                continue;
+            }
+            if let Some(cause) = placer.drc_violation(item) {
+                return Some(cause);
+            }
         }
-        if let Some(cause) = placer.drc_violation(item) {
-            return Some(cause);
-        }
-    }
-    let constraint = engine.eval_rules(&expr, DrcConstraintType::Disallow, Some(via_item), None, UNDEFINED_LAYER);
-    (constraint.disallow_flags != 0 && constraint.severity(&engine) != Severity::Ignore).then(|| "a disallow rule forbids a via here".to_string())
+        let constraint = engine.eval_rules(expr, DrcConstraintType::Disallow, Some(via_item), None, UNDEFINED_LAYER);
+        (constraint.disallow_flags != 0 && constraint.severity(engine) != Severity::Ignore).then(|| "a disallow rule forbids a via here".to_string())
+    })
 }

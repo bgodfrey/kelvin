@@ -9,6 +9,8 @@ use kelvin_engine::sch::netlist::spice;
 use kelvin_launcher::layout;
 use serde_json::{Value, json};
 
+use crate::fs_util::kicad_ref;
+
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
 const DEMO_BOARDS: [&str; 2] = ["pic_programmer", "stickhub"];
 const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "colors", "plugins"];
@@ -216,7 +218,7 @@ fn stage_unit(options: &Options) -> Result<(), String> {
         println!("ngspice not packaged: no {} in the install folder", NGSPICE_NAMES.join(" or "));
     }
     stage_python(install, &bin)?;
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
+    let repository = &repository()?;
     stage_pcbnew(&pcbnew_source(repository), &pcbnew_folder(&options.folder))?;
     let licenses = license_folder(&options.folder);
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
@@ -370,8 +372,13 @@ fn isolated(program: PathBuf, scratch: &Path) -> Command {
     command
 }
 
+fn repository() -> Result<PathBuf, String> {
+    let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
+    Ok(std::env::var_os("KELVIN_REPOSITORY").map_or_else(|| built_in.to_path_buf(), PathBuf::from))
+}
+
 fn pcbnew_run(folder: &Path, scratch: &Path) -> Result<String, String> {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
+    let repository = &repository()?;
     let shipped = pcbnew_folder(folder);
     let count = pcbnew_files_match(&pcbnew_source(repository), &shipped)?;
     let plugin = scratch.join("pcbnew-probe");
@@ -723,7 +730,7 @@ pub fn check(folder: &str, archives: Option<&str>) -> ExitCode {
         eprintln!("package-check: cannot create {}", scratch.display());
         return ExitCode::FAILURE;
     }
-    let demo = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad").join("demos").join("simulation").join("rectifier");
+    let demo = kicad_ref().join("demos").join("simulation").join("rectifier");
     if copy_tree(&demo, &scratch.join("rectifier")).is_err() {
         eprintln!("package-check: cannot copy {}", demo.display());
         return ExitCode::FAILURE;

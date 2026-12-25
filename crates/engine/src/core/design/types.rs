@@ -23,8 +23,8 @@ pub struct BoardSettings {
     pub copper_layer_count: i32,
     pub design: DesignSettings,
     pub plot: PlotParams,
-    pub title_block: crate::pcb::page::TitleBlock,
-    pub page: crate::pcb::page::PageInfo,
+    pub title_block: crate::drawing_sheet::TitleBlock,
+    pub page: crate::drawing_sheet::PageInfo,
     pub properties: std::collections::BTreeMap<String, String>,
 }
 

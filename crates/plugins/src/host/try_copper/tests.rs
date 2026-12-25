@@ -3,8 +3,8 @@ use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::{Value, json};
 
 use crate::policy::Permission;
-use crate::tests_agent::go;
-use crate::{Mode, Outcome, Permissions, Script, run};
+use crate::tests_agent::{go, returned as value};
+use crate::{Mode, Permissions, Script, run};
 
 const BLOCKER: &str = "bbbbbbbb-0000-4000-8000-000000000001";
 const OLD: &str = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -44,13 +44,6 @@ fn blocked(name: &str) -> Engine {
 
 fn tracks(engine: &Engine) -> Vec<BoardTrack> {
     engine.design().pcb().tracks.to_vec()
-}
-
-fn value(outcome: &Outcome) -> Value {
-    match &outcome.result {
-        Ok(value) => value.clone().unwrap_or(Value::Null),
-        Err(failure) => panic!("{failure}"),
-    }
 }
 
 #[test]

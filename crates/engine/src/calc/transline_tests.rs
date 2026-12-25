@@ -252,7 +252,6 @@ fn rect_waveguide_below_the_te10_cutoff_propagates_no_mode() {
     assert_eq!(out.te_modes, "none");
 }
 
-
 #[test]
 fn invalid_microstrip_dimensions_are_flagged_with_the_analysis_status_levels() {
     let out = microstrip::analyse(&MicrostripInput { width_m: -1e-3, ..Default::default() });

@@ -86,7 +86,7 @@ pub fn create_symbol(props: &NewSymbolProperties, parent: Option<&LibSymbol>) ->
                 symbol.units_locked = false;
             }
             if props.alternate_body_style {
-                set_body_style_count(&mut symbol, 2, false, true);
+                symbol.set_body_style_count(2, false, true);
                 symbol.demorgan = true;
             }
         }
@@ -115,29 +115,6 @@ pub fn create_symbol(props: &NewSymbolProperties, parent: Option<&LibSymbol>) ->
         }
     }
     symbol
-}
-
-pub fn set_body_style_count(symbol: &mut LibSymbol, count: i32, duplicate_draw_items: bool, duplicate_pins: bool) {
-    let previous = symbol.body_style_count();
-    if previous < count && (duplicate_draw_items || duplicate_pins) {
-        let mut added = Vec::new();
-        for item in &symbol.items {
-            if !matches!(item, super::lib_symbol::LibItem::Pin(_)) && !duplicate_draw_items {
-                continue;
-            }
-            if item.body_style() == 1 {
-                for body_style in previous + 1..=count {
-                    let mut copy = item.clone();
-                    copy.set_body_style(body_style);
-                    copy.set_uuid(Kiid::random());
-                    added.push(copy);
-                }
-            }
-        }
-        symbol.items.extend(added);
-        symbol.sort_items();
-    }
-    symbol.items.retain(|item| item.body_style() <= count);
 }
 
 pub fn symbol_name_in_use(lib: &SymbolLib, name: &str) -> bool {

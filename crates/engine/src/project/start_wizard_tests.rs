@@ -93,12 +93,7 @@ fn migrate_built_in_libraries_cases() {
             assert!(!migrate_built_in_libraries(&mut wild, STOCK_SYMBOLS, true), "the test of the stock path is a wildcard match, as wxString::Matches");
         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]

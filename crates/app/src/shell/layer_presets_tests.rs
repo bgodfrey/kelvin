@@ -1,14 +1,10 @@
-use std::path::Path;
 
 use super::layers_panel::presets;
-use super::{State, View, open};
+use super::State;
 
-use crate::test_ref::pic_project as pic_path;
 
 fn opened() -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
-    s.set_view(View::Board);
+    let mut s = crate::test_ref::pic_board();
     s.appearance.hidden = std::collections::HashSet::from([kelvin_engine::settings::layer_ids::LAYER_DRC_EXCLUSION, kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA]);
     s
 }

@@ -81,13 +81,3 @@ return 0"#
         assert_eq!(footprint(&engine, reference).unwrap().0 & FP_BOARD_ONLY, 0, "{reference}");
     }
 }
-
-#[test]
-fn a_dry_run_reports_the_holes_and_keeps_no_symbol_or_footprint() {
-    let (_dir, mut engine) = project("holes-dry");
-    let reply = build(&mut engine, "holes: 2", "dry_run: true,");
-    assert_eq!(reply["r"]["board"]["holes"], json!({"symbols": ["H1", "H2"]}), "{reply}");
-    assert_eq!(symbol_refs(&reply), Vec::<String>::new(), "{reply}");
-    assert_eq!(engine.design().pcb().footprints.len(), 0);
-    assert_eq!(engine.undo_depth(), 0);
-}

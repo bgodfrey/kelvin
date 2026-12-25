@@ -45,36 +45,28 @@ const ACCESS: FileDriver = FileDriver {
     close_quote: "`",
 };
 
+#[cfg(windows)]
 const EXCEL: FileDriver = FileDriver {
     name: "excel",
     driver: "Microsoft Excel Driver (*.xls, *.xlsx, *.xlsm, *.xlsb)",
     file: "parts.xls",
-    database_key: "Dbq",
     suffix: "$",
     text_type: "TEXT",
-    integer_type: "LONG",
-    real_type: "DOUBLE",
     extra: "DriverId=790;ReadOnly=0;",
-    server: "",
-    dsn: false,
-    open_quote: "`",
-    close_quote: "`",
+    ..ACCESS
 };
 
 const POSTGRES: FileDriver = FileDriver {
     name: "postgres",
     driver: "PostgreSQL Unicode",
     file: "",
-    database_key: "Dbq",
-    suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INTEGER",
     real_type: "DOUBLE PRECISION",
-    extra: "",
     server: "KELVIN_ODBC_POSTGRES",
-    dsn: false,
     open_quote: "\"",
     close_quote: "\"",
+    ..ACCESS
 };
 
 const SQLITE: FileDriver = FileDriver {
@@ -82,47 +74,35 @@ const SQLITE: FileDriver = FileDriver {
     driver: "KELVIN_ODBC_SQLITE_DRIVER",
     file: "parts.db",
     database_key: "Database",
-    suffix: "",
     text_type: "TEXT",
     integer_type: "INTEGER",
     real_type: "REAL",
-    extra: "",
-    server: "",
-    dsn: false,
     open_quote: "\"",
     close_quote: "\"",
+    ..ACCESS
 };
 
 const MYSQL: FileDriver = FileDriver {
     name: "mysql",
     driver: "MySQL ODBC 8.0 Unicode Driver",
     file: "",
-    database_key: "Dbq",
-    suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INT",
-    real_type: "DOUBLE",
-    extra: "",
     server: "KELVIN_ODBC_MYSQL",
-    dsn: false,
-    open_quote: "`",
-    close_quote: "`",
+    ..ACCESS
 };
 
 const SQLSERVER: FileDriver = FileDriver {
     name: "sqlserver",
     driver: "ODBC Driver 17 for SQL Server",
     file: "",
-    database_key: "Dbq",
-    suffix: "",
     text_type: "NVARCHAR(255)",
     integer_type: "INT",
     real_type: "FLOAT",
-    extra: "",
     server: "KELVIN_ODBC_SQLSERVER",
-    dsn: false,
     open_quote: "[",
     close_quote: "]",
+    ..ACCESS
 };
 
 const SQLSERVER_DSN: FileDriver = FileDriver {

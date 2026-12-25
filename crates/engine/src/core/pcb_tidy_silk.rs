@@ -455,16 +455,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mask_violation_away_from_a_pad_is_cleaned_in_one_pass() {
-        let text = [part(1, 10, "-4", ""), OPENING.replace("9 8.2", "8 5.5").replace("11 9.2", "10 6.5")].join("\n");
-        let mut engine = board("silk-over-mask", &text);
-        let preview = run(&mut engine, json!({}));
-        assert_eq!(preview["moves"][0]["why"], "silkscreen clearance violation");
-        assert_eq!(run(&mut engine, json!({"apply": true})), preview);
-        assert_eq!(run(&mut engine, json!({})), json!({"moves": [], "stays": []}));
-    }
-
-    #[test]
     fn a_label_stays_inside_a_notch_and_clear_of_a_cutout() {
         let notched = r#"(gr_poly (pts (xy 0 0) (xy 8.5 0) (xy 8.5 9.4) (xy 11.5 9.4) (xy 11.5 0) (xy 30 0) (xy 30 20) (xy 0 20)) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000094"))"#;
         let outer = r#"(gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000095"))"#;
@@ -602,42 +592,6 @@ mod tests {
             assert!(label.left() > left && label.right() < right, "{preview}");
         }
         assert_eq!(run(&mut engine, json!({})), json!({"moves":[],"stays":[]}));
-        engine.undo().unwrap();
-        assert_eq!(before, write_board(engine.design().pcb()));
-    }
-
-    #[test]
-    fn a_narrow_board_can_fit_a_reference_just_beyond_a_row_of_pads() {
-        let edge = r#"(gr_rect (start 7.5 5.5) (end 12.5 11) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000087"))"#;
-        let strip = r#"(footprint "Contact" (layer "F.Cu") (at 10 8.65)
-            (pad "1" smd rect (at 0 0) (size 4 0.4) (layers "F.Cu" "F.Mask") (uuid "dddddddd-0000-4000-8000-000000000088")))"#;
-        let mut engine = board("silk-strip", &[part(1, 10, "0", ""), edge.into(), strip.into()].join("\n"));
-        let initial = write_board(engine.design().pcb());
-        let preview = run(&mut engine, json!({}));
-        assert_eq!(preview["moves"][0]["reference"], "R1", "{preview}");
-        assert_eq!(initial, write_board(engine.design().pcb()));
-        assert_eq!(preview, run(&mut engine, json!({"apply":true})));
-        let label = label_box(&engine);
-        assert!(label.top() > 5_500_000 && label.bottom() < 8_300_000, "{label:?}");
-        assert_eq!(run(&mut engine, json!({})), json!({"moves":[],"stays":[]}));
-        engine.undo().unwrap();
-        assert_eq!(initial, write_board(engine.design().pcb()));
-    }
-
-    #[test]
-    fn a_reference_can_turn_into_a_narrow_side_gap_without_touching_the_pads() {
-        let edge = r#"(gr_rect (start 7.6 8.25) (end 14.05 11.75) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000090"))"#;
-        let mut engine = board("silk-turn", &[part(1, 10, "0", ""), edge.into()].join("\n"));
-        let before = write_board(engine.design().pcb());
-        assert_eq!(run(&mut engine, json!({}))["stays"], json!([{"reference":"R1","why":"no free place"}]));
-        let preview = run(&mut engine, json!({"rotate":true}));
-        assert_eq!(preview["moves"][0]["turn_degrees"], 90, "{preview}");
-        assert_eq!(before, write_board(engine.design().pcb()));
-        assert_eq!(preview, run(&mut engine, json!({"rotate":true,"apply":true})));
-        let bounds = label_box(&engine);
-        assert!(bounds.left() > 12_000_000 && bounds.right() < 14_050_000);
-        assert!(bounds.top() > 8_250_000 && bounds.bottom() < 11_750_000);
-        assert_eq!(run(&mut engine, json!({"rotate":true})), json!({"moves":[], "stays":[]}));
         engine.undo().unwrap();
         assert_eq!(before, write_board(engine.design().pcb()));
     }

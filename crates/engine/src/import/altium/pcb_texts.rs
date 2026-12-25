@@ -222,10 +222,7 @@ impl AltiumPcb<'_> {
                 self.convert_texts6_to_footprint_item(footprint, &elem);
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Texts6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Texts6")
     }
 
     fn convert_texts6_to_board_item(&mut self, elem: &AText6) {

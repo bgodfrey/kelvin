@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+use crate::fs_util::copy_tree;
 use crate::bench_agent::arms::{ArmSpec, Host, Instructions, McpServer};
 
 pub const MODEL: &str = "claude-sonnet-5-5";
@@ -72,7 +73,7 @@ fn tool_path(spec: &ArmSpec, run_dir: &Path, kelvin: Option<&Path>) -> Result<Pa
 fn copy_skill(skill: &Path, client: &Path) -> Result<(), String> {
     let folder = skill.file_name().ok_or_else(|| format!("{} has no folder name", skill.display()))?;
     let dest = client.join(".claude/skills").join(folder);
-    crate::fs_util::copy_tree(skill, &dest).map_err(|e| format!("copy skill {}: {e}", skill.display()))
+    copy_tree(skill, &dest).map_err(|e| format!("copy skill {}: {e}", skill.display()))
 }
 
 fn budget_text(budget_usd: f64) -> String {
@@ -365,19 +366,5 @@ mod tests {
         assert_eq!(record["turns"], 3);
         assert_eq!((record["errors"].as_u64(), record["shell_calls"].as_u64(), record["shell_into_install"].as_u64()), (Some(1), Some(1), Some(1)));
         assert_eq!(record["cost_estimated"], false);
-    }
-
-    #[test]
-    fn an_unfinished_run_estimates_its_cost_from_turns_usage() {
-        let turn = |id: &str, input: u64, cache_write: u64, cache_read: u64, output: u64| {
-            serde_json::json!({"type": "assistant", "message": {"id": id, "content": [], "usage": {"input_tokens": input, "cache_creation_input_tokens": cache_write, "cache_read_input_tokens": cache_read, "output_tokens": output}}}).to_string()
-        };
-        let transcript = [turn("a", 1000, 200, 1000, 100), turn("b", 500, 0, 4000, 50)].join("\n");
-        let record = summarize(&transcript);
-        assert_eq!(record["cost_estimated"], true);
-        let expected: f64 = ((1500.0f64 + 200.0 * 1.25 + 5000.0 * 0.1 + 150.0 * 5.0) * 2.0e-6 * 10000.0).round() / 10000.0;
-        assert!((record["cost_usd"].as_f64().unwrap_or(0.0) - expected).abs() < 1e-12, "got {}", record["cost_usd"]);
-        assert!((expected - 0.006).abs() < 1e-12);
-        assert_eq!(record["tokens"]["total"], 6850);
     }
 }

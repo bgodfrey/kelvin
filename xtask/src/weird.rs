@@ -9,6 +9,7 @@ use std::{env, fs, thread};
 
 use serde_json::Value;
 
+use crate::fs_util::{copy_tree, relative_files};
 use crate::pcb::{mask_new_uuids, same_but_pointer_order, uuids};
 use crate::plot::Class;
 
@@ -204,7 +205,7 @@ fn prepare(case: &Case, folder: &Path) -> (PathBuf, String) {
     let source = folder.join("src");
     let _ = fs::remove_dir_all(&source);
     if case.kind == Kind::FootprintLib {
-        crate::fs_util::copy_tree(&case.folder.join(&case.input), &source.join(&case.input)).expect("copy a case file");
+        copy_tree(&case.folder.join(&case.input), &source.join(&case.input)).expect("copy a case file");
         return (source, case.input.clone());
     }
     let reaches_up = case.kind == Kind::Schematic
@@ -226,12 +227,7 @@ fn prepare(case: &Case, folder: &Path) -> (PathBuf, String) {
 }
 
 fn files_below(dir: &Path) -> BTreeSet<String> {
-    let mut files = BTreeSet::new();
-    if dir.is_file() {
-        return BTreeSet::from([String::new()]);
-    }
-    crate::fab_export::files_under(dir, dir, &mut files);
-    files
+    if dir.is_file() { BTreeSet::from([String::new()]) } else { relative_files(dir) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -332,7 +328,7 @@ fn kicad_side(job: &Job, input: &str, source: &Path, folder: &Path) -> Ran {
         return Ran { ended, seconds: seconds.parse().unwrap_or(0.0), stderr: tail(&folder.with_file_name("kicad.err")) };
     }
     let _ = fs::remove_dir_all(folder);
-    crate::fs_util::copy_tree(source, folder).expect("copy a case file");
+    copy_tree(source, folder).expect("copy a case file");
     fs::create_dir_all(folder.join("out")).expect("create the output folder");
     let mut command = crate::kicad_cli::command();
     command.args(&words);
@@ -457,7 +453,7 @@ fn compare_outputs(job: &Job, input: &str, kicad: &Path, kelvin: &Path, source: 
 
 fn kelvin_side(job: &Job, input: &str, source: &Path, folder: &Path, programs: &Programs, threads: Option<usize>) -> Ran {
     let _ = fs::remove_dir_all(folder);
-    crate::fs_util::copy_tree(source, folder).expect("copy a case file");
+    copy_tree(source, folder).expect("copy a case file");
     let snapshot = job.compare == Compare::Snapshot;
     let mut command = Command::new(if snapshot { &programs.app } else { &programs.kelvin });
     if snapshot {
@@ -592,7 +588,7 @@ fn run_case(case: &Case, work: &Path, programs: &Programs, wanted: &[String], th
                 verdicts.push(Verdict { job: "fill".to_string(), class, detail: differences.first().map(|d| one_line(d)).unwrap_or_default() });
                 let filled = folder.join("filled");
                 let _ = fs::remove_dir_all(&filled);
-                crate::fs_util::copy_tree(&source, &filled).expect("copy a case file");
+                copy_tree(&source, &filled).expect("copy a case file");
                 fs::copy(saved.join(&input), filled.join(&input)).expect("copy the board that KiCad filled");
                 source = filled;
             }

@@ -1,10 +1,13 @@
 // Port of KiCad 10.0.8 plugins/3d/oce/loadmodel.cpp (processLabel: the location of each label of an assembly), read from
 // the entities of the file because truck-stepio ignores assemblies: each REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION
-// places a child representation in its parent by an ITEM_DEFINED_TRANSFORMATION between two AXIS2_PLACEMENT_3D.
+// places a child representation in its parent by an ITEM_DEFINED_TRANSFORMATION between two AXIS2_PLACEMENT_3D. A writer
+// may name the assembly first: the NEXT_ASSEMBLY_USAGE_OCCURRENCE tells which one it is, as STEPControl_ActorRead does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use truck_stepio::r#in::ruststep::ast::{EntityInstance, Name, Parameter, Record};
+use truck_stepio::r#in::ruststep::ast::{EntityInstance, Parameter, Record};
+
+use super::records::{arguments, entities, entity, number, simple_records};
 
 pub type Matrix = [[f64; 4]; 3];
 
@@ -16,35 +19,9 @@ pub struct Placements {
     by_shell: HashMap<u64, Vec<Matrix>>,
 }
 
-fn arguments(record: &Record) -> &[Parameter] {
-    match &record.parameter {
-        Parameter::List(items) => items,
-        _ => &[],
-    }
-}
-
-fn entity(parameter: &Parameter) -> Option<u64> {
-    match parameter {
-        Parameter::Ref(Name::Entity(id)) => Some(*id),
-        _ => None,
-    }
-}
-
-fn entities(parameter: &Parameter) -> Vec<u64> {
-    match parameter {
-        Parameter::List(items) => items.iter().filter_map(entity).collect(),
-        _ => Vec::new(),
-    }
-}
-
 fn vector(records: &HashMap<u64, &Record>, parameter: Option<&Parameter>) -> Option<[f64; 3]> {
     let direction = records.get(&entity(parameter?)?)?;
     let Some(Parameter::List(components)) = arguments(direction).get(1) else { return None };
-    let number = |parameter: &Parameter| match parameter {
-        Parameter::Real(value) => Some(*value),
-        Parameter::Integer(value) => Some(*value as f64),
-        _ => None,
-    };
     let [x, y, z] = components.as_slice() else { return None };
     Some([number(x)?, number(y)?, number(z)?])
 }
@@ -74,6 +51,34 @@ fn axis_placement(records: &HashMap<u64, &Record>, id: u64) -> Option<Matrix> {
     Some([[x[0], y[0], z[0], origin[0]], [x[1], y[1], z[1], origin[1]], [x[2], y[2], z[2], origin[2]]])
 }
 
+fn assembly_first(instances: &[EntityInstance], records: &HashMap<u64, &Record>) -> HashSet<u64> {
+    let argument = |id: u64, name: &str, index: usize| records.get(&id).filter(|record| record.name == name).and_then(|record| arguments(record).get(index)).and_then(entity);
+    let defined = |shape: u64| argument(shape, "PRODUCT_DEFINITION_SHAPE", 2);
+    let definitions: HashMap<u64, u64> = records
+        .keys()
+        .filter_map(|&id| {
+            let representation = argument(id, "SHAPE_DEFINITION_REPRESENTATION", 1)?;
+            Some((representation, defined(argument(id, "SHAPE_DEFINITION_REPRESENTATION", 0)?)?))
+        })
+        .collect();
+    let relating: HashMap<u64, u64> = records
+        .keys()
+        .filter_map(|&id| {
+            let relation = argument(id, "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION", 0)?;
+            let occurrence = defined(argument(id, "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION", 1)?)?;
+            Some((relation, argument(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE", 3)?))
+        })
+        .collect();
+    instances
+        .iter()
+        .filter_map(|instance| {
+            let EntityInstance::Complex { id, subsuper } = instance else { return None };
+            let first = subsuper.0.iter().find(|record| record.name == "REPRESENTATION_RELATIONSHIP").and_then(|record| arguments(record).get(2)).and_then(entity)?;
+            (definitions.get(&first) == Some(relating.get(id)?)).then_some(*id)
+        })
+        .collect()
+}
+
 pub fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
     let mut out = [[0.0; 4]; 3];
     for row in 0..3 {
@@ -101,13 +106,7 @@ pub fn apply(m: &Matrix, p: [f64; 3]) -> [f64; 3] {
 
 impl Placements {
     pub fn read(instances: &[EntityInstance]) -> Placements {
-        let records: HashMap<u64, &Record> = instances
-            .iter()
-            .filter_map(|instance| match instance {
-                EntityInstance::Simple { id, record } => Some((*id, record)),
-                EntityInstance::Complex { .. } => None,
-            })
-            .collect();
+        let records = simple_records(instances);
         let mut solids: HashMap<u64, Vec<u64>> = HashMap::new();
         for (id, record) in &records {
             if !record.name.ends_with("SHAPE_REPRESENTATION") {
@@ -126,15 +125,17 @@ impl Placements {
             solids.insert(*id, shells);
         }
         let mut children: HashMap<u64, Vec<(u64, Matrix)>> = HashMap::new();
-        let mut is_child = std::collections::HashSet::new();
+        let mut is_child = HashSet::new();
+        let reversed = assembly_first(instances, &records);
         for instance in instances {
-            let EntityInstance::Complex { subsuper, .. } = instance else { continue };
+            let EntityInstance::Complex { id, subsuper } = instance else { continue };
             let find = |name: &str| subsuper.0.iter().find(|record| record.name == name).map(arguments);
             let (Some([_, _, child, parent]), Some([transformation])) = (find("REPRESENTATION_RELATIONSHIP"), find("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")) else { continue };
             let (Some(child), Some(parent), Some(transformation)) = (entity(child), entity(parent), entity(transformation)) else { continue };
             let Some(transformation) = records.get(&transformation).filter(|record| record.name == "ITEM_DEFINED_TRANSFORMATION") else { continue };
             let [_, _, from, to] = arguments(transformation) else { continue };
             let (Some(from), Some(to)) = (entity(from).and_then(|id| axis_placement(&records, id)), entity(to).and_then(|id| axis_placement(&records, id))) else { continue };
+            let (child, parent, from, to) = if reversed.contains(id) { (parent, child, to, from) } else { (child, parent, from, to) };
             children.entry(parent).or_default().push((child, multiply(&to, &inverse(&from))));
             is_child.insert(child);
         }

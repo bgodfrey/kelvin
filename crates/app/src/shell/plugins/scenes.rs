@@ -109,10 +109,10 @@ pub fn aligned(s: &mut State) {
 
 pub fn sheet(s: &mut State) {
     s.set_view(View::Schematic);
-    s.agents.sessions.push((1, "Agent".into(), 0.0));
+    s.agents.seat(1, "Agent");
     let (reply, _) = std::sync::mpsc::channel();
     let code = "const parts = kelvin.symbols('R*').slice(0, 3); kelvin.apply(parts.map((p) => ({command: 'item.move', args: {ids: [p.id], dx: 508000}}))); return {moved: parts.map((p) => p.reference)}";
-    s.plugin_agent_call(1, "execute", &serde_json::json!({ "code": code }), reply);
+    s.plugin_agent_call(1, "execute", &serde_json::json!({ "code": code }), reply.into());
     while s.native.running() {
         s.step_plugin();
     }

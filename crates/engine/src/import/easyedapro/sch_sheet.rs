@@ -458,14 +458,10 @@ impl SchParser {
                 SpinStyle::Up
             };
             set_spin_style(&mut label.text, spin, true);
-            if let Some(name_attr) = name_attr {
-                if let Some(style) = font_styles.get(&name_attr.font_style) {
-                    if at(style, 5)?.is_number() {
-                        let size = double(at(style, 5)?)? * 0.62;
-                        let scaled = scale_size(size) as i32;
-                        label.text.set_text_size(V2::new(scaled, scaled), true);
-                    }
-                }
+            if let Some(name_attr) = name_attr && let Some(style) = font_styles.get(&name_attr.font_style) && at(style, 5)?.is_number() {
+                let size = double(at(style, 5)?)? * 0.62;
+                let scaled = scale_size(size) as i32;
+                label.text.set_text_size(V2::new(scaled, scaled), true);
             }
             created.push(Created::Item(SchItem::Label(label)));
             return Ok(());

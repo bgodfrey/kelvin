@@ -105,7 +105,7 @@ pub(super) fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs
     Ok((Picture { view: View::Schematic, sheet, box_mm: box_mm(frame, SCH_IU_PER_MM), size: [pixels.0, pixels.1], revision, drawn, saved }, png))
 }
 
-fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
+pub fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
     let schematic = engine.design().schematic.as_ref().expect("the caller checked the schematic");
     let project = engine.project.as_ref();
     let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));

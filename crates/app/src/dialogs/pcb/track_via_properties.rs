@@ -12,7 +12,7 @@ use kelvin_engine::pcb::track::{BoardTrack, Track, Via, ViaType};
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, text};
+use crate::dialogs::{Control, Dialog, Picker, Values, text};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input};
 use rune::TextEdit;
@@ -109,24 +109,16 @@ static CONTROLS: [Control; 51] = [
 ];
 
 pub static TRACK_VIA_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Track & Via Properties",
     command: "board_item.set_track_via_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Save track and via changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {

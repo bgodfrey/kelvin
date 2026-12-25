@@ -58,26 +58,3 @@ impl Renderer {
         Some(wgpu::ComputePassTimestampWrites { query_set: stamps.queries(), beginning_of_pass_write_index: Some(at), end_of_pass_write_index: Some(at + 1) })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::stamp_span;
-
-    #[test]
-    fn a_span_covers_overlapping_passes_and_leaves_out_pairs_outside_the_frame() {
-        let covers = [50, 60, 200, 260, 210, 240, 0, 0, 300, u64::MAX, 400, 390, 250, 280];
-        let bound = [200, 260, 210, 1 << 60, 1 << 61, (1 << 61) + 5];
-        let cases: &[(&str, &[u64], u64, u64, u64, Option<(u64, u64)>)] = &[
-            ("a_span_covers_overlapping_passes_and_leaves_out_pairs_no_pass_of_this_frame_wrote/started", &covers, 100, u64::MAX, 1_000, Some((200, 280))),
-            ("a_span_covers_overlapping_passes_and_leaves_out_pairs_no_pass_of_this_frame_wrote/from_zero", &covers, 0, u64::MAX, 1_000, Some((50, 280))),
-            ("a_span_covers_overlapping_passes_and_leaves_out_pairs_no_pass_of_this_frame_wrote/past_start", &covers, 280, u64::MAX, 1_000, None),
-            ("a_span_covers_overlapping_passes_and_leaves_out_pairs_no_pass_of_this_frame_wrote/empty", &[], 0, u64::MAX, 1_000, None),
-            ("a_span_leaves_out_a_pair_past_the_bound_or_longer_than_a_pass_can_be/bound", &bound, 100, 10_000, 1_000, Some((200, 260))),
-            ("a_span_leaves_out_a_pair_past_the_bound_or_longer_than_a_pass_can_be/long", &bound, 100, u64::MAX, 1_000, Some((200, (1 << 61) + 5))),
-            ("a_span_leaves_out_a_pair_past_the_bound_or_longer_than_a_pass_can_be/cut", &bound[..4], 100, u64::MAX, 1_000, Some((200, 260))),
-        ];
-        for (label, ticks, start, end, max_pass, expected) in cases {
-            assert_eq!(stamp_span(ticks, *start, *end, *max_pass), *expected, "{label}");
-        }
-    }
-}

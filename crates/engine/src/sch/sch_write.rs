@@ -4,21 +4,24 @@
 
 use std::collections::BTreeMap;
 
+use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::kiid::Kiid;
 use crate::sexpr::{FormatMode, Writer};
 
 use super::common::{KiidPath, LineStyle, Stroke};
-use super::embedded::{EmbeddedFiles, clear_embedded_fonts, write_embedded};
+use crate::pcb::embedded::EmbeddedFiles;
+use super::embedded::{clear_embedded_fonts, write_embedded};
 use super::field::{Field, FieldId, FieldParent};
 use super::format::{format_angle, format_double, format_g};
 use super::items::{Bitmap, BusEntry, Group, Junction, Line, LineLayer, NoConnect, RuleArea, Table, base64_encode};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
 use super::lib_symbol::LibSymbol;
 use super::lib_write::save_symbol;
-use super::screen::{PageInfo, PageType, SchItem, Screen, TitleBlock};
+use super::screen::{SchItem, Screen};
 use super::sheet::{Sheet, SheetSide};
-use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance};
+use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance, Variant};
 use super::text::{Text, TextBox};
+use super::variants::Attribute;
 use super::write::{format_bool, iu, write_color, write_effects, write_fill, write_shape, write_stroke, xy};
 
 #[derive(Debug, Clone, Default)]
@@ -107,7 +110,7 @@ fn screen_text(screen: &Screen, ctx: &SaveContext) -> String {
         if !fonts_embedded {
             clear_embedded_fonts(&mut files);
         }
-        if !files.0.is_empty() {
+        if !files.is_empty() {
             write_embedded(&mut w, &files, true);
         }
     }
@@ -189,12 +192,12 @@ fn at(w: &mut Writer, position: crate::geom::V2, angle: Option<f64>) {
 }
 
 fn save_page_info(w: &mut Writer, page: &PageInfo) {
-    w.open("paper").string(page.kind.name());
-    if page.kind == PageType::User {
+    w.open("paper").string(page.page_type.name());
+    if page.page_type == PageSizeType::User {
         w.sym(&format_double(page.width_mils * 25.4 / 1000.0));
         w.sym(&format_double(page.height_mils * 25.4 / 1000.0));
     }
-    if page.kind != PageType::User && page.portrait {
+    if page.page_type != PageSizeType::User && page.portrait {
         w.sym("portrait");
     }
     w.close();
@@ -314,36 +317,7 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
                 w.open("path").string(&path.as_string());
                 w.open("reference").string(&instance.reference).close();
                 w.open("unit").sym(&instance.unit.to_string()).close();
-                for (name, variant) in &instance.variants {
-                    let differs = variant.dnp != symbol.dnp
-                        || variant.excluded_from_bom != symbol.excluded_from_bom
-                        || variant.excluded_from_sim != symbol.excluded_from_sim
-                        || variant.excluded_from_board != symbol.excluded_from_board
-                        || variant.excluded_from_pos_files != symbol.excluded_from_pos_files
-                        || !variant.fields.is_empty();
-                    if !differs {
-                        continue;
-                    }
-                    w.open("variant");
-                    w.open("name").string(name).close();
-                    if variant.dnp != symbol.dnp {
-                        format_bool(w, "dnp", variant.dnp);
-                    }
-                    if variant.excluded_from_sim != symbol.excluded_from_sim {
-                        format_bool(w, "exclude_from_sim", variant.excluded_from_sim);
-                    }
-                    if variant.excluded_from_bom != symbol.excluded_from_bom {
-                        format_bool(w, "in_bom", !variant.excluded_from_bom);
-                    }
-                    if variant.excluded_from_board != symbol.excluded_from_board {
-                        format_bool(w, "on_board", !variant.excluded_from_board);
-                    }
-                    if variant.excluded_from_pos_files != symbol.excluded_from_pos_files {
-                        format_bool(w, "in_pos_files", !variant.excluded_from_pos_files);
-                    }
-                    save_variant_fields(w, &variant.fields);
-                    w.close();
-                }
+                save_variants(w, &instance.variants, &symbol.new_variant(""), &Attribute::ALL);
                 w.close();
             }
             w.close();
@@ -353,7 +327,31 @@ fn save_sch_symbol(w: &mut Writer, symbol: &Symbol, ctx: &SaveContext) {
     w.close();
 }
 
-fn save_variant_fields(w: &mut Writer, fields: &std::collections::BTreeMap<String, String>) {
+fn save_variants(w: &mut Writer, variants: &BTreeMap<String, Variant>, base: &Variant, attributes: &[Attribute]) {
+    for (name, variant) in variants {
+        let differs = |attribute: Attribute| attributes.contains(&attribute) && variant.get(attribute) != base.get(attribute);
+        if !attributes.iter().any(|&attribute| differs(attribute)) && variant.fields.is_empty() {
+            continue;
+        }
+        w.open("variant");
+        w.open("name").string(name).close();
+        for (attribute, token, value) in [
+            (Attribute::Dnp, "dnp", variant.dnp),
+            (Attribute::ExcludedFromSim, "exclude_from_sim", variant.excluded_from_sim),
+            (Attribute::ExcludedFromBom, "in_bom", !variant.excluded_from_bom),
+            (Attribute::ExcludedFromBoard, "on_board", !variant.excluded_from_board),
+            (Attribute::ExcludedFromPosFiles, "in_pos_files", !variant.excluded_from_pos_files),
+        ] {
+            if differs(attribute) {
+                format_bool(w, token, value);
+            }
+        }
+        save_variant_fields(w, &variant.fields);
+        w.close();
+    }
+}
+
+fn save_variant_fields(w: &mut Writer, fields: &BTreeMap<String, String>) {
     for (name, value) in fields {
         w.open("field");
         w.open("name").string(name).close();
@@ -485,28 +483,7 @@ fn save_sheet(w: &mut Writer, sheet: &Sheet, ctx: &SaveContext) {
             }
             w.open("path").string(&instance.path.as_string());
             w.open("page").string(&instance.page_number).close();
-            for (name, variant) in &instance.variants {
-                let differs = variant.dnp != sheet.dnp
-                    || variant.excluded_from_bom != sheet.excluded_from_bom
-                    || variant.excluded_from_sim != sheet.excluded_from_sim
-                    || !variant.fields.is_empty();
-                if !differs {
-                    continue;
-                }
-                w.open("variant");
-                w.open("name").string(name).close();
-                if variant.dnp != sheet.dnp {
-                    format_bool(w, "dnp", variant.dnp);
-                }
-                if variant.excluded_from_sim != sheet.excluded_from_sim {
-                    format_bool(w, "exclude_from_sim", variant.excluded_from_sim);
-                }
-                if variant.excluded_from_bom != sheet.excluded_from_bom {
-                    format_bool(w, "in_bom", !variant.excluded_from_bom);
-                }
-                save_variant_fields(w, &variant.fields);
-                w.close();
-            }
+            save_variants(w, &instance.variants, &sheet.new_variant(""), &[Attribute::Dnp, Attribute::ExcludedFromSim, Attribute::ExcludedFromBom]);
             w.close();
             if in_project && closes_project(i, last_project) {
                 w.close();

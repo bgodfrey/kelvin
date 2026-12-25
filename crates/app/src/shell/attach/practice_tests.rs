@@ -1,10 +1,8 @@
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use kelvin_ax::access::Level;
 use serde_json::{Value, json};
 
 use super::tests::pic_programmer;
@@ -48,6 +46,7 @@ fn pumped(s: &mut State, done: impl Fn(&State) -> bool) {
     while !done(s) {
         assert!(started.elapsed() < WAIT, "the app did not get there");
         s.agent_events();
+        s.take_plugin_tests();
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -67,7 +66,7 @@ fn an_agent_that_attached_before_the_tour_is_cleaned_up_when_it_leaves_during_it
     let mut early = attached(&s, "read");
     pumped(&mut s, |s| s.agents.sessions.len() == 1);
     let session = s.agents.sessions[0].0;
-    assert!(s.agents.levels.contains_key(&session));
+    assert!(s.agents.owners.get(session).is_some());
     s.begin_tour().expect("the practice board opens");
     let mut late = attached(&s, "design");
     let refusal = heard(&mut s, &mut late).expect("the newcomer is told why");
@@ -84,7 +83,7 @@ fn an_agent_that_attached_before_the_tour_is_cleaned_up_when_it_leaves_during_it
     }
     s.leave_tour();
     pumped(&mut s, |s| s.agents.sessions.is_empty());
-    assert!(!s.agents.levels.contains_key(&session), "the disconnect during the practice was not lost");
+    assert!(s.agents.owners.get(session).is_none(), "the disconnect during the practice was not lost");
     let mut after = attached(&s, "read");
     pumped(&mut s, |s| s.agents.sessions.len() == 1);
     writeln!(after.writer, "{}", json!({ "tool": "summary", "args": {} })).unwrap();
@@ -92,20 +91,38 @@ fn an_agent_that_attached_before_the_tour_is_cleaned_up_when_it_leaves_during_it
 }
 
 #[test]
-fn a_session_that_slipped_in_during_the_tour_is_rejected_on_return_and_keeps_no_level() {
-    let mut s = listening("practice-unknown");
-    s.begin_tour().expect("the practice board opens");
-    let (send, events) = channel();
-    s.agents.events = Some(events);
-    send.send(Event::Connected { session: 99, name: "Late".into(), run: None, level: Some(Level::Read) }).unwrap();
-    let (reply, during) = channel();
-    send.send(Event::Call { session: 99, tool: "summary".into(), args: json!({}), reply }).unwrap();
-    s.agent_events();
-    assert!(during.recv().unwrap().is_err(), "the call during the practice is answered with a refusal");
-    s.leave_tour();
-    let (reply, after) = channel();
-    send.send(Event::Call { session: 99, tool: "summary".into(), args: json!({}), reply }).unwrap();
-    s.agent_events();
-    assert!(after.recv().unwrap().unwrap_err().contains("connect again"));
-    assert!(!s.agents.levels.contains_key(&99) && s.agents.sessions.is_empty(), "no session state was invented for it");
+fn contract_stop_ai_off_and_the_tour_each_end_a_running_test_and_refuse_the_next_call() {
+    for why in [End::Stopped, End::AiOff, End::Practice] {
+        let mut s = State::blank();
+        let project = pic_programmer(&format!("retire-{why:?}"));
+        s.install(open::open(&project, s.look(), None).unwrap());
+        super::level::allow_every_level(&mut s);
+        super::simulation_tests::two_scripts(project.parent().unwrap(), "while (true) {}", "return {shapes: [], facts: [], problems: []}");
+        let door = s.agents.door();
+        let agent = door(1, None);
+        let running = agent.call("plugin", json!({ "action": "test", "id": "two" })).unwrap();
+        s.agent_events();
+        assert!(running.try_recv().is_err() && s.runs_plugin_for(1), "{why:?}: the test runs");
+        match why {
+            End::Stopped => {
+                let done = door(2, None);
+                let summary = done.call("summary", json!({})).unwrap();
+                pumped(&mut s, |_| summary.try_recv().is_ok());
+                assert_eq!(s.shown_agent(), Some(2), "the finished call is the one shown");
+                crate::shell::agentbar::rest_an_idle_chat(&mut s);
+                s.stop_agent();
+                assert!(s.agent_bar.warm.is_some(), "an idle chat is not what Stop ends while an agent works");
+                assert!(done.call("summary", json!({})).is_ok(), "an agent without a call in progress stays");
+            }
+            End::AiOff => assert!(crate::ai_switch::apply(&mut s, false)),
+            _ => s.begin_tour().expect("the practice board opens"),
+        }
+        assert_eq!(running.try_recv().unwrap(), Err(why.words().to_owned()));
+        assert_eq!(agent.call("summary", json!({})).err(), Some(why));
+        if why == End::Practice {
+            s.leave_tour();
+            assert!(agent.call("summary", json!({})).is_ok());
+        }
+        pumped(&mut s, |s| !s.runs_plugin_for(1));
+    }
 }

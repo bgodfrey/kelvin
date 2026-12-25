@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Kelvin board artwork</title>
+  <style>
+    body {
+      background: #f6f6f5;
+      font: 18px system-ui;
+    }
+    img {
+      display: block;
+      width: min(100%, 1100px);
+    }
+  </style>
+  <body>
+    <script type="module">
+      import { studio } from './board/studio';
+      import { surface } from './board/surface';
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 2880;
+      canvas.height = 1440;
+      function save(name, source) {
+        const link = document.createElement('a');
+        link.textContent = link.download = name + '.webp';
+        const img = new Image();
+        img.alt = name;
+        link.href = img.src = source.toDataURL('image/webp', 0.91);
+        link.append(img);
+        document.body.append(link);
+      }
+      studio(canvas);
+      save('3d', canvas);
+      save('board', surface('board'));
+      save('gerber', surface('gerber'));
+    </script>
+  </body>
+</html>

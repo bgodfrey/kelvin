@@ -8,20 +8,18 @@ use serde_json::{Value, json};
 
 use crate::design_block::FileOp;
 use crate::design_block::library::normalize_path;
-use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::project::platform::LocalTime;
 use crate::sch::common::LibId;
-use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::args::Args;
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::sch_change_symbols::append_lib_symbol;
+use super::design::DocId;
 use super::sch_create::flatten;
+use super::sch_rescue::{Relink, relink_symbols};
 use super::sch_rescue_legacy::{self as legacy, LegacyLib};
 use super::CommandError;
 
@@ -136,7 +134,7 @@ fn project_remap_symbols(commit: &mut Commit, _: &Args) -> Result<(), CommandErr
     }
     libs.retain(|lib| !lib.is_cache);
     let added = add_library_rows(commit, &project_dir, &libs, &mut messages)?;
-    let mut changes: Vec<(usize, Kiid, LibId, LibSymbol)> = Vec::new();
+    let mut changes: Vec<Relink> = Vec::new();
     for (screen, loaded) in commit.design().schematic().screens.iter().enumerate() {
         for item in &loaded.screen.items {
             let SchItem::Symbol(symbol) = item else { continue };
@@ -146,9 +144,12 @@ fn project_remap_symbols(commit: &mut Commit, _: &Args) -> Result<(), CommandErr
             let found = libs.iter().find_map(|lib| lib.lib.symbol(&symbol.lib_id.item_name).map(|found| (lib, flatten(&lib.lib, found))));
             let nickname = found.as_ref().and_then(|(lib, _)| nickname_of(commit, &added, &lib.file));
             match (found, nickname) {
-                (Some((_, entry)), Some(nickname)) => {
+                (Some((_, mut entry)), Some(nickname)) => {
                     message(&mut messages, "action", format!("Symbol {} mapped to symbol library '{nickname}'.", symbol.lib_id.item_name));
-                    changes.push((screen, symbol.uuid, LibId { lib_nickname: nickname, item_name: symbol.lib_id.item_name.clone() }, entry));
+                    let lib_id = LibId { lib_nickname: nickname, item_name: symbol.lib_id.item_name.clone() };
+                    entry.name = lib_id.format();
+                    entry.lib_id = lib_id.clone();
+                    changes.push(Relink { doc: DocId::Screen(screen), id: symbol.uuid, lib_id, entry });
                 }
                 _ => message(&mut messages, "warning", format!("No symbol {} found in symbol library table.", symbol.lib_id.item_name)),
             }
@@ -156,22 +157,7 @@ fn project_remap_symbols(commit: &mut Commit, _: &Args) -> Result<(), CommandErr
     }
     message(&mut messages, "info", "The symbols now use the new symbol library table.".to_owned());
     let remapped = changes.len();
-    for (screen, id, new_id, mut entry) in changes {
-        let doc = DocId::Screen(screen);
-        let Some(mut symbol) = commit.design().screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-            _ => None,
-        }) else {
-            continue;
-        };
-        entry.name = new_id.format();
-        entry.lib_id = new_id.clone();
-        symbol.lib_id = new_id;
-        symbol.lib_name.clear();
-        let entry = append_lib_symbol(commit, doc, &mut symbol, entry)?;
-        symbol.update_pins(Some(&entry));
-        commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
-    }
+    relink_symbols(commit, changes)?;
     commit.edit_project(|file| {
         file.set("schematic.legacy_lib_list", json!([]));
         file.set("schematic.legacy_lib_dir", json!(""));

@@ -1,8 +1,9 @@
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::vector2d::V2D;
 use crate::pcb::text::{HAlign, VAlign};
+use crate::sch::common::Color;
 
-use super::buffer::{Buffer, Color4, ImportedStroke};
+use super::buffer::{Buffer, ImportedStroke};
 use super::importer::GraphicsImporter;
 
 struct LineCollector {
@@ -48,13 +49,13 @@ impl GraphicsImporter for LineCollector {
         self.lines.push((start, end));
     }
 
-    fn add_circle(&mut self, _center: V2D, _radius: f64, _stroke: ImportedStroke, _filled: bool, _fill_color: Color4) {}
+    fn add_circle(&mut self, _center: V2D, _radius: f64, _stroke: ImportedStroke, _filled: bool, _fill_color: Color) {}
 
     fn add_arc(&mut self, _center: V2D, _start: V2D, _angle: EdaAngle, _stroke: ImportedStroke) {}
 
     fn add_text(&mut self, _origin: V2D, _text: &str, _height: f64, _width: f64, _thickness: f64, _orientation: f64, _h_justify: HAlign, _v_justify: VAlign) {}
 
-    fn add_polygon(&mut self, _vertices: &[V2D], _stroke: ImportedStroke, _filled: bool, _fill_color: Color4) {}
+    fn add_polygon(&mut self, _vertices: &[V2D], _stroke: ImportedStroke, _filled: bool, _fill_color: Color) {}
 
     fn add_spline(&mut self, _start: V2D, _control1: V2D, _control2: V2D, _end: V2D, _stroke: ImportedStroke) {}
 }
@@ -87,11 +88,6 @@ fn gfx_buffer_offset() {
     assert_eq!(importer.import_offset_mm(), V2D::new(0.0, 0.0), "Normal coordinates should not trigger auto-offset");
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 

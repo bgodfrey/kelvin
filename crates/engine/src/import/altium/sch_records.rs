@@ -292,10 +292,8 @@ impl SchLoader<'_> {
         item.text.pos = self.lib_position(&target, elem.location);
         item.unit = elem.owner.ownerpartid.max(0);
         set_text_positioning(&mut item.text, elem.justification, elem.orientation);
-        if target.owner.is_some() {
-            if let Some(component) = self.components.get(&elem.owner.ownerindex) {
-                adjust_text_for_symbol_orientation(&mut item.text, component.orientation, component.is_mirrored);
-            }
+        if target.owner.is_some() && let Some(component) = self.components.get(&elem.owner.ownerindex) {
+            adjust_text_for_symbol_orientation(&mut item.text, component.orientation, component.is_mirrored);
         }
         if let Some(font) = self.sheet_font(elem.font_id) {
             Self::apply_sheet_font(&mut item.text, &font);

@@ -242,10 +242,7 @@ impl AltiumPcb<'_> {
             }
             primitive_index += 1;
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Arcs6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Arcs6")
     }
 
     fn convert_arcs6_to_board_item(&mut self, elem: &AArc6, primitive_index: i32) -> Result<(), AltiumError> {
@@ -363,10 +360,7 @@ impl AltiumPcb<'_> {
             }
             primitive_index += 1;
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Tracks6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Tracks6")
     }
 
     fn convert_tracks6_to_board_item(&mut self, elem: &ATrack6, primitive_index: i32) -> Result<(), AltiumError> {
@@ -462,10 +456,7 @@ impl AltiumPcb<'_> {
                 self.convert_fills6_to_footprint_item(footprint, &elem, true)?;
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Fills6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Fills6")
     }
 
     fn keepout_fill_shape(elem: &AFill6, max_error: i32) -> Shape {

@@ -271,14 +271,10 @@ pub fn view(s: &State, p: &LibProperties, window: [f32; 2]) -> El {
         key: "lib-properties",
         scrim: "lib-properties-scrim",
         content: "lib-properties-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
         subject: Some(format!("{} \u{b7} {}", p.library, p.symbol)),
         width,
         height_hint: Some(h),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_lib_properties),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_lib_properties)
     };
     let (summary, error) = match &p.status {
         Some((message, error)) => (Some(message.clone()), *error),

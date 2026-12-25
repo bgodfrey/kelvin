@@ -97,29 +97,17 @@ impl Inspector<'_> {
             let constraint = self.engine.eval_zone_connection_reporting(self.board, pad, zone, layer, lines);
             if constraint.zone_connection == ZoneKind::Thermal {
                 lines.extend([String::new(), String::new()]);
-                self.report_header(lines, "Thermal-relief gap resolution for:", &[a, b], Some(layer));
-                let gap = self.engine.eval_rules_reporting(self.board, ThermalReliefGap, Some(pad), Some(zone), layer, lines).value.min();
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
+                let gap = self.report_rule(lines, "Thermal-relief gap resolution for:", ThermalReliefGap, [a, b], [pad, zone], Some(layer)).value.min();
                 lines.push(String::new());
                 lines.push(format!("Resolved thermal relief gap: {}.", self.string_from_value(gap)));
 
                 lines.extend([String::new(), String::new()]);
-                self.report_header(lines, "Thermal-relief spoke width resolution for:", &[a, b], Some(layer));
-                let width = self.engine.eval_rules_reporting(self.board, ThermalSpokeWidth, Some(pad), Some(zone), layer, lines).value.opt();
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
+                let width = self.report_rule(lines, "Thermal-relief spoke width resolution for:", ThermalSpokeWidth, [a, b], [pad, zone], Some(layer)).value.opt();
                 lines.push(String::new());
                 lines.push(format!("Resolved spoke width: {}.", self.string_from_value(width)));
 
                 lines.extend([String::new(), String::new()]);
-                self.report_header(lines, "Thermal-relief min spoke count resolution for:", &[a, b], Some(layer));
-                let spokes = self.engine.eval_rules_reporting(self.board, MinResolvedSpokes, Some(pad), Some(zone), layer, lines).value.min();
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
+                let spokes = self.report_rule(lines, "Thermal-relief min spoke count resolution for:", MinResolvedSpokes, [a, b], [pad, zone], Some(layer)).value.min();
                 lines.push(String::new());
                 lines.push(format!("Resolved min spoke count: {spokes}."));
             } else if constraint.zone_connection == ZoneKind::None {
@@ -263,11 +251,7 @@ impl Inspector<'_> {
             }
             let mut page = ReportPage::new(self.layer_name(layer));
             let lines = &mut page.lines;
-            self.report_header(lines, "Silkscreen clearance resolution for:", &[a, b], Some(layer));
-            let constraint = self.engine.eval_rules_reporting(self.board, SilkClearance, Some(a), Some(b), layer, lines);
-            if self.compile_error {
-                self.report_compile_error(lines);
-            }
+            let constraint = self.report_rule(lines, "Silkscreen clearance resolution for:", SilkClearance, [a, b], [a, b], Some(layer));
             lines.push(String::new());
             if !warning.is_empty() {
                 lines.push(warning);
@@ -284,13 +268,8 @@ impl Inspector<'_> {
             if has_courtyard(a_footprint) && has_courtyard(b_footprint) {
                 let mut page = ReportPage::new(self.layer_name(layer));
                 let lines = &mut page.lines;
-                self.report_header(lines, "Courtyard clearance resolution for:", &[a, b], Some(layer));
-                let constraint = self.engine.eval_rules_reporting(self.board, CourtyardClearance, Some(a), Some(b), layer, lines);
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
-                lines.push(String::new());
-                lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                let constraint = self.report_rule(lines, "Courtyard clearance resolution for:", CourtyardClearance, [a, b], [a, b], Some(layer));
+                self.report_min_clearance(lines, &constraint);
                 pages.push(page);
             }
         }
@@ -313,13 +292,8 @@ impl Inspector<'_> {
             if layer.0 >= 0 {
                 page_added = true;
                 let lines = &mut page.lines;
-                self.report_header(lines, "Hole clearance resolution for:", &[a, b], Some(layer));
-                let constraint = self.engine.eval_rules_reporting(self.board, HoleClearance, Some(a), Some(b), layer, lines);
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
-                lines.push(String::new());
-                lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                let constraint = self.report_rule(lines, "Hole clearance resolution for:", HoleClearance, [a, b], [a, b], Some(layer));
+                self.report_min_clearance(lines, &constraint);
             }
             if has_drilled_hole(board, a) || has_drilled_hole(board, b) {
                 let lines = &mut page.lines;
@@ -327,13 +301,8 @@ impl Inspector<'_> {
                     lines.extend([String::new(), String::new(), String::new()]);
                 }
                 page_added = true;
-                self.report_header(lines, "Hole-to-hole clearance resolution for:", &[a, b], None);
-                let constraint = self.engine.eval_rules_reporting(self.board, HoleToHole, Some(a), Some(b), UNDEFINED_LAYER, lines);
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
-                lines.push(String::new());
-                lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                let constraint = self.report_rule(lines, "Hole-to-hole clearance resolution for:", HoleToHole, [a, b], [a, b], None);
+                self.report_min_clearance(lines, &constraint);
             }
             if page_added {
                 pages.push(page);
@@ -359,13 +328,8 @@ impl Inspector<'_> {
             if layer.0 >= 0 {
                 let mut page = ReportPage::new(format!("{} Clearance", self.layer_name(edge_layer)));
                 let lines = &mut page.lines;
-                self.report_header(lines, "Edge clearance resolution for:", &[a, b], Some(layer));
-                let constraint = self.engine.eval_rules_reporting(self.board, EdgeClearance, Some(a), Some(b), layer, lines);
-                if self.compile_error {
-                    self.report_compile_error(lines);
-                }
-                lines.push(String::new());
-                lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                let constraint = self.report_rule(lines, "Edge clearance resolution for:", EdgeClearance, [a, b], [a, b], Some(layer));
+                self.report_min_clearance(lines, &constraint);
                 pages.push(page);
             }
         }
@@ -425,8 +389,7 @@ impl Inspector<'_> {
                 lines.push(String::new());
                 lines.push("No 'physical_hole_clearance' constraints defined.".to_string());
             } else {
-                lines.push(String::new());
-                lines.push(format!("Resolved min clearance: {}.", self.string_from_value(constraint.value.min())));
+                self.report_min_clearance(lines, &constraint);
             }
         }
         pages.push(physical);

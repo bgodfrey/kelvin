@@ -8,6 +8,8 @@ use kelvin_engine::drawing_sheet::{build_draw_items, Clock, DrawItem, PageInfo, 
 use kelvin_engine::project::drawing_sheet::{CornerAnchor, DrawingSheet, DsBitmap, DsItem, DsItemKind, PointCoord, Xy, DEFAULT_DRAWING_SHEET};
 use kelvin_engine::project::env_vars::stock_data_dir;
 
+use crate::fs_util::oracle_dir;
+
 const SCHEMATIC_DEFAULT_PEN_WIDTH: i32 = 1524;
 const TEST_VARIABLE: (&str, &str) = ("DS_TEST", "hello");
 const KICAD_VERSION: &str = "10.0.8";
@@ -435,7 +437,7 @@ fn find_svg(svg_dir: &Path, stem: &str) -> Option<PathBuf> {
 
 pub fn compare() -> ExitCode {
     let specs = page_specs();
-    let root = crate::fs_util::oracle_dir("drawing-sheet");
+    let root = oracle_dir("drawing-sheet");
     let filter = env::var("DS_FILTER").ok();
     let mut failed = false;
     println!("{:<70} {:>6} {:>7} {:>9} {:>9} {:>6}", "drawing sheet", "pages", "items", "polylines", "max diff", "texts");

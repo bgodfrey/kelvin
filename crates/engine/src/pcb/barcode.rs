@@ -135,11 +135,7 @@ impl Barcode {
 impl Parser<'_> {
     pub fn parse_barcode(&mut self) -> Result<Barcode> {
         let mut barcode = Barcode::default();
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             match self.lx.text() {
                 "at" => {
                     barcode.pos = self.parse_xy_values()?;
@@ -152,10 +148,7 @@ impl Parser<'_> {
                     }
                     self.need_right()?;
                 }
-                "layer" => {
-                    barcode.layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "layer" => barcode.layer = self.closing(Self::parse_board_item_layer)?,
                 "size" => {
                     barcode.width = self.parse_board_units("barcode width")?;
                     barcode.height = self.parse_board_units("barcode height")?;
@@ -168,10 +161,7 @@ impl Parser<'_> {
                     barcode.text = self.text();
                     self.need_right()?;
                 }
-                "text_height" => {
-                    barcode.text_size = clamp_text_size(self.parse_board_units("barcode text height")?.max(1));
-                    self.need_right()?;
-                }
+                "text_height" => barcode.text_size = clamp_text_size(self.closing(|p| p.parse_board_units("barcode text height"))?.max(1)),
                 "type" => {
                     self.lx.need_symbol()?;
                     let kind = match self.lx.text() {
@@ -199,14 +189,8 @@ impl Parser<'_> {
                 }
                 "locked" => barcode.locked = self.parse_maybe_absent_bool(true)?,
                 "tstamp" | "uuid" => barcode.uuid = self.parse_uuid()?,
-                "hide" => {
-                    barcode.show_text = !self.parse_bool()?;
-                    self.need_right()?;
-                }
-                "knockout" => {
-                    barcode.knockout = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "hide" => barcode.show_text = !self.closing(Self::parse_bool)?,
+                "knockout" => barcode.knockout = self.closing(Self::parse_bool)?,
                 "margins" => {
                     barcode.margin = V2 { x: self.parse_board_units("margin X")?, y: self.parse_board_units("margin Y")? };
                     self.need_right()?;

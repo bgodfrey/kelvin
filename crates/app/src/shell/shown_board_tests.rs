@@ -1,37 +1,16 @@
-use std::path::Path;
-use std::sync::Arc;
 
 use kelvin_engine::core::Call;
 use serde_json::json;
 
-use super::{BOARD, State, View, open};
+use super::board_rebuild_tests::board;
+use super::{BOARD, State};
 
-use crate::test_ref::pic_project as pic_path;
-
-fn board(in_background: bool) -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_path()), s.look(), None).unwrap());
-    s.set_view(View::Board);
-    connect(&mut s);
-    if in_background {
-        s.waker = Some(Arc::new(|| {}));
-        s.first_frame = true;
-    }
-    s
-}
-
-fn connect(s: &mut State) {
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
 
 type Drawn = ((Vec<u64>, usize, usize), Vec<String>, Vec<u8>);
 
 fn settled(s: &mut State) -> Drawn {
     s.finish_board_rebuild();
-    connect(s);
+    s.await_connected();
     let scene = &mut s.canvases[BOARD].scene;
     let pcb = s.pcb.as_mut().unwrap();
     let drawn = pcb.drawn_digest(scene);

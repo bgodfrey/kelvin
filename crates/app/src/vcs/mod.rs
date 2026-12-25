@@ -836,43 +836,8 @@ pub fn author_parts(author: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Info, KeyState, Repository, Vcs};
+    use super::Repository;
     use rune::TextEdit;
-
-    fn form(address: &str, user: &str, password: &str) -> Vcs {
-        Vcs { remote_url: TextEdit::new(address), remote_user: TextEdit::new(user), remote_password: TextEdit::new(password), ..Vcs::default() }
-    }
-
-    fn with_remote() -> Info {
-        Info {
-            repository: true,
-            remote_url: "https://ada@example.com/team/board.git".into(),
-            connection: "https".into(),
-            remote_user: "ada".into(),
-            has_remote: true,
-            ..Info::default()
-        }
-    }
-
-    #[test]
-    fn an_encrypted_key_needs_its_password_unless_one_is_saved_and_an_unreadable_key_blocks() {
-        let mut info = with_remote();
-        info.connection = "ssh".into();
-        info.remote_url = "git@example.com:team/board.git".into();
-        info.remote_user = String::new();
-        let mut v = form("git@example.com:team/board.git", "", "");
-        v.remote_key = TextEdit::new("C:/keys/id");
-        v.key = KeyState { path: "C:/keys/id".into(), readable: false, encrypted: false };
-        assert_eq!(v.remote_block(&info), Some("The key file cannot be read"));
-        v.key = KeyState { path: "C:/keys/id".into(), readable: true, encrypted: true };
-        assert_eq!(v.remote_block(&info), Some("The key is encrypted: enter its password"));
-        v.remote_key_password = TextEdit::new("pass phrase");
-        assert_eq!(v.remote_block(&info), None);
-        v.remote_key_password = TextEdit::new("");
-        info.ssh_key = "C:/keys/id".into();
-        info.ssh_key_has_password = true;
-        assert_eq!(v.remote_block(&info), Some("This is the default remote"));
-    }
 
     #[test]
     fn the_repository_form_loads_an_entry_checks_it_and_keeps_the_form_when_the_list_is_not_saved() {

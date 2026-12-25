@@ -9,7 +9,7 @@ use crate::pcb::design_settings::{curved_edges_of, BoardDesignSettings, T_JUNCTI
 use crate::pcb::units::mm_to_iu;
 use crate::project::project_file::ProjectFile;
 
-use super::super::args::{ArgDef, ArgKind, Args};
+use super::super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::CommandError;
@@ -85,20 +85,12 @@ pub fn load_teardrops(file: &ProjectFile) -> Teardrops {
             list.t_junction_option = Some(on);
         }
         for (key, on) in &mut list.options {
-            if let Some(value) = entry.get(*key).and_then(Value::as_bool) {
-                *on = value;
-            }
+            set_if_given(on, entry.get(*key).and_then(Value::as_bool));
         }
         for target in &mut list.targets {
-            if let Some(value) = entry.get("td_allow_use_two_tracks").and_then(Value::as_bool) {
-                target.allow_two_tracks = value;
-            }
-            if let Some(curved) = entry.get("td_curve_segcount").and_then(curved_edges_of) {
-                target.curved_edges = curved;
-            }
-            if let Some(value) = entry.get("td_on_pad_in_zone").and_then(Value::as_bool) {
-                target.on_pads_in_zones = value;
-            }
+            set_if_given(&mut target.allow_two_tracks, entry.get("td_allow_use_two_tracks").and_then(Value::as_bool));
+            set_if_given(&mut target.curved_edges, entry.get("td_curve_segcount").and_then(curved_edges_of));
+            set_if_given(&mut target.on_pads_in_zones, entry.get("td_on_pad_in_zone").and_then(Value::as_bool));
         }
     }
     for entry in entries("teardrop_parameters") {
@@ -119,33 +111,15 @@ pub fn load_teardrops(file: &ProjectFile) -> Teardrops {
 }
 
 fn read_entry(target: &mut Teardrop, entry: &Map<String, Value>) {
-    if let Some(value) = entry.get("td_enabled").and_then(Value::as_bool) {
-        target.enabled = value;
-    }
-    if let Some(value) = entry.get("td_maxlen").and_then(iu_of) {
-        target.max_length = value;
-    }
-    if let Some(value) = entry.get("td_maxheight").and_then(iu_of) {
-        target.max_width = value;
-    }
-    if let Some(value) = entry.get("td_length_ratio").and_then(Value::as_f64) {
-        target.length_ratio = value;
-    }
-    if let Some(value) = entry.get("td_height_ratio").and_then(Value::as_f64) {
-        target.width_ratio = value;
-    }
-    if let Some(curved) = entry.get("td_curve_segcount").and_then(curved_edges_of) {
-        target.curved_edges = curved;
-    }
-    if let Some(value) = entry.get("td_width_to_size_filter_ratio").and_then(Value::as_f64) {
-        target.filter_ratio = value;
-    }
-    if let Some(value) = entry.get("td_allow_use_two_tracks").and_then(Value::as_bool) {
-        target.allow_two_tracks = value;
-    }
-    if let Some(value) = entry.get("td_on_pad_in_zone").and_then(Value::as_bool) {
-        target.on_pads_in_zones = value;
-    }
+    set_if_given(&mut target.enabled, entry.get("td_enabled").and_then(Value::as_bool));
+    set_if_given(&mut target.max_length, entry.get("td_maxlen").and_then(iu_of));
+    set_if_given(&mut target.max_width, entry.get("td_maxheight").and_then(iu_of));
+    set_if_given(&mut target.length_ratio, entry.get("td_length_ratio").and_then(Value::as_f64));
+    set_if_given(&mut target.width_ratio, entry.get("td_height_ratio").and_then(Value::as_f64));
+    set_if_given(&mut target.curved_edges, entry.get("td_curve_segcount").and_then(curved_edges_of));
+    set_if_given(&mut target.filter_ratio, entry.get("td_width_to_size_filter_ratio").and_then(Value::as_f64));
+    set_if_given(&mut target.allow_two_tracks, entry.get("td_allow_use_two_tracks").and_then(Value::as_bool));
+    set_if_given(&mut target.on_pads_in_zones, entry.get("td_on_pad_in_zone").and_then(Value::as_bool));
 }
 
 pub fn read_teardrops(file: &ProjectFile) -> Value {
@@ -225,27 +199,13 @@ fn object<'a>(args: &'a Args, name: &str, known: &[&str]) -> Result<Option<&'a M
 }
 
 fn apply_given(target: &mut Teardrop, given: &Map<String, Value>, name: &str, prefer_zone_connection: bool) -> Result<(), CommandError> {
-    if let Some(value) = length(given, name, "max_length")? {
-        target.max_length = value;
-    }
-    if let Some(value) = length(given, name, "max_width")? {
-        target.max_width = value;
-    }
-    if let Some(value) = number(given, name, "length_ratio")? {
-        target.length_ratio = value;
-    }
-    if let Some(value) = number(given, name, "width_ratio")? {
-        target.width_ratio = value;
-    }
-    if let Some(value) = number(given, name, "width_to_size_filter_ratio")? {
-        target.filter_ratio = value;
-    }
-    if let Some(value) = flag(given, name, "curved_edges")? {
-        target.curved_edges = value;
-    }
-    if let Some(value) = flag(given, name, "allow_two_tracks")? {
-        target.allow_two_tracks = value;
-    }
+    set_if_given(&mut target.max_length, length(given, name, "max_length")?);
+    set_if_given(&mut target.max_width, length(given, name, "max_width")?);
+    set_if_given(&mut target.length_ratio, number(given, name, "length_ratio")?);
+    set_if_given(&mut target.width_ratio, number(given, name, "width_ratio")?);
+    set_if_given(&mut target.filter_ratio, number(given, name, "width_to_size_filter_ratio")?);
+    set_if_given(&mut target.curved_edges, flag(given, name, "curved_edges")?);
+    set_if_given(&mut target.allow_two_tracks, flag(given, name, "allow_two_tracks")?);
     if prefer_zone_connection
         && let Some(value) = flag(given, name, "prefer_zone_connection")?
     {
@@ -264,9 +224,7 @@ fn teardrops_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let kept = list.t_junction;
         let mut target = kept.unwrap_or_else(Teardrop::t_junction);
         apply_given(&mut target, given, "t_junction", false)?;
-        if let Some(value) = flag(given, "t_junction", "enabled")? {
-            target.enabled = value;
-        }
+        set_if_given(&mut target.enabled, flag(given, "t_junction", "enabled")?);
         list.t_junction = (kept.is_some() || target != Teardrop::t_junction()).then_some(target);
     }
     commit.edit_project(|file| {
@@ -365,9 +323,7 @@ pub fn set_global_targets(file: &mut ProjectFile, targets: &GlobalTargets, track
         list.t_junction.get_or_insert_with(Teardrop::t_junction).enabled = enabled;
     }
     list.options = [("td_onvia", targets.vias), ("td_onpthpad", targets.pth_pads), ("td_onsmdpad", targets.smd_pads), ("td_ontrackend", targets.track_to_track), ("td_onroundshapesonly", targets.round_shapes_only)];
-    if let Some(enabled) = track_enabled {
-        list.targets[2].enabled = enabled;
-    }
+    set_if_given(&mut list.targets[2].enabled, track_enabled);
     store_teardrops(file, &list);
 }
 
@@ -411,24 +367,14 @@ fn load_tuning(file: &ProjectFile) -> [Meander; 3] {
         None => Meander { spacing, ..Meander::default() },
         Some(entry) => {
             let mut meander = Meander::default();
-            if let Some(value) = entry.get("min_amplitude").and_then(iu_of) {
-                meander.min_amplitude = value;
-            }
-            if let Some(value) = entry.get("max_amplitude").and_then(iu_of) {
-                meander.max_amplitude = value;
-            }
-            if let Some(value) = entry.get("spacing").and_then(iu_of) {
-                meander.spacing = value;
-            }
+            set_if_given(&mut meander.min_amplitude, entry.get("min_amplitude").and_then(iu_of));
+            set_if_given(&mut meander.max_amplitude, entry.get("max_amplitude").and_then(iu_of));
+            set_if_given(&mut meander.spacing, entry.get("spacing").and_then(iu_of));
             if let Some(style) = entry.get("corner_style") {
                 meander.fillet = style != &json!(0);
             }
-            if let Some(value) = entry.get("corner_radius_percentage").and_then(Value::as_i64) {
-                meander.corner_radius_percentage = value;
-            }
-            if let Some(value) = entry.get("single_sided").and_then(Value::as_bool) {
-                meander.single_sided = value;
-            }
+            set_if_given(&mut meander.corner_radius_percentage, entry.get("corner_radius_percentage").and_then(Value::as_i64));
+            set_if_given(&mut meander.single_sided, entry.get("single_sided").and_then(Value::as_bool));
             meander
         }
     })
@@ -475,27 +421,17 @@ fn tuning_patterns_set(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let mut kinds = load_tuning(commit.project_file()?);
     for ((name, _, _), meander) in TUNING_KINDS.iter().zip(&mut kinds) {
         let Some(given) = object(args, name, &MEANDER_FIELDS)? else { continue };
-        if let Some(value) = length(given, name, "min_amplitude")? {
-            meander.min_amplitude = value;
-        }
-        if let Some(value) = length(given, name, "max_amplitude")? {
-            meander.max_amplitude = value;
-        }
-        if let Some(value) = length(given, name, "spacing")? {
-            meander.spacing = value;
-        }
+        set_if_given(&mut meander.min_amplitude, length(given, name, "min_amplitude")?);
+        set_if_given(&mut meander.max_amplitude, length(given, name, "max_amplitude")?);
+        set_if_given(&mut meander.spacing, length(given, name, "spacing")?);
         match field(given, "corner_style").map(Value::as_str) {
             None => {}
             Some(Some("chamfer")) => meander.fillet = false,
             Some(Some("fillet")) => meander.fillet = true,
             Some(_) => return Err(CommandError::argument(name, "corner_style is chamfer or fillet".to_string())),
         }
-        if let Some(value) = whole(given, name, "corner_radius_percentage", "a whole number of percent")? {
-            meander.corner_radius_percentage = value;
-        }
-        if let Some(value) = flag(given, name, "single_sided")? {
-            meander.single_sided = value;
-        }
+        set_if_given(&mut meander.corner_radius_percentage, whole(given, name, "corner_radius_percentage", "a whole number of percent")?);
+        set_if_given(&mut meander.single_sided, flag(given, name, "single_sided")?);
     }
     let settings: Map<String, Value> = TUNING_KINDS
         .iter()
@@ -563,12 +499,8 @@ fn formatting_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     };
     let (dash, gap) = (ratio("dash_ratio")?, ratio("gap_ratio")?);
     commit.edit_board_settings(|settings| {
-        if let Some(dash) = dash {
-            settings.plot.dashed_line_dash_ratio = dash;
-        }
-        if let Some(gap) = gap {
-            settings.plot.dashed_line_gap_ratio = gap;
-        }
+        set_if_given(&mut settings.plot.dashed_line_dash_ratio, dash);
+        set_if_given(&mut settings.plot.dashed_line_gap_ratio, gap);
         Ok(())
     })?;
     let flags: Vec<(&str, bool)> = STYLE_FLAGS.iter().filter_map(|(arg, key)| args.opt_bool(arg).map(|on| (*key, on))).collect();
@@ -629,27 +561,13 @@ fn mask_paste_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let int = |name: &str| args.opt_length(name);
     commit.edit_board_settings(|settings| {
         let design = &mut settings.design;
-        if let Some(value) = int("solder_mask_expansion") {
-            design.solder_mask_expansion = value;
-        }
-        if let Some(value) = int("solder_mask_min_width") {
-            design.solder_mask_min_width = value;
-        }
-        if let Some(value) = args.opt_bool("tent_vias_front") {
-            design.tent_vias_front = value;
-        }
-        if let Some(value) = args.opt_bool("tent_vias_back") {
-            design.tent_vias_back = value;
-        }
-        if let Some(value) = int("solder_paste_margin") {
-            design.solder_paste_margin = value;
-        }
-        if let Some(value) = ratio {
-            design.solder_paste_margin_ratio = value;
-        }
-        if let Some(value) = args.opt_bool("allow_soldermask_bridges_in_fps") {
-            design.allow_soldermask_bridges_in_fps = value;
-        }
+        set_if_given(&mut design.solder_mask_expansion, int("solder_mask_expansion"));
+        set_if_given(&mut design.solder_mask_min_width, int("solder_mask_min_width"));
+        set_if_given(&mut design.tent_vias_front, args.opt_bool("tent_vias_front"));
+        set_if_given(&mut design.tent_vias_back, args.opt_bool("tent_vias_back"));
+        set_if_given(&mut design.solder_paste_margin, int("solder_paste_margin"));
+        set_if_given(&mut design.solder_paste_margin_ratio, ratio);
+        set_if_given(&mut design.allow_soldermask_bridges_in_fps, args.opt_bool("allow_soldermask_bridges_in_fps"));
         Ok(())
     })?;
     if let Some(value) = args.opt_int("solder_mask_to_copper_clearance") {

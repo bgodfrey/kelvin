@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use kelvin_engine::jobs::PcbPlot;
+use kelvin_engine::jobs::{JobBase, PcbPlot};
 use kelvin_engine::pcb::export::{Reporter, Severity};
 
 use crate::cli::argparse::{Arg, Command, Parsed, parse_float, parse_int};
@@ -249,6 +249,10 @@ impl<'a> Args<'a> {
         self.lookup(name).1.values.clone()
     }
 
+    pub fn variant(&self) -> String {
+        self.variants.first().cloned().unwrap_or_default()
+    }
+
     pub fn print(&mut self, text: &str) {
         self.stdout.push(text.to_string());
     }
@@ -339,6 +343,14 @@ pub fn require_board_file(args: &Args) -> Result<(), Failure> {
 
 pub fn require_schematic_file(args: &Args) -> Result<(), Failure> {
     if file_exists(&args.input) { Ok(()) } else { Err(Failure::new(ERR_INVALID_INPUT_FILE, "Schematic file does not exist or is not accessible")) }
+}
+
+pub fn read_plot_input(args: &Args, base: &mut JobBase, plot: &mut PcbPlot) {
+    plot.filename = args.input.clone();
+    base.set_configured_output_path(&args.output);
+    plot.drawing_sheet = args.drawing_sheet.clone();
+    base.var_overrides = args.define_vars.clone();
+    plot.variant = args.variant();
 }
 
 pub fn read_fab_layer_flags(args: &Args, plot: &mut PcbPlot) {

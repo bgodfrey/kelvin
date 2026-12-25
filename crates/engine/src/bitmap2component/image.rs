@@ -182,15 +182,13 @@ impl SourceImage {
     pub fn from_png(data: &[u8]) -> Result<SourceImage, String> {
         let image = png::decode(data).map_err(|error| format!("{error:?}"))?;
         let (mut dpi_x, mut dpi_y) = (DEFAULT_DPI, DEFAULT_DPI);
-        if let Some(resolution) = image.resolution {
-            if resolution.x > 1 && resolution.y > 1 {
-                if resolution.per_cm {
-                    dpi_x = ki_round(resolution.x as f64 * 2.54);
-                    dpi_y = ki_round(resolution.y as f64 * 2.54);
-                } else {
-                    dpi_x = resolution.x as i32;
-                    dpi_y = resolution.y as i32;
-                }
+        if let Some(resolution) = image.resolution && resolution.x > 1 && resolution.y > 1 {
+            if resolution.per_cm {
+                dpi_x = ki_round(resolution.x as f64 * 2.54);
+                dpi_y = ki_round(resolution.y as f64 * 2.54);
+            } else {
+                dpi_x = resolution.x as i32;
+                dpi_y = resolution.y as i32;
             }
         }
         Ok(SourceImage { width: image.width, height: image.height, dpi_x, dpi_y, rgba: image.rgba, has_alpha: image.has_alpha })

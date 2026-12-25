@@ -2,10 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::plural::PluralForms;
-
 const MAGIC: u32 = 0x9504_12de;
-const CONTEXT_SEPARATOR: char = '\u{4}';
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
@@ -30,8 +27,7 @@ impl std::error::Error for CatalogError {}
 
 #[derive(Debug, Clone, Default)]
 pub struct MsgCatalog {
-    messages: HashMap<String, Vec<String>>,
-    plural: Option<PluralForms>,
+    messages: HashMap<String, String>,
 }
 
 struct Reader<'a> {
@@ -74,17 +70,13 @@ impl MsgCatalog {
             let translation = reader.string(translation_table, entry).ok_or(CatalogError::OutOfRange { entry })?;
             let translation = std::str::from_utf8(translation).map_err(|_| CatalogError::NotUtf8 { entry })?;
             if original.is_empty() {
-                catalog.plural = translation
-                    .lines()
-                    .find_map(|line| line.strip_prefix("Plural-Forms:"))
-                    .and_then(PluralForms::parse);
                 continue;
             }
             let singular = original.split(|byte| *byte == 0).next().unwrap_or_default();
             let singular = std::str::from_utf8(singular).map_err(|_| CatalogError::NotUtf8 { entry })?;
-            let forms: Vec<String> = translation.split('\0').map(str::to_string).collect();
-            if !forms[0].is_empty() {
-                catalog.messages.insert(singular.to_string(), forms);
+            let translation = translation.split('\0').next().unwrap_or_default();
+            if !translation.is_empty() {
+                catalog.messages.insert(singular.to_string(), translation.to_string());
             }
         }
         Ok(catalog)
@@ -98,20 +90,7 @@ impl MsgCatalog {
         self.messages.is_empty()
     }
 
-    pub fn get(&self, message: &str, context: Option<&str>) -> Option<&str> {
-        self.form(message, context, 0)
-    }
-
-    pub fn get_plural(&self, message: &str, n: u64, context: Option<&str>) -> Option<&str> {
-        let index = self.plural.as_ref().map_or(0, |plural| plural.index(n));
-        self.form(message, context, index as usize)
-    }
-
-    fn form(&self, message: &str, context: Option<&str>, index: usize) -> Option<&str> {
-        let found = match context.filter(|context| !context.is_empty()) {
-            Some(context) => self.messages.get(&format!("{context}{CONTEXT_SEPARATOR}{message}")).or_else(|| self.messages.get(message)),
-            None => self.messages.get(message),
-        };
-        found?.get(index).map(String::as_str).filter(|form| !form.is_empty())
+    pub fn get(&self, message: &str) -> Option<&str> {
+        self.messages.get(message).map(String::as_str)
     }
 }

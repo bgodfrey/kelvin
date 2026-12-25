@@ -14,13 +14,13 @@ use crate::pcb::board_stackup_reporter::build_stackup_report;
 use crate::pcb::layer::*;
 use crate::pcb::setup::{DielectricPrms, NOT_SPECIFIED_PRM, StackupItem, StackupItemType, is_prm_specified};
 
-use super::super::args::{ArgDef, ArgKind, Args};
+use super::super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::queries::QueryDef;
 use super::super::Engine;
 use super::super::CommandError;
-use super::layers::{MANDATORY, removed_layers_with_items, through_hole_pads_on_inner_layers};
+use super::layers::{items_on_removed, removed_layers_with_items, through_hole_pads_on_inner_layers, with_mandatory};
 use super::{fold_millimetres, refuse_unknown};
 
 pub const FINISHES: [&str; 14] = [
@@ -336,10 +336,7 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let removed = removed_layers_with_items(board, enabled);
     if !removed.is_empty() {
-        return Err(CommandError::Refused(format!(
-            "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
-            removed.join(", ")
-        )));
+        return Err(items_on_removed(&removed));
     }
     let thickness = chosen.iter().filter(|item| item.is_thickness_editable()).flat_map(|item| &item.sublayers).try_fold(0i32, |total, prms| total.checked_add(prms.thickness))
         .ok_or_else(|| CommandError::argument("items", "total board thickness exceeds 2147.483647 mm".to_string()))?;
@@ -347,11 +344,7 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let source = board_stackup(board);
     commit.edit_board_settings(|settings| {
         if layers_changed {
-            let mut mask = enabled;
-            for layer in MANDATORY {
-                mask.set(layer);
-            }
-            settings.enabled_layers = mask;
+            settings.enabled_layers = with_mandatory(enabled);
             settings.copper_layer_count = count;
         }
         if !settings.design.has_stackup {
@@ -431,9 +424,7 @@ fn finish_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let index = EDGE_CONNECTORS.iter().position(|e| *e == name).ok_or_else(|| CommandError::argument("edge_connector", "the value is none, yes, or bevelled".to_string()))?;
         stackup.edge_connector_constraints = index as i32;
     }
-    if let Some(plated) = args.opt_bool("edge_plating") {
-        stackup.edge_plating = plated;
-    }
+    set_if_given(&mut stackup.edge_plating, args.opt_bool("edge_plating"));
     if stackup == board_stackup(board) {
         return Ok(());
     }

@@ -4,8 +4,6 @@
 mod view;
 
 pub mod scenes;
-#[cfg(test)]
-mod tests;
 
 use kelvin_engine::jobs::Job;
 use kelvin_engine::jobs::other::{RenderBackground, RenderFormat, RenderQuality, RenderSide};

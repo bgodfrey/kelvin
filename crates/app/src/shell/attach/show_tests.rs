@@ -9,7 +9,7 @@ fn opened(project: &std::path::Path, view: View) -> rune::Runtime<State> {
     rt.update(|s: &mut State, _| {
         s.install(open::open(project, s.look(), None).unwrap());
         s.manager.shown = false;
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         for canvas in [BOARD, SHEET] {
             s.canvases[canvas].set_viewport([1440.0, 900.0]);
         }

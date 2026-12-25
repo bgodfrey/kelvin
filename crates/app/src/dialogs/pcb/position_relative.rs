@@ -6,11 +6,11 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::offset_item::{changed, offset};
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key, text};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, on, text, number};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -37,8 +37,6 @@ static BUTTONS: [Button; 3] = [
 ];
 
 pub static POSITION_RELATIVE: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Position Relative To Reference Item",
     command: "board_item.position_relative",
     controls: &CONTROLS,
@@ -46,23 +44,16 @@ pub static POSITION_RELATIVE: Dialog = Dialog {
     renamed: &[("dx", "x"), ("dy", "y")],
     shown,
     changed,
-    key: title_key,
     check,
     apply: "Move",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
-fn number(values: &Values, name: &str) -> f64 {
-    values.get(name).and_then(Value::as_f64).unwrap_or(0.0)
-}
-
 fn polar(values: &Values) -> bool {
-    values.get("polar") == Some(&Value::Bool(true))
+    on(values, "polar")
 }
 
 fn args(values: &Values, form: &Form) -> Values {

@@ -60,6 +60,26 @@ fn groupable(commit: &Commit, id: Kiid) -> Result<bool, CommandError> {
     })
 }
 
+pub(super) fn leave_group(commit: &mut Commit, id: Kiid) -> Result<Option<Kiid>, CommandError> {
+    let group = commit.design().parent_group(DocId::Board, id);
+    if let Some(group) = group {
+        commit.modify(DocId::Board, group, |item| {
+            if let Some(members) = item.members_mut() {
+                members.retain(|member| *member != id);
+            }
+        })?;
+    }
+    Ok(group)
+}
+
+pub(super) fn join_group(commit: &mut Commit, group: Kiid, id: Kiid) -> Result<(), CommandError> {
+    commit.modify(DocId::Board, group, |item| {
+        if let Some(members) = item.members_mut() {
+            members.push(id);
+        }
+    })
+}
+
 fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &id in args.ids("ids") {
@@ -75,13 +95,7 @@ fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         locked |= is_locked(commit.design(), id)?;
     }
     for &id in &members {
-        if let Some(existing) = commit.design().parent_group(DocId::Board, id) {
-            commit.modify(DocId::Board, existing, |item| {
-                if let Some(old) = item.members_mut() {
-                    old.retain(|member| *member != id);
-                }
-            })?;
-        }
+        leave_group(commit, id)?;
     }
     let group = Group { name: String::new(), uuid: Kiid::random(), locked, lib_id: None, members };
     commit.add(DocId::Board, Item::Board(BoardItem::Group(group)))
@@ -138,22 +152,9 @@ fn add_to_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("ids", "No selected item can be added to a group.".to_string()));
     }
     for id in to_add {
-        match commit.design().parent_group(DocId::Board, id) {
-            Some(existing) if existing == group => {}
-            existing => {
-                if let Some(existing) = existing {
-                    commit.modify(DocId::Board, existing, |item| {
-                        if let Some(old) = item.members_mut() {
-                            old.retain(|member| *member != id);
-                        }
-                    })?;
-                }
-                commit.modify(DocId::Board, group, |item| {
-                    if let Some(members) = item.members_mut() {
-                        members.push(id);
-                    }
-                })?;
-            }
+        if commit.design().parent_group(DocId::Board, id) != Some(group) {
+            leave_group(commit, id)?;
+            join_group(commit, group, id)?;
         }
     }
     Ok(())
@@ -169,15 +170,10 @@ fn remove_from_group(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let mut affected = Vec::new();
     for &id in args.ids("ids") {
         top_level(commit, id)?;
-        if let Some(group) = commit.design().parent_group(DocId::Board, id) {
-            commit.modify(DocId::Board, group, |item| {
-                if let Some(members) = item.members_mut() {
-                    members.retain(|member| *member != id);
-                }
-            })?;
-            if !affected.contains(&group) {
-                affected.push(group);
-            }
+        if let Some(group) = leave_group(commit, id)?
+            && !affected.contains(&group)
+        {
+            affected.push(group);
         }
     }
     for group in affected {
@@ -254,13 +250,7 @@ fn group_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         super::pcb_property::lock_item(commit, id, lock)?;
     }
     for &member in members.iter().filter(|member| !current.members.contains(member)) {
-        if let Some(existing) = commit.design().parent_group(DocId::Board, member) {
-            commit.modify(DocId::Board, existing, |item| {
-                if let Some(old) = item.members_mut() {
-                    old.retain(|kept| *kept != member);
-                }
-            })?;
-        }
+        leave_group(commit, member)?;
     }
     let link = args.opt_text("library_link").map(|link| (!link.is_empty()).then(|| crate::pcb::footprint::LibId::parse(link).format()));
     commit.modify(DocId::Board, id, |item| {

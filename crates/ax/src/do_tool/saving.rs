@@ -9,6 +9,7 @@ const DIFFERS_SHOWN: usize = 5;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Held {
     NewError,
+    Unconnected,
     Capped,
     RulesChanged,
     RuleMismatch,
@@ -19,11 +20,12 @@ pub(super) enum Held {
 }
 
 impl Held {
-    pub(super) const ACCEPTED: [Held; 3] = [Held::RulesChanged, Held::Capped, Held::NoCheck];
+    pub(super) const ACCEPTED: [Held; 4] = [Held::RulesChanged, Held::Capped, Held::NoCheck, Held::Unconnected];
 
     fn word(self) -> &'static str {
         match self {
             Held::NewError => "new_error",
+            Held::Unconnected => "unconnected",
             Held::Capped => "capped",
             Held::RulesChanged => "rules_changed",
             Held::RuleMismatch => "rule_mismatch",
@@ -37,6 +39,7 @@ impl Held {
     fn why(self) -> &'static str {
         match self {
             Held::NewError => "an error is new; fix what verify names and save again",
+            Held::Unconnected => "connections are open that are not open in the saved files; route them, or accept them to save a partly routed board",
             Held::Capped => "a rule has more errors than are listed, so a new one cannot be ruled out",
             Held::RulesChanged => "the design rules differ from the saved files",
             Held::RuleMismatch => "The actual rule changes differ from expected_rules. Inspect the complete change before saving.",
@@ -52,6 +55,7 @@ impl Held {
             Held::RulesChanged => Some("rules"),
             Held::Capped => Some("capped"),
             Held::NoCheck => Some("no_check"),
+            Held::Unconnected => Some("unconnected"),
             Held::RuleMismatch | Held::NewError | Held::NotChecked | Held::Parity | Held::Moved => None,
         }
     }
@@ -67,7 +71,12 @@ pub(super) fn gate_holds(holds: &mut Holds, before: &Value, after: &Value, verdi
         holds.entry(Held::Capped).or_default().push(format!("{rule}: {} before, {} after", shown(&was, rule), shown(&now, rule)));
     }
     for row in verdict["worse"].as_array().into_iter().flatten().filter(|row| row["severity"] == "error") {
-        holds.entry(Held::NewError).or_default().push(format!("{}: {} more", row["rule"].as_str().unwrap_or_default(), row["more"]));
+        let rule = row["rule"].as_str().unwrap_or_default();
+        let held = if rule == "unconnected_items" { Held::Unconnected } else { Held::NewError };
+        holds.entry(held).or_default().push(format!("{rule}: {} more", row["more"]));
+    }
+    if holds.contains_key(&Held::NewError) && let Some(open) = holds.remove(&Held::Unconnected) {
+        holds.entry(Held::NewError).or_default().extend(open);
     }
 }
 
@@ -220,14 +229,21 @@ mod tests {
         writes: Vec<String>,
         actual: Value,
         violation: bool,
+        open: bool,
     }
 
     fn call(session: &mut Session, tool: &str, args: Value) -> Result<Answer, String> {
         let value = match tool {
             "summary" => json!({"board": {}, "unsaved": ["a.kicad_pcb"]}),
             "check" if args["saved"] == true => json!({"revision": 3, "project":"one", "rules_changed": ["width"], "rule_diff": session.actual}),
-            "check" if session.violation => json!({"revision": 3, "project":"one", "rules": [{"rule":"short", "severity":"error", "count":1, "violations":[{"items":"A, B"}]}]}),
-            "check" => json!({"revision": 3, "project":"one"}),
+            "check" => {
+                let rows: Vec<Value> = [("short", session.violation), ("unconnected_items", session.open)]
+                    .into_iter()
+                    .filter(|(_, present)| *present)
+                    .map(|(rule, _)| json!({"rule":rule, "severity":"error", "count":1, "violations":[{"items":"A, B"}]}))
+                    .collect();
+                json!({"revision": 3, "project":"one", "rules": rows})
+            }
             "save" | "deliver" => {
                 session.writes.push(tool.to_owned());
                 if tool == "deliver" {
@@ -300,6 +316,21 @@ mod tests {
         session.actual[18]["after"] = json!(175);
         let stale = run(&mut session, &mut keys, call, json!({"save":true,"expected_rules":id})).unwrap().text;
         assert!(stale.contains("rule_mismatch") && stale.contains("classes.18.width") && stale.contains("175") && session.writes.is_empty(), "{stale}");
+    }
+
+    #[test]
+    fn open_connections_save_only_when_accepted_and_never_carry_another_new_error() {
+        let mut session = Session { actual: json!([]), open: true, ..Default::default() };
+        for (accept, violation, held) in [(json!(["rules"]), false, "unconnected_items: 1 more"), (json!(["rules", "unconnected"]), true, "short: 1 more")] {
+            session.violation = violation;
+            let refused = run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":accept})).unwrap().text;
+            assert!(refused.contains(held) && refused.contains("persisted: false") && session.writes.is_empty(), "{refused}");
+        }
+        session.violation = false;
+        let saved = run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":["rules","unconnected"]})).unwrap().text;
+        assert_eq!(session.writes, ["save"]);
+        let listed = saved.lines().any(|line| line.trim_start().starts_with("accepted[") && line.contains("unconnected"));
+        assert!(saved.contains("persisted: true") && listed, "{saved}");
     }
 
     #[test]

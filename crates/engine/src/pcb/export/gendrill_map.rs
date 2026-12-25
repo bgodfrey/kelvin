@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
+use crate::drawing_sheet::{PageInfo, PageSizeType};
 use crate::font::{Angle, HAlign, Metrics, TextAttributes, VAlign};
 use crate::geom::{V2, V2D};
 use crate::pcb::footprint_bbox::{compute_bounding_box, BoardVisibility};
 use crate::pcb::item::Drawing;
 use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
-use crate::pcb::page::{PageInfo, PageSizeType};
 use crate::pcb::plot::brditems::{AnyPlotter, BoardPlotter, BrdItemsPlotter};
 use crate::pcb::plot::params::PlotParams;
 use crate::pcb::plot::pcbplot::add_gerber_x2_header;
@@ -98,7 +98,7 @@ impl GendrillWriterBase<'_> {
     fn gen_drill_map_file(&self, full_file_name: &Path, format: PlotFormat) -> bool {
         let mut scale = 1.0;
         let mut offset = self.offset;
-        let page_info = PageInfo::of_type(PageSizeType::A4);
+        let page_info = PageInfo::standard(PageSizeType::A4, false);
         let mut bottom_limit = 0;
         let plot_opts = PlotParams::default();
         let bbbox = compute_bounding_box(self.pcb, &BoardVisibility::default(), true, true);
@@ -108,7 +108,7 @@ impl GendrillWriterBase<'_> {
         let mut plotter = BoardPlotter::new(any);
         let page_settings = PageSettings {
             size_mils: V2D { x: page_info.width_mils, y: page_info.height_mils },
-            type_name: page_info.type_name().to_string(),
+            type_name: page_info.type_as_string().to_string(),
             portrait: page_info.portrait,
         };
         match format {

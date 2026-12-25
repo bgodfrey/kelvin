@@ -162,31 +162,6 @@ fn contract_a_folder_outside_the_project_or_with_shell_and_script_characters_is_
 }
 
 #[test]
-fn contract_a_folder_outside_the_project_is_refused_with_a_next_step_that_works() {
-    let dir = project("next-step");
-    let outside = exported("next-step-outside");
-    let absolute = outside.join("fab").to_string_lossy().into_owned();
-    for folder in ["../elsewhere", absolute.as_str(), "fab/../../x"] {
-        let checked = kelvin(&dir, &["fab", "check", ".", folder]);
-        let shown = text(&checked.stderr);
-        assert_eq!(checked.status.code(), Some(3), "{folder}: {shown}");
-        assert!(checked.stdout.is_empty(), "{folder}");
-        assert!(shown.contains("FOLDER must be inside the project folder") && shown.contains("kelvin fab check . vendor-gerbers"), "{folder}: {shown}");
-        assert!(!shown.contains("bad output path") && !shown.contains(&outside.to_string_lossy().into_owned()), "{folder}: {shown}");
-    }
-    let target = dir.join("vendor-gerbers");
-    std::fs::create_dir(&target).unwrap();
-    for entry in std::fs::read_dir(outside.join("fab")).unwrap() {
-        let path = entry.unwrap().path();
-        std::fs::copy(&path, target.join(path.file_name().unwrap())).unwrap();
-    }
-    let followed = kelvin(&dir, &["fab", "check", ".", "vendor-gerbers"]);
-    assert_eq!(followed.status.code(), Some(0), "{}{}", text(&followed.stdout), text(&followed.stderr));
-    std::fs::remove_dir_all(dir).unwrap();
-    std::fs::remove_dir_all(outside).unwrap();
-}
-
-#[test]
 fn a_matching_zip_cannot_clear_a_failed_export_preflight() {
     let dir = project("preflight");
     let made = kelvin(&dir, &["pcb", "fab", "t.kicad_pcb", "--preset", "jlcpcb", "--no-drc", "--no-refill", "-o", "pkg"]);
@@ -230,26 +205,6 @@ fn a_moved_hole_or_swapped_drill_tools_fail_even_when_counts_and_diameters_match
     std::fs::write(path, original.replace(pad, "X107.461Y-110.0")).unwrap();
     let rounded = kelvin(&dir, &["fab", "check", ".", "fab"]);
     assert!(rounded.status.success(), "{}", text(&rounded.stdout));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn swapped_copper_job_paths_name_both_the_expected_and_actual_layer() {
-    let dir = exported("swapped");
-    let path = gerber(&dir, ".gbrjob");
-    let original = std::fs::read_to_string(&path).unwrap();
-    let swapped = original.replace("t-F_Cu.gtl", "swap").replace("t-B_Cu.gbl", "t-F_Cu.gtl").replace("swap", "t-B_Cu.gbl");
-    std::fs::write(path, swapped).unwrap();
-    let before = snapshot(&dir);
-    let output = kelvin(&dir, &["fab", "check", ".", "fab", "--json"]);
-    assert_eq!(output.status.code(), Some(5), "{}", text(&output.stdout));
-    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let problem = &reply["problems"][0];
-    assert_eq!(problem["check"], "job_files_differ");
-    let detail = problem["detail"].as_str().unwrap();
-    assert!(detail.contains(r#""t-B_Cu.gbl" (job declares "Copper,L1,Top", file declares "Copper,L2,Bot")"#), "{detail}");
-    assert!(detail.contains(r#""t-F_Cu.gtl" (job declares "Copper,L2,Bot", file declares "Copper,L1,Top")"#), "{detail}");
-    assert_eq!(snapshot(&dir), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

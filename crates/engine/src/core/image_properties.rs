@@ -9,7 +9,7 @@ use crate::sch::bitmap_base::greyscale_png;
 use crate::sch::items::{base64_decode, base64_encode};
 use crate::sch::screen::SchItem;
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::Item;
@@ -85,9 +85,7 @@ fn edit_image(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     if let Some(scale) = scale {
                         set_image_scale(&mut ItemMut::SchBitmap(bitmap), scale);
                     }
-                    if let Some(data) = data {
-                        bitmap.data = data;
-                    }
+                    set_if_given(&mut bitmap.data, data);
                 }
             })
         }
@@ -106,9 +104,7 @@ fn edit_image(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     if let Some(scale) = scale {
                         set_image_scale(&mut ItemMut::ReferenceImage(image), scale);
                     }
-                    if let Some(data) = data {
-                        image.data = data;
-                    }
+                    set_if_given(&mut image.data, data);
                 }
             })
         }

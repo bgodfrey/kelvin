@@ -133,6 +133,7 @@ impl Confirm {
         self.do_not_show_again.clear();
     }
 
+    #[cfg(test)]
     pub fn last_unsaved_changes_response(&self) -> Option<Reply> {
         self.last_unsaved_changes
     }
@@ -435,10 +436,6 @@ pub fn apply_layout_html(output: &serde_json::Value) -> String {
     html
 }
 
-pub fn display_info_message(s: &mut State, message: &str, extra_info: &str) {
-    show(s, Dialog::new("Information", message, |_, _| {}).icon(Icon::Information).extra(extra_info));
-}
-
 pub fn ask_override_lock(s: &mut State, message: &str, then: impl FnOnce(&mut State, bool) + 'static) {
     show(
         s,
@@ -661,7 +658,7 @@ fn list_view(s: &State, list: &List) -> El {
     let tools = marks.map(|marks| {
         let selected = marks.iter().filter(|marked| **marked).count();
         let pill = |key: &'static str, label: &'static str, on: bool| Button::new(s.tr(label).to_owned()).variant(ButtonVariant::Ghost).on_press(move |s: &mut State| mark_rows(s, None, on)).build(&kit).key(key);
-        row().gap(8.0).items_center().child(pill("confirm-mark-all", "Select All", true)).child(pill("confirm-mark-none", "Select None", false)).child(spacer()).child(text(format!("{selected} selected")).font(ty::LABEL).color(c.ink_muted))
+        row().gap(8.0).items_center().child(pill("confirm-mark-all", "Select All", true)).child(pill("confirm-mark-none", "Select None", false)).child(spacer()).child(text(format!("{selected} selected")).font(ty::LABEL).color(c.ink))
     });
     col().gap(8.0).w_full().children(list.filter_shown.then_some(filter)).children(tools).child(if marks.is_some() || list.headers.is_empty() { el() } else { header }).child(body)
 }
@@ -758,7 +755,7 @@ pub fn shown_texts(s: &State) -> Option<Shown> {
         message: s.tr(&dialog.message).to_owned(),
         extra: dialog.extra.as_deref().map(|extra| s.tr(extra).to_owned()),
         buttons: dialog.buttons.iter().map(|(_, label)| s.tr(label).to_owned()).collect(),
-        default: dialog.default,
+        default: dialog.enter_reply(),
     })
 }
 
@@ -840,13 +837,12 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
         );
     }
     let stored: Vec<(Reply, String)> = dialog.buttons.iter().map(|(reply, _)| *reply).zip(shown.buttons.iter().cloned()).collect();
-    let enter = dialog.enter_reply();
     let buttons = display_order(&stored, &dialog.destructive).into_iter().map(|(reply, label)| {
         let key = format!("confirm-{reply:?}");
         let enabled = reply == Reply::Cancel || !dialog.nothing_marked();
         let button = if dialog.is_destructive(reply) {
             button_if(k, key, &label, Weight::Danger, enabled)
-        } else if enter == Some(reply) {
+        } else if shown.default == Some(reply) {
             button_if(k, key, &label, Weight::Primary, enabled).default_button()
         } else {
             button_if(k, key, &label, Weight::Secondary, enabled)

@@ -242,10 +242,6 @@ impl RuleTree {
         !self.rules.iter().any(|(rule_id, rule)| *rule_id != id && rule.data.base.rule_name == name)
     }
 
-    pub fn modified_rules(&self) -> Vec<&RuleNode> {
-        self.rules.iter().map(|(_, rule)| rule).filter(|rule| rule.data.base.is_new || rule.data.base.was_edited).collect()
-    }
-
     pub fn validate_all_rules(&self) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
         let mut rule_conditions: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();

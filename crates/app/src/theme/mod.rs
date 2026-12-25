@@ -108,10 +108,6 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn cold() -> Theme {
-        Theme::of(Appearance::Cold)
-    }
-
     pub fn of(appearance: Appearance) -> Theme {
         let c = appearance.colors();
         Theme { kit: Box::new(kit(&c)), c }

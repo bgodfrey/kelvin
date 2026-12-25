@@ -5,6 +5,7 @@ use kelvin_plugins::operation;
 use serde_json::{Value, json};
 
 use crate::cli::bounded::NAME as JOB;
+use crate::dsn_file::NAME as DSN;
 
 const IMPORT: &str = "part.import";
 
@@ -25,7 +26,7 @@ pub(super) fn written(value: &Value) -> impl Iterator<Item = &str> {
 }
 
 pub(super) fn done_note(name: &str, preview: bool) -> &'static str {
-    if name == JOB {
+    if name == JOB || name == DSN {
         if preview { "applying this writes a new file that undo does not remove" } else { "none: undo does not remove the exported file, and the step added no undo step" }
     } else if preview {
         "applying this writes files that undo does not remove"

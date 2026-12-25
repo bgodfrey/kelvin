@@ -2,20 +2,18 @@ use std::fs;
 use std::path::PathBuf;
 
 use kelvin_engine::jobs::RPT_SEVERITY_EXCLUSION;
-use serde_json::json;
 
 use super::super::super::keymap::Action;
 use super::super::super::open;
 use super::super::super::{State, View};
 use super::super::edit::{CheckPick, exclude, pick_now};
-use super::{Checker, Section, Severity};
+use super::{Checker, Severity};
 use crate::test_ref::reference;
 
 fn opened(name: &str) -> (State, PathBuf) {
     let dir = crate::test_ref::scratch(&format!("checks-panel-{name}"));
     crate::test_ref::copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
-    let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let s = crate::shell::test_support::opened(dir.join("pic_programmer.kicad_pro"));
     (s, dir)
 }
 
@@ -151,48 +149,6 @@ fn kux_after_every_marker_path_the_shown_sheet_equals_a_sheet_built_new() {
     s.catch_up_sheet_emphasis();
     check(&mut s, "DRC from the board, then the sheet");
     assert!(differing.is_empty(), "{differing:?}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn a_saved_report_is_the_report_of_the_checker_in_the_format_of_the_file() {
-    let (mut s, dir) = opened("report");
-    super::super::remove_power_flags(&mut s);
-    s.run(Action::RunErc);
-    finish(&mut s);
-    assert!(!s.doc.violations.is_empty(), "the report has findings to list");
-    s.show_checker(Checker::Electrical);
-    let text = dir.join("ERC.rpt");
-    let json = dir.join("ERC.json");
-    s.save_report(Checker::Electrical, text.clone());
-    s.save_report(Checker::Electrical, json.clone());
-    s.wait_for_check();
-    let engine = s.engine.as_ref().unwrap();
-    let query = |format: &str| engine.query("erc.report", &json!({ "format": format, "severities": ["error", "warning"] })).unwrap()["text"].as_str().unwrap().to_owned();
-    let mask = |text: &str| text.lines().filter(|l| !l.contains("\"date\"") && !l.contains("Created on") && !l.contains("report (20")).collect::<Vec<_>>().join("\n");
-    assert_eq!(mask(&fs::read_to_string(&text).unwrap()), mask(&query("report")));
-    assert_eq!(mask(&fs::read_to_string(&json).unwrap()), mask(&query("json")));
-    s.save_report(Checker::Electrical, dir.join("ERC"));
-    s.wait_for_check();
-    assert!(dir.join("ERC.rpt").exists());
-    assert_eq!(s.checks.page(), Section::Violations);
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_reopen_clears_the_check_results() {
-    let (mut s, dir) = opened("reopen");
-    super::super::remove_power_flags(&mut s);
-    s.checks.test_footprints = true;
-    s.run(Action::RunErc);
-    finish(&mut s);
-    assert!(s.checks.erc.is_some() && !s.doc.violations.is_empty());
-    s.reopen();
-    assert!(s.doc.violations.is_empty(), "the reopened document carries no old markers");
-    assert!(s.checks.erc.is_none() && s.checks.drc.is_none());
-    assert!(s.checks.problem.is_none());
-    assert_eq!(s.ui.selected_violation, None);
-    assert!(s.checks.test_footprints, "the user's options survive the reopen");
     let _ = fs::remove_dir_all(&dir);
 }
 

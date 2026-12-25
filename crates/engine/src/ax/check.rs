@@ -522,6 +522,7 @@ impl CheckJob {
         }
         #[cfg(test)]
         ENGINE_RUNS.set(ENGINE_RUNS.get() + 1);
+        let did_not_finish = |check, why| Report { scope: scope.clone(), revision, unread: Some(why), took_ms: Some(started.elapsed().as_millis() as u64), ..Report::of_nothing(check) };
         let (check, found, capped, lists) = match run {
             Run::Board { input, board, items } => {
                 let items = Sought::with_map(board.clone(), items);
@@ -533,12 +534,7 @@ impl CheckJob {
                 }) {
                     Ok(found) => found,
                     Err(refused) => {
-                        let mut report = Report::of_nothing(Checked::Drc);
-                        report.scope = scope;
-                        report.revision = revision;
-                        report.unread = Some(refused.to_string());
-                        report.took_ms = Some(started.elapsed().as_millis() as u64);
-                        return (report, None);
+                        return (did_not_finish(Checked::Drc, refused.to_string()), None);
                     }
                 };
                 (Checked::Drc, found, capped, lists)
@@ -546,12 +542,7 @@ impl CheckJob {
             Run::Region { input, region } => {
                 let scene = scene::scene(&slots, input);
                 if let Some(refused) = &scene.refused {
-                    let mut report = Report::of_nothing(Checked::Drc);
-                    report.scope = scope;
-                    report.revision = revision;
-                    report.unread = Some(refused.clone());
-                    report.took_ms = Some(started.elapsed().as_millis() as u64);
-                    return (report, None);
+                    return (did_not_finish(Checked::Drc, refused.clone()), None);
                 }
                 let found = scene.global.iter().chain(&scene.local).filter(|f| region.keeps(f.position, &f.uuids)).cloned().collect();
                 (Checked::Drc, found, HashSet::new(), None)
@@ -562,12 +553,7 @@ impl CheckJob {
             }
         };
         if progress.is_some_and(|progress| progress.is_cancelled()) {
-            let mut report = Report::of_nothing(check);
-            report.scope = scope;
-            report.revision = revision;
-            report.unread = Some("the check was stopped before it finished".to_owned());
-            report.took_ms = Some(started.elapsed().as_millis() as u64);
-            return (report, None);
+            return (did_not_finish(check, "the check was stopped before it finished".to_owned()), None);
         }
         let mut report = report(check, scope, revision, found, &capped, per_rule, from.map(|from| (from, per_rule)), &names, &handles, identity.is_some(), started);
         report.library_checks = library_checks;

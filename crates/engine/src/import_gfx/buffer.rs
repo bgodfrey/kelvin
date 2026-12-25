@@ -11,32 +11,20 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::shape::LineStyle;
 use crate::pcb::text::{HAlign, VAlign};
+use crate::sch::common::Color;
 
 use super::importer::GraphicsImporter;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Color4 {
-    pub r: f64,
-    pub g: f64,
-    pub b: f64,
-    pub a: f64,
-}
-
-impl Color4 {
-    pub const UNSPECIFIED: Color4 = Color4 { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-    pub const BLACK: Color4 = Color4 { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImportedStroke {
     pub width: f64,
     pub style: LineStyle,
-    pub color: Color4,
+    pub color: Color,
 }
 
 impl ImportedStroke {
     pub fn width(width: f64) -> ImportedStroke {
-        ImportedStroke { width, style: LineStyle::Default, color: Color4::UNSPECIFIED }
+        ImportedStroke { width, style: LineStyle::Default, color: Color::UNSPECIFIED }
     }
 }
 
@@ -51,14 +39,14 @@ pub struct ImportedPolygon {
     pub vertices: Vec<V2D>,
     pub stroke: ImportedStroke,
     pub filled: bool,
-    pub fill_color: Color4,
+    pub fill_color: Color,
     pub parent_shape_index: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImportedShape {
     Line { start: V2D, end: V2D, stroke: ImportedStroke },
-    Circle { center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4 },
+    Circle { center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color },
     Arc { center: V2D, start: V2D, angle: EdaAngle, stroke: ImportedStroke },
     Polygon(ImportedPolygon),
     Text { origin: V2D, text: String, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign },
@@ -159,7 +147,7 @@ impl Buffer {
         self.shapes.push(ImportedShape::Line { start, end, stroke });
     }
 
-    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+    pub fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color) {
         self.shapes.push(ImportedShape::Circle { center, radius, stroke, filled, fill_color });
     }
 
@@ -176,7 +164,7 @@ impl Buffer {
         self.shapes.push(shape);
     }
 
-    pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+    pub fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color) {
         let parent_shape_index = self.shape_fill_rules.len() as i32 - 1;
         self.shapes.push(ImportedShape::Polygon(ImportedPolygon { vertices: vertices.to_vec(), stroke, filled, fill_color, parent_shape_index }));
     }
@@ -258,9 +246,9 @@ impl Buffer {
 
     pub fn postprocess_nested_polygons(&mut self) {
         let mut cur_shape_idx = -1;
-        let mut last_stroke = ImportedStroke { width: 0.0, style: LineStyle::Default, color: Color4::UNSPECIFIED };
+        let mut last_stroke = ImportedStroke { width: 0.0, style: LineStyle::Default, color: Color::UNSPECIFIED };
         let mut last_filled = false;
-        let mut last_fill_color = Color4::UNSPECIFIED;
+        let mut last_fill_color = Color::UNSPECIFIED;
         let mut new_shapes = Vec::new();
         let mut polypaths: Vec<&ImportedPolygon> = Vec::new();
         for shape in &self.shapes {
@@ -290,7 +278,7 @@ impl Buffer {
     }
 }
 
-fn convert_polygon(shapes: &mut Vec<ImportedShape>, paths: &[&ImportedPolygon], fill_rule: PolyFillRule, stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+fn convert_polygon(shapes: &mut Vec<ImportedShape>, paths: &[&ImportedPolygon], fill_rule: PolyFillRule, stroke: ImportedStroke, filled: bool, fill_color: Color) {
     let mut min_x = f64::MAX;
     let mut min_y = min_x;
     let mut max_x = f64::MIN_POSITIVE;

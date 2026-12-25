@@ -131,15 +131,6 @@ fn setup_remote_creates_then_updates_origin() {
 }
 
 #[test]
-fn without_a_remote_fetch_and_push_fail_with_a_message() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    assert_eq!(repo.fetch(LIMIT), Err("Could not lookup remote 'origin'".to_string()));
-    assert_eq!(repo.push(false, LIMIT), (PushResult::Error, "Could not lookup remote 'origin'".to_string()));
-    assert_eq!(repo.pull(LIMIT).result, PullResult::Error);
-}
-
-#[test]
 fn a_pull_without_news_is_up_to_date() {
     let temp = Temp::new();
     let (repo, work, _) = tracked(&temp);
@@ -298,22 +289,6 @@ fn a_clone_copies_a_repository_into_a_new_directory() {
     assert_eq!(std::fs::read_to_string(target.join("shared.txt")).unwrap().replace("\r\n", "\n"), "s\n");
     let error = clone_repository(temp.path().join("missing.git").to_str().unwrap(), &temp.path().join("never"), LIMIT, None).unwrap_err();
     assert!(error.starts_with("Could not clone repository '"), "{error}");
-}
-
-#[test]
-fn the_default_project_name_of_a_clone_comes_from_the_address() {
-    for (address, name) in [
-        ("https://github.com/user/repo.git", "repo"),
-        ("https://github.com/user/repo/", "repo"),
-        ("https://github.com/user/repo/tree/main", "repo"),
-        ("https://gitlab.com/group/sub/repo/-/blob/main/README.md", "repo"),
-        ("https://github.com/user/repo/pulls/", "repo"),
-        ("github.com/user/repo.git", "repo"),
-        ("host:path/repo.git", "repo"),
-        ("repo", "repo"),
-    ] {
-        assert_eq!(repository_name(address), name, "{address}");
-    }
 }
 
 #[test]

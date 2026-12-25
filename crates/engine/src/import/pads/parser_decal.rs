@@ -5,7 +5,7 @@ use super::parser::Parser;
 use super::parser_types::*;
 use super::stream::Iss;
 
-fn set_corner(layer_data: &mut PadStackLayer, corner: f64) {
+pub(super) fn set_corner(layer_data: &mut PadStackLayer, corner: f64) {
     if corner < 0.0 {
         layer_data.corner_radius = -corner;
         layer_data.chamfered = true;
@@ -14,13 +14,37 @@ fn set_corner(layer_data: &mut PadStackLayer, corner: f64) {
     }
 }
 
+pub(super) fn read_finger(iss: &mut Iss, layer_data: &mut PadStackLayer) -> bool {
+    let (mut ori, mut length, mut offset) = (0.0, 0.0, 0.0);
+    iss.f64(&mut ori);
+    iss.f64(&mut length);
+    iss.f64(&mut offset);
+    if !iss.fail() {
+        layer_data.rotation = ori;
+        layer_data.size_b = length;
+        layer_data.finger_offset = offset;
+    }
+    !iss.fail()
+}
+
+pub(super) fn read_thermal(iss: &mut Iss, layer_data: &mut PadStackLayer) {
+    let (mut ori, mut outsize, mut spkwid) = (0.0, 0.0, 0.0);
+    let mut spknum = 4;
+    iss.f64(&mut ori);
+    iss.f64(&mut outsize);
+    iss.f64(&mut spkwid);
+    iss.i32(&mut spknum);
+    if !iss.fail() {
+        layer_data.thermal_spoke_orientation = ori;
+        layer_data.thermal_outer_diameter = outsize;
+        layer_data.thermal_spoke_width = spkwid;
+        layer_data.thermal_spoke_count = spknum;
+    }
+}
+
 impl Parser {
     pub(super) fn parse_section_pour(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                return;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let (mut name, mut pour_type) = (String::new(), String::new());
             let (mut x, mut y) = (0.0, 0.0);
@@ -150,11 +174,7 @@ impl Parser {
     }
 
     pub(super) fn parse_section_partdecal(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                return;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let (mut name, mut units) = (String::new(), String::new());
             let (mut orix, mut oriy) = (0.0, 0.0);
@@ -269,26 +289,7 @@ impl Parser {
                 }
                 let Some(name_line) = self.read_line() else { break };
 
-                let mut attr = Attribute::default();
-                let mut ss = Iss::new(&attr_line);
-                let mut type_token = String::new();
-                ss.word(&mut type_token);
-                let (mut mirrored_str, mut right_reading_str) = (String::new(), String::new());
-                ss.f64(&mut attr.x);
-                ss.f64(&mut attr.y);
-                ss.f64(&mut attr.orientation);
-                ss.i32(&mut attr.level);
-                ss.f64(&mut attr.height);
-                ss.f64(&mut attr.width);
-                ss.word(&mut mirrored_str);
-                ss.word(&mut attr.hjust);
-                ss.word(&mut attr.vjust);
-                if !ss.fail() {
-                    attr.visible = matches!(type_token.as_str(), "VALUE" | "FULL_NAME" | "NAME" | "FULL_BOTH" | "BOTH");
-                    attr.mirrored = mirrored_str == "M";
-                    ss.word(&mut right_reading_str);
-                    attr.right_reading = right_reading_str == "Y" || right_reading_str == "ORTHO";
-                }
+                let mut attr = Attribute::parse(&attr_line, &["M"]);
                 attr.font_info = font_line;
                 attr.name = name_line;
                 decal.attributes.push(attr);
@@ -385,25 +386,10 @@ impl Parser {
                             }
                         }
                         "OF" => {
-                            let (mut ori, mut length, mut offset) = (0.0, 0.0, 0.0);
-                            line_ss.f64(&mut ori);
-                            line_ss.f64(&mut length);
-                            line_ss.f64(&mut offset);
-                            if !line_ss.fail() {
-                                layer_data.rotation = ori;
-                                layer_data.size_b = length;
-                                layer_data.finger_offset = offset;
-                            }
+                            read_finger(&mut line_ss, &mut layer_data);
                         }
                         "RF" | "RC" => {
-                            let (mut ori, mut length, mut offset) = (0.0, 0.0, 0.0);
-                            line_ss.f64(&mut ori);
-                            line_ss.f64(&mut length);
-                            line_ss.f64(&mut offset);
-                            if !line_ss.fail() {
-                                layer_data.rotation = ori;
-                                layer_data.size_b = length;
-                                layer_data.finger_offset = offset;
+                            if read_finger(&mut line_ss, &mut layer_data) {
                                 let mut corner = 0.0;
                                 line_ss.f64(&mut corner);
                                 if !line_ss.fail() {
@@ -412,18 +398,7 @@ impl Parser {
                             }
                         }
                         "RT" | "ST" => {
-                            let (mut ori, mut outsize, mut spkwid) = (0.0, 0.0, 0.0);
-                            let mut spknum = 4;
-                            line_ss.f64(&mut ori);
-                            line_ss.f64(&mut outsize);
-                            line_ss.f64(&mut spkwid);
-                            line_ss.i32(&mut spknum);
-                            if !line_ss.fail() {
-                                layer_data.thermal_spoke_orientation = ori;
-                                layer_data.thermal_outer_diameter = outsize;
-                                layer_data.thermal_spoke_width = spkwid;
-                                layer_data.thermal_spoke_count = spknum;
-                            }
+                            read_thermal(&mut line_ss, &mut layer_data);
                         }
                         _ => {}
                     }

@@ -8,11 +8,7 @@ fn copy() -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("kelvin-scene-layouts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).ok()?;
-    for entry in fs::read_dir(&source).ok()?.flatten() {
-        if entry.path().is_file() {
-            fs::copy(entry.path(), dir.join(entry.file_name())).ok()?;
-        }
-    }
+    crate::shell::scene_dir::copy_files(&source, &dir).ok()?;
     Some(dir)
 }
 

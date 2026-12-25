@@ -7,15 +7,14 @@ use crate::geom::trigo::{calc_arc_center_angle, rotate_point_d_around};
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2, V2D};
 use crate::kiid::Kiid;
-use crate::pcb::text::{HAlign as ImportedHAlign, VAlign as ImportedVAlign};
 use crate::sch::bounding_box::bezier_points;
-use crate::sch::common::{Color, Fill, FillType, HAlign, LineStyle, Stroke, VAlign};
+use crate::sch::common::{Color, Fill, FillType, HAlign, Stroke, VAlign};
 use crate::sch::format::IU_PER_MM;
 use crate::sch::items::Line;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
 
-use super::buffer::{Color4, ImportedStroke};
+use super::buffer::ImportedStroke;
 use super::importer::GraphicsImporter;
 
 const ARC_LOW_DEF_MM: f64 = 0.02;
@@ -71,7 +70,7 @@ impl SchImporter {
 
     fn map_stroke_params(&self, stroke: ImportedStroke) -> Stroke {
         let width = if stroke.width == -1.0 { -1 } else { self.map_line_width(stroke.width) };
-        Stroke { width, style: line_style(stroke), color: color(stroke.color) }
+        Stroke { width, style: stroke.style, color: stroke.color }
     }
 
     fn new_shape(&self, kind: ShapeKind) -> Shape {
@@ -80,40 +79,8 @@ impl SchImporter {
         shape
     }
 
-    fn fill_shape(shape: &mut Shape, filled: bool, fill_color: Color4) {
-        shape.fill = Fill { kind: if filled { FillType::Outline } else { FillType::None }, color: color(fill_color) };
-    }
-}
-
-fn color(color: Color4) -> Color {
-    Color { r: color.r, g: color.g, b: color.b, a: color.a }
-}
-
-fn line_style(stroke: ImportedStroke) -> LineStyle {
-    use crate::pcb::shape::LineStyle as Imported;
-    match stroke.style {
-        Imported::Default => LineStyle::Default,
-        Imported::Solid => LineStyle::Solid,
-        Imported::Dash => LineStyle::Dash,
-        Imported::Dot => LineStyle::Dot,
-        Imported::DashDot => LineStyle::DashDot,
-        Imported::DashDotDot => LineStyle::DashDotDot,
-    }
-}
-
-fn h_align(align: ImportedHAlign) -> HAlign {
-    match align {
-        ImportedHAlign::Left => HAlign::Left,
-        ImportedHAlign::Center => HAlign::Center,
-        ImportedHAlign::Right => HAlign::Right,
-    }
-}
-
-fn v_align(align: ImportedVAlign) -> VAlign {
-    match align {
-        ImportedVAlign::Top => VAlign::Top,
-        ImportedVAlign::Center => VAlign::Center,
-        ImportedVAlign::Bottom => VAlign::Bottom,
+    fn fill_shape(shape: &mut Shape, filled: bool, fill_color: Color) {
+        shape.fill = Fill { kind: if filled { FillType::Outline } else { FillType::None }, color: fill_color };
     }
 }
 
@@ -162,7 +129,7 @@ impl GraphicsImporter for SchImporter {
         }
     }
 
-    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+    fn add_circle(&mut self, center: V2D, radius: f64, stroke: ImportedStroke, filled: bool, fill_color: Color) {
         let mut circle = self.new_shape(ShapeKind::Circle);
         Self::fill_shape(&mut circle, filled, fill_color);
         circle.stroke = self.map_stroke_params(stroke);
@@ -188,7 +155,7 @@ impl GraphicsImporter for SchImporter {
         self.items.push(SchGraphic::Shape(arc));
     }
 
-    fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: ImportedHAlign, v_justify: ImportedVAlign) {
+    fn add_text(&mut self, origin: V2D, text: &str, height: f64, width: f64, thickness: f64, orientation: f64, h_justify: HAlign, v_justify: VAlign) {
         let mut item = Text::new(Kiid::random());
         item.unit = self.lib_symbol_unit.unwrap_or(0);
         item.text.thickness = self.map_line_width(thickness);
@@ -196,19 +163,19 @@ impl GraphicsImporter for SchImporter {
         item.text.angle = orientation;
         let factor = self.import_scaling_factor();
         item.text.size = V2::new((width * factor.x) as i32, (height * factor.y) as i32);
-        item.text.v_align = v_align(v_justify);
-        item.text.h_align = h_align(h_justify);
+        item.text.v_align = v_justify;
+        item.text.h_align = h_justify;
         item.text.text = text.to_string();
         self.items.push(SchGraphic::Text(item));
     }
 
-    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+    fn add_polygon(&mut self, vertices: &[V2D], stroke: ImportedStroke, filled: bool, fill_color: Color) {
         let mut points: Vec<V2> = vertices.iter().map(|&vertex| self.map_coordinate(vertex)).collect();
         points.dedup();
         let Some(&first) = points.first() else { return };
         let mut polygon = self.new_shape(ShapeKind::Poly);
-        let specified = fill_color != Color4::UNSPECIFIED;
-        polygon.fill = Fill { kind: if !filled { FillType::None } else if specified { FillType::Color } else { FillType::Outline }, color: color(fill_color) };
+        let specified = fill_color != Color::UNSPECIFIED;
+        polygon.fill = Fill { kind: if !filled { FillType::None } else if specified { FillType::Color } else { FillType::Outline }, color: fill_color };
         points.push(first);
         polygon.points = points;
         polygon.stroke = self.map_stroke_params(stroke);

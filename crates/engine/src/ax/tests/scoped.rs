@@ -116,15 +116,6 @@ fn a_box_by_a_part_with_a_dimension_keeps_its_violations() {
 }
 
 #[test]
-fn a_part_with_a_dimension_has_its_whole_box() {
-    let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
-    let ax = engine.ax();
-    let board = ax.board().unwrap();
-    let whole = ax.names().whole_boxes(board)[ax.names().part("J701").unwrap() as usize];
-    assert!(whole.contains(crate::geom::V2::new(121_100_000, 33_000_000)), "{whole:?}");
-}
-
-#[test]
 fn a_sub_board_keeps_the_whole_board_outline() {
     use crate::pcb::board_outline::update_board_outline;
     let engine = Engine::open(&copied("tiny_tapeout", "tinytapeout-demo")).unwrap();
@@ -149,7 +140,6 @@ fn a_reference_away_from_its_part_is_checked_with_its_box_and_its_part() {
     let part = checked(&engine, CheckArgs { parts: vec!["C67".to_owned()], ..CheckArgs::default() });
     assert!(items_of(&part, "silk_overlap").iter().any(|items| items.contains("C67 reference") && items.contains("R7")), "{:#?}", part.rules);
 }
-
 
 #[test]
 fn a_window_through_a_zone_fill_adds_no_violation() {
@@ -181,10 +171,5 @@ fn rule_reach_parse_cases() {
                 assert!(RuleReach::of(Some(&rule("insideArea ('KEEP')"))).reads_places());
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-

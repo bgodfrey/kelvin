@@ -4,7 +4,7 @@ use kelvin_engine::core::{Author, Call, CommandError, Transaction};
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
-use kelvin_engine::properties::value::Rgba;
+use kelvin_engine::sch::common::Color as Rgba;
 use kelvin_engine::properties::{self, ItemRef, Property as Prop, Value};
 use kelvin_engine::settings::color4d::Color4d;
 use rune::{TextEdit, Tx};

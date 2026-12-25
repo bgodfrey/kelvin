@@ -471,13 +471,13 @@ fn is_arc(s: &State, id: Kiid, source: &Source) -> bool {
 
 fn reference_image_points(s: &State, id: Kiid) -> bool {
     use kelvin_engine::pcb::item::Drawing;
-    s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| {
+    s.board().is_some_and(|board| {
         board.drawings.iter().any(|drawing| matches!(drawing, Drawing::ReferenceImage(image) if image.uuid == id))
     })
 }
 
 fn group_members(s: &State, id: Kiid) -> Option<usize> {
-    s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.groups.iter().find(|group| group.uuid == id)).map(|group| group.members.len())
+    s.board().and_then(|board| board.groups.iter().find(|group| group.uuid == id)).map(|group| group.members.len())
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -557,12 +557,27 @@ pub fn scene(s: &mut State) {
     }
 }
 
-fn rectangle_scene(s: &mut State) -> Option<V2> {
+fn zoom_to_first_footprint(s: &mut State) -> Option<V2> {
     s.set_view(View::Board);
-    let middle = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos))?;
-    let viewport = s.canvases[crate::shell::BOARD].viewport();
-    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let middle = s.board()?.footprints.first()?.pos;
+    look_at(s, middle, 60_000_000.0);
+    Some(middle)
+}
+
+fn look_at(s: &mut State, at: V2, width: f64) {
+    let canvas = &mut s.canvases[crate::shell::BOARD];
+    let viewport = canvas.viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / width } else { 2e-5 };
+    canvas.jump_to(([f64::from(at.x), f64::from(at.y)], zoom));
+}
+
+fn look_at_sheet(s: &mut State, centre: V2) {
+    let canvas = &mut s.canvases[super::super::SHEET];
+    canvas.jump_to(([f64::from(centre.x), f64::from(centre.y)], canvas.viewport()[0].max(1.0) / 1_300_000.0));
+}
+
+fn rectangle_scene(s: &mut State) -> Option<V2> {
+    let middle = zoom_to_first_footprint(s)?;
     let call = Call { command: "board.add_rectangle".into(), args: json!({ "layer": "F.SilkS", "start": [middle.x - 8_000_000, middle.y - 5_000_000], "end": [middle.x + 8_000_000, middle.y + 5_000_000] }) };
     s.engine_apply(call).expect("scene point_edit scene: board.add_rectangle");
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
@@ -572,14 +587,12 @@ fn rectangle_scene(s: &mut State) -> Option<V2> {
 pub fn anchors_debug_scene(s: &mut State) {
     s.set_view(View::Board);
     s.ui.advanced.enable_snap_anchors_debug = true;
-    let Some(track) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.tracks.iter().find_map(|item| match item {
+    let Some(track) = s.board().and_then(|board| board.tracks.iter().find_map(|item| match item {
         kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.start),
         _ => None,
     })) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
-    let viewport = s.canvases[crate::shell::BOARD].viewport();
-    let zoom = if viewport[0] > 0.0 { viewport[0] / 30_000_000.0 } else { 2e-5 };
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(track.x), f64::from(track.y)], zoom));
+    look_at(s, track, 30_000_000.0);
     let at = |x: i32, y: i32| json!([track.x + x, track.y + y]);
     let rectangle = Call { command: "board.add_rectangle".into(), args: json!({ "layer": layer, "start": [track.x, track.y], "end": [track.x + 6_000_000, track.y + 5_000_000] }) };
     let polygon = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-8_000_000, -6_000_000), at(-2_000_000, -6_000_000), at(-2_000_000, -1_000_000), at(-8_000_000, -1_000_000)] }) };
@@ -604,7 +617,7 @@ pub fn snap_lines_scene(s: &mut State) {
 pub fn extension_snap_scene(s: &mut State) {
     polygon_scene(s);
     let polygon = std::collections::HashSet::clone(&s.selected);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let Some(middle) = s.board().and_then(|board| board.footprints.first().map(|footprint| footprint.pos)) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
     let at = |x: i32, y: i32| V2::new(middle.x + x, middle.y + y);
     for (from, to) in [(at(-20_000_000, 14_000_000), at(-10_000_000, 14_000_000)), (at(-24_000_000, 9_000_000), at(-24_000_000, 16_000_000))] {
@@ -621,11 +634,7 @@ pub fn extension_snap_scene(s: &mut State) {
 }
 
 pub fn arc_scene(s: &mut State, mode: i32) {
-    s.set_view(View::Board);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
-    let viewport = s.canvases[crate::shell::BOARD].viewport();
-    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let Some(middle) = zoom_to_first_footprint(s) else { return };
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_arc".into(), args: json!({ "layer": "F.SilkS", "center": at(0, 0), "start": at(12_000_000, 0), "end": at(0, 12_000_000), "clockwise": false }) };
     s.engine_apply(call).expect("scene point_edit scene: board.add_arc");
@@ -642,11 +651,7 @@ pub fn arc_scene(s: &mut State, mode: i32) {
 }
 
 pub fn polygon_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
-    let viewport = s.canvases[crate::shell::BOARD].viewport();
-    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let Some(middle) = zoom_to_first_footprint(s) else { return };
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-12_000_000, -8_000_000), at(10_000_000, -8_000_000), at(10_000_000, 6_000_000), at(-2_000_000, 8_000_000), at(-12_000_000, 6_000_000)] }) };
     s.engine_apply(call).expect("scene point_edit scene: board.add_polygon");
@@ -655,11 +660,7 @@ pub fn polygon_scene(s: &mut State) {
 }
 
 pub fn fixed_length_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
-    let viewport = s.canvases[crate::shell::BOARD].viewport();
-    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
-    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let Some(middle) = zoom_to_first_footprint(s) else { return };
     let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
     let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-14_000_000, -8_000_000), at(14_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }) };
     s.engine_apply(call).expect("scene point_edit scene: board.add_polygon");
@@ -681,9 +682,7 @@ pub fn sheet_scene(s: &mut State) {
     for (kind, points) in [("arc", arc), ("rectangle", corners)] {
         s.engine_apply(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": kind, "points": points }) }).expect("scene point_edit scene: shape.add");
     }
-    let index = super::super::SHEET;
-    let viewport = s.canvases[index].viewport();
-    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    look_at_sheet(s, centre);
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     let corner = V2::new(centre.x + half.x, centre.y + half.y);
     let (press, target) = (screen(s, corner), screen(s, V2::new(corner.x + 120_000, corner.y + 90_000)));
@@ -728,9 +727,7 @@ fn sheet_item_scene(s: &mut State, image: bool) {
         Call { command: "line.add".into(), args: json!({ "document": document, "points": points }) }
     };
     s.engine_apply(call).expect("scene point_edit scene: line.add");
-    let index = super::super::SHEET;
-    let viewport = s.canvases[index].viewport();
-    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    look_at_sheet(s, centre);
     let picked = s.engine.as_ref().and_then(|engine| {
         let design = engine.design();
         let doc = design.document(&document).ok()?;
@@ -774,9 +771,7 @@ pub fn hierarchical_sheet_scene(s: &mut State) {
     s.engine_apply(call).expect("scene point_edit scene: sheet.add");
     let pin = Call { command: "sheet_pin.add".into(), args: json!({ "sheet": s.last_added[0].to_string(), "name": "OUT", "side": "right" }) };
     s.engine_apply(pin).expect("scene hierarchical_sheet_scene: sheet_pin.add");
-    let index = super::super::SHEET;
-    let viewport = s.canvases[index].viewport();
-    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    look_at_sheet(s, centre);
     let id = s.engine.as_ref().and_then(|engine| {
         let design = engine.design();
         let doc = design.document(&document).ok()?;
@@ -795,8 +790,7 @@ pub fn hierarchical_sheet_scene(s: &mut State) {
 }
 
 pub fn symbol_scene(s: &mut State) {
-    s.show_symbol_editor();
-    s.open_library_symbol("Device:R".into(), true);
+    crate::shell::scene_table::open_symbol(s, "Device:R");
     let Some(id) = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").map(|part| part.id) else { return };
     s.set_selection(std::collections::HashSet::from([id]));
 }

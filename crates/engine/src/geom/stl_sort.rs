@@ -1,12 +1,25 @@
-// Port of Microsoft STL stl/inc/algorithm and stl/inc/__msvc_heap_algorithms.hpp (std::sort).
+// Port of Microsoft STL stl/inc/algorithm and stl/inc/__msvc_heap_algorithms.hpp (std::sort, std::stable_sort).
 // Microsoft STL is licensed under Apache-2.0 WITH LLVM-exception.
 // KiCad's reference build uses MSVC, so the order of equal elements must follow MSVC's std::sort.
 
 const ISORT_MAX: usize = 32;
 
-pub fn sort_by<T: Clone>(v: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
-    let n = v.len();
-    sort_unchecked(v, 0, n, n as isize, &mut less);
+pub fn sort_by<T>(v: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
+    let len = v.len();
+    sort_unchecked(v, 0, len, len as isize, &mut less);
+}
+
+pub fn stable_sort_by<T: Clone>(v: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
+    let len = v.len();
+    if len <= ISORT_MAX {
+        insertion_sort(v, 0, len, &mut less);
+        return;
+    }
+    let half_ceil = len - len / 2;
+    buffered_merge_sort(&mut v[..half_ceil], &mut less);
+    buffered_merge_sort(&mut v[half_ceil..], &mut less);
+    let merged = merge_move(&v[..half_ceil], &v[half_ceil..], &mut less);
+    v.clone_from_slice(&merged);
 }
 
 pub fn stable_sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
@@ -19,31 +32,74 @@ pub fn stable_sort_by_less<T>(items: &mut [T], less: impl Fn(&T, &T) -> bool) {
     }
 }
 
-pub fn sort<T: Clone + PartialOrd>(v: &mut [T]) {
-    sort_by(v, |a, b| a < b);
+fn buffered_merge_sort<T: Clone>(v: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
+    let len = v.len();
+    for start in (0..len).step_by(ISORT_MAX) {
+        insertion_sort(v, start, (start + ISORT_MAX).min(len), less);
+    }
+    let mut chunk = ISORT_MAX;
+    while chunk < len {
+        let mut merged = Vec::with_capacity(len);
+        for start in (0..len).step_by(2 * chunk) {
+            let (mid, end) = ((start + chunk).min(len), (start + 2 * chunk).min(len));
+            merged.extend(merge_move(&v[start..mid], &v[mid..end], less));
+        }
+        v.clone_from_slice(&merged);
+        chunk *= 2;
+    }
 }
 
-fn insertion_sort<T: Clone>(v: &mut [T], first: usize, last: usize, less: &mut impl FnMut(&T, &T) -> bool) {
-    if first == last {
-        return;
-    }
-    let mut mid = first + 1;
-    while mid != last {
-        let mut hole = mid;
-        let val = v[mid].clone();
-        if less(&val, &v[first]) {
-            v[first..=mid].rotate_right(1);
-            v[first] = val;
+fn merge_move<T: Clone>(left: &[T], right: &[T], less: &mut impl FnMut(&T, &T) -> bool) -> Vec<T> {
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut i, mut j) = (0, 0);
+    while i < left.len() && j < right.len() {
+        if less(&right[j], &left[i]) {
+            out.push(right[j].clone());
+            j += 1;
         } else {
-            let mut prev = hole - 1;
-            while less(&val, &v[prev]) {
-                v[hole] = v[prev].clone();
-                hole = prev;
-                prev -= 1;
-            }
-            v[hole] = val;
+            out.push(left[i].clone());
+            i += 1;
         }
-        mid += 1;
+    }
+    out.extend_from_slice(&left[i..]);
+    out.extend_from_slice(&right[j..]);
+    out
+}
+
+fn sort_unchecked<T>(v: &mut [T], mut first: usize, mut last: usize, mut ideal: isize, less: &mut impl FnMut(&T, &T) -> bool) {
+    loop {
+        if last - first <= ISORT_MAX {
+            insertion_sort(v, first, last, less);
+            return;
+        }
+        if ideal <= 0 {
+            make_heap(&mut v[first..last], less);
+            sort_heap(&mut v[first..last], less);
+            return;
+        }
+        let (mid_first, mid_last) = partition_by_median_guess(v, first, last, less);
+        ideal = (ideal >> 1) + (ideal >> 2);
+        if mid_first - first < last - mid_last {
+            sort_unchecked(v, first, mid_first, ideal, less);
+            first = mid_last;
+        } else {
+            sort_unchecked(v, mid_last, last, ideal, less);
+            last = mid_first;
+        }
+    }
+}
+
+fn insertion_sort<T>(v: &mut [T], first: usize, last: usize, less: &mut impl FnMut(&T, &T) -> bool) {
+    for mid in first + 1..last {
+        if less(&v[mid], &v[first]) {
+            v[first..=mid].rotate_right(1);
+        } else {
+            let mut hole = mid;
+            while less(&v[mid], &v[hole - 1]) {
+                hole -= 1;
+            }
+            v[hole..=mid].rotate_right(1);
+        }
     }
 }
 
@@ -73,14 +129,10 @@ fn guess_median<T>(v: &mut [T], first: usize, mid: usize, last: usize, less: &mu
     }
 }
 
-fn partition_by_pivot<T>(
-    v: &mut [T],
-    first: usize,
-    pfirst: usize,
-    last: usize,
-    less: &mut impl FnMut(&T, &T) -> bool,
-) -> (usize, usize) {
-    let mut pfirst = pfirst;
+fn partition_by_median_guess<T>(v: &mut [T], first: usize, last: usize, less: &mut impl FnMut(&T, &T) -> bool) -> (usize, usize) {
+    let mid = first + ((last - first) >> 1);
+    guess_median(v, first, mid, last - 1, less);
+    let mut pfirst = mid;
     let mut plast = pfirst + 1;
     while first < pfirst && !less(&v[pfirst - 1], &v[pfirst]) && !less(&v[pfirst], &v[pfirst - 1]) {
         pfirst -= 1;
@@ -95,23 +147,22 @@ fn partition_by_pivot<T>(
             if less(&v[pfirst], &v[gfirst]) {
             } else if less(&v[gfirst], &v[pfirst]) {
                 break;
-            } else if plast != gfirst {
-                v.swap(plast, gfirst);
-                plast += 1;
             } else {
+                if plast != gfirst {
+                    v.swap(plast, gfirst);
+                }
                 plast += 1;
             }
             gfirst += 1;
         }
         while first < glast {
-            let glast_prev = glast - 1;
-            if less(&v[glast_prev], &v[pfirst]) {
-            } else if less(&v[pfirst], &v[glast_prev]) {
+            if less(&v[glast - 1], &v[pfirst]) {
+            } else if less(&v[pfirst], &v[glast - 1]) {
                 break;
             } else {
                 pfirst -= 1;
-                if pfirst != glast_prev {
-                    v.swap(pfirst, glast_prev);
+                if pfirst != glast - 1 {
+                    v.swap(pfirst, glast - 1);
                 }
             }
             glast -= 1;
@@ -143,104 +194,51 @@ fn partition_by_pivot<T>(
     }
 }
 
-fn push_heap_by_index<T: Clone>(
-    v: &mut [T],
-    first: usize,
-    hole: usize,
-    top: usize,
-    val: T,
-    less: &mut impl FnMut(&T, &T) -> bool,
-) {
-    let mut hole = hole;
+fn push_heap_by_index<T>(v: &mut [T], mut hole: usize, top: usize, less: &mut impl FnMut(&T, &T) -> bool) {
     while top < hole {
-        let idx = (hole - 1) >> 1;
-        if !less(&v[first + idx], &val) {
+        let parent = (hole - 1) >> 1;
+        if !less(&v[parent], &v[hole]) {
             break;
         }
-        v[first + hole] = v[first + idx].clone();
-        hole = idx;
+        v.swap(parent, hole);
+        hole = parent;
     }
-    v[first + hole] = val;
 }
 
-fn pop_heap_hole_by_index<T: Clone>(
-    v: &mut [T],
-    first: usize,
-    hole: usize,
-    bottom: usize,
-    val: T,
-    less: &mut impl FnMut(&T, &T) -> bool,
-) {
+fn pop_heap_hole_by_index<T>(v: &mut [T], mut hole: usize, bottom: usize, less: &mut impl FnMut(&T, &T) -> bool) {
     let top = hole;
-    let mut hole = hole;
     let mut idx = hole;
-    let max_sequence_non_leaf = (bottom - 1) >> 1;
-    while idx < max_sequence_non_leaf {
+    let max_non_leaf = (bottom - 1) >> 1;
+    while idx < max_non_leaf {
         idx = 2 * idx + 2;
-        if less(&v[first + idx], &v[first + idx - 1]) {
+        if less(&v[idx], &v[idx - 1]) {
             idx -= 1;
         }
-        v[first + hole] = v[first + idx].clone();
+        v.swap(hole, idx);
         hole = idx;
     }
-    if idx == max_sequence_non_leaf && bottom % 2 == 0 {
-        v[first + hole] = v[first + bottom - 1].clone();
+    if idx == max_non_leaf && bottom % 2 == 0 {
+        v.swap(hole, bottom - 1);
         hole = bottom - 1;
     }
-    push_heap_by_index(v, first, hole, top, val, less);
+    push_heap_by_index(v, hole, top, less);
 }
 
-fn make_heap<T: Clone>(v: &mut [T], first: usize, last: usize, less: &mut impl FnMut(&T, &T) -> bool) {
-    let bottom = last - first;
+fn make_heap<T>(v: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
+    let bottom = v.len();
     let mut hole = bottom >> 1;
     while hole > 0 {
         hole -= 1;
-        let val = v[first + hole].clone();
-        pop_heap_hole_by_index(v, first, hole, bottom, val, less);
+        pop_heap_hole_by_index(v, hole, bottom, less);
     }
 }
 
-fn sort_heap<T: Clone>(v: &mut [T], first: usize, last: usize, less: &mut impl FnMut(&T, &T) -> bool) {
-    let mut last = last;
-    while last - first >= 2 {
+fn sort_heap<T>(v: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
+    let mut last = v.len();
+    while last >= 2 {
         last -= 1;
-        let val = v[last].clone();
-        v[last] = v[first].clone();
-        pop_heap_hole_by_index(v, first, 0, last - first, val, less);
-    }
-}
-
-fn sort_unchecked<T: Clone>(
-    v: &mut [T],
-    first: usize,
-    last: usize,
-    ideal: isize,
-    less: &mut impl FnMut(&T, &T) -> bool,
-) {
-    let mut first = first;
-    let mut last = last;
-    let mut ideal = ideal;
-    loop {
-        if last - first <= ISORT_MAX {
-            insertion_sort(v, first, last, less);
-            return;
-        }
-        if ideal <= 0 {
-            make_heap(v, first, last, less);
-            sort_heap(v, first, last, less);
-            return;
-        }
-        let mid = first + ((last - first) >> 1);
-        guess_median(v, first, mid, last - 1, less);
-        let m = partition_by_pivot(v, first, mid, last, less);
-        ideal = (ideal >> 1) + (ideal >> 2);
-        if m.0 - first < last - m.1 {
-            sort_unchecked(v, first, m.0, ideal, less);
-            first = m.1;
-        } else {
-            sort_unchecked(v, m.1, last, ideal, less);
-            last = m.0;
-        }
+        v.swap(0, last);
+        pop_heap_hole_by_index(&mut v[..last], 0, last, less);
     }
 }
 

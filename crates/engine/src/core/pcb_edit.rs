@@ -13,7 +13,8 @@ use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::shape::ShapeType;
-use crate::pcb::track::BoardTrack;
+use crate::pcb::track::{BoardTrack, Via};
+use crate::pcb::zone::Zone;
 use crate::pcb::trigo::EdaAngle;
 
 use super::CommandError;
@@ -26,6 +27,7 @@ use super::pcb_footprint_children as children;
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_select::item_bbox;
 use super::pcb_swap::position;
+use super::pcb_table_paste::table_of_cell;
 use super::pcb_transform::{self, FlipContext};
 
 const DIRECTIONS: &[&str] = &["left_right", "top_bottom"];
@@ -124,7 +126,37 @@ pub(super) fn modify_board(commit: &mut Commit, id: Kiid, change: impl FnOnce(&m
     })
 }
 
-fn direction(args: &Args, name: &str) -> FlipDirection {
+pub(super) fn set_given<T>(held: &mut T, given: Option<T>) {
+    if let Some(given) = given {
+        *held = given;
+    }
+}
+
+pub(super) fn modify_via(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut Via)) -> Result<(), CommandError> {
+    modify_board(commit, id, |item| {
+        if let BoardItem::Track(BoardTrack::Via(via)) = item {
+            change(via);
+        }
+    })
+}
+
+pub(super) fn modify_zone(commit: &mut Commit, id: Kiid, change: impl FnOnce(&mut Zone)) -> Result<(), CommandError> {
+    modify_board(commit, id, |item| {
+        if let BoardItem::Zone(zone) = item {
+            change(zone);
+        }
+    })
+}
+
+pub(super) fn set_track_net(commit: &mut Commit, id: Kiid, net: i32) -> Result<(), CommandError> {
+    modify_board(commit, id, |item| match item {
+        BoardItem::Track(BoardTrack::Track(track)) => track.net = net,
+        BoardItem::Track(BoardTrack::Via(via)) => via.net = net,
+        _ => {}
+    })
+}
+
+pub(super) fn direction(args: &Args, name: &str) -> FlipDirection {
     if args.text(name) == "left_right" { FlipDirection::LeftRight } else { FlipDirection::TopBottom }
 }
 
@@ -431,12 +463,8 @@ fn move_exact_selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, Comm
     let mut selection = Vec::new();
     let mut tables = Vec::new();
     for id in hierarchy(design, ids, Children::PromotePads)? {
-        let table = design.pcb().drawings.iter().find_map(|drawing| match drawing {
-            Drawing::Table(table) if table.cells.iter().any(|cell| cell.textbox.uuid == id) => Some(drawing.uuid()),
-            _ => None,
-        });
-        match table {
-            Some(table) => tables.push(table),
+        match table_of_cell(&design.pcb().drawings, id) {
+            Some(table) => tables.push(table.uuid),
             None => selection.push(id),
         }
     }

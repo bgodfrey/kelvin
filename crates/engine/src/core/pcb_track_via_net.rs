@@ -10,12 +10,11 @@ use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::track::BoardTrack;
 
 use super::args::Args;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_delete::modify_footprint;
+use super::pcb_edit::set_track_net;
 use super::CommandError;
 
 type PadAt = (usize, usize);
@@ -137,18 +136,12 @@ pub(super) fn apply(commit: &mut Commit, args: &Args, connected: &[Kiid], name: 
         by_footprint.into_iter().map(|(footprint, pads)| (board.footprints[footprint].uuid, pads)).collect()
     };
     for id in connected {
-        commit.modify(DocId::Board, *id, |slot| match slot {
-            Item::Board(BoardItem::Track(BoardTrack::Track(track))) => track.net = new_net,
-            Item::Board(BoardItem::Track(BoardTrack::Via(via))) => via.net = new_net,
-            _ => {}
-        })?;
+        set_track_net(commit, *id, new_net)?;
     }
     for (id, pads) in footprints {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Footprint(footprint)) = slot {
-                for pad in pads {
-                    footprint.pads[pad].net = new_net;
-                }
+        modify_footprint(commit, id, |footprint| {
+            for pad in pads {
+                footprint.pads[pad].net = new_net;
             }
         })?;
     }

@@ -9,8 +9,9 @@ use crate::geom::trigo::rotate_point_d;
 use crate::geom::vector2d::V2D;
 use crate::geom::vector3::Vector3D;
 use crate::pcb::text::{HAlign, VAlign};
+use crate::sch::common::Color;
 
-use super::buffer::{Buffer, Color4, ImportedShape, ImportedStroke};
+use super::buffer::{Buffer, ImportedShape, ImportedStroke};
 use super::tinyspline::{BSpline, BSplineType, SplineError, TS_POINT_EPSILON};
 use super::dxflib::{
     ArcData, Attributes, CircleData, ControlPointData, Creation, EllipseData, Extrusion, InsertData, LineData, MTextData, ObjectType, PointData, PolylineData, SplineData, StyleData,
@@ -302,7 +303,7 @@ impl DxfPlugin {
         let center = V2D::new(self.map_x(center_coords.x), self.map_y(center_coords.y));
         let line_width = self.current_width();
         let radius = self.map_dim(data.radius);
-        self.buffer().add_circle(center, radius, ImportedStroke::width(line_width), false, Color4::UNSPECIFIED);
+        self.buffer().add_circle(center, radius, ImportedStroke::width(line_width), false, Color::UNSPECIFIED);
         let radius_delta = V2D::new(radius, radius);
         self.update_image_limits(center + radius_delta);
         self.update_image_limits(center - radius_delta);
@@ -484,7 +485,7 @@ impl Creation for DxfPlugin {
         let center_coords = Self::ocs_to_wcs(&arb_axis, Vector3D::new(data.x, data.y, data.z));
         let center = V2D::new(self.map_x(center_coords.x), self.map_y(center_coords.y));
         let thickness = self.map_dim(data.thickness.max(0.01));
-        self.buffer().add_circle(center, thickness, ImportedStroke::width(0.0001), true, Color4::UNSPECIFIED);
+        self.buffer().add_circle(center, thickness, ImportedStroke::width(0.0001), true, Color::UNSPECIFIED);
         let radius_delta = V2D::new(thickness, thickness);
         self.update_image_limits(center + radius_delta);
         self.update_image_limits(center - radius_delta);

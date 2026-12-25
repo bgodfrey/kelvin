@@ -56,6 +56,10 @@ fn leveled(given: &[String]) -> (Vec<String>, Option<Level>, String) {
 }
 
 fn main() {
+    let words: Vec<String> = std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect();
+    if let Some((_, words)) = words.split_first().filter(|(first, _)| *first == kelvin_ax::sim_worker::SIM_WORKER) {
+        leave(kelvin_ax::sim_worker::sim_worker(words));
+    }
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();
     kelvin_ax::this_program_is_kelvin();
@@ -64,16 +68,18 @@ fn main() {
         let _ = writeln!(std::io::stdout(), "{text}");
         return;
     }
-    if argv.get(1).is_none_or(|command| command != "update")
+    let asked: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+    let command = asked.first().copied().unwrap_or_default();
+    if command != "update"
         && let Err(error) = kelvin_engine::update::present()
     {
         eprintln!("kelvin: {error}");
         leave(1);
     }
-    if argv.get(1).is_some_and(|command| command == "do") {
+    if command == "do" {
         leave(once::run(&argv[2..]));
     }
-    if argv.get(1).is_some_and(|command| command == "mcp") {
+    if command == "mcp" {
         let (words, level, source) = leveled(&argv[2..]);
         let full_tools = words.iter().any(|word| word == "--full-tools") || std::env::var("KELVIN_MCP_TOOLS").is_ok_and(|mode| mode == "full");
         if words.first().is_some_and(|flag| flag == "--attach") {
@@ -98,65 +104,42 @@ fn main() {
         }
         leave(session::serve(project, full_tools, level.unwrap_or_default(), &source));
     }
-    if argv.get(1).is_some_and(|command| command == "ax") {
+    if command == "ax" {
         leave(kelvin_ax::ax::shell::run(&argv[2..]));
     }
-    if argv.get(1).is_some_and(|command| command == "api") {
+    if command == "api" {
         leave(kelvin_ax::cli::api::run(&argv[2..]));
     }
-    let outcome = if argv.get(1).is_some_and(|command| command == "lib" || command == "parts") {
-        if argv[1] == "lib" {
+    let outcome = match asked.as_slice() {
+        ["lib", ..] => {
             eprintln!("kelvin lib is deprecated. Use kelvin parts.");
+            kelvin_ax::parts::run(&argv[2..])
         }
-        kelvin_ax::parts::run(&argv[2..])
-    } else if argv.get(1).is_some_and(|command| command == "check") {
-        kelvin_ax::check::run(&argv[2..])
-    } else if argv.get(1).is_some_and(|command| command == "plugin") {
-        kelvin_ax::plugin::run(&argv[2..])
-    } else if kelvin_ax::cli::pcb_studio::wanted(&argv) {
-        kelvin_ax::cli::pcb_studio::run(&argv)
-    } else if argv.get(1).is_some_and(|command| command == "render") {
-        kelvin_ax::preview::run(&argv[2..])
-    } else if argv.get(1..4).is_some_and(|command| command == ["pcb", "export", "glb"]) && argv.iter().any(|flag| flag == "--studio") {
-        kelvin_ax::studio::run_glb(&argv[4..])
-    } else if argv.get(1..4).is_some_and(|command| command == ["pcb", "export", "pcb3d"]) {
-        kelvin_ax::studio::run_pcb3d(&argv[4..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "plot") {
-        kelvin_ax::plot::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "fab") {
-        kelvin_ax::fab::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "ibom") {
-        kelvin_ax::ibom::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "stitch") {
-        kelvin_ax::stitch::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "optimize-tracks") {
-        kelvin_ax::optimize::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "autoroute") {
-        kelvin_ax::autoroute::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "models") {
-        kelvin_ax::models::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "stackup") {
-        kelvin_ax::stackup::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "place") {
-        kelvin_ax::exporters::run_place(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "vrml") {
-        kelvin_ax::exporters::run_vrml(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "jobfile") {
-        kelvin_ax::exporters::run_jobfile(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "drill") {
-        kelvin_ax::plot::run_drill(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "diff") {
-        kelvin_ax::diff::run(kelvin_engine::vcs::diff::DocKind::Board, &argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "sch") && argv.get(2).is_some_and(|command| command == "diff") {
-        kelvin_ax::diff::run(kelvin_engine::vcs::diff::DocKind::Schematic, &argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "xray") {
-        kelvin_ax::xray::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "pcb") && argv.get(2).is_some_and(|command| command == "update") {
-        kelvin_ax::update::run(&argv[3..])
-    } else if argv.get(1).is_some_and(|command| command == "update") {
-        kelvin_ax::self_update::run(&argv[2..])
-    } else {
-        kelvin_ax::cli::execute(&argv)
+        ["parts", ..] => kelvin_ax::parts::run(&argv[2..]),
+        ["check", ..] => kelvin_ax::check::run(&argv[2..]),
+        ["plugin", ..] => kelvin_ax::plugin::run(&argv[2..]),
+        _ if kelvin_ax::cli::pcb_studio::wanted(&argv) => kelvin_ax::cli::pcb_studio::run(&argv),
+        ["render", ..] => kelvin_ax::preview::run(&argv[2..]),
+        ["pcb", "export", "glb", ..] if asked.contains(&"--studio") => kelvin_ax::studio::run_glb(&argv[4..]),
+        ["pcb", "export", "pcb3d", ..] => kelvin_ax::studio::run_pcb3d(&argv[4..]),
+        ["pcb", "plot", ..] => kelvin_ax::plot::run(&argv[3..]),
+        ["pcb", "fab", ..] => kelvin_ax::fab::run(&argv[3..]),
+        ["pcb", "ibom", ..] => kelvin_ax::ibom::run(&argv[3..]),
+        ["pcb", "stitch", ..] => kelvin_ax::stitch::run(&argv[3..]),
+        ["pcb", "optimize-tracks", ..] => kelvin_ax::optimize::run(&argv[3..]),
+        ["pcb", "autoroute", ..] => kelvin_ax::autoroute::run(&argv[3..]),
+        ["pcb", "models", ..] => kelvin_ax::models::run(&argv[3..]),
+        ["pcb", "stackup", ..] => kelvin_ax::stackup::run(&argv[3..]),
+        ["pcb", "place", ..] => kelvin_ax::exporters::run_place(&argv[3..]),
+        ["pcb", "vrml", ..] => kelvin_ax::exporters::run_vrml(&argv[3..]),
+        ["pcb", "jobfile", ..] => kelvin_ax::exporters::run_jobfile(&argv[3..]),
+        ["pcb", "drill", ..] => kelvin_ax::plot::run_drill(&argv[3..]),
+        ["pcb", "diff", ..] => kelvin_ax::diff::run(kelvin_engine::vcs::diff::DocKind::Board, &argv[3..]),
+        ["sch", "diff", ..] => kelvin_ax::diff::run(kelvin_engine::vcs::diff::DocKind::Schematic, &argv[3..]),
+        ["pcb", "xray", ..] => kelvin_ax::xray::run(&argv[3..]),
+        ["pcb", "update", ..] => kelvin_ax::update::run(&argv[3..]),
+        ["update", ..] => kelvin_ax::self_update::run(&argv[2..]),
+        _ => kelvin_ax::cli::execute(&argv),
     };
     let _ = std::io::stdout().write_all(help::relabel(&argv[1..], &outcome.stdout).as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());

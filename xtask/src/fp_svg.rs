@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::fs;
 
-use crate::fab_export::{compare_file, files_under, oracle_root, TIMEOUT};
+use crate::fab_export::{compare_file, compare_files, TIMEOUT};
+use crate::fs_util::oracle_root;
 use crate::oracle_run::{child_process_line, oracle_for};
 
 const LIBRARIES: &[&str] = &["Resistor_SMD", "Package_TO_SOT_SMD", "MountingHole", "RF_Antenna", "Button_Switch_SMD", "TestPoint", "Connector_JST"];
@@ -73,29 +73,15 @@ pub fn compare(args: &[&str]) -> ExitCode {
             } else {
                 println!("DIFF {name} {}: kelvin panicked", case.name);
             }
-            let (mut left, mut right) = (BTreeSet::new(), BTreeSet::new());
-            files_under(&expected, &expected, &mut left);
-            files_under(&actual, &actual, &mut right);
-            left.remove(".done");
             let paths = [&library, &expected, &actual];
-            let mut case_different = 0;
-            for file in left.union(&right) {
-                let problem = match (left.contains(file), right.contains(file)) {
-                    (true, false) => Some(format!("{file}: missing in kelvin output")),
-                    (false, true) => Some(format!("{file}: only in kelvin output")),
-                    _ => compare_file(file, &fs::read(expected.join(file)).unwrap_or_default(), &fs::read(actual.join(file)).unwrap_or_default(), &paths),
-                };
-                match problem {
-                    Some(problem) => {
-                        case_different += 1;
-                        println!("DIFF {name} {}: {problem}", case.name);
-                    }
-                    None => equal += 1,
-                }
+            let (case_equal, problems) = compare_files(&expected, &actual, |file, a, b| compare_file(file, &a, &b, &paths));
+            equal += case_equal;
+            different += problems.len();
+            for problem in &problems {
+                println!("DIFF {name} {}: {problem}", case.name);
             }
-            different += case_different;
-            if case_different == 0 {
-                println!("ok   {name} {} ({} files)", case.name, left.len());
+            if problems.is_empty() {
+                println!("ok   {name} {} ({case_equal} files)", case.name);
             }
         }
     }

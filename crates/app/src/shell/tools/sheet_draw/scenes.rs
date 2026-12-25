@@ -183,14 +183,13 @@ pub fn scene_sheet_form(s: &mut State, browse: bool) {
         d.corners = vec![V2::new(1_270_000, 1_016_000), V2::new(3_810_000, 2_540_000)];
     }
     finish_corners(s, &mut Tx::default());
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill("name", "Power");
         form.fill("file", "power.kicad_sch");
         if browse {
             crate::shell::palette::form_import::show_browse(form);
         }
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 pub fn scene_sheet_pin(s: &mut State, labelled: bool, typed: &str) {

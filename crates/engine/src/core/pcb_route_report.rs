@@ -178,6 +178,27 @@ fn diagnostic_row(entry: &Value, mut row: Value) -> Value {
     row
 }
 
+fn named_row(entry: &Value, why: &str) -> Value {
+    json!({
+        "net": entry["net"].as_str().unwrap_or_default(),
+        "from": entry["from_name"].as_str().unwrap_or_default(),
+        "to": entry["to_name"].as_str().unwrap_or_default(),
+        "why": why,
+    })
+}
+
+pub(super) fn rows_of<'a>(output: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    output[key].as_array().into_iter().flatten()
+}
+
+fn copy_present(from: &Value, to: &mut Value, keys: &[&str]) {
+    for &key in keys {
+        if !from[key].is_null() {
+            to[key] = from[key].clone();
+        }
+    }
+}
+
 fn failed_row(entry: &Value) -> Value {
     let neck = entry.get("neck");
     let reason = entry["reason"].as_str().unwrap_or_default();
@@ -185,12 +206,7 @@ fn failed_row(entry: &Value) -> Value {
         (Some(need), Some(gap)) => format!("{gap} µm available, {need} µm required"),
         _ => neck.and_then(neck_why).unwrap_or_else(|| reason.strip_prefix("the route would break a design rule: ").or_else(|| reason.strip_prefix("PlaneSplit: ")).unwrap_or(reason).to_owned()),
     };
-    let mut row = json!({
-        "net": entry["net"].as_str().unwrap_or_default(),
-        "from": entry["from_name"].as_str().unwrap_or_default(),
-        "to": entry["to_name"].as_str().unwrap_or_default(),
-        "why": why,
-    });
+    let mut row = named_row(entry, &why);
     if let Some(blocker) = neck.and_then(|neck| neck["blocker_net"].as_str()).filter(|net| !net.is_empty()) {
         row["blocker"] = json!(blocker);
     }
@@ -198,18 +214,13 @@ fn failed_row(entry: &Value) -> Value {
 }
 
 fn skipped_row(entry: &Value) -> Value {
-    diagnostic_row(entry, json!({
-        "net": entry["net"].as_str().unwrap_or_default(),
-        "from": entry["from_name"].as_str().unwrap_or_default(),
-        "to": entry["to_name"].as_str().unwrap_or_default(),
-        "why": entry["reason"].as_str().unwrap_or_default(),
-    }))
+    diagnostic_row(entry, named_row(entry, entry["reason"].as_str().unwrap_or_default()))
 }
 
 pub(super) fn open_rows(output: &Value) -> Vec<Value> {
     ["failed", "not_tried", "skipped"]
         .into_iter()
-        .flat_map(|key| output[key].as_array().into_iter().flatten())
+        .flat_map(|key| rows_of(output, key))
         .map(|entry| {
             let mut row = failed_row(entry);
             let object = row.as_object_mut().unwrap();
@@ -261,31 +272,19 @@ pub fn digest(output: &Value, max_rows: usize) -> Value {
             *more += 1;
         }
     };
-    for entry in output["failed"].as_array().into_iter().flatten() {
+    for entry in rows_of(output, "failed") {
         push(failed_row(entry), &mut open, &mut more);
     }
     let failed_count = output["failed"].as_array().map_or(0, Vec::len);
-    let not_tried: Vec<&Value> = output["not_tried"].as_array().into_iter().flatten().collect();
+    let not_tried: Vec<&Value> = rows_of(output, "not_tried").collect();
     for entry in &not_tried {
-        push(
-            diagnostic_row(entry, json!({
-                "net": entry["net"].as_str().unwrap_or_default(),
-                "from": entry["from_name"].as_str().unwrap_or_default(),
-                "to": entry["to_name"].as_str().unwrap_or_default(),
-                "why": "not tried",
-            })),
-            &mut open,
-            &mut more,
-        );
+        push(diagnostic_row(entry, named_row(entry, "not tried")), &mut open, &mut more);
     }
     let mut skipped: Vec<Value> = Vec::new();
-    for entry in output["skipped"].as_array().into_iter().flatten() {
+    for entry in rows_of(output, "skipped") {
         push(skipped_row(entry), &mut skipped, &mut more);
     }
-    let narrowed: Vec<Value> = output["narrowed"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let narrowed: Vec<Value> = rows_of(output, "narrowed")
         .filter_map(|entry| {
             Some(json!({
                 "net": entry["net"].as_str()?,
@@ -294,10 +293,7 @@ pub fn digest(output: &Value, max_rows: usize) -> Value {
             }))
         })
         .collect();
-    let warnings: Vec<Value> = output["warnings"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let warnings: Vec<Value> = rows_of(output, "warnings")
         .filter_map(|entry| {
             let mut row = json!({ "code": entry["code"].as_str()?, "count": entry["count"].as_u64().unwrap_or(0) });
             if let Some(at) = entry["at"].as_array() {
@@ -341,19 +337,11 @@ pub fn digest(output: &Value, max_rows: usize) -> Value {
     if more > 0 {
         out["more"] = json!(more);
     }
-    for key in ["continue_id", "continue_max_seconds", "retry", "open_by", "board_opens", "net_opens", "board_copper"] {
-        if !output[key].is_null() {
-            out[key] = output[key].clone();
-        }
-    }
+    copy_present(output, &mut out, &["continue_id", "continue_max_seconds", "retry", "open_by", "board_opens", "net_opens", "board_copper"]);
     let repair = &output["repair"];
     if repair.is_object() {
         let mut summary = json!({"status":repair["status"]});
-        for key in ["outside", "hint", "connections_closed", "added_within_nm"] {
-            if !repair[key].is_null() {
-                summary[key] = repair[key].clone();
-            }
-        }
+        copy_present(repair, &mut summary, &["outside", "hint", "connections_closed", "added_within_nm"]);
         out["repair"] = summary;
     }
     if let Some(id) = output["run_id"].as_str() {

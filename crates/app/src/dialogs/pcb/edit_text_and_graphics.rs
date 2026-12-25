@@ -1,10 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_global_edit_text_and_graphics.cpp (the board editor's Edit Text and Graphic Properties).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged, text};
+use crate::dialogs::{Control, Dialog, Picker, Values, filled, on, text, title_key};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -55,24 +55,13 @@ static CONTROLS: [Control; 27] = [
 ];
 
 pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Edit Text and Graphic Properties",
     command: "board.edit_text_and_graphics",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Apply and Close",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static EDIT_TEXT_AND_GRAPHICS_FOOTPRINT: Dialog = Dialog { key: footprint_key, load: load_footprint, ..EDIT_TEXT_AND_GRAPHICS };
@@ -100,11 +89,7 @@ fn shown(values: &Values, name: &str) -> bool {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for control in CONTROLS.iter().map(|control| control.def.name).filter(|name| !matches!(*name, "selected_only" | "bold" | "italic" | "keep_upright" | "visible")) {
-        if let Some(value) = values.get(control).filter(|value| !value.is_null() && value.as_str() != Some("")) {
-            args.insert(control.to_owned(), value.clone());
-        }
-    }
+    args.extend(filled(values, CONTROLS.iter().map(|control| control.def.name).filter(|name| !matches!(*name, "selected_only" | "bold" | "italic" | "keep_upright" | "visible"))));
     for name in ["bold", "italic", "keep_upright", "visible"] {
         match text(values, name) {
             "on" => args.insert(name.to_owned(), json!(true)),
@@ -112,7 +97,7 @@ fn args(values: &Values, form: &Form) -> Values {
             _ => None,
         };
     }
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    if on(values, "selected_only") {
         args.insert("selection".into(), json!(form.ids));
     }
     if in_footprint(values) {

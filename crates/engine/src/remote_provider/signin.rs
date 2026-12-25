@@ -75,10 +75,8 @@ impl PendingSignIn {
 }
 
 pub fn store_signed_in(tokens: &mut SecureTokenStore, provider_id: &str, mut signed_in: OauthTokenSet) -> Result<(), String> {
-    if signed_in.refresh_token.is_empty() {
-        if let Some(existing) = tokens.load_tokens(provider_id, ACCOUNT) {
-            signed_in.refresh_token = existing.refresh_token;
-        }
+    if signed_in.refresh_token.is_empty() && let Some(existing) = tokens.load_tokens(provider_id, ACCOUNT) {
+        signed_in.refresh_token = existing.refresh_token;
     }
     if tokens.store_tokens(provider_id, ACCOUNT, &signed_in) { Ok(()) } else { Err("Failed to store remote provider tokens securely.".to_owned()) }
 }

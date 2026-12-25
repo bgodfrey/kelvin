@@ -208,9 +208,7 @@ fn row(board: &Board, pad: ItemRef, rest: Value) -> Value {
 
 fn plan(commit: &Commit, args: &Args, reach: i32) -> Result<Outcome, CommandError> {
     let design = commit.design();
-    let Some((_, board)) = &design.board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
+    let board = design.loaded_board()?;
     let nets = nets_of(board, args.texts("nets"))?;
     let pads = pads_of(board, &nets, args.texts("pads"))?;
     let project = commit.staged_project();
@@ -221,7 +219,7 @@ fn plan(commit: &Commit, args: &Args, reach: i32) -> Result<Outcome, CommandErro
         job: commit.run_job_arc(),
     };
     crate::pcb::zone_fill::set_fill_memo_enabled(true);
-    let mut base = (**board).clone();
+    let mut base = board.clone();
     let filled = context.refill(&mut base)?;
     if !filled.refill_converged {
         return Err(CommandError::Refused("the zone refill did not finish, so the planes are unknown: nothing changed".to_string()));

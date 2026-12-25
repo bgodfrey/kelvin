@@ -156,10 +156,7 @@ pub fn run(argv: &[String]) -> i32 {
         return compare_versions(parsed, out);
     }
     if command.is_some_and(|command| command.name == xray::COMMAND.name) {
-        return match xray::answer(&parsed.args, parsed.project.as_deref(), out) {
-            Ok(text) => { say!("{text}"); 0 }
-            Err(error) => { complain!("{}", out.error(&error)); 1 }
-        };
+        return told(xray::answer(&parsed.args, parsed.project.as_deref(), out).map_err(|error| out.error(&error)));
     }
     let fail_on = match parsed.args.remove("fail_on") {
         None => "never".to_owned(),
@@ -170,10 +167,7 @@ pub fn run(argv: &[String]) -> i32 {
         if parsed.json {
             parsed.args.insert("format".into(), json!("json"));
         }
-        return match call(None, &mut Views::default(), &crate::codemode::docs(), "search", Value::Object(parsed.args), Syntax::Shell) {
-            Ok(reply) => { say!("{}", reply.text); 0 }
-            Err(text) => { complain!("{text}"); 1 }
-        };
+        return told(call(None, &mut Views::default(), &crate::codemode::docs(), "search", Value::Object(parsed.args), Syntax::Shell).map(|reply| reply.text));
     }
     let mut engine = match open(parsed.project.as_deref()) {
         Ok(engine) => engine,
@@ -200,27 +194,24 @@ pub fn run(argv: &[String]) -> i32 {
         args.insert("format".to_owned(), json!("json"));
     }
     let picture = args.remove("out").and_then(|path| path.as_str().map(PathBuf::from));
-    match call(Some(&mut engine), &mut views, &[], command.tool, Value::Object(args), Syntax::Shell) {
-        Ok(reply) => {
-            match write_picture(reply, picture, out) {
-                Ok(text) => {
-                    say!("{text}");
-                    if fail_on != "never" && let Some(why) = unread(&text, out.format) {
-                        complain!("not checked: {why}");
-                        return NOT_CHECKED;
-                    }
-                    i32::from(gate_keys(command.tool, &fail_on).iter().any(|key| counted(&text, out.format, key) > 0))
-                }
-                Err(error) => {
-                    complain!("{}", out.error(&error));
-                    1
-                }
-            }
-        }
-        Err(text) => {
-            complain!("{text}");
-            1
-        }
+    let answer = call(Some(&mut engine), &mut views, &[], command.tool, Value::Object(args), Syntax::Shell)
+        .and_then(|reply| write_picture(reply, picture, out).map_err(|error| out.error(&error)));
+    let text = match answer {
+        Ok(text) => text,
+        Err(error) => return told(Err(error)),
+    };
+    say!("{text}");
+    if fail_on != "never" && let Some(why) = unread(&text, out.format) {
+        complain!("not checked: {why}");
+        return NOT_CHECKED;
+    }
+    i32::from(gate_keys(command.tool, &fail_on).iter().any(|key| counted(&text, out.format, key) > 0))
+}
+
+fn told(answer: Result<String, String>) -> i32 {
+    match answer {
+        Ok(text) => { say!("{text}"); 0 }
+        Err(error) => { complain!("{error}"); 1 }
     }
 }
 

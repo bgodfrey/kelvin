@@ -28,12 +28,13 @@ use serde_json::{Value, json};
 
 pub use clients::{Client, Link, Machine, Os, Seen, find_program, search_dirs, survey};
 pub use install::{Preview, connect, disconnect, preview};
-pub use picture::{Drawing, Framed, MarkDraw, MarkKind, Picture, RenderArgs, Views};
+pub use picture::{Drawing, Framed, MarkDraw, MarkKind, Picture, RenderArgs, Views, sheet_scene};
 use picture::Look;
 use reply::trimmed;
+pub use query::simulation;
 pub use reply::{Format, Out, Syntax, format_of, parse, syntax_of};
 pub use session_help::session_search;
-pub use surface::{SCRIPTED, TOOLS, ToolDef, attached_do_args, attached_open_args, constrain_do, constrain_open, constrain_render};
+pub use surface::{SCRIPTED, TOOLS, ToolDef, attached_do_args, attached_open_args, constrain_do, constrain_open, constrain_render, object};
 
 const DEFAULT_SEARCH_LIMIT: usize = 5;
 const SEARCH_LIMIT_MOST: usize = 10;
@@ -175,33 +176,43 @@ pub fn design_file(path: &Path) -> Option<std::path::PathBuf> {
     if files.len() == 1 { files.pop() } else { None }
 }
 
-pub fn open(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
+fn with_path<T>(mut args: Value, syntax: Syntax, run: impl FnOnce(OpenArgs, Out) -> Result<T, AxError>) -> Result<T, String> {
     let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
     let out = Out { format, syntax };
-    let mut args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
-    if Path::new(&args.path).is_dir() {
-        let choices = design_choices(Path::new(&args.path))
-            .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass a readable design file")))?;
-        match choices.as_slice() {
-            [file] => args.path = file.to_string_lossy().into_owned(),
-            [] => return Err(out.error(&AxError::new(Fault::NotFound, Some(&args.path), "no design in this folder", "pass a .kicad_pro, .kicad_pcb or .kicad_sch path, or create a new project"))),
-            _ => {
-                let names = choices.iter().take(8).filter_map(|file| file.file_name()).map(|name| name.to_string_lossy()).collect::<Vec<_>>().join(", ");
-                return Err(out.error(&AxError::new(Fault::Refused, Some(&args.path), format!("{} designs in this folder: {names}", choices.len()), "pass the intended file as path")));
-            }
-        }
-    }
-    if !Path::new(&args.path).exists() {
-        return Err(out.error(&AxError::new(Fault::NotFound, Some(&args.path), format!("{} does not exist", args.path), "do {path, create: true} makes a new project there")));
-    }
-    let engine = Engine::open(Path::new(&args.path))
-        .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file")))?;
+    parse("open", args).and_then(|args| run(args, out)).map_err(|error| out.error(&error))
+}
+
+fn read_design(path: &Path, asked: &str) -> Result<Engine, AxError> {
+    Engine::open(path).map_err(|error| AxError::new(Fault::Refused, Some(asked), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file"))
+}
+
+fn first_summary(engine: Engine, out: Out, complete: impl FnOnce(&Engine, &mut facade::Summary)) -> (Engine, Reply) {
     let ax = engine.ax();
     ax.prepare_check();
     let mut summary = ax.summary();
-    shown_intent(&engine, &mut summary);
+    complete(&engine, &mut summary);
     let text = out.text(&summary, &[]);
-    Ok((engine, Reply::text(text)))
+    (engine, Reply::text(text))
+}
+
+pub fn open(args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
+    with_path(args, syntax, |mut args, out| {
+        if Path::new(&args.path).is_dir() {
+            let choices = design_choices(Path::new(&args.path)).map_err(|error| AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass a readable design file"))?;
+            match choices.as_slice() {
+                [file] => args.path = file.to_string_lossy().into_owned(),
+                [] => return Err(AxError::new(Fault::NotFound, Some(&args.path), "no design in this folder", "pass a .kicad_pro, .kicad_pcb or .kicad_sch path, or create a new project")),
+                _ => {
+                    let names = choices.iter().take(8).filter_map(|file| file.file_name()).map(|name| name.to_string_lossy()).collect::<Vec<_>>().join(", ");
+                    return Err(AxError::new(Fault::Refused, Some(&args.path), format!("{} designs in this folder: {names}", choices.len()), "pass the intended file as path"));
+                }
+            }
+        }
+        if !Path::new(&args.path).exists() {
+            return Err(AxError::new(Fault::NotFound, Some(&args.path), format!("{} does not exist", args.path), "do {path, create: true} makes a new project there"));
+        }
+        Ok(first_summary(read_design(Path::new(&args.path), &args.path)?, out, shown_intent))
+    })
 }
 
 fn shown_intent(engine: &Engine, summary: &mut facade::Summary) {
@@ -211,20 +222,21 @@ fn shown_intent(engine: &Engine, summary: &mut facade::Summary) {
     }
 }
 
-pub fn create_project(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
-    let format = format_of(&mut args).map_err(|error| Out { format: Format::Toon, syntax }.error(&error))?;
-    let out = Out { format, syntax };
-    let args: OpenArgs = parse("open", args).map_err(|error| out.error(&error))?;
+pub fn create_project(args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
+    with_path(args, syntax, new_project)
+}
+
+fn new_project(args: OpenArgs, out: Out) -> Result<(Engine, Reply), AxError> {
     let chosen = Path::new(&args.path);
     let last = args.path.split(std::path::is_separator).rfind(|part| !part.is_empty()).unwrap_or_default();
     if matches!(last.strip_suffix(".kicad_pro").unwrap_or(last).trim(), "" | "." | "..") {
-        return Err(out.error(&AxError::argument("path", format!("{:?} names no project", args.path), "end the path with the project's name, such as node or node.kicad_pro, with create: true")));
+        return Err(AxError::argument("path", format!("{:?} names no project", args.path), "end the path with the project's name, such as node or node.kicad_pro, with create: true"));
     }
     let create_folder = match chosen.extension() {
         None => true,
         Some(extension) if extension == "kicad_pro" => false,
         Some(_) => {
-            return Err(out.error(&AxError::argument("path", format!("{} is not a .kicad_pro path or a name with no extension", args.path), "pass a .kicad_pro path, or a new folder name with no extension, with create: true")));
+            return Err(AxError::argument("path", format!("{} is not a .kicad_pro path or a name with no extension", args.path), "pass a .kicad_pro path, or a new folder name with no extension, with create: true"));
         }
     };
     let project_file = new_project_file(chosen, create_folder);
@@ -234,23 +246,16 @@ pub fn create_project(mut args: Value, syntax: Syntax) -> Result<(Engine, Reply)
         match std::fs::symlink_metadata(file) {
             Ok(_) => existing.push(shown_path(file)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(out.error(&AxError::new(Fault::Refused, Some(&args.path), format!("cannot check {}: {error}", shown_path(file)), "check folder permissions before creating the project"))),
+            Err(error) => return Err(AxError::new(Fault::Refused, Some(&args.path), format!("cannot check {}: {error}", shown_path(file)), "check folder permissions before creating the project")),
         }
     }
     if !existing.is_empty() {
-        return Err(out.error(&AxError::new(Fault::Refused, Some(&args.path), format!("{} already exists", existing.join(", ")), "open it without create")));
+        return Err(AxError::new(Fault::Refused, Some(&args.path), format!("{} already exists", existing.join(", ")), "open it without create"));
     }
     let made = project_op("project.new", &json!({ "path": args.path, "create_folder": create_folder }))
-        .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "check that the folder can be written")))?;
+        .map_err(|error| AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "check that the folder can be written"))?;
     let project = made["project"].as_str().map(Path::new).unwrap_or(&project_file);
-    let engine = Engine::open(project)
-        .map_err(|error| out.error(&AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "pass the path of a .kicad_pro, .kicad_sch or .kicad_pcb file")))?;
-    let ax = engine.ax();
-    ax.prepare_check();
-    let mut summary = ax.summary();
-    summary.created = files.iter().map(|file| shown_path(file)).collect();
-    let text = out.text(&summary, &[]);
-    Ok((engine, Reply::text(text)))
+    Ok(first_summary(read_design(project, &args.path)?, out, |_, summary| summary.created = files.iter().map(|file| shown_path(file)).collect()))
 }
 
 fn shown_path(file: &Path) -> String {
@@ -453,7 +458,7 @@ struct Searched {
     results: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct Explained {
     name: String,
     via: &'static str,
@@ -472,7 +477,7 @@ struct Explained {
     args: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct Detailed {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     needs: Vec<String>,
@@ -549,12 +554,15 @@ fn explained(doc: &Doc) -> Explained {
         })
         .collect();
     let about = if doc.args.is_empty() { shown(&doc.about).to_owned() } else { first_sentence(&doc.about).to_owned() };
-    let about = format!("{}{about}", access_hint(doc));
-    Explained { name: doc.name.clone(), via: doc.via, about, read: None, example: None, effect: None, call: None, returns: None, args }
+    Explained { args, ..entry(doc, &about) }
+}
+
+fn entry(doc: &Doc, about: &str) -> Explained {
+    Explained { name: doc.name.clone(), via: doc.via, about: format!("{}{about}", access_hint(doc)), ..Explained::default() }
 }
 
 fn compact(doc: &Doc) -> Explained {
-    Explained { name: doc.name.clone(), via: doc.via, about: format!("{}{}", access_hint(doc), gist(&doc.about)), read: None, example: None, effect: None, call: None, returns: None, args: vec![format!("{}; search {:?} explains each argument", signature(doc), doc.name)] }
+    Explained { args: vec![format!("{}; search {:?} explains each argument", signature(doc), doc.name)], ..entry(doc, &gist(&doc.about)) }
 }
 
 fn within_detail_budget(docs: &[&Doc], needs: usize, spent: usize) -> Vec<Explained> {
@@ -639,13 +647,14 @@ fn showing_for(matches: usize, shown_count: usize) -> Option<String> {
 }
 
 fn showing_for_page(matches: usize, from: usize, shown_count: usize, next_from: Option<usize>) -> Option<String> {
-    if from == 0 {
-        return showing_for(matches, shown_count);
-    }
-    Some(match next_from {
-        Some(next) => format!("matches: {matches}, shown: {from}..{}; search with from: {next} reads on", from + shown_count),
+    if from == 0 { showing_for(matches, shown_count) } else { Some(showing_page(matches, from, next_from)) }
+}
+
+fn showing_page(matches: usize, from: usize, next_from: Option<usize>) -> String {
+    match next_from {
+        Some(next) => format!("matches: {matches}, shown: {from}..{next}; search with from: {next} reads on"),
         None => format!("matches: {matches}, shown: {from}..{matches}"),
-    })
+    }
 }
 
 fn next_from_of(matches: usize, from: usize, shown_count: usize) -> Option<usize> {
@@ -665,7 +674,7 @@ fn block_of(text: &str) -> String {
 
 fn typed_block(doc: &Doc, detail: bool) -> Explained {
     let body = if detail { block_of(&doc.about) } else { gist(&doc.about) };
-    Explained { name: doc.name.clone(), via: doc.via, about: format!("{}{body}", access_hint(doc)), read: None, example: None, effect: None, call: None, returns: None, args: Vec::new() }
+    entry(doc, &body)
 }
 
 const WIDE_ARGS: usize = 8;
@@ -687,18 +696,20 @@ fn exact_entry_for(doc: &Doc, prose: bool) -> Explained {
     if prose || !bulky(doc) {
         return exact_entry(doc);
     }
-    let args = doc.args.iter().map(compact_arg).collect();
-    let (read, example, effect, call, returns) = facade::operation_guide(&doc.name).map_or((None, None, None, None, None), |guide| {
-        (guide.read, guide.example, guide.effect, guide.call, guide.returns.filter(|returns| returns.len() < RETURNS_CHARS && !returns.starts_with(STANDARD_RETURN)))
-    });
-    Explained { name: doc.name.clone(), via: doc.via, about: format!("{}{}", access_hint(doc), gist(&doc.about)), read, example, effect, call, returns, args }
+    let mut found = guided(entry(doc, &gist(&doc.about)), doc);
+    found.returns = found.returns.filter(|returns| returns.len() < RETURNS_CHARS && !returns.starts_with(STANDARD_RETURN));
+    found.args = doc.args.iter().map(compact_arg).collect();
+    found
+}
+
+fn guided(entry: Explained, doc: &Doc) -> Explained {
+    let Some(guide) = facade::operation_guide(&doc.name) else { return entry };
+    Explained { read: guide.read, example: guide.example, effect: guide.effect, call: guide.call, returns: guide.returns, ..entry }
 }
 
 fn exact_entry(doc: &Doc) -> Explained {
     let args = doc.args.iter().map(|arg| format!("{}{}: {}. {}", arg.name, if arg.need == "required" { "" } else { "?" }, arg.kind, arg.about)).collect();
-    let (read, example, effect, call, returns) = facade::operation_guide(&doc.name)
-        .map_or((None, None, None, None, None), |guide| (guide.read, guide.example, guide.effect, guide.call, guide.returns));
-    Explained { name: doc.name.clone(), via: doc.via, about: format!("{}{}", access_hint(doc), shown(&doc.about)), read, example, effect, call, returns, args }
+    Explained { args, ..guided(entry(doc, shown(&doc.about)), doc) }
 }
 
 fn typed(docs: &[Doc], query: &str, out: Out, from: usize, limit: usize, detail: bool, prose: bool) -> Option<Result<Reply, AxError>> {
@@ -719,11 +730,11 @@ fn typed(docs: &[Doc], query: &str, out: Out, from: usize, limit: usize, detail:
             return Some(Err(AxError::new(Fault::NotFound, Some(want), "no type has this name", "search {query: \"types\"} lists the type names")));
         }
         let results: Vec<Explained> = found.iter().map(|doc| exact_entry(doc)).collect();
-        return Some(Ok(Reply::text(out.text(&Detailed { needs: Vec::new(), recipe: None, matches: found.len(), showing: None, next_from: None, results }, &[]))));
+        return Some(Ok(Reply::text(out.text(&Detailed { matches: found.len(), results, ..Detailed::default() }, &[]))));
     }
     if let Some(doc) = search_names::exact(docs, name) {
         let showing = (!prose && bulky(doc)).then(|| "arguments are listed by name and type; search again with prose: true for the full text".to_owned());
-        return Some(Ok(Reply::text(out.text(&Detailed { needs: Vec::new(), recipe: None, matches: 1, showing, next_from: None, results: vec![exact_entry_for(doc, prose)] }, &[]))));
+        return Some(Ok(Reply::text(out.text(&Detailed { matches: 1, showing, results: vec![exact_entry_for(doc, prose)], ..Detailed::default() }, &[]))));
     }
     if name.starts_with("kelvin.") {
         let prefix = if name.ends_with('.') { name.to_owned() } else { format!("{name}.") };
@@ -736,7 +747,7 @@ fn typed(docs: &[Doc], query: &str, out: Out, from: usize, limit: usize, detail:
             let results: Vec<Explained> = members.iter().skip(from).take(limit).map(|doc| typed_block(doc, detail)).collect();
             let next_from = next_from_of(count, from, results.len());
             let showing = showing_for_page(count, from, results.len(), next_from);
-            return Some(Ok(Reply::text(out.text(&Detailed { needs: Vec::new(), recipe: None, matches: count, showing, next_from, results }, &[]))));
+            return Some(Ok(Reply::text(out.text(&Detailed { matches: count, showing, next_from, results, ..Detailed::default() }, &[]))));
         }
     }
     None
@@ -779,11 +790,8 @@ fn python_page(docs: &[Doc], args: &SearchArgs, out: Out) -> Option<Result<Reply
     let limit = args.limit.unwrap_or(SEARCH_LIMIT_MOST).min(SEARCH_LIMIT_MOST);
     let results: Vec<Explained> = rows.iter().skip(from).take(limit).map(exact_entry).collect();
     let next_from = next_from_of(matches, from, results.len());
-    let showing = (results.len() < matches).then(|| match next_from {
-        Some(next) => format!("matches: {matches}, shown: {from}..{next}; search with from: {next} reads on"),
-        None => format!("matches: {matches}, shown: {from}..{matches}"),
-    });
-    Some(Ok(Reply::text(out.text(&Detailed { needs: Vec::new(), recipe: None, matches, showing, next_from, results }, &[]))))
+    let showing = (results.len() < matches).then(|| showing_page(matches, from, next_from));
+    Some(Ok(Reply::text(out.text(&Detailed { matches, showing, next_from, results, ..Detailed::default() }, &[]))))
 }
 
 fn search(docs: &[Doc], index: &mut facade::SearchIndex, args: Value, out: Out) -> Result<Reply, AxError> {
@@ -932,10 +940,6 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
     let not_written = engine.kept_sheets().to_vec();
     Ok(Reply::text(out.text(&Saved { written, revision: engine.revision(), upgraded, warning, not_written, history }, &next)))
 }
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NoArgs {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

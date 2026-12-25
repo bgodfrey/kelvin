@@ -54,6 +54,16 @@ pub struct ParserBase {
     pub scale: fn(f64) -> f64,
 }
 
+pub(super) fn read_number(data: &[char], pos: &mut usize, out: &mut String) {
+    while matches!(data.get(*pos), Some(' ' | ',')) {
+        *pos += 1;
+    }
+    while let Some(&ch) = data.get(*pos).filter(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-')) {
+        out.push(ch);
+        *pos += 1;
+    }
+}
+
 impl ParserBase {
     pub fn scale_size(&self, value: f64) -> f64 {
         (self.scale)(value)
@@ -99,21 +109,6 @@ impl ParserBase {
         let mut chain = ShapeLineChain::new();
         let mut pos = 0usize;
 
-        let read_number = |pos: &mut usize, out: &mut String| {
-            let mut ch = char_at(*pos);
-            while ch == ' ' || ch == ',' {
-                *pos += 1;
-                ch = char_at(*pos);
-            }
-            while ch.is_ascii_digit() || ch == '.' || ch == '-' {
-                out.push(ch);
-                *pos += 1;
-                if *pos == data.len() {
-                    break;
-                }
-                ch = char_at(*pos);
-            }
-        };
         let skip_separators = |pos: &mut usize| -> bool {
             let mut ch = char_at(*pos);
             while ch == ' ' || ch == ',' {
@@ -133,8 +128,8 @@ impl ParserBase {
             if sym == ' ' {
             } else if sym == 'M' {
                 let (mut x, mut y) = (String::new(), String::new());
-                read_number(&mut pos, &mut x);
-                read_number(&mut pos, &mut y);
+                read_number(&data, &mut pos, &mut x);
+                read_number(&data, &mut pos, &mut y);
                 if chain.point_count() > 1 {
                     if force_closed {
                         chain.set_closed(true);
@@ -160,8 +155,8 @@ impl ParserBase {
                         break;
                     }
                     let (mut x, mut y) = (String::new(), String::new());
-                    read_number(&mut pos, &mut x);
-                    read_number(&mut pos, &mut y);
+                    read_number(&data, &mut pos, &mut x);
+                    read_number(&data, &mut pos, &mut y);
                     let pt = V2D::new(convert(&x)?, convert(&y)?);
                     chain.append(self.rel_pos_i(pt), false);
                     prev_pt = pt;
@@ -173,7 +168,7 @@ impl ParserBase {
                     }
                     let mut fields: [String; 7] = Default::default();
                     for field in &mut fields {
-                        read_number(&mut pos, field);
+                        read_number(&data, &mut pos, field);
                     }
                     let [rad_x, rad_y, _unknown, far_flag, cw_flag, end_x, end_y] = fields;
                     let is_far = far_flag == "1";
@@ -190,7 +185,7 @@ impl ParserBase {
             } else if sym == 'C' {
                 let mut fields: [String; 6] = Default::default();
                 for field in &mut fields {
-                    read_number(&mut pos, field);
+                    read_number(&data, &mut pos, field);
                 }
                 let pt1 = V2D::new(convert(&fields[0])?, convert(&fields[1])?);
                 let pt2 = V2D::new(convert(&fields[2])?, convert(&fields[3])?);

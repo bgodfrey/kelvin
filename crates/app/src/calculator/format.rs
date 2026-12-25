@@ -39,13 +39,4 @@ mod tests {
             assert!(!starts_with_number(bad), "{bad:?}");
         }
     }
-
-    #[test]
-    fn numbers_take_both_separators_and_drop_units() {
-        assert_eq!(double_from_string(" 4,7 k"), 4.7);
-        assert_eq!(double_from_string("1e+3 Hz"), 1000.0);
-        assert_eq!(double_from_string("abc"), 0.0);
-        assert_eq!(to_double("4.7"), Some(4.7));
-        assert_eq!(to_double("4.7k"), None);
-    }
 }

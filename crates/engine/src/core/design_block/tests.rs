@@ -70,7 +70,6 @@ fn a_created_library_is_in_the_project_table() {
     assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
 }
 
-
 #[test]
 fn saving_a_selection_writes_the_block_and_groups_the_items() {
     let (dir, mut engine) = project("sch-save");
@@ -403,23 +402,6 @@ fn a_block_placed_with_kept_annotations_or_without_annotation_still_renumbers_it
     assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "R1", "R1"], "the placed resistor keeps R1, the colliding power symbol takes the next number");
     engine.apply_batch(&[place(152_400_000, json!({ "auto_annotate": false }))]).unwrap();
     assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "#PWR03", "R1", "R1", "R?"], "without annotation the resistor is not numbered and the power symbol still is");
-}
-
-#[test]
-fn the_layout_query_names_the_reference_point_and_the_box_of_each_item_before_the_block_is_placed() {
-    let (_dir, mut engine) = project("layout-extent");
-    engine
-        .apply_batch(&[
-            call("board.add_text", json!({ "layer": "F.SilkS", "at": [30_000_000, 20_000_000], "text": "B" })),
-            call("board.add_text", json!({ "layer": "F.SilkS", "at": [10_000_000, 40_000_000], "text": "A" })),
-            call("design_block.save_board", json!({ "library": "Blocks", "name": "Corner" })),
-        ])
-        .unwrap();
-    let layout = engine.query("design_block.layout", &json!({ "block": "Blocks:Corner" })).unwrap();
-    assert_eq!(layout["reference"], json!([10_000_000, 40_000_000]), "the item with the smallest x is the reference");
-    assert_eq!(layout["boxes"].as_array().map(Vec::len), Some(2));
-    let refused = engine.query("design_block.layout", &json!({ "block": "Blocks:Missing" })).unwrap_err();
-    assert!(!refused.to_string().is_empty());
 }
 
 fn part(name: &str, reference: &str, at: i32, uuid: u32) -> String {

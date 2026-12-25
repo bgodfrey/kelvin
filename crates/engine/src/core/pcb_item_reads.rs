@@ -28,6 +28,7 @@ use crate::properties::ItemRef;
 use crate::sch::common::TEXT_MIN_SIZE_MM;
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::design::no_board;
 use super::pcb_property::layer_by_name;
 use super::queries::QueryDef;
 use super::{CommandError, Engine, ReadScope};
@@ -71,14 +72,6 @@ pub fn text_extents(base: &EdaText) -> Box2I {
     if base.angle == ANGLE_0 { bbox } else { bbox.bounding_box_rotated(base.pos, geom_angle(base.angle)) }
 }
 
-fn no_board() -> CommandError {
-    CommandError::Refused("the design has no board".to_string())
-}
-
-fn board(engine: &Engine) -> Result<&Board, CommandError> {
-    engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(no_board)
-}
-
 pub(super) const ORIGIN: QueryDef = QueryDef {
     name: "board.origin",
     effects: &[],
@@ -91,7 +84,7 @@ pub(super) const ORIGIN: QueryDef = QueryDef {
 };
 
 fn origin(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let design = &board(engine)?.design;
+    let design = &engine.design().open_board()?.design;
     let grid = [design.grid_origin.x, design.grid_origin.y];
     let drill = [design.aux_origin.x, design.aux_origin.y];
     Ok(match args.opt_text("type") {
@@ -151,7 +144,7 @@ pub(super) const PAD_POLYGON: QueryDef = QueryDef {
 };
 
 fn pad_polygon(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let board = board(engine)?;
+    let board = engine.design().open_board()?;
     let asked = args
         .opt_text("layer")
         .map(|name| layer_by_name(board, name).ok_or_else(|| CommandError::argument("layer", format!("the board has no layer {name:?}"))))

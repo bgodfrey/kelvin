@@ -4,11 +4,11 @@
 use super::core::{
     FillRule, Point64, get_closest_point_on_segment, get_line_intersect_pt, is_collinear, perpendic_dist_from_line_sqrd,
 };
-use super::msvc_sort;
+use crate::geom::stl_sort::sort_by;
 use super::engine::*;
 
 fn sort_intersect_nodes(nodes: &mut [IntersectNode]) {
-    msvc_sort::sort(nodes, |a, b| if a.pt.y == b.pt.y { a.pt.x < b.pt.x } else { a.pt.y > b.pt.y });
+    sort_by(nodes, |a, b| if a.pt.y == b.pt.y { a.pt.x < b.pt.x } else { a.pt.y > b.pt.y });
 }
 
 impl Clipper64<'_> {

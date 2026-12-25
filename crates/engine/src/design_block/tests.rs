@@ -88,16 +88,6 @@ fn names_and_fields_follow_the_properties_dialog() {
 }
 
 #[test]
-fn search_terms_follow_design_block_cpp() {
-    let terms = block("amp").get_search_terms();
-    let names: Vec<(&str, i32)> = terms.iter().map(|term| (term.name.as_str(), term.score)).collect();
-    assert_eq!(
-        names,
-        vec![("Blocks", 4), ("amp", 8), ("Blocks:amp", 16), ("amp", 4), ("audio", 4), ("amp audio", 1), ("An \"amp\"\tstage", 1)]
-    );
-}
-
-#[test]
 fn library_paths_normalize_to_the_project() {
     let project = crate::test_ref::scratch("normalize");
     let environment = Environment::new();

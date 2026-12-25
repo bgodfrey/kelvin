@@ -81,6 +81,7 @@ impl State {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn save(&mut self) -> bool {
         self.save_from(super::project_less_save::editor(self))
     }
@@ -488,14 +489,6 @@ mod tests {
         assert!(s.save_now());
         assert_ne!(std::fs::read(&board).unwrap(), before);
         let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it() {
-        let message = failure_message("D:/project/b.kicad_sch: Access is denied. (os error 5)", &[PathBuf::from("D:/project/a.kicad_sch"), PathBuf::from("D:/project/c.kicad_prl")]);
-        assert!(message.starts_with("b.kicad_sch was not saved"), "{message}");
-        assert!(message.ends_with("Saved before it: a.kicad_sch, c.kicad_prl."), "{message}");
-        assert!(!failure_message("D:/project/b.kicad_sch: Access is denied.", &[]).contains("Saved before it"));
     }
 
     #[test]

@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::Call;
 use kelvin_engine::fab::stackup::{default_planes, widths, Line, Preset, PRESETS};
 use serde_json::json;
 
+use crate::board_command;
 use crate::cli::Outcome;
-use crate::fab::failure;
 
 const USAGE: &str = "usage: kelvin pcb stackup --list\n\
        kelvin pcb stackup [BOARD] --preset ID [--planes LAYER,LAYER] [--gap MM] [-o FILE.kicad_pcb]\n\
@@ -188,28 +188,21 @@ fn impedance_report(output: &serde_json::Value) -> String {
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
     if args == ["--list"] {
-        return Outcome { stdout: listing(), ..Outcome::default() };
+        return Outcome::said(listing());
     }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
+    board_command::with_options(args, USAGE, options, report)
+}
+
+fn report(options: Options) -> Outcome {
     let Some(board) = &options.board else {
         let stdout = options.preset.map(|preset| table(preset, &options.planes, options.gap.unwrap_or(DEFAULT_GAP))).unwrap_or_default();
-        return Outcome { stdout, ..Outcome::default() };
+        return Outcome::said(stdout);
     };
     let writes = options.preset.is_some() || !options.targets.is_empty();
-    let _claim = match writes.then(|| crate::claim::take(board)).transpose() {
-        Ok(claim) => claim,
-        Err(message) => return failure(1, message),
-    };
-    let mut engine = match Engine::open(board) {
-        Ok(engine) => engine,
-        Err(error) => return failure(3, format!("{}: {error}", board.display())),
+    let (_claim, mut engine) = match board_command::open(board, writes) {
+        Ok(opened) => opened,
+        Err(outcome) => return outcome,
     };
     let mut calls = Vec::new();
     if let Some(preset) = options.preset {
@@ -226,7 +219,7 @@ pub fn run(args: &[String]) -> Outcome {
     }
     let reports: Vec<serde_json::Value> = match engine.apply_batch(&calls) {
         Ok(applied) => applied.output.into_iter().filter(|output| output.get("targets").is_some()).collect(),
-        Err(error) => return failure(1, error.error.to_string()),
+        Err(error) => return Outcome::failed(1, error.error.to_string()),
     };
     let class_gap = reports.iter().flat_map(|output| output["targets"].as_array().into_iter().flatten()).flat_map(|target| target["layers"].as_array().into_iter().flatten()).find_map(|layer| layer["diff_pair_gap"].as_i64().filter(|gap| *gap > 0));
     let gap = options.gap.or(class_gap.map(|gap| gap as i32)).unwrap_or(DEFAULT_GAP);
@@ -239,19 +232,19 @@ pub fn run(args: &[String]) -> Outcome {
         match engine.save_project() {
             Ok(Some(project)) => project_line = format!("Saved {}\n", project.display()),
             Ok(None) if engine.project.is_some() => project_line = "The project already holds these profiles\n".to_string(),
-            Ok(None) => return failure(1, "the board has no project file to hold the tuning profiles".to_string()),
-            Err(error) => return failure(1, error.to_string()),
+            Ok(None) => return Outcome::failed(1, "the board has no project file to hold the tuning profiles".to_string()),
+            Err(error) => return Outcome::failed(1, error),
         }
     }
     if options.preset.is_some() {
-        match crate::stitch::save(&mut engine, options.output.as_deref()) {
+        match board_command::save(&mut engine, options.output.as_deref()) {
             Ok(written) if written.is_empty() => stdout.push_str("\nThe board already holds this stackup\n"),
             Ok(written) => written.iter().for_each(|path| stdout.push_str(&format!("\nSaved {}\n", path.display()))),
-            Err(message) => return failure(1, message),
+            Err(message) => return Outcome::failed(1, message),
         }
     }
     stdout.push_str(&project_line);
-    Outcome { stdout, ..Outcome::default() }
+    Outcome::said(stdout)
 }
 
 #[cfg(test)]

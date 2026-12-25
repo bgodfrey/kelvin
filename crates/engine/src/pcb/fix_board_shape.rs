@@ -124,19 +124,11 @@ fn connect_pair(prev: &mut EdaShape, shape: &mut EdaShape) -> bool {
             }
             false
         }
-        (Arc, Segment) | (Segment, Arc) => {
-            let (arc, seg) = if prev.shape == Arc { (&*prev, &mut *shape) } else { (&*shape, &mut *prev) };
-            let arc_pts = [arc.start, arc.end];
-            let (idx, _) = nearest_ends([seg.start, seg.end], arc_pts);
-            set_end(seg, idx / 2, arc_pts[idx % 2]);
-            true
-        }
-        (Arc, Arc) => {
-            let (idx, _) = nearest_ends([prev.start, prev.end], [shape.start, shape.end]);
-            let (i0, i1) = (idx / 2, idx % 2);
-            let middle = ([prev.start, prev.end][i0] + [shape.start, shape.end][i1]) / 2.0;
-            move_arc_end(prev, i0, middle);
-            move_arc_end(shape, i1, middle);
+        (Arc | Bezier, Segment) | (Segment, Arc | Bezier) => {
+            let (curve, seg) = if shape.shape == Segment { (&*prev, &mut *shape) } else { (&*shape, &mut *prev) };
+            let curve_pts = [curve.start, curve.end];
+            let (idx, _) = nearest_ends([seg.start, seg.end], curve_pts);
+            set_end(seg, idx / 2, curve_pts[idx % 2]);
             true
         }
         (Bezier, Arc) | (Arc, Bezier) => {
@@ -146,19 +138,14 @@ fn connect_pair(prev: &mut EdaShape, shape: &mut EdaShape) -> bool {
             move_bezier_end(bezier, idx / 2, arc_pts[idx % 2]);
             true
         }
-        (Bezier, Segment) | (Segment, Bezier) => {
-            let (bezier, seg) = if prev.shape == Bezier { (&*prev, &mut *shape) } else { (&*shape, &mut *prev) };
-            let bezier_pts = [bezier.start, bezier.end];
-            let (idx, _) = nearest_ends([seg.start, seg.end], bezier_pts);
-            set_end(seg, idx / 2, bezier_pts[idx % 2]);
-            true
-        }
-        (Bezier, Bezier) => {
-            let (idx, _) = nearest_ends([prev.start, prev.end], [shape.start, shape.end]);
+        (Arc, Arc) | (Bezier, Bezier) => {
+            let (prev_pts, shape_pts) = ([prev.start, prev.end], [shape.start, shape.end]);
+            let (idx, _) = nearest_ends(prev_pts, shape_pts);
             let (i0, i1) = (idx / 2, idx % 2);
-            let middle = ([prev.start, prev.end][i0] + [shape.start, shape.end][i1]) / 2.0;
-            move_bezier_end(prev, i0, middle);
-            move_bezier_end(shape, i1, middle);
+            let middle = (prev_pts[i0] + shape_pts[i1]) / 2.0;
+            let move_end = if prev.shape == Arc { move_arc_end } else { move_bezier_end };
+            move_end(prev, i0, middle);
+            move_end(shape, i1, middle);
             true
         }
         _ => false,
@@ -280,12 +267,7 @@ mod tests {
                 assert_eq!(b.start.x, 1_011_000);
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 }

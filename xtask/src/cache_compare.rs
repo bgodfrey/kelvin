@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::{env, fs};
+
+use crate::fs_util::{kicad_ref, relative_files};
 
 const BOARDS: [&str; 8] = [
     "demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard",
@@ -28,7 +30,7 @@ const DATE_MARKS: [&str; 5] = ["CreationDate", "\"date\"", "date 20", "created o
 const UUID_DIFFERS_WITHOUT_A_CACHE: &str = "component_classes/drc.json";
 
 pub fn run_boards(work: &Path) -> ExitCode {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let reference = kicad_ref();
     for board in BOARDS {
         let source = reference.join(format!("{board}.kicad_pcb"));
         let name = source.file_stem().expect("a board has a name").to_owned();
@@ -65,18 +67,6 @@ pub fn run_boards(work: &Path) -> ExitCode {
         fs::write(out.join("triangulations.txt"), kelvin_engine::pcb::connectivity::algo::zone_triangulation_text(&parsed)).expect("write the triangulations");
     }
     ExitCode::SUCCESS
-}
-
-fn files_under(root: &Path, folder: &Path, found: &mut BTreeMap<String, PathBuf>) {
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            files_under(root, &path, found);
-        } else {
-            let relative = path.strip_prefix(root).expect("below the root").to_string_lossy().replace('\\', "/");
-            found.insert(relative, path);
-        }
-    }
 }
 
 fn comparable(name: &str, path: &Path) -> Vec<Vec<u8>> {
@@ -127,20 +117,20 @@ pub fn compare() -> ExitCode {
     if hits["warm"].2 > 0 {
         println!("cache-compare: the warm run wrote {} entries: a stored entry was refused or missing", hits["warm"].2);
     }
-    let mut off = BTreeMap::new();
-    files_under(&work.join("off"), &work.join("off"), &mut off);
+    let off = relative_files(&work.join("off"));
     for mode in ["cold", "warm"] {
-        let mut other = BTreeMap::new();
-        files_under(&work.join(mode), &work.join(mode), &mut other);
+        let other = relative_files(&work.join(mode));
         let mut equal = 0;
-        for (name, path) in &off {
-            match other.get(name) {
-                Some(other) if comparable(name, path) == comparable(name, other) => equal += 1,
-                Some(_) => println!("DIFFERS {mode} {name}"),
-                None => println!("MISSING {mode} {name}"),
+        for name in &off {
+            if !other.contains(name) {
+                println!("MISSING {mode} {name}");
+            } else if comparable(name, &work.join("off").join(name)) == comparable(name, &work.join(mode).join(name)) {
+                equal += 1;
+            } else {
+                println!("DIFFERS {mode} {name}");
             }
         }
-        for name in other.keys().filter(|name| !off.contains_key(*name)) {
+        for name in other.difference(&off) {
             println!("EXTRA {mode} {name}");
         }
         println!("cache-compare: {mode} against off: {equal} of {} files equal, {} files in {mode}", off.len(), other.len());

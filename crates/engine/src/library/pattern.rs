@@ -175,6 +175,10 @@ pub struct CombinedMatcher {
 }
 
 impl CombinedMatcher {
+    pub fn of(pattern: &str, matchers: Vec<PatternMatch>) -> CombinedMatcher {
+        CombinedMatcher { pattern: pattern.to_string(), matchers }
+    }
+
     pub fn new(pattern: &str) -> CombinedMatcher {
         let mut matchers = Vec::new();
         matchers.extend(PatternMatch::regex(pattern));
@@ -185,7 +189,7 @@ impl CombinedMatcher {
         if !wildcard_is_substring {
             matchers.push(PatternMatch::Substring(pattern.to_string()));
         }
-        CombinedMatcher { pattern: pattern.to_string(), matchers }
+        CombinedMatcher::of(pattern, matchers)
     }
 
     pub fn for_signal(pattern: &str) -> CombinedMatcher {
@@ -193,7 +197,7 @@ impl CombinedMatcher {
         matchers.extend(PatternMatch::regex(pattern));
         matchers.push(PatternMatch::wildcard(pattern));
         matchers.push(PatternMatch::Substring(pattern.to_string()));
-        CombinedMatcher { pattern: pattern.to_string(), matchers }
+        CombinedMatcher::of(pattern, matchers)
     }
 
     pub fn pattern(&self) -> &str {

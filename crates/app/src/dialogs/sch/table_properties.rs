@@ -3,19 +3,17 @@
 use kelvin_engine::core::sch_properties::convert_kiids_to_refs;
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::common::LineStyle;
 use kelvin_engine::sch::items::Table;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::json;
 
 use super::field_properties::color_text;
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged, on};
+use crate::dialogs::table_borders::{STYLES, STYLE_LABELS, border_args, shown};
+use crate::dialogs::{Button, Control, Dialog, Values};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_table::TableDraft;
 
-const STYLES: [&str; 5] = ["solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
-const STYLE_LABELS: [&str; 5] = ["Solid", "Dash", "Dot", "Dash-dot", "Dash-dot-dot"];
 const LENGTH: &str = "A length in nanometres.";
 const WIDTH_HELP: &str = "Empty: the default line width.";
 const COLOR_HELP: &str = "#rrggbb or #rrggbbaa, or the word default for the default color.";
@@ -40,43 +38,17 @@ fn syntax_help(s: &mut State) {
 }
 
 pub static TABLE_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Table Properties",
     command: "table.edit",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save table changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
-
-fn shown(values: &Values, name: &str) -> bool {
-    match name {
-        "border_width" | "border_style" | "border_color" => on(values, "external_border") || on(values, "header_border"),
-        "separators_width" | "separators_style" | "separators_color" => on(values, "row_lines") || on(values, "column_lines"),
-        _ => true,
-    }
-}
-
-fn style_token(style: LineStyle) -> &'static str {
-    match style {
-        LineStyle::Default | LineStyle::Solid => "solid",
-        LineStyle::Dash => "dash",
-        LineStyle::Dot => "dot",
-        LineStyle::DashDot => "dash_dot",
-        LineStyle::DashDotDot => "dash_dot_dot",
-    }
-}
 
 fn table_of_cell(s: &State, cell: Kiid) -> Option<&Table> {
     s.engine.as_ref()?.design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
@@ -99,8 +71,8 @@ fn load(s: &State, form: &mut Form) {
     if table.separators_stroke.width >= 0 {
         form.fill_length("separators_width", i64::from(table.separators_stroke.width));
     }
-    form.choose("border_style", style_token(table.border_stroke.style));
-    form.choose("separators_style", style_token(table.separators_stroke.style));
+    form.choose("border_style", table.border_stroke.style.or_solid().token());
+    form.choose("separators_style", table.separators_stroke.style.or_solid().token());
     form.fill("border_color", &color_text(table.border_stroke.color));
     form.fill("separators_color", &color_text(table.separators_stroke.color));
     let design = engine.design();
@@ -110,18 +82,7 @@ fn load(s: &State, form: &mut Form) {
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     args.insert("ids".to_owned(), json!(form.ids));
-    let border = on(values, "external_border") || on(values, "header_border");
-    let separators = on(values, "row_lines") || on(values, "column_lines");
-    for name in ["external_border", "header_border", "border_style", "border_color", "row_lines", "column_lines", "separators_style", "separators_color"] {
-        if let Some(value) = values.get(name).filter(|value| value.as_str() != Some("")) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
-    for (name, wanted) in [("border_width", border), ("separators_width", separators)] {
-        if let Some(value) = values.get(name).filter(|_| wanted) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(border_args(values, &["external_border", "header_border", "border_style", "border_color", "row_lines", "column_lines", "separators_style", "separators_color"]));
     if let Some(table) = &form.table {
         args.insert("cells".to_owned(), json!(table.texts()));
     }

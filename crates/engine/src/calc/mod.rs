@@ -16,7 +16,6 @@ pub mod rect_waveguide;
 pub mod regulator;
 pub mod regulator_data;
 pub mod resistor_combination;
-pub mod standard_lists;
 pub mod stripline;
 pub mod track_width;
 pub mod transline;

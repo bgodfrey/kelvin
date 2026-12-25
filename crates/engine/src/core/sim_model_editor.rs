@@ -7,14 +7,14 @@ use serde_json::{Value, json};
 
 use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
 use crate::project::env_vars::Environment;
-use crate::sch::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
+use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use crate::sch::common::{KiidPath, unescape_string};
-use crate::sch::eeschema_helpers::load_schematic_with;
+use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
 use crate::sch::erc::describe::current_sheet;
-use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::sch::connectivity::design::ref_des_prefix;
 use crate::sch::connectivity::lib_symbol_text;
-use crate::sch::field::{Field, FieldId, next_field_ordinal};
+use crate::sch::field::{Field, FieldId};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, str_num_cmp_ignore_case};
 use crate::sch::netlist::new_design;
@@ -33,6 +33,8 @@ use crate::libeval::units::EdaUnits;
 use crate::sim::value::{Notation, ValueType, equal, normalize, to_double};
 use crate::sim::{Reporter, Severity};
 
+use super::sch_item::placed_symbol;
+use super::sim_tuner::write_fields;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -150,7 +152,7 @@ fn read_session(value: &Value) -> Result<Session, CommandError> {
         .flatten()
         .map(|file| {
             let (name, data, hash) = (file["name"].as_str()?, file["data"].as_str()?, file["hash"].as_str()?);
-            Some(EmbeddedFile { name: name.to_string(), kind: EmbeddedFileType::Other, compressed_encoded_data: data.to_string(), data_hash: hash.to_string() })
+            Some(EmbeddedFile { name: name.to_string(), file_type: EmbeddedFileType::Other, compressed_encoded_data: data.to_string(), data_hash: hash.to_string() })
         })
         .collect::<Option<Vec<_>>>()
         .ok_or_else(bad)?;
@@ -161,7 +163,7 @@ fn session_json(session: &Session) -> Value {
     json!({ "fields": fields_json(&session.fields), "memory": session.memory.iter().map(|entry| json!({ "type": entry.type_index, "fields": fields_json(&entry.fields) })).collect::<Vec<_>>(), "stored": session.stored, "library": session.library, "pins": session.pins, "embedded": session.embedded.iter().map(|file| json!({ "name": file.name, "data": file.compressed_encoded_data, "hash": file.data_hash })).collect::<Vec<_>>() })
 }
 
-fn symbol_of(design: &Design, id: crate::kiid::Kiid) -> Result<(super::design::DocId, Symbol), CommandError> {
+pub(super) fn symbol_of(design: &Design, id: Kiid) -> Result<(super::design::DocId, Symbol), CommandError> {
     let (doc, slot) = design.find_one(id)?;
     match design.get(doc, slot) {
         Item::Sch(SchItem::Symbol(symbol)) => Ok((doc, symbol)),
@@ -169,22 +171,23 @@ fn symbol_of(design: &Design, id: crate::kiid::Kiid) -> Result<(super::design::D
     }
 }
 
-fn with_setup<R>(design: &Design, path: &KiidPath, symbol: &Symbol, run: impl FnOnce(&Setup) -> Result<R, CommandError>) -> Result<R, CommandError> {
+pub(super) fn load_copy(design: &Design) -> Result<LoadedSchematic, CommandError> {
     let schematic = design.schematic();
-    let root_file = schematic.screens[schematic.top_levels[0].screen].file.clone();
-    let loaded = load_schematic_with(&root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))?;
-    let d = new_design(&loaded);
+    let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
+    load_schematic_with(root_file, |_, _| Ok(schematic.clone())).map_err(|error| CommandError::Text(error.to_string()))
+}
+
+pub(super) fn loaded_instance<'a>(loaded: &'a LoadedSchematic, d: &crate::sch::connectivity::design::Design, path: &KiidPath, id: Kiid) -> (usize, usize, &'a Symbol) {
     let sheet = d.sheets.iter().position(|info| info.path == *path).expect("the instance path is a sheet of the hierarchy");
     let screen = d.sheets[sheet].screen;
-    let loaded_symbol = loaded.schematic.screens[screen]
-        .screen
-        .items
-        .iter()
-        .find_map(|item| match item {
-            SchItem::Symbol(candidate) if candidate.uuid == symbol.uuid => Some(candidate),
-            _ => None,
-        })
-        .expect("the loaded copy holds the symbol");
+    let symbol = placed_symbol(&loaded.schematic.screens[screen].screen, id).expect("the loaded copy holds the symbol");
+    (sheet, screen, symbol)
+}
+
+fn with_setup<R>(design: &Design, path: &KiidPath, symbol: &Symbol, run: impl FnOnce(&Setup) -> Result<R, CommandError>) -> Result<R, CommandError> {
+    let loaded = load_copy(design)?;
+    let d = new_design(&loaded);
+    let (sheet, screen, loaded_symbol) = loaded_instance(&loaded, &d, path, symbol.uuid);
     let current = current_sheet(&d);
     let input = symbol_model_input(&d, screen, loaded_symbol, sheet, current);
     let lib = d.lib_symbol(screen, loaded_symbol);
@@ -343,7 +346,7 @@ fn embed_file(mgr: &mut SimLibMgr, session: &mut Session, path: &str) -> Result<
     let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).ok_or_else(|| CommandError::argument("edit", format!("'{path}' names no file")))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&bytes);
     session.embedded.retain(|file| file.name != name);
-    session.embedded.push(EmbeddedFile { name: name.clone(), kind: EmbeddedFileType::Other, compressed_encoded_data, data_hash });
+    session.embedded.push(EmbeddedFile { name: name.clone(), file_type: EmbeddedFileType::Other, compressed_encoded_data, data_hash });
     mgr.add_embedded_file(&name, bytes);
     Ok(format!("{EMBED_PREFIX}{name}"))
 }
@@ -697,39 +700,26 @@ fn set_library_model(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let Some(mut symbol) = commit.design().lib(doc).symbol(name).cloned() else {
         return Err(CommandError::argument("symbol", format!("library {library} has no symbol {name}")));
     };
-    let wanted: Vec<&SimField> = session.fields.iter().filter(|field| field.name != "Reference").collect();
-    let value_changed = wanted.iter().find(|field| field.name == SIM_VALUE_FIELD).filter(|field| field_text(&original, SIM_VALUE_FIELD) != field.text);
-    symbol.fields.retain(|field| !is_model_field(&field.display_name()) || wanted.iter().any(|kept| kept.name == field.display_name()));
-    let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.display_name(), &field.text.text)).collect();
-    for field in wanted.iter().filter(|field| is_model_field(&field.name)) {
-        set_text(&mut fields, &field.name, &field.text);
-    }
-    if let Some(value) = value_changed {
-        set_text(&mut fields, SIM_VALUE_FIELD, &value.text);
-    }
-    let mut old = std::mem::take(&mut symbol.fields);
-    for written in fields {
-        match old.iter().position(|field| field.display_name() == written.name) {
-            Some(at) => {
-                let mut field = old.remove(at);
-                field.set_text(&written.text);
-                symbol.fields.push(field);
-            }
-            None => {
-                let ordinal = symbol.next_field_ordinal().max(next_field_ordinal(&old));
-                let mut field = Field::new(FieldId::User, &written.name, ordinal);
-                field.text.size = V2::new(mils_to_iu(50.0), mils_to_iu(50.0));
-                field.text.text = written.text;
-                field.text.visible = false;
-                symbol.fields.push(field);
-            }
-        }
-    }
+    store_model_fields(&mut symbol.fields, &session, &original, Field::display_name, mils_to_iu(50.0));
     for file in used_embedded_files(&session) {
-        symbol.embedded_files.0.insert(file.name.clone(), file);
+        symbol.embedded_files.insert(file.name.clone(), file);
     }
     commit.set_library_symbol(doc, name, Some(symbol));
     Ok(())
+}
+
+fn store_model_fields(fields: &mut Vec<Field>, session: &Session, original: &[SimField], name_of: impl Fn(&Field) -> String, text_size: i32) {
+    let wanted: Vec<&SimField> = session.fields.iter().filter(|field| field.name != "Reference").collect();
+    let value_changed = wanted.iter().find(|field| field.name == SIM_VALUE_FIELD).filter(|field| field_text(original, SIM_VALUE_FIELD) != field.text);
+    fields.retain(|field| !is_model_field(&field.display_name()) || wanted.iter().any(|kept| kept.name == field.display_name()));
+    let mut written: Vec<SimField> = fields.iter().map(|field| SimField::new(&name_of(field), &field.text.text)).collect();
+    for field in wanted.iter().filter(|field| is_model_field(&field.name)) {
+        set_text(&mut written, &field.name, &field.text);
+    }
+    if let Some(value) = value_changed {
+        set_text(&mut written, SIM_VALUE_FIELD, &value.text);
+    }
+    write_fields(fields, written, name_of, text_size);
 }
 
 fn used_embedded_files(session: &Session) -> Vec<EmbeddedFile> {
@@ -739,35 +729,20 @@ fn used_embedded_files(session: &Session) -> Vec<EmbeddedFile> {
 
 fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
-    let doc = commit.find(id)?;
     let design = commit.design();
-    let slot = design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
-    let Item::Sch(SchItem::Symbol(mut symbol)) = design.get(doc, slot) else {
-        return Err(CommandError::argument("id", format!("{id} is not a symbol")));
-    };
+    let (doc, mut symbol) = symbol_of(design, id)?;
     if !design.schematic().variants.get_current_variant().is_empty() {
         return Err(CommandError::Refused("a simulation model for a design variant is not ported: the simulator reads no variant".to_string()));
     }
     let session = read_session(args.json("session"))?;
     let path = variants::instance_path(design, doc, args)?;
     let original = with_setup(design, &path, &symbol, |setup| Ok(setup.symbol_fields.clone()))?;
-    let wanted: Vec<&SimField> = session.fields.iter().filter(|field| field.name != "Reference").collect();
-    let value_changed = wanted.iter().find(|field| field.name == SIM_VALUE_FIELD).filter(|field| field_text(&original, SIM_VALUE_FIELD) != field.text);
-    symbol.fields.retain(|field| !is_model_field(&field.display_name()) || wanted.iter().any(|kept| kept.name == field.display_name()));
-    let text_size = design.drawing.default_text_size;
-    let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.name, &field.text.text)).collect();
-    for field in wanted.iter().filter(|field| is_model_field(&field.name)) {
-        set_text(&mut fields, &field.name, &field.text);
-    }
-    if let Some(value) = value_changed {
-        set_text(&mut fields, SIM_VALUE_FIELD, &value.text);
-    }
-    super::sim_tuner::write_fields(&mut symbol, fields, text_size);
+    store_model_fields(&mut symbol.fields, &session, &original, |field| field.name.clone(), design.drawing.default_text_size);
     let used = used_embedded_files(&session);
     if !used.is_empty() {
         commit.edit_schematic_embedded_files(|files, _| {
             for file in used {
-                files.0.insert(file.name.clone(), file);
+                files.insert(file.name.clone(), file);
             }
         });
     }

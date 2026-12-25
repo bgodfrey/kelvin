@@ -237,11 +237,7 @@ impl RectWaveguide {
     }
 
     fn output(&self, synthesis: bool) -> RectWaveguideOutput {
-        let (hi, lo) = if synthesis {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis);
         let z_field_ohm = ZF0 * (self.kval_square() / (self.kval_square() - self.kc_square(1, 0))).sqrt();
         RectWaveguideOutput {
             z0_ohm: self.z0,

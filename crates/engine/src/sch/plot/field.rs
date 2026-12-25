@@ -114,8 +114,8 @@ pub fn plot_field_text(
     pen_width = pen_width.min(field.text.size.x.min(field.text.size.y) / 4);
     let mut orient = text_angle(&field.text);
     let mut text_pos = field.text.pos;
-    let mut h_justify = eda_text::halign(field.text.h_align);
-    let mut v_justify = eda_text::valign(field.text.v_align);
+    let mut h_justify = field.text.h_align;
+    let mut v_justify = field.text.v_align;
     if transform.y1 != 0 {
         orient = if orient.is_horizontal() { crate::geom::eda_angle::ANGLE_VERTICAL } else { crate::geom::eda_angle::ANGLE_HORIZONTAL };
     }

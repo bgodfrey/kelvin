@@ -111,7 +111,7 @@ fn library_model(manager: &SimLibMgr, asked: &sim::LibraryModel, numbers: &[Stri
         let text = format!("no model '{}' in '{}' (it has: {}{more}){told}", asked.name, asked.library, known.join(", "));
         return Err(Fault(ModelError::MeModelNotInLibrary, text));
     };
-    Ok(SimModel::create_with_base(Some(base), numbers))
+    Ok(SimModel::create_with_base_and_fields(Some(base), numbers, &[], None, 0, &mut reporter))
 }
 
 fn stored_library(library: &str, project_dir: &Path) -> String {

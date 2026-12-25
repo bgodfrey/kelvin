@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::pcb::export::Severity;
+use crate::project::platform::LocalTime;
 
 #[derive(Debug, Default)]
 pub struct WxLog {
@@ -73,43 +74,6 @@ fn sys_error(what: &str, error: &io::Error) -> String {
 }
 
 fn timestamp() -> String {
-    let (hour, minute, second) = local_time();
+    let LocalTime { hour, minute, second, .. } = LocalTime::now();
     format!("{hour:02}:{minute:02}:{second:02}")
-}
-
-#[cfg(windows)]
-fn local_time() -> (u16, u16, u16) {
-    #[repr(C)]
-    #[derive(Default)]
-    struct SystemTime {
-        year: u16,
-        month: u16,
-        day_of_week: u16,
-        day: u16,
-        hour: u16,
-        minute: u16,
-        second: u16,
-        milliseconds: u16,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(time: *mut SystemTime);
-    }
-    let mut time = SystemTime::default();
-    unsafe { GetLocalTime(&mut time) };
-    (time.hour, time.minute, time.second)
-}
-
-#[cfg(unix)]
-fn local_time() -> (u16, u16, u16) {
-    unsafe extern "C" {
-        fn time(out: *mut i64) -> i64;
-        fn localtime_r(clock: *const i64, result: *mut [i32; 16]) -> *mut [i32; 16];
-    }
-    let mut tm = [0i32; 16];
-    unsafe {
-        let now = time(std::ptr::null_mut());
-        localtime_r(&now, &mut tm);
-    }
-    (tm[2] as u16, tm[1] as u16, tm[0] as u16)
 }

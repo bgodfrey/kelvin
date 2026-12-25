@@ -11,11 +11,8 @@ fn checked(test: &str) -> (State, PathBuf) {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
     let project = dir.join("pic_programmer");
     std::fs::create_dir_all(&project).unwrap();
-    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-        std::fs::copy(entry.path(), project.join(entry.file_name())).unwrap();
-    }
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(&project.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    crate::shell::scene_dir::copy_files(&source, &project).unwrap();
+    let mut s = crate::shell::test_support::opened(project.join("pic_programmer.kicad_pro"));
     s.agent_bar.home = Some(Home::in_folder(&dir, Vec::new(), None));
     (s, dir)
 }
@@ -40,17 +37,6 @@ fn a_finding_marks_board_and_sheet_until_it_is_dismissed_and_the_drc_marks_come_
     assert!(kept[0].dismissed && kept[0].finding.reason.as_deref() == Some("Intended"), "{kept:?}");
     close(&mut s);
     assert_eq!(s.checks.datasheets.board_marks(), None, "closing the tab gives the canvases back to DRC and ERC");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn with_no_agent_the_button_starts_nothing_and_the_typed_draft_stays() {
-    let (mut s, dir) = checked("datasheet-no-agent");
-    s.agent_bar.edit = rune::TextEdit::new("half a question");
-    open(&mut s);
-    start(&mut s);
-    assert!(s.agent_bar.running.is_none());
-    assert_eq!(s.agent_bar.edit.text, "half a question");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

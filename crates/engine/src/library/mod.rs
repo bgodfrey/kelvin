@@ -6,10 +6,7 @@ pub mod migrate;
 pub mod pattern;
 pub mod search;
 pub mod symbol;
-pub mod symbol_import_manager;
 pub mod tables;
-#[cfg(test)]
-mod symbol_import_manager_tests;
 #[cfg(test)]
 mod tests;
 

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -40,18 +41,32 @@ pub enum Over {
     Total,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Stopper(Arc<AtomicBool>);
+
+impl Stopper {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 #[derive(Debug)]
 pub struct Clock {
     pub limits: Limits,
     started: Instant,
     host_nanos: AtomicU64,
     stopped: AtomicBool,
+    owner: Stopper,
     allowed_nanos: AtomicU64,
 }
 
 impl Clock {
-    pub fn start(limits: Limits) -> Clock {
-        Clock { limits, started: Instant::now(), host_nanos: AtomicU64::new(0), stopped: AtomicBool::new(false), allowed_nanos: AtomicU64::new(0) }
+    pub fn start(limits: Limits, owner: Stopper) -> Clock {
+        Clock { limits, started: Instant::now(), host_nanos: AtomicU64::new(0), stopped: AtomicBool::new(false), owner, allowed_nanos: AtomicU64::new(0) }
     }
 
     pub fn total(&self) -> Duration {
@@ -93,6 +108,10 @@ impl Clock {
         }
     }
 
+    pub(crate) fn over_by(&self, grace: Duration) -> bool {
+        self.total() >= self.wall() + grace || self.script() >= self.limits.cpu + grace
+    }
+
     pub fn remaining(&self) -> Duration {
         self.limits.cpu.saturating_sub(self.script()).min(self.wall().saturating_sub(self.total()))
     }
@@ -102,14 +121,18 @@ impl Clock {
     }
 
     pub(crate) fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::Relaxed)
+        self.stopped.load(Ordering::Relaxed) || self.owner.stopped()
+    }
+
+    pub(crate) fn owner(&self) -> Stopper {
+        self.owner.clone()
     }
 
     pub fn must_stop(&self) -> bool {
-        self.stopped.load(Ordering::Relaxed) || self.over().is_some()
+        self.stopped() || self.over().is_some()
     }
 
     pub fn must_interrupt(&self) -> bool {
-        self.stopped.load(Ordering::Relaxed) || self.total() >= self.wall().max(self.limits.wall.saturating_add(self.limits.grace))
+        self.stopped() || self.total() >= self.wall().max(self.limits.wall.saturating_add(self.limits.grace))
     }
 }

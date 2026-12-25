@@ -21,6 +21,16 @@ pub(super) fn layer_info(stream: &mut FileStream) -> R<LayerInfo> {
     Ok(LayerInfo { class: stream.read_u8()?, subclass: stream.read_u8()? })
 }
 
+fn key_next(stream: &mut FileStream) -> R<(u32, u32)> {
+    stream.skip(3)?;
+    Ok((stream.read_u32()?, stream.read_u32()?))
+}
+
+pub(super) fn layer_key_next(stream: &mut FileStream) -> R<(LayerInfo, u32, u32)> {
+    stream.skip(1)?;
+    Ok((layer_info(stream)?, stream.read_u32()?, stream.read_u32()?))
+}
+
 pub(super) fn decode_pad_type(value: u8) -> R<PadKind> {
     match value & 0xF0 {
         0x00 => Ok(PadKind::ThroughVia),
@@ -120,10 +130,7 @@ impl BlockParser<'_, '_> {
             }
             0x05 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let net_assignment = s.read_u32()?;
                 s.skip_u32(8)?;
                 self.skip_if(V172, 2)?;
@@ -134,9 +141,7 @@ impl BlockParser<'_, '_> {
             }
             0x06 => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 let comp_device_type = s.read_u32()?;
                 let symbol_name = s.read_u32()?;
                 let first_inst_ptr = s.read_u32()?;
@@ -147,9 +152,7 @@ impl BlockParser<'_, '_> {
             }
             0x07 => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 self.skip_if(V172, 3)?;
                 let fp_inst_ptr = self.stream.read_u32()?;
                 self.skip_if_below(V172, 1)?;
@@ -216,10 +219,7 @@ impl BlockParser<'_, '_> {
             }
             0x0E => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let fp_ptr = s.read_u32()?;
                 s.skip_u32(3)?;
                 self.skip_if(V172, 2)?;
@@ -274,10 +274,7 @@ impl BlockParser<'_, '_> {
             }
             0x14 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let parent = s.read_u32()?;
                 let flags = s.read_u32()?;
                 self.skip_if(V172, 1)?;
@@ -288,9 +285,7 @@ impl BlockParser<'_, '_> {
             }
             0x15..=0x17 => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 let parent = s.read_u32()?;
                 let flags = s.read_u32()?;
                 self.skip_if(V172, 1)?;
@@ -301,9 +296,7 @@ impl BlockParser<'_, '_> {
             }
             0x1B => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 let net_name = s.read_u32()?;
                 s.skip_u32(1)?;
                 self.skip_if(V172, 1)?;
@@ -320,9 +313,7 @@ impl BlockParser<'_, '_> {
             0x1C => self.block_0x1c(offset),
             0x1D => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 let name_str_key = s.read_u32()?;
                 let field_ptr = s.read_u32()?;
                 let size_a = usize::from(s.read_u16()?);
@@ -339,9 +330,7 @@ impl BlockParser<'_, '_> {
             }
             0x1E => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 if ver >= FmtVer::V164 {
                     self.stream.skip(4)?;
                 }
@@ -354,9 +343,7 @@ impl BlockParser<'_, '_> {
             }
             0x1F => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 s.skip_u32(3)?;
                 s.skip(2)?;
                 let size = usize::from(s.read_u16()?);
@@ -374,9 +361,7 @@ impl BlockParser<'_, '_> {
             }
             0x20 => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 s.skip_u32(7)?;
                 self.skip_if(V174, 10)?;
                 self.block(block_type, offset, key, next, Data::Other)
@@ -413,10 +398,7 @@ impl BlockParser<'_, '_> {
             }
             0x24 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let parent = s.read_u32()?;
                 s.skip_u32(1)?;
                 self.skip_if(V172, 1)?;
@@ -462,10 +444,7 @@ impl BlockParser<'_, '_> {
             }
             0x28 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 s.skip_u32(2)?;
                 let unknown2 = self.read_if_ge(V172)?.unwrap_or(0);
                 self.skip_if(V172, 1)?;
@@ -545,9 +524,7 @@ impl BlockParser<'_, '_> {
             0x2D => self.block_0x2d(offset),
             0x2E => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 s.skip_u32(6)?;
                 self.skip_if(V172, 1)?;
                 self.block(block_type, offset, key, next, Data::Other)
@@ -576,10 +553,7 @@ impl BlockParser<'_, '_> {
             }
             0x32 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let net_ptr = s.read_u32()?;
                 let flags = s.read_u32()?;
                 self.skip_if(V172, 1)?;
@@ -607,10 +581,7 @@ impl BlockParser<'_, '_> {
             }
             0x33 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 let net_ptr = s.read_u32()?;
                 s.skip_u32(1)?;
                 self.skip_if(V172, 1)?;
@@ -627,10 +598,7 @@ impl BlockParser<'_, '_> {
             }
             0x34 => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 s.skip_u32(1)?;
                 self.skip_if(V172, 1)?;
                 let s = &mut *self.stream;
@@ -663,9 +631,7 @@ impl BlockParser<'_, '_> {
             }
             0x38 => {
                 let s = &mut *self.stream;
-                s.skip(3)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (key, next) = key_next(s)?;
                 let layer_list = s.read_u32()?;
                 if ver < FmtVer::V166 {
                     self.stream.read_string_fixed(20, true)?;
@@ -686,10 +652,7 @@ impl BlockParser<'_, '_> {
             }
             0x3A => {
                 let s = &mut *self.stream;
-                s.skip(1)?;
-                let layer = layer_info(s)?;
-                let key = s.read_u32()?;
-                let next = s.read_u32()?;
+                let (layer, key, next) = layer_key_next(s)?;
                 s.skip_u32(1)?;
                 self.skip_if(V174, 1)?;
                 self.block(block_type, offset, key, next, Data::FilmListNode(FilmListNode { layer }))

@@ -718,14 +718,9 @@ pub fn view(s: &State, e: &RuleEditor, window: [f32; 2]) -> El {
         key: "rule-editor",
         scrim: "rule-editor-scrim",
         content: "rule-editor-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: crate::syntax_help::width(WIDTH, e.help),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(close_or_dismiss_prompt),
+        ..crate::dialogs::sheet_spec(TITLE, close_or_dismiss_prompt)
     };
     let (summary, error, merged) = match (&e.fault, e.merged.first()) {
         (Some(fault), _) => (Some(fault.trim_end().to_string()), true, false),

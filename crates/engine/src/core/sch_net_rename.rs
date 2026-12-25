@@ -113,13 +113,21 @@ fn sg_is_global(graph: &ConnectionGraph, sg: SgId) -> bool {
     }
 }
 
+fn in_mm(at: V2) -> [f64; 2] {
+    [f64::from(at.x) / 10_000.0, f64::from(at.y) / 10_000.0]
+}
+
 fn row(carrier: &Carrier) -> Value {
     json!({
         "sheet": carrier.sheet,
         "kind": carrier.kind,
-        "at": [f64::from(carrier.at.x) / 10_000.0, f64::from(carrier.at.y) / 10_000.0],
+        "at": in_mm(carrier.at),
         "id": carrier.id.to_string(),
     })
+}
+
+fn other_name(sheet: &str, kind: &str, at: [f64; 2], id: Kiid, text: &str, reason: &str) -> Value {
+    json!({ "sheet": sheet, "kind": kind, "at": at, "id": id.to_string(), "text": text, "reason": reason })
 }
 
 fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -212,7 +220,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 ItemType::Label(kind) if kind != LabelKind::Directive => {
                     let SchItem::Label(label) = &resolver.screen(item.screen).items[item.index] else { continue };
                     let shown = unescape_string(&label.text.text);
-                    let at = [f64::from(label.text.pos.x) / 10_000.0, f64::from(label.text.pos.y) / 10_000.0];
+                    let at = in_mm(label.text.pos);
                     let kind_name = match kind {
                         LabelKind::Local => "label",
                         LabelKind::Global => "global_label",
@@ -221,7 +229,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     };
                     if is_bus_label(&label.text.text) {
                         if seen_warning.insert(label.uuid) {
-                            warnings.push(json!({ "sheet": sheet_name, "kind": kind_name, "at": at, "id": label.uuid.to_string(), "text": shown, "reason": "bus label; bus names are not renamed" }));
+                            warnings.push(other_name(&sheet_name, kind_name, at, label.uuid, &shown, "bus label; bus names are not renamed"));
                         }
                     } else if shown == match_name {
                         let local = if kind == LabelKind::Global { global_part(&to) } else { local_part(&to, &prefix) };
@@ -242,14 +250,14 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                             },
                         );
                     } else if seen_warning.insert(label.uuid) {
-                        warnings.push(json!({ "sheet": sheet_name, "kind": kind_name, "at": at, "id": label.uuid.to_string(), "text": shown, "reason": "another name on the same net" }));
+                        warnings.push(other_name(&sheet_name, kind_name, at, label.uuid, &shown, "another name on the same net"));
                     }
                 }
                 ItemType::SheetPin => {
                     let SchItem::Sheet(sheet_item) = &resolver.screen(item.screen).items[item.index] else { continue };
                     let pin = &sheet_item.pins[item.sub];
                     let shown = unescape_string(&pin.text.text);
-                    let at = [f64::from(pin.text.pos.x) / 10_000.0, f64::from(pin.text.pos.y) / 10_000.0];
+                    let at = in_mm(pin.text.pos);
                     if shown == match_name {
                         let child = resolver.child_sheet(sheet, (item.screen, item.index));
                         let child_prefix = child.map_or_else(|| "/".to_string(), |child| sheet_prefix(&resolver, child));
@@ -271,7 +279,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                             },
                         );
                     } else if seen_warning.insert(pin.uuid) {
-                        warnings.push(json!({ "sheet": sheet_name, "kind": "sheet_pin", "at": at, "id": pin.uuid.to_string(), "text": shown, "reason": "another name on the same net" }));
+                        warnings.push(other_name(&sheet_name, "sheet_pin", at, pin.uuid, &shown, "another name on the same net"));
                     }
                 }
                 ItemType::Pin => {
@@ -280,7 +288,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         continue;
                     }
                     let symbol = resolver.symbol(item.screen, item.index);
-                    let at = [f64::from(item.start.x) / 10_000.0, f64::from(item.start.y) / 10_000.0];
+                    let at = in_mm(item.start);
                     let lib = resolver.lib_symbol(item.screen, symbol).filter(|lib| lib.power != PowerKind::Normal);
                     let Some(lib) = lib else {
                         if pin_data.is_global_power() && seen_hidden.insert((symbol.uuid, item.sub)) {
@@ -339,7 +347,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                             },
                         );
                     } else if seen_warning.insert(symbol.uuid) {
-                        warnings.push(json!({ "sheet": sheet_name, "kind": "power_symbol", "at": at, "id": symbol.uuid.to_string(), "text": value, "reason": "another name on the same net" }));
+                        warnings.push(other_name(&sheet_name, "power_symbol", at, symbol.uuid, &value, "another name on the same net"));
                     }
                 }
                 _ => {}
@@ -371,68 +379,51 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     loop {
-        let mut added = false;
-        let seeds: Vec<(bool, bool, String, String, usize, Option<usize>)> = carriers
-            .values()
-            .filter_map(|carrier| match &carrier.edit {
-                Edit::Label { .. } if carrier.kind == "hierarchical_label" => Some((true, false, carrier.old.clone(), carrier.local.clone(), carrier.screen, None)),
-                Edit::SheetPin { .. } => Some((false, true, carrier.old.clone(), carrier.local.clone(), carrier.screen, carrier.child_screen)),
-                _ => None,
-            })
-            .collect();
-        for (is_label, is_pin, old, local, screen_idx, child_screen) in seeds {
-            if is_label {
-                let Some(pins) = pins_by_child_text.get(&(screen_idx, old.clone())) else { continue };
-                for &(parent_screen, holder, pin_uuid, at, parent_sheet) in pins {
-                    if carriers.contains_key(&pin_uuid.to_string()) {
-                        continue;
-                    }
-                    carriers.insert(
-                        pin_uuid.to_string(),
-                        Carrier {
-                            doc: DocId::Screen(parent_screen),
-                            edit: Edit::SheetPin { holder, pin: pin_uuid, stored: escape_string(&local, EscapeContext::NetName) },
-                            sheet: sheet_text(&resolver, parent_sheet),
-                            kind: "sheet_pin",
-                            at,
-                            id: pin_uuid,
-                            old: old.clone(),
-                            local: local.clone(),
-                            screen: parent_screen,
-                            child_screen: Some(screen_idx),
-                        },
-                    );
-                    added = true;
+        let mut found: Vec<Carrier> = Vec::new();
+        for carrier in carriers.values() {
+            let (old, local) = (&carrier.old, &carrier.local);
+            let stored = || escape_string(local, EscapeContext::NetName);
+            if carrier.kind == "hierarchical_label" {
+                for &(parent_screen, holder, pin, at, parent_sheet) in pins_by_child_text.get(&(carrier.screen, old.clone())).into_iter().flatten() {
+                    found.push(Carrier {
+                        doc: DocId::Screen(parent_screen),
+                        edit: Edit::SheetPin { holder, pin, stored: stored() },
+                        sheet: sheet_text(&resolver, parent_sheet),
+                        kind: "sheet_pin",
+                        at,
+                        id: pin,
+                        old: old.clone(),
+                        local: local.clone(),
+                        screen: parent_screen,
+                        child_screen: Some(carrier.screen),
+                    });
                 }
             }
-            if is_pin {
-                let Some(child_screen) = child_screen else { continue };
-                let Some(labels) = hier_by_screen_text.get(&(child_screen, old.clone())) else { continue };
+            if carrier.kind == "sheet_pin"
+                && let Some(child_screen) = carrier.child_screen
+            {
                 let sheet_idx = resolver.sheets.iter().position(|sheet| sheet.screen == child_screen).unwrap_or(0);
-                for &(label_uuid, at) in labels {
-                    if carriers.contains_key(&label_uuid.to_string()) {
-                        continue;
-                    }
-                    carriers.insert(
-                        label_uuid.to_string(),
-                        Carrier {
-                            doc: DocId::Screen(child_screen),
-                            edit: Edit::Label { holder: label_uuid, stored: escape_string(&local, EscapeContext::NetName) },
-                            sheet: sheet_text(&resolver, sheet_idx),
-                            kind: "hierarchical_label",
-                            at,
-                            id: label_uuid,
-                            old: old.clone(),
-                            local: local.clone(),
-                            screen: child_screen,
-                            child_screen: None,
-                        },
-                    );
-                    added = true;
+                for &(holder, at) in hier_by_screen_text.get(&(child_screen, old.clone())).into_iter().flatten() {
+                    found.push(Carrier {
+                        doc: DocId::Screen(child_screen),
+                        edit: Edit::Label { holder, stored: stored() },
+                        sheet: sheet_text(&resolver, sheet_idx),
+                        kind: "hierarchical_label",
+                        at,
+                        id: holder,
+                        old: old.clone(),
+                        local: local.clone(),
+                        screen: child_screen,
+                        child_screen: None,
+                    });
                 }
             }
         }
-        if !added {
+        let known = carriers.len();
+        for carrier in found {
+            carriers.entry(carrier.id.to_string()).or_insert(carrier);
+        }
+        if carriers.len() == known {
             break;
         }
     }
@@ -446,7 +437,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             warnings.push(json!({
                 "sheet": carrier.sheet,
                 "kind": "hierarchical_label",
-                "at": [f64::from(carrier.at.x) / 10_000.0, f64::from(carrier.at.y) / 10_000.0],
+                "at": in_mm(carrier.at),
                 "id": carrier.id.to_string(),
                 "text": carrier.old,
                 "reason": format!("the sheet is used by {instances} sheet instances; the pair was renamed on every instance"),

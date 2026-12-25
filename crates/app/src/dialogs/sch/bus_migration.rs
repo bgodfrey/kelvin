@@ -3,9 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use super::text;
-use crate::dialogs::{Control, Dialog, no_check, no_close, title_key};
-use crate::dialogs::Values;
+use crate::dialogs::{Control, Dialog, Values, text};
 use crate::shell::palette::form::{self, Form, Input, Outcome};
 use crate::shell::palette::form_report::Details;
 use crate::shell::{State, View};
@@ -23,18 +21,11 @@ pub static MIGRATE_BUSES: Dialog = Dialog {
     command: "bus_migration.apply",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Migrate 1 bus",
-    buttons: &[],
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 static FINISHED: Dialog = Dialog {

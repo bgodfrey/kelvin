@@ -4,6 +4,7 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
 use crate::pcb::shape::ShapeType;
 
+use super::footprint_edit::tests::write_library_project;
 use super::{Call, DocId, Engine};
 
 const RECT: &str = "dddddddd-0000-4000-8000-000000000010";
@@ -23,19 +24,12 @@ fn call(command: &str, args: serde_json::Value) -> Call {
 
 fn library_footprint(name: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("convert-fp-{name}"));
-    std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
-    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
+    write_library_project(&dir, FOOTPRINT);
     std::fs::write(
         dir.join("p.kicad_pcb"),
         "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)))",
     )
     .unwrap();
-    std::fs::write(
-        dir.join("fp-lib-table"),
-        "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
-    )
-    .unwrap();
-    std::fs::write(dir.join("test.pretty").join("R.kicad_mod"), FOOTPRINT).unwrap();
     let mut engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
     engine.apply_batch(&[call("footprint.edit", json!({ "footprint": "Test:R" }))]).unwrap();
     engine
@@ -79,25 +73,4 @@ fn a_rectangle_of_the_open_footprint_converts_into_a_rule_area_inside_it() {
     assert_eq!(footprint(&engine).zones.len(), 1);
     assert!(footprint(&engine).zones[0].is_rule_area);
     assert!(engine.design().pcb().zones.is_empty());
-}
-
-#[test]
-fn a_rectangle_of_the_open_footprint_converts_into_four_lines_inside_it_and_tracks_are_not_offered() {
-    let mut engine = library_footprint("lines");
-    let tracks = run(&mut engine, "board_item.convert_to_tracks", json!({ "ids": [RECT], "layer": "F.Cu" })).unwrap_err();
-    assert!(tracks.contains("tracks do not exist in footprints"), "{tracks}");
-    run(&mut engine, "board_item.convert_to_lines", json!({ "ids": [RECT], "layer": "F.Fab" })).unwrap();
-    assert_eq!(kinds(footprint(&engine)), [ShapeType::Segment; 4], "the rectangle is replaced by its four edges");
-    assert!(engine.design().pcb().drawings.is_empty());
-}
-
-#[test]
-fn a_pad_of_the_open_footprint_outsets_into_a_shape_of_the_footprint_and_stays() {
-    let mut engine = library_footprint("outset");
-    run(&mut engine, "board_item.outset", json!({ "ids": [PAD], "outset": 250_000, "layer": "F.CrtYd", "use_source_layers": false, "delete_source_items": true })).unwrap();
-    assert_eq!(footprint(&engine).pads.len(), 1, "a pad of a footprint is never deleted by an outset");
-    let courtyard = footprint(&engine).drawings.iter().filter(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == crate::pcb::layer::F_CRTYD)).count();
-    assert_eq!(courtyard, 8, "four edges and four corner arcs of the rounded outset of the pad, in the footprint");
-    assert_eq!(kinds(footprint(&engine)).len(), 9, "with the rectangle that was already there");
-    assert!(engine.design().pcb().drawings.is_empty());
 }

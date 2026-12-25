@@ -11,7 +11,7 @@ use super::args::{ArgDef, ArgKind, Args, schematic_document_for_commit};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, Item};
-use super::pcb_import_graphics::{dxf_units, read_source};
+use super::pcb_import_graphics::{dxf_units, nothing_found, read_source};
 use super::sch_create::{DOCUMENT, point_iu};
 use super::sch_item::move_item;
 use super::CommandError;
@@ -62,13 +62,7 @@ pub(super) fn imported_items(design: &Design, args: &Args, lib_symbol_unit: Opti
         import_gfx::import_svg(&source.data, scale, &mut importer);
     }
     if importer.items.is_empty() {
-        let mut message = String::new();
-        for warning in &importer.messages {
-            message.push_str(warning);
-            message.push('\n');
-        }
-        message.push_str("No graphic items found in file.");
-        return Err(CommandError::argument("file", message));
+        return Err(nothing_found(&importer.messages));
     }
     let delta = match args.opt_point("at") {
         Some(at) => Some(point_iu("at", at)?),

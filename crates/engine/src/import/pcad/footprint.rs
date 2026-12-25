@@ -72,10 +72,8 @@ fn find_pattern_multilayer_section(ctx: &Ctx, node: usize, pat_graph_ref_name: &
         pat_graph_ref_name.clear();
         return Some(multi_layer);
     }
-    if pat_graph_ref_name.is_empty() {
-        if let Some(name_ref) = doc.find(node, "patternGraphicsNameRef") {
-            doc.attribute(name_ref, pat_graph_ref_name);
-        }
+    if pat_graph_ref_name.is_empty() && let Some(name_ref) = doc.find(node, "patternGraphicsNameRef") {
+        doc.attribute(name_ref, pat_graph_ref_name);
     }
     let mut at = doc.find(node, "patternGraphicsDef").or_else(|| pattern.and_then(|p| doc.find(p, "patternGraphicsDef")));
     if pat_graph_ref_name.is_empty() {
@@ -144,10 +142,8 @@ pub fn do_layer_contents_objects(
         if tag == "attr" {
             let mut prop_value = String::new();
             doc.attribute(child, &mut prop_value);
-            if trim(&prop_value) == "RefDes" {
-                if let (Some(style), Some(name)) = (doc.find(child, "textStyleRef"), name.as_deref_mut()) {
-                    set_font_property(doc, style, name, ctx.units, PCB);
-                }
+            if trim(&prop_value) == "RefDes" && let (Some(style), Some(name)) = (doc.find(child, "textStyleRef"), name.as_deref_mut()) {
+                set_font_property(doc, style, name, ctx.units, PCB);
             }
         }
         if tag == "arc" || tag == "triplePointArc" {
@@ -224,10 +220,8 @@ impl PcadFootprint {
         let mut num = 0;
         to_long(pin, &mut num);
         for item in &mut self.items {
-            if let Component::Pad(pad) = item {
-                if !pad.is_via() && pad.number as i64 == num {
-                    pad.base.name.text = name.to_string();
-                }
+            if let Component::Pad(pad) = item && !pad.is_via() && pad.number as i64 == num {
+                pad.base.name.text = name.to_string();
             }
         }
     }
@@ -337,10 +331,8 @@ impl PcadFootprint {
         }
         for kind in ['P', 'V'] {
             for item in &self.items {
-                if let Component::Pad(pad) = item {
-                    if pad.base.obj_type == kind {
-                        pad.add_to_footprint(board, &mut footprint, rotation, false);
-                    }
+                if let Component::Pad(pad) = item && pad.base.obj_type == kind {
+                    pad.add_to_footprint(board, &mut footprint, rotation, false);
                 }
             }
         }

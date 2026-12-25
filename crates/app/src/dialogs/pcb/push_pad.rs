@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::json;
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, subject_line, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, subject_line};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -15,24 +15,14 @@ static CONTROLS: [Control; 4] = [
 ];
 
 pub static PUSH_PAD: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Push Pad Properties",
     command: "footprint.push_pad_settings",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Change Pads on Current Footprint",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn load(s: &State, form: &mut Form) {

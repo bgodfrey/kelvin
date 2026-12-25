@@ -29,10 +29,6 @@ pub fn toggle(s: &mut State) {
     }
 }
 
-pub fn boxes(s: &State) -> Vec<((V2, V2), Color)> {
-    labelled_boxes(s).into_iter().map(|(rect, color, _)| (rect, color)).collect()
-}
-
 fn labelled_boxes(s: &State) -> Vec<((V2, V2), Color, Option<String>)> {
     if s.ui.view == View::Schematic {
         return sheet_boxes(s);

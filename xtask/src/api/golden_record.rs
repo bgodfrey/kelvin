@@ -13,6 +13,8 @@ use super::golden::directory;
 use super::pairs_script::ask;
 use super::{run_script, saved_copy, Snapshot, Tally};
 
+use crate::fs_util::{copy_tree, kicad_ref};
+
 const START_LIMIT: Duration = Duration::from_secs(180);
 const RETRY: Duration = Duration::from_millis(500);
 
@@ -28,7 +30,7 @@ impl Drop for Editor {
 fn api_config(work: &Path) -> Result<PathBuf, String> {
     let [(_, private), _] = crate::kicad_cli::private_environment();
     let config = work.join("config");
-    crate::fs_util::copy_tree(&private.join("10.0"), &config.join("10.0")).map_err(|error| error.to_string())?;
+    copy_tree(&private.join("10.0"), &config.join("10.0")).map_err(|error| error.to_string())?;
     let file = config.join("10.0").join("kicad_common.json");
     let text = fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
     let mut settings: serde_json::Value = serde_json::from_str(&text).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -61,7 +63,7 @@ fn connect(socket: &Path, board: &str) -> Result<RequestClient, String> {
 
 fn record_board(source: &str, work: &Path, into: &Path) -> Result<(), String> {
     let relative = Path::new(source);
-    let board = saved_copy(&crate::fs_util::kicad_ref().join(relative), relative, &work.join("project"))?;
+    let board = saved_copy(&kicad_ref().join(relative), relative, &work.join("project"))?;
     let api = ApiServer::new(Engine::open(&board).map_err(|error| error.to_string())?);
     let board_uuid = api.board_uuid().ok_or("the server has no board")?;
     let snapshot = Snapshot::of(&api.engine);

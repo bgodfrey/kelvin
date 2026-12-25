@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_model.cpp (SIM_MODEL::InferSimModel).
 
+use crate::jobs::bom_strings::convert_separators;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -45,63 +46,6 @@ fn capitalize(text: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect(),
         None => String::new(),
     }
-}
-
-fn convert_separators(mantissa: &mut String) -> bool {
-    *mantissa = mantissa.replace(' ', "");
-    let chars: Vec<char> = mantissa.chars().collect();
-    let mut ambiguous = '?';
-    let mut thousands = '?';
-    let mut thousands_found = false;
-    let mut decimal = '?';
-    let mut decimal_found = false;
-    let mut digits = 0;
-    for ii in (0..chars.len()).rev() {
-        let c = chars[ii];
-        if c.is_ascii_digit() {
-            digits += 1;
-        } else if c == '.' || c == ',' {
-            if decimal != '?' || thousands != '?' {
-                if c == decimal {
-                    if thousands_found || decimal_found {
-                        return false;
-                    }
-                    decimal_found = true;
-                } else if c == thousands {
-                    if digits != 3 {
-                        return false;
-                    }
-                    thousands_found = true;
-                }
-            } else if ambiguous != '?' {
-                if c == ambiguous {
-                    thousands = ambiguous;
-                    thousands_found = true;
-                    decimal = if c == '.' { ',' } else { '.' };
-                } else {
-                    decimal = ambiguous;
-                    decimal_found = true;
-                    thousands = c;
-                    thousands_found = true;
-                }
-            } else if (ii == 1 && chars[0] == '0') || digits != 3 {
-                decimal = c;
-                decimal_found = true;
-                thousands = if c == '.' { ',' } else { '.' };
-            } else {
-                ambiguous = c;
-            }
-            digits = 0;
-        } else {
-            digits = 0;
-        }
-    }
-    if decimal == '?' && thousands == '?' {
-        decimal = '.';
-        thousands = ',';
-    }
-    *mantissa = mantissa.replace(thousands, "").replace(decimal, ".");
-    true
 }
 
 fn group<'t>(captures: &regex::Captures<'t>, index: usize) -> &'t str {

@@ -1,3 +1,4 @@
+use super::super::sheet_fixture_tests::write_sheet;
 use super::increment_string;
 
 #[test]
@@ -36,14 +37,7 @@ fn symbol_engine_with(name: &str, extra: &str) -> super::super::Engine {
          (pin \"2\" (uuid \"dddddddd-1111-4000-8000-000000000003\")) \
          (instances (project \"t\" (path \"/dddddddd-1111-4000-8000-0000000000ff\" (reference \"R1\") (unit 1)))))"
     );
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"dddddddd-1111-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {lib}) {symbol} {extra} (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
+    write_sheet(&file, "dddddddd-1111-4000-8000-0000000000ff", &lib, &format!("{symbol} {extra}"));
     super::super::Engine::open(&file).unwrap()
 }
 

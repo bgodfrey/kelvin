@@ -6,7 +6,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::sch::field::MANDATORY_FIELDS;
 use serde_json::json;
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, given};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Pick};
 use crate::shell::feedback::Kind;
@@ -23,24 +23,13 @@ static CONTROLS: [Control; 8] = [
 ];
 
 pub static UPDATE_SYMBOL_FIELDS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Update Symbol Fields",
     command: "lib_symbol.update_fields",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update fields",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn open(s: &mut State) {
@@ -84,10 +73,6 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("library".to_owned(), json!(pooled(0)));
     args.insert("symbol".to_owned(), json!(pooled(1)));
     args.insert("fields".to_owned(), values.get("fields").cloned().unwrap_or_else(|| json!([])));
-    for name in ["remove_extra", "reset_empty", "reset_text", "reset_visibility", "reset_effects", "reset_positions"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(given(values, ["remove_extra", "reset_empty", "reset_text", "reset_visibility", "reset_effects", "reset_positions"]));
     args
 }

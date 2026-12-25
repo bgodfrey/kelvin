@@ -28,12 +28,7 @@ fn gedapcb_can_read() {
     assert!(!can_read_board(&data_path("minimal_test.pcb").with_extension("txt")));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 const SO8_FP: &str = "Element[\"\" \"SO8\" \"U1\" \"\" 0 0 0 0 0 100 \"\"]\n(\n\tPad[0 0 0 0 5000 2000 5500 \"1\" \"1\" \"square\"]\n\tPad[1000 0 1000 0 5000 2000 5500 \"2\" \"2\" \"\"]\n\tPin[2000 0 6000 2000 6500 3000 \"3\" \"3\" \"\"]\n\tElementLine[0 0 100 0 10]\n)\n";

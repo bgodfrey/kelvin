@@ -110,6 +110,54 @@ fn collide_rect_circle(
     false
 }
 
+struct Closest {
+    dist: i32,
+    at: V2,
+    want_actual: bool,
+    want_location: bool,
+}
+
+impl Closest {
+    fn new(actual: &Option<&mut i32>, location: &Option<&mut V2>) -> Closest {
+        Closest { dist: i32::MAX, at: V2::ZERO, want_actual: actual.is_some(), want_location: location.is_some() }
+    }
+
+    fn touch(&mut self, at: V2) {
+        self.dist = 0;
+        self.at = at;
+    }
+
+    fn scan<T>(&mut self, items: impl Iterator<Item = T>, collide: impl Fn(&T, Option<&mut i32>, Option<&mut V2>) -> bool) {
+        for item in items {
+            let (mut dist, mut at) = (0, V2::ZERO);
+            let hit = collide(&item, (self.want_actual || self.want_location).then_some(&mut dist), self.want_location.then_some(&mut at));
+            if !hit {
+                continue;
+            }
+            if dist < self.dist {
+                self.at = at;
+                self.dist = dist;
+            }
+            if self.dist == 0 || !self.want_actual {
+                break;
+            }
+        }
+    }
+
+    fn report(&self, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+        if self.dist != 0 && self.dist >= clearance {
+            return false;
+        }
+        if let Some(l) = location {
+            *l = self.at;
+        }
+        if let Some(act) = actual {
+            *act = self.dist;
+        }
+        true
+    }
+}
+
 fn pushout_force(a: &ShapeCircle, b: &Seg, clearance: i32) -> V2 {
     let mut f = V2::ZERO;
     let c = a.center();
@@ -132,17 +180,15 @@ fn collide_circle_lcb(
     a: &ShapeCircle,
     b: &dyn LineChainBase,
     clearance: i32,
-    mut actual: Option<&mut i32>,
+    actual: Option<&mut i32>,
     location: Option<&mut V2>,
     mtv: Option<&mut V2>,
 ) -> bool {
-    let mut closest_dist = i32::MAX;
+    let mut closest = Closest::new(&actual, &location);
     let mut closest_mtv_dist = i32::MAX;
-    let mut nearest = V2::ZERO;
     let mut closest_mtv_seg: i32 = -1;
     if b.is_closed_base() && b.point_inside(a.center(), 0, false) {
-        nearest = a.center();
-        closest_dist = 0;
+        closest.touch(a.center());
         if mtv.is_some() {
             for s in 0..b.get_segment_count() {
                 let dist = b.get_segment(s as i32).distance(a.center());
@@ -153,36 +199,10 @@ fn collide_circle_lcb(
             }
         }
     } else {
-        let want_dist = actual.is_some() || location.is_some();
-        for s in 0..b.get_segment_count() {
-            let mut collision_dist = 0;
-            let mut pn = V2::ZERO;
-            if a.collide_seg(
-                &b.get_segment(s as i32),
-                clearance,
-                if want_dist { Some(&mut collision_dist) } else { None },
-                if location.is_some() { Some(&mut pn) } else { None },
-            ) {
-                if collision_dist < closest_dist {
-                    nearest = pn;
-                    closest_dist = collision_dist;
-                }
-                if closest_dist == 0 {
-                    break;
-                }
-                if actual.is_none() {
-                    break;
-                }
-            }
-        }
+        let segments = (0..b.get_segment_count()).map(|s| b.get_segment(s as i32));
+        closest.scan(segments, |seg, dist, at| a.collide_seg(seg, clearance, dist, at));
     }
-    if closest_dist == 0 || closest_dist < clearance {
-        if let Some(l) = location {
-            *l = nearest;
-        }
-        if let Some(act) = actual.as_deref_mut() {
-            *act = closest_dist;
-        }
+    if closest.report(clearance, actual, location) {
         if let Some(m) = mtv {
             let mut cmoved = *a;
             let mut f_total = V2::ZERO;
@@ -247,14 +267,11 @@ fn collide_lcb_lcb(
     debug_assert!(mtv.is_none());
     let a = a_ref.as_line_chain_base().expect("line chain base");
     let b = b_ref.as_line_chain_base().expect("line chain base");
-    let mut closest_dist = i32::MAX;
-    let mut nearest = V2::ZERO;
+    let mut closest = Closest::new(&actual, &location);
     if b.is_closed_base() && a.get_point_count() > 0 && b.point_inside(a.get_point(0), 0, false) {
-        closest_dist = 0;
-        nearest = a.get_point(0);
+        closest.touch(a.get_point(0));
     } else if a.is_closed_base() && b.get_point_count() > 0 && a.point_inside(b.get_point(0), 0, false) {
-        closest_dist = 0;
-        nearest = b.get_point(0);
+        closest.touch(b.get_point(0));
     } else {
         let mut a_segs = non_arc_segments(a);
         let mut b_segs = non_arc_segments(b);
@@ -266,11 +283,11 @@ fn collide_lcb_lcb(
             for b_seg in &b_segs {
                 let mut dist = 0;
                 if a_seg.collide(b_seg, clearance, if want_dist { Some(&mut dist) } else { None }) {
-                    if dist < closest_dist {
-                        nearest = a_seg.nearest_point_seg(b_seg);
-                        closest_dist = dist;
+                    if dist < closest.dist {
+                        closest.at = a_seg.nearest_point_seg(b_seg);
+                        closest.dist = dist;
                     }
-                    if closest_dist == 0 {
+                    if closest.dist == 0 {
                         break;
                     }
                     if actual.is_none() {
@@ -280,7 +297,7 @@ fn collide_lcb_lcb(
             }
         }
     }
-    if (actual.is_none() && location.is_none()) || closest_dist > 0 {
+    if (actual.is_none() && location.is_none()) || closest.dist > 0 {
         let shapes = [a_ref, b_ref];
         for ii in 0..2 {
             let Some(chain) = shapes[ii].as_line_chain_base().and_then(|c| c.as_line_chain()) else {
@@ -295,16 +312,7 @@ fn collide_lcb_lcb(
             }
         }
     }
-    if closest_dist == 0 || closest_dist < clearance {
-        if let Some(l) = location {
-            *l = nearest;
-        }
-        if let Some(act) = actual {
-            *act = closest_dist;
-        }
-        return true;
-    }
-    false
+    closest.report(clearance, actual, location)
 }
 
 fn collide_rect_lcb(
@@ -321,45 +329,14 @@ fn collide_rect_lcb(
     }
     debug_assert!(mtv.is_none());
     let b = b_ref.as_line_chain_base().expect("line chain base");
-    let mut closest_dist = i32::MAX;
-    let mut nearest = V2::ZERO;
+    let mut closest = Closest::new(&actual, &location);
     if b.is_closed_base() && b.point_inside(a.centre(), 0, false) {
-        nearest = a.centre();
-        closest_dist = 0;
+        closest.touch(a.centre());
     } else {
-        let want_dist = actual.is_some() || location.is_some();
-        for s in 0..b.get_segment_count() {
-            let mut collision_dist = 0;
-            let mut pn = V2::ZERO;
-            if a.collide_seg(
-                &b.get_segment(s as i32),
-                clearance,
-                if want_dist { Some(&mut collision_dist) } else { None },
-                if location.is_some() { Some(&mut pn) } else { None },
-            ) {
-                if collision_dist < closest_dist {
-                    nearest = pn;
-                    closest_dist = collision_dist;
-                }
-                if closest_dist == 0 {
-                    break;
-                }
-                if actual.is_none() {
-                    break;
-                }
-            }
-        }
+        let segments = (0..b.get_segment_count()).map(|s| b.get_segment(s as i32));
+        closest.scan(segments, |seg, dist, at| a.collide_seg(seg, clearance, dist, at));
     }
-    if closest_dist == 0 || closest_dist < clearance {
-        if let Some(l) = location {
-            *l = nearest;
-        }
-        if let Some(act) = actual {
-            *act = closest_dist;
-        }
-        return true;
-    }
-    false
+    closest.report(clearance, actual, location)
 }
 
 fn collide_segment_segment(
@@ -500,69 +477,16 @@ fn collide_arc_line_chain(
     mtv: Option<&mut V2>,
 ) -> bool {
     debug_assert!(mtv.is_none());
-    let mut closest_dist = i32::MAX;
-    let mut nearest = V2::ZERO;
+    let mut closest = Closest::new(&actual, &location);
     if b.is_closed() && b.point_inside(a.p0(), 0, false) {
-        closest_dist = 0;
-        nearest = a.p0();
+        closest.touch(a.p0());
     } else {
-        let want_dist = actual.is_some() || location.is_some();
-        let mut collision_dist = 0;
-        let mut pn = V2::ZERO;
-        for i in 0..b.segment_count() as usize {
-            if b.is_arc_segment(i) {
-                continue;
-            }
-            if a.collide_seg(
-                &b.get_segment(i as i32),
-                clearance,
-                if want_dist { Some(&mut collision_dist) } else { None },
-                if location.is_some() { Some(&mut pn) } else { None },
-            ) {
-                if collision_dist < closest_dist {
-                    nearest = pn;
-                    closest_dist = collision_dist;
-                }
-                if closest_dist == 0 {
-                    break;
-                }
-                if actual.is_none() {
-                    break;
-                }
-            }
-        }
-        for i in 0..b.arc_count() {
-            let arc = b.arc(i);
-            debug_assert!(arc.width() == 0);
-            if ShapeRef::Arc(a).collide(
-                &ShapeRef::Arc(arc),
-                clearance,
-                if want_dist { Some(&mut collision_dist) } else { None },
-                if location.is_some() { Some(&mut pn) } else { None },
-            ) {
-                if collision_dist < closest_dist {
-                    nearest = pn;
-                    closest_dist = collision_dist;
-                }
-                if closest_dist == 0 {
-                    break;
-                }
-                if actual.is_none() {
-                    break;
-                }
-            }
-        }
+        let segments = (0..b.segment_count()).filter(|&i| !b.is_arc_segment(i as usize)).map(|i| b.get_segment(i));
+        closest.scan(segments, |seg, dist, at| a.collide_seg(seg, clearance, dist, at));
+        let arcs = (0..b.arc_count()).map(|i| b.arc(i)).inspect(|arc| debug_assert!(arc.width() == 0));
+        closest.scan(arcs, |arc, dist, at| ShapeRef::Arc(a).collide(&ShapeRef::Arc(arc), clearance, dist, at));
     }
-    if closest_dist == 0 || closest_dist < clearance {
-        if let Some(l) = location {
-            *l = nearest;
-        }
-        if let Some(act) = actual {
-            *act = closest_dist;
-        }
-        return true;
-    }
-    false
+    closest.report(clearance, actual, location)
 }
 
 fn collide_arc_rect(
@@ -620,45 +544,14 @@ fn collide_arc_lcb(
         return collide_lcb_segment(b, &tmp, clearance, actual, location, mtv);
     }
     debug_assert!(mtv.is_none());
-    let mut closest_dist = i32::MAX;
-    let mut nearest = V2::ZERO;
+    let mut closest = Closest::new(&actual, &location);
     if b.is_closed_base() && b.point_inside(a.p0(), 0, false) {
-        closest_dist = 0;
-        nearest = a.p0();
+        closest.touch(a.p0());
     } else {
-        let want_dist = actual.is_some() || location.is_some();
-        for i in 0..b.get_segment_count() {
-            let mut collision_dist = 0;
-            let mut pn = V2::ZERO;
-            if a.collide_seg(
-                &b.get_segment(i as i32),
-                clearance,
-                if want_dist { Some(&mut collision_dist) } else { None },
-                if location.is_some() { Some(&mut pn) } else { None },
-            ) {
-                if collision_dist < closest_dist {
-                    nearest = pn;
-                    closest_dist = collision_dist;
-                }
-                if closest_dist == 0 {
-                    break;
-                }
-                if actual.is_none() {
-                    break;
-                }
-            }
-        }
+        let segments = (0..b.get_segment_count()).map(|s| b.get_segment(s as i32));
+        closest.scan(segments, |seg, dist, at| a.collide_seg(seg, clearance, dist, at));
     }
-    if closest_dist == 0 || closest_dist < clearance {
-        if let Some(l) = location {
-            *l = nearest;
-        }
-        if let Some(act) = actual {
-            *act = closest_dist;
-        }
-        return true;
-    }
-    false
+    closest.report(clearance, actual, location)
 }
 
 fn collide_arc_arc(

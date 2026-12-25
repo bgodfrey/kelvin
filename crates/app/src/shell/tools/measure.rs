@@ -72,11 +72,6 @@ impl Measure {
         self.origin_set
     }
 
-    #[cfg(test)]
-    pub fn ends(&self) -> (V2, V2) {
-        (self.origin, self.end)
-    }
-
     pub fn cancel(&mut self) {
         self.visible = false;
         self.origin_set = false;

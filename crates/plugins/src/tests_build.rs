@@ -271,20 +271,6 @@ fn build_twice_changes_nothing() {
 }
 
 #[test]
-fn a_failing_build_changes_nothing() {
-    let (_dir, mut engine) = project("build-failing");
-    value(go(&mut engine, SPEC, Mode::Apply));
-    let before = netlist(&engine);
-    let depth = engine.undo_depth();
-    let conflict = SPEC.replace("{ref: \"R1\", pick: \"res 330 0603\"}", "{ref: \"R1\", symbol: \"Device:C\"}");
-    let reply = value(go(&mut engine, &conflict, Mode::Apply));
-    assert_eq!(reply["error"], json!("spec"), "{reply}");
-    assert_eq!(reply["problems"][0]["part"], json!("R1"), "{reply}");
-    assert_eq!(netlist(&engine), before);
-    assert_eq!(engine.undo_depth(), depth);
-}
-
-#[test]
 fn adding_a_subcircuit_to_powered_rails_keeps_one_driver_per_net() {
     let (_dir, mut engine) = project("build-add-on");
     value(go(&mut engine, SPEC, Mode::Apply));

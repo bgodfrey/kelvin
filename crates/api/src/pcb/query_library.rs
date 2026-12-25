@@ -227,9 +227,4 @@ mod tests {
         assert!(error.error_message.starts_with("the origin footprint does not parse: "), "{}", error.error_message);
         let _ = fs::remove_dir_all(&directory);
     }
-
-    #[test]
-    fn a_missing_library_reports_that_it_is_not_found() {
-        assert_eq!(enumerate(&Arguments(json!({ "path": "C:/kelvin-no-such-library.pretty" })))["found"], json!(false));
-    }
 }

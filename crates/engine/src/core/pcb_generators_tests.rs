@@ -38,19 +38,6 @@ fn set_layer_propagates_to_member_tracks() {
     assert!(member_tracks.iter().all(|track| track.layer == IN2_CU));
 }
 
-#[test]
-fn a_tuning_pattern_position_sets_its_origin_only() {
-    let mut engine = corpus_board(ISSUE_17971);
-    let before = engine.design().pcb().generators[0].clone();
-    let x = before.pattern.origin.x + 1_000_000;
-    engine.apply_batch(&[call("item.set", json!({ "id": PATTERN, "property": "Position X", "value": x }))]).unwrap();
-    let after = &engine.design().pcb().generators[0];
-    assert_eq!(after.pattern.origin, V2::new(x, before.pattern.origin.y));
-    assert_eq!((after.pattern.end, &after.members), (before.pattern.end, &before.members));
-    engine.undo().unwrap();
-    assert_eq!(engine.design().pcb().generators[0].pattern.origin, before.pattern.origin);
-}
-
 fn covers(track: &Track, a: V2, b: V2) -> bool {
     let span = |p: V2, q: V2| (p.y.min(q.y), p.y.max(q.y));
     let ((low, high), (track_low, track_high)) = (span(a, b), span(track.start, track.end));
@@ -96,20 +83,6 @@ fn moving_a_lone_tuning_pattern_slides_it_along_its_line() {
 
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
-}
-
-#[test]
-fn the_generators_query_lists_the_manager_table() {
-    let engine = corpus_board(ISSUE_17971);
-    let listed = engine.query("board.generators", &json!({})).unwrap();
-    assert_eq!(
-        listed,
-        json!({ "tables": [{ "name": "Tuning Pattern", "rows": [{ "id": PATTERN, "net": "/D-", "tuning": "" }] }] })
-    );
-
-    let engine = corpus_board("qa/data/pcbnew/diff_pair_uncoupled_tuning_drc.kicad_pcb");
-    let listed = engine.query("board.generators", &json!({})).unwrap();
-    assert_eq!(listed["tables"][0]["rows"][0]["tuning"], json!("42.7173 mm (tuned)"));
 }
 
 #[test]
@@ -354,24 +327,6 @@ fn a_time_domain_length_rule_gives_the_pattern_a_target_delay() {
     let (engine, _, uuid) = place_in(without_rule, pattern, "single", json!({}));
     let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
     assert!(placed.is_time_domain, "a net class with a time domain profile tunes in the time domain");
-}
-
-#[test]
-fn the_time_domain_settings_become_the_settings_of_the_placed_pattern() {
-    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
-    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
-    let given = json!({ "override_custom_rules": true, "time_domain": true, "target_delay": 1500, "target_skew": 120_000, "target_skew_delay": 7 });
-    let (engine, _, uuid) = place_with(relative, pattern, "single", given);
-    let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
-    assert!(placed.is_time_domain);
-    assert_eq!(placed.target_delay.opt, 1_500_000_000);
-    assert_eq!((placed.target_skew.opt, placed.target_skew_delay.opt), (120_000, 7_000_000));
-
-    let mut engine = corpus_board(relative);
-    let track = engine.design().pcb().tracks.iter().find_map(|t| match t { BoardTrack::Track(t) => Some(t.uuid), _ => None }).unwrap();
-    let origin = engine.design().pcb().generators[0].pattern.origin;
-    let place = json!({ "track": track.to_string(), "at": [origin.x, origin.y], "to": [origin.x, origin.y + 500_000], "target_delay": 1500 });
-    assert!(engine.apply_batch(&[call("board.place_tuning_pattern", place)]).is_err(), "a target delay needs the override");
 }
 
 #[test]

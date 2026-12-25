@@ -5,8 +5,8 @@ use kelvin_engine::sch::annotate::{AnnotateAlgo, AnnotateOrder};
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use serde_json::{Value, json};
 
-use super::{current_sheet, on, text};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, save_app_settings, title_key, unchanged};
+use super::current_sheet;
+use crate::dialogs::{Button, Control, Dialog, Values, given, on, save_app_settings, text};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
@@ -36,16 +36,12 @@ pub static ANNOTATE: Dialog = Dialog {
     args,
     renamed: &[("reset", "options"), ("document", "scope"), ("page", "scope"), ("ids", "scope")],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Annotate",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
     closed,
+    ..Dialog::PLAIN
 };
 
 fn scope_args(values: &Values, form: &Form) -> Values {
@@ -65,11 +61,7 @@ fn scope_args(values: &Values, form: &Form) -> Values {
 fn args(values: &Values, form: &Form) -> Values {
     let reset = text(values, "options") == "reset";
     let mut args = scope_args(values, form);
-    for name in ["order", "method", "start_number"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["order", "method", "start_number"]));
     args.insert("reset".into(), json!(reset));
     args.insert("regroup_units".into(), json!(reset && on(values, "regroup_units")));
     args

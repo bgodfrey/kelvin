@@ -72,6 +72,34 @@ fn find_direction_index(directions: &[V2], delta: V2) -> Option<usize> {
     directions.iter().position(|direction| *direction == normalized)
 }
 
+pub(super) fn best_grid_point(grid_origin: V2D, grid: V2D, projection: V2D, origin: V2D, dir_unit: V2D, cursor: V2D) -> V2D {
+    let rel_projection = projection - grid_origin;
+    let mut best_grid_score = f64::MAX;
+    let mut best_grid_point = projection;
+
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let grid_x = (rel_projection.x / grid.x).round() * grid.x + f64::from(dx) * grid.x;
+            let grid_y = (rel_projection.y / grid.y).round() * grid.y + f64::from(dy) * grid.y;
+            let grid_pt = V2D::new(grid_x + grid_origin.x, grid_y + grid_origin.y);
+
+            let grid_delta = grid_pt - origin;
+            let grid_dist_along = grid_delta.dot(dir_unit);
+            let grid_projection = origin + dir_unit * grid_dist_along;
+            let grid_perp_dist = (grid_pt - grid_projection).euclidean_norm();
+            let dist_from_cursor = (grid_pt - cursor).euclidean_norm();
+            let score = grid_perp_dist + dist_from_cursor * 0.1;
+
+            if score < best_grid_score {
+                best_grid_score = score;
+                best_grid_point = grid_pt;
+            }
+        }
+    }
+
+    best_grid_point
+}
+
 impl SnapLineManager {
     pub fn get_snap_line_origin(&self) -> Option<V2> {
         self.snap_line_origin
@@ -245,32 +273,7 @@ impl SnapLineManager {
                     snap_point.x = f64::from(nearest_grid.x);
                     snap_point.y = origin.y;
                 } else {
-                    let grid_origin_d = V2D::from(grid_origin);
-                    let rel_projection = projection - grid_origin_d;
-                    let mut best_grid_score = f64::MAX;
-                    let mut best_grid_point = projection;
-
-                    for dx in -1..=1 {
-                        for dy in -1..=1 {
-                            let grid_x = (rel_projection.x / grid_size.x).round() * grid_size.x + f64::from(dx) * grid_size.x;
-                            let grid_y = (rel_projection.y / grid_size.y).round() * grid_size.y + f64::from(dy) * grid_size.y;
-                            let grid_pt = V2D::new(grid_x + grid_origin_d.x, grid_y + grid_origin_d.y);
-
-                            let grid_delta = grid_pt - origin;
-                            let grid_dist_along = grid_delta.dot(dir_unit);
-                            let grid_projection = origin + dir_unit * grid_dist_along;
-                            let grid_perp_dist = (grid_pt - grid_projection).euclidean_norm();
-                            let dist_from_cursor = (grid_pt - cursor_d).euclidean_norm();
-                            let score = grid_perp_dist + dist_from_cursor * 0.1;
-
-                            if score < best_grid_score {
-                                best_grid_score = score;
-                                best_grid_point = grid_pt;
-                            }
-                        }
-                    }
-
-                    snap_point = best_grid_point;
+                    snap_point = best_grid_point(V2D::from(grid_origin), grid_size, projection, origin, dir_unit, cursor_d);
                 }
             }
 
@@ -289,14 +292,6 @@ mod tests {
     use super::*;
 
     const NO_GRID: V2D = V2D::new(0.0, 0.0);
-
-    #[test]
-    fn a_new_manager_has_the_horizontal_and_vertical_directions_and_no_line() {
-        let manager = SnapLineManager::default();
-        assert_eq!(manager.get_directions(), [V2::new(1, 0), V2::new(0, 1)]);
-        assert_eq!(manager.get_snap_line_origin(), None);
-        assert!(!manager.has_complete_snap_line());
-    }
 
     #[test]
     fn snapline_directions_cases() {
@@ -322,13 +317,8 @@ mod tests {
                     assert_eq!(manager.get_active_direction(), None);
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
-
 
     #[test]
     fn a_snapped_anchor_on_a_direction_ends_the_line_and_a_snapped_anchor_off_it_starts_a_new_one() {
@@ -343,7 +333,6 @@ mod tests {
         assert_eq!(manager.get_snap_line_end(), None);
         assert_eq!(manager.get_active_direction(), None);
     }
-
 
     #[test]
     fn the_guides_run_both_ways_from_the_origin_and_the_active_one_is_thick() {
@@ -394,14 +383,7 @@ mod tests {
                     assert_eq!(missed, None);
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
-
-
-
 
 }

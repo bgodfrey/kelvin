@@ -34,7 +34,7 @@ use crate::pcb::zone_fill::items::table_to_polygon;
 
 use super::super::pns_arc::Arc;
 use super::super::pns_hole::Hole;
-use super::super::pns_item::{BoardItemKind, BoardItemRef, MK_LOCKED};
+use super::super::pns_item::{BoardItemKind, BoardItemRef, ItemBase, MK_LOCKED};
 use super::super::pns_layerset::PnsLayerRange;
 use super::super::pns_node::{NodeId, RuleResolver, World};
 use super::super::pns_segment::Segment;
@@ -192,30 +192,27 @@ impl KicadIface<'_> {
         solids
     }
 
-    fn sync_track(&self, track: &Track) -> Segment {
-        let mut segment = Segment::new(Seg::new(track.start, track.end), net_handle(track.net));
-        segment.set_width(track.width);
-        segment.base.set_layer(self.pns_layer(track.layer));
+    fn sync_track_base(&self, track: &Track, base: &mut ItemBase) {
+        base.set_layer(self.pns_layer(track.layer));
         let mut parent = self.parent_ref(track.uuid, BoardItemKind::Other, track.layer, Some(track.net));
         parent.has_solder_mask = track.has_solder_mask;
         parent.local_solder_mask_margin = track.local_solder_mask_margin;
-        segment.base.set_parent(Some(parent));
+        base.set_parent(Some(parent));
         if track.locked || self.is_generator_member(track.uuid) {
-            segment.base.mark(MK_LOCKED);
+            base.mark(MK_LOCKED);
         }
+    }
+
+    fn sync_track(&self, track: &Track) -> Segment {
+        let mut segment = Segment::new(Seg::new(track.start, track.end), net_handle(track.net));
+        segment.set_width(track.width);
+        self.sync_track_base(track, &mut segment.base);
         segment
     }
 
     fn sync_arc(&self, track: &Track, mid: V2) -> Arc {
         let mut arc = Arc::new(ShapeArc::new(track.start, mid, track.end, track.width), net_handle(track.net));
-        arc.base.set_layer(self.pns_layer(track.layer));
-        let mut parent = self.parent_ref(track.uuid, BoardItemKind::Other, track.layer, Some(track.net));
-        parent.has_solder_mask = track.has_solder_mask;
-        parent.local_solder_mask_margin = track.local_solder_mask_margin;
-        arc.base.set_parent(Some(parent));
-        if track.locked || self.is_generator_member(track.uuid) {
-            arc.base.mark(MK_LOCKED);
-        }
+        self.sync_track_base(track, &mut arc.base);
         arc
     }
 

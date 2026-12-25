@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::common::parse_int;
-use super::sch_parser::{extract_section_name, first_byte, font_line, is_section_marker, quoted_name, trim_start_blank, PadsSchParser};
+use super::sch_parser::{extract_section_name, first_byte, font_line, is_section_marker, quoted_name, section_end, trim_start_blank, PadsSchParser};
 use super::sch_types::*;
 use super::stream::Iss;
 
@@ -139,16 +139,8 @@ impl PadsSchParser {
     }
 
     pub(super) fn parse_section_offpagerefs(&mut self, lines: &[String], start_line: usize) -> usize {
-        let mut i = start_line + 1;
-        while i < lines.len() {
-            let line = lines[i].as_str();
-            if line.is_empty() {
-                i += 1;
-                continue;
-            }
-            if is_section_marker(line) {
-                return i - 1;
-            }
+        let end = section_end(lines, start_line);
+        for line in lines[start_line + 1..=end].iter().filter(|line| !line.is_empty()) {
             if line.starts_with("@@@O") {
                 let mut opc = OffPageConnector::default();
                 let mut iss = Iss::new(line);
@@ -168,22 +160,13 @@ impl PadsSchParser {
                 opc.source_sheet = self.current_sheet;
                 self.off_page_connectors.push(opc);
             }
-            i += 1;
         }
-        lines.len() - 1
+        end
     }
 
     pub(super) fn parse_section_tiedots(&mut self, lines: &[String], start_line: usize) -> usize {
-        let mut i = start_line + 1;
-        while i < lines.len() {
-            let line = lines[i].as_str();
-            if line.is_empty() {
-                i += 1;
-                continue;
-            }
-            if is_section_marker(line) {
-                return i - 1;
-            }
+        let end = section_end(lines, start_line);
+        for line in lines[start_line + 1..=end].iter().filter(|line| !line.is_empty()) {
             if line.starts_with("@@@D") {
                 let mut dot = TiedDot::default();
                 let mut iss = Iss::new(line);
@@ -198,9 +181,8 @@ impl PadsSchParser {
                 dot.sheet_number = self.current_sheet;
                 self.tied_dots.push(dot);
             }
-            i += 1;
         }
-        lines.len() - 1
+        end
     }
 
     pub(super) fn parse_section_connection(&mut self, lines: &[String], start_line: usize) -> usize {
@@ -222,17 +204,15 @@ impl PadsSchParser {
                         }
                         let endpoints: Vec<String> = signal.wires.iter().flat_map(|w| [w.endpoint_a.clone(), w.endpoint_b.clone()]).collect();
                         for ep in endpoints {
-                            if let Some(dot_pos) = ep.find('.') {
-                                if !ep.contains("@@@") {
-                                    let conn = PinConnection {
-                                        reference: ep[..dot_pos].to_string(),
-                                        pin_number: ep[dot_pos + 1..].to_string(),
-                                        sheet_number: self.current_sheet,
-                                    };
-                                    let found = signal.connections.iter().any(|existing| existing.reference == conn.reference && existing.pin_number == conn.pin_number);
-                                    if !found {
-                                        signal.connections.push(conn);
-                                    }
+                            if let Some(dot_pos) = ep.find('.') && !ep.contains("@@@") {
+                                let conn = PinConnection {
+                                    reference: ep[..dot_pos].to_string(),
+                                    pin_number: ep[dot_pos + 1..].to_string(),
+                                    sheet_number: self.current_sheet,
+                                };
+                                let found = signal.connections.iter().any(|existing| existing.reference == conn.reference && existing.pin_number == conn.pin_number);
+                                if !found {
+                                    signal.connections.push(conn);
                                 }
                             }
                         }
@@ -249,16 +229,8 @@ impl PadsSchParser {
     }
 
     pub(super) fn parse_section_netnames(&mut self, lines: &[String], start_line: usize) -> usize {
-        let mut i = start_line + 1;
-        while i < lines.len() {
-            let line = lines[i].as_str();
-            if line.is_empty() {
-                i += 1;
-                continue;
-            }
-            if is_section_marker(line) {
-                return i - 1;
-            }
+        let end = section_end(lines, start_line);
+        for line in lines[start_line + 1..=end].iter().filter(|line| !line.is_empty()) {
             let mut label = NetnameLabel::default();
             let mut iss = Iss::new(line);
             iss.word(&mut label.net_name);
@@ -278,9 +250,8 @@ impl PadsSchParser {
                 label.font_name = name;
             }
             self.net_name_labels.push(label);
-            i += 1;
         }
-        lines.len() - 1
+        end
     }
 
     pub fn get_symbol_def(&self, name: &str) -> Option<&SymbolDef> {
@@ -421,10 +392,8 @@ fn parse_gate_blocks(lines: &[String], mut i: usize, pt: &mut ParttypeDef, is_sp
                     if fields.len() >= 2 {
                         pin.swap_group = parse_int(&fields[1], 0);
                     }
-                    if fields.len() >= 3 {
-                        if let Some(byte) = first_byte(&fields[2]) {
-                            pin.pin_type = byte;
-                        }
+                    if fields.len() >= 3 && let Some(byte) = first_byte(&fields[2]) {
+                        pin.pin_type = byte;
                     }
                     if fields.len() >= 4 {
                         pin.pin_name = fields[3].clone();
@@ -590,13 +559,11 @@ fn parse_part_placement(lines: &[String], start_line: usize, part: &mut PartPlac
     }
 
     let sep_pos = refdes.rfind('-').or_else(|| refdes.rfind('.'));
-    if let Some(sep_pos) = sep_pos {
-        if sep_pos + 1 < refdes.len() {
-            let gate_letter = refdes.as_bytes()[sep_pos + 1];
-            if gate_letter.is_ascii_alphabetic() && part.gate_index == 0 {
-                part.gate_index = gate_letter.to_ascii_uppercase() as i32 - b'A' as i32;
-                part.gate_number = part.gate_index + 1;
-            }
+    if let Some(sep_pos) = sep_pos && sep_pos + 1 < refdes.len() {
+        let gate_letter = refdes.as_bytes()[sep_pos + 1];
+        if gate_letter.is_ascii_alphabetic() && part.gate_index == 0 {
+            part.gate_index = gate_letter.to_ascii_uppercase() as i32 - b'A' as i32;
+            part.gate_number = part.gate_index + 1;
         }
     }
 
@@ -704,12 +671,10 @@ fn parse_part_fonts_and_attributes(lines: &[String], i: &mut usize, part: &mut P
             break;
         }
         let val_line = lines[*i].as_str();
-        if val_line.len() > 2 && val_line.starts_with('"') {
-            if let Some(close_q) = val_line[1..].find('"').map(|p| p + 1) {
-                let attr_name = val_line[1..close_q].to_string();
-                let attr_value = if close_q + 1 < val_line.len() { trim_start_blank(&val_line[close_q + 1..]).to_string() } else { String::new() };
-                part.attr_overrides.insert(attr_name, attr_value);
-            }
+        if val_line.len() > 2 && val_line.starts_with('"') && let Some(close_q) = val_line[1..].find('"').map(|p| p + 1) {
+            let attr_name = val_line[1..close_q].to_string();
+            let attr_value = if close_q + 1 < val_line.len() { trim_start_blank(&val_line[close_q + 1..]).to_string() } else { String::new() };
+            part.attr_overrides.insert(attr_name, attr_value);
         }
         *i += 1;
         d += 1;
@@ -778,13 +743,11 @@ fn parse_signal_def(lines: &[String], start_line: usize, signal: &mut SchSignal)
     if signal.flags2 == 1 && i < lines.len() {
         let func_line = lines[i].as_str();
         if func_line.contains("\"FUNCTION\"") || func_line.starts_with("FUNCTION") {
-            if let Some(q_start) = func_line.find('"') {
-                if let Some(q_end) = func_line[q_start + 1..].find('"').map(|p| p + q_start + 1) {
-                    let after = &func_line[q_end + 1..];
-                    let trimmed = trim_start_blank(after);
-                    if !trimmed.is_empty() {
-                        signal.function = trimmed.to_string();
-                    }
+            if let Some(q_start) = func_line.find('"') && let Some(q_end) = func_line[q_start + 1..].find('"').map(|p| p + q_start + 1) {
+                let after = &func_line[q_end + 1..];
+                let trimmed = trim_start_blank(after);
+                if !trimmed.is_empty() {
+                    signal.function = trimmed.to_string();
                 }
             }
             i += 1;

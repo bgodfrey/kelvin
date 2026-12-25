@@ -818,16 +818,8 @@ impl SchParser {
         field.text.v_align = if flip { VAlign::Top } else { VAlign::Bottom };
         field.text.h_align = h_align(halign);
         if flip && (angle == 90.0 || angle == 270.0) {
-            field.text.v_align = match field.text.v_align {
-                VAlign::Bottom => VAlign::Top,
-                VAlign::Top => VAlign::Bottom,
-                other => other,
-            };
-            field.text.h_align = match field.text.h_align {
-                HAlign::Right => HAlign::Left,
-                HAlign::Left => HAlign::Right,
-                other => other,
-            };
+            field.text.v_align = field.text.v_align.flipped();
+            field.text.h_align = field.text.h_align.flipped();
             if flag_typename == "part_netLabel_Bar" {
                 field.text.v_align = VAlign::Center;
             }

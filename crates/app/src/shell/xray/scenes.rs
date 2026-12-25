@@ -71,7 +71,7 @@ pub fn stale(s: &mut State) {
     open(s);
     let track = s.engine.as_ref().and_then(|engine| engine.design().pcb().tracks.iter().find_map(|track| if let BoardTrack::Track(t) = track { Some(t.uuid.to_string()) } else { None }));
     if let Some(id) = track {
-        s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": [id] }) });
+        s.run_command("item.delete", serde_json::json!({ "ids": [id] }));
         s.ui.toasts.clear();
     }
     s.finish_board_rebuild();

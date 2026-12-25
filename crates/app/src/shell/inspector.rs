@@ -3,8 +3,6 @@ pub mod color;
 mod edit;
 mod held;
 #[cfg(test)]
-mod gate;
-#[cfg(test)]
 mod item_dialog_tests;
 mod members;
 mod navigator;
@@ -19,7 +17,7 @@ use kelvin_engine::properties::Display;
 use kelvin_engine::properties::units::{get_text, message_text_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
-pub use edit::{Draft, Popup};
+pub use edit::Draft;
 pub use held::Held;
 pub use navigator::{navigator, navigator_room};
 pub(super) use members::breadcrumb;
@@ -422,7 +420,7 @@ fn selected_group(s: &State) -> Option<(usize, kelvin_engine::geom::V2)> {
         }
         View::Footprint => s.footprint_editor.board.as_ref().and_then(|board| board.groups.iter().find(|group| group.uuid == id)).map(|group| group.members.len())?,
         View::Board => {
-            let board = &s.engine.as_ref()?.design().board.as_ref()?.1;
+            let board = s.board()?;
             board.groups.iter().find(|group| group.uuid == id).map(|group| group.members.len())?
         }
         _ => return None,

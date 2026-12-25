@@ -193,7 +193,7 @@ fn test_text_vars(run: &mut DrcRun) {
     if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
         return;
     }
-    for item in build_draw_items(sheet, &pcb.sheet_page_info(), &pcb.sheet_title_block(), &sheet_context(pcb)) {
+    for item in build_draw_items(sheet, &pcb.sheet_page_info(), &pcb.title_block, &sheet_context(pcb)) {
         if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
             break;
         }

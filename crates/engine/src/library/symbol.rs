@@ -12,7 +12,7 @@ use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
-use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinShape, PinType, PowerKind, SymbolLib, str_num_cmp_ignore_case};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, SymbolLib, str_num_cmp_ignore_case};
 use crate::sch::parse_symbol_lib;
 
 use super::pattern::SearchTerm;

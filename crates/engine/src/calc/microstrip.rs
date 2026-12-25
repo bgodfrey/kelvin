@@ -110,11 +110,7 @@ impl Microstrip {
     }
 
     fn output(&self, synthesis: bool) -> MicrostripOutput {
-        let (hi, lo) = if synthesis {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis);
         MicrostripOutput {
             z0_ohm: self.z0,
             angle_rad: self.ang_l,

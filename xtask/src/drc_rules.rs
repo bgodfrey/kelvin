@@ -4,12 +4,14 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::pcb::drc::registry::ported_codes;
 use serde_json::Value;
 
 use super::drc::{drop_capped_threaded, markers, one_sided, pair_co_located_ties, stored_uuids, type_of};
+
+use crate::fs_util::{kicad_ref, oracle_root};
 
 const FIXTURES: &str = "xtask/fixtures/drc-rules";
 
@@ -140,8 +142,8 @@ fn all_types(report: &Value) -> BTreeMap<String, usize> {
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let oracle_dir = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("drc-rules");
+    let ref_root = kicad_ref();
+    let oracle_dir = oracle_root().join("drc-rules");
     let work_root = super::tmp_root().join(super::run_name("drc-rules"));
     fs::create_dir_all(&oracle_dir).expect("create the oracle directory");
     let types: BTreeSet<String> = ported_codes().into_iter().map(|code| code.settings_key().to_string()).collect();

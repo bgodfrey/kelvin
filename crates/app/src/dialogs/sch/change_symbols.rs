@@ -3,8 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use super::{on, text};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, given, on, text};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form, Pick};
 
@@ -90,16 +89,11 @@ pub static UPDATE_SYMBOLS: Dialog = Dialog {
     args,
     renamed: &[("ids", "scope")],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load: selected_first,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static CHANGE_SYMBOLS: Dialog = Dialog {
@@ -111,16 +105,11 @@ pub static CHANGE_SYMBOLS: Dialog = Dialog {
     args,
     renamed: &[("ids", "scope")],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Change",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load: selected_first,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn selected_first(s: &State, form: &mut Form) {
@@ -179,11 +168,7 @@ fn args(values: &Values, form: &Form) -> Values {
     let named: Vec<&str> = values.get("user_field_names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     fields.extend(named);
     args.insert("fields".into(), json!(fields));
-    for name in OPTIONS {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, OPTIONS));
     args
 }
 

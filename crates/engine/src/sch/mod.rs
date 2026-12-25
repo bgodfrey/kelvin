@@ -27,7 +27,6 @@ pub mod label;
 pub mod legacy_lib;
 mod lib_read;
 pub mod lib_symbol;
-pub mod line_hop;
 pub mod plot;
 pub mod point_editor;
 pub mod point_editor_table;
@@ -56,7 +55,6 @@ pub mod variants;
 pub mod wires;
 mod write;
 
-pub use write::line_style_token;
 
 pub use lib_read::parse_symbol_lib;
 pub use lib_symbol::{LibSymbol, SymbolLib};

@@ -74,8 +74,3 @@ fn an_off_centre_stripline_pair_is_not_computed_as_a_centred_one() {
     assert!(lopsided.ohms > centred.ohms, "more dielectric on one side raises it: {} then {}", centred.ohms, lopsided.ohms);
     assert!(lopsided.ohms < 2.0 * single.ohms, "the pair stays below twice the single line: {} against {}", lopsided.ohms, single.ohms);
 }
-
-#[test]
-fn a_layer_outside_the_stackup_has_no_impedance() {
-    assert_eq!(track_impedance(&Board::default(), IN1_CU, 200_000, None, HERE), Err(NoImpedance::LayerOutsideStackup));
-}

@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::font::{get_font, Glyph, Metrics};
+use crate::font::get_font;
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ErrorLoc;
@@ -20,6 +20,7 @@ use crate::pcb::text_polygons::{attributes, text_to_poly_set};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_90};
 use crate::pcb::units::ki_round;
 
+use super::super::layer_items::{text_parts, TextPart};
 use super::super::hash_eda::{pad_key, shape_key, HASH_POS, REL_COORD};
 use super::xml::NodeId;
 use super::Ipc2581Writer;
@@ -105,10 +106,7 @@ impl Ipc2581Writer<'_> {
         }
     }
 
-    fn push_text_points(&mut self, text_node: NodeId, points: &mut VecDeque<V2>, stroke_width: i32) {
-        if points.len() < 2 {
-            return;
-        }
+    fn add_text_strokes(&mut self, text_node: NodeId, points: &VecDeque<V2>, stroke_width: i32) {
         let line = if points.len() < 3 {
             let line = self.append_node(text_node, "Line");
             self.add_xy(line, points[0], Some(("startX", "startY")));
@@ -122,7 +120,6 @@ impl Ipc2581Writer<'_> {
             line
         };
         self.add_line_desc(line, stroke_width, LineStyle::Solid, false);
-        points.clear();
     }
 
     pub(super) fn add_text(&mut self, node: NodeId, text: &EdaText, shown: &str, rotation: EdaAngle) {
@@ -130,60 +127,20 @@ impl Ipc2581Writer<'_> {
         let mut attrs = attributes(text, rotation);
         attrs.stroke_width = text.effective_pen_width();
         attrs.multiline = false;
-        let stroke_width = attrs.stroke_width;
         let text_node = self.append_node(node, "UserSpecial");
-        let mut points: VecDeque<V2> = VecDeque::new();
-        for glyph in font.draw(shown, text.pos, V2::ZERO, &attrs, &Metrics::DEFAULT) {
-            match &glyph {
-                Glyph::Stroke(_) => {
-                    for segment in glyph.stroke_segments() {
-                        let (p1, p2) = (segment.start, segment.end);
-                        if points.is_empty() {
-                            points.push_back(p1);
-                            points.push_back(p2);
-                        } else if Some(&p1) == points.back() {
-                            points.push_back(p2);
-                        } else if Some(&p2) == points.front() {
-                            points.push_front(p1);
-                        } else if Some(&p1) == points.front() {
-                            points.push_front(p2);
-                        } else if Some(&p2) == points.back() {
-                            points.push_back(p1);
-                        } else {
-                            self.push_text_points(text_node, &mut points, stroke_width);
-                            points.push_back(p1);
-                            points.push_back(p2);
-                        }
-                    }
-                }
-                Glyph::Outline(outline) => {
-                    let mut glyph_set = ShapePolySet::new();
-                    for polygon in &outline.polygons {
-                        let mut chains = vec![ShapeLineChain::from_points(&polygon.outline, true)];
-                        chains.extend(polygon.holes.iter().map(|hole| ShapeLineChain::from_points(hole, true)));
-                        glyph_set.add_polygon(&chains);
-                    }
-                    if glyph_set.has_holes() {
-                        glyph_set.fracture(true);
-                    }
-                    for index in 0..glyph_set.outline_count() {
-                        let chain = glyph_set.coutline(index).clone();
-                        if chain.point_count() < 3 {
-                            continue;
-                        }
-                        let outline_node = self.append_node(text_node, "Outline");
-                        let poly_node = self.append_node(outline_node, "Polygon");
-                        self.add_line_desc(outline_node, 0, LineStyle::Solid, false);
-                        let pts = chain.cpoints();
-                        let begin = self.append_node(poly_node, "PolyBegin");
-                        self.add_xy(begin, pts[0], None);
-                        self.add_step_run(poly_node, pts);
-                    }
+        for part in text_parts(&font, shown, text.pos, &attrs) {
+            match part {
+                TextPart::Strokes(points) => self.add_text_strokes(text_node, &points, attrs.stroke_width),
+                TextPart::Outline(chain) => {
+                    let outline_node = self.append_node(text_node, "Outline");
+                    let poly_node = self.append_node(outline_node, "Polygon");
+                    self.add_line_desc(outline_node, 0, LineStyle::Solid, false);
+                    let pts = chain.cpoints();
+                    let begin = self.append_node(poly_node, "PolyBegin");
+                    self.add_xy(begin, pts[0], None);
+                    self.add_step_run(poly_node, pts);
                 }
             }
-        }
-        if !points.is_empty() {
-            self.push_text_points(text_node, &mut points, stroke_width);
         }
         if !self.doc.has_children(text_node) {
             self.doc.remove_child(node, text_node);

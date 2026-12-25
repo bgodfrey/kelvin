@@ -632,11 +632,9 @@ impl Workbook {
                 add_row(&mut self.cursor_formats[slot], id.to_string(), signal.clone(), units, (*x, *y));
             }
         }
-        if let (Some(first), Some(second)) = (cursors.get(&1), cursors.get(&2)) {
-            if first.1 == second.1 {
-                let signal = if first.0 == second.0 { format!("{}[2 - 1]", second.0) } else { format!("{} - {}", second.0, first.0) };
-                add_row(&mut self.cursor_formats[2], "Diff".to_string(), signal, first.1, (second.2 - first.2, second.3 - first.3));
-            }
+        if let (Some(first), Some(second)) = (cursors.get(&1), cursors.get(&2)) && first.1 == second.1 {
+            let signal = if first.0 == second.0 { format!("{}[2 - 1]", second.0) } else { format!("{} - {}", second.0, first.0) };
+            add_row(&mut self.cursor_formats[2], "Diff".to_string(), signal, first.1, (second.2 - first.2, second.3 - first.3));
         }
         for (id, (signal, units, x, y)) in cursors.iter().filter(|(id, _)| **id >= 3) {
             add_row(&mut self.cursor_formats[*id as usize], id.to_string(), signal.clone(), units, (*x, *y));

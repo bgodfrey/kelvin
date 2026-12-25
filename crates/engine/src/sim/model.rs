@@ -277,13 +277,6 @@ impl SimModel {
         }
     }
 
-    pub fn create_with_base(base: Option<&Arc<SimModel>>, pins: &[String]) -> SimModel {
-        let model_type = base.map_or(Type::None, |b| b.get_type());
-        let mut model = SimModel::create_from_base(base, model_type);
-        let _ = model.read_data_fields(None, None, 0, pins);
-        model
-    }
-
     pub fn create_with_base_and_fields(
         base: Option<&Arc<SimModel>>,
         pins: &[String],
@@ -667,13 +660,6 @@ impl SimModel {
         match &self.base_model {
             Some(base) if matches!(base.kind, Kind::Subckt) => base.subckt_spice_code(),
             _ => String::new(),
-        }
-    }
-
-    pub fn raw_spice_source(&self) -> String {
-        match &self.base_model {
-            Some(base) => base.raw_spice_source(),
-            None => self.spice_code.clone(),
         }
     }
 

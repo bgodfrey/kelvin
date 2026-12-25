@@ -13,10 +13,6 @@ use crate::cli::Outcome;
 pub const USAGE: &str = "usage: kelvin pcb plot --output FILE --layers LAYER[,LAYER...] [--single-layer] [--no-kicad-version] [--sheet-name NAME] [--sheet-path PATH] \
                      [--color-mode on|off] [--script FILE] [--variant NAME] [--set OPTION=VALUE]... BOARD";
 
-fn failure(message: String) -> Outcome {
-    Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 fn flag(value: &str) -> Result<bool, String> {
     match value {
         "true" | "1" => Ok(true),
@@ -107,24 +103,24 @@ pub fn run(args: &[String]) -> Outcome {
             _ => Err(format!("unknown argument {arg}\n{USAGE}")),
         };
         if let Err(message) = taken {
-            return failure(message);
+            return Outcome::failed(1, message);
         }
     }
-    let (Some(output), Some(layers), Some(board)) = (output, layers, board) else { return failure(USAGE.to_string()) };
+    let (Some(output), Some(layers), Some(board)) = (output, layers, board) else { return Outcome::failed(1, USAGE) };
     let mut reporter = Reporter::default();
-    let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
+    let Some(loaded) = get_board(&board, &mut reporter) else { return Outcome::failed(1, format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
     let layers = convert_layer_arg(&layers, &loaded.board, &mut reporter);
     let request = ControllerPlot { layers: &layers, single_layer, sheet_name: &sheet_name, sheet_path: &sheet_path, color_mode, kicad_version };
     if let Some(script) = script {
         let ops = std::fs::read_to_string(&script).map_err(|error| error.to_string()).and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).map_err(|error| error.to_string()));
         return match ops.and_then(|ops| run_script(&loaded, &variant, &opts, &request, &ops, Path::new(&output))) {
-            Ok(results) => Outcome { stdout: serde_json::to_string(&results).unwrap_or_default(), ..Outcome::default() },
-            Err(message) => failure(message),
+            Ok(results) => Outcome::said(serde_json::to_string(&results).unwrap_or_default()),
+            Err(message) => Outcome::failed(1, message),
         };
     }
     match plot_controller_layers(&loaded, &variant, &opts, &request, Path::new(&output)) {
         Ok(()) => Outcome::default(),
-        Err(message) => failure(message),
+        Err(message) => Outcome::failed(1, message),
     }
 }
 
@@ -135,7 +131,7 @@ pub fn run_drill(args: &[String]) -> Outcome {
         match arg.as_str() {
             "--drill-offset" => {
                 let Some((x, y)) = args.next().and_then(|text| text.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) else {
-                    return failure("--drill-offset needs X,Y in nanometres".into());
+                    return Outcome::failed(1, "--drill-offset needs X,Y in nanometres");
                 };
                 offset = Some((x, y));
             }

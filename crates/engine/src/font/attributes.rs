@@ -40,18 +40,56 @@ impl TextStyle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum HAlign {
-    Left,
-    Center,
-    Right,
+    #[default]
+    Left = -1,
+    Center = 0,
+    Right = 1,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+impl HAlign {
+    pub fn from_value(value: i32) -> HAlign {
+        match value {
+            -1 => HAlign::Left,
+            1 => HAlign::Right,
+            _ => HAlign::Center,
+        }
+    }
+
+    pub fn flipped(self) -> HAlign {
+        match self {
+            HAlign::Left => HAlign::Right,
+            HAlign::Center => HAlign::Center,
+            HAlign::Right => HAlign::Left,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum VAlign {
-    Top,
-    Center,
-    Bottom,
+    Top = -1,
+    #[default]
+    Center = 0,
+    Bottom = 1,
+}
+
+impl VAlign {
+    pub fn from_value(value: i32) -> VAlign {
+        match value {
+            -1 => VAlign::Top,
+            1 => VAlign::Bottom,
+            _ => VAlign::Center,
+        }
+    }
+
+    pub fn flipped(self) -> VAlign {
+        match self {
+            VAlign::Top => VAlign::Bottom,
+            VAlign::Center => VAlign::Center,
+            VAlign::Bottom => VAlign::Top,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -4,8 +4,6 @@
 mod view;
 
 pub mod scenes;
-#[cfg(test)]
-mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

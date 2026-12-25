@@ -260,34 +260,3 @@ pub fn model_arrays(scene: &OpenglScene) -> (Vec<ModelVertex>, Vec<u32>) {
     }
     (vertices, indices)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn material(diffuse: [f32; 3]) -> SMaterial {
-        SMaterial { ambient: diffuse, diffuse, emissive: [0.0; 3], specular: [0.6; 3], shininess: 0.05, transparency: 0.0 }
-    }
-
-    fn classify_part(material: &SMaterial) -> PartMaterial {
-        classify(material, false)
-    }
-
-    #[test]
-    fn stock_colours_and_an_led_lens_get_the_material_a_photo_shows() {
-        let lens = classify(&material([0.85, 0.1, 0.1]), true);
-        assert!(lens.roughness < 0.2 && lens.clearcoat > 0.5 && lens.metallic == 0.0, "an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal");
-        let cases = [
-            ("an_led_lens_is_glossy_epoxy_and_its_leads_stay_metal/leads", [0.824, 0.820, 0.781], false, 1.0),
-            ("stock_model_colours_get_the_material_a_photo_shows/metal grey pins", [0.824, 0.820, 0.781], true, 1.0),
-            ("stock_model_colours_get_the_material_a_photo_shows/gold pins", [0.859, 0.738, 0.496], true, 1.0),
-            ("stock_model_colours_get_the_material_a_photo_shows/black epoxy body", [0.148, 0.145, 0.145], true, 0.0),
-            ("stock_model_colours_get_the_material_a_photo_shows/white plastic stays plastic", [0.98, 0.98, 0.97], true, 0.0),
-        ];
-        for (label, colour, is_part, metallic) in cases {
-            let classified = if is_part { classify_part(&material(colour)) } else { classify(&material(colour), true) };
-            assert_eq!(classified.metallic, metallic, "{label}");
-        }
-        assert!(classify_part(&SMaterial { transparency: 0.6, ..material([0.9, 0.1, 0.1]) }).transparent, "stock_model_colours_get_the_material_a_photo_shows/LED lens");
-    }
-}

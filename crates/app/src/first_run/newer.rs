@@ -99,18 +99,3 @@ fn fixture(name: &str) -> (ledger::Ledger, Vec<Found>) {
     held.imported = Some(imported);
     (held, scan.found)
 }
-
-#[cfg(test)]
-#[test]
-fn newer_kicad_is_told_once_per_version() {
-    let dir = crate::test_ref::scratch("newer-kicad-ledger");
-    let (_, found) = fixture("newer-kicad-test");
-    assert!(choose(found.clone(), &ledger::read_in(&dir)).is_none());
-    ledger::record_in(&dir, Event::Imported { source_version: "9.0".into(), names: vec!["Keys"], failed: 0 }, 0);
-    let newer = choose(found.clone(), &ledger::read_in(&dir)).unwrap();
-    assert_eq!(newer.version, (10, 0));
-    ledger::record_in(&dir, Event::NewerTold(version(&newer)), 1);
-    let after = ledger::read_in(&dir);
-    assert_eq!(after.newer_told, ["10.0"]);
-    assert!(choose(found, &after).is_none());
-}

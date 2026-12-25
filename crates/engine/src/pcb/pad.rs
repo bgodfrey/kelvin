@@ -58,10 +58,6 @@ pub struct Pad {
 }
 
 impl Pad {
-    pub fn is_entered(&self) -> bool {
-        self.entered
-    }
-
     pub fn new(fp_pos: V2, board_copper_layers: i32) -> Pad {
         let mut padstack = Padstack::new();
         padstack.copper_layer_mut(F_CU).shape.size = V2 { x: mils_to_iu(60.0), y: mils_to_iu(60.0) };
@@ -303,10 +299,7 @@ impl Parser<'_> {
                         return Err(self.lx.expecting(") or angle value"));
                     }
                 }
-                "rect_delta" => {
-                    pad.padstack.copper_layer_mut(F_CU).shape.trapezoid_delta_size = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
+                "rect_delta" => pad.padstack.copper_layer_mut(F_CU).shape.trapezoid_delta_size = self.closing(Self::parse_xy_values)?,
                 "drill" => {
                     let mut have_width = false;
                     let mut drill = pad.padstack.drill.size;
@@ -371,45 +364,27 @@ impl Parser<'_> {
                     }
                     self.need_right()?;
                 }
-                "pinfunction" => {
-                    self.lx.need_symbol_or_number()?;
-                    pad.pin_function = self.text();
-                    self.need_right()?;
-                }
-                "pintype" => {
-                    self.lx.need_symbol_or_number()?;
-                    pad.pin_type = self.text();
-                    self.need_right()?;
-                }
-                "die_length" => {
-                    pad.pad_to_die_length = self.parse_board_units("die_length")?;
-                    self.need_right()?;
-                }
-                "die_delay" => {
-                    pad.pad_to_die_delay = self.parse_board_units("die_delay")?;
-                    self.need_right()?;
-                }
+                "pinfunction" => pad.pin_function = self.closing(Self::parse_text)?,
+                "pintype" => pad.pin_type = self.closing(Self::parse_text)?,
+                "die_length" => pad.pad_to_die_length = self.closing(|p| p.parse_board_units("die_length"))?,
+                "die_delay" => pad.pad_to_die_delay = self.closing(|p| p.parse_board_units("die_delay"))?,
                 "solder_mask_margin" => {
-                    let value = self.parse_board_units("local solder mask margin value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_board_units("local solder mask margin value"))?;
                     pad.padstack.solder_mask_margin = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0));
                     pad.padstack.back_solder_mask_margin = pad.padstack.solder_mask_margin;
                 }
                 "solder_paste_margin" => {
-                    let value = self.parse_board_units("local solder paste margin value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_board_units("local solder paste margin value"))?;
                     pad.padstack.solder_paste_margin = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0));
                     pad.padstack.back_solder_paste_margin = pad.padstack.solder_paste_margin;
                 }
                 "solder_paste_margin_ratio" => {
-                    let value = self.parse_double("local solder paste margin ratio value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_double("local solder paste margin ratio value"))?;
                     pad.padstack.solder_paste_margin_ratio = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0.0));
                     pad.padstack.back_solder_paste_margin_ratio = pad.padstack.solder_paste_margin_ratio;
                 }
                 "clearance" => {
-                    let value = self.parse_board_units("local clearance value")?;
-                    self.need_right()?;
+                    let value = self.closing(|p| p.parse_board_units("local clearance value"))?;
                     let keep = !(self.required_version <= 20240201 && value == 0);
                     pad.padstack.copper_layer_mut(F_CU).clearance = Some(value).filter(|_| keep);
                 }
@@ -418,44 +393,11 @@ impl Parser<'_> {
                     self.parse_teardrop_parameters(&mut td)?;
                     pad.teardrop = td;
                 }
-                "zone_connect" => {
-                    pad.padstack.copper_layer_mut(F_CU).zone_connection = Some(self.parse_int("zone connection value")?);
-                    self.need_right()?;
-                }
-                "thermal_width" | "thermal_bridge_width" => {
-                    pad.padstack.copper_layer_mut(F_CU).thermal_spoke_width = Some(self.parse_board_units(&token)?);
-                    self.need_right()?;
-                }
-                "thermal_bridge_angle" => {
-                    thermal_angle_override = Some(EdaAngle(self.parse_double("thermal spoke angle")?));
-                    self.need_right()?;
-                }
-                "thermal_gap" => {
-                    pad.padstack.copper_layer_mut(F_CU).thermal_gap = Some(self.parse_board_units("thermal relief gap value")?);
-                    self.need_right()?;
-                }
-                "roundrect_rratio" => {
-                    let ratio = self.parse_double("roundrect radius ratio")?;
-                    pad.padstack.copper_layer_mut(F_CU).shape.round_rect_radius_ratio = ratio.clamp(0.0, 0.5);
-                    self.need_right()?;
-                }
-                "chamfer_ratio" => {
-                    let ratio = self.parse_double("chamfer ratio")?;
-                    let shape = &mut pad.padstack.copper_layer_mut(F_CU).shape;
-                    shape.chamfered_rect_ratio = ratio;
-                    if ratio > 0.0 {
-                        shape.shape = PadShape::ChamferedRect;
-                    }
-                    self.need_right()?;
-                }
-                "chamfer" => {
-                    let chamfers = self.parse_chamfer_positions()?;
-                    let shape = &mut pad.padstack.copper_layer_mut(F_CU).shape;
-                    shape.chamfered_rect_positions = chamfers;
-                    if chamfers != 0 {
-                        shape.shape = PadShape::ChamferedRect;
-                    }
-                }
+                "zone_connect" => pad.padstack.copper_layer_mut(F_CU).zone_connection = Some(self.closing(|p| p.parse_int("zone connection value"))?),
+                "thermal_width" | "thermal_bridge_width" => pad.padstack.copper_layer_mut(F_CU).thermal_spoke_width = Some(self.closing(|p| p.parse_board_units(&token))?),
+                "thermal_bridge_angle" => thermal_angle_override = Some(EdaAngle(self.closing(|p| p.parse_double("thermal spoke angle"))?)),
+                "thermal_gap" => pad.padstack.copper_layer_mut(F_CU).thermal_gap = Some(self.closing(|p| p.parse_board_units("thermal relief gap value"))?),
+                "roundrect_rratio" | "chamfer_ratio" | "chamfer" => self.parse_pad_corner(pad.padstack.copper_layer_mut(F_CU), &token)?,
                 "property" => loop {
                     if self.next()? == Tok::Right {
                         break;
@@ -551,11 +493,7 @@ impl Parser<'_> {
     }
 
     fn parse_pad_option(&mut self, pad: &mut Pad) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if self.is("anchor") {
                 self.next()?;
                 let anchor = match self.lx.text() {
@@ -580,12 +518,30 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn parse_padstack(&mut self, pad: &mut Pad) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
+    fn parse_pad_corner(&mut self, props: &mut CopperLayerProps, token: &str) -> Result<()> {
+        let shape = &mut props.shape;
+        let chamfered = match token {
+            "roundrect_rratio" => {
+                shape.round_rect_radius_ratio = self.closing(|p| p.parse_double("roundrect radius ratio"))?.clamp(0.0, 0.5);
+                false
             }
-            self.next()?;
+            "chamfer_ratio" => {
+                shape.chamfered_rect_ratio = self.closing(|p| p.parse_double("chamfer ratio"))?;
+                shape.chamfered_rect_ratio > 0.0
+            }
+            _ => {
+                shape.chamfered_rect_positions = self.parse_chamfer_positions()?;
+                shape.chamfered_rect_positions != 0
+            }
+        };
+        if chamfered {
+            shape.shape = PadShape::ChamferedRect;
+        }
+        Ok(())
+    }
+
+    fn parse_padstack(&mut self, pad: &mut Pad) -> Result<()> {
+        while self.next_list()? {
             if self.is("mode") {
                 self.next()?;
                 pad.padstack.mode = match self.lx.text() {
@@ -621,11 +577,7 @@ impl Parser<'_> {
     }
 
     fn parse_padstack_layer(&mut self, pad: &mut Pad, layer: PcbLayerId) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let token = self.keyword();
             match token.as_str() {
                 "shape" => {
@@ -639,44 +591,11 @@ impl Parser<'_> {
                     pad.padstack.copper_layer_mut(layer).shape.size = V2 { x: size.x.max(0), y: size.y.max(0) };
                     self.need_right()?;
                 }
-                "offset" => {
-                    pad.padstack.copper_layer_mut(layer).shape.offset = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
-                "rect_delta" => {
-                    pad.padstack.copper_layer_mut(layer).shape.trapezoid_delta_size = self.parse_xy_values()?;
-                    self.need_right()?;
-                }
-                "roundrect_rratio" => {
-                    let ratio = self.parse_double("roundrect radius ratio")?;
-                    pad.padstack.copper_layer_mut(layer).shape.round_rect_radius_ratio = ratio.clamp(0.0, 0.5);
-                    self.need_right()?;
-                }
-                "chamfer_ratio" => {
-                    let ratio = self.parse_double("chamfer ratio")?;
-                    let shape = &mut pad.padstack.copper_layer_mut(layer).shape;
-                    shape.chamfered_rect_ratio = ratio;
-                    if ratio > 0.0 {
-                        shape.shape = PadShape::ChamferedRect;
-                    }
-                    self.need_right()?;
-                }
-                "chamfer" => {
-                    let chamfers = self.parse_chamfer_positions()?;
-                    let shape = &mut pad.padstack.copper_layer_mut(layer).shape;
-                    shape.chamfered_rect_positions = chamfers;
-                    if chamfers != 0 {
-                        shape.shape = PadShape::ChamferedRect;
-                    }
-                }
-                "thermal_bridge_width" => {
-                    pad.padstack.copper_layer_mut(layer).thermal_spoke_width = Some(self.parse_board_units("thermal relief spoke width")?);
-                    self.need_right()?;
-                }
-                "thermal_gap" => {
-                    pad.padstack.copper_layer_mut(layer).thermal_gap = Some(self.parse_board_units("thermal relief gap value")?);
-                    self.need_right()?;
-                }
+                "offset" => pad.padstack.copper_layer_mut(layer).shape.offset = self.closing(Self::parse_xy_values)?,
+                "rect_delta" => pad.padstack.copper_layer_mut(layer).shape.trapezoid_delta_size = self.closing(Self::parse_xy_values)?,
+                "roundrect_rratio" | "chamfer_ratio" | "chamfer" => self.parse_pad_corner(pad.padstack.copper_layer_mut(layer), &token)?,
+                "thermal_bridge_width" => pad.padstack.copper_layer_mut(layer).thermal_spoke_width = Some(self.closing(|p| p.parse_board_units("thermal relief spoke width"))?),
+                "thermal_gap" => pad.padstack.copper_layer_mut(layer).thermal_gap = Some(self.closing(|p| p.parse_board_units("thermal relief gap value"))?),
                 "thermal_bridge_angle" => {
                     let angle = EdaAngle(self.parse_double("thermal spoke angle")?);
                     pad.padstack.copper_layer_mut(F_CU).thermal_spoke_angle = Some(angle);
@@ -687,21 +606,14 @@ impl Parser<'_> {
                     pad.padstack.copper_layer_mut(layer).zone_connection = (-1..=4).contains(&value).then_some(value);
                     self.need_right()?;
                 }
-                "clearance" => {
-                    pad.padstack.copper_layer_mut(layer).clearance = Some(self.parse_board_units("local clearance value")?);
-                    self.need_right()?;
-                }
+                "clearance" => pad.padstack.copper_layer_mut(layer).clearance = Some(self.closing(|p| p.parse_board_units("local clearance value"))?),
                 "tenting" => {
                     let (front, back) = self.parse_front_back_opt_bool(true)?;
                     pad.padstack.front_mask = front;
                     pad.padstack.back_mask = back;
                 }
                 "options" => {
-                    while self.next()? != Tok::Right {
-                        if self.lx.cur_tok() != Tok::Left {
-                            return Err(self.lx.expecting("("));
-                        }
-                        self.next()?;
+                    while self.next_list()? {
                         if self.is("anchor") {
                             self.next()?;
                             let anchor = match self.lx.text() {
@@ -897,31 +809,7 @@ impl Out<'_> {
             }
             self.print(")");
         }
-        for (name, drill) in [("backdrill", &ps.secondary_drill), ("tertiary_drill", &ps.tertiary_drill)] {
-            if drill.size.x > 0 {
-                self.print(&format!(
-                    "({name} (size {}) (layers {} {}))",
-                    iu(drill.size.x),
-                    quote(&drill.start.name()),
-                    quote(&drill.end.name())
-                ));
-            }
-        }
-        for (name, props) in [("front_post_machining", &ps.front_post_machining), ("back_post_machining", &ps.back_post_machining)] {
-            let Some(mode) = props.mode else { continue };
-            let mode = if mode == PostMachiningMode::Counterbore { "counterbore" } else { "countersink" };
-            self.print(&format!("({name} {mode}"));
-            if props.size > 0 {
-                self.print(&format!(" (size {})", iu(props.size)));
-            }
-            if props.depth > 0 {
-                self.print(&format!(" (depth {})", iu(props.depth)));
-            }
-            if props.angle > 0 {
-                self.print(&format!(" (angle {})", format_double2str(props.angle as f64 / 10.0)));
-            }
-            self.print(")");
-        }
+        self.format_extra_drilling(ps);
         if let Some(property) = property {
             self.print(&format!("(property {property})"));
         }

@@ -178,22 +178,22 @@ pub(crate) fn doc_signature(doc: &Doc) -> Option<String> {
         .or_else(|| text.rfind(&format!("{segment}(")))
         .or_else(|| text.rfind(" ("))
         .or_else(|| text.starts_with('(').then_some(0))?;
-    let declaration = &text[start..];
+    let (parameters, _) = split_parameters(&text[start..])?;
+    Some(format!("{}{parameters}", doc.name))
+}
+
+fn split_parameters(declaration: &str) -> Option<(&str, &str)> {
     let parameters = &declaration[declaration.find('(')?..];
     let mut depth = 0;
-    for (index, ch) in parameters.char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(format!("{}{}", doc.name, &parameters[..=index]));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    let end = parameters.char_indices().find_map(|(index, ch)| {
+        depth += match ch {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        (ch == ')' && depth == 0).then_some(index + 1)
+    })?;
+    Some(parameters.split_at(end))
 }
 
 pub(crate) fn signature_of(name: &str) -> Option<String> {
@@ -328,21 +328,7 @@ fn name_returning_calls(docs: &mut [Doc], declared: &[(String, &str)]) {
 }
 
 fn return_type(declaration: &str) -> Option<&str> {
-    let parameters = &declaration[declaration.find('(')?..];
-    let mut depth = 0;
-    for (index, ch) in parameters.char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return parameters[index + 1..].strip_prefix(':');
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    split_parameters(declaration)?.1.strip_prefix(':')
 }
 
 fn mentions(text: &str, name: &str) -> bool {

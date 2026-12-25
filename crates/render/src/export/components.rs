@@ -136,6 +136,7 @@ fn instances(
 }
 
 pub fn add(adapter: &BoardAdapter, shape: &BoardShape, cache: &mut ModelCache, options: &Options, materials: &mut Materials, document: &mut Document, summary: &mut Summary) -> Vec<usize> {
+    cache.load_embedded(&adapter.board);
     cache.preload_footprints(&adapter.board.footprints);
     let mut library = Library { materials, meshes: HashMap::new() };
     let mut nodes = Vec::new();

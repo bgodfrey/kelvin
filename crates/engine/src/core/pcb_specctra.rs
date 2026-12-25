@@ -31,10 +31,8 @@ pub(super) const IMPORT_SPECCTRA_SESSION: CommandDef = CommandDef {
 };
 
 fn import_session(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Some((_, board)) = &commit.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
-    let mut imported = (**board).clone();
+    let board = commit.design().loaded_board()?;
+    let mut imported = board.clone();
     let project = commit.project().map(|project| &project.file);
     imported.design.max_error = BoardDesignSettings::load(project, &imported).max_error;
     let skipped = import_specctra_session(&mut imported, project, args.text("text")).map_err(|error| CommandError::Refused(error.to_string()))?;

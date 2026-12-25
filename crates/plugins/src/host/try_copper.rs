@@ -209,10 +209,7 @@ impl Host<'_> {
     pub(super) fn label_positions(&mut self, request: Candidates) -> Result<Value, Failure> {
         let trial = Trial::Labels;
         let Candidates { candidates, preview } = request;
-        self.state.permissions.require(Permission::BoardRead, trial.target())?;
-        if !preview {
-            self.state.permissions.require(Permission::BoardWrite, trial.target())?;
-        }
+        self.permitted(trial, preview)?;
         if candidates.is_empty() || candidates.len() > MAX_CANDIDATES {
             return Err(Failure::new("bad arguments", trial.target(), "invalid label count", "pass 1 to 8 labels"));
         }
@@ -244,10 +241,7 @@ impl Host<'_> {
 
     pub(super) fn try_candidates(&mut self, trial: Trial, request: Candidates) -> Result<Value, Failure> {
         let Candidates { candidates, preview } = request;
-        self.state.permissions.require(Permission::BoardRead, trial.target())?;
-        if !preview {
-            self.state.permissions.require(Permission::BoardWrite, trial.target())?;
-        }
+        self.permitted(trial, preview)?;
         let candidates = self.preflight(candidates, preview, trial)?;
         let start = self.state.draft.mark();
         let tried = self.try_in_turn(&candidates, preview, trial);
@@ -255,6 +249,14 @@ impl Host<'_> {
             self.engine.rewind_draft(&mut self.state.draft, start);
         }
         tried
+    }
+
+    fn permitted(&mut self, trial: Trial, preview: bool) -> Result<(), Failure> {
+        self.state.permissions.require(Permission::BoardRead, trial.target())?;
+        if !preview {
+            self.state.permissions.require(Permission::BoardWrite, trial.target())?;
+        }
+        Ok(())
     }
 
     fn preflight(&mut self, candidates: Vec<Vec<Call>>, preview: bool, trial: Trial) -> Result<Vec<Prepared>, Failure> {

@@ -332,12 +332,10 @@ pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Res
     }
     let mut sweep_count = 1;
     let mut sweep_size = usize::MAX;
-    if sim_type == SimType::Dc {
-        if let Some((_, source2)) = parse_dc_command(&simulation.command).filter(|(_, source2)| !source2.source.is_empty()) {
-            let steps = (source2.vend.to_double() - source2.vstart.to_double()) / source2.vincrement.to_double();
-            sweep_count = (steps.round() as i64 + 1).max(1) as usize;
-            sweep_size = x.len() / sweep_count;
-        }
+    if sim_type == SimType::Dc && let Some((_, source2)) = parse_dc_command(&simulation.command).filter(|(_, source2)| !source2.source.is_empty()) {
+        let steps = (source2.vend.to_double() - source2.vstart.to_double()) / source2.vincrement.to_double();
+        sweep_count = (steps.round() as i64 + 1).max(1) as usize;
+        sweep_size = x.len() / sweep_count;
     }
     Ok(Trace { vector: vector.to_string(), trace_type, x, y, sweep_count, sweep_size })
 }

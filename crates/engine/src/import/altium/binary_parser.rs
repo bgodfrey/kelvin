@@ -218,13 +218,6 @@ impl AltiumBinaryParser {
         value
     }
 
-    pub fn peek_u32(&mut self) -> u32 {
-        let (pos, error) = (self.pos, self.error);
-        let value = self.read_u32();
-        (self.pos, self.error) = (pos, error);
-        value
-    }
-
     pub fn read_char_buffer(&mut self) -> Vec<u8> {
         let len = self.read_u8() as usize;
         if self.get_remaining_bytes() >= len {
@@ -363,6 +356,10 @@ impl AltiumBinaryParser {
             Some(end) if end >= self.pos => self.pos = end,
             _ => self.error = true,
         }
+    }
+
+    pub fn expect_fully_parsed(&self, stream: &str) -> Result<(), AltiumError> {
+        if self.get_remaining_bytes() == 0 { Ok(()) } else { Err(AltiumError(format!("{stream} stream is not fully parsed"))) }
     }
 
     pub fn get_remaining_bytes(&self) -> usize {

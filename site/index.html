@@ -25,18 +25,17 @@
     <meta name="twitter:description" content="{{og_description}}" />
     <meta name="twitter:image" content="%VITE_SITE_URL%/og.png" />
     <meta name="twitter:image:alt" content="The Kelvin wordmark" />
-    <meta name="theme-color" content="#ebebec" />
+    <meta name="theme-color" content="#f6f6f5" />
     <meta name="color-scheme" content="light" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" as="image" href="/shots/board.webp?v=%VITE_KELVIN_VERSION%" imagesrcset="/shots/board-800.webp?v=%VITE_KELVIN_VERSION% 800w, /shots/board-1280.webp?v=%VITE_KELVIN_VERSION% 1280w, /shots/board-1920.webp?v=%VITE_KELVIN_VERSION% 1920w, /shots/board.webp?v=%VITE_KELVIN_VERSION% 2560w" imagesizes="(max-width: 899px) or (orientation: portrait) calc(100vw - 40px), 70vw" fetchpriority="high" />
-    <link rel="alternate" type="text/markdown" href="/llms.txt" title="Kelvin for language models" />
+    <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="Kelvin overview in Markdown" />
     <link rel="me" href="https://github.com/hridaya423" />
     <style>
       html {
-        background: #ededee;
+        background: #f6f6f5;
       }
     </style>
     <script type="application/ld+json">
@@ -56,7 +55,7 @@
           "@type": "WebPage",
           "@id": "%VITE_SITE_URL%/#webpage",
           "url": "%VITE_SITE_URL%/",
-          "name": "Kelvin: PCB design in Rust, compatible with KiCad 10",
+          "name": "{{title}}",
           "isPartOf": { "@id": "%VITE_SITE_URL%/#website" },
           "about": { "@id": "%VITE_SITE_URL%/#app" },
           "primaryImageOfPage": { "@type": "ImageObject", "url": "%VITE_SITE_URL%/shots/board.webp?v=%VITE_KELVIN_VERSION%", "width": 2560, "height": 1600 },
@@ -68,7 +67,7 @@
           "@id": "%VITE_SITE_URL%/#app",
           "name": "Kelvin",
           "alternateName": ["Kelvin PCB", "Kelvin EDA"],
-          "description": "PCB design, reimagined. A free, open-source PCB design tool in Rust that opens and saves KiCad 10 projects, with an MCP server for AI agents. An independent port of KiCad 10.",
+          "description": "{{description}}",
           "disambiguatingDescription": "PCB design software, not the Kelvin unit or the four-wire Kelvin connection.",
           "url": "%VITE_SITE_URL%/",
           "mainEntityOfPage": { "@id": "%VITE_SITE_URL%/#webpage" },
@@ -80,10 +79,10 @@
           "dateModified": "{{date}}",
           "downloadUrl": "https://github.com/hridaya423/kelvin/releases/tag/v%VITE_KELVIN_VERSION%",
           "releaseNotes": "https://github.com/hridaya423/kelvin/releases/tag/v%VITE_KELVIN_VERSION%",
-          "softwareHelp": "https://github.com/hridaya423/kelvin#readme",
+          "softwareHelp": "%VITE_SITE_URL%/manual/",
           "license": "https://www.gnu.org/licenses/gpl-3.0.html",
           "isAccessibleForFree": true,
-          "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+          "offers": { "@type": "Offer", "url": "%VITE_SITE_URL%/pricing/", "price": 0, "priceCurrency": "USD" },
           "image": "%VITE_SITE_URL%/og.png",
           "screenshot": [
             { "@type": "ImageObject", "url": "%VITE_SITE_URL%/shots/board.webp?v=%VITE_KELVIN_VERSION%", "caption": "PIC programmer board with the Layers panel open" },
@@ -100,7 +99,7 @@
             "MCP server for AI agents",
             "Works without AI or an internet connection for design, checks and exports",
             "kicad-cli compatible command line",
-            "Importers for 11 other EDA tools"
+            "Imports boards and schematics from 14 other EDA tools"
           ],
           "author": { "@id": "%VITE_SITE_URL%/#maintainer" },
           "maintainer": { "@id": "%VITE_SITE_URL%/#maintainer" },

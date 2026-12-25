@@ -50,9 +50,7 @@ pub(super) const STATISTICS: QueryDef = QueryDef {
 
 fn statistics(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_connectivity()?;
     let options = BoardStatisticsOptions {
         exclude_footprints_without_pads: args.bool("exclude_footprints_without_pads"),
         subtract_holes_from_board_area: args.bool("subtract_holes_from_board"),
@@ -96,9 +94,7 @@ pub(super) const HYPERLYNX: QueryDef = QueryDef {
 
 fn hyperlynx(engine: &Engine, _args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     if let Some(message) = refusal(&design.pcb().unread(), Output::BoardOutline) {
         return Err(CommandError::Refused(message));
     }
@@ -127,9 +123,7 @@ pub(super) const IDF: QueryDef = QueryDef {
 
 fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     let board = design.pcb();
     let (x_ref, y_ref) = match args.opt_point("reference_point") {
         Some([x, y]) => (x as f64 / 1e6, y as f64 / 1e6),
@@ -178,9 +172,7 @@ pub(super) const VRML: QueryDef = QueryDef {
 
 fn vrml(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     let board_path = design.file(DocId::Board);
     let out_path = args.opt_text("path").map_or_else(|| board_path.with_extension("wrl"), std::path::PathBuf::from);
     let mut job = ExportPcb3d::default();
@@ -228,9 +220,7 @@ pub(super) const SPECCTRA_DSN: QueryDef = QueryDef {
 
 fn specctra_dsn(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     let path = args.opt_text("path").map_or_else(|| design.file(DocId::Board).with_extension("dsn").to_string_lossy().into_owned(), str::to_string);
     let project = engine.project.as_ref().map(|project| &project.file);
     if let Some(message) = blocks_route(&design.pcb().unread()) {

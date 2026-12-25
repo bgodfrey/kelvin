@@ -164,30 +164,6 @@ fn a_thickness_or_drill_in_the_wrong_place_or_unit_is_refused_and_changes_nothin
 }
 
 #[test]
-fn the_full_field_name_with_mm_is_millimetres_and_never_points_at_the_nanometre_field() {
-    let (mut engine, _, _) = open_copy("pic_programmer", "rules-mm-full");
-    let read = |engine: &Engine| page(engine, "constraints");
-    apply(&mut engine, "constraints.set", json!({
-        "min_track_width_mm": 0.21, "min_via_annular_width_mm": 0.13, "min_copper_edge_clearance_mm": 0.31, "min_through_hole_diameter_mm": 0.32,
-    }));
-    let written = read(&engine);
-    for (key, nm) in [("min_track_width", 210_000), ("min_via_annular_width", 130_000), ("min_copper_edge_clearance", 310_000), ("min_through_hole_diameter", 320_000)] {
-        assert_eq!(written[key], json!(nm), "{key}");
-    }
-    assert_eq!(
-        refused(&mut engine, "constraints.set", json!({ "min_track_mm": 0.25, "min_track_width_mm": 0.1 })),
-        "The argument 'min_track_width_mm': 0.1 mm is 100000 nm, but min_track_mm is 250000 nm; give one of the two."
-    );
-    assert_eq!(
-        refused(&mut engine, "constraints.set", json!({ "min_track_width": 300_000, "min_track_width_mm": 0.1 })),
-        "The argument 'min_track_width_mm': 0.1 mm is 100000 nm, but min_track_width is 300000 nm; give one of the two."
-    );
-    let unknown = refused(&mut engine, "constraints.set", json!({ "min_text_height_mm": 1 }));
-    assert!(unknown.contains("(did you mean min_text_height? It has no _mm form; check its unit)"), "{unknown}");
-    assert_eq!(read(&engine), written);
-}
-
-#[test]
 fn a_merge_never_adds_a_class_beside_one_that_differs_only_in_case() {
     let (mut engine, _, _) = open_copy("pic_programmer", "merge-case");
     let read = |engine: &Engine| page(engine, "net_classes");

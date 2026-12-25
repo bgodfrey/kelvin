@@ -2,8 +2,7 @@ use super::*;
 
 fn board_state() -> State {
     let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.ui.view = View::Board;
     s.doc.active_layer = s.doc.layers.iter().find(|row| row.name == "F.Silkscreen").unwrap().id;
     s

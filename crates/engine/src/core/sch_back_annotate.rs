@@ -19,7 +19,8 @@ use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::sch_item::placed_symbol;
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
@@ -179,10 +180,7 @@ fn pcb_footprints(board: &Board, match_by_reference: bool, reporter: &mut Report
 }
 
 pub(super) fn symbol_of<'a>(schematic: &'a Schematic, reference: &Reference) -> Option<&'a Symbol> {
-    schematic.screens[reference.screen].screen.items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) if symbol.uuid == reference.symbol => Some(symbol),
-        _ => None,
-    })
+    placed_symbol(&schematic.screens[reference.screen].screen, reference.symbol)
 }
 
 fn find_ref(list: &[Reference], match_by_reference: bool, path: &str) -> Option<usize> {
@@ -439,15 +437,9 @@ fn apply_plan(commit: &mut Commit, plan: SymbolChanges) -> Result<(), CommandErr
         if let Some(value) = &plan.value {
             symbol.field_mut(FieldId::Value).set_text(value);
         }
-        if let Some(dnp) = plan.dnp {
-            symbol.dnp = dnp;
-        }
-        if let Some(exclude) = plan.exclude_from_bom {
-            symbol.excluded_from_bom = exclude;
-        }
-        if let Some(exclude) = plan.exclude_from_pos_files {
-            symbol.excluded_from_pos_files = exclude;
-        }
+        set_if_given(&mut symbol.dnp, plan.dnp);
+        set_if_given(&mut symbol.excluded_from_bom, plan.exclude_from_bom);
+        set_if_given(&mut symbol.excluded_from_pos_files, plan.exclude_from_pos_files);
         for (name, value) in &plan.field_texts {
             if let Some(at) = symbol.field_by_name(name) {
                 symbol.fields[at].set_text(value);

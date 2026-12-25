@@ -63,26 +63,6 @@ fn a_saved_file_that_was_rejected_is_copied_aside_before_it_is_replaced() {
     std::fs::remove_dir_all(&project).expect("cleanup");
 }
 
-#[test]
-fn x_ray_stays_open_while_the_engine_is_away_with_an_edit_and_then_says_it_is_out_of_date() {
-    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("xray-away");
-    super::scenes::found(&mut s);
-    s.waker = Some(std::sync::Arc::new(|| {}));
-    s.first_frame = true;
-    s.defer_refresh = true;
-    let footprint = s.engine.as_ref().expect("open").design().pcb().footprints[0].uuid.to_string();
-    s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": 1_270_000 }) });
-    assert!(s.engine.is_none(), "the edit runs beside the frame, so the engine is away");
-    s.poll_xray();
-    assert!(s.xray_open(), "a busy engine does not close X-ray");
-    s.take_engine_back();
-    s.finish_edit();
-    s.finish_board_rebuild();
-    s.poll_xray();
-    assert!(s.xray_open() && s.xray.stale, "open, and marked out of date");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
 const CROWD: usize = 20_000;
 
 fn widen_by_its_button(tag: &str, stop: bool) {

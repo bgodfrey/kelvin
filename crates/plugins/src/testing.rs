@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::progress_reporter::ProgressReporter;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -19,6 +21,12 @@ pub fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder
+}
+
+#[cfg(test)]
+pub(crate) fn write_plugin(dir: &Path, manifest: &str, entry: &str, source: &str) {
+    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
+    std::fs::write(dir.join(entry), source).unwrap();
 }
 
 #[cfg(test)]
@@ -153,6 +161,18 @@ fn findings(engine: &Engine, check: Check) -> Result<Findings, Failure> {
     Ok(found)
 }
 
+impl Runner {
+    fn findings(&self, engine: &mut Engine, check: Check) -> Result<Findings, Failure> {
+        self.going()?;
+        let stop = self.stop.clone();
+        engine.set_interrupt(Some(Arc::new(ProgressReporter::watching(move || stop.stopped()))));
+        let found = findings(engine, check);
+        engine.set_interrupt(None);
+        self.going()?;
+        found
+    }
+}
+
 fn delta(before: &Findings, after: &Findings) -> Delta {
     let mut rules: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
     for ((rule, severity, _), count) in before {
@@ -185,13 +205,15 @@ pub struct Test {
 pub fn test(runner: &Runner, plugin: &Plugin, design: &Path, params: &Map<String, Value>, selection: &[String], before: impl FnOnce(&Engine)) -> Result<Test, Failure> {
     let plugin = plugin.clone();
     let (scratch, copy) = copy_design(design)?;
+    runner.going()?;
     let mut engine = Engine::open(&copy).map_err(|error| Failure::new("cannot open the design", design.display().to_string(), error.to_string(), "pass a .kicad_pcb, .kicad_sch or .kicad_pro that exists"))?;
+    runner.going()?;
     before(&engine);
-    let drc_before = engine.design().board.is_some().then(|| findings(&engine, Check::Drc)).transpose()?;
+    let drc_before = engine.design().board.is_some().then(|| runner.findings(&mut engine, Check::Drc)).transpose()?;
     let uses_schematic = plugin.manifest.permissions.iter().any(|permission| permission.name().starts_with("schematic"));
-    let erc_before = (engine.design().schematic.is_some() && (uses_schematic || engine.design().board.is_none())).then(|| findings(&engine, Check::Erc)).transpose()?;
+    let erc_before = (engine.design().schematic.is_some() && (uses_schematic || engine.design().board.is_none())).then(|| runner.findings(&mut engine, Check::Erc)).transpose()?;
     let outcome = runner.run(&mut engine, &plugin, Invocation { params, selection, callable: Vec::new(), mode: Mode::Apply, limits: None, external: false })?;
-    let drc = drc_before.map(|before| findings(&engine, Check::Drc).map(|after| delta(&before, &after))).transpose()?;
-    let erc = erc_before.map(|before| findings(&engine, Check::Erc).map(|after| delta(&before, &after))).transpose()?;
+    let drc = drc_before.map(|before| runner.findings(&mut engine, Check::Drc).map(|after| delta(&before, &after))).transpose()?;
+    let erc = erc_before.map(|before| runner.findings(&mut engine, Check::Erc).map(|after| delta(&before, &after))).transpose()?;
     Ok(Test { plugin, engine, outcome, drc, erc, _scratch: scratch })
 }

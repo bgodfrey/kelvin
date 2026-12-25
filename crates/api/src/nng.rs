@@ -689,9 +689,9 @@ mod tests {
     fn a_request_longer_than_the_idle_limit_is_answered_before_the_server_stops() {
         let (path, ended) = serve_until_idle(
             "long-request",
-            Duration::from_millis(600),
+            Duration::from_millis(900),
             Box::new(|_, bytes: &[u8]| {
-                std::thread::sleep(Duration::from_millis(900));
+                std::thread::sleep(Duration::from_millis(990));
                 bytes.to_vec()
             }),
         );
@@ -700,7 +700,7 @@ mod tests {
         assert_eq!(client.request(b"slow").expect("the long request is answered"), b"slow");
         assert!(ended.try_recv().is_err(), "the server stopped while it answered");
         ended.recv_timeout(Duration::from_secs(5)).expect("the server stops afterwards").expect("without an error");
-        assert!(started.elapsed() >= Duration::from_millis(1500), "the idle time counts from the reply");
+        assert!(started.elapsed() >= Duration::from_millis(1890), "the idle time counts from the reply");
     }
 
     #[test]

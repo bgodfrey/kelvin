@@ -113,7 +113,7 @@ pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("at", format!("{value} is outside the board's coordinate range")))
 }
 
-fn footprint_of<'a>(commit: &'a Commit<'_>, id: Kiid) -> Result<&'a Footprint, CommandError> {
+pub(super) fn footprint_of<'a>(commit: &'a Commit<'_>, id: Kiid) -> Result<&'a Footprint, CommandError> {
     commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| &**footprint).ok_or(CommandError::UnknownItem(id))
 }
 
@@ -130,28 +130,7 @@ fn turn_to(commit: &mut Commit, id: Kiid, angle: f64) -> Result<(), CommandError
 }
 
 fn move_near(commit: &mut Commit, id: Kiid, target: &pcb_place_near::Target, turn: bool) -> Result<(), CommandError> {
-    let angles: &[f64] = if turn { &[0.0, 180.0, 90.0, -90.0] } else { &[] };
-    let mut best: Option<((bool, i64), Option<f64>, pcb_place_near::Spot)> = None;
-    let mut refused = None;
-    for angle in angles.iter().copied().map(Some).chain(angles.is_empty().then_some(None)) {
-        if let Some(angle) = angle {
-            turn_to(commit, id, angle)?;
-        }
-        match pcb_place_near::spot(commit.design(), commit.project(), id, target) {
-            Ok(found) => {
-                let rank = (!target.faces(footprint_of(commit, id)?, found.by), found.cost);
-                if best.as_ref().is_none_or(|(kept, ..)| rank < *kept) {
-                    best = Some((rank, angle, found));
-                }
-            }
-            Err(error) => refused = Some(error),
-        }
-    }
-    let Some((_, angle, found)) = best else { return Err(refused.expect("each angle gives a spot or a refusal")) };
-    if let Some(angle) = angle {
-        turn_to(commit, id, angle)?;
-    }
-    commit.modify(DocId::Board, id, |slot| slot.move_by(found.by))?;
+    let found = pcb_place_near::layout::settle(commit, id, target, turn.then_some(turn_to as pcb_place_near::layout::Turn))?;
     let placed = footprint_of(commit, id)?;
     let side = if placed.is_flipped() { "back" } else { "front" };
     let mut output = json!({ "placed": placed.reference(), "at_mm": [f64::from(placed.pos.x) / 1e6, f64::from(placed.pos.y) / 1e6], "orientation": placed.orient.degrees(), "side": side, "edge_checked": found.edge_checked });

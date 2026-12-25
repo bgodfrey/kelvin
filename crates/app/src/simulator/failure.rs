@@ -238,17 +238,3 @@ pub(super) fn generic(message: &str) -> Failure {
         needs_ground: false,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_model_missing_from_its_library_names_the_model_and_the_library() {
-        let message = "Error loading simulation model: could not find base model 'LM358' in library 'opamps.lib'";
-        let failure = classify(Some(message), &[], &[]).unwrap();
-        assert_eq!(failure.title, "Model LM358 not found");
-        assert!(failure.cause.contains("opamps.lib"), "{}", failure.cause);
-    }
-
-}

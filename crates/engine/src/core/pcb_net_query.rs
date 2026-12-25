@@ -55,10 +55,8 @@ pub(super) const RATSNEST: QueryDef = QueryDef {
     run: ratsnest,
 };
 
-fn board_of(engine: &Engine) -> Result<(&Board, &ConnectivityData), CommandError> {
-    let design = engine.design();
-    let data = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
-    Ok((design.pcb(), data))
+pub(super) fn board_of(engine: &Engine) -> Result<(&Board, &ConnectivityData), CommandError> {
+    Ok((engine.design().open_board()?, engine.design().open_connectivity()?))
 }
 
 pub(super) fn missing_net(board: &Board, key: &str, name: &str) -> CommandError {

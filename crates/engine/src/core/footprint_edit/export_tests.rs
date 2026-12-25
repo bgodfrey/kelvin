@@ -7,15 +7,8 @@ use crate::pcb::layer::F_CU;
 use crate::pcb::trigo::ANGLE_0;
 
 use super::super::{Call, Engine};
+use super::tests::R;
 
-const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
-     (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
-     (effects (font (size 1 1) (thickness 0.15)))) \
-     (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
-     (effects (font (size 1 1) (thickness 0.15)))) \
-     (attr smd) \
-     (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000003\")) \
-     (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000004\")))";
 
 fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }

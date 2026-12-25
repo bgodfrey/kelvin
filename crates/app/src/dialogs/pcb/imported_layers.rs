@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, source_value};
 use crate::shell::State;
 use crate::shell::model::LayerId;
 use crate::shell::palette::form::{Form, Pick};
@@ -57,24 +57,16 @@ const fn rows() -> [Control; ROWS + 3] {
 static CONTROLS: [Control; ROWS + 3] = rows();
 
 pub static IMPORTED_LAYERS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Edit Mapping of Imported Layers",
     command: "board.import_layers",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
     check,
     apply: "Import",
     buttons: &[Button { label: "Auto-Match Layers", press: auto_match }],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn count(values: &Values) -> usize {
@@ -137,7 +129,7 @@ fn check(values: &Values) -> Option<(&'static str, String)> {
 fn args(values: &Values, form: &Form) -> Values {
     let mut layers = serde_json::Map::new();
     for row in NAMES.iter().take(count(values)) {
-        let Some(name) = form.fields.iter().find(|field| field.def.name == *row).and_then(|field| field.source.as_ref()).map(|source| source.value.clone()) else { continue };
+        let Some(name) = source_value(form, row).map(str::to_owned) else { continue };
         let kicad = values.get(*row).and_then(Value::as_str).unwrap_or_default();
         layers.insert(name, json!(kicad));
     }

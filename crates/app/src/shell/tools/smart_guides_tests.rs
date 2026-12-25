@@ -5,19 +5,12 @@ use rune::Mods;
 
 use super::*;
 use crate::shell::keymap::Action;
-use crate::shell::open;
 
 pub(in crate::shell::tools) fn pic(name: &str) -> State {
     let source = crate::test_ref::reference("kicad/demos/pic_programmer");
     let copy = crate::test_ref::scratch(&format!("craft-{name}"));
-    for entry in std::fs::read_dir(&source).unwrap() {
-        let entry = entry.unwrap();
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
-        }
-    }
-    let mut s = State::blank();
-    s.install(open::open(&copy.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    crate::shell::scene_dir::copy_files(&source, &copy).unwrap();
+    let mut s = crate::shell::test_support::opened(copy.join("pic_programmer.kicad_pro"));
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     scene(&mut s, [95.0, 115.0], 18.0);
     s

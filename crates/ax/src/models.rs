@@ -5,7 +5,6 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::pcb::model3d::stock::{self, megabytes, Plan, Source, LIBRARY_TAG};
 
 use crate::cli::Outcome;
-use crate::fab::failure;
 
 const USAGE: &str = "usage: kelvin pcb models BOARD [--fetch]\n\
        kelvin pcb models --cache [--clear | --forget-missing]\n\
@@ -29,23 +28,23 @@ fn cache_dir() -> Result<PathBuf, String> {
 fn cache(clear: bool, forget_missing: bool) -> Outcome {
     let dir = match cache_dir() {
         Ok(dir) => dir,
-        Err(message) => return failure(3, message),
+        Err(message) => return Outcome::failed(3, message),
     };
     if clear {
         return match stock::clear(&dir) {
-            Ok(freed) => Outcome { stdout: format!("Cleared {} ({} freed)\n", dir.display(), megabytes(freed)), ..Outcome::default() },
-            Err(error) => failure(1, format!("{}: {error}", dir.display())),
+            Ok(freed) => Outcome::said(format!("Cleared {} ({} freed)\n", dir.display(), megabytes(freed))),
+            Err(error) => Outcome::failed(1, format!("{}: {error}", dir.display())),
         };
     }
     if forget_missing {
         return match stock::forget_absent(&dir) {
-            Ok(forgotten) => Outcome { stdout: format!("Forgot {forgotten} models that KiCad's library {LIBRARY_TAG} did not hold\n"), ..Outcome::default() },
-            Err(error) => failure(1, format!("{}: {error}", dir.display())),
+            Ok(forgotten) => Outcome::said(format!("Forgot {forgotten} models that KiCad's library {LIBRARY_TAG} did not hold\n")),
+            Err(error) => Outcome::failed(1, format!("{}: {error}", dir.display())),
         };
     }
     let manifest = stock::read_manifest(&dir);
     let stdout = format!("{}\n{} in {} models, {} names matched to stock models, {} not in the library\n", dir.display(), megabytes(stock::cache_size(&dir)), manifest.files.len(), manifest.names.len(), manifest.absent.len());
-    Outcome { stdout, ..Outcome::default() }
+    Outcome::said(stdout)
 }
 
 fn describe(plan: &Plan) -> String {
@@ -71,9 +70,9 @@ fn describe(plan: &Plan) -> String {
 }
 
 fn board_plan(board: &Path) -> Result<(Plan, ModelCache), Outcome> {
-    let engine = Engine::open(board).map_err(|error| failure(3, format!("{}: {error}", board.display())))?;
+    let engine = Engine::open(board).map_err(|error| Outcome::failed(3, format!("{}: {error}", board.display())))?;
     let design = engine.design();
-    let (path, board) = design.board.as_ref().ok_or_else(|| failure(3, format!("{} holds no board", board.display())))?;
+    let (path, board) = design.board.as_ref().ok_or_else(|| Outcome::failed(3, format!("{} holds no board", board.display())))?;
     let cache = ModelCache::new(engine.project.as_ref(), path.parent().unwrap_or(Path::new("."))).with_installed_libraries();
     let plan = stock::plan(board, &cache, stock::stock_footprint_dir().as_deref());
     Ok((plan, cache))
@@ -85,13 +84,13 @@ pub fn run(args: &[String]) -> Outcome {
     }
     let flag = |name: &str| args.iter().any(|arg| arg == name);
     if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-') && !matches!(arg.as_str(), "--fetch" | "--cache" | "--clear" | "--forget-missing")) {
-        return failure(1, format!("unknown argument {unknown}\n{USAGE}"));
+        return Outcome::failed(1, format!("unknown argument {unknown}\n{USAGE}"));
     }
     if flag("--cache") {
         return cache(flag("--clear"), flag("--forget-missing"));
     }
     let boards: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
-    let [board] = boards.as_slice() else { return failure(1, format!("name one board\n{USAGE}")) };
+    let [board] = boards.as_slice() else { return Outcome::failed(1, format!("name one board\n{USAGE}")) };
     let (plan, model_cache) = match board_plan(Path::new(board.as_str())) {
         Ok(found) => found,
         Err(outcome) => return outcome,
@@ -101,11 +100,11 @@ pub fn run(args: &[String]) -> Outcome {
         if !plan.wanted.is_empty() {
             stdout.push_str(&format!("next: kelvin pcb models {board} --fetch\n"));
         }
-        return Outcome { stdout, ..Outcome::default() };
+        return Outcome::said(stdout);
     }
     let dir = match cache_dir() {
         Ok(dir) => dir,
-        Err(message) => return failure(3, message),
+        Err(message) => return Outcome::failed(3, message),
     };
     let outcome = stock::fetch(&plan, &Source::kicad(), &dir, model_cache.installed_dirs(), &std::sync::atomic::AtomicBool::new(false), &|done, total| eprint!("\rfetched {done} of {total}"));
     eprintln!();

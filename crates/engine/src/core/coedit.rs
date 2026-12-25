@@ -18,6 +18,16 @@ use super::{Applied, Engine};
 const LOG_CAPACITY: usize = 4096;
 const NOTICE_CAPACITY: usize = 256;
 
+impl Applied {
+    pub fn join(&mut self, next: Applied) {
+        self.revision = next.revision;
+        self.description = next.description;
+        self.diff.added.extend(next.diff.added);
+        self.diff.removed.extend(next.diff.removed);
+        self.diff.modified.extend(next.diff.modified);
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Change {
     pub seq: u64,

@@ -134,19 +134,7 @@ impl Renderer {
         let offset = self.place_warped(queue, target, rect, to_board, used, None, 0);
         let board = self.board.as_ref().expect("checked above");
         let overview = self.overview.as_ref().expect("checked above");
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("kelvin overview patch"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &overview.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: self.render_stamps(),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = color_pass(encoder, "kelvin overview patch", &overview.view, wgpu::LoadOp::Load, self.render_stamps());
         pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
         pass.set_pipeline(&self.board_pipelines.iter().find(|(f, _)| *f == format).expect("pipeline made above").1);
         pass.set_bind_group(0, &board.bind, &[offset]);

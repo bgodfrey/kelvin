@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs};
 
 use kelvin_engine::pcb;
 use kelvin_engine::properties::{self, Cx, ItemMut, PropError, walk};
 use kelvin_engine::sch;
+
+use crate::fs_util::kicad_ref;
 
 const KNOWN_CHANGES: &[(&str, &str)] = &[
     ("PCB_BARCODE", "Width"),
@@ -334,7 +336,7 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
 }
 
 pub fn sweep_all() -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let ref_root = kicad_ref();
     let mut failed = false;
     let kinds = env::var("KELVIN_SWEEP_KINDS").unwrap_or_else(|_| "pcb,sch,lib".to_string());
     let wanted = |kind: &str| kinds.split(',').any(|k| k == kind);

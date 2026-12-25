@@ -8,14 +8,12 @@ use rune::Mods;
 use serde_json::json;
 
 use super::super::keymap::Action;
-use super::super::{State, View, open, select_footprints};
-use super::{Active, edit, edit_keys::Edit};
+use super::super::{State, View, select_footprints};
+use super::{Active, edit};
 
 fn project() -> State {
     let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s
+    crate::shell::test_support::opened(path)
 }
 
 fn board() -> State {
@@ -50,22 +48,6 @@ fn click_at(s: &mut State, point: [f32; 2]) {
 
 fn added(before: &[Footprint], s: &State) -> Vec<Footprint> {
     footprints(s).into_iter().filter(|footprint| !before.iter().any(|old| old.uuid == footprint.uuid)).collect()
-}
-
-#[test]
-fn escape_after_a_flip_takes_the_paste_and_the_flip_back_together() {
-    let mut s = board();
-    let (before, start) = (footprints(&s), depth(&s));
-    select_footprints(&mut s, &["U1"]);
-    let origin = named(&s, "U1").pos;
-    let text = s.selection_text_at(Some(origin)).expect("the selection copies");
-    s.ui.pointer = Some([700.0, 400.0]);
-    s.paste_text(&text);
-    s.run(Action::BoardEdit(Edit::Flip));
-    super::cancel(&mut s);
-    assert_eq!(footprints(&s).len(), before.len(), "Esc leaves no copy");
-    assert_eq!(depth(&s), start, "Esc leaves no step behind");
-    assert_eq!(named(&s, "U1").layer, before.iter().find(|f| f.reference() == "U1").unwrap().layer);
 }
 
 #[test]

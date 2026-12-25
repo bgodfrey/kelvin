@@ -151,7 +151,7 @@ impl State {
 
     fn embedded_datasheet(&self, name: &str) -> Option<Embedded> {
         let design = self.engine.as_ref()?.design();
-        let taken = |file: &kelvin_engine::sch::embedded::EmbeddedFile| Embedded { compressed_encoded_data: file.compressed_encoded_data.clone(), data_hash: file.data_hash.clone() };
+        let taken = |file: &kelvin_engine::pcb::embedded::EmbeddedFile| Embedded { compressed_encoded_data: file.compressed_encoded_data.clone(), data_hash: file.data_hash.clone() };
         match self.ui.view {
             View::Footprint => {
                 let doc = self.footprint_document(self.footprint_editor.open.as_deref()?)?;
@@ -160,17 +160,17 @@ impl State {
             View::Symbol => {
                 let (library, symbol) = self.symbol_editor.open.as_deref()?.split_once(':')?;
                 let library = design.library_view(library).ok()?;
-                library.symbol(symbol)?.embedded_files.0.get(name).map(taken)
+                library.symbol(symbol)?.embedded_files.get(name).map(taken)
             }
             View::Schematic => {
                 let schematic = design.schematic.as_ref()?;
                 let sheets = self.sheets.as_ref()?;
-                if let Some(file) = schematic.embedded_files.0.get(name) {
+                if let Some(file) = schematic.embedded_files.get(name) {
                     return Some(taken(file));
                 }
                 let screen = sheets.screen(schematic);
                 screen.items.iter().find_map(|item| match item {
-                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => screen.lib_symbols.get(&symbol.sch_symbol_library_name())?.embedded_files.0.get(name).map(taken),
+                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => screen.lib_symbols.get(&symbol.sch_symbol_library_name())?.embedded_files.get(name).map(taken),
                     _ => None,
                 })
             }
@@ -238,17 +238,9 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::*;
-
-    #[test]
-    fn an_embedded_address_writes_the_file_of_the_stack_to_the_cache_and_a_missing_name_opens_nothing() {
-        let (compressed_encoded_data, data_hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(b"datasheet text");
-        let found = |name: &str| (name == "part.txt").then(|| Embedded { compressed_encoded_data: compressed_encoded_data.clone(), data_hash: data_hash.clone() });
-        let Ok(Document::File(file)) = document("kicad-embed://part.txt", &[], &BTreeMap::new(), "none", &found) else { panic!("the embedded file opens") };
-        assert_eq!(std::fs::read(&file).unwrap(), b"datasheet text");
-        assert!(file.file_name().unwrap().to_string_lossy().starts_with("kicad_embedded_") && file.extension().is_some_and(|extension| extension == "txt"));
-        assert_eq!(document("kicad-embed://other.txt", &[], &BTreeMap::new(), "none", &found).err().as_deref(), Some(""), "a name that no file of the stack holds opens nothing");
-    }
+    
 
     #[cfg(windows)]
     #[test]

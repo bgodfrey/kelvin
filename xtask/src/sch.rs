@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::richio::text_mode;
 use kelvin_engine::sch::{self, SchError};
 use kelvin_engine::sexpr;
+
+use crate::fs_util::{copy_writable, kicad_ref, oracle_root};
 
 enum Outcome {
     Identical,
@@ -128,7 +130,7 @@ fn check_library(path: &Path, source: &str) -> Outcome {
         Err(error) => return Outcome::Error(error.to_string()),
     };
     let written = text_mode(&sch::write_symbol_lib(&lib)).into_owned();
-    let stock = !path.starts_with(crate::fs_util::kicad_ref());
+    let stock = !path.starts_with(kicad_ref());
     let expected = if lib.version == sch::SEXPR_SYMBOL_LIB_FILE_VERSION && !stock {
         text_mode(source).into_owned()
     } else {
@@ -368,7 +370,7 @@ fn top_level_items(text: &str) -> Vec<String> {
 fn demo_sheet_counts() -> Vec<(String, String)> {
     let mut failures = Vec::new();
     let (mut checked, mut matched) = (0, 0);
-    for pro in super::corpus(&["kicad_pro"]).into_iter().filter(|p| p.starts_with(crate::fs_util::kicad_ref().join("demos"))) {
+    for pro in super::corpus(&["kicad_pro"]).into_iter().filter(|p| p.starts_with(kicad_ref().join("demos"))) {
         let Some(expected) = fs::read_to_string(&pro).ok().and_then(|text| project_sheet_count(&text)) else {
             continue;
         };
@@ -450,8 +452,8 @@ fn compare(written: &str, expected: &str) -> Outcome {
 }
 
 fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
-    let relative = match path.strip_prefix(crate::fs_util::kicad_ref()) {
+    let oracle = oracle_root().join("upgrade");
+    let relative = match path.strip_prefix(kicad_ref()) {
         Ok(relative) => relative.to_path_buf(),
         Err(_) => Path::new("stock").join(path.file_name().expect("a file has a name")),
     };
@@ -462,11 +464,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
     if !expected.exists() {
         let work = crate::private_work(oracle.join("work")).join(&relative);
         fs::create_dir_all(work.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
-        fs::copy(path, &work).map_err(|e| e.to_string())?;
-        let mut permissions = fs::metadata(&work).map_err(|e| e.to_string())?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        permissions.set_readonly(false);
-        fs::set_permissions(&work, permissions).map_err(|e| e.to_string())?;
+        copy_writable(path, &work).map_err(|e| e.to_string())?;
         let output = crate::kicad_cli::command().args(subcommand).arg("--force").arg(&work).output().map_err(|e| e.to_string())?;
         if !output.status.success() {
             return Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
@@ -478,17 +476,16 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
 }
 
 pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("upgrade");
-    let relative = path.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
+    let oracle = oracle_root().join("upgrade");
+    let relative = path.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");
     if !expected.exists() {
         let work_root = crate::private_work(oracle.join("work"));
         for file in super::corpus(&["kicad_sch", "kicad_pro"]) {
-            let copy = work_root.join(file.strip_prefix(crate::fs_util::kicad_ref()).expect("corpus files are under the reference root"));
+            let copy = work_root.join(file.strip_prefix(kicad_ref()).expect("corpus files are under the reference root"));
             if !copy.exists() {
                 fs::create_dir_all(copy.parent().expect("a file has a parent")).map_err(|e| e.to_string())?;
-                fs::copy(&file, &copy).map_err(|e| e.to_string())?;
-                make_writable(&copy)?;
+                copy_writable(&file, &copy).map_err(|e| e.to_string())?;
             }
         }
         let work = work_root.join(relative);
@@ -500,16 +497,8 @@ pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
         } else {
             Err(format!("kicad-cli failed: {}", String::from_utf8_lossy(&output.stderr).trim()))
         };
-        fs::copy(path, &work).map_err(|e| e.to_string())?;
-        make_writable(&work)?;
+        copy_writable(path, &work).map_err(|e| e.to_string())?;
         result?;
     }
     fs::read_to_string(&expected).map_err(|e| e.to_string())
-}
-
-pub(crate) fn make_writable(path: &Path) -> Result<(), String> {
-    let mut permissions = fs::metadata(path).map_err(|e| e.to_string())?.permissions();
-    #[allow(clippy::permissions_set_readonly_false)]
-    permissions.set_readonly(false);
-    fs::set_permissions(path, permissions).map_err(|e| e.to_string())
 }

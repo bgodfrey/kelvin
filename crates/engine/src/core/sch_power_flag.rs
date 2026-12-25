@@ -175,10 +175,7 @@ mod tests {
         let design = engine.design();
         let doc = design.documents().into_iter().find(|doc| matches!(doc, DocId::Screen(_))).unwrap();
         let screen = design.screen(doc);
-        let host = screen.items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == host_id => Some(symbol),
-            _ => None,
-        }).unwrap();
+        let host = crate::core::sch_item::placed_symbol(screen, host_id).unwrap();
         let host_box = symbol_body_bbox(host, screen.lib_symbols.get(&host.sch_symbol_library_name()), false, max_error());
         let flag_box = symbol_body_bbox(&flag, screen.lib_symbols.get(&flag.sch_symbol_library_name()), false, max_error());
         assert!(!flag_box.intersects(&host_box), "flag {flag_box:?} covers host {host_box:?}");

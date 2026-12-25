@@ -42,19 +42,7 @@ impl Renderer {
                 },
                 None => &self.clear_pipeline,
             };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kelvin coverage"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: self.render_stamps(),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = color_pass(encoder, "kelvin coverage", view, load, self.render_stamps());
             pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
             for &(offset, scissor) in regions {
                 if let Some([x0, y0, x1, y1]) = scissor {
@@ -110,19 +98,7 @@ impl Renderer {
             if mask == 0 {
                 continue;
             }
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kelvin lit clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: self.render_stamps(),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = color_pass(encoder, "kelvin lit clear", view, wgpu::LoadOp::Load, self.render_stamps());
             pass.set_pipeline(self.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"));
             pass.draw(0..3, 0..1);
         }
@@ -138,19 +114,7 @@ impl Renderer {
                 continue;
             }
             let load = if whole { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kelvin lit"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: self.render_stamps(),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = color_pass(encoder, "kelvin lit", view, load, self.render_stamps());
             pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
             for &(offset, scissor) in regions {
                 if let Some([x0, y0, x1, y1]) = scissor {
@@ -392,19 +356,7 @@ impl Renderer {
         }
         let view = if spare { &self.spare } else { &self.board }.as_ref().expect("board made above").view.clone();
         let load = if regions.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("kelvin board"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: self.render_stamps(),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = color_pass(encoder, "kelvin board", &view, load, self.render_stamps());
         let target = CompositeTarget { format, linear, size: [capacity.0, capacity.1] };
         let rect = [0.0, 0.0, self.used.0 as f32, self.used.1 as f32];
         match regions {
@@ -431,19 +383,7 @@ impl Renderer {
         let pixel = |world: [f64; 2], k: usize| ((world[k] - camera.center[k]) * camera.pixels_per_nm + half[k]) as f32;
         let load = if scissor.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) };
         for (slice, &index) in self.painted.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("kelvin paint"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &paint.slices[slice],
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: self.render_stamps(),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = color_pass(encoder, "kelvin paint", &paint.slices[slice], load, self.render_stamps());
             pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
             if let Some([x0, y0, x1, y1]) = scissor {
                 pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);

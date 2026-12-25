@@ -142,11 +142,9 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
         let mut search_from = 0;
         while let Some(found) = text[search_from..].find("${") {
             let pos = search_from + found;
-            if let Some(end) = text[pos + 2..].find('}') {
-                if is_component_class_selector(&text[pos + 2..pos + 2 + end]) {
-                    search_from = pos + 2;
-                    continue;
-                }
+            if let Some(end) = text[pos + 2..].find('}') && is_component_class_selector(&text[pos + 2..pos + 2 + end]) {
+                search_from = pos + 2;
+                continue;
             }
             self.report_error("Unresolved text variable", pos as i32)?;
             return Ok(true);
@@ -214,13 +212,21 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
     }
 
     pub fn parse(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<DrcRule<F>>> {
+        self.parse_statements(reporter, Kw::Rule, "rule or version", Self::parse_drc_rule)
+    }
+
+    pub fn parse_component_class_assignment_rules(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<Option<ComponentClassAssignmentRule<F>>>> {
+        self.parse_statements(reporter, Kw::AssignComponentClass, "assign_component_class or version", Self::parse_component_class_assignment)
+    }
+
+    fn parse_statements<R>(&mut self, reporter: Option<&Reporter>, statement: Kw, expected: &str, parse_statement: fn(&mut Self) -> Fallible<R>) -> Fallible<Vec<R>> {
         let mut rules = Vec::new();
         let mut have_version = false;
         self.reporter = reporter.cloned();
 
         let mut token = self.next_tok()?;
         while token != Tok::Eof {
-            if self.check_unresolved_text_variable()? {
+            if statement == Kw::Rule && self.check_unresolved_text_variable()? {
                 token = self.next_tok()?;
                 continue;
             }
@@ -242,9 +248,9 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
                     token = self.next_tok()?;
                     self.parse_version(token)?;
                 }
-                Tok::Keyword(Kw::Rule) => rules.push(self.parse_drc_rule()?),
+                Tok::Keyword(keyword) if keyword == statement => rules.push(parse_statement(self)?),
                 Tok::Eof => self.report_error("Incomplete statement.", 0)?,
-                _ => self.expected("rule or version")?,
+                _ => self.expected(expected)?,
             }
 
             token = self.next_tok()?;
@@ -270,48 +276,10 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
     }
 
     fn finish_reporting(&mut self) {
-        if let Some(reporter) = &self.reporter {
-            if !reporter.has_message() {
-                reporter.report("No errors found.", Severity::Info);
-            }
+        if let Some(reporter) = &self.reporter && !reporter.has_message() {
+            reporter.report("No errors found.", Severity::Info);
         }
         self.reporter = None;
-    }
-
-    pub fn parse_component_class_assignment_rules(&mut self, reporter: Option<&Reporter>) -> Fallible<Vec<Option<ComponentClassAssignmentRule<F>>>> {
-        let mut rules = Vec::new();
-        let mut have_version = false;
-        self.reporter = reporter.cloned();
-
-        let mut token = self.next_tok()?;
-        while token != Tok::Eof {
-            if token != Tok::Left {
-                self.report_error("Missing '('.", 0)?;
-            }
-
-            token = self.next_tok()?;
-
-            if !have_version && token != Tok::Keyword(Kw::Version) {
-                self.report_error("Missing version statement.", 0)?;
-                have_version = true;
-            }
-
-            match token {
-                Tok::Keyword(Kw::Version) => {
-                    have_version = true;
-                    token = self.next_tok()?;
-                    self.parse_version(token)?;
-                }
-                Tok::Keyword(Kw::AssignComponentClass) => rules.push(self.parse_component_class_assignment()?),
-                Tok::Eof => self.report_error("Incomplete statement.", 0)?,
-                _ => self.expected("assign_component_class or version")?,
-            }
-
-            token = self.next_tok()?;
-        }
-
-        self.finish_reporting();
-        Ok(rules)
     }
 
     fn parse_condition_clause(&mut self, token: Tok) -> Fallible<Option<DrcRuleCondition<F>>> {

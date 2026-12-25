@@ -90,10 +90,8 @@ impl JsonSchemaValidator {
             return Err(SchemaError(format!("schema with {uri} already inserted")));
         }
         file.schemas.insert(fragment.clone(), node);
-        if let Some(waiting) = file.unresolved.remove(&fragment) {
-            if let Node::Reference { target, .. } = &mut self.schemas.nodes[waiting] {
-                *target = Some(node);
-            }
+        if let Some(waiting) = file.unresolved.remove(&fragment) && let Node::Reference { target, .. } = &mut self.schemas.nodes[waiting] {
+            *target = Some(node);
         }
         Ok(())
     }
@@ -129,10 +127,8 @@ impl JsonSchemaValidator {
         if let Some(&existing) = file.schemas.get(&fragment) {
             return Ok(existing);
         }
-        if !pointer.is_empty() {
-            if let Some(mut subschema) = file.unknown_keywords.pointer(&pointer).cloned() {
-                return self.make(&mut subschema, &[], vec![uri.clone()]);
-            }
+        if !pointer.is_empty() && let Some(mut subschema) = file.unknown_keywords.pointer(&pointer).cloned() {
+            return self.make(&mut subschema, &[], vec![uri.clone()]);
         }
         if let Some(&waiting) = file.unresolved.get(&fragment) {
             return Ok(waiting);

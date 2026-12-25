@@ -143,10 +143,6 @@ impl SchIoHttpLib {
         self.conn.as_ref().map(|conn| conn.category_description(name)).unwrap_or_default()
     }
 
-    pub fn get_available_symbol_fields(&self) -> Vec<String> {
-        self.custom_fields.iter().cloned().collect()
-    }
-
     fn compute_signature(category_data: &CategoryData) -> u64 {
         let mut hasher = DefaultHasher::new();
         for (category_id, category) in category_data {
@@ -405,10 +401,8 @@ pub fn load_symbol_from_part(
         }
     }
 
-    if !part.desc.is_empty() {
-        if let Some(field) = symbol.field_mut(FieldId::Description) {
-            field.set_text(&part.desc);
-        }
+    if !part.desc.is_empty() && let Some(field) = symbol.field_mut(FieldId::Description) {
+        field.set_text(&part.desc);
     }
     if !part.keywords.is_empty() {
         symbol.keywords = part.keywords.clone();

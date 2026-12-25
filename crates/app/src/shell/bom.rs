@@ -9,7 +9,7 @@ use kelvin_engine::settings::bom_settings::BomFmtPreset;
 use kelvin_engine::settings::params::ParamValue;
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, always, no_preview, Runner, Task};
+use super::palette::form::{ExportSpec, JobOption, JobSpec, Runner, Task};
 use super::plot::{root_file, unsaved};
 use super::{State, View};
 use crate::shell::feedback::Kind;
@@ -26,32 +26,13 @@ const ARGS: [ArgDef; 8] = [
 ];
 
 const JOB: JobSpec = JobSpec {
-    title: "Generate BOM",
-    name: "sch.bom",
-    args: &ARGS,
-    output: "Output file",
-    output_note: "",
-    default_output: output_file,
     notice,
-    run: Runner::Worker(run),
-    opens: false,
-    report: "",
     options,
-    file: true,
-    verb: "Export",
-    placeholder: "Path of the file to write",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Generate BOM", "sch.bom", &ARGS, output_file, Runner::Worker(run))
 };
 
 const SPEC: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the bill of materials as a delimited text file, one line for each group of symbols.",
     labels: &[
         ("bom_preset_name", "BOM preset"),
@@ -63,7 +44,7 @@ const SPEC: ExportSpec = ExportSpec {
         ("ref_delimiter", "Reference delimiter"),
         ("ref_range_delimiter", "Reference range delimiter"),
     ],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn presets(engine: &Engine, arg: &'static str, list: &str, built_in: &[&str], chosen: usize) -> JobOption {
@@ -74,7 +55,7 @@ fn presets(engine: &Engine, arg: &'static str, list: &str, built_in: &[&str], ch
             values.push(name.to_owned());
         }
     }
-    JobOption { arg, values, chosen: Some(chosen), follows: Vec::new(), ticked: None }
+    JobOption::new(arg, values, Some(chosen))
 }
 
 fn delimiter_hints(engine: &Engine, option: &mut JobOption) {
@@ -139,12 +120,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Generate BOM", "The bill of materials is made from the schematic here; the board's BOM is not in the shell yet.");
             return;
         }
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Generate BOM", "The project has no schematic.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Generate BOM", "The project has no schematic.");
     }
 }
 

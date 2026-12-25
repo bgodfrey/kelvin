@@ -1,10 +1,11 @@
 import re
 
 from . import _constants as C
+from . import _wire
 from ._layer_ids import IsCopperLayer
 from ._lib_id import LIB_ID
 from ._utf8 import UTF8
-from ._pad_extra import _flag, _int, _replace_unknown, _unknown_entries
+from ._pad_extra import _flag, _int
 from ._structs import FP_3DMODEL, SwigPyObject
 from ._variant import FOOTPRINT_VARIANT
 from ._vector import GROUPS, KIID_PATH, PADS_VEC, PCB_POINTS, VECTOR_FP_3DMODEL
@@ -44,79 +45,18 @@ def trailing_int(text):
 
 
 def _variant_entry(name, dnp, bom, pos, fields):
-    payload = bytearray()
-
-    def varint(number, value):
-        item = (number << 3) | 0
-        for part in (item, value):
-            while part > 0x7F:
-                payload.append((part & 0x7F) | 0x80)
-                part >>= 7
-            payload.append(part)
-
-    def text(number, value):
-        data = value.encode("utf-8")
-        payload.append((number << 3) | 2)
-        size = len(data)
-        while size > 0x7F:
-            payload.append((size & 0x7F) | 0x80)
-            size >>= 7
-        payload.append(size)
-        payload.extend(data)
-
-    text(1, name)
-    if dnp:
-        varint(2, 1)
-    if bom:
-        varint(3, 1)
-    if pos:
-        varint(4, 1)
+    payload = _wire.bytes_field(1, name.encode("utf-8"))
+    for number, flag in ((2, dnp), (3, bom), (4, pos)):
+        if flag:
+            payload += _wire.varint_field(number, 1)
     for key, value in fields.items():
-        entry = bytearray()
-        for number, part in ((1, key), (2, value)):
-            data = part.encode("utf-8")
-            entry.append((number << 3) | 2)
-            size = len(data)
-            while size > 0x7F:
-                entry.append((size & 0x7F) | 0x80)
-                size >>= 7
-            entry.append(size)
-            entry.extend(data)
-        payload.append((6 << 3) | 2)
-        size = len(entry)
-        while size > 0x7F:
-            payload.append((size & 0x7F) | 0x80)
-            size >>= 7
-        payload.append(size)
-        payload.extend(entry)
-    return bytes(payload)
-
-
-def _read_varints_and_strings(payload):
-    from ._items import _varint
-
-    position = 0
-    while position < len(payload):
-        tag, position = _varint(payload, position)
-        kind = tag & 7
-        if kind == 0:
-            value, position = _varint(payload, position)
-            yield tag >> 3, value
-        elif kind == 2:
-            size, position = _varint(payload, position)
-            yield tag >> 3, payload[position : position + size]
-            position += size
-        elif kind == 1:
-            position += 8
-        elif kind == 5:
-            position += 4
-        else:
-            return
+        payload += _wire.bytes_field(6, _wire.bytes_field(1, key.encode("utf-8")) + _wire.bytes_field(2, value.encode("utf-8")))
+    return payload
 
 
 def _parse_variant(payload):
     variant = FOOTPRINT_VARIANT()
-    for number, value in _read_varints_and_strings(payload):
+    for number, _, value, _ in _wire.fields(payload):
         if number == 1:
             variant._name = value.decode("utf-8")
         elif number == 2:
@@ -127,7 +67,7 @@ def _parse_variant(payload):
             variant._exclude_from_pos_files = bool(value)
         elif number == 6:
             key, text = "", ""
-            for entry_number, entry_value in _read_varints_and_strings(value):
+            for entry_number, _, entry_value, _ in _wire.fields(value):
                 if entry_number == 1:
                     key = entry_value.decode("utf-8")
                 elif entry_number == 2:
@@ -158,7 +98,7 @@ class FOOTPRINT_EXTRA:
         table = self.__dict__.get("_variant_state")
         if table is None:
             table = self.__dict__["_variant_state"] = {}
-            for payload in _unknown_entries(self._proto, VARIANTS_FIELD):
+            for payload in _wire.unknown_entries(self._proto, VARIANTS_FIELD):
                 variant = _parse_variant(payload)
                 variant._owner = self
                 table[variant._name.lower()] = variant
@@ -166,7 +106,7 @@ class FOOTPRINT_EXTRA:
 
     def _store_variants(self):
         payloads = [_variant_entry(variant._name, variant._dnp, variant._exclude_from_bom, variant._exclude_from_pos_files, variant._fields) for variant in self._variant_table().values()]
-        _replace_unknown(self._proto, VARIANTS_FIELD, payloads)
+        _wire.replace_unknown(self._proto, VARIANTS_FIELD, payloads)
         self._touch()
 
     def _variant_changed(self):

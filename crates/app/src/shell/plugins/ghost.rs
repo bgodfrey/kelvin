@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 
 use kelvin_ax::ax::Out;
 use kelvin_engine::ax::{AxError, Fault};
@@ -11,6 +10,7 @@ use kelvin_engine::pcb::footprint::Footprint;
 use serde_json::{Value, json};
 
 use super::super::attach::Pending;
+use super::super::attach::owner::Answer;
 use super::super::engine_away::{Preview, Returned};
 use super::super::model::Proposal;
 use super::super::sheets::sheets_holding;
@@ -88,7 +88,7 @@ pub struct Settled {
     applied: Result<Applied, Stale>,
     label: String,
     report: Value,
-    reply: Option<Sender<Result<Value, String>>>,
+    reply: Option<Answer>,
     named: Option<Out>,
     session: u64,
     author_name: String,
@@ -189,7 +189,7 @@ pub(super) fn result_lines(report: &Value) -> Vec<String> {
 
 impl State {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, lines: Vec<String>, report: Value) {
+    pub(super) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Answer>, named: Option<Out>, lines: Vec<String>, report: Value) {
         let seen = match seen {
             Some(seen) => Some(seen),
             None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
@@ -243,7 +243,7 @@ impl State {
         }
     }
 
-    pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, accept: bool, session: u64) {
+    pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Answer>, named: Option<Out>, accept: bool, session: u64) {
         let ParkedChange { parked, on_board, label, author, report, .. } = change;
         if !accept {
             let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
@@ -261,7 +261,7 @@ impl State {
         self.commit_parked(parked, label, author, session, false, reply, named, report);
     }
 
-    pub(super) fn commit_parked(&mut self, parked: Parked, label: String, author: Author, session: u64, auto: bool, reply: Option<Sender<Result<Value, String>>>, named: Option<Out>, report: Value) {
+    pub(super) fn commit_parked(&mut self, parked: Parked, label: String, author: Author, session: u64, auto: bool, reply: Option<Answer>, named: Option<Out>, report: Value) {
         let author_name = match &author {
             Author::Agent { name } => name.clone(),
             Author::Human => String::new(),

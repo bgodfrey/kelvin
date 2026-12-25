@@ -2,30 +2,22 @@
 
 use serde_json::json;
 
-use crate::dialogs::{Button, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Dialog, Values};
 use crate::shell::palette::form::{self, Form};
 
 static BUTTONS: [Button; 1] = [Button { label: "Close", press: form::close }];
 
 pub static FOOTPRINT_ASSOCIATIONS: Dialog = Dialog {
     report: "Associations",
-    idle: "",
     title: "Footprint Associations",
     command: "board.footprint_associations",
-    controls: &[],
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "",
     buttons: &BUTTONS,
     default: Some(0),
     modeless: true,
     selection: true,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(_: &Values, form: &Form) -> Values {

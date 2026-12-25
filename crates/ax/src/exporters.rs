@@ -16,10 +16,6 @@ pub const PLACE_USAGE: &str = "usage: kelvin pcb place [--units mm|in] [--only-s
 pub const JOBFILE_USAGE: &str = "usage: kelvin pcb jobfile [--gerber LAYER=FILE]... --output FILE BOARD";
 pub const VRML_USAGE: &str = "usage: kelvin pcb vrml --scale FACTOR --origin X,Y [export vrml options] BOARD";
 
-fn failure(message: String) -> Outcome {
-    Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 pub fn run_place(args: &[String]) -> Outcome {
     let (mut board, mut units_mm, mut variant, mut report, mut output) = (None, true, String::new(), false, None);
     let mut flags = [false; 8];
@@ -31,28 +27,28 @@ pub fn run_place(args: &[String]) -> Outcome {
             "--units" => match rest.next().map(String::as_str) {
                 Some("mm") => units_mm = true,
                 Some("in") => units_mm = false,
-                _ => return failure(PLACE_USAGE.into()),
+                _ => return Outcome::failed(1, PLACE_USAGE),
             },
             "--variant" => match rest.next() {
                 Some(name) => variant = name.clone(),
-                None => return failure(PLACE_USAGE.into()),
+                None => return Outcome::failed(1, PLACE_USAGE),
             },
             "-o" | "--output" => match rest.next() {
                 Some(file) => output = Some(file.clone()),
-                None => return failure(PLACE_USAGE.into()),
+                None => return Outcome::failed(1, PLACE_USAGE),
             },
             "--negate-bottom-x" => negate_bottom_x = true,
             "--report" => report = true,
             flag if names.contains(&flag) => flags[names.iter().position(|name| *name == flag).expect("the flag is listed")] = true,
             path if !path.starts_with("--") && board.is_none() => board = Some(path.to_string()),
-            _ => return failure(format!("unknown argument {arg}\n{PLACE_USAGE}")),
+            _ => return Outcome::failed(1, format!("unknown argument {arg}\n{PLACE_USAGE}")),
         }
     }
-    let Some(board) = board else { return failure(PLACE_USAGE.into()) };
+    let Some(board) = board else { return Outcome::failed(1, PLACE_USAGE) };
     let mut reporter = Reporter::default();
-    let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
+    let Some(loaded) = get_board(&board, &mut reporter) else { return Outcome::failed(1, format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
     if let Some(message) = refusal(&loaded.board.unread(), Output::PartsList) {
-        return failure(message);
+        return Outcome::failed(1, message);
     }
     let [only_smd, exclude_th, exclude_dnp, exclude_bom, top, bottom, csv, aux_origin] = flags;
     let both = !top && !bottom;
@@ -60,10 +56,10 @@ pub fn run_place(args: &[String]) -> Outcome {
     exporter.set_variant(&variant);
     let text = if report { exporter.gen_report_data(&BoardVisibility::default()) } else { exporter.gen_position_data() };
     let count = exporter.footprint_count();
-    let Some(output) = output else { return Outcome { stdout: json!({ "text": text, "count": count }).to_string(), ..Outcome::default() } };
+    let Some(output) = output else { return Outcome::said(json!({ "text": text, "count": count }).to_string()) };
     match write_placement(Path::new(&output), &text) {
-        Ok(()) => Outcome { stdout: format!("Saved {output} ({count} footprints)\n"), ..Outcome::default() },
-        Err(message) => failure(message),
+        Ok(()) => Outcome::said(format!("Saved {output} ({count} footprints)\n")),
+        Err(message) => Outcome::failed(1, message),
     }
 }
 
@@ -84,24 +80,24 @@ pub fn run_jobfile(args: &[String]) -> Outcome {
             "--output" => output = rest.next().cloned(),
             "--gerber" => match rest.next().and_then(|text| text.split_once('=')) {
                 Some((layer, file)) => gerbers.push((layer.to_string(), file.to_string())),
-                None => return failure(JOBFILE_USAGE.into()),
+                None => return Outcome::failed(1, JOBFILE_USAGE),
             },
             path if !path.starts_with("--") && board.is_none() => board = Some(path.to_string()),
-            _ => return failure(format!("unknown argument {arg}\n{JOBFILE_USAGE}")),
+            _ => return Outcome::failed(1, format!("unknown argument {arg}\n{JOBFILE_USAGE}")),
         }
     }
-    let (Some(board), Some(output)) = (board, output) else { return failure(JOBFILE_USAGE.into()) };
+    let (Some(board), Some(output)) = (board, output) else { return Outcome::failed(1, JOBFILE_USAGE) };
     let mut reporter = Reporter::default();
-    let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
+    let Some(loaded) = get_board(&board, &mut reporter) else { return Outcome::failed(1, format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
     let mut writer = GerberJobfileWriter::new(&loaded.board, &loaded.file, loaded.project.as_ref(), loaded.plot_connectivity());
     for (layer, file) in &gerbers {
-        let Some(&id) = convert_layer_arg(layer, &loaded.board, &mut reporter).first() else { return failure(format!("no layer {layer}")) };
+        let Some(&id) = convert_layer_arg(layer, &loaded.board, &mut reporter).first() else { return Outcome::failed(1, format!("no layer {layer}")) };
         writer.add_gbr_file(id, file);
     }
     if writer.create_job_file(Path::new(&output), &DateTime::now()) {
         Outcome::default()
     } else {
-        failure(format!("The jobfile {output} could not be written. Choose another output path."))
+        Outcome::failed(1, format!("The jobfile {output} could not be written. Choose another output path."))
     }
 }
 
@@ -115,7 +111,7 @@ pub fn run_vrml(args: &[String]) -> Outcome {
             _ => rest.push(arg.clone()),
         }
     }
-    let (Some(scale), Some((x, y))) = (scale, origin) else { return failure(VRML_USAGE.into()) };
+    let (Some(scale), Some((x, y))) = (scale, origin) else { return Outcome::failed(1, VRML_USAGE) };
     let (outcome, job) = crate::cli::execute_to_job(&rest);
     match job {
         Some(Job::ExportPcb3d(mut vrml)) => {

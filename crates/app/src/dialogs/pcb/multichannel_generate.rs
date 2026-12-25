@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, source_value};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input, Pick};
 
@@ -43,24 +43,14 @@ const fn controls() -> [Control; ROWS + 5] {
 static CONTROLS: [Control; ROWS + 5] = controls();
 
 pub static GENERATE_RULE_AREAS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Generate Multichannel Rule Areas",
     command: "board.generate_rule_areas",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Generate",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn count(values: &Values, kind: usize) -> usize {
@@ -115,7 +105,7 @@ fn args(values: &Values, form: &Form) -> Values {
         let chosen: Vec<Value> = (0..count(values, kind))
             .map(|at| NAMES[kind * PER_KIND + at])
             .filter(|row| values.get(*row).and_then(Value::as_bool) == Some(true))
-            .filter_map(|row| form.fields.iter().find(|field| field.def.name == row).and_then(|field| field.source.as_ref()).map(|source| json!(source.value)))
+            .filter_map(|row| source_value(form, row).map(Value::from))
             .collect();
         args.insert(key.into(), Value::Array(chosen));
     }

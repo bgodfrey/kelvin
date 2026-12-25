@@ -1,12 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_update_pcb.cpp (DIALOG_UPDATE_PCB: the options, PerformUpdate with and without the dry run, the report).
 
-use kelvin_engine::core::{ArgDef, ArgKind, Call};
+use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::Value;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_load, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, dry_run};
 use crate::shell::State;
-use crate::shell::palette::form::{self, Form};
-use crate::shell::feedback::Kind;
+use crate::shell::palette::form;
 
 static CONTROLS: [Control; 7] = [
     Control::new(ArgDef::new("relink_footprints", ArgKind::Bool, "").default("false"), "Re-link footprints to schematic symbols based on their reference designators", "Options"),
@@ -18,7 +17,7 @@ static CONTROLS: [Control; 7] = [
     Control::new(ArgDef::new("remove_extra_fields", ArgKind::Bool, "").default("false"), "Remove footprint fields not found in symbols", "Update Fields"),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Perform dry run", press: dry_run }];
+static BUTTONS: [Button; 1] = [Button { label: "Perform dry run", press: report_dry_run }];
 
 pub static UPDATE_PCB: Dialog = Dialog {
     report: "Changes to apply:",
@@ -26,19 +25,11 @@ pub static UPDATE_PCB: Dialog = Dialog {
     title: "Update PCB from Schematic",
     command: "board.update_from_schematic",
     controls: &CONTROLS,
-    args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update PCB",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
-    load: no_load,
     closed: place_new_footprints,
+    ..Dialog::PLAIN
 };
 
 fn place_new_footprints(s: &mut State, _: &Values) {
@@ -56,19 +47,9 @@ pub fn changed_options(values: &Values) -> Vec<String> {
         .collect()
 }
 
-fn args(values: &Values, _: &Form) -> Values {
-    values.clone()
-}
-
-fn dry_run(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut args = form.values();
-    args.insert("dry_run".into(), Value::Bool(true));
-    let result = s.engine_apply(Call { command: "board.update_from_schematic".into(), args: Value::Object(args) });
-    if let Err(error) = result {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
+fn report_dry_run(s: &mut State) {
+    if dry_run(s) {
+        form::record_report(s, "board.update_from_schematic", true);
+        form::check(s);
     }
-    form::record_report(s, "board.update_from_schematic", true);
-    form::check(s);
 }

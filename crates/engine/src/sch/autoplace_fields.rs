@@ -65,30 +65,6 @@ fn v_padding() -> i32 {
     mils_to_iu(15.0)
 }
 
-fn h_align_value(align: HAlign) -> i32 {
-    match align {
-        HAlign::Left => -1,
-        HAlign::Center => 0,
-        HAlign::Right => 1,
-    }
-}
-
-fn to_h_alignment(x: i32) -> HAlign {
-    match x.signum() {
-        -1 => HAlign::Left,
-        1 => HAlign::Right,
-        _ => HAlign::Center,
-    }
-}
-
-fn flipped(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct AutoplaceOptions {
     pub allow_rejustify: bool,
@@ -288,9 +264,9 @@ impl<'a> Autoplacer<'a> {
     }
 
     fn justify_field(&self, symbol: &Symbol, field: &mut Field, side: V2) {
-        field.text.h_align = to_h_alignment(-side.x);
+        field.text.h_align = HAlign::from_value((-side.x).signum());
         if self.is_h_justify_flipped(symbol, field) {
-            field.text.h_align = flipped(field.text.h_align);
+            field.text.h_align = field.text.h_align.flipped();
         }
         field.text.v_align = VAlign::Center;
     }
@@ -354,7 +330,7 @@ impl<'a> Autoplacer<'a> {
     }
 
     fn field_h_placement(&self, symbol: &Symbol, field: &Field, field_box: &Box2I) -> i32 {
-        let mut hjust = h_align_value(field.text.h_align);
+        let mut hjust = field.text.h_align as i32;
         if self.is_h_justify_flipped(symbol, field) {
             hjust = -hjust;
         }

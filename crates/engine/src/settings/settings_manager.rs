@@ -6,7 +6,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::color_settings::{create_builtin_color_settings, new_color_settings, split_footprint_theme, ColorSettingsFile, COLOR_BUILTIN_CLASSIC, COLOR_BUILTIN_DEFAULT};
-use super::json_settings::SettingsLoc;
 
 pub const KICAD_CONFIG_DIR: &str = "kicad";
 pub const KELVIN_CONFIG_DIR: &str = "kelvin";
@@ -102,19 +101,6 @@ impl SettingsManager {
         self.settings_path.join("colors")
     }
 
-    pub fn toolbar_settings_path(&self) -> PathBuf {
-        self.settings_path.join("toolbars")
-    }
-
-    pub fn path_for_settings_file(&self, location: SettingsLoc) -> Option<PathBuf> {
-        match location {
-            SettingsLoc::User => Some(self.settings_path.clone()),
-            SettingsLoc::Colors => Some(self.color_settings_path()),
-            SettingsLoc::Toolbars => Some(self.toolbar_settings_path()),
-            SettingsLoc::None | SettingsLoc::Nested | SettingsLoc::Project => None,
-        }
-    }
-
     fn register_builtin_color_settings(&mut self) {
         for settings in create_builtin_color_settings() {
             self.color_settings.insert(settings.filename.clone(), settings);
@@ -151,17 +137,6 @@ impl SettingsManager {
             Some(stem) => self.register_color_settings(stem, false),
             None => self.register_color_settings(name, false),
         }
-    }
-
-    pub fn get_migrated_color_settings(&mut self) -> &mut ColorSettingsFile {
-        if !self.color_settings.contains_key("user") {
-            let directory = self.color_settings_path();
-            let settings = self.register_color_settings("user", false);
-            settings.values.set_name("User");
-            let _ = fs::create_dir_all(&directory);
-            settings.save_to_file(Some(&directory), false);
-        }
-        self.color_settings.get_mut("user").expect("the user theme was registered")
     }
 
     pub fn load_all_color_settings(&mut self) {

@@ -2,7 +2,7 @@
 // eeschema/sch_symbol.cpp (ResolveTextVar, GetRef, GetUnitSelection, SubReference), eeschema/sch_field.cpp and
 // eeschema/sch_text.cpp (GetShownText): the text a sheet shows on one sheet path.
 
-use kelvin_engine::drawing_sheet::{Clock, PageInfo, PageSizeType, ProjectVars, TitleBlock};
+use kelvin_engine::drawing_sheet::{Clock, PageInfo, ProjectVars};
 use kelvin_engine::geom::V2;
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::font::strings::{expand_text_vars, unescape_string, ExpandFlags};
@@ -67,8 +67,7 @@ impl<'a> SheetContext<'a> {
 
     pub fn page_info(&self) -> PageInfo {
         let page = &self.screen.page;
-        let kind = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
-        PageInfo::new(kind, page.portrait, (page.width_mils, page.height_mils))
+        PageInfo::new(page.page_type, page.portrait, (page.width_mils, page.height_mils))
     }
 
     pub fn page_size(&self) -> V2 {
@@ -98,17 +97,6 @@ impl<'a> SheetContext<'a> {
         file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
-    pub fn title_block(&self) -> TitleBlock {
-        let block = &self.screen.title_block;
-        TitleBlock {
-            title: block.title.clone(),
-            date: block.date.clone(),
-            revision: block.revision.clone(),
-            company: block.company.clone(),
-            comments: block.comments.clone(),
-        }
-    }
-
     fn resolve_schematic_var(&self, token: &mut String) -> bool {
         let value = match token.as_str() {
             "#" => Some(self.page_number().to_string()),
@@ -127,7 +115,7 @@ impl<'a> SheetContext<'a> {
             *token = value;
             return true;
         }
-        if self.title_block().text_var_resolver(token, &self.project, &self.clock, ExpandFlags::default()) {
+        if self.screen.title_block.text_var_resolver(token, &self.project, &self.clock, ExpandFlags::default()) {
             return true;
         }
         self.project.text_var_resolver(token, &self.clock)

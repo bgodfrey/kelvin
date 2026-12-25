@@ -4,13 +4,9 @@ use kelvin_engine::core::{Diff, DocId, Engine, ItemChange};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::item_bbox::{drawing_bbox, footprint_bbox, track_bbox};
-use kelvin_engine::project::drawing_sheet::DrawingSheet;
-use kelvin_engine::project::read_drawing_sheet;
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, Inputs, Palette, ViewOptions};
-use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, build_sheet_scene, sheet_nets};
+use kelvin_render::pcb::{BoardScene, Palette, ViewOptions};
 use kelvin_render::{Emphasis, render_rgba};
 use kelvin_engine::fab::canvas::Canvas;
 use kelvin_plugins::preview::{Preview, Shape, Tone};
@@ -149,10 +145,7 @@ pub fn boxes(engine: &Engine) -> Boxes {
 
 fn scene_of(engine: &Engine, pixels_per_iu: f64) -> Option<BoardScene> {
     let (_, board) = engine.design().board.as_ref()?;
-    let mut connected = kelvin_engine::pcb::board::Board::clone(board);
-    let connectivity = ConnectivityData::build(&mut connected);
-    let inputs = Inputs::from_connectivity(&connected, &connectivity);
-    drop(connected);
+    let inputs = kelvin_plugins::rebuilt_inputs(board);
     let view = ViewOptions { palette: Palette::KiCad, ..ViewOptions::default() };
     Some(BoardScene::build(board, &inputs, view, pixels_per_iu))
 }
@@ -160,15 +153,7 @@ fn scene_of(engine: &Engine, pixels_per_iu: f64) -> Option<BoardScene> {
 fn sheet_picture(engine: &Engine, screen: usize, changed: &HashSet<Kiid>) -> Option<Picture> {
     let schematic = engine.design().schematic.as_ref()?;
     let index = schematic.hierarchy.iter().position(|path| path.screen == screen)?;
-    let project = engine.project.as_ref();
-    let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
-    let mut context = SheetContext::new(schematic, index, &settings.text_vars);
-    context.drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref())).unwrap_or_else(|_| DrawingSheet::default_sheet());
-    let mut connectivity = Connectivity::defaults(&settings);
-    if let Some(nets) = sheet_nets(schematic, project.map(|p| &p.file), &settings).get(index) {
-        nets.apply(&mut connectivity);
-    }
-    let mut built = build_sheet_scene(&context, &SchRenderSettings::editor(&settings), &settings, &connectivity);
+    let mut built = crate::ax::sheet_scene(engine, index);
     let handles: Vec<_> = built.items.iter().filter(|item| changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
     if !handles.is_empty() {
         built.scene.dim_normal = true;

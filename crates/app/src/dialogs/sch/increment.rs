@@ -4,8 +4,8 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::json;
 
-use super::{current_sheet, text};
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use super::current_sheet;
+use crate::dialogs::{Control, Dialog, Values, given, text};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 3] = [
@@ -17,34 +17,19 @@ static CONTROLS: [Control; 3] = [
 ];
 
 pub static INCREMENT: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Increment Annotations From",
     command: "annotation.increment",
     controls: &CONTROLS,
     args,
     renamed: &[("all_sheets", "sheets"), ("document", "sheets"), ("page", "sheets")],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Increment",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, form: &Form) -> Values {
     let all_sheets = text(values, "sheets") == "all";
     let mut args = Values::new();
-    for name in ["first", "increment"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["first", "increment"]));
     args.insert("all_sheets".into(), json!(all_sheets));
     if !all_sheets {
         current_sheet(&mut args, form);

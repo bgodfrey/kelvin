@@ -224,10 +224,6 @@ impl DsnLexer {
         String::from_utf8_lossy(&self.line).into_owned()
     }
 
-    pub fn cur_source(&self) -> &str {
-        &self.source
-    }
-
     pub fn cur_offset(&self) -> i32 {
         self.cur_offset + 1
     }

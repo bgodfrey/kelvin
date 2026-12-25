@@ -117,12 +117,7 @@ fn geda_can_read() {
     assert!(!can_read_schematic_file(&data_path("/io/geda/random.sch")));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -164,12 +159,7 @@ fn geda_minimal() {
     assert_eq!(count_where(root(&loaded), |item| matches!(item, SchItem::Junction(_))), 0);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -350,12 +340,7 @@ fn geda_ayab() {
     assert!(i64::from(bbox.end().y) <= i64::from(page.y) + i64::from(margin));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -407,12 +392,7 @@ fn geda_old_format_text() {
     assert!(all.iter().any(|text| text.text.text == "Old Text"));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -488,11 +468,9 @@ fn relative_path_commands() {
     let loaded = load("/io/geda/relative_path_test.sch");
     let mut line_count = 0;
     for item in &root(&loaded).items {
-        if let SchItem::Line(line) = item {
-            if line.layer == LineLayer::Notes {
-                line_count += 1;
-                assert_eq!((line.end.x - line.start.x).abs(), 500 * 254);
-            }
+        if let SchItem::Line(line) = item && line.layer == LineLayer::Notes {
+            line_count += 1;
+            assert_eq!((line.end.x - line.start.x).abs(), 500 * 254);
         }
     }
     assert_eq!(line_count, 2);
@@ -534,12 +512,7 @@ fn geda_library_discovery() {
     assert_eq!(lib_pin_count(screen, symbol), 2);
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]

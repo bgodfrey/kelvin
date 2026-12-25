@@ -19,7 +19,7 @@ use crate::sim::migrate::tokenize;
 use crate::sim::model::{Kind, SIM_NODES_FORMAT_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value};
 use crate::sim::raw_spice::LIB_PARAM;
 use crate::sim::xspice_parser::{Rule as XspiceRule, parse_node_sequence};
-use crate::sim::{Reporter, Severity, SimError};
+use crate::sim::{Reporter, Severity, SimError, files};
 
 use super::Netlist;
 use super::base::SymbolRef;
@@ -85,6 +85,9 @@ fn user_cache_path() -> PathBuf {
 
 fn prepare_ibis_cache() -> Option<PathBuf> {
     let cache_dir = user_cache_path().join("ibis");
+    if files::served() {
+        return Some(cache_dir);
+    }
     if !cache_dir.is_dir() {
         std::fs::create_dir_all(&cache_dir).ok()?;
     }
@@ -391,11 +394,15 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             Kind::Ibis(_) => {
                 let cache_dir = user_cache_path().join("ibis");
                 let cache = cache_dir.join(format!("{reference}.cache"));
-                let cache_file = std::fs::File::create(&cache);
+                let cache_file = (!files::served()).then(|| std::fs::File::create(&cache));
                 let cache_filepath = format!("{}{}", cache_dir.to_string_lossy(), std::path::MAIN_SEPARATOR);
                 let model_data = ibis_device(&model, &item, &self.lib_mgr, &cache_filepath, &mut self.reporter)?;
-                if let Ok(mut cache_file) = cache_file {
-                    let _ = cache_file.write_all(model_data.as_bytes());
+                match cache_file {
+                    Some(Ok(mut cache_file)) => {
+                        let _ = cache_file.write_all(model_data.as_bytes());
+                    }
+                    Some(Err(_)) => {}
+                    None => files::keep(&cache, model_data.as_bytes()).map_err(|error| SimError(error.to_string()))?,
                 }
                 self.raw_includes.insert(cache.to_string_lossy().into_owned());
             }

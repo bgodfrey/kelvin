@@ -17,6 +17,7 @@ use super::super::text_polygons::{attributes, draw_rotation};
 use super::super::text_vars::shown_text;
 use super::code::DrcCode;
 use super::describe::item_position;
+use super::engine::Constraint;
 use super::provider::DrcRun;
 
 pub const ITEM_TYPES: [i32; 5] = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLECELL_T, PCB_DIMENSION_T];
@@ -103,6 +104,19 @@ fn outline_glyphs_too_thin(glyphs: &[ShapePolySet], minimum: i32) -> bool {
     false
 }
 
+fn report_out_of_range(run: &mut DrcRun, item: ItemId, constraint: &Constraint, code: DrcCode, what: &str, actual: i32) {
+    let value = &constraint.value;
+    let too_small = (value.has_min() && actual < value.min()).then(|| ("min", value.min()));
+    let too_large = (value.has_max() && actual > value.max()).then(|| ("max", value.max()));
+    for (bound, limit) in too_small.into_iter().chain(too_large) {
+        let mut violation = run.item(code, &[item], item_position(run.board, item), item.layer(run.board.board));
+        let format = format!("(%s {bound} {what} %s; actual %s)");
+        violation.set_error_detail(&run.format_msg(&format, &constraint.name(run.engine), limit as f64, actual as f64));
+        violation.rule = run.violating_rule(constraint);
+        run.report_violation(violation);
+    }
+}
+
 fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
     let board = run.board.board;
     let layer = item.layer(board);
@@ -110,7 +124,6 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
     if constraint.severity(run.engine) == Severity::Ignore {
         return;
     }
-    let position = item_position(run.board, item);
     let base = &text.base;
     if base.is_outline_font() {
         if !constraint.value.has_min() || constraint.value.min() <= 0 {
@@ -119,7 +132,7 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
         let footprint = item.parent_footprint().map(|fp| &*board.footprints[fp]);
         let shown = shown_text(board, footprint, text, 0);
         if outline_glyphs_too_thin(&outline_glyphs(base, &shown, footprint.is_some()), constraint.value.min()) {
-            let mut violation = run.item(DrcCode::TextThickness, &[item], position, layer);
+            let mut violation = run.item(DrcCode::TextThickness, &[item], item_position(run.board, item), layer);
             violation.set_error_detail("(TrueType font characters with insufficient stroke weight)");
             violation.rule = run.violating_rule(&constraint);
             run.report_violation(violation);
@@ -127,19 +140,7 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
         return;
     }
     let actual = base.effective_pen_width();
-    let name = constraint.name(run.engine);
-    if constraint.value.has_min() && actual < constraint.value.min() {
-        let mut violation = run.item(DrcCode::TextThickness, &[item], position, layer);
-        violation.set_error_detail(&run.format_msg("(%s min thickness %s; actual %s)", &name, constraint.value.min() as f64, actual as f64));
-        violation.rule = run.violating_rule(&constraint);
-        run.report_violation(violation);
-    }
-    if constraint.value.has_max() && actual > constraint.value.max() {
-        let mut violation = run.item(DrcCode::TextThickness, &[item], position, layer);
-        violation.set_error_detail(&run.format_msg("(%s max thickness %s; actual %s)", &name, constraint.value.max() as f64, actual as f64));
-        violation.rule = run.violating_rule(&constraint);
-        run.report_violation(violation);
-    }
+    report_out_of_range(run, item, &constraint, DrcCode::TextThickness, "thickness", actual);
 }
 
 fn check_text_height(run: &mut DrcRun, item: ItemId, text: &Text) {
@@ -149,20 +150,7 @@ fn check_text_height(run: &mut DrcRun, item: ItemId, text: &Text) {
         return;
     }
     let actual = text.base.size.y;
-    let position = item_position(run.board, item);
-    let name = constraint.name(run.engine);
-    if constraint.value.has_min() && actual < constraint.value.min() {
-        let mut violation = run.item(DrcCode::TextHeight, &[item], position, layer);
-        violation.set_error_detail(&run.format_msg("(%s min height %s; actual %s)", &name, constraint.value.min() as f64, actual as f64));
-        violation.rule = run.violating_rule(&constraint);
-        run.report_violation(violation);
-    }
-    if constraint.value.has_max() && actual > constraint.value.max() {
-        let mut violation = run.item(DrcCode::TextHeight, &[item], position, layer);
-        violation.set_error_detail(&run.format_msg("(%s max height %s; actual %s)", &name, constraint.value.max() as f64, actual as f64));
-        violation.rule = run.violating_rule(&constraint);
-        run.report_violation(violation);
-    }
+    report_out_of_range(run, item, &constraint, DrcCode::TextHeight, "height", actual);
 }
 
 pub fn run(run: &mut DrcRun) -> bool {

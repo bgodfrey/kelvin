@@ -329,18 +329,15 @@ impl State {
         self.show_layers();
         let layer = kelvin_engine::pcb::layer::PcbLayerId(i32::from(self.doc.active_layer.0)).standard_name();
         if !tracks.is_empty() {
-            self.engine_call(kelvin_engine::core::Call { command: "board_item.set_track_via_properties".into(), args: serde_json::json!({ "selection": tracks, "layer": layer }) });
+            self.run_command("board_item.set_track_via_properties", serde_json::json!({ "selection": tracks, "layer": layer }));
         }
     }
 
     pub fn drag_ratsnest_scene(&mut self) {
         self.ratsnest_scene(false);
-        while self.connecting.is_some() {
-            self.take_connected();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        self.await_connected();
         self.ui.pcbnew.pcb_display_ratsnest_curved = false;
-        let Some(footprint) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| (footprint.uuid, footprint.pos))) else { return };
+        let Some(footprint) = self.board().and_then(|board| board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| (footprint.uuid, footprint.pos))) else { return };
         self.set_selection(std::iter::once(footprint.0).collect());
         self.ui.pointer = Some(super::tools::screen(self, footprint.1));
         self.run(Action::DragTrack45);
@@ -355,7 +352,7 @@ impl State {
 
     pub fn net_colors_highlight_scene(&mut self) {
         self.net_colors_scene();
-        let code = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| pad.net).find(|&net| net > 0));
+        let code = self.board().and_then(|board| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| pad.net).find(|&net| net > 0));
         self.set_net(code);
     }
 
@@ -373,14 +370,14 @@ impl State {
 
     pub fn net_colors_shape_scene(&mut self) {
         self.set_view(View::Board);
-        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return };
+        let Some(board) = self.board() else { return };
         let Some((net, at)) = board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| pad.net > 0).map(|pad| (pad.net, pad.pos)) else { return };
         let Some(name) = self.doc.nets.iter().find(|row| row.code == net).map(|row| row.name.clone()) else { return };
         let layer = self.doc.layer(self.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
         let to = [i64::from(at.x) + 6_000_000, i64::from(at.y)];
-        self.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": layer, "start": [at.x, at.y], "end": to, "width": 800_000 }) });
+        self.run_command("board.add_line", serde_json::json!({ "layer": layer, "start": [at.x, at.y], "end": to, "width": 800_000 }));
         if let Some(line) = std::mem::take(&mut self.last_added).into_iter().next() {
-            self.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": line.to_string(), "property": "Net", "value": name }) });
+            self.run_command("item.set", serde_json::json!({ "id": line.to_string(), "property": "Net", "value": name }));
             self.set_selection([line].into_iter().collect());
             self.zoom_to_selection(false);
             self.set_selection(Default::default());
@@ -409,10 +406,10 @@ impl State {
 
     pub fn ratsnest_scene(&mut self, local: bool) {
         self.set_view(View::Board);
-        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return };
+        let Some(board) = self.board() else { return };
         let ids: Vec<String> = board.tracks.iter().map(|track| track.uuid().to_string()).collect();
         let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| footprint.uuid);
-        self.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });
+        self.run_command("item.delete", serde_json::json!({ "ids": ids }));
         self.ui.pcbnew.pcb_display_ratsnest_curved = !local;
         self.ui.pcbnew.pcb_display_ratsnest_global = !local;
         self.appearance.set_visible(LAYER_RATSNEST, !local);
@@ -427,7 +424,7 @@ pub fn force_show_fields_scene(s: &mut State, on: bool) {
     use kelvin_engine::pcb::text::FieldId;
     use kelvin_engine::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_VALUES};
     s.set_view(View::Board);
-    let Some((id, low, high)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| {
+    let Some((id, low, high)) = s.board().and_then(|b| {
         let fp = b.footprints.iter().find(|fp| fp.pads.len() >= 6 && fp.fields.iter().any(|f| f.id == FieldId::Reference && f.text.base.visible))?;
         Some((fp.uuid, V2::new(fp.pos.x - 9_000_000, fp.pos.y - 7_000_000), V2::new(fp.pos.x + 9_000_000, fp.pos.y + 7_000_000)))
     }) else { return };
@@ -442,7 +439,7 @@ pub fn force_show_fields_scene(s: &mut State, on: bool) {
 
 pub fn via_color_scene(s: &mut State, on: bool) {
     s.set_view(View::Board);
-    let Some((low, high)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| {
+    let Some((low, high)) = s.board().and_then(|b| {
         use kelvin_engine::pcb::track::{BoardTrack, ViaType};
         let via = b.tracks.iter().find_map(|track| match track {
             BoardTrack::Via(via) if via.via_type == ViaType::Through => Some(via.pos),

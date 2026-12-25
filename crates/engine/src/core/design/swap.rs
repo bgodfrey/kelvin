@@ -120,8 +120,8 @@ impl Design {
 
     pub(crate) fn swap_schematic_embedded_files(
         &mut self,
-        (files, embedded_fonts): (crate::sch::embedded::EmbeddedFiles, bool),
-    ) -> (crate::sch::embedded::EmbeddedFiles, bool) {
+        (files, embedded_fonts): (crate::pcb::embedded::EmbeddedFiles, bool),
+    ) -> (crate::pcb::embedded::EmbeddedFiles, bool) {
         let schematic = self.schematic_mut();
         (std::mem::replace(&mut schematic.embedded_files, files), std::mem::replace(&mut schematic.embedded_fonts, embedded_fonts))
     }

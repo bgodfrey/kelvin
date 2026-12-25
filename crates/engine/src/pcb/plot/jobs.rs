@@ -357,46 +357,69 @@ fn plot_svg(job: &ExportPcbSvg, mut loaded: DropLater<LoadedBoard>, reporter: &m
     if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
+    let request =
+        LayerPlot { base: &job.base, plot: &job.plot, job: PlotJob::Svg(job), extension: "svg", single_file: single, single_document: single };
+    plot_layers(&request, &mut loaded, &out_path, &layers, &common_layers, |_| {}, reporter)
+}
+
+struct LayerPlot<'a> {
+    base: &'a JobBase,
+    plot: &'a PcbPlot,
+    job: PlotJob<'a>,
+    extension: &'static str,
+    single_file: bool,
+    single_document: bool,
+}
+
+fn plot_layers(
+    request: &LayerPlot,
+    loaded: &mut LoadedBoard,
+    out_path: &Path,
+    layers: &[PcbLayerId],
+    common_layers: &[PcbLayerId],
+    adjust: impl FnOnce(&mut PlotParams),
+    reporter: &mut Reporter,
+) -> i32 {
     let mut plot_opts = PlotParams::default();
-    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &layers, &common_layers, reporter);
-    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
-    loaded.connect_for(&layers, &common_layers);
-    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
+    plot_job_to_plot_opts(&mut plot_opts, &request.job, layers, common_layers, reporter);
+    adjust(&mut plot_opts);
+    let names = if request.single_document { PlotNames::from_overrides(request.base) } else { PlotNames::default() };
+    loaded.connect_for(layers, common_layers);
+    if !plot(loaded, &request.plot.variant, &mut plot_opts, out_path, layers, common_layers, request.single_file, &names, reporter) {
         return ERR_UNKNOWN;
     }
     OK
 }
 
-fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+fn job_export_layers(request: &LayerPlot, hidden_items: &[i32], adjust: impl FnOnce(&mut PlotParams), reporter: &mut Reporter) -> i32 {
+    let Some(loaded) = get_board_deferred(request.base.board_cache.as_ref(), &request.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let mut loaded = DropLater::new(loaded);
-    loaded.select_variant(&job.plot.variant);
-    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
+    loaded.select_variant(&request.plot.variant);
+    let (layers, common_layers) = job_plot_layers(request.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
     }
     if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let single = job.gen_mode == DxfGenMode::Single;
-    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "dxf", reporter);
-    if !ensure_path_exists(&out_path, single) {
+    let out_path = job_plot_output_path(request.base, &mut loaded, &request.plot.drawing_sheet, request.single_file, request.extension, reporter);
+    loaded.hidden_items = hidden_items.to_vec();
+    if !ensure_path_exists(&out_path, request.single_file) {
         return output_directory_failed(reporter);
     }
-    if job.plot.check_zones_before_plot {
+    if request.plot.check_zones_before_plot {
         if let Err(code) = loaded.fill_all_zones(reporter) {
             return code;
         }
     }
-    let mut plot_opts = PlotParams::default();
-    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Dxf(job), &layers, &common_layers, reporter);
-    plot_opts.text_mode = text_mode;
-    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
-    loaded.connect_for(&layers, &common_layers);
-    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
-        return ERR_UNKNOWN;
-    }
-    OK
+    plot_layers(request, &mut loaded, &out_path, &layers, &common_layers, adjust, reporter)
+}
+
+fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
+    let single = job.gen_mode == DxfGenMode::Single;
+    let request =
+        LayerPlot { base: &job.base, plot: &job.plot, job: PlotJob::Dxf(job), extension: "dxf", single_file: single, single_document: single };
+    job_export_layers(&request, &[], |opts| opts.text_mode = text_mode, reporter)
 }
 
 pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
@@ -406,70 +429,22 @@ pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
 }
 
 fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let mut loaded = DropLater::new(loaded);
-    loaded.select_variant(&job.plot.variant);
-    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
-    let plot_all_layers_one_file = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
-    if layers.is_empty() {
-        return no_layers(reporter);
-    }
-    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
-        return ERR_INVALID_OUTPUT_CONFLICT;
-    }
-    let output_is_single = plot_all_layers_one_file || job.pdf_single;
-    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, output_is_single, "pdf", reporter);
-    let mut plot_opts = PlotParams::default();
-    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Pdf(job), &layers, &common_layers, reporter);
-    plot_opts.plot_reference &= !hidden_items.contains(&LAYER_FP_REFERENCES);
-    plot_opts.plot_value &= !hidden_items.contains(&LAYER_FP_VALUES);
-    plot_opts.plot_fp_text = !hidden_items.contains(&LAYER_FP_TEXT);
-    loaded.hidden_items = hidden_items.to_vec();
-    if !ensure_path_exists(&out_path, output_is_single) {
-        return output_directory_failed(reporter);
-    }
-    if job.plot.check_zones_before_plot {
-        if let Err(code) = loaded.fill_all_zones(reporter) {
-            return code;
-        }
-    }
-    let names = if plot_all_layers_one_file { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
-    loaded.connect_for(&layers, &common_layers);
-    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, output_is_single, &names, reporter) {
-        return ERR_UNKNOWN;
-    }
-    OK
+    let single_document = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
+    let single_file = single_document || job.pdf_single;
+    let request = LayerPlot { base: &job.base, plot: &job.plot, job: PlotJob::Pdf(job), extension: "pdf", single_file, single_document };
+    let hide_text = |opts: &mut PlotParams| {
+        opts.plot_reference &= !hidden_items.contains(&LAYER_FP_REFERENCES);
+        opts.plot_value &= !hidden_items.contains(&LAYER_FP_VALUES);
+        opts.plot_fp_text = !hidden_items.contains(&LAYER_FP_TEXT);
+    };
+    job_export_layers(&request, hidden_items, hide_text, reporter)
 }
 
 fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
-    let Some(loaded) = get_board_deferred(job.base.board_cache.as_ref(), &job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    let mut loaded = DropLater::new(loaded);
-    loaded.select_variant(&job.plot.variant);
-    let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
-    if layers.is_empty() {
-        return no_layers(reporter);
-    }
-    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
-        return ERR_INVALID_OUTPUT_CONFLICT;
-    }
     let single = job.gen_mode == PsGenMode::Single;
-    let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "ps", reporter);
-    if !ensure_path_exists(&out_path, single) {
-        return output_directory_failed(reporter);
-    }
-    if job.plot.check_zones_before_plot {
-        if let Err(code) = loaded.fill_all_zones(reporter) {
-            return code;
-        }
-    }
-    let mut plot_opts = PlotParams::default();
-    plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Ps(job), &layers, &common_layers, reporter);
-    let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
-    loaded.connect_for(&layers, &common_layers);
-    if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
-        return ERR_UNKNOWN;
-    }
-    OK
+    let request =
+        LayerPlot { base: &job.base, plot: &job.plot, job: PlotJob::Ps(job), extension: "ps", single_file: single, single_document: single };
+    job_export_layers(&request, &[], |_| {}, reporter)
 }
 
 struct GerberLayerPlan {

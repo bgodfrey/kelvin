@@ -232,24 +232,6 @@ fn an_export_goes_on_when_its_project_is_closed_and_writes_the_whole_file() {
 }
 
 #[test]
-fn the_archive_of_a_project_is_written_beside_the_frame_with_the_bytes_of_the_command() {
-    let (directory, project) = super::plot_board_tests::board_copy("archive");
-    drop(project);
-    let source = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|e| e == "kicad_pro")).unwrap();
-    let out = crate::test_ref::scratch("export-archive");
-    let mut s = State::blank();
-    s.waker = Some(Arc::new(|| {}));
-    crate::project_manager::archive(&mut s, &source, out.join("beside.zip"));
-    assert_eq!(s.palette.exports.len(), 1, "the archive is written beside the frame, with no project open");
-    drain(&mut s);
-    kelvin_engine::core::project_op("project.archive", &serde_json::json!({ "project": source, "output": out.join("blocking.zip") })).unwrap();
-    assert_eq!(std::fs::read(out.join("beside.zip")).unwrap(), std::fs::read(out.join("blocking.zip")).unwrap());
-    assert!(said(&s).starts_with("Project archived: "), "{}", said(&s));
-    let _ = std::fs::remove_dir_all(&directory);
-    let _ = std::fs::remove_dir_all(&out);
-}
-
-#[test]
 #[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app the_files_of_each_export_for_a_byte_comparison -- --ignored: writes the files of each export for a byte comparison: run it by name with KELVIN_EXPORT_OUT"]
 fn the_files_of_each_export_for_a_byte_comparison() {
     let out = PathBuf::from(std::env::var("KELVIN_EXPORT_OUT").expect("KELVIN_EXPORT_OUT names the output folder"));

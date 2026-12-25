@@ -90,14 +90,8 @@ pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {
         key: "embedded-files",
         scrim: "embedded-files-scrim",
         content: "embedded-files-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::close_embedded_files),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_embedded_files)
     };
     let footer = Footer::Actions {
         summary,

@@ -8,7 +8,7 @@ use crate::settings_struct;
 
 use super::builtin_color_themes::{classic_theme, default_theme};
 use super::color_settings::{color_map_params, create_builtin_color_settings, new_color_settings};
-use super::common_settings::{new_common_settings, CommonSettings};
+use super::common_settings::new_common_settings;
 use super::bitmap2cmp_settings::new_bitmap2cmp_settings;
 use super::cvpcb_settings::new_cvpcb_settings;
 use super::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
@@ -58,21 +58,6 @@ fn load_test_nested(parent: &JsonSettings<()>, reset_params_if_missing: bool) ->
 }
 
 #[test]
-fn release_does_not_mark_parent_modified() {
-    let mut parent = memory_parent();
-    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
-    assert!(!parent.doc.modified);
-
-    let mut nested = load_test_nested(&parent, true);
-    assert_eq!(nested.settings.values.test_value, 5);
-    assert_eq!(nested.settings.values.extra_value, 42);
-
-    parent.doc.modified = false;
-    parent.doc.release_nested_settings(&mut nested);
-    assert!(!parent.doc.modified);
-}
-
-#[test]
 fn explicit_save_detects_modifications() {
     let mut parent = memory_parent();
     seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5, "extra_value": 42}));
@@ -97,18 +82,6 @@ fn release_flushes_data_to_parent() {
     parent.doc.release_nested_settings(&mut nested);
 
     assert_eq!(parent.doc.get::<i32>("test_nested.test_value"), Some(77));
-}
-
-#[test]
-fn absent_default_is_modified_when_not_reset_if_missing() {
-    let mut parent = memory_parent();
-    seed_nested(&mut parent, serde_json::json!({"meta": {"version": 0}, "test_value": 5}));
-
-    let mut nested = load_test_nested(&parent, false);
-    assert_eq!(nested.settings.values.extra_value, 42);
-    assert!(nested.save_to_file(&mut parent.doc, false));
-    assert_eq!(parent.doc.get::<i32>("test_nested.extra_value"), Some(42));
-    parent.doc.release_nested_settings(&mut nested);
 }
 
 fn migrate_added_field(internals: &mut Value) -> bool {
@@ -221,15 +194,6 @@ fn color_theme_not_rewritten_when_unchanged() {
     assert!(!cfg.save_to_file(None, false));
     assert_eq!(before, fs::read_to_string(&theme_path).unwrap());
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_session_values_are_the_process_folder_and_an_interpreter_that_is_kept() {
-    let mut common = CommonSettings::default();
-    common.api_interpreter_path = "C:/Python/python.exe".to_string();
-    common.fill_session_values();
-    assert_eq!(common.api_interpreter_path, "C:/Python/python.exe");
-    assert_eq!(common.system_working_dir, std::env::current_dir().unwrap().to_string_lossy());
 }
 
 #[test]

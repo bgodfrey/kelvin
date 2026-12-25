@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/convert_tool.cpp (SegmentToArc, getStartEndPoints, CreateLines) as commands.
 
+use std::collections::BTreeSet;
+
 use crate::geom::roundrect::RoundRect;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -7,7 +9,6 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::PcbLayerId;
 use crate::geom::shape_arc::ShapeArc;
@@ -17,13 +18,14 @@ use crate::pcb::track::{BoardTrack, Track};
 use crate::pcb::trigo::calc_arc_center;
 use crate::pcb::zone::Zone;
 
+use crate::core::pcb_edit::set_given;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::footprint_edit::{children_document, modify_footprint as modify_library_footprint};
 use super::pcb_delete::{child_and_members, remove_children};
-use super::pcb_draw::drawing_layer_in;
+use super::pcb_draw::{board_holding, drawing_layer_in};
 use super::pcb_item::BoardItem;
 use super::pcb_outset::board_item_width;
 use super::CommandError;
@@ -43,7 +45,7 @@ pub(super) const CONVERT_TO_LINES: CommandDef = CommandDef {
         ArgDef::new("delete_originals", ArgKind::Bool, "Delete the selected items.").default("true"),
     ],
     kicad_actions: &["pcbnew.Convert.convertToLines"],
-    run: convert_to_lines,
+    run: |commit, args| convert_lines(commit, args, false),
 };
 
 pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
@@ -59,7 +61,7 @@ pub(super) const CONVERT_TO_TRACKS: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "The copper layer of the new tracks.").default("\"F.Cu\""),
     ],
     kicad_actions: &["pcbnew.Convert.convertToTracks"],
-    run: convert_to_tracks,
+    run: |commit, args| convert_lines(commit, args, true),
 };
 
 pub(super) const CONVERT_TO_ARC: CommandDef = CommandDef {
@@ -110,10 +112,10 @@ fn start_end_points(source: &Source) -> Option<Seg> {
     }
 }
 
-fn new_arc_track(start: V2, mid: V2, end: V2, width: i32, layer: PcbLayerId, net: i32) -> BoardItem {
+fn new_track(start: V2, mid: Option<V2>, end: V2, width: i32, layer: PcbLayerId, net: i32) -> BoardItem {
     BoardItem::Track(BoardTrack::Track(Track {
         start,
-        mid: Some(mid),
+        mid,
         end,
         width,
         layer,
@@ -145,10 +147,10 @@ fn convert_to_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
             BoardItem::Drawing(Drawing::Shape(arc))
         }
         Source::Shape(arc) if arc.base.shape == ShapeType::Arc => {
-            new_arc_track(start, arc.base.arc_mid(), end, arc.base.width(), arc.layer, 0)
+            new_track(start, Some(arc.base.arc_mid()), end, arc.base.width(), arc.layer, 0)
         }
         Source::Shape(_) => return Ok(()),
-        Source::Track(Track { mid: None, width, layer, net, .. }) => new_arc_track(start, mid, end, *width, *layer, *net),
+        Source::Track(Track { mid: None, width, layer, net, .. }) => new_track(start, Some(mid), end, *width, *layer, *net),
         Source::Track(Track { mid: Some(arc_mid), width, layer, .. }) => {
             let mut arc = Shape::new(ShapeType::Arc);
             arc.set_layer(*layer);
@@ -184,44 +186,29 @@ impl Selected {
 }
 
 fn selected_for_lines(commit: &Commit, ids: &[Kiid], library: Option<DocId>) -> Vec<Selected> {
-    let mut found: Vec<Selected> = Vec::new();
-    if let Some(doc) = library {
-        let footprint = commit.design().footprint(doc);
-        for &id in ids {
-            if found.iter().any(|item| item.uuid() == id) {
-                continue;
-            }
-            let shape = footprint.drawings.iter().find_map(|drawing| match drawing {
-                Drawing::Shape(shape) if shape.uuid == id && matches!(shape.base.shape, ShapeType::Poly | ShapeType::Rectangle) => Some(Selected::Shape(shape.clone())),
-                _ => None,
-            });
-            let zone = || footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone)));
-            if let Some(item) = shape.or_else(zone) {
-                found.push(item);
-            }
+    let design = commit.design();
+    let find = |id: Kiid| match library {
+        Some(doc) => {
+            let footprint = design.footprint(doc);
+            let shape = footprint.drawings.iter().find_map(|drawing| shape_of(drawing, id, &[ShapeType::Poly, ShapeType::Rectangle]));
+            shape.or_else(|| footprint.zones.iter().find(|zone| zone.uuid == id).cloned().map(Selected::Zone))
         }
-        return found;
+        None => {
+            let board = design.pcb();
+            let kinds = [ShapeType::Segment, ShapeType::Arc, ShapeType::Poly, ShapeType::Rectangle];
+            let shape = board.drawings.iter().find_map(|drawing| shape_of(drawing, id, &kinds));
+            shape.or_else(|| board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone))))
+        }
+    };
+    let mut seen = BTreeSet::new();
+    ids.iter().filter(|&&id| seen.insert(id)).filter_map(|&id| find(id)).collect()
+}
+
+fn shape_of(drawing: &Drawing, id: Kiid, kinds: &[ShapeType]) -> Option<Selected> {
+    match drawing {
+        Drawing::Shape(shape) if shape.uuid == id && kinds.contains(&shape.base.shape) => Some(Selected::Shape(shape.clone())),
+        _ => None,
     }
-    let board = commit.design().pcb();
-    for &id in ids {
-        if found.iter().any(|item| item.uuid() == id) {
-            continue;
-        }
-        let shape = board.drawings.iter().find_map(|drawing| match drawing {
-            Drawing::Shape(shape)
-                if shape.uuid == id
-                    && matches!(shape.base.shape, ShapeType::Segment | ShapeType::Arc | ShapeType::Poly | ShapeType::Rectangle) =>
-            {
-                Some(Selected::Shape(shape.clone()))
-            }
-            _ => None,
-        });
-        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone)));
-        if let Some(item) = shape.or_else(zone) {
-            found.push(item);
-        }
-    }
-    found
 }
 
 struct Converter {
@@ -252,41 +239,25 @@ impl Converter {
     }
 
     fn add_segment(&mut self, start: V2, end: V2, width: Option<i32>, net: i32) {
-        if self.to_tracks {
-            self.items.push(BoardItem::Track(BoardTrack::Track(Track {
-                start,
-                mid: None,
-                end,
-                width: width.unwrap_or(DEFAULT_TRACK_WIDTH),
-                layer: self.layer,
-                has_solder_mask: false,
-                local_solder_mask_margin: None,
-                net,
-                locked: false,
-                uuid: Kiid::random(),
-            })));
-            return;
-        }
-        let mut shape = Shape::new(ShapeType::Segment);
-        shape.set_layer(self.layer);
-        (shape.base.start, shape.base.end) = (start, end);
-        if let Some(width) = width {
-            shape.base.stroke.width = width;
-        }
-        self.items.push(BoardItem::Drawing(Drawing::Shape(shape)));
+        self.add(ShapeType::Segment, start, None, end, width, net);
     }
 
     fn add_arc(&mut self, start: V2, mid: V2, end: V2, width: Option<i32>, net: i32) {
+        self.add(ShapeType::Arc, start, Some(mid), end, width, net);
+    }
+
+    fn add(&mut self, kind: ShapeType, start: V2, mid: Option<V2>, end: V2, width: Option<i32>, net: i32) {
         if self.to_tracks {
-            self.items.push(new_arc_track(start, mid, end, width.unwrap_or(DEFAULT_TRACK_WIDTH), self.layer, net));
+            self.items.push(new_track(start, mid, end, width.unwrap_or(DEFAULT_TRACK_WIDTH), self.layer, net));
             return;
         }
-        let mut shape = Shape::new(ShapeType::Arc);
+        let mut shape = Shape::new(kind);
         shape.set_layer(self.layer);
-        shape.base.set_arc_geometry(start, mid, end);
-        if let Some(width) = width {
-            shape.base.stroke.width = width;
+        match mid {
+            Some(mid) => shape.base.set_arc_geometry(start, mid, end),
+            None => (shape.base.start, shape.base.end) = (start, end),
         }
+        set_given(&mut shape.base.stroke.width, width);
         self.items.push(BoardItem::Drawing(Drawing::Shape(shape)));
     }
 }
@@ -316,10 +287,7 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
     if selected.is_empty() {
         return Err(CommandError::Refused("select graphic segments, arcs, rectangles, polygons or zones".to_string()));
     }
-    let max_error = match library {
-        Some(doc) => holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings).design.max_error,
-        None => commit.design().pcb().design.max_error,
-    };
+    let max_error = board_holding(commit.design(), library).design.max_error;
     let mut converter = Converter { layer, to_tracks, items: Vec::new() };
     for item in &selected {
         let net = item.net();
@@ -376,12 +344,4 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
         }
     }
     Ok(())
-}
-
-fn convert_to_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    convert_lines(commit, args, false)
-}
-
-fn convert_to_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    convert_lines(commit, args, true)
 }

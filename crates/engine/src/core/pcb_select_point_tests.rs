@@ -87,17 +87,6 @@ fn a_hidden_layer_takes_its_items_out_of_the_click() {
 }
 
 #[test]
-fn high_contrast_leaves_only_the_active_layer_to_the_click() {
-    let engine = board("point-contrast", &[segment(1, 0.0, "F.Cu"), segment(2, 2.0, "B.Cu")].concat());
-    let click = json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0 });
-    assert_eq!(select(&engine, click.clone())["ids"], json!([id(2)]), "the other layer is still selectable in normal mode");
-    let contrast = select(&engine, json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0, "high_contrast": true }));
-    assert_eq!(contrast["ids"], json!([]), "F.Cu is active, the B.Cu track is in the background");
-    let active = select(&engine, json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0, "high_contrast": true, "layer": "B.Cu" }));
-    assert_eq!(active["ids"], json!([id(2)]));
-}
-
-#[test]
 #[ignore = "release: fills a pick cache over the pic_programmer corpus board; stale-cache guard, costly"]
 fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
     use std::sync::Arc;

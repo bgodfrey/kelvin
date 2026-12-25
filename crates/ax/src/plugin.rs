@@ -47,11 +47,13 @@ pub fn test(runner: &Runner, plugin: &Plugin, board: &Path, params: &Map<String,
     let run = kelvin_plugins::test(runner, plugin, board, params, selection, |engine| {
         before = Camera::of(engine).and_then(|camera| camera.picture(engine).map(|picture| (camera, picture, crate::strip::boxes(engine))));
     })?;
+    runner.going()?;
     if plugin.preview.is_some() {
         let mut engine = open(board)?;
         let shown = runner.preview(&mut engine, plugin, params, selection)?;
         previewed = Some((crate::strip::preview(&engine, &shown), shown));
     }
+    runner.going()?;
     let Test { plugin, engine, outcome: ran, drc, erc, .. } = &run;
     let changed: Vec<Kiid> = ran.diff.added.iter().chain(&ran.diff.modified).filter_map(|change| Kiid::parse(&change.id)).collect();
     let schematic_sheet = ran.diff.added.iter().chain(&ran.diff.modified).chain(&ran.diff.removed).find_map(|change| {

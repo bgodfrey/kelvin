@@ -148,10 +148,7 @@ fn sheet_of<'a>(commit: &'a Commit, id: Kiid) -> Result<(DocId, &'a Sheet), Comm
 
 fn sheet_in(design: &Design, id: Kiid) -> Result<(DocId, &Sheet), CommandError> {
     let (doc, _) = design.find_one(id)?;
-    let found = match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
+    let found = design.sch_item(doc, id);
     match found {
         Some(SchItem::Sheet(sheet)) => Ok((doc, sheet)),
         _ => Err(CommandError::argument("id", format!("{id} is not a schematic sheet"))),

@@ -338,9 +338,7 @@ fn tuning_info(pattern: &TuningPattern) -> String {
 
 fn generators(engine: &Engine, _: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.connectivity().is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_connectivity()?;
     let mut tables: BTreeMap<&str, BTreeMap<Kiid, Json>> = BTreeMap::new();
     for generator in &design.pcb().generators {
         let row = json!({

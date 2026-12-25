@@ -108,3 +108,27 @@ fn attack_a_plugin_that_is_not_an_object_is_an_error_not_a_panic() {
         }
     }
 }
+
+#[test]
+fn gate2_every_flag_of_do_refuses_other_types_and_unknown_fields_reach_no_tool() {
+    let odd = [json!("true"), json!("false"), json!(""), json!(0), json!(1), json!([]), json!([true]), json!({}), json!("none ")];
+    for name in ["preview", "save", "verify", "undo", "code", "plan", "plugin"] {
+        for value in &odd {
+            if (name == "code" && value.is_string()) || (name == "plugin" && value.is_object()) {
+                continue;
+            }
+            let mut args = json!({});
+            if !["code", "plan", "plugin", "undo"].contains(&name) {
+                args["code"] = json!("x");
+            }
+            args[name] = value.clone();
+            let mut log = Log::new();
+            let answer = run(&mut log, &mut Keys::default(), clean, args.clone()).map(|answer| answer.text);
+            assert!(answer.is_err() && log.is_empty(), "{args} was taken: {answer:?} {log:?}");
+        }
+    }
+    for args in [json!({ "code": "x", "Save": true }), json!({ "code": "x", "verify_": "none" }), json!([1]), json!("save"), json!(null), json!({ "save": null })] {
+        let mut log = Log::new();
+        assert!(run(&mut log, &mut Keys::default(), clean, args.clone()).is_err() && log.is_empty(), "{args}");
+    }
+}

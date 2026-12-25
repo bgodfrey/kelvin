@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, unchanged};
+use crate::dialogs::{Control, Dialog, Values, given, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_import::ImportDraft;
@@ -33,24 +33,15 @@ pub static LIB_IMPORT_GRAPHICS: Dialog = dialog("lib_graphics.import");
 
 const fn dialog(command: &'static str) -> Dialog {
     Dialog {
-        report: "",
-        idle: "",
         title: "Import Vector Graphics File",
         command,
         controls: &CONTROLS,
         args,
-        renamed: &[],
         shown,
-        changed: unchanged,
         key: |_| "Import Vector Graphics File".to_owned(),
-        check: no_check,
         apply: "Import",
-        buttons: &[],
-        default: None,
-        modeless: false,
-        selection: false,
         load,
-        closed: no_close,
+        ..Dialog::PLAIN
     }
 }
 
@@ -60,7 +51,7 @@ fn is_dxf(values: &Values) -> bool {
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {
-        "x" | "y" => values.get("placement").and_then(Value::as_str) == Some("position"),
+        "x" | "y" => text(values, "placement") == "position",
         "units" | "line_width" => is_dxf(values),
         _ => true,
     }
@@ -76,15 +67,11 @@ fn load(s: &State, form: &mut Form) {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for name in ["file", "scale", "units"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(given(values, ["file", "scale", "units"]));
     if let Some(nm) = values.get("line_width").and_then(Value::as_i64) {
         args.insert("line_width".to_owned(), json!(nm as f64 / 1e6));
     }
-    if values.get("placement").and_then(Value::as_str) == Some("position") {
+    if text(values, "placement") == "position" {
         let nm = |name: &str| values.get(name).and_then(Value::as_i64).unwrap_or(0);
         args.insert("origin".to_owned(), json!([nm("x"), nm("y")]));
     }

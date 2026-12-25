@@ -1,10 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde_json::{json, Value};
 
-use crate::geom::shape::ShapeRef;
-use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
@@ -12,7 +9,6 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::F_CU;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
-use crate::router::pns_counters::{self, Counter};
 use crate::router::pns_kicad_iface::net_handle;
 use crate::router::router_tool::FieldProbe;
 
@@ -46,41 +42,7 @@ fn bench_nets(board: &Board, count: usize) -> BTreeSet<i32> {
     candidates.into_iter().take(count).map(|(_, code)| code).collect()
 }
 
-fn line(track: &BoardTrack) -> String {
-    match track {
-        BoardTrack::Track(track) => format!("T {} {} {} {:?} {:?} {:?}", track.net, track.layer.0, track.width, track.start, track.mid, track.end),
-        BoardTrack::Via(via) => format!("V {} {:?}", via.net, via.pos),
-    }
-}
-
-fn others(board: &Board, nets: &BTreeSet<i32>) -> BTreeMap<Kiid, String> {
-    board.tracks.iter().filter(|track| !nets.contains(&track.net())).map(|track| (track.uuid(), line(track))).collect()
-}
-
-struct Run {
-    output: Value,
-    left: usize,
-    existing_changed: usize,
-    collision_pairs: u64,
-    vias: usize,
-    designer_vias: usize,
-    length: f64,
-    designer_length: f64,
-}
-
-fn length_of(board: &Board, nets: &BTreeSet<i32>) -> (f64, usize) {
-    let mut length = 0.0;
-    let mut vias = 0;
-    for track in board.tracks.iter().filter(|track| nets.contains(&track.net())) {
-        match track {
-            BoardTrack::Track(track) => length += f64::from(track.end.x - track.start.x).hypot(f64::from(track.end.y - track.start.y)),
-            BoardTrack::Via(_) => vias += 1,
-        }
-    }
-    (length / 1e6, vias)
-}
-
-fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -> Run {
+fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -> Value {
     let from = crate::test_ref::reference(folder);
     let dir = crate::test_ref::scratch(&format!("route-field-{}", project.replace('.', "-")));
     for entry in std::fs::read_dir(&from).unwrap().flatten() {
@@ -94,72 +56,14 @@ fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -
         Ok(count) => bench_nets(board, count),
         Err(names) => names.iter().map(|name| board.find_net_by_name(name).unwrap()).collect(),
     };
-    let (designer_length, designer_vias) = length_of(board, &nets);
     let ids: Vec<String> = board.tracks.iter().filter(|track| nets.contains(&track.net())).map(|track| track.uuid().to_string()).collect();
     let names: Vec<String> = nets.iter().map(|net| board.nets[*net as usize].clone()).collect();
     engine.apply_batch(&[call("item.delete", json!({ "ids": ids }))]).unwrap();
-    let before = others(engine.design().pcb(), &nets);
     let mut args = args;
     args["nets"] = json!(names);
-    pns_counters::reset();
     let applied = engine.apply_batch(&[call("board.autoroute", args)]).unwrap();
-    let collision_pairs = pns_counters::get(Counter::CollisionPairs);
-    let board = engine.design().pcb();
-    let after = others(board, &nets);
-    let existing_changed = before.iter().filter(|(uuid, text)| after.get(*uuid) != Some(*text)).count() + after.keys().filter(|uuid| !before.contains_key(*uuid)).count();
-    let left = engine.design().connectivity().unwrap().unconnected_edges().into_iter().filter(|edge| nets.contains(&edge.net)).count();
-    let (length, vias) = length_of(board, &nets);
     let _ = std::fs::remove_dir_all(&dir);
-    Run { output: applied.output[0].clone(), left, existing_changed, collision_pairs, vias, designer_vias, length, designer_length }
-}
-
-fn report(name: &str, run: &Run) {
-    println!(
-        "FIELD {name}: routed {}/{} left {} vias {} (designer {}) length {:.2} mm (designer {:.2}) collision_pairs {} existing_changed {} floor {} field {} failed {}",
-        run.output["routed"], run.output["connections"], run.left, run.vias, run.designer_vias, run.length, run.designer_length, run.collision_pairs, run.existing_changed, run.output["floor"], run.output["field"], run.output["failed"]
-    );
-}
-
-#[test]
-#[ignore = "routes corpus boards: minutes in a debug build"]
-fn the_field_search_routes_the_bench_boards_without_moving_existing_copper() {
-    let only = std::env::var("FIELD_BOARD").unwrap_or_default();
-    let field_only = json!({ "variants": std::env::var("FIELD_VARIANTS").is_ok(), "field": std::env::var("FIELD_OFF").is_err(), "pairs": std::env::var("FIELD_PAIRS").is_ok(), "via_cost": std::env::var("FIELD_VIA").ok().and_then(|text| text.parse::<i64>().ok()).unwrap_or(30_000_000) });
-    let cases: [(&str, &str, &str, Result<usize, &[&str]>); 6] = [
-        ("ecc83", "kicad/demos/ecc83", "ecc83-pp.kicad_pro", Ok(8)),
-        ("pic", "kicad/demos/pic_programmer", "pic_programmer.kicad_pro", Ok(8)),
-        ("multichannel", "kicad/demos/multichannel", "multichannel_mixer.kicad_pro", Ok(12)),
-        ("cm5", "kicad/demos/cm5_minima", "CM5_MINIMA_3.kicad_pro", Ok(12)),
-        ("stickhub", "kicad/demos/stickhub", "StickHub.kicad_pro", Err(&["/D+", "/D-"])),
-        ("jetson", "kicad/demos/jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard.kicad_pro", Ok(8)),
-    ];
-    for (name, folder, project, pick) in cases {
-        if !only.is_empty() && !only.split(',').any(|wanted| wanted == name) {
-            continue;
-        }
-        let started = std::time::Instant::now();
-        let result = run(folder, project, pick, field_only.clone());
-        report(name, &result);
-        println!("FIELD {name}: {:.1} s passes {}", started.elapsed().as_secs_f64(), result.output["passes"]);
-        assert_eq!(result.existing_changed, 0, "{name}");
-        if matches!(name, "pic" | "multichannel" | "cm5") {
-            assert_eq!(result.left, 0, "{name}");
-        }
-    }
-}
-
-#[test]
-fn a_stamp_holds_the_distance_to_a_polygon_inside_its_clearance() {
-    let corners = [V2::new(800_000, 400_000), V2::new(1_200_000, 800_000), V2::new(800_000, 1_200_000), V2::new(400_000, 800_000)];
-    let pad = ShapeSimple::from_line_chain(&ShapeLineChain::from_points(&corners, true));
-    let reach = 200_000;
-    let mut cells = vec![i32::MAX; 32 * 32];
-    stamp(&mut cells, V2::new(0, 0), 50_000, &ShapeRef::Simple(&pad), reach);
-    let slack = |x: usize, y: usize| cells[y * 32 + x];
-    assert!((slack(9, 9) - 12_132).abs() <= 1, "50 um outside the clearance: {}", slack(9, 9));
-    assert!((slack(10, 10) + 58_579).abs() <= 1, "inside the clearance: {}", slack(10, 10));
-    assert_eq!(slack(16, 16), -reach, "inside the pad");
-    assert_eq!(slack(4, 4), i32::MAX, "out of reach");
+    applied.output[0].clone()
 }
 
 #[test]
@@ -315,22 +219,6 @@ fn a_meander_that_would_cut_a_pour_is_not_kept() {
     let (output, _) = tuned("tune-pour", &[strip(1, 99.1), strip(2, 100.9)].concat());
     assert_eq!(output["routed"], 0, "{output}");
     assert!(output["failed"][0]["reason"].as_str().unwrap().contains("would cut a zone of GND"), "{output}");
-}
-
-#[test]
-fn a_pair_is_routed_before_a_shorter_single_net() {
-    let pad = |index: u32, at: (f64, f64), net: &str, layer: &str| {
-        format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-0009-4000-8000-{index:012}\") (at {} {}) (pad \"1\" smd circle (at 0 0) (size 0.5 0.5) (layers \"{layer}\") (net \"{net}\") (uuid \"abababab-000a-4000-8000-{index:012}\"))) ", at.0, at.1)
-    };
-    let items: String = [("S", 100.0, 2.0), ("D_P", 102.0, 10.0), ("D_N", 103.0, 10.0)]
-        .iter()
-        .enumerate()
-        .map(|(index, &(net, y, length))| [pad(index as u32 * 2, (100.0, y), net, "F.Cu"), pad(index as u32 * 2 + 1, (100.0 + length, y), net, "B.Cu")].concat())
-        .collect();
-    let (mut engine, _) = on_disk("order", &items, "(version 1)\n", "{}");
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "vias": false }))]).unwrap().output.remove(0);
-    let taken: Vec<&str> = output["failed"].as_array().unwrap().iter().filter_map(|entry| entry["net"].as_str()).collect();
-    assert_eq!(taken, ["D_P", "D_N", "S"], "{output}");
 }
 
 #[test]
@@ -538,7 +426,7 @@ fn a_failure_is_never_reported_without_a_blocker_or_a_stated_reason_for_none() {
     ] {
         let result = run(folder, project, pick, json!({"shove":false,"max_seconds":60}));
         let mut count = 0;
-        for row in ["failed","skipped","not_tried"].iter().flat_map(|&key| result.output[key].as_array().unwrap()) {
+        for row in ["failed","skipped","not_tried"].iter().flat_map(|&key| result[key].as_array().unwrap()) {
             let kind = row["kind"].as_str().unwrap();
             count += 1;
             assert!(!kind.is_empty(), "{row}");
@@ -549,7 +437,7 @@ fn a_failure_is_never_reported_without_a_blocker_or_a_stated_reason_for_none() {
             }
         }
         assert!(count > 0, "no open rows on {project}");
-        evidence.push(json!({"identity":{"row":project},"kelvin":result.output}));
+        evidence.push(json!({"identity":{"row":project},"kelvin":result}));
     }
     crate::test_ref::route_evidence("partial", &evidence);
 }

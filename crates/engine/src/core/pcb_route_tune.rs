@@ -61,9 +61,9 @@ const CLOSE: i64 = 500_000;
 const REACH: i32 = 10_000_000;
 
 pub(super) enum Tuned {
-    Reached { changes: Vec<BoardChange>, length: i64 },
-    Short { length: i64, reason: String },
-    Long { length: i64, reason: String },
+    Reached { changes: Vec<BoardChange> },
+    Short { reason: String },
+    Long { reason: String },
 }
 
 struct Measured {
@@ -420,19 +420,19 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     }
     let measured = |changes: &[BoardChange]| sheet.lengths(&applied(board, changes), net, windows);
 
-    let reached = |mut changes: Vec<BoardChange>, length| {
+    let reached = |mut changes: Vec<BoardChange>| {
         crate::pcb::sort::stable_sort_by_less(&mut changes, &|a, b| {
             crate::pcb::track::cmp_tracks(&added(a).expect("tuned track"), &added(b).expect("tuned track"))
         });
-        Tuned::Reached { changes, length }
+        Tuned::Reached { changes }
     };
     let mut current = laid.to_vec();
     let mut found = measured(&current)?;
     if let Some((window, length, max)) = too_long(windows, &found) {
-        return Ok(Tuned::Long { length, reason: format!("the routed length is {} and rule '{}' allows at most {}", mm(length), window.rule, mm(max)) });
+        return Ok(Tuned::Long { reason: format!("the routed length is {} and rule '{}' allows at most {}", mm(length), window.rule, mm(max)) });
     }
     if too_short(windows, &found).is_none() {
-        return Ok(reached(current, found[0].length));
+        return Ok(reached(current));
     }
 
     let start = applied(board, &current);
@@ -533,10 +533,10 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
         found = after;
     }
     Ok(match too_short(windows, &found) {
-        None => reached(current, found[0].length),
+        None => reached(current),
         Some((target, min)) => {
             let length = found[target].length;
-            Tuned::Short { length, reason: format!("{} short of rule '{}': {reason}", mm(min - length), windows[target].rule) }
+            Tuned::Short { reason: format!("{} short of rule '{}': {reason}", mm(min - length), windows[target].rule) }
         }
     })
 }

@@ -231,37 +231,6 @@ fn numeric_difference(a: &str, b: &str) -> Option<f64> {
     (sa == sb).then(|| na.iter().zip(&nb).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max))
 }
 
-fn multiset_difference<'a>(a: &'a [String], b: &'a [String]) -> (Vec<&'a String>, Vec<&'a String>) {
-    let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() || j < b.len() {
-        match (a.get(i), b.get(j)) {
-            (Some(x), Some(y)) if x == y => {
-                i += 1;
-                j += 1;
-            }
-            (Some(x), Some(y)) if x < y => {
-                only_a.push(x);
-                i += 1;
-            }
-            (Some(_), Some(y)) => {
-                only_b.push(y);
-                j += 1;
-            }
-            (Some(x), None) => {
-                only_a.push(x);
-                i += 1;
-            }
-            (None, Some(y)) => {
-                only_b.push(y);
-                j += 1;
-            }
-            (None, None) => break,
-        }
-    }
-    (only_a, only_b)
-}
-
 fn first_difference(ours: &str, theirs: &str) -> String {
     for (index, (a, b)) in ours.lines().zip(theirs.lines()).enumerate() {
         if a != b {
@@ -298,11 +267,11 @@ pub(crate) fn compare_file(ours: &Path, theirs: &Path, format: &str) -> (Class, 
             if sa == sb {
                 return (Class::Order, first_difference(&a, &b));
             }
-            let (only_kicad, _) = multiset_difference(&sb, &sa);
+            let (only_kicad, _) = crate::import_compare::multiset_difference(&sb, &sa);
             let example = only_kicad.first().map(|e| e.chars().take(160).collect::<String>()).unwrap_or_default();
             return (Class::Style, format!("{} elements drawn in another state; e.g. kicad `{example}`; {}", only_kicad.len(), first_difference(&a, &b)));
         }
-        let (only_kicad, only_kelvin) = multiset_difference(&eb, &ea);
+        let (only_kicad, only_kelvin) = crate::import_compare::multiset_difference(&eb, &ea);
         if format == "svg"
             && only_kicad.len() == only_kelvin.len()
             && only_kicad.iter().chain(&only_kelvin).all(|e| e.contains("fill-rule:evenodd"))
@@ -349,36 +318,40 @@ fn variant_args(variant: &str) -> Vec<String> {
 pub fn compare(args: &[&str]) -> ExitCode {
     let format = args.first().copied().unwrap_or("svg");
     let variant = args.get(1).copied().unwrap_or("default");
-    let filter = args.get(2).copied();
-    let roots = fs::read_to_string(ROOTS).unwrap_or_default();
+    let places = |rel: &Path| {
+        let stem = rel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let place = Path::new(variant).join(format).join(rel.parent().unwrap_or(Path::new(""))).join(&stem);
+        (place, (format == "pdf").then(|| format!("{stem}.pdf")))
+    };
+    compare_listed(&format!("plot-compare {format} {variant}"), ROOTS, args.get(2).copied(), &["sch", "export", format], variant_args(variant), places)
+}
+
+fn compare_listed(title: &str, list: &str, filter: Option<&str>, command: &[&str; 3], options: Vec<String>, places: impl Fn(&Path) -> (PathBuf, Option<String>)) -> ExitCode {
+    let format = command[2];
+    let listed = fs::read_to_string(list).unwrap_or_default();
     let mut tally: BTreeMap<Class, usize> = BTreeMap::new();
-    let (mut kicad_failed, mut kelvin_failed, mut roots_run) = (0, 0, 0);
+    let (mut kicad_failed, mut kelvin_failed, mut runs) = (0, 0, 0);
     let mut reports = Vec::new();
-    for rel in roots.lines().filter(|line| !line.is_empty()) {
-        if filter.is_some_and(|filter| !rel.starts_with(filter)) {
-            continue;
-        }
-        let rel_path = Path::new(rel);
-        let dir = rel_path.parent().unwrap_or(Path::new(""));
-        let stem = rel_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let oracle = Path::new(ORACLE).join(variant).join(format).join(dir).join(&stem);
+    for rel in listed.lines().filter(|line| !line.is_empty() && filter.is_none_or(|filter| line.starts_with(filter))) {
+        let (place, file) = places(Path::new(rel));
+        let oracle = Path::new(ORACLE).join(&place);
         if !oracle.join(".done").exists() {
             continue;
         }
-        roots_run += 1;
+        runs += 1;
         let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
         if status.trim() != "0" {
             kicad_failed += 1;
             reports.push(format!("KICAD FAILED {rel}: exit {}", status.trim()));
             continue;
         }
-        let out: PathBuf = Path::new(OUT).join(variant).join(format).join(dir).join(&stem);
+        let out = Path::new(OUT).join(&place);
         let _ = fs::remove_dir_all(&out);
         let _ = fs::create_dir_all(&out);
-        let mut argv: Vec<String> = vec!["kelvin".into(), "sch".into(), "export".into(), format.into()];
-        argv.extend(variant_args(variant));
+        let mut argv: Vec<String> = ["kelvin"].iter().chain(command).map(|word| word.to_string()).collect();
+        argv.extend(options.iter().cloned());
         argv.push("-o".into());
-        argv.push(if format == "pdf" { out.join(format!("{stem}.pdf")) } else { out.clone() }.to_string_lossy().into_owned());
+        argv.push(file.map_or(out.clone(), |file| out.join(file)).to_string_lossy().into_owned());
         argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
         let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         if outcome.code != 0 {
@@ -388,7 +361,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         }
         compare_dirs(&out, &oracle, format, rel, &mut tally, &mut reports);
     }
-    report(&format!("plot-compare {format} {variant}"), roots_run, kicad_failed, kelvin_failed, &tally, &reports)
+    report(title, runs, kicad_failed, kelvin_failed, &tally, &reports)
 }
 
 fn compare_dirs(out: &Path, oracle: &Path, format: &str, rel: &str, tally: &mut BTreeMap<Class, usize>, reports: &mut Vec<String>) {
@@ -434,42 +407,6 @@ fn sym_variant_args(variant: &str) -> Vec<String> {
 
 pub fn sym_compare(args: &[&str]) -> ExitCode {
     let variant = args.first().copied().unwrap_or("default");
-    let filter = args.get(1).copied();
-    let libs = fs::read_to_string(SYM_LIBS).unwrap_or_default();
-    let mut tally: BTreeMap<Class, usize> = BTreeMap::new();
-    let (mut kicad_failed, mut kelvin_failed, mut runs) = (0, 0, 0);
-    let mut reports = Vec::new();
-    for rel in libs.lines().filter(|line| !line.is_empty()) {
-        if filter.is_some_and(|filter| !rel.starts_with(filter)) {
-            continue;
-        }
-        let stem = Path::new(rel).with_extension("");
-        let oracle = Path::new(ORACLE).join(format!("sym-{variant}")).join(&stem);
-        if !oracle.join(".done").exists() {
-            continue;
-        }
-        runs += 1;
-        let status = fs::read_to_string(oracle.join(".status")).unwrap_or_default();
-        if status.trim() != "0" {
-            kicad_failed += 1;
-            reports.push(format!("KICAD FAILED {rel}: exit {}", status.trim()));
-            continue;
-        }
-        let out = Path::new(OUT).join(format!("sym-{variant}")).join(&stem);
-        let _ = fs::remove_dir_all(&out);
-        let _ = fs::create_dir_all(&out);
-        let mut argv: Vec<String> = vec!["kelvin".into(), "sym".into(), "export".into(), "svg".into()];
-        argv.extend(sym_variant_args(variant));
-        argv.push("-o".into());
-        argv.push(out.to_string_lossy().into_owned());
-        argv.push(Path::new(REF).join(rel).to_string_lossy().into_owned());
-        let outcome = super::execute_in_reference(&argv).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        if outcome.code != 0 {
-            kelvin_failed += 1;
-            reports.push(format!("KELVIN FAILED {rel}: exit {} {}", outcome.code, outcome.stderr.trim()));
-            continue;
-        }
-        compare_dirs(&out, &oracle, "svg", rel, &mut tally, &mut reports);
-    }
-    report(&format!("sym-compare {variant}"), runs, kicad_failed, kelvin_failed, &tally, &reports)
+    let places = |rel: &Path| (Path::new(&format!("sym-{variant}")).join(rel.with_extension("")), None);
+    compare_listed(&format!("sym-compare {variant}"), SYM_LIBS, args.get(1).copied(), &["sym", "export", "svg"], sym_variant_args(variant), places)
 }

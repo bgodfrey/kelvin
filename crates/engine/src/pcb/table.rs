@@ -173,21 +173,11 @@ impl Parser<'_> {
             locked: false,
             uuid: Kiid::random(),
         };
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             match self.lx.text() {
-                "column_count" => {
-                    table.col_count = self.parse_int("column count")?;
-                    self.need_right()?;
-                }
+                "column_count" => table.col_count = self.closing(|p| p.parse_int("column count"))?,
                 "uuid" => table.uuid = self.parse_uuid()?,
-                "locked" => {
-                    table.locked = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "locked" => table.locked = self.closing(Self::parse_bool)?,
                 "angle" => self.need_right()?,
                 "layer" => {
                     table.layer = self.parse_board_item_layer()?;
@@ -213,11 +203,7 @@ impl Parser<'_> {
                     }
                 }
                 "cells" => {
-                    while self.next()? != Tok::Right {
-                        if self.lx.cur_tok() != Tok::Left {
-                            return Err(self.lx.expecting("("));
-                        }
-                        self.next()?;
+                    while self.next_list()? {
                         if !self.is("table_cell") {
                             return Err(self.lx.expecting("table_cell"));
                         }
@@ -226,20 +212,10 @@ impl Parser<'_> {
                     }
                 }
                 "border" => {
-                    while self.next()? != Tok::Right {
-                        if self.lx.cur_tok() != Tok::Left {
-                            return Err(self.lx.expecting("("));
-                        }
-                        self.next()?;
+                    while self.next_list()? {
                         match self.lx.text() {
-                            "external" => {
-                                table.stroke_external = self.parse_bool()?;
-                                self.need_right()?;
-                            }
-                            "header" => {
-                                table.stroke_header_separator = self.parse_bool()?;
-                                self.need_right()?;
-                            }
+                            "external" => table.stroke_external = self.closing(Self::parse_bool)?,
+                            "header" => table.stroke_header_separator = self.closing(Self::parse_bool)?,
                             "stroke" => {
                                 let mut stroke = Stroke::new(-1, LineStyle::Solid);
                                 self.parse_stroke(&mut stroke)?;
@@ -250,20 +226,10 @@ impl Parser<'_> {
                     }
                 }
                 "separators" => {
-                    while self.next()? != Tok::Right {
-                        if self.lx.cur_tok() != Tok::Left {
-                            return Err(self.lx.expecting("("));
-                        }
-                        self.next()?;
+                    while self.next_list()? {
                         match self.lx.text() {
-                            "rows" => {
-                                table.stroke_rows = self.parse_bool()?;
-                                self.need_right()?;
-                            }
-                            "cols" => {
-                                table.stroke_columns = self.parse_bool()?;
-                                self.need_right()?;
-                            }
+                            "rows" => table.stroke_rows = self.closing(Self::parse_bool)?,
+                            "cols" => table.stroke_columns = self.closing(Self::parse_bool)?,
                             "stroke" => {
                                 let mut stroke = Stroke::new(-1, LineStyle::Solid);
                                 self.parse_stroke(&mut stroke)?;

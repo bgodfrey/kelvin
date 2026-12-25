@@ -337,11 +337,7 @@ impl Parser<'_> {
         let uuid = self.parse_uuid()?;
         let (mut generator_type, mut locked, mut layer, mut members) = (String::new(), false, F_CU, Vec::new());
         let mut props = BTreeMap::new();
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let key = self.text();
             match key.as_str() {
                 "type" => {
@@ -358,10 +354,7 @@ impl Parser<'_> {
                     locked = self.is("yes");
                     self.need_right()?;
                 }
-                "layer" => {
-                    layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "layer" => layer = self.closing(Self::parse_board_item_layer)?,
                 "members" => {
                     while self.next()? != Tok::Right {
                         members.push(self.cur_str_to_kiid());
@@ -398,8 +391,7 @@ impl Parser<'_> {
             Tok::Left => {
                 self.need_symbol()?;
                 if self.is("xy") {
-                    let point = self.parse_xy_values()?;
-                    self.need_right()?;
+                    let point = self.closing(Self::parse_xy_values)?;
                     Property::Point(point)
                 } else if self.is("pts") {
                     let mut chain = LineChain::default();

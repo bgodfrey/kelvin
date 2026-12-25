@@ -6,7 +6,7 @@ use kelvin_app::canvas::CANVAS_MARK;
 use rune::{Color, Cursor, El, TextEdit, col, edit_access, el, row, spacer, text, text_input};
 use serde_json::{Value, json};
 
-use super::chrome::{Cut, face, group_label, icon_button, panel};
+use super::chrome::{Cut, face, group_label, icon_button};
 use super::keymap::Action;
 use super::palette;
 use super::{PREVIEW, State, View, icons, tools};
@@ -145,7 +145,7 @@ fn linked_group(s: &State) -> Option<Kiid> {
     if s.ui.view == View::Schematic {
         return linked_sheet_group(s);
     }
-    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let board = s.board()?;
     let [only] = s.shown_selection()[..] else { return None };
     board.groups.iter().find(|group| group.uuid == only && group.lib_id.is_some()).map(|group| group.uuid)
 }
@@ -426,7 +426,7 @@ fn second_block(s: &mut State) {
         eprintln!("kelvin: scene set-up sheet-design-blocks: the sheet holds fewer than three symbols to save");
         return;
     }
-    s.engine_call(kelvin_engine::core::Call { command: "design_block.save_selection".into(), args: json!({ "ids": symbols, "library": "Blocks", "name": "Programmer", "description": "The first three symbols of the programmer", "keywords": "pic programmer", "overwrite": true }) });
+    s.run_command("design_block.save_selection", json!({ "ids": symbols, "library": "Blocks", "name": "Programmer", "description": "The first three symbols of the programmer", "keywords": "pic programmer", "overwrite": true }));
 }
 
 pub fn scene(s: &mut State) {
@@ -462,7 +462,7 @@ pub fn board_scene(s: &mut State) {
         ("design_block.save_board", json!({ "library": "Blocks", "name": "Programmer", "description": "The whole programmer board", "keywords": "pic programmer", "overwrite": true })),
         ("design_block.save_board", json!({ "library": "Blocks", "name": "Sockets", "description": "The sockets of the programmer", "keywords": "socket connector", "overwrite": true })),
     ] {
-        s.engine_call(kelvin_engine::core::Call { command: command.into(), args });
+        s.run_command(command, args);
     }
     toggle(s);
     select(s, "Blocks:Programmer");

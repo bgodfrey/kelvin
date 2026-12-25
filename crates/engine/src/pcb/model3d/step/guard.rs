@@ -1,40 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
-use truck_stepio::r#in::ruststep::ast::{EntityInstance, Name, Parameter, Record};
+use truck_stepio::r#in::ruststep::ast::{EntityInstance, Record};
+
+use super::records::{arguments, entities, entity, number, simple_records};
 
 const SMALLEST_AXIS: f64 = 1e-3;
 
 pub struct Guard {
     dropped: HashSet<u64>,
-}
-
-fn arguments(record: &Record) -> &[Parameter] {
-    match &record.parameter {
-        Parameter::List(items) => items,
-        _ => &[],
-    }
-}
-
-fn entity(parameter: &Parameter) -> Option<u64> {
-    match parameter {
-        Parameter::Ref(Name::Entity(id)) => Some(*id),
-        _ => None,
-    }
-}
-
-fn entities(parameter: &Parameter) -> Vec<u64> {
-    match parameter {
-        Parameter::List(items) => items.iter().filter_map(entity).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn number(parameter: &Parameter) -> Option<f64> {
-    match parameter {
-        Parameter::Real(value) => Some(*value),
-        Parameter::Integer(value) => Some(*value as f64),
-        _ => None,
-    }
 }
 
 fn degenerate_curve(records: &HashMap<u64, &Record>, curve: u64) -> bool {
@@ -62,13 +35,7 @@ fn face_is_degenerate(records: &HashMap<u64, &Record>, face: &Record) -> bool {
 
 impl Guard {
     pub fn read(instances: &[EntityInstance]) -> Guard {
-        let records: HashMap<u64, &Record> = instances
-            .iter()
-            .filter_map(|instance| match instance {
-                EntityInstance::Simple { id, record } => Some((*id, record)),
-                EntityInstance::Complex { .. } => None,
-            })
-            .collect();
+        let records = simple_records(instances);
         let dropped = records.iter().filter(|(_, record)| record.name == "ADVANCED_FACE" && face_is_degenerate(&records, record)).map(|(id, _)| *id).collect();
         Guard { dropped }
     }

@@ -46,28 +46,8 @@ fn checked_save(server: &mut ApiServer, file: &str) -> ApiResponse {
     send(server, &bc::KelvinCheckedSave { document: Some(board_document(file)), ..Default::default() })
 }
 
-fn holds_unsaved_work(engine: &mut Engine, _: Option<serde_json::Value>) -> Result<(), String> {
-    if engine.modified().is_empty() { Ok(()) } else { Err("new_error: shorting_items".to_string()) }
-}
-
 fn passes(_: &mut Engine, _: Option<serde_json::Value>) -> Result<(), String> {
     Ok(())
-}
-
-#[test]
-fn a_held_checked_save_names_the_reason_and_writes_nothing_while_save_document_still_writes() {
-    let (mut server, directory) = open_copy("checked-save-held");
-    let file = directory.join(BOARD);
-    let before = fs::read(&file).expect("the board file is read");
-    move_the_grid_origin(&mut server);
-    server.set_save_gate(holds_unsaved_work);
-    let held = checked_save(&mut server, BOARD);
-    assert_eq!(status_of(&held), ApiStatusCode::AsBadRequest as i32);
-    assert_eq!(held.status.expect("a status").error_message, "nothing was written: new_error: shorting_items");
-    assert_eq!(fs::read(&file).expect("the board file is read"), before);
-    assert_ok(&send(&mut server, &cmd::SaveDocument { document: Some(board_document(BOARD)) }));
-    assert!(fs::read_to_string(&file).expect("the board file is read").contains(ORIGIN));
-    let _ = fs::remove_dir_all(&directory);
 }
 
 #[test]

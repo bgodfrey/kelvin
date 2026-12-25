@@ -16,7 +16,7 @@ use super::sch::{
 };
 use super::sch_builtin_a::SYMBOLS as BUILTIN_A;
 use super::sch_builtin_b::SYMBOLS as BUILTIN_B;
-use super::wx::{make_absolute, to_long, trim_both, trim_left, trim_right, TextFile, Tokenizer};
+use super::wx::{make_absolute, next_lines, skip_block, to_long, trim_both, trim_left, trim_right, TextFile, Tokenizer};
 
 pub fn builtin_symbols() -> impl Iterator<Item = (&'static str, &'static str)> {
     BUILTIN_A.iter().chain(BUILTIN_B.iter()).copied()
@@ -97,21 +97,11 @@ fn set_fill(shape: &mut Shape, fill_type: i64) {
     }
 }
 
-fn path_tokens(file: &TextFile, line_idx: &mut usize, num_lines: i64) -> String {
-    let mut path_data = String::new();
-    let mut i = 0;
-    while i < num_lines && *line_idx < file.len() {
-        if i > 0 {
-            path_data.push(' ');
-        }
-        path_data.push_str(trim_right(file.line(*line_idx)));
-        *line_idx += 1;
-        i += 1;
-    }
-    path_data
+pub(super) fn path_tokens(file: &TextFile, line_idx: &mut usize, num_lines: i64) -> String {
+    next_lines(file, line_idx, num_lines).into_iter().map(trim_right).collect::<Vec<_>>().join(" ")
 }
 
-fn take_numbers<const N: usize>(tok: &mut Tokenizer) -> Option<[i64; N]> {
+pub(super) fn take_numbers<const N: usize>(tok: &mut Tokenizer) -> Option<[i64; N]> {
     let mut values = [0i64; N];
     for value in &mut values {
         if !tok.has_more_tokens() {
@@ -302,34 +292,22 @@ pub fn load_symbol_text(file: &TextFile, sym_name: &str) -> Option<LoadedSymbolF
                         break;
                     }
                     let field_value = tok.next_token();
-                    if i == 8 {
-                        if let Some(value) = to_long(&field_value) {
-                            num_lines = value;
-                        }
+                    if i == 8 && let Some(value) = to_long(&field_value) {
+                        num_lines = value;
                     }
                 }
-                let mut i = 0;
-                while i < num_lines && line_idx < file.len() {
-                    let text_line = file.line(line_idx);
+                for text_line in next_lines(file, &mut line_idx, num_lines) {
                     if let Some(rest) = text_line.strip_prefix("symversion=") {
                         symversion = rest.to_string();
                     }
                     if let Some(rest) = text_line.strip_prefix("net=") {
                         net_attr = rest.to_string();
                     }
-                    line_idx += 1;
-                    i += 1;
                 }
                 maybe_parse_attributes(file, &mut line_idx);
             }
             '{' => {
-                while line_idx < file.len() {
-                    if trim_right(file.line(line_idx)) == "}" {
-                        line_idx += 1;
-                        break;
-                    }
-                    line_idx += 1;
-                }
+                skip_block(file, &mut line_idx);
             }
             _ => {}
         }
@@ -564,14 +542,12 @@ impl SchIoGeda {
                     entry.symbol = None;
                 }
                 if entry.symbol.is_some() && entry.net_attr.is_empty() {
-                    if let Some(source) = find_builtin(basename) {
-                        if let Some(pos) = source.find("\nnet=") {
-                            let rest = &source[pos + 5..];
-                            entry.net_attr = match rest.find('\n') {
-                                Some(eol) => trim_right(&rest[..eol]).to_string(),
-                                None => trim_right(rest).to_string(),
-                            };
-                        }
+                    if let Some(source) = find_builtin(basename) && let Some(pos) = source.find("\nnet=") {
+                        let rest = &source[pos + 5..];
+                        entry.net_attr = match rest.find('\n') {
+                            Some(eol) => trim_right(&rest[..eol]).to_string(),
+                            None => trim_right(rest).to_string(),
+                        };
                     }
                 }
             }

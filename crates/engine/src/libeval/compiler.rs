@@ -57,7 +57,7 @@ enum Tok {
 }
 
 #[derive(Debug, Clone)]
-struct Token {
+pub struct Token {
     tok: Tok,
     text: Option<String>,
     idx: i32,

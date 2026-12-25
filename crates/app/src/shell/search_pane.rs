@@ -222,10 +222,6 @@ pub fn sort_by(s: &mut State, column: usize) {
     pane.anchor = pane.selected.first().copied();
 }
 
-pub fn pick(s: &mut State, at: usize) {
-    click(s, at, Click::Replace);
-}
-
 pub fn click(s: &mut State, at: usize, how: Click) {
     let Some(pane) = s.search_pane.as_mut() else { return };
     if at >= pane.rows.len() {
@@ -402,7 +398,7 @@ fn line_key(s: &State, position: usize) -> Cow<'_, str> {
     Cow::Owned(format!("search-pane-row-{position}-{}", s.search_pane.as_ref().map_or(0, |pane| pane.rows.len())))
 }
 
-fn chip(key: String, label: &'static str, on: bool, c: &Colors) -> El {
+pub(super) fn chip(key: String, label: &'static str, on: bool, c: &Colors) -> El {
     row().key(key)
         .h(24.0)
         .px(8.0)

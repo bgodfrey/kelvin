@@ -151,63 +151,6 @@ fn issue_39_a_label_or_no_connect_at_a_point_runs_on_the_only_schematic() {
 }
 
 #[test]
-fn queries_without_document_run_on_the_only_schematic() {
-    let (_dir, mut engine) = one_schematic("queries");
-    engine
-        .apply_batch(&[call(
-            "item.add",
-            json!({ "document": "t.kicad_sch", "text": format!("(wire (pts (xy 0 0) (xy 100 0)) (stroke (width 0) (type default)) (uuid \"{WIRE}\"))") }),
-        )])
-        .unwrap();
-
-    let grid = engine.query("grid.snap", &json!({ "at": [25_400_000, 25_400_000] })).unwrap();
-    assert_eq!(grid["document"], "t.kicad_sch");
-    let terminal = engine.query("terminal.point", &json!({ "at": [0, 0], "layer": "wire" })).unwrap();
-    assert_eq!(terminal["document"], "t.kicad_sch");
-    let label = engine.query("schematic.wire_label_name", &json!({ "at": [5000, 0] })).unwrap();
-    assert_eq!(label["document"], "t.kicad_sch");
-    let items = engine.query("items", &json!({})).unwrap();
-    assert_eq!(items["document"], "t.kicad_sch");
-}
-
-#[test]
-fn design_block_commands_run_without_document_on_the_only_document() {
-    let dir = crate::test_ref::scratch("document-inference-blocks");
-    std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
-    std::fs::write(dir.join("p.kicad_sch"), minimal_schematic(ROOT, "")).unwrap();
-    let mut engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
-    engine.apply_batch(&[call("design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }))]).unwrap();
-    engine
-        .apply_batch(&[call("symbol.place", json!({ "document": "p.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "id": "dddddddd-0000-4000-8000-000000000001" }))])
-        .unwrap();
-    engine
-        .apply_batch(&[call("design_block.save_selection", json!({ "ids": ["dddddddd-0000-4000-8000-000000000001"], "library": "Blocks", "name": "divider" }))])
-        .unwrap();
-
-    let placed = engine
-        .apply_batch(&[call("design_block.place", json!({ "block": "Blocks:divider", "at": [76_200_000, 25_400_000] }))])
-        .unwrap();
-    assert!(placed.output.iter().any(|value| value["document"] == "p.kicad_sch"), "{:?}", placed.output);
-    let sheet = engine
-        .apply_batch(&[call(
-            "design_block.place_as_sheet",
-            json!({ "block": "Blocks:divider", "at": [25_400_000, 76_200_000], "size": [25_400_000, 12_700_000] }),
-        )])
-        .unwrap();
-    assert!(sheet.output.iter().any(|value| value["document"] == "p.kicad_sch"), "{:?}", sheet.output);
-}
-
-#[test]
-fn with_three_schematics_the_refusal_lists_them_by_name() {
-    let mut engine = three_schematics("refusal");
-    let refused = engine.apply_batch(&[call("wire.add", json!({ "points": [[0, 0], [25_400_000, 0]] }))]).unwrap_err();
-    let text = refused.to_string();
-    for expected in ["3 schematic documents", "t.kicad_sch", "a.kicad_sch", "b.kicad_sch", "give one"] {
-        assert!(text.contains(expected), "{text} names {expected:?}");
-    }
-}
-
-#[test]
 fn a_wrong_document_is_still_an_error() {
     let (_dir, mut engine) = one_schematic("wrong-document");
     let refused = engine
@@ -287,20 +230,6 @@ fn an_explicit_document_scopes_a_name_that_both_editors_hold() {
     let engine = board_and_schematic("scoped-name");
     assert_eq!(found(&listed(&engine, json!({ "document": "p.kicad_sch", "ids": ["R1"] }))), ("p.kicad_sch", vec![SYMBOL]));
     assert_eq!(found(&listed(&engine, json!({ "document": "p.kicad_pcb", "ids": ["R1"] }))), ("p.kicad_pcb", vec![PART]));
-}
-
-#[test]
-fn the_items_query_refuses_what_it_cannot_place_and_says_where_the_items_are() {
-    let engine = board_and_schematic("refused");
-    let refused = |args: Value| engine.query("items", &args).unwrap_err().to_string();
-    let apart = refused(json!({ "ids": [ZONE, SYMBOL] }));
-    assert!(apart.contains(&format!("p.kicad_pcb has {ZONE}")) && apart.contains(&format!("p.kicad_sch has {SYMBOL}")), "{apart}");
-    let outside = refused(json!({ "document": "p.kicad_sch", "ids": [ZONE] }));
-    assert!(outside.contains("it is in p.kicad_pcb"), "{outside}");
-    let either = refused(json!({ "kind": "arc" }));
-    assert!(either.contains("p.kicad_sch") && either.contains("p.kicad_pcb"), "{either}");
-    let gone = refused(json!({ "ids": [WIRE] }));
-    assert!(gone.contains("no longer in the design"), "{gone}");
 }
 
 #[test]

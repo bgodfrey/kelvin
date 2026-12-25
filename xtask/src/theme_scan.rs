@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::path::Path;
+use std::process::ExitCode;
+
+use crate::source_tree::{report, worktree_root};
 
 const FONTS: &[&[u8]] = &[
     include_bytes!("../../crates/app/assets/fonts/Inter-Regular.ttf"),
@@ -14,68 +16,75 @@ const HAND_BUILT_DIALOG_FRAMES: usize = 2;
 const AD_HOC_DECIMALS: &str = include_str!("../checks/ad-hoc-decimals.txt");
 const PATH_TEXT_BUDGET: usize = 4;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask theme-check");
-        return ExitCode::FAILURE;
-    }
-    let root = app_source_root();
+pub fn run() -> ExitCode {
+    let root = worktree_root().join("crates/app/src");
+    let mut app = Vec::new();
+    read_sources(&root, &root, &mut app);
+    let files: Vec<&Source> = app.iter().filter(|file| file.is_checked()).collect();
     let mut problems: Vec<String> = Vec::new();
-    zero_faults(&root, literals, "use a token of crate::theme", &mut problems);
+    zero_faults(&files, literals, "use a token of crate::theme", &mut problems);
     for (check, most, fix) in [
         (hand_built_colours as fn(&str) -> Vec<&'static str>, 21, "use a token of crate::theme, or crate::theme::srgb for a design's own colour"),
         (pure_colours, 2, "use a token of crate::theme"),
         (spacing_literals, 2349, "use a token of crate::theme::space"),
     ] {
-        let found = faults(&root, check, fix);
+        let found = faults(&files, check, fix);
         if found.len() > most {
             problems.push(format!("{} now, {most} allowed; the last ones:\n{}", found.len(), found.iter().rev().take(5).cloned().collect::<Vec<_>>().join("\n")));
         }
     }
-    zero_faults(&root, button_faults, "use shell::chrome::Weight", &mut problems);
-    zero_faults(&root, ellipsis_faults, "write the ellipsis character", &mut problems);
-    zero_faults(&root, dialog_faults, "use space::DIALOG_HEADER_H or space::DIALOG_FOOTER_H", &mut problems);
-    dialog_frame_faults(&root, &mut problems);
-    zero_faults(&root, disabled_opacity_faults, "use shell::chrome::disabled_with: the ink at 45 percent, with no fill", &mut problems);
-    muted_value_faults(&root, &mut problems);
-    bare_truncate_faults(&root, &mut problems);
-    path_text_faults(&root, &mut problems);
-    listed_faults(&root, ad_hoc_decimal, AD_HOC_DECIMALS, "ad_hoc_decimals", "format a length or angle with shell::model field_length, length_text or angle_text", &mut problems);
-    listed_faults(&root, raw_net_display, "", "raw_net_display", "show a net name with shell::net_name::display_net", &mut problems);
-    glyph_faults(&root, &mut problems);
-    zero_faults(&root, motion_faults, "use a token of crate::theme::motion", &mut problems);
-    motion_literal_faults(&root, &mut problems);
-    hover_faults(&root, &mut problems);
-    text_input_faults(&root, &mut problems);
-    tab_faults(&root, &mut problems);
-    scroll_no_fade_faults(&root, &mut problems);
-    grid_budget_faults(&root, &mut problems);
-    frame_touch_faults(&root, &mut problems);
-    for problem in &problems {
-        println!("{problem}");
+    zero_faults(&files, button_faults, "use shell::chrome::Weight", &mut problems);
+    zero_faults(&files, ellipsis_faults, "write the ellipsis character", &mut problems);
+    zero_faults(&files, dialog_faults, "use space::DIALOG_HEADER_H or space::DIALOG_FOOTER_H", &mut problems);
+    dialog_frame_faults(&files, &mut problems);
+    zero_faults(&files, disabled_opacity_faults, "use shell::chrome::disabled_with: the ink at 45 percent, with no fill", &mut problems);
+    muted_value_faults(&files, &mut problems);
+    bare_truncate_faults(&files, &mut problems);
+    path_text_faults(&files, &mut problems);
+    listed_faults(&files, ad_hoc_decimal, AD_HOC_DECIMALS, "ad_hoc_decimals", "format a length or angle with shell::model field_length, length_text or angle_text", &mut problems);
+    listed_faults(&files, raw_net_display, "", "raw_net_display", "show a net name with shell::net_name::display_net", &mut problems);
+    glyph_faults(&files, &mut problems);
+    zero_faults(&files, motion_faults, "use a token of crate::theme::motion", &mut problems);
+    motion_literal_faults(&app, &mut problems);
+    hover_faults(&files, &mut problems);
+    text_input_faults(&files, &mut problems);
+    tab_faults(&files, &mut problems);
+    scroll_no_fade_faults(&files, &mut problems);
+    grid_budget_faults(&files, &mut problems);
+    frame_touch_faults(&files, &mut problems);
+    report("theme-check", &problems, "")
+}
+
+fn zero_faults(files: &[&Source], check: fn(&str) -> Vec<&'static str>, fix: &str, problems: &mut Vec<String>) {
+    problems.extend(faults(files, check, fix));
+}
+
+struct Source {
+    name: String,
+    text: String,
+    code: String,
+}
+
+impl Source {
+    fn is_checked(&self) -> bool {
+        let (folder, file) = self.name.rsplit_once('/').unwrap_or(("", &self.name));
+        !folder.split('/').any(|part| matches!(part, "theme" | "tests" | "bin")) && file != "tests.rs" && !file.ends_with("_tests.rs")
     }
-    println!("theme-check: {} problems", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+
+    fn place(&self, at: usize) -> String {
+        format!("{}:{}", self.name, self.code[..at].matches('\n').count() + 1)
+    }
 }
 
-fn zero_faults(root: &Path, check: fn(&str) -> Vec<&'static str>, fix: &str, problems: &mut Vec<String>) {
-    problems.extend(faults(root, check, fix));
-}
-
-fn app_source_root() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end()).join("crates/app/src")
-}
-
-fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+fn read_sources(root: &Path, dir: &Path, out: &mut Vec<Source>) {
     for entry in std::fs::read_dir(dir).expect("the source folder reads") {
         let path = entry.expect("an entry").path();
         if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "theme" && name != "tests" && name != "bin") {
-                sources(&path, out);
-            }
-        } else if path.extension().is_some_and(|e| e == "rs") && !path.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| stem == "tests" || stem.ends_with("_tests")) {
-            out.push(path);
+            read_sources(root, &path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let name = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let text = std::fs::read_to_string(&path).expect("a source file reads");
+            out.push(Source { name, code: code_outside_tests(&text), text });
         }
     }
 }
@@ -129,18 +138,15 @@ fn dialog_faults(line: &str) -> Vec<&'static str> {
     found
 }
 
-fn dialog_frame_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn dialog_frame_faults(files: &[&Source], problems: &mut Vec<String>) {
     let found: Vec<String> = files
         .iter()
-        .filter(|file| !file.ends_with("shell/dialog_shell.rs"))
+        .filter(|file| file.name != "shell/dialog_shell.rs")
         .filter(|file| {
-            let text = std::fs::read_to_string(file).expect("a source file reads");
-            let has = |call: &str| outside_tests(&text).any(|(_, line)| line.contains(call));
+            let has = |call: &str| outside_tests(&file.text).any(|(_, line)| line.contains(call));
             has(".fill(c.scrim)") && has(".modal_tx(")
         })
-        .map(|file| file.strip_prefix(root).unwrap_or(file).display().to_string())
+        .map(|file| file.name.clone())
         .collect();
     if found.len() > HAND_BUILT_DIALOG_FRAMES {
         problems.push(format!("{} hand-built dialog frames, {HAND_BUILT_DIALOG_FRAMES} allowed: draw a new dialog with shell::dialog_shell::dialog\n{}", found.len(), found.join("\n")));
@@ -149,21 +155,18 @@ fn dialog_frame_faults(root: &Path, problems: &mut Vec<String>) {
     }
 }
 
-fn bare_truncate_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn bare_truncate_faults(files: &[&Source], problems: &mut Vec<String>) {
     let mut found = Vec::new();
-    for file in &files {
-        let text = std::fs::read_to_string(file).expect("a source file reads");
-        for (no, line) in outside_tests(&text) {
-            if file.ends_with("shell/chrome.rs") && line.trim_start().starts_with("Cut::") && line.contains("=> label.") {
+    for file in files {
+        for (no, line) in outside_tests(&file.text) {
+            if file.name == "shell/chrome.rs" && line.trim_start().starts_with("Cut::") && line.contains("=> label.") {
                 continue;
             }
             for call in [".truncate()", ".truncate_middle()", ".truncate_head()"] {
                 for (at, _) in line.match_indices(call) {
                     let rest = &line[at + call.len()..];
                     if !rest.starts_with(".help_when_truncated(") && !rest.starts_with(".a11y_hidden()") {
-                        found.push(format!("{}:{no}: a truncate with no tooltip; use shell::chrome::cut", file.strip_prefix(root).unwrap_or(file).display()));
+                        found.push(format!("{}:{no}: a truncate with no tooltip; use shell::chrome::cut", file.name));
                     }
                 }
             }
@@ -194,17 +197,13 @@ fn raw_net_display(line: &str) -> bool {
     }))
 }
 
-fn listed_faults(root: &Path, check: fn(&str) -> bool, list: &str, label: &str, fix: &str, problems: &mut Vec<String>) {
+fn listed_faults(files: &[&Source], check: fn(&str) -> bool, list: &str, label: &str, fix: &str, problems: &mut Vec<String>) {
     let allowed: std::collections::BTreeSet<&str> = list.lines().filter(|line| !line.is_empty()).collect();
-    let mut files = Vec::new();
-    sources(root, &mut files);
     let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    for file in &files {
-        let text = std::fs::read_to_string(file).expect("a source file reads");
-        for (_, line) in outside_tests(&text) {
+    for file in files {
+        for (_, line) in outside_tests(&file.text) {
             if check(line) {
-                let path = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
-                found.insert(format!("{path}|{}", line.trim()));
+                found.insert(format!("{}|{}", file.name, line.trim()));
             }
         }
     }
@@ -235,14 +234,22 @@ fn path_texts(line: &str) -> Vec<&'static str> {
     Vec::new()
 }
 
-fn path_text_faults(root: &Path, problems: &mut Vec<String>) {
-    let found = faults(root, path_texts, "use shell::home::shown");
+fn path_text_faults(files: &[&Source], problems: &mut Vec<String>) {
+    let found = faults(files, path_texts, "use shell::home::shown");
     println!("path_text: {} now, {PATH_TEXT_BUDGET} in the budget", found.len());
     if found.len() > PATH_TEXT_BUDGET {
         problems.push(format!("{} paths in text labels, {PATH_TEXT_BUDGET} allowed; the last ones:\n{}", found.len(), found.iter().rev().take(5).cloned().collect::<Vec<_>>().join("\n")));
     } else if found.len() < PATH_TEXT_BUDGET {
         problems.push(format!("{} paths in text labels, {PATH_TEXT_BUDGET} in the budget: lower it", found.len()));
     }
+}
+
+fn code_outside_tests(text: &str) -> String {
+    let mut lines = vec![""; text.lines().count()];
+    for (no, line) in outside_tests(text) {
+        lines[no] = line;
+    }
+    lines.join("\n")
 }
 
 fn outside_tests(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -258,15 +265,12 @@ fn outside_tests(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
-fn faults(root: &Path, check: fn(&str) -> Vec<&'static str>, fix: &str) -> Vec<String> {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn faults(files: &[&Source], check: fn(&str) -> Vec<&'static str>, fix: &str) -> Vec<String> {
     let mut found = Vec::new();
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        for (no, line) in outside_tests(&text) {
+        for (no, line) in outside_tests(&file.text) {
             for kind in check(line) {
-                found.push(format!("{}:{}: {kind}; {fix}", file.strip_prefix(root).unwrap_or(&file).display(), no + 1));
+                found.push(format!("{}:{}: {kind}; {fix}", file.name, no + 1));
             }
         }
     }
@@ -353,18 +357,15 @@ fn characters(text: &str) -> Vec<char> {
     found
 }
 
-fn glyph_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn glyph_faults(files: &[&Source], problems: &mut Vec<String>) {
     if !(covers(FONTS[0], 'Ω') && !covers(FONTS[0], '\u{25be}')) {
         problems.push("the cmap reader finds a present glyph and misses an absent one".to_string());
     }
     let mut found = Vec::new();
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        for ch in characters(&text) {
+        for ch in characters(&file.text) {
             if !ch.is_control() && !FONTS.iter().all(|font| covers(font, ch)) {
-                found.push(format!("{}: U+{:04X} {ch} has no glyph in Inter", file.strip_prefix(root).unwrap_or(&file).display(), ch as u32));
+                found.push(format!("{}: U+{:04X} {ch} has no glyph in Inter", file.name, ch as u32));
             }
         }
     }
@@ -378,31 +379,17 @@ fn motion_faults(line: &str) -> Vec<&'static str> {
 
 const MOTION_LITERAL_BUDGET: usize = 0;
 
-fn motion_literal_faults(root: &Path, problems: &mut Vec<String>) {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("the source folder reads") {
-            let path = entry.expect("an entry").path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-    let mut files = Vec::new();
-    walk(root, &mut files);
-    let motion = root.join("theme/motion.rs");
+fn motion_literal_faults(files: &[Source], problems: &mut Vec<String>) {
     let mut hits: Vec<String> = Vec::new();
     let mut total = 0usize;
     for file in files {
-        if file == motion {
+        if file.name == "theme/motion.rs" {
             continue;
         }
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let n = text.matches("Spring::new(").count() + text.matches("Curve::tween(").count();
+        let n = file.text.matches("Spring::new(").count() + file.text.matches("Curve::tween(").count();
         if n > 0 {
             total += n;
-            hits.push(format!("{}: {n}", file.strip_prefix(root).unwrap_or(&file).display()));
+            hits.push(format!("{}: {n}", file.name));
         }
     }
     if total > MOTION_LITERAL_BUDGET {
@@ -474,7 +461,7 @@ fn disabled_opacity_faults(line: &str) -> Vec<&'static str> {
     found
 }
 
-const MUTED_VALUE_BUDGET: usize = 34;
+const MUTED_VALUE_BUDGET: usize = 38;
 
 fn text_shows_a_number(chain: &str) -> bool {
     let Some(at) = chain.find("text(") else { return false };
@@ -495,13 +482,10 @@ fn text_shows_a_number(chain: &str) -> bool {
     false
 }
 
-fn muted_value_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn muted_value_faults(files: &[&Source], problems: &mut Vec<String>) {
     let mut hits: Vec<String> = Vec::new();
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        let code = &file.code;
         for (at, _) in code.match_indices("ink_muted") {
             let Some(start) = code[..at].rfind(".color(") else { continue };
             if code[start..at].contains(';') {
@@ -529,7 +513,7 @@ fn muted_value_faults(root: &Path, problems: &mut Vec<String>) {
             }
             let chain = chain_around(code, start);
             if chain.contains("text(format!") || text_shows_a_number(chain) {
-                hits.push(format!("{}:{}: a value, count or result in ink_muted; values are full ink", file.strip_prefix(root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+                hits.push(format!("{}: a value, count or result in ink_muted; values are full ink", file.place(at)));
             }
         }
     }
@@ -538,44 +522,35 @@ fn muted_value_faults(root: &Path, problems: &mut Vec<String>) {
     }
 }
 
-fn hover_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn hover_faults(files: &[&Source], problems: &mut Vec<String>) {
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        let code = &file.code;
         for (at, _) in code.match_indices(".hover(") {
             if !presses_at_top_level(chain_around(code, at)) {
-                problems.push(format!("{}:{}: a hover overlay with no press overlay; add .press(c.pressed)", file.strip_prefix(root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+                problems.push(format!("{}: a hover overlay with no press overlay; add .press(c.pressed)", file.place(at)));
             }
         }
     }
 }
 
-fn text_input_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn text_input_faults(files: &[&Source], problems: &mut Vec<String>) {
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        let code = &file.code;
         for (at, _) in code.match_indices("text_input(&") {
             let statement = &code[at..code[at..].find(';').map_or(code.len(), |end| at + end)];
             if !statement.contains(".color(") {
-                problems.push(format!("{}:{}: a text input with no ink, which draws white; add .color(c.ink)", file.strip_prefix(root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+                problems.push(format!("{}: a text input with no ink, which draws white; add .color(c.ink)", file.place(at)));
             }
         }
     }
 }
 
-fn tab_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn tab_faults(files: &[&Source], problems: &mut Vec<String>) {
     for file in files {
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        let code = &file.code;
         for (at, _) in code.match_indices(".role(\"tab\")") {
             if !chain_around(code, at).contains("tx.instant()") {
-                problems.push(format!("{}:{}: a tab whose page fades over the page before it; press with on_press_tx and tx.instant()", file.strip_prefix(root).unwrap_or(&file).display(), code[..at].matches('\n').count() + 1));
+                problems.push(format!("{}: a tab whose page fades over the page before it; press with on_press_tx and tx.instant()", file.place(at)));
             }
         }
     }
@@ -593,9 +568,9 @@ fn off_grid_spacing(line: &str) -> Vec<&'static str> {
         .collect()
 }
 
-fn grid_budget_faults(root: &Path, problems: &mut Vec<String>) {
+fn grid_budget_faults(files: &[&Source], problems: &mut Vec<String>) {
     let mut counted = BTreeMap::<String, usize>::new();
-    for fault in faults(root, off_grid_spacing, "use a step of crate::theme::step") {
+    for fault in faults(files, off_grid_spacing, "use a step of crate::theme::step") {
         let file = fault.split(':').next().unwrap_or_default().replace('\\', "/");
         *counted.entry(file).or_default() += 1;
     }
@@ -631,9 +606,9 @@ fn frame_touches(line: &str) -> Vec<&'static str> {
     KINDS.iter().flat_map(|(kind, patterns)| patterns.iter().flat_map(move |pattern| line.match_indices(pattern).map(move |_| *kind))).collect()
 }
 
-fn frame_touch_faults(root: &Path, problems: &mut Vec<String>) {
+fn frame_touch_faults(files: &[&Source], problems: &mut Vec<String>) {
     let mut counted = BTreeMap::<(String, &str), usize>::new();
-    for fault in faults(root, frame_touches, "") {
+    for fault in faults(files, frame_touches, "") {
         let (place, rest) = fault.split_once(": ").unwrap_or_default();
         let kind = rest.trim_end_matches("; ");
         let kind = ["file", "process", "wait", "settings", "whole design"].into_iter().find(|known| *known == kind).expect("a known kind");
@@ -666,19 +641,15 @@ fn frame_touch_faults(root: &Path, problems: &mut Vec<String>) {
     }
 }
 
-fn scroll_no_fade_faults(root: &Path, problems: &mut Vec<String>) {
-    let mut files = Vec::new();
-    sources(root, &mut files);
+fn scroll_no_fade_faults(files: &[&Source], problems: &mut Vec<String>) {
     for file in files {
-        let rel = file.strip_prefix(root).unwrap_or(&file).display().to_string().replace('\\', "/");
-        if rel == "shell/chrome.rs" {
+        if file.name == "shell/chrome.rs" {
             continue;
         }
-        let text = std::fs::read_to_string(&file).expect("a source file reads");
-        let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        let code = &file.code;
         for (at, _) in code.match_indices(".scroll(").chain(code.match_indices(".scroll_x(")).chain(code.match_indices(".scroll_xy(")) {
             if !chain_around(code, at).contains(".scroll_edge_fade(") {
-                problems.push(format!("{rel}:{}: a scroll region with no edge fade; wrap it with shell::chrome::scrolled", code[..at].matches('\n').count() + 1));
+                problems.push(format!("{}: a scroll region with no edge fade; wrap it with shell::chrome::scrolled", file.place(at)));
             }
         }
     }

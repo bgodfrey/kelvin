@@ -3,7 +3,7 @@
 // (GetDrawPos, GetShownText), common/eda_shape.cpp (GetCornersInSequence), pcbnew/pcb_table.cpp (DrawBorders), and the
 // FOOTPRINT and BOARD text variable resolvers.
 
-use kelvin_engine::font::attributes::{HAlign as FHAlign, Metrics, TextAttributes, VAlign as FVAlign};
+use kelvin_engine::font::attributes::{Metrics, TextAttributes};
 use kelvin_engine::font::fontconfig::{FindResult, find_font};
 use kelvin_engine::font::geometry::Angle;
 use kelvin_engine::font::strings::resolve_text_vars;
@@ -29,27 +29,11 @@ use super::{deps, Painter, LOD_HIDE, LOD_SHOW};
 use crate::pcb::color::ItemClass;
 use crate::pcb::layers::*;
 
-fn halign(a: HAlign) -> FHAlign {
-    match a {
-        HAlign::Left => FHAlign::Left,
-        HAlign::Center => FHAlign::Center,
-        HAlign::Right => FHAlign::Right,
-    }
-}
-
-fn valign(a: VAlign) -> FVAlign {
-    match a {
-        VAlign::Top => FVAlign::Top,
-        VAlign::Center => FVAlign::Center,
-        VAlign::Bottom => FVAlign::Bottom,
-    }
-}
-
 pub fn text_attributes(t: &EdaText, angle: EdaAngle) -> TextAttributes {
     TextAttributes {
         font_name: t.font_name.clone(),
-        halign: halign(t.h_align),
-        valign: valign(t.v_align),
+        halign: t.h_align,
+        valign: t.v_align,
         angle: Angle::from_degrees(angle.0),
         line_spacing: t.line_spacing,
         stroke_width: t.stroke_width,
@@ -312,8 +296,8 @@ impl Painter<'_> {
         if fudged {
             let fudge = rot(V2::new(ki_round(0.16 * f64::from(attrs.stroke_width)), 0), EdaAngle(attrs.angle.degrees));
             match (attrs.halign, attrs.mirrored) {
-                (FHAlign::Left, false) | (FHAlign::Right, true) => pos = pos - fudge,
-                (FHAlign::Right, false) | (FHAlign::Left, true) => pos = pos + fudge,
+                (HAlign::Left, false) | (HAlign::Right, true) => pos = pos - fudge,
+                (HAlign::Right, false) | (HAlign::Left, true) => pos = pos + fudge,
                 _ => {}
             }
         }
@@ -354,8 +338,8 @@ impl Painter<'_> {
         }
         let attrs = TextAttributes {
             font_name: String::new(),
-            halign: FHAlign::Center,
-            valign: FVAlign::Center,
+            halign: HAlign::Center,
+            valign: VAlign::Center,
             angle: Angle::from_degrees(angle_deg),
             line_spacing: 1.0,
             stroke_width: pen.round() as i32,

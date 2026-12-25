@@ -13,15 +13,9 @@ const PIN_DEF: &str = "<pin_reference>::=<component_id>-<pin_id>";
 
 impl Reader<'_> {
     pub fn load_session(&mut self) -> PResult<Session> {
-        if self.next()? != T::LEFT {
-            return Err(self.lex.expecting_tok(T::LEFT));
-        }
-        if self.next()? != T::session {
-            return Err(self.lex.expecting_tok(T::session));
-        }
-        let mut session = Session::default();
-        self.do_session(&mut session)?;
-        Ok(session)
+        self.need_tok(T::LEFT)?;
+        self.need_tok(T::session)?;
+        self.read(Session::default(), Self::do_session)
     }
 
     fn read_comp_n_pin(&mut self) -> PResult<PinRef> {
@@ -119,24 +113,14 @@ impl Reader<'_> {
 
         growth.net_id = self.text();
 
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::unassigned => {
                     growth.unassigned = true;
                     self.need_right()?;
                 }
                 T::net_number => {
-                    if self.next()? != T::NUMBER {
-                        return Err(self.lex.expecting_tok(T::NUMBER));
-                    }
-                    growth.net_number = self.lex.atoi();
+                    growth.net_number = self.need_int()?;
                     self.need_right()?;
                 }
                 T::pins | T::order | T::expose | T::noexpose | T::source | T::load | T::terminator => {
@@ -159,68 +143,29 @@ impl Reader<'_> {
                         _ => growth.terminator.extend(pin_refs),
                     }
                 }
-                T::comp_order => {
-                    if growth.comp_order.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut comp_order = CompOrder::default();
-                    self.do_comp_order(&mut comp_order)?;
-                    growth.comp_order = Some(comp_order);
-                }
+                T::comp_order => self.read_once(&mut growth.comp_order, tok, CompOrder::default(), Self::do_comp_order)?,
                 T::type_ => {
-                    let tok = self.next()?;
-                    if tok != T::fix && tok != T::normal {
-                        return Err(self.lex.expecting("fix|normal"));
-                    }
-                    growth.net_type = tok;
+                    growth.net_type = self.need_one_of(&[T::fix, T::normal], "fix|normal")?;
                     self.need_right()?;
                 }
-                T::rule => {
-                    if growth.rules.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut rules = Rule::new(T::rule);
-                    self.do_rule(&mut rules)?;
-                    growth.rules = Some(rules);
-                }
-                T::layer_rule => {
-                    let mut layer_rule = LayerRule::default();
-                    self.do_layer_rule(&mut layer_rule)?;
-                    growth.layer_rules.push(layer_rule);
-                }
-                T::fromto => {
-                    let mut fromto = FromTo::default();
-                    self.do_fromto(&mut fromto)?;
-                    growth.fromtos.push(fromto);
-                }
+                T::rule => self.read_once(&mut growth.rules, tok, Rule::new(T::rule), Self::do_rule)?,
+                T::layer_rule => growth.layer_rules.push(self.read(LayerRule::default(), Self::do_layer_rule)?),
+                T::fromto => growth.fromtos.push(self.read(FromTo::default(), Self::do_fromto)?),
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_topology(&mut self, growth: &mut Topology) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
-                T::fromto => {
-                    let mut fromto = FromTo::default();
-                    self.do_fromto(&mut fromto)?;
-                    growth.fromtos.push(fromto);
-                }
-                T::comp_order => {
-                    let mut comp_order = CompOrder::default();
-                    self.do_comp_order(&mut comp_order)?;
-                    growth.comp_orders.push(comp_order);
-                }
+                T::fromto => growth.fromtos.push(self.read(FromTo::default(), Self::do_fromto)?),
+                T::comp_order => growth.comp_orders.push(self.read(CompOrder::default(), Self::do_comp_order)?),
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     pub fn do_class(&mut self, growth: &mut Class) -> PResult<()> {
@@ -240,27 +185,9 @@ impl Reader<'_> {
             tok = self.next()?;
 
             match tok {
-                T::rule => {
-                    if growth.rules.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut rules = Rule::new(T::rule);
-                    self.do_rule(&mut rules)?;
-                    growth.rules = Some(rules);
-                }
-                T::layer_rule => {
-                    let mut layer_rule = LayerRule::default();
-                    self.do_layer_rule(&mut layer_rule)?;
-                    growth.layer_rules.push(layer_rule);
-                }
-                T::topology => {
-                    if growth.topology.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut topology = Topology::default();
-                    self.do_topology(&mut topology)?;
-                    growth.topology = Some(topology);
-                }
+                T::rule => self.read_once(&mut growth.rules, tok, Rule::new(T::rule), Self::do_rule)?,
+                T::layer_rule => growth.layer_rules.push(self.read(LayerRule::default(), Self::do_layer_rule)?),
+                T::topology => self.read_once(&mut growth.topology, tok, Topology::default(), Self::do_topology)?,
                 T::circuit => {
                     let mut builder = String::new();
                     let mut bracket_nesting = 1;
@@ -310,28 +237,14 @@ impl Reader<'_> {
     }
 
     pub fn do_network(&mut self, growth: &mut Network) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
-                T::net => {
-                    let mut net = Net::default();
-                    self.do_net(&mut net)?;
-                    growth.nets.push(net);
-                }
-                T::class => {
-                    let mut class = Class::default();
-                    self.do_class(&mut class)?;
-                    growth.classes.push(class);
-                }
+                T::net => growth.nets.push(self.read(Net::default(), Self::do_net)?),
+                T::class => growth.classes.push(self.read(Class::default(), Self::do_class)?),
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_comp_order(&mut self, growth: &mut CompOrder) -> PResult<()> {
@@ -369,36 +282,14 @@ impl Reader<'_> {
 
         self.lex.set_string_delimiter(old);
 
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::type_ => {
-                    let tok = self.next()?;
-                    if tok != T::fix && tok != T::normal && tok != T::soft {
-                        return Err(self.lex.expecting("fix|normal|soft"));
-                    }
-                    growth.fromto_type = tok;
+                    growth.fromto_type = self.need_one_of(&[T::fix, T::normal, T::soft], "fix|normal|soft")?;
                     self.need_right()?;
                 }
-                T::rule => {
-                    if growth.rules.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut rules = Rule::new(T::rule);
-                    self.do_rule(&mut rules)?;
-                    growth.rules = Some(rules);
-                }
-                T::layer_rule => {
-                    let mut layer_rule = LayerRule::default();
-                    self.do_layer_rule(&mut layer_rule)?;
-                    growth.layer_rules.push(layer_rule);
-                }
+                T::rule => self.read_once(&mut growth.rules, tok, Rule::new(T::rule), Self::do_rule)?,
+                T::layer_rule => growth.layer_rules.push(self.read(LayerRule::default(), Self::do_layer_rule)?),
                 T::net => {
                     if !growth.net_id.is_empty() {
                         return Err(self.lex.unexpected_tok(tok));
@@ -409,54 +300,33 @@ impl Reader<'_> {
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     pub fn do_wire(&mut self, growth: &mut Wire) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::net => {
                     growth.net_id = self.need_symbol_or_number()?;
                     self.need_right()?;
                 }
                 T::turret => {
-                    if self.next()? != T::NUMBER {
-                        return Err(self.lex.expecting_tok(T::NUMBER));
-                    }
-                    growth.turret = self.lex.atoi();
+                    growth.turret = self.need_int()?;
                     self.need_right()?;
                 }
                 T::type_ => {
-                    let tok = self.next()?;
-                    if tok != T::fix && tok != T::route && tok != T::normal && tok != T::protect {
-                        return Err(self.lex.expecting("fix|route|normal|protect"));
-                    }
-                    growth.wire_type = tok;
+                    growth.wire_type = self.need_one_of(&[T::fix, T::route, T::normal, T::protect], "fix|route|normal|protect")?;
                     self.need_right()?;
                 }
                 T::attr => {
-                    let tok = self.next()?;
-                    if tok != T::test && tok != T::fanout && tok != T::bus && tok != T::jumper {
-                        return Err(self.lex.expecting("test|fanout|bus|jumper"));
-                    }
-                    growth.attr = tok;
+                    growth.attr = self.need_one_of(&[T::test, T::fanout, T::bus, T::jumper], "test|fanout|bus|jumper")?;
                     self.need_right()?;
                 }
                 T::shield => {
                     growth.shield = self.need_symbol()?;
                     self.need_right()?;
                 }
-                T::window => {
-                    let mut window = Window::default();
-                    self.do_window(&mut window)?;
-                    growth.windows.push(window);
-                }
+                T::window => growth.windows.push(self.read(Window::default(), Self::do_window)?),
                 T::connect => {
                     if growth.connect.is_some() {
                         return Err(self.lex.unexpected_tok(tok));
@@ -469,46 +339,13 @@ impl Reader<'_> {
                     self.need_right()?;
                 }
                 _ => {
-                    if !self.do_wire_shape(tok, growth)? {
+                    if !self.do_shape_descriptor(tok, &mut growth.shape)? {
                         return Err(self.unexpected_cur());
                     }
                 }
             }
         }
-    }
-
-    fn do_wire_shape(&mut self, tok: T, growth: &mut Wire) -> PResult<bool> {
-        let tok = match tok {
-            T::polyline_path => T::path,
-            T::rect | T::circle | T::path | T::polygon | T::qarc => tok,
-            _ => return Ok(false),
-        };
-        if growth.shape.is_some() {
-            return Err(self.lex.unexpected_tok(tok));
-        }
-        growth.shape = Some(match tok {
-            T::rect => {
-                let mut rectangle = Rectangle::default();
-                self.do_rectangle(&mut rectangle)?;
-                ShapeDescriptor::Rect(rectangle)
-            }
-            T::circle => {
-                let mut circle = Circle::default();
-                self.do_circle(&mut circle)?;
-                ShapeDescriptor::Circle(circle)
-            }
-            T::qarc => {
-                let mut qarc = Qarc::default();
-                self.do_qarc(&mut qarc)?;
-                ShapeDescriptor::Qarc(qarc)
-            }
-            _ => {
-                let mut path = Path::new(tok);
-                self.do_path(&mut path)?;
-                ShapeDescriptor::Path(path)
-            }
-        });
-        Ok(true)
+        Ok(())
     }
 
     pub fn do_wire_via(&mut self, growth: &mut WireVia) -> PResult<()> {
@@ -547,22 +384,13 @@ impl Reader<'_> {
                     self.need_right()?;
                 }
                 T::type_ => {
-                    let tok = self.next()?;
-                    if tok != T::fix && tok != T::route && tok != T::normal && tok != T::protect {
-                        return Err(self.lex.expecting("fix|route|normal|protect"));
-                    }
-                    growth.via_type = tok;
+                    growth.via_type = self.need_one_of(&[T::fix, T::route, T::normal, T::protect], "fix|route|normal|protect")?;
                     self.need_right()?;
                 }
                 T::attr => {
-                    let tok = self.next()?;
-                    if tok != T::test && tok != T::fanout && tok != T::jumper && tok != T::virtual_pin {
-                        return Err(self.lex.expecting("test|fanout|jumper|virtual_pin"));
-                    }
+                    growth.attr = self.need_one_of(&[T::test, T::fanout, T::jumper, T::virtual_pin], "test|fanout|jumper|virtual_pin")?;
 
-                    growth.attr = tok;
-
-                    if tok == T::virtual_pin {
+                    if growth.attr == T::virtual_pin {
                         growth.virtual_pin_name = self.need_symbol()?;
                     }
 
@@ -594,57 +422,22 @@ impl Reader<'_> {
     }
 
     pub fn do_wiring(&mut self, growth: &mut Wiring) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
-                T::unit => {
-                    if growth.unit.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut unit = UnitRes::new(tok);
-                    self.do_unit(&mut unit)?;
-                    growth.unit = Some(unit);
-                }
-                T::resolution => {
-                    if growth.unit.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut unit = UnitRes::new(tok);
-                    self.do_resolution(&mut unit)?;
-                    growth.unit = Some(unit);
-                }
-                T::wire => {
-                    let mut wire = Wire::default();
-                    self.do_wire(&mut wire)?;
-                    growth.wires.push(wire);
-                }
-                T::via => {
-                    let mut wire_via = WireVia::default();
-                    self.do_wire_via(&mut wire_via)?;
-                    growth.wire_vias.push(wire_via);
-                }
+                T::unit => self.read_once(&mut growth.unit, tok, UnitRes::new(tok), Self::do_unit)?,
+                T::resolution => self.read_once(&mut growth.unit, tok, UnitRes::new(tok), Self::do_resolution)?,
+                T::wire => growth.wires.push(self.read(Wire::default(), Self::do_wire)?),
+                T::via => growth.wire_vias.push(self.read(WireVia::default(), Self::do_wire_via)?),
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_ancestor(&mut self, growth: &mut Ancestor) -> PResult<()> {
         growth.filename = self.need_symbol()?;
 
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::created_time => {
                     growth.time_stamp = self.read_time()?;
@@ -657,31 +450,14 @@ impl Reader<'_> {
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_history(&mut self, growth: &mut History) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
-                T::ancestor => {
-                    let mut ancestor = Ancestor::default();
-                    self.do_ancestor(&mut ancestor)?;
-                    growth.ancestors.push(ancestor);
-                }
-                T::self_ => loop {
-                    let tok = self.next()?;
-                    if tok == T::RIGHT {
-                        break;
-                    }
-                    self.expecting_left(tok)?;
-                    let tok = self.next()?;
-
+                T::ancestor => growth.ancestors.push(self.read(Ancestor::default(), Self::do_ancestor)?),
+                T::self_ => while let Some(tok) = self.next_section()? {
                     match tok {
                         T::created_time => {
                             growth.time_stamp = self.read_time()?;
@@ -697,6 +473,7 @@ impl Reader<'_> {
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_session(&mut self, growth: &mut Session) -> PResult<()> {
@@ -726,46 +503,11 @@ impl Reader<'_> {
                     growth.base_design = self.need_symbol()?;
                     self.need_right()?;
                 }
-                T::history => {
-                    if growth.history.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut history = History::default();
-                    self.do_history(&mut history)?;
-                    growth.history = Some(history);
-                }
-                T::structure => {
-                    if growth.structure.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut structure = Structure::default();
-                    self.do_structure(&mut structure)?;
-                    growth.structure = Some(structure);
-                }
-                T::placement => {
-                    if growth.placement.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut placement = Placement::default();
-                    self.do_placement(&mut placement)?;
-                    growth.placement = Some(placement);
-                }
-                T::was_is => {
-                    if growth.was_is.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut was_is = WasIs::default();
-                    self.do_was_is(&mut was_is)?;
-                    growth.was_is = Some(was_is);
-                }
-                T::routes => {
-                    if growth.route.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut route = Route::default();
-                    self.do_route(&mut route)?;
-                    growth.route = Some(route);
-                }
+                T::history => self.read_once(&mut growth.history, tok, History::default(), Self::do_history)?,
+                T::structure => self.read_once(&mut growth.structure, tok, Structure::default(), Self::do_structure)?,
+                T::placement => self.read_once(&mut growth.placement, tok, Placement::default(), Self::do_placement)?,
+                T::was_is => self.read_once(&mut growth.was_is, tok, WasIs::default(), Self::do_was_is)?,
+                T::routes => self.read_once(&mut growth.route, tok, Route::default(), Self::do_route)?,
                 _ => return Err(self.unexpected_cur()),
             }
 
@@ -777,14 +519,7 @@ impl Reader<'_> {
     }
 
     fn do_was_is(&mut self, growth: &mut WasIs) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::pins => {
                     self.lex.need_symbol()?;
@@ -800,62 +535,24 @@ impl Reader<'_> {
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_route(&mut self, growth: &mut Route) -> PResult<()> {
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
-                T::resolution => {
-                    if growth.resolution.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut resolution = UnitRes::new(tok);
-                    self.do_resolution(&mut resolution)?;
-                    growth.resolution = Some(resolution);
-                }
+                T::resolution => self.read_once(&mut growth.resolution, tok, UnitRes::new(tok), Self::do_resolution)?,
                 T::parser => {
-                    let mut parser = Parser::new();
-                    self.do_parser(&mut parser)?;
-                    growth.parser = Some(parser);
+                    growth.parser = Some(self.read(Parser::new(), Self::do_parser)?);
                 }
-                T::structure_out => {
-                    if growth.structure_out.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut structure_out = StructureOut::default();
-                    self.do_structure_out(&mut structure_out)?;
-                    growth.structure_out = Some(structure_out);
-                }
-                T::library_out => {
-                    if growth.library.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut library = Library::new(tok);
-                    self.do_library(&mut library)?;
-                    growth.library = Some(library);
-                }
-                T::network_out => loop {
-                    let tok = self.next()?;
-                    if tok == T::RIGHT {
-                        break;
-                    }
-                    self.expecting_left(tok)?;
-                    let tok = self.next()?;
-
+                T::structure_out => self.read_once(&mut growth.structure_out, tok, StructureOut::default(), Self::do_structure_out)?,
+                T::library_out => self.read_once(&mut growth.library, tok, Library::new(tok), Self::do_library)?,
+                T::network_out => while let Some(tok) = self.next_section()? {
                     if tok != T::net && !(tok == T::SYMBOL && self.lex.cur_text() == "Net") {
                         return Err(self.unexpected_cur());
                     }
 
-                    let mut net_out = NetOut::default();
-                    self.do_net_out(&mut net_out)?;
-                    growth.net_outs.push(net_out);
+                    growth.net_outs.push(self.read(NetOut::default(), Self::do_net_out)?);
                 },
                 T::test_points => {
                     if self.next()? != T::RIGHT {
@@ -865,53 +562,26 @@ impl Reader<'_> {
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_net_out(&mut self, growth: &mut NetOut) -> PResult<()> {
         growth.net_id = self.need_symbol_or_number()?;
 
-        loop {
-            let tok = self.next()?;
-            if tok == T::RIGHT {
-                return Ok(());
-            }
-            self.expecting_left(tok)?;
-            let tok = self.next()?;
-
+        while let Some(tok) = self.next_section()? {
             match tok {
                 T::net_number => {
-                    if self.next()? != T::NUMBER {
-                        return Err(self.lex.expecting_tok(T::NUMBER));
-                    }
-                    growth.net_number = self.lex.atoi();
+                    growth.net_number = self.need_int()?;
                     self.need_right()?;
                 }
-                T::rule => {
-                    if growth.rules.is_some() {
-                        return Err(self.lex.unexpected_tok(tok));
-                    }
-                    let mut rules = Rule::new(tok);
-                    self.do_rule(&mut rules)?;
-                    growth.rules = Some(rules);
-                }
-                T::wire => {
-                    let mut wire = Wire::default();
-                    self.do_wire(&mut wire)?;
-                    growth.wires.push(wire);
-                }
-                T::via => {
-                    let mut wire_via = WireVia::default();
-                    self.do_wire_via(&mut wire_via)?;
-                    growth.wire_vias.push(wire_via);
-                }
-                T::supply_pin => {
-                    let mut supply_pin = SupplyPin::default();
-                    self.do_supply_pin(&mut supply_pin)?;
-                    growth.supply_pins.push(supply_pin);
-                }
+                T::rule => self.read_once(&mut growth.rules, tok, Rule::new(tok), Self::do_rule)?,
+                T::wire => growth.wires.push(self.read(Wire::default(), Self::do_wire)?),
+                T::via => growth.wire_vias.push(self.read(WireVia::default(), Self::do_wire_via)?),
+                T::supply_pin => growth.supply_pins.push(self.read(SupplyPin::default(), Self::do_supply_pin)?),
                 _ => return Err(self.unexpected_cur()),
             }
         }
+        Ok(())
     }
 
     fn do_supply_pin(&mut self, growth: &mut SupplyPin) -> PResult<()> {

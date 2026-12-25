@@ -74,14 +74,9 @@ pub fn view(s: &State, p: &SyntaxHelp, window: [f32; 2]) -> El {
         key: "syntax-help",
         scrim: "syntax-help-scrim",
         content: "syntax-help-content",
-        role: "dialog",
-        title: p.document.title().to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_syntax_help),
+        ..crate::dialogs::sheet_spec(p.document.title(), State::close_syntax_help)
     };
     let footer = Footer::Actions {
         summary: None,

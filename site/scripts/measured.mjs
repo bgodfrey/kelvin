@@ -240,6 +240,9 @@ export function derive({ scoreboard, inputs, published, ops }) {
       kicad: r.kicad.median_s ?? null,
       kelvin: r.kelvin.median_s,
       ratio: r.ratio,
+      ...(r.kind === 'process' && r.memory_ratio != null && r.ratio != null
+        ? { peak: { kelvin: r.kelvin.peak_bytes, kicad: r.kicad.peak_bytes } }
+        : {}),
       status: r.kicad.status ?? 'n/a',
     };
   });

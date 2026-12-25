@@ -87,7 +87,7 @@ struct Repeat {
 }
 
 fn find_item(commit: &Commit, doc: DocId, id: Kiid) -> Result<SchItem, CommandError> {
-    commit.design().screen(doc).items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))
+    commit.design().sch_item(doc, id).cloned().ok_or(CommandError::UnknownItem(id))
 }
 
 fn saved_copy(commit: &Commit, doc: DocId, item: SchItem) -> (SchItem, Option<LibSymbol>) {

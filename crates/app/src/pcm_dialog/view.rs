@@ -363,14 +363,8 @@ fn confirm_close(s: &State, p: &Pcm, c: &Colors, window: [f32; 2]) -> Option<El>
         key: "pcm-confirm",
         scrim: "pcm-confirm-scrim",
         content: "pcm-confirm-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: dialog_shell::Width::Fixed(420.0),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::pcm_keep_open),
+        ..crate::dialogs::sheet_spec(TITLE, State::pcm_keep_open)
     };
     let pending = p.pending.len();
     let words = format!("{pending} pending package {} will be discarded. Nothing has been installed, updated or removed yet.", if pending == 1 { "change" } else { "changes" });

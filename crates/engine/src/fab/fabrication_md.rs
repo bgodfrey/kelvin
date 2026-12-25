@@ -226,14 +226,6 @@ fn is_flat(finish: &str) -> bool {
     ["ENIG", "OSP", "ENEPIG", "IMMERSION"].iter().any(|flat| name.contains(flat))
 }
 
-fn listed(items: &[String]) -> String {
-    if items.len() > LISTED {
-        format!("{} and {} more", items[..LISTED].join(", "), items.len() - LISTED)
-    } else {
-        items.join(", ")
-    }
-}
-
 fn settings_rows(input: &Input, sheet: &[(&'static str, String)], via_pads: &(usize, Vec<String>), controls: &[Controlled]) -> Vec<Vec<String>> {
     let board = input.board;
     let house = input.house;

@@ -2,21 +2,20 @@
 
 use std::borrow::Cow;
 
-use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, spacer, text, text_input};
+use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, SegmentedControl};
 
 use super::{COLUMNS, Filter, Kind, NUMBER, PinTable, cell_key, row_key, table};
+use crate::cells::{self, ROW_H};
 use crate::shell::State;
 use crate::shell::dialog_shell;
 use crate::shell::model::typed_text;
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, space, text as ty};
 
 const WIDTH: f32 = 1320.0;
 const HEIGHT: f32 = 720.0;
 const MARK_W: f32 = 36.0;
 const COUNT_W: f32 = 76.0;
-const SUMMARY_H: f32 = 44.0;
-const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;
 pub(super) const EDIT: &str = "pins-cell-edit";
 const WIDTHS: [Option<f32>; 13] = [
@@ -41,10 +40,7 @@ fn total_width(t: &PinTable) -> f32 {
 }
 
 fn sized(e: El, column: usize) -> El {
-    match WIDTHS[column] {
-        Some(w) => e.w(w).shrink(),
-        None => e.grow(1.0).min_w(120.0),
-    }
+    cells::sized(e, WIDTHS[column], 120.0)
 }
 
 fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -81,27 +77,10 @@ fn cell(t: &PinTable, shown_row: usize, column: usize, c: &Colors) -> El {
     let spec = &COLUMNS[column];
     if t.cell == Some((shown_row, column)) {
         let invalid = t.invalid == Some((shown_row, column));
-        let mut input = text_input(&t.edit, ty::FIGURE).color(if invalid { c.error } else { c.ink })
-            .key(EDIT)
-            .label(if invalid { format!("{}, invalid value", spec.label) } else { spec.label.to_owned() })
+        let mut input = cells::editor(&t.edit, EDIT, spec.label, invalid, c)
             .invalid(invalid)
-            .single_line()
-            .px(space::ROW_PAD)
-            .py(3.0)
-            .radius(radius::TIP)
-            .fill(c.well)
-            .border(1.0, if invalid { c.error } else { c.accent })
-            .caret(c.accent, c.accent_wash)
             .on_edit(|s: &mut State| &mut table(s).edit)
-            .on_input_key(|s: &mut State, ev, tx| {
-                match ev.key {
-                    Key::Enter => s.pin_table_commit(1, 0, tx),
-                    Key::Tab => s.pin_table_commit(0, if ev.mods.shift { -1 } else { 1 }, tx),
-                    Key::Escape => s.pin_table_cancel(tx),
-                    _ => return false,
-                }
-                true
-            });
+            .on_input_key(cells::commit_keys(State::pin_table_commit, State::pin_table_cancel));
         if let Some((message, true)) = t.status.as_ref().filter(|_| invalid) {
             let hint = if matches!(spec.kind, Kind::Length) { format!(" Type a number in {}, or add mm, mil or in.", t.length_unit()) } else { String::new() };
             input = input.description(format!("{message}{hint}"));
@@ -120,14 +99,9 @@ fn cell(t: &PinTable, shown_row: usize, column: usize, c: &Colors) -> El {
         body = body.help(format!("Mixed values in {count} pins"));
     }
     let flips = !matches!(spec.kind, Kind::Text | Kind::Length);
-    sized(row().key(cell_key(shown_row, column)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column)
-        .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover).press(c.pressed)
+    sized(cells::frame(cell_key(shown_row, column), active, c).child(body), column)
         .cursor(if flips { Cursor::Pointer } else { Cursor::Text })
-        .motion(motion::FAST)
-        .focusable(active)
         .focus_ring(1.5, -1.5, c.accent)
-        .role("button")
         .label(if mixed { format!("{}: mixed values in {count} pins", spec.label) } else { format!("{}: {shown}", spec.label) })
         .on_press_tx(move |s: &mut State, tx| {
             s.pin_table_commit(0, 0, tx);
@@ -169,12 +143,7 @@ fn grid_row(s: &State, shown_row: usize) -> El {
         crate::shell::chrome::stripe(s, shown_row, rune::Color::TRANSPARENT)
     };
     let count = t.counted.then(|| count_cell(t, shown_row, c));
-    row()
-        .h(ROW_H)
-        .items_center()
-        .px(8.0)
-        .fill(wash)
-        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+    cells::grid_row(wash, c)
         .child(mark_cell(t, shown_row))
         .children(count)
         .children((0..COLUMNS.len()).map(|column| cell(t, shown_row, column, c)))
@@ -193,7 +162,7 @@ fn header(t: &PinTable, c: &Colors) -> El {
         sized(row().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::MICRO).color(c.ink).max_lines(2)), at)
     });
     let count = t.counted.then(|| row().w(COUNT_W).shrink().h(GRID_HEAD_H).px(space::ROW_PAD).items_center().child(text("Pins").font(ty::MICRO).color(c.ink)));
-    row().h(GRID_HEAD_H).px(8.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.edge).child(el().w(MARK_W).shrink()).children(count).children(heads)
+    cells::head_row(GRID_HEAD_H, c).child(el().w(MARK_W).shrink()).children(count).children(heads)
 }
 
 fn grid(t: &PinTable, c: &Colors) -> El {
@@ -204,7 +173,7 @@ fn grid(t: &PinTable, c: &Colors) -> El {
         } else {
             ("No pin matches the filters", "Clear a filter to see the other pins.")
         };
-        return col().grow(1.0).center().gap(4.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(text(hint).font(ty::LABEL).color(c.ink_muted));
+        return cells::empty(title, hint, c);
     }
     let rows = col().key("pins-rows").growth(GrowthSpec::default()).virtual_rows(count, ROW_H, grid_key, grid_row);
     let content = col().w(total_width(t)).grow(1.0).min_h(0.0).child(header(t, c)).child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0)).child(rows));
@@ -220,16 +189,8 @@ fn summary(t: &PinTable, c: &Colors) -> El {
         ("Pins", count.to_string()),
         ("Duplicate pins", duplicates.clone()),
     ];
-    let items = facts.into_iter().map(|(label, value)| {
-        let warn = label == "Duplicate pins" && duplicates != "none";
-        row()
-            .gap(6.0)
-            .items_center()
-            .min_w(0.0)
-            .child(text(label).font(ty::LABEL).color(c.ink_muted))
-            .child(text(if value.is_empty() { "none".to_owned() } else { value.clone() }).font(ty::FIGURE).color(if warn { c.error } else { c.ink }).truncate().help_when_truncated(value))
-    });
-    row().h(SUMMARY_H).px(16.0).gap(24.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(items)
+    let items = facts.into_iter().map(|(label, value)| cells::fact(label, value, label == "Duplicate pins" && duplicates != "none", c));
+    cells::summary_bar(c).children(items)
 }
 
 fn filters(t: &PinTable, c: &Colors) -> El {
@@ -332,20 +293,12 @@ pub fn view(s: &State, t: &PinTable, window: [f32; 2]) -> El {
         key: "pin-table",
         scrim: "pin-table-scrim",
         content: "pin-table-content",
-        role: "dialog",
-        title: super::TITLE.to_owned(),
         subject: Some(format!("{} \u{b7} {}", t.library, t.symbol)),
         width: dialog_shell::Width::Wide { ideal: WIDTH, max: WIDTH * 1.4 },
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_pin_table),
+        ..crate::dialogs::sheet_spec(super::TITLE, State::close_pin_table)
     };
-    let (summary, error) = match &t.status {
-        Some((text, error)) => (Some(text.clone()), *error),
-        None if t.changed() => (Some("OK writes the changes as one step.".to_owned()), false),
-        None => (None, false),
-    };
+    let (summary, error) = cells::outcome(t.status.as_ref(), t.changed());
     let delete_label = match t.marked.len() {
         0 | 1 => "Delete pin".to_owned(),
         count => format!("Delete {count} pins"),

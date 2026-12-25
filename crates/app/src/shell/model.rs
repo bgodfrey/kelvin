@@ -231,6 +231,7 @@ pub struct ComponentEntry {
 
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct AgentSession {
+    pub id: u64,
     pub name: String,
     pub activity: String,
     pub elapsed_s: u32,
@@ -401,6 +402,7 @@ pub fn layer_rows_of(layer_info: &Value) -> (Vec<LayerRow>, LayerId) {
 }
 
 impl Document {
+    #[cfg(test)]
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
         Document::from_engine_keeping(engine, hierarchy, None, None, &mut None)
     }

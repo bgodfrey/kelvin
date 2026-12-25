@@ -4,7 +4,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 
 use super::keymap::Action;
-use super::{State, open};
+use super::State;
 
 use crate::test_ref::pic_project as pic_path;
 
@@ -16,8 +16,7 @@ struct Pair {
 
 fn loaded() -> (State, Pair) {
     let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.ui.view = super::View::Board;
     let (moving, from, onto) = super::tools::conflicting_pair(&s).expect("one of the first footprints collides when it moves onto another");
     let pair = Pair { moving, from, onto };
@@ -29,8 +28,7 @@ fn pointer(s: &State, at: V2) -> [f32; 2] {
 }
 
 fn cold(project: &str) -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(crate::test_ref::demo_for("courtyard-cold", project)), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(crate::test_ref::demo_for("courtyard-cold", project));
     s.ui.view = super::View::Board;
     s
 }

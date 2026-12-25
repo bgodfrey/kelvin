@@ -5,7 +5,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 4] = [
@@ -16,24 +16,13 @@ static CONTROLS: [Control; 4] = [
 ];
 
 pub static PAIR_DIMENSIONS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Differential Pair Dimensions",
     command: "route.set_sizes",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save dimensions",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn same(values: &Values) -> bool {

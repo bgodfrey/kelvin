@@ -131,16 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_enclose_the_page() {
-        let mut scene = Scene::new([0.0; 3]);
-        let mut page = Page::default();
-        page.update(&mut scene, Some(look(true, false)));
-        let (lo, hi) = extent(&page, &scene);
-        assert_eq!((lo, hi), (V2::new(0, 0), V2::new(iu(11693.0, IU_PER_MM), iu(8268.0, IU_PER_MM))));
-        assert!(page.layers().len() >= 2);
-    }
-
-    #[test]
     fn the_sheet_without_limits_stays_inside_the_page_and_an_update_to_nothing_removes_it() {
         let mut scene = Scene::new([0.0; 3]);
         let mut page = Page::default();

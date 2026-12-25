@@ -6,7 +6,7 @@ use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, T
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, text, layers_word, subject_line};
+use crate::dialogs::{Control, Dialog, Picker, Values, layers_word, source_value, subject_line, text};
 use crate::shell::State;
 use crate::shell::palette::form::{Creating, Form};
 use crate::shell::feedback::Kind;
@@ -141,108 +141,61 @@ static CONVERT_COPPER_FORM: [Control; CONVERT_COPPER_COUNT] = convert_copper_con
 static CONVERT_NON_COPPER_FORM: [Control; CONVERT_NON_COPPER_COUNT] = convert_non_copper_controls();
 
 pub static COPPER_ZONE_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Copper Zone Properties",
     command: "board.edit_zone",
     controls: &COPPER_FORM,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save zone changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static LEGACY_TEARDROP_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Legacy Teardrop Properties",
     command: "board.edit_zone",
     controls: &COPPER_FORM,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save teardrop changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static CONVERT_TO_COPPER_ZONE: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Convert to Copper Zone",
     command: "board_item.convert_to_zone",
     controls: &CONVERT_COPPER_FORM,
     args: convert_args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Convert zone",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static CONVERT_TO_NON_COPPER_ZONE: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Convert to Non Copper Zone",
     command: "board_item.convert_to_zone",
     controls: &CONVERT_NON_COPPER_FORM,
     args: convert_args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Convert zone",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static NON_COPPER_ZONE_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Non Copper Zone Properties",
     command: "board.edit_zone",
     controls: &NON_COPPER_FORM,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save zone changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -335,7 +288,7 @@ fn args(values: &Values, form: &Form) -> Values {
         LAYER_NAMES
             .iter()
             .filter(|row| shown(values, row) && values.get(**row) == Some(&Value::Bool(true)))
-            .filter_map(|row| form.fields.iter().find(|field| field.def.name == *row).and_then(|field| field.source.as_ref()).map(|source| source.value.clone()))
+            .filter_map(|row| source_value(form, row).map(str::to_owned))
             .collect()
     } else {
         Some(text(values, "layer")).filter(|name| !name.is_empty()).map(str::to_owned).into_iter().collect()

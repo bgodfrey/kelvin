@@ -3,67 +3,50 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MCP server for KiCad: edit PCBs in Claude Code | Kelvin</title>
-    <meta name="description" content="Connect Claude Code, Codex, or Cursor to Kelvin's 4-tool MCP server to edit KiCad 10 PCBs with live previews, DRC diffs, undo, and 56.3% fewer tokens." />
+    <title>KiCad MCP server for Claude Code, Codex and Cursor | Kelvin</title>
+    <meta name="description" content="Use Kelvin’s free MCP server to edit KiCad 10 files without installing KiCad. Connect Claude Code, Codex or Cursor, review changes and run board checks." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>Let Claude Code, Codex, or Cursor edit a KiCad&nbsp;10 PCB</h1>
-      <p class="doc-lead">
-        To let Claude Code edit a KiCad PCB, connect it to Kelvin's built-in MCP server. It reads and writes KiCad 10 files without KiCad installed. <strong>Four tools</strong> let Claude Code, Codex, or Cursor inspect a board, propose edits on live copper, run DRC, and render PNGs.
-      </p>
-      <div class="doc-cta">
-        <a class="btn btn--primary" href="/#download">Download Kelvin</a>
-        <a class="btn btn--secondary" href="#connect">Connect a client</a>
-      </div>
-
-      <dl class="spec">
-        <div><dt>MCP version, over stdio</dt><dd>2025-06-18</dd></div>
-        <div><dt>tools by default, 690 with <code>--full-tools</code></dt><dd>4</dd></div>
-        <div><dt>for the whole <code>tools/list</code></dt><dd>3,776<small>bytes</small></dd></div>
-        <div><dt>fewer tokens on 8 measured tasks</dt><dd>56.3%</dd></div>
-        <div><dt>local port for live attach</dt><dd>47913</dd></div>
-        <div><dt>KiCad install needed</dt><dd>None</dd></div>
-      </dl>
-
-      <figure class="shot doc-hero">
-        <div class="shot-frame">
-          <img src="/docs/review.webp" width="1440" height="706" alt="A proposal from Claude in Kelvin's board editor: set U1 to do not populate, with Reject and Accept buttons" fetchpriority="high" />
+      <h1>MCP server for KiCad files</h1>
+      <h2 id="connect" class="sr-only">Connect an MCP client</h2>
+      <p class="doc-lead">Kelvin lets Claude Code, Codex and Cursor read and edit KiCad 10 boards and schematics. The MCP server runs locally without KiCad installed. Use file mode for scripts or review proposed edits in Kelvin.</p>
+      <p><a href="/#download">Download Kelvin</a>, then choose your client. The examples use macOS. On Windows and Linux, <a href="#binary">substitute your executable path</a>.</p>
+      <div class="doc-tabs">
+        <div class="tab-list" role="tablist" aria-label="MCP client">
+          <button type="button" role="tab" id="client-claude-tab" aria-controls="client-claude" aria-selected="true">Claude Code</button>
+          <button type="button" role="tab" id="client-codex-tab" aria-controls="client-codex" aria-selected="false" tabindex="-1">Codex</button>
+          <button type="button" role="tab" id="client-cursor-tab" aria-controls="client-cursor" aria-selected="false" tabindex="-1">Cursor</button>
+          <button type="button" role="tab" id="client-json-tab" aria-controls="client-json" aria-selected="false" tabindex="-1">Any client</button>
         </div>
-        <figcaption>A proposal from Claude in live attach mode. The edit waits on the board, with its field changes and DRC state, until you press Accept or Reject. One undo takes it back.</figcaption>
-      </figure>
-
-      <h2 id="connect">Connect an MCP client</h2>
-      <p>The setup command registers Kelvin in Claude Code, Codex, Cursor, or Droid. Any other MCP client takes the JSON config.</p>
-      <div class="doc-tabs" data-label="MCP client">
-        <section class="tab-panel" id="client-claude" data-tab="Claude Code">
+        <section class="tab-panel" id="client-claude">
           <h3 class="tab-h">Claude Code</h3>
           <div class="term" data-name="setup claude-code">
-            <div class="term-head"><span>Terminal</span></div>
-            <pre><code><span class="p">$ </span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code</span></code></pre>
+            <div class="term-head"><span>macOS terminal</span></div>
+            <pre><code><span class="p">$&nbsp;</span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code</span></code></pre>
           </div>
-          <p>Run it once. To register by hand instead, use <code>claude mcp add --scope user kelvin -- /Applications/Kelvin.app/Contents/MacOS/kelvin mcp</code>.</p>
+          <p>Run this once, then restart Claude Code. The command registers Kelvin in file mode. To review edits on an open board, see <a href="#modes">live attach</a>.</p>
         </section>
-        <section class="tab-panel" id="client-codex" data-tab="Codex">
+        <section class="tab-panel" id="client-codex">
           <h3 class="tab-h">Codex</h3>
           <div class="term" data-name="setup codex">
-            <div class="term-head"><span>Terminal</span></div>
-            <pre><code><span class="p">$ </span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install codex</span></code></pre>
+            <div class="term-head"><span>macOS terminal</span></div>
+            <pre><code><span class="p">$&nbsp;</span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install codex</span></code></pre>
           </div>
           <p>Run it once to register Kelvin in Codex. For Droid, use <code>--install droid</code>.</p>
-          <p>With <code>approval_policy = "never"</code>, as in <code>codex exec</code>, Codex refuses every MCP tool it cannot prove safe, and an agent then falls back to scripting the board itself. Kelvin 0.2.1 and later mark <code>open</code>, <code>do</code> and <code>render</code> as non-destructive and closed-world, so Codex runs them. On 0.2.0, or to approve every Kelvin tool, add this to <code>~/.codex/config.toml</code>: <code>[mcp_servers.kelvin]</code> then <code>default_tools_approval_mode = "approve"</code>.</p>
+          <p>If Codex lists Kelvin but a call is blocked, check your tool approval settings. Test <a href="#first-check">a read-only request</a> on a copy first. In file mode, edits can change the project on disk.</p>
         </section>
-        <section class="tab-panel" id="client-cursor" data-tab="Cursor">
+        <section class="tab-panel" id="client-cursor">
           <h3 class="tab-h">Cursor</h3>
           <div class="term" data-name="setup cursor">
-            <div class="term-head"><span>Terminal</span></div>
-            <pre><code><span class="p">$ </span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install cursor</span></code></pre>
+            <div class="term-head"><span>macOS terminal</span></div>
+            <pre><code><span class="p">$&nbsp;</span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install cursor</span></code></pre>
           </div>
           <p>Run it once to register Kelvin in Cursor.</p>
         </section>
-        <section class="tab-panel" id="client-json" data-tab="Any client">
+        <section class="tab-panel" id="client-json">
           <h3 class="tab-h">Any MCP client</h3>
           <div class="term" data-name="mcp json" data-copy>
             <div class="term-head"><span>mcp.json</span></div>
@@ -80,8 +63,13 @@
         </section>
       </div>
 
-      <h3>Where the binary lives</h3>
-      <p>The installer leaves your <code>PATH</code> unchanged, so call <code>kelvin</code> by its path. <code>kelvin version</code> prints <code>0.2.2</code>.</p>
+      <div class="guide-figure">
+        <a href="#modes" class="mode-line">Project files <code>kelvin mcp</code></a>
+        <a href="#modes" class="mode-line">Open board <code>kelvin mcp --attach</code></a>
+        <a href="#tokens">Compare token use</a>
+      </div>
+      <h2 id="binary">Where is the Kelvin executable?</h2>
+      <p>The installer leaves your <code>PATH</code> unchanged, so call <code>kelvin</code> by its path. <code>kelvin version</code> prints <code>%VITE_KELVIN_VERSION%</code>.</p>
       <div class="table-wrap">
         <table class="dt">
           <thead><tr><th scope="col">Platform</th><th scope="col">Binary</th></tr></thead>
@@ -93,6 +81,35 @@
         </table>
       </div>
 
+      <h2 id="first-check">Test the connection without editing a board</h2>
+      <p>Restart your client after setup. From a copy of the PIC programmer demo, ask your agent to inspect the board with Kelvin’s <code>open</code> tool.</p>
+      <div class="term" data-name="check MCP connection" data-copy>
+        <div class="term-head"><span>First prompt</span></div>
+        <pre><code>Open pic_programmer.kicad_pro with Kelvin. Report the board dimensions, part count and number of copper layers. Leave the project unchanged.</code></pre>
+      </div>
+      <p>The demo measures <strong>160.12 × 99.16 mm</strong> and has <strong>63 parts</strong> on a two-layer board. If your client can’t find Kelvin, check the executable path and restart it. See <a href="/manual/ai/#an-outside-agent-over-mcp">agent setup and review controls</a>.</p>
+      <p>If a design rule check reports <code>lib_footprint_issues</code>, check the library name in the report. A fresh installation may be missing the global footprint table. In our macOS 0.2.3 bundle test, copying <code>template/fp-lib-table</code> from <code>Contents/SharedSupport</code> to <code>~/Library/Preferences/kelvin/10.0/</code> cleared all 41 warnings on the demo. Keep any custom table you already use. For Linux, see <a href="/ci/#libraries">library setup in CI</a>.</p>
+      <dl class="spec">
+        <div><dt>MCP version, over stdio</dt><dd>2025-06-18</dd></div>
+        <div><dt>default tools</dt><dd>4</dd></div>
+        <div><dt>full tool list per page</dt><dd>32<small>tools</small></dd></div>
+        <div><dt>fewer tokens on 8 measured tasks</dt><dd>56.3%</dd></div>
+        <div><dt>local port for live attach</dt><dd>47913</dd></div>
+        <div><dt>KiCad install needed</dt><dd>None</dd></div>
+      </dl>
+
+      <figure class="shot doc-hero">
+        <div class="shot-frame">
+          <img src="/docs/review.webp" width="1440" height="706" alt="A proposal from Claude in Kelvin's board editor: set U1 to do not populate, with Reject and Accept buttons" fetchpriority="high" />
+        </div>
+        <figcaption>A proposal from Claude in live attach mode. The edit waits on the board, with its field changes and DRC state, until you press Accept or Reject. One undo takes it back.</figcaption>
+      </figure>
+
+      <h2 id="altium">Can an agent inspect an Altium board?</h2>
+      <p>Yes. First <a href="/compare/altium-designer/#try-a-board-before-moving-the-team">import the PcbDoc into Kelvin</a>. Point the MCP server at the resulting <code>.kicad_pcb</code> file. The original Altium project stays separate.</p>
+      <p>For the HiFive1 example, give your agent the full path to <code>review.kicad_pcb</code> and ask it to open the board, report the part count, net count and copper layers, and make no edits.</p>
+      <p>Kelvin’s <code>open</code> tool returned <strong>116 parts, 78 nets and two copper layers</strong> on our Mac. The board file had the same SHA-256 checksum before and after the call. For a different file type, <a href="/compare/">check the source editor</a> first.</p>
+
       <h2 id="modes">File mode and live attach</h2>
       <div class="split">
         <div>
@@ -102,17 +119,17 @@
         </div>
         <div>
           <h3>Live attach</h3>
-          <p>Edits preview on live copper with a DRC diff and wait for Accept or Reject. One undo reverts them.</p>
+          <p>Choose <a href="/manual/ai/#review-accept-reject-and-undo">Review</a> to see the proposed edit and DRC changes before you accept or reject it.</p>
           <span class="run">kelvin mcp --attach · Cmd+J</span>
         </div>
       </div>
 
-      <h2 id="tools">Four tools instead of 690</h2>
-      <p>Hundreds of raw CAD commands fill an agent's context before it reads a single net. <code>kelvin mcp</code> lists four tools by default. <code>kelvin mcp --full-tools</code> lists all 690 commands for clients that need them.</p>
+      <h2 id="tools">What can an agent do?</h2>
+      <p>By default, <code>kelvin mcp</code> exposes four tools. To list individual commands, run <code>kelvin mcp --full-tools</code> in file mode and follow <code>nextCursor</code> in each response to <code>tools/list</code>.</p>
       <dl class="tools">
         <div><dt>open</dt><dd>Loads a KiCad 10 project and returns nets, parts, layers, constraints and violation counts.<span>idempotent · closed world</span></dd></div>
         <div><dt>search</dt><dd>Looks up exact engine commands, flags, footprints and symbols on demand.<span>read-only · idempotent · closed world</span></dd></div>
-        <div><dt>do</dt><dd>Applies commands, scripts, plugins or undo, then runs DRC or ERC and returns the diff.<span>no hints, so the MCP defaults apply</span></dd></div>
+        <div><dt>do</dt><dd>Applies commands, scripts, plugins or undo, then runs DRC or ERC and returns the diff.<span>can change project files in file mode</span></dd></div>
         <div><dt>render</dt><dd>Draws a PNG of the board, a schematic sheet or a zoomed crop around a part.<span>closed world · with save, writes a PNG in the project</span></dd></div>
       </dl>
 
@@ -170,8 +187,9 @@ next[2]{call,why}:
       <p>Start <code>kelvin mcp</code> in a project folder and <code>do {path:"."}</code> opens that project.</p>
       <p>In live attach, the desktop app listens on <code>127.0.0.1</code> port 47913, only while AI is on. It writes a fresh 64-hex-digit token each time it starts listening. <code>kelvin mcp --attach</code> reads that token, or <code>KELVIN_ATTACH_TOKEN</code> when it is set.</p>
 
-      <h2 id="tokens">Measured token savings</h2>
-      <p>On December 17, 2026, Claude Sonnet 5.5 ran the same 8 PCB tasks twice in a paired blind evaluation: once with Kelvin's 4-tool MCP server, once with KiCad 10.0.7. Both passed all 8. All 18 exported copper, outline and drill layers matched fresh KiCad geometry.</p>
+      <h2 id="tokens">How many tokens did the agent use?</h2>
+      <p>Claude Sonnet 5.5 used <strong>56.3% fewer tokens in total</strong> with Kelvin across eight PCB tasks. The median reduction per task was 25.4%. Both tools passed all eight tasks.</p>
+      <p>On December 17, 2026, we ran each task once with Kelvin’s four MCP tools and once with KiCad 10.0.7. The totals include cache reads. The two board design tasks accounted for 75% of the savings. Your <a href="/pricing/#agents">model costs</a> depend on the provider and task.</p>
       <div class="race" style="--race-ms: 1400ms">
         <p class="race-key"><span>KiCad 10.0.7</span><span>Kelvin MCP</span></p>
         <div class="race-row">
@@ -214,7 +232,7 @@ next[2]{call,why}:
 
       <h2 id="limits">Current limits</h2>
       <ul class="dots">
-        <li>Kelvin 0.2.2 is an early beta maintained by one person. Keep every real board in git or a backup before an agent edits it.</li>
+        <li>Kelvin %VITE_KELVIN_VERSION% is an early beta maintained by one person. Keep every real board in git or a backup before an agent edits it.</li>
         <li>The Windows and Linux packages are unsigned. On Windows, choose More info, then Run anyway. The macOS app and disk image are signed and notarized.</li>
         <li>An agent can still make bad electrical choices: wrong decoupling values, poor return paths, unsafe clearances. Read the DRC diff and the rendered copper in live attach before you order boards.</li>
       </ul>

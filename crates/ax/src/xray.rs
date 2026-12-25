@@ -79,7 +79,7 @@ fn execute(request: &Request) -> Result<Outcome, String> {
     } else {
         report.text()
     };
-    Ok(Outcome { stdout, ..Outcome::default() })
+    Ok(Outcome::said(stdout))
 }
 
 pub(crate) fn answer(board: PathBuf, setup: Option<PathBuf>, power: Option<&str>, heat: bool, json: bool) -> Result<String, String> {
@@ -88,9 +88,9 @@ pub(crate) fn answer(board: PathBuf, setup: Option<PathBuf>, power: Option<&str>
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    let failed = |message: String| Outcome { code: 2, stderr: format!("{message}\n"), ..Outcome::default() };
+    let failed = |message: String| Outcome::failed(2, message);
     match parse(args) {
-        Ok(None) => Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() },
+        Ok(None) => Outcome::said(format!("{USAGE}\n")),
         Ok(Some(request)) => execute(&request).unwrap_or_else(failed),
         Err(message) => failed(message),
     }

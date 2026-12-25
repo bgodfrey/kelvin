@@ -12,6 +12,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::{parse_board, write_board};
 use prost::Message;
 
+use super::common_script::other_board;
 use super::{error, ok, request, Tally};
 
 const DOCUMENT_BOARD_LIMIT: u64 = 300_000;
@@ -41,7 +42,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         project: None,
         identifier: Some(ct::document_specifier::Identifier::BoardFilename(board_file.file_name().expect("a board file").to_string_lossy().into_owned())),
     };
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let missing = "the requested document other.kicad_pcb is not open";
     let original = api.engine.design().board.as_ref().map(|(_, board)| write_board(board)).unwrap_or_default();
 
@@ -89,7 +90,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         let source_stem = source_project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let original_project = fs::read_to_string(&source_project).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
         let verdict = match (project, original_project) {
-            (Some(mut copied), Some(mut source)) => {
+            (Some(copied), Some(mut source)) => {
                 source.migrate();
                 source.complete_for_save(&source_stem);
                 source.set("meta.filename", serde_json::json!(format!("{source_stem}.kicad_pro")));

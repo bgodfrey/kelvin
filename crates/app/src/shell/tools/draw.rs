@@ -288,7 +288,7 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
 }
 
 pub fn selected_zone(s: &State) -> Option<Kiid> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+    let board = s.board()?;
     let [id] = s.shown_selection()[..] else { return None };
     board.zones.iter().any(|zone| zone.uuid == id && zone.teardrop_type == TeardropType::None).then_some(id)
 }
@@ -341,7 +341,7 @@ pub fn start(s: &mut State, kind: Kind) {
 
 fn ink_layer(s: &State, d: &Draw) -> LayerId {
     let source = d.source.and_then(|id| {
-        let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+        let board = s.board()?;
         board.zones.iter().find(|zone| zone.uuid == id).map(|zone| zone.first_layer())
     });
     source.and_then(|layer| s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)).map_or(s.doc.active_layer, |row| row.id)
@@ -438,9 +438,9 @@ fn place(s: &mut State, double: bool, tx: &mut Tx) {
     if draw(s).is_some_and(|draw| matches!(draw.kind, Kind::Text | Kind::Barcode | Kind::ReferenceImage)) {
         place_text(s, tx);
     } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
-        place_text_box(s, tx);
+        place_between(s, tx, "board.add_text_box", active_layer_name(s));
     } else if draw(s).is_some_and(|draw| draw.kind == Kind::DimLeader && draw.started() && draw.end != draw.points[0]) {
-        place_leader(s, tx);
+        place_between(s, tx, "board.add_dimension_leader", active_layer_name(s));
     } else {
         click(s, double);
     }
@@ -458,46 +458,29 @@ fn place_text(s: &mut State, tx: &mut Tx) {
     let (at, kind, command) = (d.end, d.kind, d.kind.command());
     let Some(layer) = active_layer_name(s) else { return };
     s.open_symbol_form(command, tx);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.preset_point("at", [i64::from(at.x), i64::from(at.y)]);
         form.fill("layer", &layer);
-    }
-    crate::shell::palette::form::check(s);
+    });
     tx.focus_when_shown(if kind == Kind::ReferenceImage { "arg-file" } else { "arg-text" }.to_owned(), false);
 }
 
-fn place_text_box(s: &mut State, tx: &mut Tx) {
+fn place_between(s: &mut State, tx: &mut Tx, command: &'static str, layer: Option<String>) {
     let Some(d) = draw(s) else { return };
     let (start, end) = (d.points[0], d.end);
     d.reset();
-    let Some(layer) = active_layer_name(s) else { return };
-    s.open_symbol_form("board.add_text_box", tx);
-    if let Some(form) = s.palette.form.as_mut() {
+    let Some(layer) = layer else { return };
+    s.open_symbol_form(command, tx);
+    s.fill_form(|form| {
         form.preset_point("start", [i64::from(start.x), i64::from(start.y)]);
         form.preset_point("end", [i64::from(end.x), i64::from(end.y)]);
         form.fill("layer", &layer);
-    }
-    crate::shell::palette::form::check(s);
-    tx.focus_when_shown("arg-text".to_owned(), false);
-}
-
-fn place_leader(s: &mut State, tx: &mut Tx) {
-    let Some(d) = draw(s) else { return };
-    let (start, end) = (d.points[0], d.end);
-    d.reset();
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
-    s.open_symbol_form("board.add_dimension_leader", tx);
-    if let Some(form) = s.palette.form.as_mut() {
-        form.preset_point("start", [i64::from(start.x), i64::from(start.y)]);
-        form.preset_point("end", [i64::from(end.x), i64::from(end.y)]);
-        form.fill("layer", &layer);
-    }
-    crate::shell::palette::form::check(s);
+    });
     tx.focus_when_shown("arg-text".to_owned(), false);
 }
 
 fn on_shape_end(s: &State, at: V2) -> bool {
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return false };
+    let Some(board) = s.board() else { return false };
     board.drawings.iter().any(|item| matches!(item, Drawing::Shape(shape) if shape.base.start == at || shape.base.end == at))
 }
 
@@ -805,10 +788,9 @@ fn open_image_form(s: &mut State) {
     s.tools.active = None;
     s.ui.palette_open = true;
     crate::shell::palette::open_form(s, "board.add_reference_image");
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill("layer", &layer);
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 fn tool_action(s: &mut State, a: Action) -> bool {

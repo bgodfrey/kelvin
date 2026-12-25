@@ -4,18 +4,16 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::LayerType;
-use kelvin_engine::pcb::shape::LineStyle;
 use kelvin_engine::pcb::text_cross_refs::convert_kiids_to_cross_references;
 use serde_json::json;
 
 use super::LENGTH;
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, on, subject_line};
+use crate::dialogs::table_borders::{STYLES, STYLE_LABELS, border_args, shown};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, subject_line};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_table::TableDraft;
 
-const STYLES: [&str; 5] = ["solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
-const STYLE_LABELS: [&str; 5] = ["Solid", "Dash", "Dot", "Dash-dot", "Dash-dot-dot"];
 const WIDTH_HELP: &str = "Empty: the line width of the layer.";
 
 static CONTROLS: [Control; 10] = [
@@ -34,43 +32,20 @@ static CONTROLS: [Control; 10] = [
 static BUTTONS: [Button; 1] = [Button { label: "Syntax help", press: syntax_help }];
 
 pub static TABLE_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Table Properties",
     command: "board.edit_table",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save table changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub fn syntax_help(s: &mut State) {
     s.open_syntax_help(crate::syntax_help::Document::PcbText);
-}
-
-fn shown(values: &Values, name: &str) -> bool {
-    match name {
-        "border_width" | "border_style" => on(values, "external_border") || on(values, "header_border"),
-        "separators_width" | "separators_style" => on(values, "row_lines") || on(values, "column_lines"),
-        _ => true,
-    }
-}
-
-fn style_token(style: LineStyle) -> &'static str {
-    match style {
-        LineStyle::Default | LineStyle::Solid => "solid",
-        other => other.token(),
-    }
 }
 
 fn load(s: &State, form: &mut Form) {
@@ -100,8 +75,8 @@ fn load(s: &State, form: &mut Form) {
     if table.separators_stroke.width >= 0 {
         form.fill_length("separators_width", i64::from(table.separators_stroke.width));
     }
-    form.choose("border_style", style_token(table.border_stroke.style));
-    form.choose("separators_style", style_token(table.separators_stroke.style));
+    form.choose("border_style", table.border_stroke.style.or_solid().token());
+    form.choose("separators_style", table.separators_stroke.style.or_solid().token());
     let back = table.layer.is_back() || board.layer_type(table.layer) == LayerType::Back;
     form.table = Some(Box::new(TableDraft::new(table, back, |text| convert_kiids_to_cross_references(board, text))));
 }
@@ -111,18 +86,7 @@ fn args(values: &Values, form: &Form) -> Values {
     if let Some(id) = form.ids.first() {
         args.insert("id".to_owned(), json!(id));
     }
-    let border = on(values, "external_border") || on(values, "header_border");
-    let separators = on(values, "row_lines") || on(values, "column_lines");
-    for name in ["layer", "locked", "external_border", "header_border", "border_style", "row_lines", "column_lines", "separators_style"] {
-        if let Some(value) = values.get(name).filter(|value| value.as_str() != Some("")) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
-    for (name, wanted) in [("border_width", border), ("separators_width", separators)] {
-        if let Some(value) = values.get(name).filter(|_| wanted) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(border_args(values, &["layer", "locked", "external_border", "header_border", "border_style", "row_lines", "column_lines", "separators_style"]));
     if let Some(table) = &form.table {
         args.insert("cells".to_owned(), json!(table.texts()));
     }

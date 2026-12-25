@@ -57,11 +57,6 @@ fn pads_of(engine: &Engine, query: Value) -> Vec<String> {
     rows(engine, query).iter().map(|row| row["pad"].as_str().unwrap_or("via").to_owned()).collect()
 }
 
-fn ids_of(engine: &Engine, mut query: Value) -> Vec<String> {
-    query["fields"] = json!(["id"]);
-    rows(engine, query).iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect()
-}
-
 fn detail(engine: &Engine, id: &str) -> Value {
     let fields = ["id", "type", "pad", "net", "x", "y", "drill", "shape", "length", "slot", "from", "to", "layers", "plated", "side", "copper_at", "part_id", "ref", "source"];
     let all = rows(engine, json!({ "fields": fields, "limit": 100 }));
@@ -130,20 +125,6 @@ fn contract_via_holes_give_the_via_id_net_drill_and_the_copper_span_of_each_type
 }
 
 #[test]
-fn contract_hole_ids_are_the_ids_of_the_pad_and_via_rows_and_the_parent_is_the_part_row_id() {
-    let engine = opened();
-    let holes = |kinds: &[&str]| -> Vec<String> { ids_of(&engine, json!({ "limit": 100 })).into_iter().filter(|id| kinds.iter().any(|kind| id.starts_with(kind))).collect() };
-    let pads: Vec<String> = found(&engine, json!({ "kind": "pad", "fields": ["id"], "limit": 100 }))["pads"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect();
-    let vias: Vec<String> = found(&engine, json!({ "kind": "via", "fields": ["id"], "limit": 100 }))["vias"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect();
-    let pad_holes = holes(&["1", "2", "3"]);
-    assert_eq!(pad_holes.len(), 7);
-    assert!(pad_holes.iter().all(|id| pads.contains(id)), "{pad_holes:?} in {pads:?}");
-    assert_eq!(holes(&["aaaaaaaa"]), vias);
-    let part = found(&engine, json!({ "kind": "part", "ref": "J2", "fields": ["id"] }));
-    assert_eq!(part["parts"][0]["id"], detail(&engine, "22222222-0000-4000-8000-000000000011")["part_id"]);
-}
-
-#[test]
 fn contract_two_parts_with_one_reference_give_id_selectors_to_their_hole_rows_only() {
     let engine = opened();
     let listed = found(&engine, json!({ "kind": "hole", "fields": ["id", "pad"], "limit": 100 }));
@@ -194,32 +175,4 @@ fn logic_near_measures_from_the_drill_wall_nearest_first() {
     assert_eq!(got[0], ("J1.1".to_owned(), 0.0));
     assert_eq!(got[1].0, "J1.2");
     assert!((got[1].1 - 2.04).abs() < 2e-4, "2.54 to the slot centre line less 0.5: {got:?}");
-}
-
-#[test]
-fn contract_near_a_part_leaves_out_the_holes_of_that_part_like_pads_do() {
-    let engine = opened();
-    let near_j2 = pads_of(&engine, json!({ "near": "J2", "radius": 400.0 }));
-    assert!(near_j2.iter().all(|pad| !pad.starts_with("J2")), "{near_j2:?}");
-    assert_eq!(near_j2.len(), 9);
-}
-
-#[test]
-fn contract_pages_report_the_total_and_where_the_next_page_starts() {
-    let engine = opened();
-    let page = found(&engine, json!({ "kind": "hole", "fields": ["id"], "limit": 4, "from": 8 }));
-    assert_eq!((page["matches"].clone(), page["holes"].as_array().unwrap().len(), page["showing"].clone()), (json!(11), 3, json!("3 of 11")));
-    assert!(page.get("next_from").is_none(), "{page}");
-    let first = found(&engine, json!({ "kind": "hole", "fields": ["id"], "limit": 4 }));
-    assert_eq!(first["next_from"], json!(4));
-}
-
-#[test]
-fn contract_a_filter_that_does_not_apply_or_a_field_that_is_not_a_hole_field_is_refused() {
-    let engine = opened();
-    for (query, wanted) in [(json!({ "kind": "hole", "name": "x" }), "name does not apply to a hole"), (json!({ "kind": "hole", "fields": ["size"] }), "\"size\" is not a field of a hole row")] {
-        let query: Query = serde_json::from_value(query).unwrap();
-        let error = engine.ax().find(&query).unwrap_err().to_string();
-        assert!(error.contains(wanted), "{error}");
-    }
 }

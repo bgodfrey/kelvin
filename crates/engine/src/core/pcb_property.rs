@@ -18,6 +18,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::footprint_edit;
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_transform::{self, FlipContext};
 use super::CommandError;
@@ -89,25 +90,6 @@ fn drawing_view(drawing: &mut Drawing, id: Kiid) -> Option<ItemMut<'_>> {
     Some(ItemMut::PcbTableCell(&mut table.cells[at]))
 }
 
-fn child_view(footprint: &mut Footprint, id: Kiid) -> Option<ItemMut<'_>> {
-    if let Some(at) = footprint.fields.iter().position(|field| field.text.uuid == id) {
-        return Some(ItemMut::PcbField(&mut footprint.fields[at]));
-    }
-    if let Some(at) = footprint.pads.iter().position(|pad| pad.uuid == id) {
-        return Some(ItemMut::Pad(&mut footprint.pads[at]));
-    }
-    if let Some(at) = footprint.zones.iter().position(|zone| zone.uuid == id) {
-        return Some(ItemMut::Zone(&mut footprint.zones[at]));
-    }
-    if let Some(at) = footprint.groups.iter().position(|group| group.uuid == id) {
-        return Some(ItemMut::PcbGroup(&mut footprint.groups[at]));
-    }
-    if let Some(at) = footprint.points.iter().position(|point| point.uuid == id) {
-        return Some(ItemMut::Point(&mut footprint.points[at]));
-    }
-    footprint.drawings.iter_mut().find_map(|drawing| drawing_view(drawing, id))
-}
-
 #[derive(Clone, Copy)]
 enum Child {
     Field(usize),
@@ -163,7 +145,7 @@ fn view_with<'a>(item: &'a mut BoardItem, id: Kiid, children: Option<&Children>)
     match item {
         BoardItem::Footprint(footprint) => match children {
             Some(children) => children.view(footprint, id),
-            None => child_view(footprint, id),
+            None => Children::of(footprint).view(footprint, id),
         }
         .map(|view| (view, true)),
         BoardItem::Drawing(drawing) => drawing_view(drawing, id).map(|view| (view, false)),
@@ -416,32 +398,14 @@ fn set_members_layer(commit: &mut Commit, members: &[Kiid], layer: PcbLayerId) -
 
 fn child_kind(owner: &BoardItem, id: Kiid) -> &'static str {
     let BoardItem::Footprint(footprint) = owner else { return "table_cell" };
-    if footprint.fields.iter().any(|field| field.text.uuid == id) {
-        return "property";
-    }
-    if footprint.pads.iter().any(|pad| pad.uuid == id) {
-        return "pad";
-    }
-    if footprint.zones.iter().any(|zone| zone.uuid == id) {
-        return "zone";
-    }
-    if footprint.groups.iter().any(|group| group.uuid == id) {
-        return "group";
-    }
-    if footprint.points.iter().any(|point| point.uuid == id) {
-        return "point";
-    }
-    let Some(drawing) = footprint.drawings.iter().find(|drawing| drawing.uuid() == id) else { return "table_cell" };
-    match pcb_item::BoardRef::Drawing(drawing).kind() {
-        "gr_line" => "fp_line",
-        "gr_rect" => "fp_rect",
-        "gr_arc" => "fp_arc",
-        "gr_circle" => "fp_circle",
-        "gr_poly" => "fp_poly",
-        "gr_curve" => "fp_curve",
-        "gr_text" => "fp_text",
-        "gr_text_box" => "fp_text_box",
-        kind => kind,
+    match Children::of(footprint).0.get(&id) {
+        Some(Child::Field(_)) => "property",
+        Some(Child::Pad(_)) => "pad",
+        Some(Child::Zone(_)) => "zone",
+        Some(Child::Group(_)) => "group",
+        Some(Child::Point(_)) => "point",
+        Some(&Child::Drawing(at)) if footprint.drawings[at].uuid() == id => footprint_edit::child_kind(footprint_edit::Child::Drawing(&footprint.drawings[at])),
+        Some(Child::Drawing(_)) | None => "table_cell",
     }
 }
 

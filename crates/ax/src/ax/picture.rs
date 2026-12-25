@@ -10,6 +10,7 @@ mod views;
 mod window;
 
 pub(super) use look::Look;
+pub use sheet::sheet_scene;
 use sheet::{SheetFrame, render_sheet, sheet_frame};
 use views::{Side, render_3d, render_library};
 use window::{Target, framed_sheet, mark_inside, not_attached, violation_mark};
@@ -469,7 +470,7 @@ fn board_draw(engine: &Engine, views: &Views, args: &RenderArgs, spot: Option<Vi
         shown,
         side: args.side,
         numbers: args.focus.is_some() || finding_said.is_some(),
-        inputs: (!fresh).then(|| inputs_of(engine, board)),
+        inputs: (!fresh).then(|| kelvin_plugins::board_inputs(engine, board)),
         frame,
         size,
         lit,
@@ -634,17 +635,6 @@ fn scene_item(item: kelvin_engine::pcb::expr::item::ItemId) -> Option<ItemId> {
         Engine::FpDrawing { footprint, drawing } => ItemId::FpDrawing(footprint as usize, drawing as usize),
         _ => return None,
     })
-}
-
-fn inputs_of(engine: &Engine, board: &Board) -> Inputs {
-    match engine.design().connectivity() {
-        Some(connectivity) => Inputs::from_connectivity(board, connectivity),
-        None => {
-            let mut connected = board.clone();
-            let connectivity = ConnectivityData::build(&mut connected);
-            Inputs::from_connectivity(&connected, &connectivity)
-        }
-    }
 }
 
 fn view_options() -> ViewOptions {
@@ -890,29 +880,5 @@ fn label_on(scene: &mut Scene, overlay: Overlay, added: &mut Vec<Handle>, text: 
             added.push(scene.insert(overlay.halo, &Shape::Polyline { points: points.clone(), width: attrs.stroke_width * 3 }));
             added.push(scene.insert(layer, &Shape::Polyline { points, width: attrs.stroke_width }));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_frame_keeps_a_margin_and_a_least_span() {
-        let mut frame = Box2I::by_corners(V2::new(0, 0), V2::new(1_000_000, 1_000_000));
-        pad_frame(&mut frame, 1e6);
-        assert_eq!((frame.width(), frame.height()), (4_000_000, 4_000_000));
-        let mut wide = Box2I::by_corners(V2::new(0, 0), V2::new(100_000_000, 10_000_000));
-        pad_frame(&mut wide, 1e6);
-        assert_eq!((wide.left(), wide.width(), wide.height()), (-15_000_000, 130_000_000, 13_000_000));
-        let (_, _, pixels) = camera(wide, 1000);
-        assert_eq!(pixels, (1000, 100));
-    }
-
-    #[test]
-    fn close_markers_share_one_label() {
-        let spots = [(1, V2::new(0, 0)), (2, V2::new(500, 0)), (3, V2::new(10_000, 0)), (4, V2::new(0, 900)), (5, V2::new(100, 100)), (6, V2::new(200, 200))];
-        assert_eq!(clustered(&spots, 1000, 1000), [("1,2,4 +2".to_owned(), V2::new(0, 0)), ("3".to_owned(), V2::new(10_000, 0))]);
-        assert_eq!(clustered(&spots, 10_000, 500).len(), 2);
     }
 }

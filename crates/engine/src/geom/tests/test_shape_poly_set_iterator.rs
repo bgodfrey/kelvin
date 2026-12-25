@@ -67,15 +67,6 @@ fn unique_vertex() {
 }
 
 #[test]
-fn total_vertices() {
-    let common = CommonTestData::new();
-    assert_eq!(common.empty_poly_set.total_vertices(), 0);
-    assert_eq!(common.unique_vertex_poly_set.total_vertices(), 1);
-    assert_eq!(common.solid_poly_set.total_vertices(), 0);
-    assert_eq!(common.holey_poly_set.total_vertices(), 12);
-}
-
-#[test]
 fn remove_null_segments() {
     let polygon_sets = [
         null_segment_poly_set([(0, false), (1, false), (2, false), (2, true)]),

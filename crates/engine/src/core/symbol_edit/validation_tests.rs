@@ -2,21 +2,7 @@ use serde_json::{Value, json};
 
 use crate::core::{Call, CommandError, Engine};
 
-fn library_project(name: &str) -> std::path::PathBuf {
-    let dir = crate::test_ref::scratch(&format!("symbol-validation-{name}"));
-    std::fs::write(dir.join("t.kicad_pro"), "{\n  \"meta\": {\n    \"filename\": \"t.kicad_pro\",\n    \"version\": 3\n  }\n}\n").unwrap();
-    std::fs::write(
-        dir.join("sym-lib-table"),
-        "(sym_lib_table\n  (version 7)\n  (lib (name \"Lib\")(type \"KiCad\")(uri \"${KIPRJMOD}/Lib.kicad_sym\")(options \"\")(descr \"\"))\n)\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("Lib.kicad_sym"),
-        "(kicad_symbol_lib\n\t(version 20251024)\n\t(generator \"kicad_symbol_editor\")\n\t(generator_version \"10.0\")\n)\n",
-    )
-    .unwrap();
-    dir.join("t.kicad_pro")
-}
+use super::tests::project;
 
 fn run(engine: &mut Engine, command: &str, args: Value) -> Result<Value, CommandError> {
     engine.apply_batch(&[Call { command: command.to_string(), args }]).map(|applied| applied.output.into_iter().next().unwrap_or(Value::Null)).map_err(|refusal| refusal.error)
@@ -39,7 +25,7 @@ fn pin_units(engine: &Engine) -> Vec<i32> {
 
 #[test]
 fn symbol_paste_and_svg_refuse_a_unit_the_symbol_does_not_have() {
-    let mut engine = Engine::open(&library_project("units")).unwrap();
+    let mut engine = Engine::open(&project("units")).unwrap();
     run(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U", "unit_count": 1, "units_interchangeable": true })).unwrap();
     run(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [0, 1270000], "number": "1", "name": "A", "orientation": "up", "type": "passive" })).unwrap();
     let listed = engine.query("lib_symbol.items", &json!({ "library": "Lib", "symbol": "U" })).unwrap();

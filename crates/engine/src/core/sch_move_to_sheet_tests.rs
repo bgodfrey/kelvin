@@ -4,9 +4,9 @@ use crate::geom::V2;
 use crate::sch::items::Line;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{FONT, open_sheet, write_sheet};
 use super::{Call, Engine};
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
 const SHEET: &str = "dddddddd-0000-4000-8000-000000000001";
 const WIRE: &str = "dddddddd-0000-4000-8000-000000000002";
@@ -17,14 +17,12 @@ const MM: i64 = 1_000_000;
 
 fn project(name: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("move-to-sheet-{name}"));
-    std::fs::write(
-        dir.join("s.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) \
-             (wire (pts (xy 0 0) (xy 10 0)) (stroke (width 0) (type default)) (uuid \"{OLD_WIRE}\")) (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
+    write_sheet(
+        &dir.join("s.kicad_sch"),
+        "dddddddd-0000-4000-8000-0000000000fe",
+        "",
+        &format!("(wire (pts (xy 0 0) (xy 10 0)) (stroke (width 0) (type default)) (uuid \"{OLD_WIRE}\"))"),
+    );
     let sheet = format!(
         "(sheet (at 100 50) (size 40 30) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
          (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{SHEET}\") \
@@ -32,16 +30,12 @@ fn project(name: &str) -> Engine {
          (pin \"P\" input (at 100 60 180) (uuid \"{PIN}\") {FONT}) \
          (instances (project \"t\" (path \"/{ROOT}\" (page \"2\")))))"
     );
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {sheet} \
-             (wire (pts (xy 20 20) (xy 30 20)) (stroke (width 0) (type default)) (uuid \"{WIRE}\")) \
-             (text \"note\" (exclude_from_sim no) (at 20 40 0) {FONT} (uuid \"{TEXT}\")) (embedded_fonts no))\n"
-        ),
+    open_sheet(
+        &dir.join("t.kicad_sch"),
+        ROOT,
+        "",
+        &format!("{sheet} (wire (pts (xy 20 20) (xy 30 20)) (stroke (width 0) (type default)) (uuid \"{WIRE}\")) (text \"note\" (exclude_from_sim no) (at 20 40 0) {FONT} (uuid \"{TEXT}\"))"),
     )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
 fn target(engine: &Engine, ids: &[&str], delta: (i64, i64), cursor: (i64, i64), ctrl: bool) -> Option<String> {

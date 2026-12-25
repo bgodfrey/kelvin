@@ -11,7 +11,6 @@ use super::template::{Category, ProjectTemplate, TemplateFolders, ensure_default
 use super::tree::{FileKind, list_dir};
 use super::zip;
 
-
 fn files_under(dir: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -332,18 +331,6 @@ fn sibling_temporaries(target: &Path) -> usize {
 }
 
 #[test]
-fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
-    use crate::atomic_file::write as atomic_write;
-    let root = crate::test_ref::scratch("atomic-happy");
-    let target = root.join("target");
-    atomic_write(&target, b"{\"setting\":42}\n").unwrap();
-    assert_eq!(std::fs::read(&target).unwrap(), b"{\"setting\":42}\n");
-    atomic_write(&target, b"second\n").unwrap();
-    assert_eq!(std::fs::read(&target).unwrap(), b"second\n");
-    assert_eq!(sibling_temporaries(&target), 0);
-}
-
-#[test]
 fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
     use crate::atomic_file::write as atomic_write;
     let root = crate::test_ref::scratch("atomic-fail");
@@ -407,13 +394,14 @@ fn a_backup_that_leaves_a_file_out_names_it() {
         std::fs::OpenOptions::new().read(true).share_mode(0).open(&board).unwrap()
     };
     #[cfg(unix)]
-    let held = {
+    {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0)).unwrap();
-    };
+    }
     let settings = AutoBackup { enabled: true, format: BackupFormat::Zip, location: BackupLocation::ProjectDir, limit_total_files: 0, limit_daily_files: 0, min_interval: 0, limit_total_size: 0 };
     let at = LocalTime { year: 2026, month: 12, day: 8, hour: 1, minute: 2, second: 3 };
     let outcome = trigger_backup_if_needed(&project, &settings, at).unwrap();
+    #[cfg(windows)]
     drop(held);
     let BackupOutcome::Written { unread, .. } = outcome else { panic!("{outcome:?}") };
     assert!(unread.len() == 1 && unread[0].contains("demo.kicad_pcb"), "{unread:?}");

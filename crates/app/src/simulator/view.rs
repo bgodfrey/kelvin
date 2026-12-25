@@ -873,14 +873,9 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         key: "simulator",
         scrim: "simulator-scrim",
         content: "simulator-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width,
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(close_or_cancel_analysis),
+        ..crate::dialogs::sheet_spec(TITLE, close_or_cancel_analysis)
     };
     let line = match s.simulator.as_ref() {
         Some(simulator) if simulator.running.is_some() => "Running the simulation\u{2026}".to_owned(),

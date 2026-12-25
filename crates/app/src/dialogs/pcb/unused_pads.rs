@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, given, on};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 5] = [
@@ -15,24 +15,13 @@ static CONTROLS: [Control; 5] = [
 ];
 
 pub static UNUSED_PADS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Remove Unused Pads",
     command: "board.remove_unused_pad_layers",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Remove pads",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -41,12 +30,8 @@ fn shown(values: &Values, name: &str) -> bool {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for name in CONTROLS.iter().map(|control| control.def.name).filter(|name| *name != "selected_only") {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    args.extend(given(values, CONTROLS.iter().map(|control| control.def.name).filter(|name| *name != "selected_only")));
+    if on(values, "selected_only") {
         args.insert("selection".into(), json!(form.ids));
     }
     args

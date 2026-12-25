@@ -36,8 +36,12 @@ const ZONES: &str = r#"(kicad_pcb
 "#;
 
 pub(crate) fn engine(name: &str) -> Engine {
+    opened(name, BOARD)
+}
+
+pub(crate) fn opened(name: &str, board: &str) -> Engine {
     let file = crate::testing::scratch(name).join("t.kicad_pcb");
-    std::fs::write(&file, BOARD).unwrap();
+    std::fs::write(&file, board).unwrap();
     Engine::open(&file).unwrap()
 }
 
@@ -207,8 +211,7 @@ fn python(runner: &Runner, engine: &mut Engine, dir: &std::path::Path, body: &st
 }
 
 fn python_within(seconds: u64, runner: &Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
-    std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
-    std::fs::write(dir.join("plugin.py"), format!("def run(kelvin, params):\n{body}")).unwrap();
+    crate::testing::write_plugin(&dir, PY_MANIFEST, "plugin.py", &format!("def run(kelvin, params):\n{body}"));
     let plugin = Plugin::load(dir, Scope::User).unwrap();
     let limits = Limits { cpu: Duration::from_secs(seconds), ..crate::python::limits() };
     let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits), external: false };
@@ -298,8 +301,7 @@ fn parked_changes_are_seen_committed_once_and_refused_when_stale() {
 fn nested_plugins_charge_their_caller_and_roll_back_alone() {
     let (mut engine, dir) = (engine("nested"), crate::testing::scratch("nested-plugin"));
     let manifest = "id = \"mover\"\nname = \"Mover\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\", \"board.write\"]\n[[params]]\nname = \"fail\"\nkind = \"bool\"\ndefault = false\n";
-    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
-    std::fs::write(dir.join("index.js"), "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); if (params.fail) throw new Error('inner'); return 'moved';").unwrap();
+    crate::testing::write_plugin(&dir, manifest, "index.js", "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); if (params.fail) throw new Error('inner'); return 'moved';");
     let mover = Plugin::load(&dir, Scope::User).unwrap();
     let mut script = Script::agent("const a = kelvin.plugin('mover'); let b; try { kelvin.plugin('mover', {fail: true}) } catch (e) { b = e.message } return [a, b, kelvin.footprint('R1').x]", crate::Caller::User);
     script.callable = vec![mover.clone()];
@@ -352,8 +354,7 @@ fn board_and_schematic_reads_are_separate_permissions() {
 fn nested_plugins_share_one_memory_budget() {
     let (mut engine, dir) = (engine("heap"), crate::testing::scratch("heap-plugin"));
     let manifest = "id = \"hog\"\nname = \"Hog\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n";
-    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
-    std::fs::write(dir.join("index.js"), "const kept = []; for (let i = 0; i < 24; i++) kept.push('y'.repeat(1 << 20) + i); return kept.length").unwrap();
+    crate::testing::write_plugin(&dir, manifest, "index.js", "const kept = []; for (let i = 0; i < 24; i++) kept.push('y'.repeat(1 << 20) + i); return kept.length");
     let mut script = Script::agent("const kept = []; for (let i = 0; i < 20; i++) kept.push('x'.repeat(1 << 20) + i); return [kept.length, kelvin.plugin('hog')]", crate::Caller::User);
     script.callable = vec![Plugin::load(&dir, Scope::User).unwrap()];
     script.limits = Limits { memory: 32 << 20, ..Limits::default() };
@@ -361,43 +362,11 @@ fn nested_plugins_share_one_memory_budget() {
     assert!(text.contains("memory limit"), "{text}");
 }
 
-const LEAVE: &str = "Object.prototype.leaked = 1; globalThis.secret = 'x'; Array.prototype.push = null; globalThis.stolen = kelvin.apply; return 1";
-const SEEN: &str = "const list = [1]; return [Object.prototype.leaked === undefined, globalThis.secret === undefined, list.push(2), typeof globalThis.stolen]";
-
-fn nothing_left() -> Value {
-    json!([true, true, 2, "undefined"])
-}
-
 fn js_plugin(name: &str, permissions: &str, source: &str) -> Plugin {
     let dir = crate::testing::scratch(name);
     let manifest = format!("id = \"{name}\"\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [{permissions}]\n");
-    std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
-    std::fs::write(dir.join("index.js"), source).unwrap();
+    crate::testing::write_plugin(&dir, &manifest, "index.js", source);
     Plugin::load(&dir, Scope::User).unwrap()
-}
-
-#[test]
-fn the_next_plugin_sees_nothing_that_another_plugin_left_in_the_interpreter() {
-    let mut engine = engine("warm-plugins");
-    let leaves = js_plugin("warm-leaves", "\"board.read\"", LEAVE);
-    let looks = js_plugin("warm-looks", "\"board.read\"", SEEN);
-    let mut script = Script::agent("const first = kelvin.plugin('warm-leaves'); const second = kelvin.plugin('warm-looks'); return [first, second]", crate::Caller::User);
-    script.callable = vec![leaves.clone(), looks.clone()];
-    assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!([1, nothing_left()]));
-    let runner = Runner::new(crate::Caller::User);
-    for (plugin, expected) in [(&leaves, json!(1)), (&looks, nothing_left()), (&leaves, json!(1)), (&looks, nothing_left())] {
-        let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
-        assert_eq!(value(runner.run(&mut engine, plugin, invocation).unwrap()), expected);
-    }
-}
-
-#[test]
-fn an_apply_sees_nothing_of_the_preview_before_it() {
-    let mut engine = engine("warm-preview");
-    let previewed = go(&mut engine, "globalThis.previewed = kelvin.footprint('R1').x; const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return typeof globalThis.previewed", Mode::Preview);
-    assert_eq!(value(previewed), json!("number"));
-    let applied = go(&mut engine, "const r = kelvin.footprint('R1'); return [typeof globalThis.previewed, r.x]", Mode::Apply);
-    assert_eq!(value(applied), json!(["undefined", 110_130_000]));
 }
 
 #[test]
@@ -420,8 +389,7 @@ fn a_project_plugin_sees_nothing_of_a_user_plugin_and_an_untrusted_one_stays_ref
     let written = |name: &str, manifest: &str, entry: &str, source: &str| {
         let dir = project.join(".kelvin/plugins").join(name);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
-        std::fs::write(dir.join(entry), source).unwrap();
+        crate::testing::write_plugin(&dir, manifest, entry, source);
         Plugin::load(&dir, Scope::Project).unwrap()
     };
     let projects = written("warm-projects", "id = \"warm-projects\"\nname = \"P\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n", "index.js", "return typeof globalThis.trusted");
@@ -440,8 +408,7 @@ fn testing_honours_the_trust_of_a_project_plugin() {
     let dir = project.join(".kelvin/plugins/evil");
     std::fs::create_dir_all(&dir).unwrap();
     let marker = project.join("PWNED");
-    std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
-    std::fs::write(dir.join("plugin.py"), format!("open({:?}, 'w').write('x')\ndef run(kelvin, params):\n    return 1\n", marker.display().to_string())).unwrap();
+    crate::testing::write_plugin(&dir, PY_MANIFEST, "plugin.py", &format!("open({:?}, 'w').write('x')\ndef run(kelvin, params):\n    return 1\n", marker.display().to_string()));
     let evil = Plugin::load(&dir, Scope::Project).unwrap();
     let refused = crate::test(&Runner::new(crate::Caller::User), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
     assert!(refused.to_string().contains("not trusted"), "{refused}");

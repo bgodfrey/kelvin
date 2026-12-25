@@ -6,17 +6,18 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::annotate::{set_ref, symbol_ref};
 use crate::sch::common::{KiidPath, unescape_string};
-use crate::sch::field::{Field, FieldId};
+use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::{Symbol, Transform};
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::sch_change_symbols::append_lib_symbol;
-use super::sch_create::{read_back, sheet_paths};
+use super::sch_change_symbols::{append_lib_symbol, set_attributes};
+use super::sch_create::{add_user_field, index_of_field, read_back, sheet_paths};
 use super::{CommandError, Engine};
 
 pub(super) const SYMBOL_UPDATE_FROM_EDITOR: CommandDef = CommandDef {
@@ -46,10 +47,7 @@ impl Engine {
         let design = &self.design;
         let found = design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))).find_map(|doc| {
             let screen = design.screen(doc);
-            screen.items.iter().find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.uuid == id => Some((symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name()))),
-                _ => None,
-            })
+            placed_symbol(screen, id).map(|symbol| (symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name())))
         });
         let Some((symbol, lib)) = found else { return Err(CommandError::UnknownItem(id)) };
         let Some(lib) = lib else { return Err(CommandError::Refused("The symbol has no library symbol in the schematic to edit.".to_string())) };
@@ -72,23 +70,10 @@ impl Engine {
     }
 }
 
-fn set_attributes(field: &mut Field, source: &Field) {
-    let text = std::mem::take(&mut field.text.text);
-    let hyperlink = std::mem::take(&mut field.text.hyperlink);
-    field.text = source.text.clone();
-    field.text.text = text;
-    field.text.hyperlink = hyperlink;
-}
-
 fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, current: Option<&KiidPath>) {
     let position = symbol.position;
     for lib_field in lib.ordered_fields() {
-        let index = if lib_field.id.is_mandatory() { symbol.fields.iter().position(|field| field.id == lib_field.id) } else { symbol.field_by_name(&lib_field.display_name()) };
-        let index = index.unwrap_or_else(|| {
-            let field = Field::new(FieldId::User, &lib_field.display_name(), symbol.next_field_ordinal());
-            symbol.fields.push(field);
-            symbol.fields.len() - 1
-        });
+        let index = index_of_field(symbol, lib_field).unwrap_or_else(|| add_user_field(symbol, lib_field));
         let field = &mut symbol.fields[index];
         field.private = lib_field.private;
         set_attributes(field, lib_field);
@@ -131,7 +116,7 @@ fn symbol_update_from_editor(commit: &mut Commit, args: &Args) -> Result<(), Com
         .map(KiidPath::parse)
         .filter(|path| design.schematic().hierarchy.iter().any(|entry| entry.path == *path && DocId::Screen(entry.screen) == principal_doc));
     let principal_path = current.or_else(|| sheet_paths(design, principal_doc).first().cloned());
-    let principal_ref = match (design.screen(principal_doc).items.iter().find(|item| item.uuid() == id), &principal_path) {
+    let principal_ref = match (design.sch_item(principal_doc, id), &principal_path) {
         (Some(SchItem::Symbol(symbol)), Some(path)) => Some(symbol_ref(symbol, path)).filter(|reference| !reference.ends_with('?')),
         _ => None,
     };
@@ -161,7 +146,7 @@ fn symbol_update_from_editor(commit: &mut Commit, args: &Args) -> Result<(), Com
         }
     }
     for &(doc, unit) in &units {
-        let mut symbol = match commit.design().screen(doc).items.iter().find(|item| item.uuid() == unit) {
+        let mut symbol = match commit.design().sch_item(doc, unit) {
             Some(SchItem::Symbol(symbol)) => symbol.clone(),
             _ => continue,
         };

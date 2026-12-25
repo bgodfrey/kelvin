@@ -21,7 +21,7 @@ use crate::pcb::pad::{Pad, RECT_CHAMFER_BOTTOM_LEFT, RECT_CHAMFER_BOTTOM_RIGHT, 
 use crate::pcb::padstack::{DrillProps, INNER_LAYERS, Padstack, PadstackMode};
 use crate::pcb::polyline::{LineChain, ShapeArc};
 use crate::pcb::shape::{EdaShape, PolySet, Shape, ShapeType};
-use crate::pcb::text::{EdaText, HAlign, Text, VAlign};
+use crate::pcb::text::{EdaText, Text};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 use crate::pcb::trigo::{ANGLE_0, ANGLE_45, ANGLE_90, ANGLE_180, ANGLE_270, EdaAngle, rotate_point_about};
@@ -160,20 +160,12 @@ fn toggle_mirrored(text: &mut EdaText) {
 }
 
 fn negate_h_align(text: &mut EdaText) {
-    text.h_align = match text.h_align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Center => HAlign::Center,
-        HAlign::Right => HAlign::Left,
-    };
+    text.h_align = text.h_align.flipped();
     text.render_cache = None;
 }
 
 fn negate_v_align(text: &mut EdaText) {
-    text.v_align = match text.v_align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Center => VAlign::Center,
-        VAlign::Bottom => VAlign::Top,
-    };
+    text.v_align = text.v_align.flipped();
     text.render_cache = None;
 }
 

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/font/font.cpp.
 use super::attributes::{HAlign, Metrics, TextAttributes, TextStyle, VAlign};
-use super::geometry::{ki_round, Angle, Box2I, V2D};
+use crate::geom::box2::Box2I;
+use super::geometry::{ki_round, Angle, V2D};
 use super::glyph::{Glyph, StrokeGlyph};
 use super::markup::{self, Node, NodeKind};
 use super::outline::OutlineFont;
@@ -101,7 +102,7 @@ impl Font {
                 let run = self.get_text_as_glyphs(glyphs.as_deref_mut(), node.text(), placement, next_position, text_style);
                 next_position = run.next;
                 if let Some(bounding_box) = bounding_box.as_deref_mut() {
-                    bounding_box.merge(&run.bounding_box);
+                    bounding_box.merge(&run.bounding_box.geom());
                 }
             }
         }
@@ -221,9 +222,9 @@ impl Font {
         let placement = Placement { size, angle: Angle::ZERO, mirror: false, origin: V2::ZERO };
         self.draw_markup(Some(&mut bounding_box), None, text, V2::ZERO, &placement, style, metrics);
         if self.is_stroke() {
-            bounding_box.inflate(ki_round(thickness as f64 * 1.5));
+            bounding_box.inflate_by(ki_round(thickness as f64 * 1.5));
         }
-        V2::new(bounding_box.width as i32, bounding_box.height as i32)
+        V2::new(bounding_box.width() as i32, bounding_box.height() as i32)
     }
 
     pub fn get_aligned_draw_position(&self, text: &str, anchor: V2, attrs: &TextAttributes, metrics: &Metrics) -> V2 {

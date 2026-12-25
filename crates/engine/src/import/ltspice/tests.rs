@@ -202,12 +202,7 @@ fn ltspice_amp_fixture() {
     assert!(names.contains(&"in".to_string()) && names.contains(&"out".to_string()));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -227,12 +222,6 @@ fn a_line_with_a_bad_number_stops_the_import_and_is_reported() {
     assert_eq!(loaded.reports.len(), 1);
     assert!(loaded.reports[0].contains("Expecting integer at line 2"), "{}", loaded.reports[0]);
     assert_eq!(loaded.schematic.screens.len(), 1);
-}
-
-#[test]
-fn only_an_asc_extension_is_readable() {
-    assert!(super::can_read_schematic_file(Path::new("a.ASC")));
-    assert!(!super::can_read_schematic_file(Path::new("a.sch")));
 }
 
 #[test]

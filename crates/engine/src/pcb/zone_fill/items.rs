@@ -11,12 +11,12 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::properties::ItemRef;
 
-use super::super::connectivity::{is_back_board_tech, is_front_board_tech};
+use super::super::connectivity::pad_flash_layer;
 use super::super::footprint_hull::transform_hole_to_polygon;
 use super::super::expr::item::ItemId;
-use super::super::layer::{PcbLayerId, B_CU, B_MASK, F_CU, F_MASK};
-use super::super::pad::{Pad, PadAttrib};
-use super::super::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
+use super::super::layer::PcbLayerId;
+use super::super::pad::Pad;
+use super::super::padstack::PadShape;
 use super::super::shape::{EdaShape, ShapeType};
 use super::super::dimension_geom::dimension_to_polygon;
 use super::super::table::Table;
@@ -28,39 +28,7 @@ use super::super::units::ki_round;
 use super::Filler;
 
 pub(super) fn pad_can_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
-    if !pad.is_on_layer(layer) {
-        return false;
-    }
-    let ps = &pad.padstack;
-    let shape = &ps.copper_layer(layer).shape;
-    if pad.attribute == PadAttrib::Npth && layer.is_copper() {
-        if shape.shape == PadShape::Circle && ps.drill.shape == DrillShape::Circle {
-            if shape.offset == V2::default() && ps.drill.size.x >= shape.size.x {
-                return false;
-            }
-        } else if shape.shape == PadShape::Oval
-            && ps.drill.shape == DrillShape::Oblong
-            && shape.offset == V2::default()
-            && ps.drill.size.x >= shape.size.x
-            && ps.drill.size.y >= shape.size.y
-        {
-            return false;
-        }
-    }
-    if pad.attribute == PadAttrib::Pth && (layer == F_MASK || layer == B_MASK) {
-        return true;
-    }
-    let layer = if is_front_board_tech(layer) {
-        F_CU
-    } else if is_back_board_tech(layer) {
-        B_CU
-    } else {
-        layer
-    };
-    if pad.attribute == PadAttrib::Pth && layer.is_copper() && ps.unconnected_layer_mode == UnconnectedLayerMode::StartEndOnly {
-        return layer == ps.drill.start || layer == ps.drill.end;
-    }
-    true
+    pad_flash_layer(pad, layer, |_| true)
 }
 
 impl Filler<'_> {

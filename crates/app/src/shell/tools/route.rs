@@ -40,7 +40,9 @@ use tour::off_tour_pad;
 pub use tour::{tour_fix_at, tour_head_at, tour_move_to};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
-pub use scenes::{pair_dimensions_scene, scene, settings_scene, unrouted_pad};
+pub use scenes::{pair_dimensions_scene, scene, settings_scene};
+#[cfg(test)]
+use scenes::unrouted_pad;
 pub use worker::Worker;
 use crate::shell::palette::form::Creating;
 
@@ -241,7 +243,7 @@ pub fn route_from_pad(s: &mut State, pad: Kiid) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.refused_while_autorouting() {
         return;
     }
-    let at = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|found| found.uuid == pad).map(|found| found.pos));
+    let at = s.board().and_then(|board| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|found| found.uuid == pad).map(|found| found.pos));
     let Some(at) = at else {
         s.say(Kind::Info, "Route", "The pad is no longer on the board.");
         return;
@@ -289,7 +291,7 @@ pub fn cancel_current_item(s: &mut State) {
 }
 
 pub fn routable(s: &State, ids: &[Kiid]) -> bool {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+    let Some(board) = s.board() else { return false };
     let items: Vec<&BoardTrack> = ids.iter().filter_map(|id| board.tracks.iter().find(|t| t.uuid() == *id)).collect();
     if items.is_empty() || items.len() != ids.len() {
         return false;
@@ -300,12 +302,12 @@ pub fn routable(s: &State, ids: &[Kiid]) -> bool {
 }
 
 fn only_footprints(s: &State, ids: &[Kiid]) -> bool {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return false };
+    let Some(board) = s.board() else { return false };
     !ids.is_empty() && ids.iter().all(|id| board.footprints.iter().any(|footprint| footprint.uuid == *id))
 }
 
 fn break_target(s: &State) -> Option<Kiid> {
-    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
+    let board = s.board()?;
     let plain = |id: Kiid| matches!(board.tracks.iter().find(|t| t.uuid() == id), Some(BoardTrack::Track(_)));
     let ids: Vec<Kiid> = s.selected.iter().copied().collect();
     match ids[..] {
@@ -319,7 +321,7 @@ pub fn steppable(s: &State) -> Option<Vec<Kiid>> {
     if s.ui.view != super::super::View::Board || s.tools.active.is_some() {
         return None;
     }
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+    let board = s.board()?;
     let selection = s.shown_selection();
     (!selection.is_empty() && selection.iter().all(|id| board.tracks.iter().any(|track| track.uuid() == *id))).then_some(selection)
 }
@@ -332,7 +334,7 @@ fn step_selection(s: &mut State, a: Action) {
         Action::RouteViaSizeNext => ("via_size", "up"),
         _ => ("via_size", "down"),
     };
-    s.engine_call(Call { command: "board.step_sizes".into(), args: json!({ "selection": selection.iter().map(Kiid::to_string).collect::<Vec<_>>(), "what": what, "direction": direction }) });
+    s.run_command("board.step_sizes", json!({ "selection": selection.iter().map(Kiid::to_string).collect::<Vec<_>>(), "what": what, "direction": direction }));
 }
 
 pub fn breakable(s: &State) -> bool {
@@ -354,12 +356,12 @@ pub fn break_track(s: &mut State) {
 }
 
 fn track_locked(s: &State, id: Kiid) -> bool {
-    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b);
+    let board = s.board();
     board.is_some_and(|board| board.tracks.iter().any(|t| t.uuid() == id && matches!(t, BoardTrack::Track(t) if t.locked)))
 }
 
 pub fn first_long_track(s: &State) -> Option<Kiid> {
-    let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b)?;
+    let board = s.board()?;
     board.tracks.iter().find_map(|t| match t {
         BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(t.uuid),
         _ => None,
@@ -447,10 +449,9 @@ pub fn open_settings(s: &mut State) {
     let Some(current) = s.engine.as_mut().and_then(|engine| engine.route_settings().ok()) else { return };
     let creating = Creating { command: "route.set_settings", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::ROUTER_SETTINGS, creating);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         crate::dialogs::pcb::fill_router_settings(form, &current);
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 fn toggle_pad_entry(s: &mut State) {
@@ -477,10 +478,9 @@ pub fn open_pair_dimensions(s: &mut State) {
     let Some(sizes) = s.engine.as_ref().map(|engine| engine.route_sizes().custom_diff_pair) else { return };
     let creating = Creating { command: "route.set_sizes", base: crate::dialogs::pcb::pair_dimensions_base(), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::PAIR_DIMENSIONS, creating);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         crate::dialogs::pcb::fill_pair_dimensions(form, sizes.width, sizes.gap, sizes.via_gap);
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 pub fn action(s: &mut State, a: Action) -> bool {

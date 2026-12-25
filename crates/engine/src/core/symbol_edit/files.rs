@@ -25,6 +25,7 @@ use crate::sch::{parse_symbol_lib, write_symbol_lib};
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::super::design::{Design, DocId};
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 use super::{LIBRARY, SYMBOL, normalize_path, symbol_in};
@@ -115,9 +116,7 @@ pub(in crate::core) const LIB_SYMBOL_FILE_SYMBOLS: QueryDef = QueryDef {
 };
 
 fn lib_symbol_file_symbols(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let given = Path::new(args.text("path"));
-    let path = if given.is_absolute() { given.to_path_buf() } else { engine.design().dir.join(given) };
-    let source = import_source(&path)?;
+    let source = import_source(&given_path(engine.design(), args))?;
     let library = engine.design().library_view(args.text("library"))?;
     let mut rows: Vec<&LibSymbol> = source.symbols.iter().collect();
     rows.sort_by(|a, b| a.name.cmp(&b.name));
@@ -128,9 +127,8 @@ fn lib_symbol_file_symbols(engine: &Engine, args: &Args) -> Result<Value, Comman
     Ok(json!({ "symbols": symbols }))
 }
 
-pub(super) fn given_path(commit: &Commit, args: &Args) -> PathBuf {
-    let given = Path::new(args.text("path"));
-    if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) }
+pub(super) fn given_path(design: &Design, args: &Args) -> PathBuf {
+    design.dir.join(args.text("path"))
 }
 
 pub(super) fn kicad_sym(path: &Path) -> Result<(), CommandError> {
@@ -140,11 +138,34 @@ pub(super) fn kicad_sym(path: &Path) -> Result<(), CommandError> {
     Ok(())
 }
 
+pub(super) fn new_nickname(design: &Design, file: &Path) -> Result<String, CommandError> {
+    kicad_sym(file)?;
+    let nickname = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
+    if nickname.is_empty() {
+        return Err(CommandError::argument("path", "the file has no name".to_string()));
+    }
+    if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
+        return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
+    }
+    Ok(nickname)
+}
+
+pub(super) fn add_copy(commit: &mut Commit, doc: DocId, library: &str, mut symbol: LibSymbol) {
+    symbol.lib_id = LibId { lib_nickname: library.to_string(), item_name: symbol.name.clone() };
+    renew_ids(&mut symbol);
+    commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
+}
+
+pub(super) fn global_table(design: &Design) -> Result<PathBuf, CommandError> {
+    let table = design.library_manager.global_table_file(LibraryKind::Symbol);
+    table.ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))
+}
+
 pub(super) fn read_file(path: &Path) -> Result<String, CommandError> {
     std::fs::read_to_string(path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))
 }
 
-fn empty_library() -> SymbolLib {
+pub(super) fn empty_library() -> SymbolLib {
     SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None }
 }
 
@@ -173,11 +194,7 @@ fn backup(path: &Path) -> Result<Option<FileOp>, CommandError> {
 pub(super) fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> Result<FileOp, CommandError> {
     let design = commit.design();
     let (table_path, table_dir) = if global {
-        let path = design
-            .library_manager
-            .global_table_file(LibraryKind::Symbol)
-            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?;
-        (path, None)
+        (global_table(design)?, None)
     } else {
         let Some(project) = commit.project() else {
             return Err(CommandError::argument("table", "the project table needs an open project".to_string()));
@@ -199,19 +216,15 @@ pub(super) fn added_table_entry(commit: &Commit, file: &Path, global: bool) -> R
         Some(dir) => normalize_path(file, dir),
         None => file.to_string_lossy().into_owned(),
     };
-    table.rows.push(LibraryTableRow {
-        nickname,
-        library_type: "KiCad".to_string(),
-        uri,
-        options: String::new(),
-        description: String::new(),
-        disabled: false,
-        hidden: false,
-    });
+    table.rows.push(table_row(nickname, uri));
     Ok(FileOp::WriteText { path: table_path, text: table.write() })
 }
 
-fn read_table(path: &Path) -> Result<LibraryTable, CommandError> {
+pub(super) fn table_row(nickname: String, uri: String) -> LibraryTableRow {
+    LibraryTableRow { nickname, library_type: "KiCad".to_string(), uri, options: String::new(), description: String::new(), disabled: false, hidden: false }
+}
+
+pub(super) fn read_table(path: &Path) -> Result<LibraryTable, CommandError> {
     if path.is_file() {
         LibraryTable::read(path, LibraryTableType::Symbol).map_err(|error| CommandError::Refused(error.to_string()))
     } else {
@@ -243,7 +256,7 @@ fn replaced_table_entry(commit: &Commit, nickname: &str, file: &Path) -> Result<
 
 fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = commit.open_library(args.text("library"))?;
-    let file = given_path(commit, args);
+    let file = given_path(commit.design(), args);
     kicad_sym(&file)?;
     let symbols = commit.design().lib(doc).symbols.clone();
     let mut ops: Vec<FileOp> = backup(&file)?.into_iter().collect();
@@ -259,7 +272,7 @@ fn symbol_library_save_as(commit: &mut Commit, args: &Args) -> Result<(), Comman
 }
 
 fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let file = given_path(commit, args);
+    let file = given_path(commit.design(), args);
     let design = commit.design();
     let source = design.library_view(args.text("library"))?;
     let flattened = source.flatten(symbol_in(&source, args.text("symbol"))?);
@@ -272,10 +285,7 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         .last();
     if let Some(nickname) = table_library {
         let doc = commit.open_library(&nickname)?;
-        let mut symbol = flattened;
-        symbol.lib_id = LibId { lib_nickname: nickname, item_name: symbol.name.clone() };
-        renew_ids(&mut symbol);
-        commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
+        add_copy(commit, doc, &nickname, flattened);
         return Ok(());
     }
     kicad_sym(&file)?;
@@ -285,10 +295,7 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
 }
 
 fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let resolved = |name: &str| {
-        let given = Path::new(args.text(name));
-        if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) }
-    };
+    let resolved = |name: &str| commit.design().dir.join(args.text(name));
     let single = args.opt_text("file").filter(|file| !file.is_empty()).map(|_| resolved("file"));
     let directory = match (&single, args.opt_text("directory").filter(|directory| !directory.is_empty())) {
         (None, Some(_)) => resolved("directory"),
@@ -357,7 +364,7 @@ fn import_source(path: &Path) -> Result<SymbolLib, CommandError> {
 
 fn lib_symbol_import(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = commit.open_library(args.text("library"))?;
-    let source = import_source(&given_path(commit, args))?;
+    let source = import_source(&given_path(commit.design(), args))?;
     let in_file: BTreeMap<&str, &LibSymbol> = source.symbols.iter().map(|symbol| (symbol.name.as_str(), symbol)).collect();
     let chosen: Vec<String> = match args.opt_texts("symbols") {
         Some(names) => names.to_vec(),
@@ -384,9 +391,7 @@ fn lib_symbol_import(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         }
         let mut symbol = in_file[name.as_str()].clone();
         symbol.name = escape_string(&symbol.name, EscapeContext::LibId);
-        symbol.lib_id = LibId { lib_nickname: args.text("library").to_string(), item_name: symbol.name.clone() };
-        renew_ids(&mut symbol);
-        commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
+        add_copy(commit, doc, args.text("library"), symbol);
     }
     Ok(())
 }

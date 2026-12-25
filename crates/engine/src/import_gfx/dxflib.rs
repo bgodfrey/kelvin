@@ -291,25 +291,23 @@ impl Cursor<'_> {
             line.clear();
             return false;
         }
-        if let Some(read) = self.fgets(DL_DXF_MAXLINE) {
-            if !read.is_empty() {
-                let mut text = read.to_vec();
-                if let Some(nul) = text.iter().position(|&byte| byte == 0) {
-                    text.truncate(nul);
-                }
-                let mut last = text.len();
-                while last > 0 && (text[last - 1] == 10 || text[last - 1] == 13 || (strip_space && (text[last - 1] == b' ' || text[last - 1] == b'\t'))) {
-                    last -= 1;
-                }
-                text.truncate(last);
-                let mut first = 0;
-                if strip_space {
-                    while first < text.len() && (text[first] == b' ' || text[first] == b'\t') {
-                        first += 1;
-                    }
-                }
-                *line = text[first..].to_vec();
+        if let Some(read) = self.fgets(DL_DXF_MAXLINE) && !read.is_empty() {
+            let mut text = read.to_vec();
+            if let Some(nul) = text.iter().position(|&byte| byte == 0) {
+                text.truncate(nul);
             }
+            let mut last = text.len();
+            while last > 0 && (text[last - 1] == 10 || text[last - 1] == 13 || (strip_space && (text[last - 1] == b' ' || text[last - 1] == b'\t'))) {
+                last -= 1;
+            }
+            text.truncate(last);
+            let mut first = 0;
+            if strip_space {
+                while first < text.len() && (text[first] == b' ' || text[first] == b'\t') {
+                    first += 1;
+                }
+            }
+            *line = text[first..].to_vec();
         }
         true
     }

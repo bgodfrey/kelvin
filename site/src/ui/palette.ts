@@ -1,11 +1,10 @@
 import copy from '../content/copy.json';
 import data from '../content/palette.json';
-import { el, rich } from './dom';
+import { el, rich, svg } from './dom';
 import { match } from './match';
-import { section, T, X0 } from './stage';
 
 const ROWS = 7;
-const MIN_ROWS = 3;
+
 const APPLE = /mac|iphone|ipad|ipod/i.test(navigator.userAgent);
 const CAPS: Record<string, string> = {
   mod: APPLE ? '⌘' : 'Ctrl',
@@ -46,7 +45,8 @@ function search(query: string): number[] {
     const scores = [match(query, item.name), word === null ? null : word + 20].filter((s) => s !== null);
     if (scores.length) found.push([Math.max(...scores), i]);
   });
-  return found
+  const strong = found.filter(([score]) => score >= 1500);
+  return (strong.length ? strong : found)
     .sort((a, b) => b[0] - a[0] || a[1] - b[1])
     .slice(0, ROWS)
     .map(([, i]) => i);
@@ -58,13 +58,18 @@ function emptyRow(query: string): HTMLElement {
 }
 
 export function buildPalette(): HTMLElement {
-  const { sec, stage, place } = section('palette', 'palette', 850);
+  const sec = el('section', 'chapter');
+  sec.id = 'palette';
   const c = copy.palette;
-
-  const heading = place(el('h2', 'h2 m0', c.h2), { x: X0, y: 96, w: 1000, fs: T.title });
-  const sub = place(el('p', 'sub m0', c.sub), { x: X0, y: 184, w: 640, fs: T.lead });
-
-  const box = place(el('div', 'pal'), { x: 800, y: 290, w: 640, fs: T.small, align: 'c' });
+  const heading = el('h2', '', c.h2);
+  const sub = el(
+    'p',
+    'lead',
+    matchMedia('(pointer:coarse)').matches
+      ? 'Tap the search bar to try it.'
+      : `Press ${APPLE ? '⌘ K' : 'Ctrl K'} to try it here.`,
+  );
+  const box = el('div', 'pal');
   const card = el('div', 'pal-card');
   const field = el('label', 'pal-field');
   const icon = el('span', 'pal-icon');
@@ -79,9 +84,8 @@ export function buildPalette(): HTMLElement {
   input.setAttribute('aria-controls', 'pal-list');
   input.setAttribute('aria-expanded', 'true');
   const entry = el('span', 'pal-entry');
-  const ghost = el('span', 'pal-ghost');
-  ghost.setAttribute('aria-hidden', 'true');
-  entry.append(input, ghost);
+  input.value = 'route';
+  entry.append(input);
   field.append(icon, entry, el('kbd', 'pal-cap', APPLE ? '⌘ K' : 'Ctrl K'));
 
   const list = el('div', 'pal-list');
@@ -106,26 +110,37 @@ export function buildPalette(): HTMLElement {
     const index = shown[i];
     if (index === undefined) return;
     select(i);
-    options[i].animate([{ backgroundColor: 'rgba(176, 84, 32, 0.24)' }, { backgroundColor: 'rgba(26, 24, 21, 0.06)' }], {
-      duration: 320,
-      easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-    });
-    window.dispatchEvent(new CustomEvent('kelvin:fire', { detail: { slab: 'palette', group: 1 + (index % 8) } }));
+    input.value = ITEMS[index].name;
+    render();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    options[0]?.animate(
+      [{ backgroundColor: 'rgba(176, 84, 32, 0.24)' }, { backgroundColor: 'rgba(26, 24, 21, 0.06)' }],
+      {
+        duration: 320,
+        easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+      },
+    );
   };
 
-  const render = (glide = false) => {
+  const render = () => {
     shown = search(input.value);
-    ghost.textContent = input.value;
-    card.classList.toggle('is-glide', glide);
-    card.style.setProperty('--rows', String(Math.max(MIN_ROWS, shown.length)));
     options = shown.map((index, i) => {
       const item = ITEMS[index];
       const row = el('div', 'pal-row');
       row.id = `pal-${index}`;
       row.setAttribute('role', 'option');
+      row.style.setProperty('--row', String(i));
       const end = el('span', 'pal-end', item.meta);
       for (const key of item.caps) end.append(el('kbd', 'pal-cap', key));
-      row.append(el('span', 'pal-name', item.name), el('span', 'pal-group', item.group), end);
+      const offset = Math.max(-17, Math.min(17, (i - (shown.length - 1) / 2) * 16));
+      const trace = svg(
+        `<svg class="lead-wire" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"><path fill="none" vector-effect="non-scaling-stroke" d="M0 ${28 + offset}H214L${214 + Math.abs(offset)} 28H300"/></svg>`,
+      );
+      const lead = el('span', 'terminal-wire');
+      lead.style.setProperty('--off', (offset / 56) * 100 + '%');
+      lead.append(trace);
+      row.append(lead, el('span', 'pal-name', item.name), end, lead.cloneNode(true));
+      row.title = item.group + ' · ' + item.name;
       row.addEventListener('pointermove', () => select(i));
       row.addEventListener('mousedown', (e) => e.preventDefault());
       row.addEventListener('click', () => run(i));
@@ -135,6 +150,9 @@ export function buildPalette(): HTMLElement {
     select(0);
   };
 
+  const interrupt = () => box.classList.add('is-editing');
+  box.addEventListener('pointerdown', interrupt, { once: true });
+  input.addEventListener('focus', interrupt, { once: true });
   input.addEventListener('input', () => render());
   input.addEventListener('keydown', (e) => {
     const move = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -158,52 +176,7 @@ export function buildPalette(): HTMLElement {
     input.focus({ preventScroll: true });
   });
 
-  const DEMO = 'drc';
-  let demo = 0;
-  const stopDemo = () => {
-    if (!demo) return;
-    window.clearTimeout(demo);
-    demo = 0;
-    box.classList.remove('is-demo');
-  };
-  const type = (n: number) => {
-    input.value = DEMO.slice(0, n);
-    render(true);
-    if (n < DEMO.length) {
-      demo = window.setTimeout(() => type(n + 1), n === 1 ? 190 : 120);
-      return;
-    }
-    demo = window.setTimeout(() => {
-      run(0);
-      demo = window.setTimeout(() => {
-        input.value = '';
-        render(true);
-        stopDemo();
-      }, 1700);
-    }, 520);
-  };
-  const cancel = () => {
-    if (!demo) return;
-    stopDemo();
-    input.value = '';
-    render();
-  };
-  input.addEventListener('focus', cancel);
-  box.addEventListener('pointerdown', cancel);
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        seen.disconnect();
-        if (document.activeElement === input || input.value) return;
-        box.classList.add('is-demo');
-        demo = window.setTimeout(() => type(1), 700);
-      },
-      { threshold: 0.8 },
-    );
-    seen.observe(box);
-  }
-
-  stage.append(heading, sub, box);
+  input.addEventListener('focus', () => input.select());
+  sec.append(heading, sub, box);
   return sec;
 }

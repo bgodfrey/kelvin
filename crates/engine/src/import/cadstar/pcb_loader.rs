@@ -230,13 +230,11 @@ impl CadstarPcbArchiveLoader {
 
     fn init_stackup_item(&self, cadstar_layer: &Layer, item_index: usize, sublayer: usize, stackup: &mut Stackup) -> Option<String> {
         let item = &mut stackup.items[item_index];
-        if !cadstar_layer.material_id.is_empty() {
-            if let Some(material) = self.a.assignments.layerdefs.materials.get(&cadstar_layer.material_id) {
-                let prms = &mut item.sublayers[sublayer];
-                prms.material = material.name.clone();
-                prms.epsilon_r = material.permittivity.get_double();
-                prms.loss_tangent = material.loss_tangent.get_double();
-            }
+        if !cadstar_layer.material_id.is_empty() && let Some(material) = self.a.assignments.layerdefs.materials.get(&cadstar_layer.material_id) {
+            let prms = &mut item.sublayers[sublayer];
+            prms.material = material.name.clone();
+            prms.epsilon_r = material.permittivity.get_double();
+            prms.loss_tangent = material.loss_tangent.get_double();
         }
         if cadstar_layer.thickness != 0 {
             item.sublayers[sublayer].thickness = self.get_kicad_length(cadstar_layer.thickness);

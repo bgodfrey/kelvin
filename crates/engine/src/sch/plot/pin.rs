@@ -281,11 +281,7 @@ fn plot_pin_texts(
             } else {
                 anchor_y = 2 * pin_pos.y - anchor_y;
             }
-            valign = match valign {
-                VAlign::Bottom => VAlign::Top,
-                VAlign::Top => VAlign::Bottom,
-                other => other,
-            };
+            valign = valign.flipped();
         }
         let mut first_line_centre = match valign {
             VAlign::Bottom => -(2 * num_lines - 1) * line_spacing / 2,

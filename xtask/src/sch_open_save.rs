@@ -7,6 +7,7 @@ use kelvin_engine::core::Engine;
 use kelvin_engine::sch;
 use serde_json::Value;
 
+use crate::fs_util::{copy_writable, kicad_ref};
 use crate::sch::{file_version, matches_upgraded, upgraded_schematic};
 
 struct Checked {
@@ -37,11 +38,7 @@ const KNOWN: &str = include_str!("../fixtures/sch-open-save/known.txt");
 pub fn run(filter: Option<&str>) -> ExitCode {
     let work_root = std::env::temp_dir().join(format!("kelvin-open-save-{}", std::process::id()));
     let mut tally = Tally::default();
-    for path in super::corpus(&["kicad_sch"]) {
-        let display = path.strip_prefix(crate::fs_util::kicad_ref()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !display.contains(f)) {
-            continue;
-        }
+    for (path, display) in crate::corpus_cases(&["kicad_sch"], filter) {
         let old = fs::read_to_string(&path).map_err(|error| error.to_string()).and_then(|source| file_version(&source.replace("\r\n", "\n")));
         match old {
             Ok(version) if version < sch::SEXPR_SCHEMATIC_FILE_VERSION => {}
@@ -132,11 +129,10 @@ fn copy_hierarchy(path: &Path, work_root: &Path) -> Result<Vec<PathBuf>, String>
     files.push(path.with_extension("kicad_pro"));
     let mut copied = Vec::new();
     for file in files.into_iter().filter(|file| file.is_file()) {
-        let relative = file.strip_prefix(crate::fs_util::kicad_ref()).map_err(|_| format!("{} is outside the corpus", file.display()))?;
+        let relative = file.strip_prefix(kicad_ref()).map_err(|_| format!("{} is outside the corpus", file.display()))?;
         let copy = work_root.join(relative);
         fs::create_dir_all(copy.parent().ok_or("a file has a directory")?).map_err(|error| error.to_string())?;
-        fs::copy(&file, &copy).map_err(|error| error.to_string())?;
-        crate::sch::make_writable(&copy)?;
+        copy_writable(&file, &copy).map_err(|error| error.to_string())?;
         copied.push(file);
     }
     Ok(copied)

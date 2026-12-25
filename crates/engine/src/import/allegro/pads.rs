@@ -188,10 +188,8 @@ impl Builder<'_> {
                 stack.mode = PadstackMode::FrontInnerBack;
                 *stack.copper_layer_mut(F_CU) = copper_layers[0].clone().expect("checked above");
                 *stack.copper_layer_mut(B_CU) = copper_layers[last].clone().expect("checked above");
-                if copper_layers.len() > 2 {
-                    if let Some(inner) = &copper_layers[1] {
-                        *stack.copper_layer_mut(IN1_CU) = inner.clone();
-                    }
+                if copper_layers.len() > 2 && let Some(inner) = &copper_layers[1] {
+                    *stack.copper_layer_mut(IN1_CU) = inner.clone();
                 }
             } else {
                 stack.mode = PadstackMode::Custom;

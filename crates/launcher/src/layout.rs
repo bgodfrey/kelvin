@@ -213,7 +213,7 @@ pub fn wait_gone(state: &Path, version: &str, limit: Duration) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
@@ -334,6 +334,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    pub(crate) fn comes_free(presence_file: &Path) -> bool {
+        // Forced by Unix: a process that a parallel test forks holds a copy of the lock until it runs its program.
+        (0..100).any(|_| {
+            let free = !in_use(presence_file);
+            if !free {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            free
+        })
+    }
+
     #[test]
     fn a_version_is_in_use_while_any_copy_of_it_holds_its_presence() {
         let root = folder("presence");
@@ -344,7 +355,7 @@ mod tests {
         drop(first);
         assert!(in_use(&presence(&state, "0.2.0")), "a second copy of the same version still runs");
         drop(second);
-        assert!(!in_use(&presence(&state, "0.2.0")));
+        assert!(comes_free(&presence(&state, "0.2.0")));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

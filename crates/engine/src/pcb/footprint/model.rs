@@ -46,10 +46,7 @@ impl Parser<'_> {
                     model.offset = [v[0] * inch, v[1] * inch, v[2] * inch];
                 }
                 "hide" => model.show = !self.parse_maybe_absent_bool(true)?,
-                "opacity" => {
-                    model.opacity = self.parse_double("opacity value")?;
-                    self.need_right()?;
-                }
+                "opacity" => model.opacity = self.closing(|p| p.parse_double("opacity value"))?,
                 "offset" => model.offset = xyz(self)?,
                 "scale" => model.scale = xyz(self)?,
                 "rotate" => model.rotation = xyz(self)?,

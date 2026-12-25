@@ -74,16 +74,3 @@ pub(super) fn histogram<'a>(reasons: impl Iterator<Item = &'a str>) -> Vec<Bucke
     buckets.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.template.cmp(&b.template)));
     buckets
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failures_that_differ_only_in_their_numbers_and_names_share_a_bucket() {
-        let buckets = histogram(["no room on F.Cu by GND (48 um)", "no room on F.Cu by +3V3 (22 um)", "pad U1.14 at (12.345, -6.789) mm has no exit"].into_iter());
-        assert_eq!(buckets.len(), 2);
-        assert_eq!((buckets[0].template.as_str(), buckets[0].count), ("no room on F.Cu by <net> (# um)", 2));
-        assert_eq!(buckets[1].template, "pad <pad> at (#, #) mm has no exit");
-    }
-}

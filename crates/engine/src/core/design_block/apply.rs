@@ -5,14 +5,11 @@ use std::collections::{BTreeSet, HashSet};
 
 use serde_json::json;
 
-use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::Lset;
-use crate::pcb::polyline::LineChain;
 use crate::pcb::track::BoardTrack;
-use crate::pcb::zone::{HatchStyle, PlacementSource, Zone};
+use crate::pcb::zone::PlacementSource;
 use crate::sch::common::LibId;
 
 use super::super::args::{ArgDef, ArgKind, Args};
@@ -22,7 +19,7 @@ use super::super::pcb_item::BoardItem;
 use super::super::pcb_multichannel::apply_plan;
 use super::super::pcb_multichannel_areas::{RuleArea, outline_centre, resolve_between, with_expr};
 use super::super::pcb_multichannel_copy::{Context, Copied, Options, Plan, set_net};
-use super::super::pcb_multichannel_generate::ra_outline;
+use super::super::pcb_multichannel_generate::{placement_zone, ra_outline};
 use super::super::CommandError;
 use super::pcb::{parsed_appended, push_item};
 use super::libraries_of;
@@ -93,8 +90,8 @@ fn isolate_auto_nets(nets: &mut Vec<String>, items: &mut [BoardItem]) {
     for item in items.iter_mut() {
         if let BoardItem::Footprint(footprint) = item {
             for pad in &mut footprint.pads {
-                if let Some(fresh) = remapped(nets, pad.net) {
-                    pad.net = fresh;
+                if let Some(net) = remapped(nets, pad.net) {
+                    pad.net = net;
                 }
             }
         }
@@ -104,29 +101,6 @@ fn isolate_auto_nets(nets: &mut Vec<String>, items: &mut [BoardItem]) {
             set_net(item, fresh);
         }
     }
-}
-
-fn scratch_zone(name: String, source: String, outline: &ShapeLineChain) -> Zone {
-    let mut zone = Zone::new();
-    zone.name = name;
-    zone.is_rule_area = true;
-    zone.layers = Lset::all_cu();
-    zone.placement_enabled = true;
-    zone.do_not_allow_zone_fills = false;
-    zone.do_not_allow_vias = false;
-    zone.do_not_allow_tracks = false;
-    zone.do_not_allow_pads = false;
-    zone.do_not_allow_footprints = false;
-    zone.placement_source_type = PlacementSource::GroupPlacement;
-    zone.placement_source = source;
-    let mut chain = LineChain::default();
-    for point in outline.cpoints() {
-        chain.append(*point);
-    }
-    chain.set_closed(true);
-    zone.outline = vec![chain];
-    zone.hatch_style = HatchStyle::NoHatch;
-    zone
 }
 
 struct Applied {
@@ -174,8 +148,8 @@ fn plan_one(commit: &Commit, linked: &Linked) -> Result<Applied, String> {
     let link_text = linked.link.format();
     let block_outline = ra_outline(&temp, &block_ids);
     let dest_outline = ra_outline(&temp, &members.iter().copied().collect());
-    let block_zone = scratch_zone(String::new(), link_text.clone(), &block_outline);
-    let dest_zone = scratch_zone(format!("{DEST_PREFIX}{link_text}"), linked.name.clone(), &dest_outline);
+    let block_zone = placement_zone(String::new(), PlacementSource::GroupPlacement, link_text.clone(), &block_outline);
+    let dest_zone = placement_zone(format!("{DEST_PREFIX}{link_text}"), PlacementSource::GroupPlacement, linked.name.clone(), &dest_outline);
     let block_center = block_zone.outline.first().map_or_else(Default::default, |chain| outline_centre(&chain.points));
     let dest_center = dest_zone.outline.first().map_or_else(Default::default, |chain| outline_centre(&chain.points));
     let (block_zone_at, dest_zone_at) = (temp.zones.len(), temp.zones.len() + 1);

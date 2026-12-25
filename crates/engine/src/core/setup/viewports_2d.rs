@@ -8,19 +8,17 @@ use super::super::CommandError;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::refuse_unknown;
+use super::{first_of_each_name, refuse_unknown};
 
 pub const PATH: &str = "board.viewports";
 
 pub fn read_viewports(file: &ProjectFile) -> Value {
-    let mut viewports: Vec<Viewport2d> = Vec::new();
-    for viewport in file.viewports_2d() {
-        if !viewports.iter().any(|existing| existing.name == viewport.name) {
-            viewports.push(viewport);
-        }
-    }
-    viewports.sort_by(|a, b| a.name.cmp(&b.name));
-    Value::Array(viewports.iter().map(|viewport| json!({ "name": viewport.name, "x": viewport.x, "y": viewport.y, "w": viewport.w, "h": viewport.h })).collect())
+    viewports_to_json(file.viewports_2d())
+}
+
+fn viewports_to_json(viewports: Vec<Viewport2d>) -> Value {
+    let viewports = first_of_each_name(viewports, |viewport| &viewport.name);
+    viewports.iter().map(|viewport| json!({ "name": viewport.name, "x": viewport.x, "y": viewport.y, "w": viewport.w, "h": viewport.h })).collect()
 }
 
 pub const VIEWPORTS_2D: CommandDef = CommandDef {
@@ -43,13 +41,9 @@ fn viewports_2d_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let mut viewports: Vec<Viewport2d> = Vec::new();
     for (row, item) in items.iter().enumerate() {
         refuse_unknown(item, &["name", "x", "y", "w", "h"], &format!("viewports[{row}]"))?;
-        let viewport: Viewport2d = serde_json::from_value(item.clone()).map_err(|_| refused())?;
-        if !viewports.iter().any(|existing| existing.name == viewport.name) {
-            viewports.push(viewport);
-        }
+        viewports.push(serde_json::from_value(item.clone()).map_err(|_| refused())?);
     }
-    viewports.sort_by(|a, b| a.name.cmp(&b.name));
-    let value = Value::Array(viewports.iter().map(|viewport| json!({ "name": viewport.name, "x": viewport.x, "y": viewport.y, "w": viewport.w, "h": viewport.h })).collect());
+    let value = viewports_to_json(viewports);
     commit.edit_project(|file| {
         file.set(PATH, value);
         Ok(())

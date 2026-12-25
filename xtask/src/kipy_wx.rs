@@ -3,6 +3,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
+use crate::fs_util::kicad_ref;
 use crate::cli_jobs::{copy_tree, kelvin_binary};
 use crate::design_blocks::copy_project;
 use crate::kipy::{clean_path, work_root, wx_python};
@@ -114,7 +115,7 @@ pub fn gate() -> ExitCode {
         println!("list: {names:?}");
         for (name, window) in PLUGINS {
             let Some(index) = names.iter().position(|listed| listed == name) else { continue };
-            let board = copy_project(&crate::fs_util::kicad_ref().join(BOARD), &work.join(format!("board-{index}")))?;
+            let board = copy_project(&kicad_ref().join(BOARD), &work.join(format!("board-{index}")))?;
             match run_plugin(&interpreter, &kelvin, &thirdparty, &board, &work, index, name, window) {
                 Ok(message) => println!("{message}"),
                 Err(message) => {

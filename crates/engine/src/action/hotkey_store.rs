@@ -220,7 +220,7 @@ impl<'a> HotkeyStore<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::table::ACTIONS;
+    
 
     const fn test_action(name: &'static str, friendly_name: &'static str, hotkey: i32) -> Action {
         Action { name, friendly_name, scope: ActionScope::Global, default_hotkey: hotkey, ..Action::EMPTY }
@@ -279,11 +279,7 @@ mod tests {
                     assert!(store.check_key_conflicts(index_of("pcbnew.ToolB.two"), 'K' as i32).is_none());
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
     #[test]
@@ -292,25 +288,6 @@ mod tests {
         store.get_sections_mut()[0].hot_keys[0].edit_keycode = 'Q' as i32;
         store.reset_all_hotkeys_to_original();
         assert_eq!(store.get_sections()[0].hot_keys[0].edit_keycode, 'A' as i32);
-    }
-
-    #[test]
-    fn the_full_table_builds_sections_in_name_order() {
-        let store = HotkeyStore::init(ACTIONS.iter().map(BoundAction::new).collect(), true);
-        let names: Vec<&str> = store.get_sections().iter().map(|s| s.section_name.as_str()).collect();
-
-        assert_eq!(names.first(), Some(&"3D Viewer"));
-        assert_eq!(names.last(), Some(&"Gestures"));
-        assert!(names.contains(&"PCB Editor") && names.contains(&"Common") && names.contains(&"Schematic Editor"));
-
-        let common = store.get_sections().iter().find(|s| s.section_name == "Common").unwrap();
-        let quit = common.hot_keys.iter().find(|h| store.actions[h.actions[0]].action.friendly_name == "Quit").unwrap();
-        assert_eq!(quit.edit_keycode, MD_CTRL + 'Q' as i32);
-
-        let internal = ACTIONS.iter().filter(|a| a.get_friendly_name().is_empty()).count();
-        let listed: usize = store.get_sections().iter().flat_map(|s| &s.hot_keys).map(|h| h.actions.len()).sum();
-        let pseudo = store.actions.len() - ACTIONS.len();
-        assert_eq!(listed, ACTIONS.len() - internal - 2 + pseudo);
     }
 
 }

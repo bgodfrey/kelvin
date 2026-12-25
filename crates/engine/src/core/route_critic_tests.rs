@@ -91,7 +91,7 @@ pub(super) fn drc(path: &Path) -> BTreeMap<String, usize> {
     found
 }
 
-fn added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, usize>) -> Vec<String> {
+pub(super) fn added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, usize>) -> Vec<String> {
     after
         .iter()
         .filter(|&(code, &count)| code != "UnconnectedItems" && count > before.get(code).copied().unwrap_or(0))
@@ -152,15 +152,8 @@ fn crit_skew_cases() {
                 assert!(new.is_empty(), "{new:?} {output}");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
-
-
 
 #[test]
 fn crit_length_window_is_refused_and_named() {
@@ -448,20 +441,6 @@ fn crit_default_run_with_locked_arcs_stubs_and_teardrop_free_items() {
 }
 
 #[test]
-fn crit_the_work_count_clock_does_not_outlive_an_autoroute() {
-    use crate::router::time_limit::TimeLimit;
-    let mut engine = board("critic2-clock", &[pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")].concat());
-    for shove in [false, true] {
-        run(&mut engine, json!({ "shove": shove }));
-        let limit = TimeLimit::new(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(limit.expired(), "the wall clock is back after board.autoroute, shove {shove}");
-        engine.undo().unwrap();
-    }
-}
-
-
-#[test]
 fn crit_kept_world_nonet_cases() {
     let cases: [(&str, fn()); 2] = [("crit_a_route_without_a_net_is_the_same_in_a_kept_world", || {
                 let bare = |index: u32, at: (f64, f64)| smd(index, at, "A", "F.Cu", 1.0).replace("(net \"A\") ", "");
@@ -508,13 +487,8 @@ fn crit_kept_world_nonet_cases() {
                 assert_eq!(outcome("empty-kept", false), outcome("empty-fresh", true));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
-
 
 #[test]
 fn a_stop_returns_the_last_verified_prefix_without_checking_again() {
@@ -598,4 +572,17 @@ fn confirmed_mains_needs_clearance_that_survives_the_project_refill() {
     assert_eq!(issues.get("Clearance"), None, "{issues:?}");
     assert_eq!(issues.get("UnconnectedItems"), None, "{issues:?}");
     assert_eq!(std::fs::read_to_string(path.with_extension("kicad_dru")).unwrap(), rule);
+}
+
+#[test]
+fn crit_the_work_count_clock_does_not_outlive_an_autoroute() {
+    use crate::router::time_limit::TimeLimit;
+    let mut engine = board("critic2-clock", &[pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")].concat());
+    for shove in [false, true] {
+        run(&mut engine, json!({ "shove": shove }));
+        let limit = TimeLimit::new(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(limit.expired(), "the wall clock is back after board.autoroute, shove {shove}");
+        engine.undo().unwrap();
+    }
 }

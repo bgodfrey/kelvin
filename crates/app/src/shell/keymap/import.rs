@@ -7,10 +7,6 @@ use kelvin_engine::action::{BoundAction, default_bindings};
 
 use super::{Area, Scope};
 
-pub(super) fn command_of(id: &str) -> Option<&'static str> {
-    kelvin_engine::core::COMMANDS.iter().find(|def| def.kicad_actions.contains(&id)).map(|def| def.name)
-}
-
 pub fn command_scope(def: &kelvin_engine::core::CommandDef) -> Scope {
     let all = |app: &str| !def.kicad_actions.is_empty() && def.kicad_actions.iter().all(|id| id.starts_with(app));
     if all("pcbnew.") {

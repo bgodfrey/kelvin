@@ -342,25 +342,28 @@ impl Engine {
                 self.route.retire(tool);
             }
         }
-        let embedded_changed = pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }));
+        let embedded_changed = embedded_files_changed(&pickers);
+        let project_edited = edited.is_some();
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
-            read_project_settings(&mut self.design, &project.file);
-            sch_project::reload_bus_aliases(&mut self.design, &project.file);
-            embedded_sheets::sync_embedded_sheets(&self.design, project);
-            if let Some(message) = reload_drawing_sheet(&mut self.design, project) {
-                self.load_errors.push(message);
-            }
-        } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
-            embedded_sheets::sync_embedded_sheets(&self.design, project);
-            if let Some(message) = reload_drawing_sheet(&mut self.design, project) {
-                self.load_errors.push(message);
-            }
         }
+        self.follow_project(project_edited, embedded_changed);
         if can_resume && let Some(newest) = self.autoroute_reports.resumes.front_mut().and_then(std::sync::Arc::get_mut) {
             newest.seal(&self.design, self.project.as_ref());
         }
         Ok((pickers, outputs, files))
+    }
+
+    fn follow_project(&mut self, settings_changed: bool, embedded_changed: bool) {
+        let Some(project) = self.project.as_mut() else { return };
+        if settings_changed {
+            read_project_settings(&mut self.design, &project.file);
+            sch_project::reload_bus_aliases(&mut self.design, &project.file);
+        }
+        if settings_changed || embedded_changed {
+            embedded_sheets::sync_embedded_sheets(&self.design, project);
+            self.load_errors.extend(reload_drawing_sheet(&mut self.design, project));
+        }
     }
 
     pub(super) fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
@@ -370,18 +373,7 @@ impl Engine {
     fn put_back_by(&mut self, pickers: Vec<Picker>, place: fn(&Design, Picker) -> Option<Picker>) -> Vec<Picker> {
         self.drop_route_tool();
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers, place);
-        if let Some(project) = self.project.as_mut() {
-            if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
-                read_project_settings(&mut self.design, &project.file);
-                sch_project::reload_bus_aliases(&mut self.design, &project.file);
-            }
-            if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
-                embedded_sheets::sync_embedded_sheets(&self.design, project);
-                if let Some(message) = reload_drawing_sheet(&mut self.design, project) {
-                    self.load_errors.push(message);
-                }
-            }
-        }
+        self.follow_project(pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })), embedded_files_changed(&pickers));
         pickers
     }
 
@@ -437,6 +429,10 @@ impl Engine {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
     }
+}
+
+fn embedded_files_changed(pickers: &[Picker]) -> bool {
+    pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }))
 }
 
 pub(super) fn settle_filled(calls: &[Call], output: &[Value], stale: &mut BTreeSet<Kiid>) {

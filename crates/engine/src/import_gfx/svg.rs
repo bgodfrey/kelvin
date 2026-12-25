@@ -3,8 +3,9 @@
 
 use crate::geom::vector2d::V2D;
 use crate::pcb::shape::LineStyle;
+use crate::sch::common::Color;
 
-use super::buffer::{Buffer, Color4, ImportedStroke, PolyFillRule};
+use super::buffer::{Buffer, ImportedStroke, PolyFillRule};
 use super::nanosvg::{FillRule, Image, Paint};
 
 pub const SVG_DPI: f32 = 96.0;
@@ -18,10 +19,10 @@ pub fn image_height(image: &Image) -> f64 {
     f64::from(image.height / SVG_DPI) * INCHES_TO_MM
 }
 
-fn paint_color(color: u32) -> Color4 {
+fn paint_color(color: u32) -> Color {
     let channel = |shift: u32| f64::from((color >> shift) & 0xFF) / 255.0;
-    let color = Color4 { r: channel(0), g: channel(8), b: channel(16), a: channel(24) };
-    if color == Color4::BLACK { Color4::UNSPECIFIED } else { color }
+    let color = Color { r: channel(0), g: channel(8), b: channel(16), a: channel(24) };
+    if color == Color::BLACK { Color::UNSPECIFIED } else { color }
 }
 
 fn dash_style(dash_array: &[f32], stroke_width: f32) -> LineStyle {
@@ -61,11 +62,11 @@ pub fn import(image: &Image) -> Buffer {
         };
         let fill_color = match shape.fill {
             Paint::Color(color) => paint_color(color),
-            _ => Color4::UNSPECIFIED,
+            _ => Color::UNSPECIFIED,
         };
         let stroke_color = match shape.stroke {
             Paint::Color(color) => paint_color(color),
-            _ => Color4::UNSPECIFIED,
+            _ => Color::UNSPECIFIED,
         };
         let style = if shape.stroke_dash_count > 0 { dash_style(&shape.stroke_dash_array[..shape.stroke_dash_count], shape.stroke_width) } else { LineStyle::Solid };
         let stroke = ImportedStroke { width: line_width, style, color: stroke_color };
@@ -75,10 +76,10 @@ pub fn import(image: &Image) -> Buffer {
         });
         for path in &shape.paths {
             if filled && !path.closed {
-                let no_stroke = ImportedStroke { width: -1.0, style: LineStyle::Solid, color: Color4::UNSPECIFIED };
+                let no_stroke = ImportedStroke { width: -1.0, style: LineStyle::Solid, color: Color::UNSPECIFIED };
                 draw_path(&mut buffer, &path.pts, true, no_stroke, true, fill_color);
                 if stroke.width > 0.0 {
-                    draw_path(&mut buffer, &path.pts, false, stroke, false, Color4::UNSPECIFIED);
+                    draw_path(&mut buffer, &path.pts, false, stroke, false, Color::UNSPECIFIED);
                 }
             } else {
                 let closed = path.closed || filled;
@@ -111,7 +112,7 @@ fn gather_interpolated_cubic_bezier_path(points: &[f32], generated: &mut Vec<V2D
     }
 }
 
-fn draw_path(buffer: &mut Buffer, points: &[f32], closed: bool, stroke: ImportedStroke, filled: bool, fill_color: Color4) {
+fn draw_path(buffer: &mut Buffer, points: &[f32], closed: bool, stroke: ImportedStroke, filled: bool, fill_color: Color) {
     let mut drew_polygon = false;
     if closed {
         let mut collected = Vec::new();

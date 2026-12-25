@@ -16,6 +16,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sch::variants::Attribute;
 
+use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -145,10 +146,7 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let mut collected: Vec<(DocId, Kiid)> = Vec::new();
     for &id in args.ids("ids") {
         let doc = commit.find(id)?;
-        let item = match doc {
-            DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
-            DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-        };
+        let item = design.sch_item(doc, id).cloned();
         let Some(mut item) = item.filter(|item| matches!(item, SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::RuleArea(_) | SchItem::Text(_) | SchItem::TextBox(_))) else {
             return Err(CommandError::argument("ids", format!("{id} is not a schematic symbol, sheet, rule area, text, or text box")));
         };
@@ -173,7 +171,7 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let sheet = unique.first().and_then(|&(doc, _)| current_sheet(design, doc)).map(|sheet| sheet.path.clone());
     let variant = design.schematic().variants.get_current_variant().to_string();
     let lacks = |&(doc, id): &(DocId, Kiid)| {
-        let Some(mut item) = design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned() else { return false };
+        let Some(mut item) = design.sch_item(doc, id).cloned() else { return false };
         match &item {
             SchItem::Symbol(symbol) => !symbol.get_attribute(variant_attribute, sheet.as_ref(), &variant),
             SchItem::Sheet(sch_sheet) => !sch_sheet.get_attribute(variant_attribute, sheet.as_ref(), &variant),
@@ -200,58 +198,46 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     Ok(())
 }
 
-pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
+fn escaped_reference_end(chars: &[char], at: usize) -> Option<usize> {
+    if !matches!(chars[at..], ['\\', '$' | '@', '{', ..]) {
+        return None;
+    }
+    let mut depth = 1;
+    let mut end = at + 3;
+    while end < chars.len() && depth > 0 {
+        match chars[end] {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        end += 1;
+    }
+    Some(end)
+}
+
+fn reference_resolver(design: &Design) -> TextResolver<'_> {
+    let mut resolver = TextResolver::new(design.schematic(), Vec::new(), design.text_vars.clone());
+    resolver.subpart_id_separator = design.annotation.subpart_id_separator;
+    resolver.subpart_first_id = design.annotation.subpart_first_id;
+    resolver
+}
+
+fn rewrite_references(source: &str, token_end: fn(&[char], usize) -> usize, rewrite: impl Fn(&str) -> Option<String>) -> String {
     let chars: Vec<char> = source.chars().collect();
-    let len = chars.len();
     let mut out = String::new();
     let mut i = 0;
-    while i < len {
-        if chars[i] == '\\' && i + 2 < len && chars[i + 2] == '{' && (chars[i + 1] == '$' || chars[i + 1] == '@') {
-            out.extend(&chars[i..i + 3]);
-            i += 3;
-            let mut depth = 1;
-            while i < len && depth > 0 {
-                if chars[i] == '{' {
-                    depth += 1;
-                } else if chars[i] == '}' {
-                    depth -= 1;
-                }
-                out.push(chars[i]);
-                i += 1;
-            }
+    while i < chars.len() {
+        if let Some(end) = escaped_reference_end(&chars, i) {
+            out.extend(&chars[i..end]);
+            i = end;
             continue;
         }
-        if chars[i] == '$' && i + 1 < len && chars[i + 1] == '{' {
-            let mut token = String::new();
-            let mut is_cross_ref = false;
-            let mut nesting = 0;
-            i += 2;
-            while i < len {
-                if chars[i] == '{' && matches!(chars[i - 1], '_' | '^' | '~') {
-                    nesting += 1;
-                }
-                if chars[i] == '}' {
-                    nesting -= 1;
-                    if nesting < 0 {
-                        break;
-                    }
-                }
-                if chars[i] == ':' {
-                    is_cross_ref = true;
-                }
-                token.push(chars[i]);
-                i += 1;
-            }
-            if is_cross_ref {
-                let (reference, remainder) = token.split_once(':').unwrap_or((token.as_str(), ""));
-                if let Some(path) = symbol_path_of_reference(design, reference) {
-                    token = format!("{}:{remainder}", path.as_string());
-                }
-            }
-            out.push_str("${");
-            out.push_str(&token);
-            out.push('}');
-            i += 1;
+        if chars[i..].starts_with(&['$', '{']) {
+            let end = token_end(&chars, i + 2);
+            let token: String = chars[i + 2..end].iter().collect();
+            let rewritten = token.split_once(':').and_then(|(target, remainder)| Some(format!("{}:{remainder}", rewrite(target)?)));
+            out.push_str(&format!("${{{}}}", rewritten.unwrap_or(token)));
+            i = end + 1;
             continue;
         }
         out.push(chars[i]);
@@ -260,75 +246,42 @@ pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     out
 }
 
+pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
+    let nested_end = |chars: &[char], start: usize| {
+        let mut nesting = 0;
+        for i in start..chars.len() {
+            match chars[i] {
+                '{' if matches!(chars[i - 1], '_' | '^' | '~') => nesting += 1,
+                '}' if nesting == 0 => return i,
+                '}' => nesting -= 1,
+                _ => {}
+            }
+        }
+        chars.len()
+    };
+    rewrite_references(source, nested_end, |reference| Some(symbol_path_of_reference(design, reference)?.as_string()))
+}
+
 pub fn convert_kiids_to_refs(design: &Design, source: &str) -> String {
-    let chars: Vec<char> = source.chars().collect();
-    let len = chars.len();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < len {
-        if chars[i] == '\\' && i + 2 < len && chars[i + 2] == '{' && (chars[i + 1] == '$' || chars[i + 1] == '@') {
-            out.extend(&chars[i..i + 3]);
-            i += 3;
-            let mut depth = 1;
-            while i < len && depth > 0 {
-                if chars[i] == '{' {
-                    depth += 1;
-                } else if chars[i] == '}' {
-                    depth -= 1;
-                }
-                out.push(chars[i]);
-                i += 1;
-            }
-            continue;
-        }
-        if chars[i] == '$' && i + 1 < len && chars[i + 1] == '{' {
-            i += 2;
-            let start = i;
-            while i < len && chars[i] != '}' {
-                i += 1;
-            }
-            let mut token: String = chars[start..i].iter().collect();
-            if let Some((path, remainder)) = token.split_once(':') {
-                if let Some(reference) = symbol_reference_of_path(design, path) {
-                    token = format!("{reference}:{remainder}");
-                }
-            }
-            out.push_str("${");
-            out.push_str(&token);
-            out.push('}');
-            i += 1;
-            continue;
-        }
-        out.push(chars[i]);
-        i += 1;
-    }
-    out
+    let first_end = |chars: &[char], start: usize| (start..chars.len()).find(|&i| chars[i] == '}').unwrap_or(chars.len());
+    rewrite_references(source, first_end, |path| symbol_reference_of_path(design, path))
 }
 
 fn symbol_reference_of_path(design: &Design, text: &str) -> Option<String> {
     let schematic = design.schematic();
     let path = crate::sch::common::KiidPath::parse(text);
     let (&uuid, parent) = path.0.split_last()?;
-    let holds = |sheet: usize| schematic.screens[schematic.hierarchy[sheet].screen].screen.items.iter().any(|item| matches!(item, SchItem::Symbol(symbol) if symbol.uuid == uuid));
+    let symbol_at = |sheet: usize| placed_symbol(&schematic.screens[schematic.hierarchy[sheet].screen].screen, uuid);
+    let holds = |sheet: usize| symbol_at(sheet).is_some();
     let sheet = (0..schematic.hierarchy.len())
         .find(|&sheet| !parent.is_empty() && schematic.hierarchy[sheet].path.0 == parent && holds(sheet))
         .or_else(|| (0..schematic.hierarchy.len()).find(|&sheet| holds(sheet)))?;
-    let screen = schematic.hierarchy[sheet].screen;
-    let symbol = schematic.screens[screen].screen.items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) if symbol.uuid == uuid => Some(symbol),
-        _ => None,
-    })?;
-    let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
-    resolver.subpart_id_separator = design.annotation.subpart_id_separator;
-    resolver.subpart_first_id = design.annotation.subpart_first_id;
-    Some(resolver.symbol_ref(screen, symbol, sheet, true))
+    Some(reference_resolver(design).symbol_ref(schematic.hierarchy[sheet].screen, symbol_at(sheet)?, sheet, true))
 }
 
 fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::sch::common::KiidPath> {
     let schematic = design.schematic();
-    let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
-    resolver.subpart_id_separator = design.annotation.subpart_id_separator;
-    resolver.subpart_first_id = design.annotation.subpart_first_id;
+    let resolver = reference_resolver(design);
     for (sheet, path) in schematic.hierarchy.iter().enumerate() {
         let screen = &schematic.screens[path.screen].screen;
         for item in &screen.items {
@@ -418,10 +371,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let doc = commit.find(id)?;
     let design = commit.design();
-    let found = match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
+    let found = design.sch_item(doc, id).cloned();
     let Some((mut item, parent)) = found.and_then(|item| field_parent(&item).map(|parent| (item, parent))) else {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol, sheet, or label")));
     };

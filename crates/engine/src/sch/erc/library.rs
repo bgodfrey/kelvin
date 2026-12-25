@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::core::sch_find::wildcard_matches;
 use crate::project::env_vars::Environment;
 use crate::library::tables::{add_common_settings, configured_rows};
 use crate::library::{LibraryKind, LibraryRow};
@@ -224,24 +225,7 @@ impl Erc<'_, '_> {
 
 pub(crate) fn wildcard_match(text: &str, pattern: &str) -> bool {
     let (text, pattern): (Vec<char>, Vec<char>) = (text.chars().collect(), pattern.chars().collect());
-    let (mut t, mut p) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while t < text.len() {
-        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
-            t += 1;
-            p += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
-            star = Some((p, t));
-            p += 1;
-        } else if let Some((star_p, star_t)) = star {
-            p = star_p + 1;
-            t = star_t + 1;
-            star = Some((star_p, star_t + 1));
-        } else {
-            return false;
-        }
-    }
-    pattern[p..].iter().all(|&c| c == '*')
+    wildcard_matches(&text, &pattern)
 }
 
 fn wx_join_escape(item: &str, separator: char) -> String {

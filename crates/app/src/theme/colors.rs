@@ -11,15 +11,6 @@ pub enum Appearance {
 }
 
 impl Appearance {
-    pub const ALL: [Appearance; 2] = [Appearance::Porcelain, Appearance::Cold];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Appearance::Porcelain => "Light",
-            Appearance::Cold => "Dark",
-        }
-    }
-
     pub fn colors(self) -> Colors {
         match self {
             Appearance::Porcelain => Colors::porcelain(),

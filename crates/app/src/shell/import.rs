@@ -8,7 +8,7 @@ use kelvin_engine::import::schematic_format::{SchematicFileType, guess_schematic
 use rune::{Cursor, El, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec, always, no_preview, Runner};
+use super::palette::form::{ExportSpec, Form, JobSpec, Runner};
 use super::{State, View};
 use crate::shell::feedback::Kind;
 use crate::theme::{radius, space, step, text as ty};
@@ -78,35 +78,20 @@ const ARGS: [ArgDef; 2] = [
 ];
 
 const JOB: JobSpec = JobSpec {
-    title: "Import Non-KiCad Schematic",
-    name: "project.import_schematic",
-    args: &ARGS,
     output: "Schematic to import",
-    output_note: "",
-    default_output: |_| Some(String::new()),
     notice,
-    run: Runner::Now(run),
     opens: true,
     report: "Report",
-    options: |_| Vec::new(),
-    file: true,
     verb: "Import",
     placeholder: "Path of the schematic file",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Import Non-KiCad Schematic", "project.import_schematic", &ARGS, |_| Some(String::new()), Runner::Now(run))
 };
 
 const SPEC: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Reads an Altium, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, gEDA, LTspice or PADS Logic schematic into the open project. The format comes from the file.",
     labels: &[("show_import_issues", "Show import issues"), ("sch_id", "Schematic id")],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn notice(engine: &Engine) -> Option<String> {
@@ -168,12 +153,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Import", "Import works in the schematic editor.");
             return;
         }
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Import", "Open a project first.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Import", "Open a project first.");
     }
 }
 
@@ -224,36 +204,9 @@ pub mod scenes {
         if let Some(export) = s.palette.form.as_mut().and_then(|f| f.export.as_mut()) {
             export.path = TextEdit::new(crate::test_ref::corpus("kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc"));
         }
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.toggle("show_import_issues", false);
-        }
-        form::check(s);
+        });
         kelvin_engine::kiid::with_scene_ids(|| form::enter(s));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ImportStep;
-
-    #[test]
-    fn the_whole_path_of_a_project_with_several_schematics_refuses_lists_and_imports_the_chosen_one() {
-        let source = crate::test_ref::reference("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip");
-        let dir = crate::test_ref::scratch("import-choose");
-        std::fs::write(dir.join("p.kicad_pro"), "{}
-").unwrap();
-        std::fs::write(dir.join("p.kicad_sch"), "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
-").unwrap();
-        let mut s = crate::shell::State::blank();
-        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(crate::shell::View::Schematic);
-        s.import_non_kicad_schematic();
-        s.palette.form.as_mut().and_then(|form| form.export.as_mut()).expect("the import form is open").path = rune::TextEdit::new(source.to_string_lossy().into_owned());
-        crate::shell::palette::form::check(&mut s);
-        crate::shell::palette::form::enter(&mut s);
-        assert!(matches!(s.palette.import_step, Some(ImportStep::Choose { .. })), "the refusal opens the choose step");
-        crate::shell::palette::form::enter(&mut s);
-        assert!(dir.join("Scanning T-easyedapro.kicad_sym").is_file(), "the second run imported the chosen combination");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

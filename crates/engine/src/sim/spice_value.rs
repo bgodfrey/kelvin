@@ -84,16 +84,9 @@ fn spice_prefix(prefix: i32) -> &'static str {
 
 fn si_prefix(prefix: i32) -> &'static str {
     match prefix {
-        PFX_FEMTO => "f",
-        PFX_PICO => "p",
-        PFX_NANO => "n",
-        PFX_MICRO => "u",
-        PFX_MILI => "m",
         PFX_KILO => "K",
         PFX_MEGA => "M",
-        PFX_GIGA => "G",
-        PFX_TERA => "T",
-        _ => "",
+        _ => spice_prefix(prefix),
     }
 }
 

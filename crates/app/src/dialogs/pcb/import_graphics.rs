@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, on};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, given, on, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_import::{self, ImportDraft};
@@ -42,24 +42,17 @@ static CONTROLS: [Control; 14] = [
 ];
 
 pub static IMPORT_GRAPHICS: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Import Graphics",
     command: "board.import_graphics",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
     key: |_| "Import Graphics".to_owned(),
-    check: no_check,
     apply: "Import",
     buttons: &[Button { label: "Centre position", press: centre_position }],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn board_centre(s: &State) -> (i64, i64) {
@@ -85,7 +78,7 @@ fn is_dxf(values: &Values) -> bool {
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {
-        "x" | "y" => values.get("placement").and_then(Value::as_str) == Some("position"),
+        "x" | "y" => text(values, "placement") == "position",
         "tolerance" => on(values, "fix_discontinuities"),
         "units" | "line_width" => is_dxf(values),
         "recent" => false,
@@ -114,11 +107,7 @@ fn load(s: &State, form: &mut Form) {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    for name in ["file", "scale", "units", "group", "fix_discontinuities", "tolerance"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.to_owned(), value.clone());
-        }
-    }
+    args.extend(given(values, ["file", "scale", "units", "group", "fix_discontinuities", "tolerance"]));
     if let Some(nm) = values.get("line_width").and_then(Value::as_i64) {
         args.insert("line_width".to_owned(), json!(nm as f64 / 1e6));
     }
@@ -129,7 +118,7 @@ fn args(values: &Values, form: &Form) -> Values {
     if let Some(layer) = chosen.or_else(|| form.import.as_ref().map(|draft| draft.active_layer.clone())) {
         args.insert("layer".to_owned(), json!(layer));
     }
-    if values.get("placement").and_then(Value::as_str) == Some("position") {
+    if text(values, "placement") == "position" {
         let nm = |name: &str| values.get(name).and_then(Value::as_i64).unwrap_or(0);
         args.insert("origin".to_owned(), json!([nm("x"), nm("y")]));
     }

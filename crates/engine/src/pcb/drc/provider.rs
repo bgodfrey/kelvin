@@ -11,6 +11,7 @@ use crate::geom::eda_angle::EdaAngle;
 use crate::kiid::Kiid;
 use crate::geom::shape::ShapeRef;
 use crate::geom::vector2d::V2;
+use crate::libeval::drc_rule::Severity;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::properties::units::{message_text_from_value, string_from_value};
@@ -72,6 +73,12 @@ pub struct DrcRun<'a> {
     parallel_unit: bool,
     ordered_run: bool,
     used_codes: [AtomicU64; 2],
+}
+
+pub struct OutOfRange {
+    pub bound: &'static str,
+    pub limit: i32,
+    pub source: String,
 }
 
 const _: () = assert!(std::mem::size_of::<ErrorLimits>() / std::mem::size_of::<i32>() <= 128);
@@ -323,6 +330,25 @@ impl<'a> DrcRun<'a> {
         }
         let (mut a, mut b) = (V2::ZERO, V2::ZERO);
         first.nearest_points(&second, &mut a, &mut b).then_some((a, b))
+    }
+
+    pub fn out_of_range(&self, constraint: &Constraint, actual: i32) -> Option<OutOfRange> {
+        if constraint.severity(self.engine) == Severity::Ignore {
+            return None;
+        }
+        let value = &constraint.value;
+        let below = value.has_min() && actual < value.min();
+        let above = value.has_max() && actual > value.max();
+        if !below && !above {
+            return None;
+        }
+        let source = if below && constraint.implicit_min { "board setup constraints".to_string() } else { constraint.name(self.engine) };
+        Some(OutOfRange { bound: if below { "min" } else { "max" }, limit: if above { value.max() } else { value.min() }, source })
+    }
+
+    pub fn out_of_range_detail(&self, constraint: &Constraint, what: &str, actual: i32) -> Option<String> {
+        let OutOfRange { bound, limit, source } = self.out_of_range(constraint, actual)?;
+        Some(self.format_msg(&format!("(%s {bound} {what} %s; actual %s)"), &source, limit as f64, actual as f64))
     }
 
     pub fn violating_rule(&self, constraint: &Constraint) -> Option<ViolatingRule> {

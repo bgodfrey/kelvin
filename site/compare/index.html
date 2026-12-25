@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Compare PCB editors and file formats | Kelvin</title>
+    <meta name="description" content="Find your PCB or schematic by extension. Compare Kelvin with KiCad, Altium Designer, EAGLE, EasyEDA and more. See which files to bring and what to check." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>Compare PCB editors</h1>
+      <p class="doc-lead">Kelvin opens and saves KiCad 10 projects directly. For other editors, import a board or schematic and save a new copy in KiCad format.</p>
+      <div class="format-search">
+        <label for="format-filter">Find an editor or file</label>
+        <input id="format-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Try Altium, .brd or sensor.sch" aria-controls="editors" class="ph-no-capture" />
+        <output for="format-filter" aria-live="polite"></output>
+      </div>
+      <ul id="editors">
+        <li><a href="/kicad/"><strong>KiCad 10</strong><code>.kicad_pro .kicad_pcb .kicad_sch</code><span>Open the project in either editor. Compare checks and files after saving.</span></a></li>
+        <li><a href="/compare/allegro/"><strong>Cadence Allegro</strong><code>.brd</code><span>Start with a binary board and the stackup from the same revision.</span></a></li>
+        <li><a href="/compare/altium-designer/"><strong>Altium Designer</strong><code>.PcbDoc .SchDoc</code><span>Bring the layout and schematic sheets from a single project revision.</span></a></li>
+        <li><a href="/compare/cadstar/"><strong>Zuken CADSTAR</strong><code>.cpa .csa</code><span>Ask for a PCB archive and a schematic archive.</span></a></li>
+        <li><a href="/compare/circuitmaker/"><strong>CircuitMaker</strong><code>.CMPcbDoc</code><span>Take a local copy of the board from a shared project.</span></a></li>
+        <li><a href="/compare/circuitstudio/"><strong>CircuitStudio</strong><code>.CSPcbDoc</code><span>Recover the PCB layout from a CircuitStudio project folder.</span></a></li>
+        <li><a href="/compare/eagle/"><strong>Autodesk EAGLE</strong><code>.brd .sch</code><span>Check for XML and match the board with its schematic.</span></a></li>
+        <li><a href="/compare/easyeda/" data-alias="EasyEDA Standard EasyEDA Std JLCEDA"><strong>EasyEDA</strong><code>.json .zip</code><span>Export EasyEDA Standard or JLCEDA source files for offline editing.</span></a></li>
+        <li><a href="/compare/easyeda-pro/" data-alias="JLCEDA Pro"><strong>EasyEDA Pro</strong><code>.epro .zip</code><span>Use a Pro project archive for the board and schematic.</span></a></li>
+        <li><a href="/compare/fabmaster/"><strong>Fabmaster</strong><code>.fab .txt</code><span>Identify a manufacturing export and check component placement.</span></a></li>
+        <li><a href="/compare/geda/" data-alias="Lepton EDA gschem"><strong>gEDA</strong><code>.pcb .sch</code><span>Move a gEDA or Lepton EDA design with its symbol references.</span></a></li>
+        <li><a href="/compare/ltspice/" data-alias="Analog Devices"><strong>LTspice</strong><code>.asc</code><span>Start with a circuit schematic and assign physical footprints.</span></a></li>
+        <li><a href="/compare/p-cad/"><strong>P-CAD</strong><code>.pcb</code><span>Look for the ACCEL_ASCII header on a legacy board.</span></a></li>
+        <li><a href="/compare/pads/" data-alias="Siemens Mentor Graphics PADS Logic Layout"><strong>Siemens PADS</strong><code>.asc .txt</code><span>Use Layout ASCII for the board and Logic text for the schematic.</span></a></li>
+        <li><a href="/compare/solidworks-pcb/"><strong>SOLIDWORKS PCB</strong><code>.SWPcbDoc</code><span>Check the recovered outline and mounting holes against the enclosure.</span></a></li>
+      </ul>
+      <p id="format-empty" hidden>Try the name of the original editor or check the <a href="/manual/from-kicad-and-altium/#files-by-editor">board and schematic file list</a>.</p>
+      <h2 id="same-extension">Which editor made this file?</h2>
+      <p>Two editors can use the same extension. If you have a text file, read its first few lines without saving. For a binary file or an archive, ask the sender for the application and version.</p>
+      <ul class="dots">
+        <li><strong>.brd and .sch</strong> files with an <code>&lt;eagle</code> element are EAGLE XML. Allegro uses binary <code>.brd</code> boards. A gEDA schematic often starts with a <code>v</code> and a date. Older KiCad projects can also use these extensions.</li>
+        <li><strong>.asc</strong> can be a PADS board or an LTspice schematic. Look for a PADS header or LTspice lines such as <code>Version 4</code> and <code>SHEET</code>.</li>
+        <li><strong>.pcb</strong> can contain a gEDA layout with a <code>PCB[</code> record or an ASCII P-CAD design starting with <code>ACCEL_ASCII</code>.</li>
+        <li><strong>.txt</strong> needs a specific export. PADS Logic describes a schematic. Fabmaster describes the physical board.</li>
+        <li><strong>.zip</strong> can hold an EasyEDA Standard backup or a Pro project. Ask which edition exported it.</li>
+      </ul>
+      <h2 id="switch">Can I switch back?</h2>
+      <p>You can reopen a native KiCad 10 project in KiCad. For every other format here, keep the source project in its original editor. Kelvin saves your edits to KiCad files, so decide which copy your team will maintain before the next revision.</p>
+      <p><a href="/#download">Download Kelvin</a> or follow the <a href="/manual/from-kicad-and-altium/#import-a-board-or-schematic">import instructions</a>. The <a href="/pricing/">editor is free</a> and works offline.</p>
+    </main>
+  </body>
+</html>

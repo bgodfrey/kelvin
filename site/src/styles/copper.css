@@ -1,0 +1,329 @@
+.slab:not(.is-lit) {
+  visibility: hidden;
+}
+:where(#everything) .lead a {
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 0.91em;
+  margin-left: 0.2em;
+}
+.file-exchange {
+  --pitch: clamp(44px, 5.15vw, 74px);
+  --wires: calc(9.6 * var(--pitch));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--wires) minmax(0, 1fr);
+  margin-block: clamp(36px, 4.2vw, 58px);
+}
+.file-art {
+  position: relative;
+  width: 100%;
+  grid-area: 1/2;
+  aspect-ratio: 960/700;
+  align-self: end;
+  display: grid;
+  place-items: center;
+}
+.file-art canvas,
+.signature canvas {
+  display: block;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.file-art canvas {
+  mask-image:
+    linear-gradient(transparent, #000 2% 98%, transparent),
+    linear-gradient(90deg, transparent, #000 1% 99%, transparent);
+  mask-composite: intersect;
+}
+.signature canvas {
+  mask-image: linear-gradient(transparent, #000 4% 96%, transparent);
+}
+.file-art svg {
+  width: 25%;
+  height: auto;
+}
+.file-art:has(.is-lit) svg {
+  visibility: hidden;
+}
+@supports (mask-mode: luminance) {
+  .file-art svg {
+    display: none;
+  }
+  .file-art:not(:has(.is-lit))::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #c9744a;
+    mask: url('/slabs/everything/mask.webp') left top / 125% auto no-repeat;
+    mask-mode: luminance;
+  }
+}
+.file-exchange ul {
+  grid-area: 1/1/2/-1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: repeat(7, var(--pitch));
+  grid-auto-flow: column;
+  pointer-events: none;
+  align-self: end;
+}
+.file-exchange li {
+  grid-column: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  gap: 4px;
+  font-size: clamp(16px, 1.56vw, 23px);
+  font-weight: 520;
+  letter-spacing: -0.032em;
+  line-height: 1.18;
+  white-space: nowrap;
+  pointer-events: auto;
+  padding-inline: 0.37em;
+}
+.file-exchange li:nth-child(-n + 7) {
+  grid-column: 1;
+  align-items: end;
+}
+.editor-link:hover,
+.editor-link:focus-visible {
+  color: var(--copper);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+#everything code {
+  font: 450 clamp(13px, 1.07vw, 16px)/1.2 var(--mono);
+  letter-spacing: -0.035em;
+  color: var(--ink-2);
+}
+.native-files,
+.native-files ul {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px clamp(14px, 2.1vw, 32px);
+}
+.native-files {
+  padding-top: 24px;
+  border-top: 1px solid var(--hair);
+  font-size: var(--small);
+}
+.native-files h3 {
+  font-size: 1em;
+  font-weight: 550;
+  text-wrap: balance;
+}
+.native-files ul {
+  flex-wrap: wrap;
+}
+.native-files a,
+.native-files h3 {
+  flex: none;
+}
+@media (max-width: 1024px) {
+  .native-files {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 16px;
+  }
+  .native-files ul {
+    grid-column: 1/-1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 800px) {
+  .file-exchange {
+    --pitch: clamp(45px, 12.8vw, 66px);
+    --wires: calc(var(--pitch) * 1.8);
+    margin-block: 30px 32px;
+  }
+  .file-art {
+    aspect-ratio: 180/800;
+  }
+  .file-art svg {
+    align-self: start;
+    width: 93%;
+  }
+  .file-art:not(:has(.is-lit))::before {
+    mask-position: right top;
+    mask-size: auto 100%;
+  }
+  .file-exchange li {
+    font-size: clamp(14px, 4.1vw, 22px);
+    gap: 3px;
+  }
+  #everything code {
+    font-size: clamp(12px, 3.22vw, 14px);
+  }
+}
+@media (max-width: 520px) {
+  .file-exchange {
+    margin-inline: calc(8px - var(--gutter));
+  }
+  .native-files {
+    padding-top: 18px;
+    font-size: 15px;
+  }
+  .native-files ul {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px 12px;
+  }
+}
+.download {
+  position: relative;
+  text-align: center;
+  padding-top: clamp(16px, 2vw, 40px);
+}
+.signature {
+  position: relative;
+  aspect-ratio: 1600/264;
+  width: 100%;
+  display: grid;
+  place-items: center;
+}
+.signature svg {
+  width: 55%;
+  height: auto;
+  transform: translateY(-6%);
+}
+.signature:has(.is-lit) svg {
+  visibility: hidden;
+}
+.builds {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--gutter);
+  margin-top: 32px;
+  gap: 26px;
+  font-size: clamp(18px, 1.5vw, 24px);
+  letter-spacing: -0.02em;
+}
+.builds .btn {
+  font-size: 1.04em;
+  gap: 0.65em;
+  min-height: 3.1em;
+  padding: 0.7em 1.7em;
+}
+.builds .ico {
+  width: 1.25em;
+  height: 1.25em;
+}
+.builds small {
+  font-size: 0.72em;
+  display: block;
+  margin-top: 4px;
+  opacity: 0.78;
+  font-weight: 430;
+}
+.builds a {
+  text-align: left;
+}
+.alternative,
+.resources {
+  justify-content: center;
+  row-gap: 16px;
+}
+.os {
+  display: flex;
+  align-items: center;
+  gap: 0.62em;
+  line-height: 1.1;
+  font-weight: 520;
+  padding-block: 8px;
+}
+.os small {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.resources {
+  font-size: clamp(17px, 1.42vw, 23px);
+  font-weight: 490;
+  margin-top: 4px;
+}
+.resources a {
+  padding-block: 6px;
+}
+.builds .fine {
+  min-height: 1.6em;
+  max-width: 50em;
+}
+.legal {
+  margin: 0 var(--gutter);
+  padding: 32px 0;
+  border-top: 1px solid var(--hair);
+}
+.legal-guides {
+  font-size: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .os:hover,
+  .resources a:hover,
+  .legal-guides a:hover {
+    color: var(--accent);
+  }
+}
+@media (max-width: 719px) {
+  .signature {
+    aspect-ratio: 1110/264;
+  }
+  .signature svg {
+    width: 79%;
+  }
+  .builds {
+    gap: 22px;
+    margin-top: 22px;
+  }
+  .builds .fine {
+    font-size: 14px;
+  }
+  .alternative {
+    gap: 10px 26px;
+  }
+  .alternative:has(:nth-child(3)) {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .alternative:has(:nth-child(3)) .os {
+    display: grid;
+    grid-template-rows: 26px auto;
+    justify-items: center;
+    gap: 10px;
+    font-size: 16px;
+    align-self: start;
+    text-align: center;
+  }
+  .alternative:has(:nth-child(3)) .os small {
+    max-width: 8em;
+    line-height: 1.3;
+    font-size: 12px;
+  }
+  .resources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 24px;
+    width: 100%;
+    max-width: 390px;
+  }
+  .resources a:nth-child(odd) {
+    text-align: right;
+  }
+  .legal-guides {
+    gap: 8px 16px;
+  }
+}
+@media (max-width: 380px) {
+  .builds {
+    font-size: 16px;
+  }
+  .resources {
+    font-size: 15px;
+    column-gap: 16px;
+  }
+}

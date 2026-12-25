@@ -127,7 +127,7 @@ pub(super) fn selected_table(commit: &Commit, args: &Args) -> Result<(DocId, Tab
     let not_cells = || CommandError::argument("ids", "select cells of a table".to_string());
     let Some(Err(CommandError::InsideItem { parent, .. })) = ids.first().map(|id| design.find_one(*id)) else { return Err(not_cells()) };
     let (doc @ DocId::Screen(_), _) = design.find_one(parent)? else { return Err(not_cells()) };
-    let Some(SchItem::Table(table)) = design.screen(doc).items.iter().find(|item| item.uuid() == parent) else { return Err(not_cells()) };
+    let Some(SchItem::Table(table)) = design.sch_item(doc, parent) else { return Err(not_cells()) };
     let mut cells = Vec::new();
     for id in ids {
         let Some(at) = table.cells.iter().position(|cell| cell.uuid == *id) else {
@@ -256,6 +256,16 @@ fn insert_column(table: &mut Table, column: usize, after: bool) -> Result<(), Co
     Ok(())
 }
 
+pub(super) fn old_index(line: usize, deleted: &[usize]) -> usize {
+    let mut old = line;
+    for &gone in deleted {
+        if gone <= old {
+            old += 1;
+        }
+    }
+    old
+}
+
 fn delete_lines(commit: &mut Commit, args: &Args, by_row: bool) -> Result<(), CommandError> {
     let (doc, table, selected) = selected_table(commit, args)?;
     let selected: BTreeSet<usize> = selected.into_iter().collect();
@@ -273,24 +283,15 @@ fn delete_lines(commit: &mut Commit, args: &Args, by_row: bool) -> Result<(), Co
         at += 1;
         !deleted.contains(&line_of(at - 1))
     });
-    let old_index = |line: usize| {
-        let mut old = line;
-        for &gone in &deleted {
-            if gone <= old {
-                old += 1;
-            }
-        }
-        old
-    };
     if by_row {
         for row in 0..rows(&edited) {
-            let kept = table.row_heights.get(&(old_index(row) as i32)).copied().unwrap_or(0);
+            let kept = table.row_heights.get(&(old_index(row, &deleted) as i32)).copied().unwrap_or(0);
             set_row_height(&mut edited, row, kept);
         }
     } else {
         edited.column_count -= deleted.len() as i32;
         for column in 0..self::columns(&edited) {
-            let kept = table.column_widths.get(&(old_index(column) as i32)).copied().unwrap_or(0);
+            let kept = table.column_widths.get(&(old_index(column, &deleted) as i32)).copied().unwrap_or(0);
             set_column_width(&mut edited, column, kept);
         }
     }
@@ -370,13 +371,10 @@ fn csv_field(text: &str) -> String {
     if text.contains([',', '"', '\n']) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text.to_string() }
 }
 
-fn export_table_csv(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let (doc, table, _) = selected_table(commit, args)?;
-    let columns = columns(&table);
-    let work = Work::new(commit.design(), doc);
+pub(super) fn save_csv(args: &Args, rows: Vec<Vec<String>>) -> Result<(), CommandError> {
     let mut text = String::new();
-    for row in table.cells.chunks(columns) {
-        let fields: Vec<String> = row.iter().map(|cell| csv_field(&work.text(&cell.text.text))).collect();
+    for row in rows {
+        let fields: Vec<String> = row.iter().map(|field| csv_field(field)).collect();
         text.push_str(&fields.join(","));
         text.push('\n');
     }
@@ -385,4 +383,12 @@ fn export_table_csv(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         path.push_str(".csv");
     }
     std::fs::write(&path, text).map_err(|_| CommandError::Refused(format!("Failed to open file: {path}")))
+}
+
+fn export_table_csv(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (doc, table, _) = selected_table(commit, args)?;
+    let columns = columns(&table);
+    let work = Work::new(commit.design(), doc);
+    let rows = table.cells.chunks(columns).map(|row| row.iter().map(|cell| work.text(&cell.text.text)).collect()).collect();
+    save_csv(args, rows)
 }

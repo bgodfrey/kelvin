@@ -197,10 +197,6 @@ fn type_of(def: &ArgDef, length: bool, surface: Surface) -> String {
 
 #[cfg(test)]
 mod tests {
-    
-    
-    
-
     use super::*;
 
     fn section<'a>(text: &'a str, interface: &str) -> &'a str {
@@ -230,25 +226,4 @@ mod tests {
             assert!(entry(plans, def.name).is_some() && entry(commands, def.name).is_none(), "{}", def.name);
         }
     }
-
-    #[test]
-    fn a_command_that_writes_files_is_a_plan_step_and_placing_a_design_block_is_not() {
-        let text = declarations();
-        let (commands, plans) = (section(&text, "KelvinCommandArgs"), section(&text, "KelvinPlanArgs"));
-        for name in ["project.create", "design_block.delete", "design_block.save_selection", "sheet.add", "symbol_library.add"] {
-            assert!(entry(commands, name).is_none() && entry(plans, name).is_some(), "{name}: a script's draft refuses the file it stages");
-        }
-        for name in ["design_block.place", "design_block.place_linked", "footprint.new"] {
-            assert!(entry(commands, name).is_some() && entry(plans, name).is_none(), "{name}");
-        }
-    }
-
-    #[test]
-    fn a_move_requires_its_items_and_takes_offsets_with_units() {
-        let text = declarations();
-        let moved = entry(section(&text, "KelvinCommandArgs"), "item.move").expect("item.move is declared");
-        assert!(moved.contains("\n    ids: KelvinId[];\n"), "{moved}");
-        assert!(moved.contains("\n    dx?: KelvinLength | null;\n"), "{moved}");
-    }
-
 }

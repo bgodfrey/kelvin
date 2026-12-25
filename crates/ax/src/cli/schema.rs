@@ -1,5 +1,4 @@
-
-use serde_json::{Map, Number, Value, json};
+use serde_json::Value;
 
 use crate::cli::argparse::{Action, Arg, Command, Kind};
 use crate::cli::common::{ERR_ARGS, Failure};
@@ -16,50 +15,6 @@ fn find<'a>(root: &'a Command, path: &[&str]) -> Option<&'a Command> {
 
 fn is_listed(arg: &Arg) -> bool {
     !arg.names.contains(&"--help") && !arg.names.contains(&"--version")
-}
-
-fn property(arg: &Arg) -> Value {
-    let mut schema = Map::new();
-    let (kind, default) = match &arg.kind {
-        Kind::Flag => ("boolean", Some(Value::Bool(false))),
-        Kind::Bool(default) => ("boolean", Some(Value::Bool(*default))),
-        Kind::Str(default) => ("string", Some(Value::String((*default).to_string()))),
-        Kind::Int(default) => ("integer", Some(Value::from(*default))),
-        Kind::Float(default) => ("number", Number::from_f64(*default).map(Value::Number)),
-        Kind::List => ("array", Some(Value::Array(Vec::new()))),
-        Kind::Required => ("string", None),
-    };
-    schema.insert("type".into(), Value::String(kind.into()));
-    if matches!(arg.kind, Kind::List) {
-        schema.insert("items".into(), json!({ "type": "string" }));
-    }
-    if !arg.help.is_empty() {
-        schema.insert("description".into(), Value::String(arg.help.clone()));
-    }
-    if let Some(choices) = &arg.choices {
-        schema.insert("enum".into(), choices.iter().cloned().map(Value::String).collect());
-    }
-    if let Some(default) = default {
-        schema.insert("default".into(), default);
-    }
-    Value::Object(schema)
-}
-
-pub fn command_schema(path: &[&str]) -> Option<Value> {
-    let root = tree();
-    let command = find(&root, path).filter(|command| matches!(command.action, Action::Job(_)))?;
-    let listed: Vec<&Arg> = command.arguments.iter().filter(|arg| is_listed(arg)).collect();
-    let properties: Map<String, Value> = listed.iter().map(|arg| (property_name(arg), property(arg))).collect();
-    let required: Vec<Value> = listed.iter().filter(|arg| arg.positional).map(|arg| Value::String(property_name(arg))).collect();
-    Some(json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": format!("{PROGRAM_NAME} {}", path.join(" ")),
-        "description": command.description,
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": false,
-    }))
 }
 
 fn mismatch(name: &str, expected: &str) -> Failure {

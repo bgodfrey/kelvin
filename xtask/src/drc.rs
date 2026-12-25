@@ -2,13 +2,15 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::pcb::drc::job::DrcBoard;
 use kelvin_engine::pcb::drc::registry::ported_codes;
 use serde_json::Value;
 
 use super::connectivity::{anchors, end_match, Match, Ours, Theirs};
+
+use crate::fs_util::{copy_folder_files, is_lock_file, kicad_ref, oracle_root};
 
 const SECTIONS: [&str; 3] = ["violations", "unconnected_items", "schematic_parity"];
 
@@ -229,14 +231,7 @@ pub(crate) fn report_differences(ours: &Value, theirs: &Value, board: &Path) -> 
 fn private_copy(board: &Path, work: &Path, copied: &mut Option<PathBuf>) -> PathBuf {
     let project_dir = board.parent().expect("a file has a parent");
     if copied.as_deref() != Some(project_dir) {
-        let _ = fs::remove_dir_all(work);
-        fs::create_dir_all(work).expect("create the work directory");
-        for entry in fs::read_dir(project_dir).expect("read the project directory").flatten() {
-            let path = entry.path();
-            if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
-                fs::copy(&path, work.join(entry.file_name())).expect("copy a project file");
-            }
-        }
+        copy_folder_files(board, work, |path| !is_lock_file(path));
         *copied = Some(project_dir.to_path_buf());
     }
     work.join(board.file_name().expect("a board file has a name"))
@@ -274,8 +269,8 @@ pub fn proof(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let runs: usize = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(3);
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
+    let ref_root = kicad_ref();
+    let oracle = oracle_root();
     let Some(path) = super::corpus(&["kicad_pcb"]).into_iter().find(|b| b.to_string_lossy().replace('\\', "/").contains(filter)) else {
         eprintln!("no corpus board matches {filter}");
         return ExitCode::FAILURE;
@@ -310,8 +305,7 @@ pub fn proof(args: &[&str]) -> ExitCode {
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("drc");
+    let oracle_root = oracle_root().join("drc");
     let listing_dir = super::tmp_root().join("drc-compare");
     let out_dir = super::tmp_root().join(super::run_name("drc-compare"));
     fs::create_dir_all(&listing_dir).expect("create the listing directory");
@@ -331,13 +325,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let (mut boards, mut missing, mut errors, mut ties, mut capped, mut variance) = (Vec::new(), 0, Vec::new(), 0, 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
     let mut copied = None;
-    for path in super::corpus(&["kicad_pcb"]) {
-        let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
-        let shown = relative.to_string_lossy().replace('\\', "/");
-        if filter.is_some_and(|f| !shown.contains(f)) {
-            continue;
-        }
-        let Ok(oracle) = fs::read_to_string(oracle_root.join(relative).with_extension("json")) else {
+    for (path, shown) in crate::corpus_cases(&["kicad_pcb"], filter) {
+        let Ok(oracle) = fs::read_to_string(oracle_root.join(&shown).with_extension("json")) else {
             missing += 1;
             continue;
         };
@@ -386,7 +375,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         ties += pair_co_located_ties(&path, &mut extra, &mut absent);
         capped += drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
         if !extra.is_empty() && !absent.is_empty() {
-            let runs = other_runs(&runs_root.join(relative).with_extension(""), &types, &stored);
+            let runs = other_runs(&runs_root.join(&shown).with_extension(""), &types, &stored);
             variance += pair_run_variance(&runs, &mut extra, &mut absent);
         }
         let differences =

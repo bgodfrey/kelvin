@@ -15,8 +15,7 @@ use crate::pcb::via_protection;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_edit::modify_via;
 use super::pcb_property::layer_by_name;
 use super::CommandError;
 
@@ -141,17 +140,13 @@ fn edit_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandE
                 set_item_property(commit, item.id, None, "Hole", &json!(drill))?;
             }
             if let (false, Some(mode)) = (by_class, rings) {
-                commit.modify(DocId::Board, item.id, |slot| {
-                    if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                        via.padstack.unconnected_layer_mode = mode;
-                    }
+                modify_via(commit, item.id, |via| {
+                    via.padstack.unconnected_layer_mode = mode;
                 })?;
             }
             if let (false, Some(preset)) = (by_class, args.opt_text("protection")) {
-                commit.modify(DocId::Board, item.id, |slot| {
-                    if let Item::Board(BoardItem::Track(BoardTrack::Via(via))) = slot {
-                        via_protection::set_via_configuration(via, preset);
-                    }
+                modify_via(commit, item.id, |via| {
+                    via_protection::set_via_configuration(via, preset);
                 })?;
             }
         } else {

@@ -2,6 +2,7 @@
 // eeschema/sch_screen.cpp (SCH_SCREEN::Append of a symbol), eeschema/schematic.cpp (FixupJunctionsAfterImport) and
 // common/page_info.cpp (SetWidthMils, SetHeightMils), for the schematic importers.
 
+use crate::drawing_sheet::PageSizeType;
 use crate::kiid::Kiid;
 use crate::sch::annotate::{ref_des_unannotated, set_ref};
 use crate::sch::common::{Color, KiidPath, LibId};
@@ -11,7 +12,7 @@ use crate::sch::field::{Field, FieldId};
 use crate::sch::items::Junction;
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::format::IU_PER_MILS;
-use crate::sch::screen::{PageType, SchItem, Screen};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 use crate::sch::wires::{buses_and_wires, needed_junctions};
 
@@ -130,13 +131,13 @@ pub fn set_page_size(screen: &mut Screen, width: i64, height: i64) -> (f64, f64)
     let (new_width, new_height) = (iu_to_mils(width), iu_to_mils(height));
     if new_width != width_mils {
         width_mils = new_width.max(10.0);
-        page.kind = PageType::User;
+        page.page_type = PageSizeType::User;
     }
     if new_height != height_mils {
         height_mils = new_height.max(10.0);
-        page.kind = PageType::User;
+        page.page_type = PageSizeType::User;
     }
-    if page.kind == PageType::User {
+    if page.page_type == PageSizeType::User {
         page.width_mils = width_mils;
         page.height_mils = height_mils;
         page.portrait = height_mils > width_mils;

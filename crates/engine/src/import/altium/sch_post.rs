@@ -49,10 +49,8 @@ fn walk_bus_line(items: &[SchItem], map: &HashMap<(i32, i32), Vec<usize>>, start
         }
         let line = bus_line_at(items, index);
         for (label_index, item) in items.iter().enumerate() {
-            if let SchItem::Label(label) = item {
-                if label.kind == LabelKind::Local && line_hit_test(line, label.text.pos, 0) {
-                    return Some(label_index);
-                }
+            if let SchItem::Label(label) = item && label.kind == LabelKind::Local && line_hit_test(line, label.text.pos, 0) {
+                return Some(label_index);
             }
         }
         let other_end = if start == line.start { line.end } else { line.start };
@@ -143,11 +141,9 @@ impl SchLoader<'_> {
 
         let mut bus_line_map: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
         for (index, item) in screen.items.iter().enumerate() {
-            if let SchItem::Line(line) = item {
-                if line.layer == LineLayer::Bus {
-                    bus_line_map.entry(point_key(line.start)).or_default().push(index);
-                    bus_line_map.entry(point_key(line.end)).or_default().push(index);
-                }
+            if let SchItem::Line(line) = item && line.layer == LineLayer::Bus {
+                bus_line_map.entry(point_key(line.start)).or_default().push(index);
+                bus_line_map.entry(point_key(line.end)).or_default().push(index);
             }
         }
 
@@ -199,12 +195,10 @@ impl SchLoader<'_> {
             let mut visited = HashSet::new();
             let label = walk_bus_line(&screen.items, &bus_line_map, pos, &mut visited);
             let mut has_label = false;
-            if let Some(label_index) = label {
-                if let SchItem::Label(label) = &mut screen.items[label_index] {
-                    has_label = true;
-                    if !label.text.text.starts_with('{') {
-                        label.text.text = format!("{}{{{}}}", label.text.text, harness.name);
-                    }
+            if let Some(label_index) = label && let SchItem::Label(label) = &mut screen.items[label_index] {
+                has_label = true;
+                if !label.text.text.starts_with('{') {
+                    label.text.text = format!("{}{{{}}}", label.text.text, harness.name);
                 }
             }
             if !has_label {
@@ -396,10 +390,8 @@ pub fn normalize_repeated_sheet_instances(schematic: &mut Schematic) {
 
         let mut base_page: i64 = 0;
         for sheet_path in &sheet_paths {
-            if let Ok(page) = live_page_number(schematic, sheet_path).trim().parse::<i64>() {
-                if page > 0 {
-                    base_page = if base_page == 0 { page } else { base_page.min(page) };
-                }
+            if let Ok(page) = live_page_number(schematic, sheet_path).trim().parse::<i64>() && page > 0 {
+                base_page = if base_page == 0 { page } else { base_page.min(page) };
             }
         }
         if base_page == 0 {

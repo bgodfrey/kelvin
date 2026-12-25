@@ -44,7 +44,7 @@ pub(super) fn holes(board: &Board, filter: &Filter) -> Vec<Candidate> {
                 continue;
             }
             let name = pad_label(footprint, index);
-            let referenced = filter.reference.as_ref().is_none_or(|glob| if glob.0.contains('.') { glob.matches(&name) } else { glob.matches(footprint.reference()) });
+            let referenced = filter.reference.as_ref().is_none_or(|glob| glob.names_pad(footprint, &name));
             let net = board.net_name(pad.net);
             if !referenced || filter.net.as_ref().is_some_and(|glob| !net_matches(glob, net)) {
                 continue;

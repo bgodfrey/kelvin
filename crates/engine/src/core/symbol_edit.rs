@@ -36,7 +36,6 @@ use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
-use crate::library::LibraryKind;
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
@@ -292,31 +291,17 @@ pub(super) fn symbol_in<'a>(lib: &'a SymbolLib, name: &str) -> Result<&'a LibSym
 
 fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
-    let given = Path::new(args.text("path"));
-    let file = if given.is_absolute() { given.to_path_buf() } else { design.dir.join(given) };
-    if file.extension().and_then(|extension| extension.to_str()) != Some("kicad_sym") {
-        return Err(CommandError::argument("path", "a symbol library file ends in .kicad_sym".to_string()));
-    }
-    let nickname = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
-    if nickname.is_empty() {
-        return Err(CommandError::argument("path", "the file has no name".to_string()));
-    }
-    if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
-        return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
-    }
+    let file = files::given_path(design, args);
+    let nickname = files::new_nickname(design, &file)?;
     let table = if args.text("table") == "global" {
-        design
-            .library_manager
-            .global_table_file(LibraryKind::Symbol)
-            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?
+        files::global_table(design)?
     } else {
         let Some(project) = commit.project() else {
             return Err(CommandError::Refused("a new library goes into the project's library table; open a project".to_string()));
         };
         project.path.with_file_name("sym-lib-table")
     };
-    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None };
-    commit.new_library(&nickname, file, lib, Some(table));
+    commit.new_library(&nickname, file, files::empty_library(), Some(table));
     Ok(())
 }
 
@@ -336,24 +321,11 @@ pub(in crate::core) fn normalize_path(file: &Path, project_dir: &Path) -> String
 }
 
 pub(super) fn write_table_row(design: &mut Design, index: usize) -> std::io::Result<()> {
-    use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
     let doc = &design.libraries[index];
     let Some(table_path) = doc.table_row.clone() else { return Ok(()) };
-    let mut table = if table_path.is_file() {
-        LibraryTable::read(&table_path, LibraryTableType::Symbol).map_err(|error| std::io::Error::other(error.to_string()))?
-    } else {
-        LibraryTable { table_type: LibraryTableType::Symbol, version: None, rows: Vec::new() }
-    };
-    let project_dir = table_path.parent().unwrap_or(Path::new("")).to_path_buf();
-    table.rows.push(LibraryTableRow {
-        nickname: doc.nickname.clone(),
-        library_type: "KiCad".to_string(),
-        uri: normalize_path(&doc.file, &project_dir),
-        options: String::new(),
-        description: String::new(),
-        disabled: false,
-        hidden: false,
-    });
+    let mut table = files::read_table(&table_path).map_err(|error| std::io::Error::other(error.to_string()))?;
+    let uri = normalize_path(&doc.file, table_path.parent().unwrap_or(Path::new("")));
+    table.rows.push(files::table_row(doc.nickname.clone(), uri));
     crate::atomic_file::write_text(&table_path, &table.write())?;
     design.libraries[index].table_row = None;
     design.library_manager.reload_tables();
@@ -480,9 +452,7 @@ fn lib_symbol_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     for mut symbol in parsed.symbols {
         let lib = commit.design().lib(doc);
         symbol.name = unique_name(lib, &symbol.name);
-        symbol.lib_id = crate::sch::common::LibId { lib_nickname: args.text("library").to_string(), item_name: symbol.name.clone() };
-        renew_ids(&mut symbol);
-        commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
+        files::add_copy(commit, doc, args.text("library"), symbol);
     }
     Ok(())
 }

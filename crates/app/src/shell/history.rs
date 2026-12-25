@@ -4,7 +4,7 @@ use std::rc::Rc;
 use rune::{Cursor, Drag, El, Tx, col, el, row, text};
 use serde_json::json;
 
-use kelvin_engine::core::{Applied, Author, Call, Engine, Stamp};
+use kelvin_engine::core::{Applied, Author, Engine, Stamp};
 
 use super::engine_away::{Preview, Returned};
 use super::frame::Frame;
@@ -29,11 +29,6 @@ type Kept = Rc<(Vec<Entry>, usize)>;
 thread_local! {
     static KEPT: RefCell<Option<((Stamp, usize), Kept)>> = const { RefCell::new(None) };
     static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(super) fn built() -> usize {
-    BUILT.with(std::cell::Cell::get)
 }
 
 fn entries(s: &State) -> Option<Kept> {
@@ -143,6 +138,21 @@ fn track(s: &State, kept: &Kept) -> El {
         .child(knob)
 }
 
+fn history_row(key: String, on: bool, c: &crate::theme::Colors) -> El {
+    row()
+        .key(key)
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { rune::Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.pressed)
+        .cursor(Cursor::Pointer)
+        .role("button")
+}
+
 pub fn popover(s: &State, frame: &Frame) -> Option<El> {
     if !s.ui.feedback.history_open {
         return None;
@@ -156,18 +166,7 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
         let on = current == Some(i);
         let future = i >= applied;
         let ink = if on { c.ink } else if future { c.ink_muted.alpha(0.6) } else { c.ink_muted };
-        row()
-            .key(format!("history-step{i}"))
-            .h(space::ROW_H)
-            .px(space::ROW_PAD)
-            .gap(8.0)
-            .items_center()
-            .radius(radius::ROW)
-            .fill(if on { c.active } else { rune::Color::TRANSPARENT })
-            .hover(c.hover)
-            .press(c.pressed)
-            .cursor(Cursor::Pointer)
-            .role("button")
+        history_row(format!("history-step{i}"), on, c)
             .label(if on { format!("{}, current step", entry.label) } else if future { format!("{}, undone", entry.label) } else { entry.label.clone() })
             .on_press(move |s: &mut State| s.scrub_to(i + 1))
             .children(indent.then(|| el().w(16.0)))
@@ -198,18 +197,7 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
         let ink = if on { c.ink } else { c.ink_muted };
         let help = entries[i..end].iter().map(|entry| entry.label.clone()).collect::<Vec<_>>().join(", ");
         let expanded = s.ui.feedback.history_expanded == Some(i);
-        let row_el = row()
-            .key(format!("history-run{i}"))
-            .h(space::ROW_H)
-            .px(space::ROW_PAD)
-            .gap(8.0)
-            .items_center()
-            .radius(radius::ROW)
-            .fill(if on { c.active } else { rune::Color::TRANSPARENT })
-            .hover(c.hover)
-            .press(c.pressed)
-            .cursor(Cursor::Pointer)
-            .role("button")
+        let row_el = history_row(format!("history-run{i}"), on, c)
             .label(label.clone())
             .help(help)
             .on_press(move |s: &mut State| {
@@ -232,7 +220,7 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
         i = end;
     }
     let list_h = (rows.len() as f32 * space::ROW_H).min(LIST_MAX_H).max(space::ROW_H);
-    let list = col().key("history-list").h(list_h).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().children(rows));
+    let list = crate::shell::chrome::scrolled(col().key("history-list").h(list_h).child(col().children(rows)));
     let card = surface(c)
             .on_press(|_: &mut State| {})
             .key("history-popover")
@@ -250,7 +238,7 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
                     .gap(12.0)
                     .items_center()
                     .child(text("History").font(ty::LABEL_STRONG).color(c.ink))
-                    .children((applied < entries.len()).then(|| text(format!("{} undone", entries.len() - applied)).font(ty::FIGURE).color(c.ink_muted).key("history-undone")))
+                    .children((applied < entries.len()).then(|| text(format!("{} undone", entries.len() - applied)).font(ty::FIGURE).color(c.ink).key("history-undone")))
                     .child(el().grow(1.0))
                     .child(row().gap(4.0).child(caps(c, &s.keymap.caps(Action::Undo))).child(caps(c, &s.keymap.caps(Action::Redo)))),
             )
@@ -270,9 +258,9 @@ pub fn close(s: &mut State) {
 pub(crate) fn scene_open(s: &mut State) {
     s.set_view(View::Board);
     if last_action(s).is_none() {
-        let id = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first()).map(|footprint| footprint.uuid.to_string());
+        let id = s.board().and_then(|board| board.footprints.first()).map(|footprint| footprint.uuid.to_string());
         if let Some(id) = id {
-            s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [id] }) });
+            s.run_command("item.delete", json!({ "ids": [id] }));
         }
     }
     s.ui.feedback.history_open = true;

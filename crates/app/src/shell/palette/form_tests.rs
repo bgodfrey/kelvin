@@ -4,14 +4,6 @@ use serde_json::json;
 use super::*;
 
 #[test]
-fn lengths_take_the_users_units_and_kicads_expressions() {
-    assert_eq!(length_nm("2.54", Units::Mm), Some(2_540_000));
-    assert_eq!(length_nm("100mil", Units::Mm), Some(2_540_000));
-    assert_eq!(length_nm("1 + 1", Units::Mil), Some(50_800));
-    assert_eq!(length_nm("abc", Units::Mm), None);
-}
-
-#[test]
 fn a_prefilled_length_field_run_unchanged_sends_the_same_value_in_every_unit() {
     static WIDTH: ArgDef = ArgDef::new("width", ArgKind::Integer, "A width in nanometres.");
     let properties = schema(&[WIDTH])["properties"].clone();

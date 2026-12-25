@@ -383,15 +383,13 @@ impl CadstarPadShape {
             self.right_length = attr_long(node, 2)?;
             self.left_length = attr_long(node, 1)?;
         }
-        if self.shape_type != Circle {
-            if let Some(child) = node.children.first() {
-                if child.name == "ORIENT" {
-                    self.orient_angle = attr_long(child, 0)?;
-                } else {
-                    ctx.log.warn_unknown_node(&child.name, &node.name);
-                }
-                check_no_next_nodes(node, 0, &mut ctx.log);
+        if self.shape_type != Circle && let Some(child) = node.children.first() {
+            if child.name == "ORIENT" {
+                self.orient_angle = attr_long(child, 0)?;
+            } else {
+                ctx.log.warn_unknown_node(&child.name, &node.name);
             }
+            check_no_next_nodes(node, 0, &mut ctx.log);
         }
         self.size = attr_long(node, 0)?;
         Ok(())

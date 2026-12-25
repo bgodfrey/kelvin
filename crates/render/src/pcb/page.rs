@@ -30,7 +30,7 @@ impl BoardPage {
             sheet,
             info: board.sheet_page_info(),
             vars: SheetVars {
-                title_block: board.sheet_title_block(),
+                title_block: board.title_block.clone(),
                 project: board.project.as_ref().map(|project| project.vars.clone()).unwrap_or_default(),
                 properties: board.properties.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
                 file_name: file_name.to_owned(),

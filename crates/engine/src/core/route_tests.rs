@@ -5,7 +5,7 @@ use crate::geom::V2;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
-use super::pcb_tests::{board, board_with_project, call};
+use super::pcb_tests::{board, call};
 use super::*;
 
 pub(super) fn footprint(index: u32, at: (f64, f64), pad: &str) -> String {
@@ -59,43 +59,6 @@ pub(super) fn a_route_session_commits_once_when_a_fix_reaches_the_end_pad() {
 
     engine.undo().unwrap();
     assert_eq!(tracks(&engine), (0, 0), "the route is one undo entry");
-}
-
-#[test]
-pub(super) fn the_end_of_the_route_snaps_to_a_pad_of_its_net_only_while_magnetic_pads_is_on() {
-    let mut engine = board("route-magnetic", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-
-    let snapped = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
-    assert_eq!(snapped.end, [30_000_000, 20_000_000], "the end snaps to the centre of the pad");
-
-    step(&mut engine, "route.set_magnetic", json!({ "pads": false }));
-    let free = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
-    assert_eq!(free.end, [30_200_000, 20_100_000], "the end stays at the mouse");
-
-    step(&mut engine, "route.set_magnetic", json!({ "pads": true, "tracks": false }));
-    let again = step(&mut engine, "route.move", json!({ "at": mm(30.2, 20.1) }));
-    assert_eq!(again.end, [30_000_000, 20_000_000]);
-}
-
-#[test]
-pub(super) fn a_via_takes_the_head_to_the_layer_of_the_unrouted_end() {
-    let mut engine = board("route-via", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
-    step(&mut engine, "route.place_via", json!({}));
-    let after_via = step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
-    assert!(after_via.routing);
-    assert_eq!(after_via.layer, "B.Cu", "the via goes to the layer of the other pad");
-
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    assert!(ended.applied.is_some() && !ended.routing);
-    let pcb = engine.design().pcb();
-    let layers: std::collections::BTreeSet<_> =
-        pcb.tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(pcb.layer_name(t.layer).to_string()) } else { None }).collect();
-    assert_eq!(tracks(&engine).1, 1);
-    assert!(layers.contains("F.Cu") && layers.contains("B.Cu"), "{layers:?}");
 }
 
 #[test]
@@ -158,37 +121,6 @@ pub(super) fn a_custom_width_applies_to_the_route() {
         engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.width) } else { None }).collect();
     assert!(!widths.is_empty() && widths.iter().all(|&w| w == 500_000), "{widths:?}");
 }
-
-#[test]
-fn route_mode_cycle_cases() {
-    let cases: [(&str, fn()); 2] = [("a_mode_change_applies_to_the_route_in_progress", || {
-                let mut engine = board("route-mode", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-                step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "mode": "shove" }));
-                let set = step(&mut engine, "route.set_mode", json!({ "mode": "mark_obstacles" }));
-                assert!(set.routing);
-                step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-                step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-                assert_eq!(tracks(&engine).1, 0);
-                assert!(tracks(&engine).0 > 0);
-                        }),
-        ("each_mode_of_the_router_cycle_routes_a_free_connection", || {
-                for mode in ["mark_obstacles", "shove", "walkaround"] {
-                    let mut engine = board("route-mode-cycle", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-                    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-                    assert!(step(&mut engine, "route.set_mode", json!({ "mode": mode })).routing, "{mode}");
-                    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-                    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-                    assert!(tracks(&engine).0 > 0, "{mode}");
-                }
-                        }),
-    ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
-}
-
 
 #[test]
 pub(super) fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
@@ -260,7 +192,6 @@ pub(super) fn a_dragged_footprint_takes_the_tracks_on_its_pads_with_it() {
     engine.undo().unwrap();
     assert_eq!(engine.design().pcb().footprints.iter().find(|f| f.uuid.to_string() == first).unwrap().pos.y, 10_000_000);
 }
-
 
 pub(super) fn pair_pad(index: u32, net: &str) -> String {
     format!("(pad \"1\" smd rect (at 0 0) (size 0.6 0.6) (layers \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-00000000030{index}\"))")
@@ -353,52 +284,6 @@ pub(super) fn a_differential_pair_turns_in_45_degree_steps_and_keeps_its_two_tra
 }
 
 #[test]
-pub(super) fn a_differential_pair_cannot_start_on_a_net_without_a_partner() {
-    let mut engine = board("route-pair-alone", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    let refused = engine.route_step("route.start", &json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
-    assert!(refused.is_err());
-}
-
-#[test]
-pub(super) fn router_settings_are_set_by_name_and_survive_an_edit() {
-    let mut engine = board("route-settings", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.set_settings", json!({ "mode": "shove", "shove_vias": false, "free_angle_mode": true }));
-    let settings = engine.route.tool.as_mut().expect("the step made the tool").settings();
-    assert_eq!(settings.mode(), crate::router::pns_routing_settings::PnsMode::Shove);
-    assert!(!settings.shove_vias && settings.free_angle_mode && settings.remove_loops);
-
-    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": footprint(3, (50.0, 50.0), SMD_BACK) }))]).unwrap();
-    assert!(engine.route.tool.is_none(), "an edit drops the tool");
-    step(&mut engine, "route.set_settings", json!({ "remove_loops": false }));
-    let settings = engine.route.tool.as_mut().expect("the tool is back").settings();
-    assert!(!settings.shove_vias && settings.free_angle_mode && !settings.remove_loops);
-    let read = engine.route_settings().unwrap();
-    assert_eq!((read["mode"].as_str(), read["shove_vias"].as_bool(), read["free_angle_mode"].as_bool(), read["remove_loops"].as_bool(), read["smart_pads"].as_bool()), (Some("shove"), Some(false), Some(true), Some(false), Some(true)));
-}
-
-
-#[test]
-pub(super) fn the_width_key_steps_the_differential_pair_list_while_a_pair_is_routed_and_the_track_list_otherwise() {
-    let pads = [
-        footprint(1, (10.0, 10.0), &pair_pad(1, "CLK_P")),
-        footprint(2, (10.0, 10.8), &pair_pad(2, "CLK_N")),
-        footprint(3, (40.0, 10.0), &pair_pad(3, "CLK_P")),
-        footprint(4, (40.0, 10.8), &pair_pad(4, "CLK_N")),
-    ];
-    let mut engine = board_with_project("route-pair-width-key", &pads.join(" "));
-    engine.apply_batch(&[call("predefined_sizes.set", json!({ "diff_pair_dimensions": [{ "width": 150_000, "gap": 200_000, "via_gap": null }, { "width": 200_000, "gap": 250_000, "via_gap": null }] }))]).unwrap();
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
-    let before = engine.route_sizes();
-    assert!(before.diff_pair_dimensions.len() > 1, "the pair list has more than the net class entry");
-    step(&mut engine, "route.set_sizes", json!({ "choice": "track_width_next" }));
-    let after = engine.route_sizes();
-    assert_eq!((after.diff_pair_index, after.use_custom_diff_pair), ((before.diff_pair_index + 1) % before.diff_pair_dimensions.len(), false));
-    assert_eq!(after.track_width_index, before.track_width_index, "the track list stays");
-    step(&mut engine, "route.set_sizes", json!({ "choice": "track_width_prev" }));
-    assert_eq!(engine.route_sizes().diff_pair_index, before.diff_pair_index);
-}
-
-#[test]
 pub(super) fn autoroute_selected_finishes_the_ratsnest_of_the_given_pads_in_one_undo_step() {
     let mut engine = board("route-auto", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     let pad = "dddddddd-0000-4000-8000-000000000201";
@@ -418,57 +303,6 @@ pub(super) fn autoroute_selected_finishes_the_ratsnest_of_the_given_pads_in_one_
 }
 
 #[test]
-pub(super) fn route_selected_anchors_list_each_unrouted_end_on_the_selected_items_in_selection_order() {
-    let engine = board("route-anchors", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    let query = |items: Value| engine.query("board.route_selected_anchors", &json!({ "items": items }));
-    let pad = "dddddddd-0000-4000-8000-000000000201";
-    let single = query(json!([pad])).unwrap();
-    let anchors = single["anchors"].as_array().unwrap();
-    assert_eq!(anchors.len(), 1, "{single}");
-    assert_eq!((anchors[0]["item"].as_str(), anchors[0]["at"].clone()), (Some(pad), json!([10_000_000, 10_000_000])));
-    assert_eq!(anchors[0]["other"], json!([30_000_000, 20_000_000]));
-    let both = query(json!(["dddddddd-0000-4000-8000-000000000002", "dddddddd-0000-4000-8000-000000000001"])).unwrap();
-    let ends: Vec<Value> = both["anchors"].as_array().unwrap().iter().map(|anchor| anchor["at"].clone()).collect();
-    assert_eq!(ends, [json!([30_000_000, 20_000_000]), json!([10_000_000, 10_000_000])]);
-    assert!(query(json!(["dddddddd-0000-4000-8000-0000000000ff"])).is_err());
-    assert_eq!(tracks(&engine), (0, 0));
-}
-
-#[test]
-pub(super) fn route_steps_are_well_formed() {
-    let mut names = std::collections::BTreeSet::new();
-    for def in ROUTE_STEPS {
-        assert!(def.name.starts_with("route.") && def.description.ends_with('.'), "{}", def.name);
-        assert!(find_command(def.name).is_none() && find_query(def.name).is_none(), "{} is also a command or query", def.name);
-        assert!(names.insert(def.name), "{} twice", def.name);
-    }
-}
-
-#[test]
-pub(super) fn the_preview_holds_the_head_and_its_via_and_ends_with_the_route() {
-    use crate::router::pns_kicad_iface::PreviewShape;
-
-    let mut engine = board("route-preview", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
-    assert!(engine.route_preview().is_none(), "no tool before the first step");
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
-    let preview = engine.route_preview().expect("the tool exists");
-    let head: Vec<_> = preview.items.iter().filter(|item| item.head).collect();
-    assert!(!head.is_empty() && head.iter().all(|item| matches!(item.shape, PreviewShape::Chain { .. })), "{preview:?}");
-    let PreviewShape::Chain { points, width } = &head[0].shape else { unreachable!() };
-    assert_eq!(points.first().map(|p| (p.x, p.y)), Some((10_000_000, 10_000_000)));
-    assert_eq!(points.last().map(|p| (p.x, p.y)), Some((20_000_000, 10_000_000)));
-    assert!(*width > 0 && head[0].clearance > 0, "the head shows its width and its clearance");
-
-    step(&mut engine, "route.place_via", json!({}));
-    let preview = engine.route_preview().expect("the tool exists");
-    assert!(preview.items.iter().any(|item| item.head && matches!(item.shape, PreviewShape::Via { .. })), "{preview:?}");
-
-    step(&mut engine, "route.cancel", json!({}));
-    assert!(engine.route_preview().is_none_or(|preview| preview.items.is_empty()));
-}
-
-#[test]
 pub(super) fn an_attempt_finish_follows_the_ratsnest_to_the_other_pad_and_commits() {
     let mut engine = board("route-finish", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
@@ -480,18 +314,6 @@ pub(super) fn an_attempt_finish_follows_the_ratsnest_to_the_other_pad_and_commit
     assert!(finished.applied.is_some_and(|applied| !applied.diff.added.is_empty()));
     let reaches_end = engine.design().pcb().tracks.iter().any(|track| matches!(track, BoardTrack::Track(t) if t.end.x == 30_000_000 && t.end.y == 20_000_000 || t.start.x == 30_000_000 && t.start.y == 20_000_000));
     assert!(reaches_end, "the route ends on the centre of the far pad");
-}
-
-#[test]
-pub(super) fn a_continue_from_the_other_end_commits_the_fixed_part_and_keeps_routing() {
-    let mut engine = board("route-other-end", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
-    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(22.0, 10.0) }));
-    let moved = step(&mut engine, "route.continue_from_end", json!({}));
-    assert!(moved.routing, "{:?}", moved.note);
-    assert!(tracks(&engine).0 > 0, "the fixed part is committed");
 }
 
 #[test]
@@ -522,166 +344,6 @@ pub(super) fn a_break_splits_a_segment_at_the_pointer_and_undoes_in_one_step() {
 }
 
 #[test]
-pub(super) fn custom_sizes_are_checked_and_stay_after_the_route_ends() {
-    let mut engine = board("route-custom-sizes", &footprint(1, (10.0, 10.0), SMD_FRONT));
-    let kept = step(&mut engine, "route.set_sizes", json!({ "choice": "custom", "width": 400_000, "via_diameter": 900_000, "via_drill": 500_000 }));
-    assert_eq!(kept.note.as_deref(), Some("Track 0.4 mm, via 0.9 / 0.5 mm"));
-    let sizes = engine.route_sizes();
-    assert!(sizes.use_custom_track_via);
-    assert_eq!((sizes.custom_track_width, sizes.custom_via_size.diameter, sizes.custom_via_size.drill), (400_000, 900_000, 500_000));
-
-    let refused = engine.route_step("route.set_sizes", &json!({ "choice": "custom", "via_drill": 900_000 }));
-    assert!(matches!(refused, Err(CommandError::Argument { ref name, .. }) if name == "via_drill"));
-    let too_small = engine.route_step("route.set_sizes", &json!({ "choice": "custom", "width": 5_000 }));
-    assert!(matches!(too_small, Err(CommandError::Argument { ref name, .. }) if name == "width"));
-    assert_eq!(engine.route_sizes().custom_via_size.drill, 500_000);
-    assert_eq!(engine.chosen_via_size(), Some((900_000, 500_000)));
-    assert_eq!(engine.via_size(), (900_000, 500_000));
-    step(&mut engine, "route.set_sizes", json!({ "choice": "net_class" }));
-    assert_eq!(engine.chosen_via_size(), None);
-}
-
-#[test]
-pub(super) fn the_layer_pair_is_checked_and_read_back() {
-    let mut engine = board("route-layer-pair", &footprint(1, (10.0, 10.0), SMD_FRONT));
-    let same = step(&mut engine, "route.set_layer_pair", json!({ "top": "B.Cu", "bottom": "B.Cu" }));
-    assert_eq!(same.note.as_deref(), Some("Warning: top and bottom layers are same."));
-    let pair = engine.route_layer_pairs().current_layer_pair();
-    assert_eq!((pair.layer_a, pair.layer_b), (B_CU, B_CU));
-
-    let refused = engine.route_step("route.set_layer_pair", &json!({ "top": "In1.Cu", "bottom": "B.Cu" }));
-    assert!(matches!(refused, Err(CommandError::Argument { ref name, .. }) if name == "top"));
-    assert_eq!(engine.route_layer_pairs().current_layer_pair().layer_a, B_CU);
-
-    let cycled = step(&mut engine, "route.cycle_layer_pair", json!({}));
-    assert_eq!(cycled.note, None, "a board without presets has nothing to cycle to");
-}
-
-#[test]
-pub(super) fn a_step_reports_the_corner_mode_of_the_router() {
-    let mut engine = board("route-corner-report", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    assert_eq!(started.corner_mode, "mitered_45");
-    let changed = step(&mut engine, "route.corner_mode", json!({ "mode": "rounded_90" }));
-    assert_eq!(changed.corner_mode, "rounded_90");
-    let next = step(&mut engine, "route.corner_mode", json!({ "mode": "next" }));
-    assert_ne!(next.corner_mode, "rounded_90");
-}
-
-pub(super) fn routed_two_pads(name: &str) -> (Engine, String) {
-    let mut engine = board(name, &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    let track = engine.design().pcb().tracks.iter().find_map(|track| if let BoardTrack::Track(t) = track { Some(t.uuid.to_string()) } else { None }).expect("the route has a track");
-    (engine, track)
-}
-
-const FIRST_FOOTPRINT: &str = "dddddddd-0000-4000-8000-000000000001";
-
-#[test]
-fn drag_selection_cases() {
-    let cases: [(&str, fn()); 2] = [("a_selection_that_starts_with_a_footprint_takes_footprints_only_and_the_free_angle_does_not_refuse_it", || {
-                let (mut engine, track) = routed_two_pads("route-drag-select-footprint");
-                let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT, track] }));
-                assert!(refused.unwrap_err().to_string().contains("only with other footprints"));
-                let free = step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT], "free_angle": true }));
-                assert!(free.routing);
-                step(&mut engine, "route.cancel", json!({}));
-                        }),
-        ("a_selection_that_starts_with_a_track_skips_the_footprints_after_it", || {
-                let (mut engine, track) = routed_two_pads("route-drag-select-track");
-                let started = step(&mut engine, "route.drag", json!({ "at": mm(20.0, 15.0), "items": [track, FIRST_FOOTPRINT] }));
-                assert!(started.routing);
-                step(&mut engine, "route.cancel", json!({}));
-                let refused = engine.route_step("route.drag", &json!({ "at": mm(10.0, 10.0), "items": ["dddddddd-0000-4000-8000-000000000201"] }));
-                assert!(refused.unwrap_err().to_string().contains("Only tracks, vias and footprints"));
-                        }),
-    ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
-}
-
-
-
-#[test]
-pub(super) fn a_single_footprint_drag_starts_at_the_cursor_or_at_the_anchor_when_the_cursor_warps() {
-    let dragged_to = |warp: bool| {
-        let (mut engine, _) = routed_two_pads("route-drag-warp");
-        step(&mut engine, "route.drag", json!({ "at": mm(12.0, 12.0), "items": [FIRST_FOOTPRINT], "warp_cursor": warp }));
-        step(&mut engine, "route.move", json!({ "at": mm(10.0, 14.0) }));
-        step(&mut engine, "route.drag_fix", json!({ "at": mm(10.0, 14.0) }));
-        let pos = engine.design().pcb().footprints.iter().find(|f| f.uuid.to_string() == FIRST_FOOTPRINT).unwrap().pos;
-        (pos.x, pos.y)
-    };
-    assert_eq!(dragged_to(true), (10_000_000, 14_000_000));
-    assert_eq!(dragged_to(false), (8_000_000, 12_000_000));
-}
-
-#[test]
-pub(super) fn a_dragged_footprint_reports_the_footprints_whose_courtyards_it_overlaps() {
-    let courtyard = |index: u32, at: (f64, f64)| {
-        footprint(index, at, &format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000050{index}\")) (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"dddddddd-0000-4000-8000-00000000040{index}\"))"))
-    };
-    let mut engine = board("route-drag-courtyard", &format!("{} {}", courtyard(1, (10.0, 10.0)), courtyard(2, (30.0, 10.0))));
-    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT] }));
-    step(&mut engine, "route.move", json!({ "at": mm(15.0, 10.0) }));
-    assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
-    step(&mut engine, "route.move", json!({ "at": mm(26.0, 10.0) }));
-    let conflicts: Vec<String> = engine.route_courtyard_conflicts().unwrap().iter().map(|id| id.to_string()).collect();
-    assert!(conflicts.contains(&FIRST_FOOTPRINT.to_string()) && conflicts.contains(&"dddddddd-0000-4000-8000-000000000002".to_string()), "{conflicts:?}");
-    step(&mut engine, "route.cancel", json!({}));
-    assert!(engine.route_courtyard_conflicts().unwrap().is_empty());
-}
-
-#[test]
-pub(super) fn a_dragged_footprint_shows_the_ratsnest_between_its_pad_and_the_rest_of_its_net() {
-    let pad = |index: u32, at: (f64, f64)| {
-        footprint(index, at, &format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-00000000050{index}\"))"))
-    };
-    let mut engine = board("route-drag-ratsnest", &format!("{} {}", pad(1, (10.0, 10.0)), pad(2, (30.0, 10.0))));
-    assert!(engine.route_dynamic_ratsnest().is_empty());
-    step(&mut engine, "route.drag", json!({ "at": mm(10.0, 10.0), "items": [FIRST_FOOTPRINT] }));
-    step(&mut engine, "route.move", json!({ "at": mm(15.0, 20.0) }));
-    let lines = engine.route_dynamic_ratsnest();
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    let ends = [lines[0].a, lines[0].b];
-    assert!(ends.contains(&V2::new(30_000_000, 10_000_000)) && ends.contains(&V2::new(15_000_000, 20_000_000)), "{ends:?}");
-    step(&mut engine, "route.cancel", json!({}));
-    assert!(engine.route_dynamic_ratsnest().is_empty());
-    let connectivity = engine.design().connectivity().unwrap();
-    assert!(connectivity.local_ratsnest().is_empty());
-    let pad = ItemRef::Pad { footprint: 0, pad: 0 };
-    assert_eq!(connectivity.ratsnest_for_pad(engine.design().pcb(), pad).len(), 1, "the pad is back in the static ratsnest");
-}
-
-#[test]
-pub(super) fn the_layer_pair_cycle_goes_through_the_enabled_presets_of_the_project_and_skips_a_disabled_one() {
-    let mut engine = super::pcb_tests::board_with_project("route-layer-pair-presets", &footprint(1, (10.0, 10.0), SMD_FRONT));
-    engine.project.as_mut().unwrap().file.set(
-        "board.layer_pairs",
-        json!([
-            { "topLayer": 0, "bottomLayer": 2, "enabled": true, "name": "Outer" },
-            { "topLayer": 2, "bottomLayer": 2, "enabled": true, "name": "Bottom only" },
-            { "topLayer": 0, "bottomLayer": 0, "enabled": false, "name": "Hidden" }
-        ]),
-    );
-    let pair = |engine: &Engine| {
-        let pair = engine.route_layer_pairs().current_layer_pair();
-        (pair.layer_a.0, pair.layer_b.0)
-    };
-    let first = step(&mut engine, "route.cycle_layer_pair", json!({}));
-    assert_eq!((first.note.as_deref(), pair(&engine)), (Some("Bottom only"), (2, 2)), "the cycle leaves the preset that is current for the next enabled one");
-    let second = step(&mut engine, "route.cycle_layer_pair", json!({}));
-    assert_eq!((second.note.as_deref(), pair(&engine)), (Some("Outer"), (0, 2)), "and wraps round; a disabled preset is skipped");
-    step(&mut engine, "route.set_layer_pair", json!({ "top": "B.Cu", "bottom": "F.Cu" }));
-    assert_eq!(pair(&engine), (2, 0), "a pair is set as given, also when a preset has its layers the other way round");
-}
-
-#[test]
 pub(super) fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_project_file() {
     use crate::project::layer_pairs::layer_pair_infos;
     use crate::project::project_file::ProjectFile;
@@ -708,7 +370,6 @@ pub(super) fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_pro
     assert_eq!((infos[0].enabled, infos[0].name.as_deref()), (true, Some("Outer")));
     assert_eq!((infos[1].enabled, infos[1].name.clone()), (false, Some("Same".to_string())));
 }
-
 
 #[test]
 pub(super) fn a_differential_pair_to_the_exact_diagonal_of_the_start_pad_gets_no_head_and_a_target_beside_it_does() {

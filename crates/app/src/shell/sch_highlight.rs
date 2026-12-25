@@ -66,12 +66,12 @@ fn seed_bus(s: &mut State) -> bool {
         return false;
     };
     let mm = |v: i64| v * 1_000_000;
-    s.engine_call(kelvin_engine::core::Call { command: "bus.add".into(), args: json!({ "document": document, "points": [[mm(60), mm(60)], [mm(110), mm(60)]] }) });
-    s.engine_call(kelvin_engine::core::Call { command: "label.add".into(), args: json!({ "document": document, "text": "D[0..3]", "at": [mm(60), mm(60)] }) });
+    s.run_command("bus.add", json!({ "document": document, "points": [[mm(60), mm(60)], [mm(110), mm(60)]] }));
+    s.run_command("label.add", json!({ "document": document, "text": "D[0..3]", "at": [mm(60), mm(60)] }));
     for (i, x) in [70_i64, 85, 100].into_iter().enumerate() {
-        s.engine_call(kelvin_engine::core::Call { command: "bus_entry.add".into(), args: json!({ "document": document, "at": [mm(x), mm(60)], "direction": "up_right" }) });
-        s.engine_call(kelvin_engine::core::Call { command: "wire.add".into(), args: json!({ "document": document, "points": [[mm(x), mm(60)], [mm(x), mm(45)]] }) });
-        s.engine_call(kelvin_engine::core::Call { command: "label.add".into(), args: json!({ "document": document, "text": format!("D{i}"), "at": [mm(x), mm(45)] }) });
+        s.run_command("bus_entry.add", json!({ "document": document, "at": [mm(x), mm(60)], "direction": "up_right" }));
+        s.run_command("wire.add", json!({ "document": document, "points": [[mm(x), mm(60)], [mm(x), mm(45)]] }));
+        s.run_command("label.add", json!({ "document": document, "text": format!("D{i}"), "at": [mm(x), mm(45)] }));
     }
     true
 }

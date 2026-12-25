@@ -77,32 +77,16 @@ pub fn effective_vert(field: &Field, owner: &Owner) -> VAlign {
     }
 }
 
-fn opposite_h(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-fn opposite_v(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
-}
-
 pub fn set_effective_horiz(field: &mut Field, owner: &Owner, align: HAlign) {
     field.text.h_align = align;
     if horiz_flipped(field, owner) {
-        field.text.h_align = opposite_h(align);
+        field.text.h_align = align.flipped();
     }
 }
 
 pub fn set_effective_vert(field: &mut Field, owner: &Owner, align: VAlign) {
     field.text.v_align = align;
     if vert_flipped(field, owner) {
-        field.text.v_align = opposite_v(align);
+        field.text.v_align = align.flipped();
     }
 }

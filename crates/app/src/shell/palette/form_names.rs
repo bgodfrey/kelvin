@@ -1,6 +1,7 @@
 use kelvin_engine::core::DocId;
 use kelvin_engine::kiid::Kiid;
-use serde_json::Value;
+use kelvin_engine::sch::connectivity::connection::escape_net_name;
+use serde_json::{Map, Value};
 
 use super::form::Field;
 
@@ -39,6 +40,12 @@ pub(super) fn choice(field: &Field, index: usize, value: &Value) -> String {
         "kind" => crate::shell::names::item_kind(raw).replace('_', " "),
         "edit_layer" => field.named.iter().find(|(code, _)| code == raw).map_or_else(|| raw.to_owned(), |(_, shown)| shown.clone()),
         _ => raw.to_owned(),
+    }
+}
+
+pub(super) fn clean_net_name(command: &str, args: &mut Map<String, Value>) {
+    if command == "label.add" && args.get("kind").and_then(Value::as_str) != Some("netclass_flag") && let Some(Value::String(text)) = args.get_mut("text") {
+        *text = escape_net_name(text);
     }
 }
 

@@ -10,6 +10,8 @@ use serde_json::Value;
 use super::board::text_of;
 use super::Verdict;
 
+use crate::fs_util::copy_tree;
+
 const LIMIT: Duration = Duration::from_secs(1800);
 
 pub struct Report {
@@ -29,7 +31,7 @@ fn copy_project(work: &Path, scratch: &Path, name: &str) -> Result<PathBuf, Stri
     if target.exists() {
         fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
     }
-    crate::fs_util::copy_tree(work, &target).map_err(|error| error.to_string())?;
+    copy_tree(work, &target).map_err(|error| error.to_string())?;
     Ok(target)
 }
 

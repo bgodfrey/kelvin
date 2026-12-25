@@ -240,7 +240,7 @@ impl<'r> IbisParser<'r> {
     }
 
     pub fn parse_file(&mut self, file_name: &str) -> bool {
-        let contents = match std::fs::read(file_name) {
+        let contents = match crate::sim::files::read(std::path::Path::new(file_name)) {
             Ok(contents) => contents,
             Err(_) => {
                 self.report(&format!("Cannot open file {file_name}"), Severity::Error);

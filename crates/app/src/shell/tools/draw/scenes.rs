@@ -13,7 +13,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         d.net = super::super::zone_settings::start_net(s);
     }
     if matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
-        d.source = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid));
+        d.source = s.board().and_then(|board| board.zones.first().map(|zone| zone.uuid));
         s.set_selection(d.source.into_iter().collect());
     }
     let centre = s.canvases[s.ui.view.canvas()].center;
@@ -113,7 +113,7 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         }
         crate::shell::palette::form::apply(s);
     } else if state == "commit" && kind == Kind::TextBox {
-        place_text_box(s, &mut Tx::default());
+        super::place_between(s, &mut Tx::default(), "board.add_text_box", super::active_layer_name(s));
     } else if state == "commit" {
         if kind.outline() {
             finish_outline(s);

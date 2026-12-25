@@ -37,10 +37,8 @@ pub fn unescape_html(text: &str) -> String {
         let hex = captures.get(3).map_or("", |m| m.as_str());
         if !dec.is_empty() || !hex.is_empty() {
             let value = if !dec.is_empty() { dec.parse::<u32>().unwrap_or(0) } else { u32::from_str_radix(hex, 16).unwrap_or(0) };
-            if value != 0 {
-                if let Some(c) = char::from_u32(value) {
-                    result.push(c);
-                }
+            if value != 0 && let Some(c) = char::from_u32(value) {
+                result.push(c);
             }
         } else {
             result.push_str(match code {

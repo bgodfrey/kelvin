@@ -31,6 +31,17 @@ pub(super) fn fold_millimetres(entry: &mut Value, names: &[(&str, &str)], at: &s
     Ok(())
 }
 
+pub(super) fn first_of_each_name<T>(items: Vec<T>, name: fn(&T) -> &str) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::new();
+    for item in items {
+        if !kept.iter().any(|existing| name(existing) == name(&item)) {
+            kept.push(item);
+        }
+    }
+    kept.sort_by(|a, b| name(a).cmp(name(b)));
+    kept
+}
+
 pub(super) fn refuse_unknown(entry: &Value, known: &[&str], at: &str) -> Result<(), CommandError> {
     let fields = entry.as_object().ok_or_else(|| CommandError::argument(at, "the entry is an object".to_string()))?;
     match fields.keys().find(|key| !known.contains(&key.as_str())) {

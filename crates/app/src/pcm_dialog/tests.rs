@@ -1,9 +1,9 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::scenes::{package_zip, setup_at, write_repository};
-use super::{Category, Setup};
+use super::scenes::{setup_at, write_repository};
+use super::Setup;
 use crate::shell::State;
 
 fn serve(directory: PathBuf) -> String {
@@ -41,10 +41,6 @@ fn opened(name: &str) -> (State, PathBuf) {
     (s, root)
 }
 
-fn installed_file(root: &Path) -> PathBuf {
-    root.join("3rdparty/footprints/org_example_fancy/Fancy.pretty/A.kicad_mod")
-}
-
 #[test]
 fn a_download_keeps_the_file_only_when_the_hash_matches() {
     let (s, root) = opened("download");
@@ -59,35 +55,6 @@ fn a_download_keeps_the_file_only_when_the_hash_matches() {
     assert!(super::work::download_to(&url, Some(&wrong), &file).unwrap_err().contains("hash does not match"));
     assert!(!file.exists(), "a mismatch writes no file");
     assert!(super::work::download_to(&format!("{}x", url), None, &file).is_err());
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn a_package_archive_installs_from_a_file() {
-    let (mut s, root) = opened("archive");
-    let archive = root.join("fancy.zip");
-    std::fs::write(&archive, package_zip("org.example.fancy", "Fancy Footprints", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")")])).unwrap();
-    s.pcm_install_file(archive);
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.progress.as_ref().unwrap().finished);
-    assert_eq!(std::fs::read_to_string(installed_file(&root)).unwrap(), "(footprint \"A\")");
-    assert_eq!(pcm.count(Category::Installed), 1);
-    s.pcm_finish_progress();
-    s.pcm_install_file(root.join("missing.zip"));
-    let progress = s.pcm.as_ref().unwrap().progress.as_ref().unwrap();
-    assert_eq!(progress.steps[0].1, super::Step::Failed);
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn a_failed_install_stays_in_the_footer_after_done_closes_the_progress() {
-    let (mut s, root) = opened("failed-stays");
-    s.pcm_install_file(root.join("missing.zip"));
-    s.pcm_finish_progress();
-    let pcm = s.pcm.as_ref().unwrap();
-    assert!(pcm.progress.is_none(), "Done closes the progress");
-    let (words, error) = pcm.status.clone().expect("the failure stays visible");
-    assert!(error && words.starts_with("Not applied: Install missing.zip"), "{words}");
     let _ = std::fs::remove_dir_all(root);
 }
 

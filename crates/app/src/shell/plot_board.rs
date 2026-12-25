@@ -72,32 +72,18 @@ const ARGS: [ArgDef; 45] = [
 ];
 
 pub(super) const JOB: JobSpec = JobSpec {
-    title: "Plot",
-    name: "pcb.plot",
-    args: &ARGS,
-    output: "Output folder",
     output_note: "Absolute, or relative to the board file. Created when it does not exist. Files with the same names are replaced.",
-    default_output: output_directory,
     notice,
-    run: Runner::Worker(run),
-    opens: false,
-    report: "",
-    file: false,
     options,
     verb: "Plot",
-    placeholder: "Path of the output folder",
     preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
     extras: Some(&EXTRAS),
+    ..JobSpec::to_folder("Plot", "pcb.plot", &ARGS, output_directory, Runner::Worker(run))
 };
 
 pub(super) const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the layers that you tick as the files that your fab or your printer takes.",
     labels: &[
         ("format", "Plot format"),
@@ -147,6 +133,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
         ("dxf_units", &["Inches", "Millimeters"]),
         ("black_and_white", &["Color", "Black and white"]),
     ],
+    ..ExportSpec::EMPTY
 };
 
 pub(super) fn shown(values: &Value, name: &str) -> bool {
@@ -188,7 +175,7 @@ pub(super) fn options(engine: &Engine) -> Vec<JobOption> {
     vec![
         JobOption { arg: "layers", values: layers.iter().map(|layer| layer.name()).collect(), chosen: None, follows: Vec::new(), ticked: Some(ticked) },
         JobOption { arg: "layers_to_include_on_all_layers", values: all_layers.iter().map(|layer| layer.name()).collect(), chosen: None, follows: Vec::new(), ticked: Some(on_all_layers) },
-        JobOption { arg: "variant", values: variants, chosen: None, follows: Vec::new(), ticked: None },
+        JobOption::new("variant", variants, None),
     ]
 }
 
@@ -510,22 +497,17 @@ pub(super) fn board_defaults(form: &mut Form, engine: &Engine) {
 
 impl State {
     pub(super) fn plot_board(&mut self) {
-        let Some(mut form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Plot", "The project has no board.");
-            return;
-        };
+        let Some(mut form) = self.export_form(&SPEC, "Plot", "The project has no board.") else { return };
         if let Some(engine) = self.engine.as_ref() {
             board_defaults(&mut form, engine);
         }
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.show_form(form);
         super::palette::form::check(self);
     }
 }
 
 pub mod scenes {
     use super::super::State;
-    use super::super::palette::form;
 
     pub fn produce(s: &mut State) {
         use super::super::confirm::{self, Dialog, Reply};
@@ -561,28 +543,25 @@ pub mod scenes {
 
     pub fn pdf(s: &mut State) {
         open(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("format", "pdf");
             form.choose("black_and_white", "Color");
-        }
-        form::check(s);
+        });
     }
 
     pub fn dxf(s: &mut State) {
         open(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("format", "dxf");
             form.toggle("polygon_mode", false);
             form.toggle("dxf_stroke_font", false);
-        }
-        form::check(s);
+        });
     }
 
     pub fn none(s: &mut State) {
         open(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.tick_all("layers", false);
-        }
-        form::check(s);
+        });
     }
 }

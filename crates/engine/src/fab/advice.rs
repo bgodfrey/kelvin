@@ -5,7 +5,6 @@ use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::pad_bbox;
-use crate::pcb::item_polygons::pad_to_polygon;
 use crate::pcb::layer::{copper_stack, PcbLayerId, B_CU, B_SILKS, F_CU, F_SILKS};
 use crate::pcb::text::FieldId;
 use crate::pcb::track::BoardTrack;
@@ -154,7 +153,7 @@ fn copper_balance(board: &Board) -> Option<Check> {
                 add_zone(zone, layer, &mut buffer);
             }
             for pad in footprint.pads.iter().filter(|pad| pad.is_on_layer(layer)) {
-                pad_to_polygon(pad, &mut buffer, layer, 0, board.design.max_error, ErrorLoc::Inside, board.design.max_error);
+                pad.transform_shape_to_polygon(&mut buffer, layer, 0, board.design.max_error, ErrorLoc::Inside, board.design.max_error);
             }
         }
         for drawing in board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| &footprint.drawings)) {

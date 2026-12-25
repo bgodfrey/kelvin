@@ -12,7 +12,7 @@ use super::embedded::parse_embedded;
 use super::field::{Field, FieldId, MANDATORY_FIELDS};
 use super::lib_symbol::{LibItem, LibSymbol, Pin, PinAlt, PinOrientation, PinShape, PinType, PowerKind, SymbolLib};
 use super::read::{
-    R, Reader, bool_arg, child_lists, convert_to_new_overbar_notation, expect_list, f64_arg, int_arg, iu_arg,
+    R, Reader, bool_arg, child_lists, lists_named, convert_to_new_overbar_notation, expect_list, f64_arg, int_arg, iu_arg,
     maybe_absent_bool, parse_err, parse_fill, parse_header, parse_stroke, raw_arg, string_arg, token, xy_arg,
 };
 use super::shape::{Shape, ShapeKind, calc_arc_center_angle, to_i};
@@ -504,11 +504,8 @@ fn parse_symbol_poly_line(list: &List<'_>) -> R<Shape> {
     for node in private_prefix(list.args(), &mut poly.private) {
         let child = expect_list(node)?;
         if child.name() == "pts" {
-            for pt in child_lists(child) {
+            for pt in lists_named(child, 0, "xy") {
                 let pt = pt?;
-                if pt.name() != "xy" {
-                    return Err(parse_err(pt.span.start, "Expecting xy"));
-                }
                 poly.points.push(xy_inv(pt, 0)?);
             }
         } else if !parse_shape_style(child, &mut poly, &mut stroke)? {
@@ -683,28 +680,20 @@ fn parse_symbol_text_box(r: &Reader, list: &List<'_>) -> R<TextBox> {
     let value = args.first().and_then(Node::as_atom).ok_or_else(|| parse_err(list.span.start, "Invalid text string"))?;
     text_box.text.text = value.text().into_owned();
     let mut pos = V2::ZERO;
-    let mut end = V2::ZERO;
-    let mut size = V2::ZERO;
-    let mut found_end = false;
-    let mut found_size = false;
+    let mut end = None;
+    let mut size = None;
     let mut found_margins = false;
     let mut stroke = Stroke::default_line();
     for node in &args[1..] {
         let child = expect_list(node)?;
         match child.name() {
             "start" => pos = xy_inv(child, 0)?,
-            "end" => {
-                end = xy_inv(child, 0)?;
-                found_end = true;
-            }
+            "end" => end = Some(xy_inv(child, 0)?),
             "at" => {
                 pos = xy_inv(child, 0)?;
                 text_box.text.angle = f64_arg(child, 2)?;
             }
-            "size" => {
-                size = xy_inv(child, 0)?;
-                found_size = true;
-            }
+            "size" => size = Some(xy_inv(child, 0)?),
             "stroke" => {
                 parse_stroke(child, &mut stroke)?;
                 text_box.stroke = stroke;
@@ -718,17 +707,15 @@ fn parse_symbol_text_box(r: &Reader, list: &List<'_>) -> R<TextBox> {
             _ => return Err(parse_err(child.span.start, "Expecting at, size, stroke, fill or effects")),
         }
     }
+    place_text_box(list, &mut text_box, pos, end, size, found_margins)?;
+    Ok(text_box)
+}
+
+pub(super) fn place_text_box(list: &List<'_>, text_box: &mut TextBox, pos: V2, end: Option<V2>, size: Option<V2>, found_margins: bool) -> R<()> {
     text_box.start = pos;
-    text_box.end = pos;
-    if found_end {
-        text_box.end = end;
-    } else if found_size {
-        text_box.end = pos + size;
-    } else {
-        return Err(parse_err(list.span.start, "Expecting size"));
-    }
+    text_box.end = end.or_else(|| size.map(|size| pos + size)).ok_or_else(|| parse_err(list.span.start, "Expecting size"))?;
     if !found_margins {
         text_box.margins = [text_box.legacy_text_margin(); 4];
     }
-    Ok(text_box)
+    Ok(())
 }

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::drawing_sheet::PageSizeType;
 use crate::geom::box2::Box2I;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
@@ -18,7 +19,7 @@ use crate::sch::field::FieldId;
 use crate::sch::format::IU_PER_MILS;
 use crate::sch::hierarchy::LoadedScreen;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
-use crate::sch::screen::{PageType, SchItem, Screen};
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::SheetInstance;
 use crate::sch::symbol::SymbolInstance;
 
@@ -261,15 +262,15 @@ impl LtspiceSchematic {
 
             let mut page_size = V2::ZERO;
             for (kind, width_mils, height_mils) in [
-                (PageType::A5, 8268.0, 5827.0),
-                (PageType::A4, 11693.0, 8268.0),
-                (PageType::A3, 16535.0, 11693.0),
-                (PageType::A2, 23386.0, 16535.0),
-                (PageType::A1, 33110.0, 23386.0),
-                (PageType::A0, 46811.0, 33110.0),
+                (PageSizeType::A5, 8268.0, 5827.0),
+                (PageSizeType::A4, 11693.0, 8268.0),
+                (PageSizeType::A3, 16535.0, 11693.0),
+                (PageSizeType::A2, 23386.0, 16535.0),
+                (PageSizeType::A1, 33110.0, 23386.0),
+                (PageSizeType::A0, 46811.0, 33110.0),
             ] {
                 let page = &mut screens[screen_index].screen.page;
-                page.kind = kind;
+                page.page_type = kind;
                 page.width_mils = width_mils;
                 page.height_mils = height_mils;
                 page.portrait = false;

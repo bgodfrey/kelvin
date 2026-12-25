@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/footprint_viewer_frame.cpp (ReCreateLibraryList, ReCreateFootprintList, ClickOnLibList,
 // ClickOnFootprintList, SelectAndViewFootprint, AddFootprintToPCB, OnCharHook) in Kelvin's look.
 
+use crate::library_list::{self, LibraryEntry};
 use crate::shell::feedback::Kind;
 use crate::shell::model::{length, length_text};
 
@@ -11,13 +12,12 @@ use kelvin_engine::font::attributes::{HAlign, Metrics, TextAttributes, VAlign};
 use kelvin_engine::font::geometry::Angle;
 use kelvin_engine::font::get_font;
 use kelvin_engine::geom::V2;
-use kelvin_engine::library::pattern::CombinedMatcher;
+use kelvin_engine::library::LibraryKind;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::F_FAB;
-use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::library::{Preview, footprint_preview};
 use kelvin_render::{LayerId, LayerStyle, Scene, Shape, fit_margin_px};
 use rune::TextEdit;
@@ -26,17 +26,11 @@ use rune_kit::Kit;
 pub use view::view;
 
 use crate::shell::tools;
-use crate::symbol_viewer::atoi;
 use crate::shell::{PREVIEW, State, View};
 use crate::theme::kit;
 
 pub const TITLE: &str = "Footprint Viewer";
 pub const PREVIEW_SIZE: (u32, u32) = (620, 330);
-
-pub struct LibraryEntry {
-    pub name: String,
-    pub pinned: bool,
-}
 
 pub struct FootprintEntry {
     pub name: String,
@@ -110,10 +104,6 @@ fn dim_text(scene: &mut Scene, layer: LayerId, text: &str, centre: V2, height: i
     }
 }
 
-fn terms(filter: &str) -> impl Iterator<Item = String> + '_ {
-    filter.split([' ', '\t', '\r', '\n']).filter(|term| !term.is_empty()).map(str::to_lowercase)
-}
-
 impl State {
     pub fn open_footprint_viewer(&mut self) {
         if self.engine.is_none() {
@@ -156,21 +146,8 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let mut pinned = engine.project.as_ref().map(|project| project.file.pinned_footprint_libs()).unwrap_or_default();
         pinned.extend(session_pinned);
-        let mut nicknames: Vec<String> = engine.libraries().chooser_rows(kelvin_engine::library::LibraryKind::Footprint).map(|row| row.nickname.clone()).collect();
-        nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
-        let filter = tool(self).library_filter.text.clone();
-        let mut matches: Vec<&String> = Vec::new();
-        if filter.is_empty() {
-            matches.extend(nicknames.iter());
-        } else {
-            for term in terms(&filter) {
-                let matcher = CombinedMatcher::new(&term);
-                matches.extend(nicknames.iter().filter(|nickname| matcher.find(&nickname.to_lowercase()).is_some()));
-            }
-        }
-        let (pinned_matches, other_matches): (Vec<&String>, Vec<&String>) = matches.into_iter().partition(|nickname| pinned.contains(nickname));
-        let libraries: Vec<LibraryEntry> =
-            pinned_matches.into_iter().map(|name| LibraryEntry { name: name.clone(), pinned: true }).chain(other_matches.into_iter().map(|name| LibraryEntry { name: name.clone(), pinned: false })).collect();
+        let nicknames = library_list::nicknames(engine, LibraryKind::Footprint);
+        let libraries = library_list::matching(&nicknames, &pinned, &tool(self).library_filter.text);
         let viewer = tool(self);
         viewer.libraries = libraries;
         if viewer.library_index().is_some() {
@@ -206,16 +183,9 @@ impl State {
         let loaded = (!library.is_empty()).then(|| engine.libraries().footprint_library(&library).ok()).flatten();
         let mut listed = Vec::new();
         if let Some(loaded) = loaded {
-            let matchers: Vec<(String, CombinedMatcher)> = terms(&filter).map(|term| (term.clone(), CombinedMatcher::new(&term))).collect();
+            let matchers = library_list::matchers(&filter);
             for (info, search_terms) in loaded.infos.iter().zip(&loaded.terms) {
-                let excluded = matchers.iter().any(|(term, matcher)| {
-                    let mut matched = matcher.score_terms(search_terms).0;
-                    if term.parse::<f64>().is_ok() && atoi(term) == info.pad_count as i64 {
-                        matched += 1;
-                    }
-                    matched == 0
-                });
-                if !excluded {
+                if library_list::found(&matchers, search_terms, info.pad_count) {
                     listed.push(FootprintEntry { name: info.name.clone(), pads: info.pad_count, description: info.description.clone(), keywords: info.keywords.clone() });
                 }
             }

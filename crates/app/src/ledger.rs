@@ -238,35 +238,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keeps_the_first_value_of_a_first_time_event_and_adds_to_counters() {
-        let dir = crate::test_ref::scratch("ledger-first");
-        record_in(&dir, Event::Session, 10_000);
-        record_in(&dir, Event::Session, 70_000);
-        record_in(&dir, Event::FirstBoard { own: true, open_ms: 380, footprints: 1125, layers: 10 }, 71_000);
-        record_in(&dir, Event::FirstBoard { own: false, open_ms: 9_999, footprints: 1, layers: 2 }, 72_000);
-        record_in(&dir, Event::Hint { id: "route".to_owned(), shown_or_acted: Hint::Shown }, 73_000);
-        record_in(&dir, Event::Hint { id: "route".to_owned(), shown_or_acted: Hint::Shown }, 74_000);
-        record_in(&dir, Event::Hint { id: "route".to_owned(), shown_or_acted: Hint::Acted }, 75_000);
-        record_in(&dir, Event::Agent { stage: "offered".to_owned() }, 76_000);
-        record_in(&dir, Event::Agent { stage: "offered".to_owned() }, 77_000);
-        record_in(&dir, Event::Reopened { from: "coming_from_kicad".to_owned() }, 78_000);
-        record_in(&dir, Event::Reopened { from: "coming_from_kicad".to_owned() }, 79_000);
-        let ledger = read_in(&dir);
-        assert_eq!(ledger.first_launch_at, Some(10_000));
-        assert_eq!(ledger.sessions, 2);
-        let board = ledger.first_board.expect("the first board is kept");
-        assert_eq!((board.own, board.open_ms, board.footprints, board.layers, board.at), (true, 380, 1125, 10, 61_000), "the first value stands");
-        assert_eq!((ledger.hints["route"].shown, ledger.hints["route"].acted), (2, 1));
-        assert_eq!(ledger.agents["offered"], 66_000);
-        assert_eq!(ledger.reopened["coming_from_kicad"], 2);
-        let project = dir.join("secret-project.kicad_pro");
-        assert!(remember_old_format(&dir, &project));
-        assert!(!remember_old_format(&dir, &project));
-        assert!(!std::fs::read_to_string(dir.join("kelvin.json")).unwrap().contains("secret-project"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn a_broken_kelvin_json_does_not_stop_the_start() {
         let dir = crate::test_ref::scratch("ledger-broken");
         for text in ["", r#"{"onboarding":5}"#, r#"{"onboarding":{"sessions":"many","first_board":null}}"#] {

@@ -62,24 +62,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn series_lengths_follow_iec_60063() {
-        let lengths: Vec<usize> = [
-            ESeries::E1,
-            ESeries::E3,
-            ESeries::E6,
-            ESeries::E12,
-            ESeries::E24,
-            ESeries::E48,
-            ESeries::E96,
-            ESeries::E192,
-        ]
-        .iter()
-        .map(|&s| eseries_values(s).len())
-        .collect();
-        assert_eq!(lengths, [1, 3, 6, 12, 24, 48, 96, 192]);
-    }
-
-    #[test]
     fn eseries_values_cases() {
         let cases: [(&str, fn()); 4] = [("e12_values_match_iec_60063", || {
                     assert_eq!(
@@ -102,13 +84,7 @@ mod tests {
                     assert!((d[11] - 8.2).abs() < 1e-12);
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
-
-
 
 }

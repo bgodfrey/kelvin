@@ -335,131 +335,71 @@ fn pns_finish_anchor_crosses_arc_in_connectivity() {
     assert_eq!(query_finish_anchor(&mut world, &track), target);
 }
 
+fn obstacles_of_via(first: Item, via: Item, set_rules: impl Fn(&MockRuleResolver)) -> Vec<i32> {
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = new_world(&resolver, &iface);
+    world.add_raw(World::ROOT, first);
+    let via = world.add_raw(World::ROOT, via);
+    set_rules(&resolver);
+    query_colliding(&world, via).0.iter().map(|obstacle| obstacle.clearance).collect()
+}
+
 #[test]
 fn pns_collision_physical_rule_cases() {
-    let cases: [(&str, fn()); 8] = [
-        ("pns_same_net_no_physical_rules_fast_path_no_collision", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
+    let (net, other) = (NetHandle(1), NetHandle(2));
+    let via_at = |y: i32, net: NetHandle| make_via(V2::new(0, y), net);
+    let pad = |free_pad: bool| make_pad(V2::new(0, 0), net, free_pad);
 
-            let net = NetHandle(1);
-            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
+    let found = obstacles_of_via(via_at(0, net), via_at(100000, net), |rules| {
+        rules.has_user_physical_rules.set(false);
+        rules.default_clearance.set(1000000);
+    });
+    assert!(found.is_empty(), "same net, no physical rules, fast path");
 
-            resolver.has_user_physical_rules.set(false);
-            resolver.default_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, v1);
-            assert_eq!(obstacles.len(), 0);
-        }),
-        ("pns_same_net_with_physical_rule_collides", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
+    let found = obstacles_of_via(via_at(0, net), via_at(100000, net), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_clearance.set(1000000);
+    });
+    assert_eq!(found.first(), Some(&1000000), "same net with a physical rule");
 
-            let net = NetHandle(1);
-            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
+    let found = obstacles_of_via(pad(true), via_at(100000, other), |rules| {
+        rules.has_user_physical_rules.set(false);
+        rules.default_clearance.set(1000000);
+    });
+    assert!(found.is_empty(), "free pad, no physical rules, fast path");
 
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, v1);
-            assert!(!obstacles.is_empty());
-            assert_eq!(obstacles.first().unwrap().clearance, 1000000);
-        }),
-        ("pns_free_pad_no_physical_rules_fast_path", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
+    let found = obstacles_of_via(pad(true), via_at(100000, other), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_clearance.set(0);
+        rules.default_clearance.set(1000000);
+    });
+    assert!(found.is_empty(), "free pad, safety net");
 
-            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+    let found = obstacles_of_via(pad(true), via_at(100000, other), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_clearance.set(1000000);
+    });
+    assert!(!found.is_empty(), "free pad, physical rule enforced");
 
-            resolver.has_user_physical_rules.set(false);
-            resolver.default_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, v);
-            assert_eq!(obstacles.len(), 0);
-        }),
-        ("pns_free_pad_safety_net", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
+    let found = obstacles_of_via(pad(false), via_at(100000, net), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_hole_clearance.set(1000000);
+    });
+    assert!(!found.is_empty(), "same net, physical hole clearance");
 
-            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
+    let found = obstacles_of_via(via_at(0, net), via_at(30000, net), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_clearance.set(0);
+    });
+    assert!(found.is_empty(), "same net, safety net on overlap");
 
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_clearance.set(0);
-            resolver.default_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, v);
-            assert_eq!(obstacles.len(), 0);
-        }),
-        ("pns_free_pad_physical_rule_enforced", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
-
-            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), NetHandle(1), true));
-            let v = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), NetHandle(2)));
-
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, v);
-            assert!(!obstacles.is_empty());
-        }),
-        ("pns_same_net_physical_hole_clearance", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
-
-            let net = NetHandle(1);
-            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
-            let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
-
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_hole_clearance.set(1000000);
-            let (obstacles, _) = query_colliding(&world, via);
-            assert!(!obstacles.is_empty());
-        }),
-        ("pns_same_net_safety_net_on_overlap", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
-
-            let net = NetHandle(1);
-            world.add_raw(World::ROOT, make_via(V2::new(0, 0), net));
-            let v1 = world.add_raw(World::ROOT, make_via(V2::new(0, 30000), net));
-
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_clearance.set(0);
-            let (obstacles, _) = query_colliding(&world, v1);
-            assert_eq!(obstacles.len(), 0);
-        }),
-        ("pns_both_physical_constraints_max_wins", || {
-            let resolver = MockRuleResolver::default();
-            let iface = MockIface::new(&resolver);
-            let mut world = new_world(&resolver, &iface);
-
-            let net = NetHandle(1);
-            world.add_raw(World::ROOT, make_pad(V2::new(0, 0), net, false));
-            let via = world.add_raw(World::ROOT, make_via(V2::new(0, 100000), net));
-
-            resolver.has_user_physical_rules.set(true);
-            resolver.default_physical_clearance.set(100000);
-            resolver.default_physical_hole_clearance.set(2000000);
-            let (obstacles, _) = query_colliding(&world, via);
-            assert!(!obstacles.is_empty());
-
-            let max_clearance = obstacles.iter().map(|obs| obs.clearance).fold(0, i32::max);
-            assert_eq!(max_clearance, 2000000);
-        }),
-    ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-            panic!("{label}: {message}");
-        }
-    }
+    let found = obstacles_of_via(pad(false), via_at(100000, net), |rules| {
+        rules.has_user_physical_rules.set(true);
+        rules.default_physical_clearance.set(100000);
+        rules.default_physical_hole_clearance.set(2000000);
+    });
+    assert_eq!(found.iter().max(), Some(&2000000), "the larger physical constraint wins");
 }
 
 #[test]

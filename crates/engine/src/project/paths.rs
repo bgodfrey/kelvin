@@ -146,10 +146,6 @@ pub fn get_stock_plugins_path(sources: &Sources) -> Option<PathBuf> {
     below(base, "plugins")
 }
 
-pub fn get_stock_demos_path(sources: &Sources) -> Option<PathBuf> {
-    below(get_stock_data_path(sources, false), "demos")
-}
-
 pub fn demo_project_in(demos: &Path, name: &str) -> Option<PathBuf> {
     std::fs::read_dir(demos.join(name)).ok()?.flatten().map(|entry| entry.path()).find(|path| crate::vcs::is_project_file(path) && path.is_file() && path.with_extension("kicad_pcb").is_file())
 }

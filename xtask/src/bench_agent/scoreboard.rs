@@ -140,30 +140,11 @@ pub(crate) fn execute(args: &[&str]) -> Result<ExitCode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench_agent::plan::RunRow;
-
-    fn night(date: &str, passed: usize, cost: f64) -> NightResult {
-        NightResult {
-            date: date.to_string(),
-            kelvin_commit: "abc".to_string(),
-            model: "m".to_string(),
-            arm: "kelvin".to_string(),
-            variant: "generated".to_string(),
-            budget_usd: 20.0,
-            spent_usd: cost,
-            exit_code: 0,
-            seeds_policy: String::new(),
-            families: vec![FamilyNight {
-                family: "design".to_string(),
-                seeds: vec![1, 2, 3],
-                runs: (0..3u64).map(|index| RunRow { seed: index + 1, pass: index < passed as u64, calls: 4, shell_calls: 1, errors: 0, cost_usd: cost / 3.0 }).collect(),
-            }],
-        }
-    }
+    use crate::bench_agent::plan::tests::night;
 
     #[test]
     fn the_scoreboard_check_fails_on_a_hand_edit() {
-        let runs = vec![night("2026-12-09", 3, 3.0), night("2026-12-10", 1, 6.0)];
+        let runs = vec![night("2026-12-09", 3, 3, 3.0), night("2026-12-10", 1, 3, 6.0)];
         let page = splice("# Scoreboard\n", &generated(&runs)).unwrap();
         assert!(check_against(&page, &runs).is_empty());
         let edited = page.replace("1/3", "3/3");

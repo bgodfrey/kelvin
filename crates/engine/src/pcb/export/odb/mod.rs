@@ -24,22 +24,13 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::units::IU_PER_MM;
 
+use super::layer_items::{AuxLayerType, AuxLayers, LayerItem as Item};
 use super::DateTime;
 use eda::{EdaData, SubnetRef};
 use layer::LayerEntity;
 use util::{TextWriter, Units};
 
 const FONTS_STANDARD: &str = include_str!("fonts_standard");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Item {
-    Track(usize),
-    Zone(usize),
-    Drawing(usize),
-    Field(usize, usize),
-    FootprintDrawing(usize, usize),
-    Pad(usize, usize),
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DrillSpan {
@@ -77,15 +68,6 @@ impl PartialOrd for DrillSpan {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum AuxLayerType {
-    Covering,
-    Plugging,
-    Tenting,
-    Filling,
-    Capping,
-}
-
 struct Odb<'a> {
     board: &'a Board,
     connectivity: &'a ConnectivityData,
@@ -93,7 +75,7 @@ struct Odb<'a> {
     layer_name_list: Vec<(PcbLayerId, String)>,
     drill_layers: BTreeMap<DrillSpan, Vec<Item>>,
     drill_span_names: BTreeMap<DrillSpan, String>,
-    auxiliary_layers: BTreeMap<(AuxLayerType, PcbLayerId, PcbLayerId), Vec<usize>>,
+    auxiliary_layers: AuxLayers,
     slot_holes: BTreeMap<(PcbLayerId, PcbLayerId), Vec<(usize, usize)>>,
     pad_subnets: HashMap<(usize, usize), SubnetRef>,
     plane_subnets: HashMap<(PcbLayerId, usize), SubnetRef>,
@@ -171,7 +153,7 @@ pub fn write_odb(
         layer_name_list: Vec::new(),
         drill_layers: BTreeMap::new(),
         drill_span_names: BTreeMap::new(),
-        auxiliary_layers: BTreeMap::new(),
+        auxiliary_layers: AuxLayers::new(),
         slot_holes: BTreeMap::new(),
         pad_subnets: HashMap::new(),
         plane_subnets: HashMap::new(),

@@ -5,43 +5,26 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{ArgDef, Engine, project_op};
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobSpec, Runner, always, no_preview};
+use super::palette::form::{ExportSpec, JobSpec, Runner};
 use super::State;
 use super::palette::ImportLayers;
-use crate::shell::feedback::Kind;
 
 const ARGS: [ArgDef; 0] = [];
 
 const JOB: JobSpec = JobSpec {
-    title: "Import Non-KiCad Board File",
-    name: "project.import_board",
-    args: &ARGS,
     output: "Board to import",
-    output_note: "",
-    default_output: |_| Some(String::new()),
     notice,
-    run: Runner::Now(run),
     opens: true,
     report: "Report",
-    options: |_| Vec::new(),
-    file: true,
     verb: "Import",
     placeholder: "Path of the board file",
-    preview: no_preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
-    extras: None,
+    ..JobSpec::to_file("Import Non-KiCad Board File", "project.import_board", &ARGS, |_| Some(String::new()), Runner::Now(run))
 };
 
 const SPEC: ExportSpec = ExportSpec {
-    shown: always,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Replaces the board of the open project with a board that Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS or SolidWorks wrote. The format comes from the file.",
-    labels: &[],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn notice(engine: &Engine) -> Option<String> {
@@ -111,12 +94,7 @@ pub(super) fn layers_settled(s: &mut State, args: &Value) {
 
 impl State {
     pub(super) fn open_non_kicad_board(&mut self) {
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Import", "Open a project first.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Import", "Open a project first.");
     }
 }
 

@@ -42,12 +42,6 @@ impl ShapeRect {
         )
     }
 
-    pub fn get_inflated(&self, offset: i32) -> ShapeRect {
-        let mut r = ShapeRect::from_pos_size(self.p0 - V2::new(offset, offset), self.w + 2 * offset, self.h + 2 * offset);
-        r.set_radius(self.radius + offset);
-        r
-    }
-
     pub fn diagonal(&self) -> i32 {
         V2::new(self.w, self.h).euclidean_norm()
     }

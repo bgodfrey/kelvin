@@ -27,8 +27,15 @@ pub(in crate::xray) struct Factored {
     pub(super) link_segments: Vec<(String, u32, u32, f64)>,
     pub(super) triangles: usize,
     pub(super) component: Vec<u32>,
-    pub(in crate::xray) reused: usize,
     parts: Vec<Part>,
+}
+
+#[cfg(test)]
+impl Factored {
+    pub(in crate::xray) fn factors_shared_with(&self, earlier: &Factored) -> usize {
+        let factors = |factored: &Factored| factored.parts.iter().filter_map(|part| part.factor.as_ref().map(|(_, factor)| Arc::as_ptr(factor))).collect::<BTreeSet<_>>();
+        factors(self).intersection(&factors(earlier)).count()
+    }
 }
 
 pub(super) struct Solved {
@@ -125,7 +132,6 @@ impl Network {
 
     pub(in crate::xray) fn factor(&self, celsius: &dyn Fn(PcbLayerId, f64, f64) -> f64, stop: &Stop, earlier: Option<&Factored>) -> Result<Factored, XrayError> {
         let kept: HashMap<u64, &Arc<Llt<usize, f64>>> = earlier.into_iter().flat_map(|factored| factored.parts.iter().filter_map(|part| part.factor.as_ref().map(|(key, factor)| (*key, factor)))).collect();
-        let mut reused = 0;
         let (stamps, segments, link_segments, triangles) = self.assemble(celsius);
         let count = self.count as usize;
         let mut connected = Joined::new(count);
@@ -180,7 +186,6 @@ impl Network {
             let factor = if free.is_empty() {
                 None
             } else if let Some((key, &factor)) = Some(matrix_key(free.len(), &entries)).and_then(|key| Some((key, kept.get(&key)?))) {
-                reused += 1;
                 Some((key, factor.clone()))
             } else {
                 let matrix = SparseColMat::<usize, f64>::try_new_from_triplets(free.len(), free.len(), &entries).map_err(|error| XrayError::Solve(format!("{error:?}")))?;
@@ -189,7 +194,7 @@ impl Network {
             };
             parts.push(Part { root, nodes, free, held, supplies: supplied[&root].clone(), boundary, factor });
         }
-        Ok(Factored { stamps, segments, link_segments, triangles, component, reused, parts })
+        Ok(Factored { stamps, segments, link_segments, triangles, component, parts })
     }
 
     pub(super) fn volts(&self, factored: &Factored, injected: &[Vec<f64>], notes: &mut Vec<String>) -> Solved {

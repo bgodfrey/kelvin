@@ -18,10 +18,6 @@ fn color(g: &Gerbview, slot: usize) -> Color {
     Color { r: rune::color::srgb_decode(c.r as f32), g: rune::color::srgb_decode(c.g as f32), b: rune::color::srgb_decode(c.b as f32), a: 1.0 }
 }
 
-fn swatch(g: &Gerbview, slot: usize, visible: bool) -> El {
-    el().size(10.0, 10.0).radius(radius::MARK).fill(color(g, slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
-}
-
 fn mark(c: &Colors, color: Color, place: Place, core: Option<[bool; 2]>, visible: bool) -> El {
     let shape = match place {
         Place::Other => el().size(10.0, 10.0).radius(radius::MARK).fill(color),

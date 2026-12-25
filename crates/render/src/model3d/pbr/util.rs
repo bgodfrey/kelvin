@@ -140,19 +140,7 @@ pub fn linear_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
 }
 
 pub fn color_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str, view: &'a wgpu::TextureView, clear: Option<wgpu::Color>) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), store: wgpu::StoreOp::Store },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    })
+    crate::renderer::color_pass(encoder, label, view, clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), None)
 }
 
 pub fn mip_count(size: (u32, u32)) -> u32 {

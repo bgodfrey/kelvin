@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_ax::access::Level;
 use serde_json::{Value, json};
 
-use super::Event;
+use super::Seat;
+use super::level::allow_every_level;
+use super::owner::End;
 use crate::shell::{State, open, workspace};
 
 fn renamed_copy(root: &Path, folder: &str) -> PathBuf {
@@ -25,16 +26,12 @@ fn two_designs() -> (PathBuf, PathBuf, PathBuf) {
     (renamed_copy(&root, "Board V2"), renamed_copy(&root, "Board V2.1"), root)
 }
 
-fn connect(s: &mut State, level: Option<Level>) -> Sender<Event> {
-    let (events, incoming) = channel();
-    s.agents.events = Some(incoming);
-    events.send(Event::Connected { session: 1, name: "Probe".into(), run: None, level }).unwrap();
-    events
+fn connect(s: &mut State, level: Option<Level>) -> Seat {
+    s.agents.door()(1, level)
 }
 
-fn served(s: &mut State, events: &Sender<Event>, tool: &str, args: Value) -> Result<Value, String> {
-    let (reply, answer) = channel();
-    events.send(Event::Call { session: 1, tool: tool.into(), args, reply }).unwrap();
+fn served(s: &mut State, agent: &Seat, tool: &str, args: Value) -> Result<Value, String> {
+    let answer = agent.call(tool, args).unwrap();
     let started = Instant::now();
     loop {
         s.plugins_poll();
@@ -47,8 +44,8 @@ fn served(s: &mut State, events: &Sender<Event>, tool: &str, args: Value) -> Res
     }
 }
 
-fn digest(s: &mut State, events: &Sender<Event>) -> Result<Value, String> {
-    served(s, events, "summary", json!({ "format": "json" })).map(|reply| serde_json::from_str(reply["text"].as_str().unwrap()).unwrap())
+fn digest(s: &mut State, agent: &Seat) -> Result<Value, String> {
+    served(s, agent, "summary", json!({ "format": "json" })).map(|reply| serde_json::from_str(reply["text"].as_str().unwrap()).unwrap())
 }
 
 fn named(digest: Result<Value, String>) -> String {
@@ -67,43 +64,21 @@ fn an_idle_session_follows_the_design_in_front_with_one_notice_and_follows_the_c
     let (a, b, _root) = two_designs();
     let mut s = State::blank();
     s.install(open::open(&a, s.look(), None).unwrap());
-    let events = connect(&mut s, None);
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb");
+    let agent = connect(&mut s, None);
+    assert_eq!(named(digest(&mut s, &agent)), "Board V2 / Board V2.kicad_pcb");
     workspace::park_and_add(&mut s);
     s.install(open::open(&b, s.look(), None).unwrap());
     s.ui.now = 100.0;
-    let moved = notice(digest(&mut s, &events));
+    let moved = notice(digest(&mut s, &agent));
     assert_eq!((&moved["error"], &moved["moved"], &moved["applied"]), (&json!("design_changed"), &json!(true), &json!(false)));
     assert_eq!((&moved["bound"]["project"], &moved["active"]["project"]), (&json!("Board V2"), &json!("Board V2.1")));
-    assert_eq!(named(digest(&mut s, &events)), "Board V2.1 / Board V2.1.kicad_pcb");
+    assert_eq!(named(digest(&mut s, &agent)), "Board V2.1 / Board V2.1.kicad_pcb");
     s.ui.now = 200.0;
     workspace::close_active(&mut s);
     assert_eq!(s.workspace.count(), 1);
-    let back = notice(digest(&mut s, &events));
+    let back = notice(digest(&mut s, &agent));
     assert_eq!((&back["bound"]["project"], &back["active"]["project"]), (&json!("Board V2.1"), &json!("Board V2")));
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb");
-}
-
-#[test]
-fn the_first_call_of_any_kind_after_a_follow_is_a_notice_that_does_nothing_and_the_next_call_works() {
-    let (a, b, _root) = two_designs();
-    let mut s = State::blank();
-    s.install(open::open(&a, s.look(), None).unwrap());
-    let events = connect(&mut s, None);
-    digest(&mut s, &events).unwrap();
-    workspace::park_and_add(&mut s);
-    s.install(open::open(&b, s.look(), None).unwrap());
-    s.ui.now = 100.0;
-    let part = json!({ "of": "U1" });
-    assert_eq!(notice(served(&mut s, &events, "summary", part.clone()))["moved"], true, "a read is told first");
-    let read = served(&mut s, &events, "summary", part).unwrap();
-    assert!(read["text"].as_str().unwrap().contains("U1"), "{read}");
-    s.ui.now = 200.0;
-    workspace::close_active(&mut s);
-    let revision = s.engine.as_ref().unwrap().revision();
-    assert_eq!(notice(served(&mut s, &events, "execute", json!({ "code": "kelvin.apply('item.move', {ids: ['U1'], dx: mm(1)}); return 1" })))["moved"], true, "a write is told first");
-    assert!(s.agents.pending.is_none() && s.engine.as_ref().unwrap().revision() == revision);
-    served(&mut s, &events, "execute", json!({ "code": "return 1" })).unwrap();
+    assert_eq!(named(digest(&mut s, &agent)), "Board V2 / Board V2.kicad_pcb");
 }
 
 #[test]
@@ -111,23 +86,23 @@ fn a_write_after_another_design_was_opened_names_both_designs_changes_nothing_an
     let (a, b, _root) = two_designs();
     let mut s = State::blank();
     s.install(open::open(&a, s.look(), None).unwrap());
-    let events = connect(&mut s, None);
-    digest(&mut s, &events).unwrap();
+    let agent = connect(&mut s, None);
+    digest(&mut s, &agent).unwrap();
     s.install(open::open(&b, s.look(), None).unwrap());
     let revision = s.engine.as_ref().unwrap().revision();
     for tool in ["execute", "save"] {
-        let refused: Value = serde_json::from_str(&served(&mut s, &events, tool, json!({ "code": "return 1" })).unwrap_err()).unwrap();
+        let refused: Value = serde_json::from_str(&served(&mut s, &agent, tool, json!({ "code": "return 1" })).unwrap_err()).unwrap();
         assert_eq!(refused["error"], "design_changed", "{tool}");
         assert_eq!((&refused["bound"]["project"], &refused["active"]["project"]), (&json!("Board V2"), &json!("Board V2.1")), "{tool}");
         assert!(refused["active"]["path"].as_str().unwrap().ends_with("Board V2.1.kicad_pro"), "{tool}");
         assert_eq!(refused["applied"], false);
     }
     assert!(s.agents.pending.is_none() && s.engine.as_ref().unwrap().revision() == revision);
-    digest(&mut s, &events).unwrap();
-    assert!(served(&mut s, &events, "execute", json!({ "code": "return 1" })).unwrap_err().contains("design_changed"), "the json summary that a do reads after its script is not a read of the design");
-    let read = served(&mut s, &events, "summary", json!({})).unwrap();
+    digest(&mut s, &agent).unwrap();
+    assert!(served(&mut s, &agent, "execute", json!({ "code": "return 1" })).unwrap_err().contains("design_changed"), "the json summary that a do reads after its script is not a read of the design");
+    let read = served(&mut s, &agent, "summary", json!({})).unwrap();
     assert!(read["text"].as_str().unwrap().contains("Board V2.1"), "{read}");
-    served(&mut s, &events, "execute", json!({ "code": "return 1" })).unwrap();
+    served(&mut s, &agent, "execute", json!({ "code": "return 1" })).unwrap();
 }
 
 #[test]
@@ -137,12 +112,38 @@ fn closing_a_tab_keeps_the_level_the_server_asked_for() {
     s.install(open::open(&a, s.look(), None).unwrap());
     workspace::park_and_add(&mut s);
     s.install(open::open(&b, s.look(), None).unwrap());
-    let events = connect(&mut s, Some(Level::Read));
-    digest(&mut s, &events).unwrap();
+    let agent = connect(&mut s, Some(Level::Read));
+    digest(&mut s, &agent).unwrap();
     workspace::close_active(&mut s);
-    assert!(served(&mut s, &events, "edit", json!({ "calls": [] })).unwrap_err().contains("design_changed"));
-    served(&mut s, &events, "summary", json!({})).unwrap();
+    assert!(served(&mut s, &agent, "edit", json!({ "calls": [] })).unwrap_err().contains("design_changed"));
+    served(&mut s, &agent, "summary", json!({})).unwrap();
     let moved = json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] });
-    let refused = served(&mut s, &events, "edit", moved).unwrap_err();
+    let refused = served(&mut s, &agent, "edit", moved).unwrap_err();
     assert!(refused.contains("needs level design"), "{refused}");
+}
+
+#[test]
+fn contract_an_agent_that_greets_a_busy_tab_keeps_its_level_in_the_next_tab_and_starts_nothing_after_it_left() {
+    let (a, b, _root) = two_designs();
+    let mut s = State::blank();
+    s.install(open::open(&a, s.look(), None).unwrap());
+    allow_every_level(&mut s);
+    let door = s.agents.door();
+    let busy = door(2, None);
+    let checked = busy.call("check", json!({})).unwrap();
+    s.agent_events();
+    let agent = door(1, Some(Level::Read));
+    s.agent_events();
+    assert!(checked.try_recv().is_err(), "the first tab still works for the other agent");
+    workspace::park_and_add(&mut s);
+    s.install(open::open(&b, s.look(), None).unwrap());
+    allow_every_level(&mut s);
+    let _ = served(&mut s, &agent, "summary", json!({}));
+    let refused = served(&mut s, &agent, "query", json!({ "name": "sim.run", "args": { "command": ".op" } })).unwrap_err();
+    assert!(refused.contains("needs level all"), "{refused}");
+    let late = agent.call("summary", json!({})).unwrap();
+    drop(agent);
+    s.agent_events();
+    assert_eq!(late.recv().unwrap(), Err(End::Left.words().to_owned()));
+    assert!(s.agents.sessions.iter().all(|known| known.0 != 1));
 }

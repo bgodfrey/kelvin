@@ -375,10 +375,8 @@ impl HttpLibConnection {
         if !self.is_valid_endpoint() {
             return None;
         }
-        if let Some(cached) = self.cached_parts.get(part_id) {
-            if ((now_seconds() - cached.last_cached) as f64) < f64::from(self.source.timeout_parts) {
-                return Some(cached.clone());
-            }
+        if let Some(cached) = self.cached_parts.get(part_id) && ((now_seconds() - cached.last_cached) as f64) < f64::from(self.source.timeout_parts) {
+            return Some(cached.clone());
         }
 
         let url = format!("{}parts/{part_id}.json", self.source.root_url);

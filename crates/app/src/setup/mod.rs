@@ -726,14 +726,9 @@ pub fn view(s: &State, d: &Dialog, window: [f32; 2]) -> El {
         key: "setup",
         scrim: "setup-scrim",
         content: "setup-content",
-        role: "dialog",
-        title: d.kind.title().to_owned(),
-        subject: None,
         width: crate::syntax_help::width(WIDTH, d.help.is_some() && d.import.is_none()),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(close),
+        ..crate::dialogs::sheet_spec(d.kind.title(), close)
     };
     let mut extra = vec![dialog_shell::Action::new("setup-import", import::label(d.kind), |s: &mut State, _tx| import::open(s))];
     if d.kind == Kind::Schematic {

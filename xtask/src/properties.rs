@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::properties;
+
+use crate::fs_util::{files_under, kicad_ref};
 
 #[derive(Debug, Default, Clone)]
 pub struct Registration {
@@ -298,27 +300,14 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
 }
 
 fn source_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    for dir in ["pcbnew", "eeschema", "common", "libs"] {
-        let mut pending = vec![root.join(dir)];
-        while let Some(path) = pending.pop() {
-            let Ok(entries) = fs::read_dir(&path) else { continue };
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    pending.push(p);
-                } else if p.extension().and_then(|e| e.to_str()) == Some("cpp") {
-                    files.push(p);
-                }
-            }
-        }
-    }
+    let mut files: Vec<PathBuf> = ["pcbnew", "eeschema", "common", "libs"].iter().flat_map(|dir| files_under(&root.join(dir))).collect();
+    files.retain(|path| path.extension().is_some_and(|extension| extension == "cpp"));
     files.sort();
     files
 }
 
 pub fn scan_source() -> Scan {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let root = kicad_ref();
     let mut scan = Scan::default();
     for path in source_files(&root) {
         let Ok(raw) = fs::read(&path) else { continue };

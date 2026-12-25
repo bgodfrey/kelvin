@@ -20,7 +20,8 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::item_bbox::text_bbox;
 use kelvin_engine::pcb::layer::{B_CU, F_MASK};
 use kelvin_engine::pcb::pad::Pad;
-use kelvin_engine::pcb::text::EdaText;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::text::{EdaText, Text};
 use kelvin_engine::pcb::text_polygons::effective_text_shape;
 use kelvin_engine::pcb::text_vars::shown_text;
 use kelvin_engine::pcb::trigo::EdaAngle;
@@ -29,6 +30,17 @@ use serde_json::json;
 use super::{ok, request, with_server, Snapshot, Tally};
 
 const PADS_PROBED: usize = 8;
+
+fn strokes(board: &Board, text: &Text) -> Vec<ct::GraphicShape> {
+    effective_text_shape(board, None, text)
+        .shapes()
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Segment(piece) => Some(segment(piece.get_seg().a, piece.get_seg().b, i64::from(piece.width()))),
+            _ => None,
+        })
+        .collect()
+}
 
 fn segment(start: V2, end: V2, width: i64) -> ct::GraphicShape {
     ct::GraphicShape {
@@ -112,14 +124,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         send("GetTextExtents", request(token, &cmd::GetTextExtents { text: Some(message.clone()) }), ok(token, &extents));
 
         let expected_shapes = |extra: Vec<ct::GraphicShape>| {
-            let mut shapes: Vec<ct::GraphicShape> = effective_text_shape(&board, None, text)
-                .shapes()
-                .iter()
-                .filter_map(|shape| match shape {
-                    Shape::Segment(piece) => Some(segment(piece.get_seg().a, piece.get_seg().b, i64::from(piece.width()))),
-                    _ => None,
-                })
-                .collect();
+            let mut shapes = strokes(&board, text);
             shapes.extend(extra);
             shapes
         };
@@ -142,17 +147,10 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
             ..ct::TextBox::default()
         };
         let boxed = cmd::TextOrTextBox { inner: Some(cmd::text_or_text_box::Inner::Textbox(textbox)) };
-        let mut dummy = kelvin_engine::pcb::text::Text::clone(text);
+        let mut dummy = Text::clone(text);
         dummy.base.pos = V2::new(0, 0);
         dummy.base.stroke_width = width as i32;
-        let mut shapes: Vec<ct::GraphicShape> = effective_text_shape(&board, None, &dummy)
-            .shapes()
-            .iter()
-            .filter_map(|shape| match shape {
-                Shape::Segment(piece) => Some(segment(piece.get_seg().a, piece.get_seg().b, i64::from(piece.width()))),
-                _ => None,
-            })
-            .collect();
+        let mut shapes = strokes(&board, &dummy);
         let border = |start: V2, end: V2| ct::GraphicShape {
             attributes: Some(ct::GraphicAttributes { stroke: Some(ct::StrokeAttributes { width: Some(ct::Distance { value_nm: width }), ..ct::StrokeAttributes::default() }), fill: None }),
             geometry: Some(ct::graphic_shape::Geometry::Segment(ct::GraphicSegmentAttributes { start: pack_vector2(start), end: pack_vector2(end) })),

@@ -47,7 +47,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_item::BoardRef;
 use super::pcb_property::layer_by_name;
 use super::design::Design;
-use super::pcb_select::{Candidate, ENTERED_DOC, FILTER_DOC, Scope, SelectionFilter, item_id};
+use super::pcb_select::{Candidate, Scope, SelectionFilter, item_id};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 

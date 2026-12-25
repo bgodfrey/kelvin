@@ -4,24 +4,8 @@
 use crate::font::{self, Angle, Font, TextAttributes, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
-use crate::geom::{V2, V2L};
-use crate::sch::common::{EdaText, HAlign, VAlign};
-
-pub fn halign(align: HAlign) -> font::HAlign {
-    match align {
-        HAlign::Left => font::HAlign::Left,
-        HAlign::Center => font::HAlign::Center,
-        HAlign::Right => font::HAlign::Right,
-    }
-}
-
-pub fn valign(align: VAlign) -> font::VAlign {
-    match align {
-        VAlign::Top => font::VAlign::Top,
-        VAlign::Center => font::VAlign::Center,
-        VAlign::Bottom => font::VAlign::Bottom,
-    }
-}
+use crate::geom::V2;
+use crate::sch::common::EdaText;
 
 pub fn text_angle(text: &EdaText) -> EdaAngle {
     EdaAngle::degrees(text.angle)
@@ -53,8 +37,8 @@ pub fn draw_font(text: &EdaText, default_font: &str) -> Font {
 pub fn attributes(text: &EdaText, default_font: &str) -> TextAttributes {
     TextAttributes {
         font_name: font_name(text, default_font).to_string(),
-        halign: halign(text.h_align),
-        valign: valign(text.v_align),
+        halign: text.h_align,
+        valign: text.v_align,
         angle: Angle::from_degrees(text.angle),
         line_spacing: text.line_spacing,
         stroke_width: text.thickness,
@@ -73,7 +57,7 @@ pub fn text_item(text: &EdaText, shown: &str, default_font: &str) -> TextItem {
 }
 
 pub fn to_box(b: font::Box2I) -> Box2I {
-    Box2I::new(b.pos, V2L::new(b.width, b.height))
+    b.geom()
 }
 
 pub fn text_box(text: &EdaText, shown: &str, default_font: &str, line: i32, metrics: &font::Metrics) -> Box2I {

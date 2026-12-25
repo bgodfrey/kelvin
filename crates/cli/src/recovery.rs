@@ -242,8 +242,7 @@ mod tests {
 
     fn project(name: &str) -> PathBuf {
         let dir = crate::replay::scratch(name);
-        std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
-        std::fs::write(dir.join("t.kicad_pcb"), "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        crate::replay::empty_board(&dir);
         dir
     }
 

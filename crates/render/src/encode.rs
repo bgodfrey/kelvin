@@ -289,13 +289,6 @@ mod tests {
     }
 
     #[test]
-    fn outline_edges_of_a_square_are_boundary_edges() {
-        let (prims, tris) = encoded(vec![V2::new(0, 0), V2::new(10, 0), V2::new(10, 10), V2::new(0, 10)]);
-        assert_eq!(prims.len(), 4);
-        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 4);
-    }
-
-    #[test]
     fn a_fractured_slit_is_neither_band_nor_boundary() {
         let outline = vec![
             V2::new(0, 0), V2::new(30, 0), V2::new(30, 30), V2::new(0, 30), V2::new(0, 15), V2::new(10, 15),

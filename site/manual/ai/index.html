@@ -4,8 +4,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Working with AI | Kelvin</title>
-    <meta name="description" content="This page explains how to enable or disable AI in Kelvin, pick between the three ways to run an agent, connect an external agent such as Claude Code or..." />
+    <title>Review AI edits to a PCB | Kelvin agent controls</title>
+    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/ai.md" title="Read this chapter in Markdown" />
+    <meta name="description" content="Connect an agent to an open board, choose a review mode and accept, reject or undo proposed edits. Learn what an agent can change on disk." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
@@ -32,10 +33,10 @@
 <p>Kelvin saves your choice. While AI is off, the agent bar, agent commands, and MCP connections to the app are unavailable.</p>
 <h2 id="the-agent-bar-inside-kelvin">The agent bar inside Kelvin</h2>
 <p>Press <code>Ctrl+J</code> (<code>Cmd+J</code> on macOS) or click the sparkle button at the right end of the tool strip. The agent bar replaces the tool strip at the bottom of the canvas. Type a request and press <code>Enter</code> (press <code>Shift+Enter</code> for a new line).</p>
-<p><figure class="shot"><div class="shot-frame"><img src="/manual/images/agent-bar.png" alt="The agent bar at the bottom of the canvas with a request typed in, the agent picker at its left, and the mode, Review, at its right." width="1440" height="900" loading="lazy" /></div><figcaption>The agent bar at the bottom of the canvas with a request typed in, the agent picker at its left, and the mode, Review, at its right.</figcaption></figure></p>
+<figure class="shot"><div class="shot-frame"><img src="/manual/images/agent-bar.png" alt="The agent bar at the bottom of the canvas with a request typed in, the agent picker at its left, and the mode, Review, at its right." width="1440" height="900" loading="lazy" /></div><figcaption>The agent bar at the bottom of the canvas with a request typed in, the agent picker at its left, and the mode, Review, at its right.</figcaption></figure>
 <h3 id="read-the-full-conversation">Read the full conversation</h3>
 <p>Open the agent menu on the left of the floating bar and choose <strong>Chat sidebar</strong>. You can also use the sidebar button on the bar or <strong>Full chat</strong> in the History preview. Chat uses the same place on the right as Checks. Drag the divider to resize it, or double-click the divider to reset its width. Kelvin remembers the sidebar and its width.</p>
-<p><figure class="shot"><div class="shot-frame"><img src="/manual/images/agent-chat.png" alt="The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom." width="1440" height="900" loading="lazy" /></div><figcaption>The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom.</figcaption></figure></p>
+<figure class="shot"><div class="shot-frame"><img src="/manual/images/agent-chat.png" alt="The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom." width="1440" height="900" loading="lazy" /></div><figcaption>The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom.</figcaption></figure>
 <p>Click <strong>4 steps</strong> (the number varies) to see what the agent did for a request. You can select and copy any text. When you scroll up, a round arrow button takes you back to the latest message.</p>
 <p>While an agent works, you can type the next request. The send button is a stop button until the run ends. A proposed edit appears at the bottom with <strong>Reject</strong> and <strong>Accept</strong>, and a click on its title shows the details.</p>
 <p>The button with the small bar at the top of the sidebar moves the chat back to the floating bar, with the same draft and conversation. Opening Checks does the same.</p>
@@ -86,6 +87,7 @@
 <p>Set your default level in <code>agents.json</code> (for example, <code>&quot;level&quot;: &quot;design&quot;</code>). A project can lower the cap further by including a <code>.kelvin/agent-level</code> file in the project folder containing one word: <code>read</code>, <code>design</code>, <code>project</code>, or <code>all</code>. The lower of the two levels applies, so a project can never raise access.</p>
 <h3 id="conversations">Conversations</h3>
 <p>Follow-up requests continue the same agent session until you start a new one. Open the provider menu in the bar for <strong>Stop the run</strong>, <strong>History</strong>, <strong>New conversation</strong>, <strong>Rescan for agents</strong>, and <strong>Connect agents outside Kelvin...</strong>.</p>
+<p><strong>Stop the agent</strong> (<code>Ctrl+.</code>, or <code>⌘.</code> on a Mac) ends all agent work that is in progress, also that of agents outside Kelvin, and turns those agents away. When no agent works, it ends the idle conversation or turns away the agent that the title bar shows.</p>
 <h2 id="an-outside-agent-over-mcp">An outside agent over MCP</h2>
 <p>Kelvin includes an MCP server that works with any MCP client. Kelvin can configure Claude Code, Codex, Cursor, Droid, Claude Desktop, VS Code, Windsurf, Gemini CLI, and Zed automatically. There is no terminal inside Kelvin for this: you work in your agent&#39;s terminal or editor, while Kelvin acts as the tool server and (with <code>--attach</code>) the window where you review edits.</p>
 <h3 id="connect-an-agent">Connect an agent</h3>

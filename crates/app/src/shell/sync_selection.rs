@@ -7,21 +7,8 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::lib_symbol::LibItem;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::wires::symbol_pins;
-use serde_json::json;
 
-use super::tools::Active;
 use super::{State, View};
-
-pub struct Mail {
-    pub with_nets: bool,
-    pub spec: String,
-}
-
-pub fn parse(payload: &str) -> Option<Mail> {
-    let rest = payload.strip_prefix("$SELECT: ")?;
-    let (mode, spec) = rest.split_once(',').unwrap_or((rest, ""));
-    Some(Mail { with_nets: mode.trim().parse::<i32>().ok()? == 1, spec: spec.to_owned() })
-}
 
 pub fn footprint_spec(reference: &str) -> String {
     format!("F{}", escape_string(reference, EscapeContext::Ipc))
@@ -31,19 +18,6 @@ impl State {
     pub fn probe_settings(&self) -> (bool, bool) {
         let params = self.cross_probing();
         (params.cross_probing_center_on_items, params.cross_probing_zoom_to_fit)
-    }
-
-    pub fn sync_board_selection(&mut self, spec: &str, with_nets: bool) {
-        if matches!(self.tools.active, Some(Active::Move(_))) || self.pcb.is_none() {
-            return;
-        }
-        let Some(Ok(found)) = self.engine.as_ref().map(|engine| engine.query("board.sync_selection", &json!({ "spec": spec, "with_nets": with_nets }))) else { return };
-        let ids: HashSet<Kiid> = found["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
-        let any = !ids.is_empty();
-        self.set_selection(ids);
-        if any {
-            self.frame_probed(View::Board, None);
-        }
     }
 
     pub fn sync_schematic_selection(&mut self, spec: &str, focus_first: bool) {
@@ -90,7 +64,7 @@ impl State {
 
     pub(super) fn focus_position(&self, id: Kiid) -> Option<[f64; 2]> {
         let sheets = self.sheets.as_ref()?;
-        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let schematic = self.schematic()?;
         let screen = sheets.screen(schematic);
         screen.items.iter().find_map(|item| {
             let SchItem::Symbol(symbol) = item else { return None };
@@ -104,7 +78,7 @@ impl State {
     }
 
     pub fn pin_of(&self, reference: &str, number: &str) -> Option<(Kiid, usize)> {
-        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let schematic = self.schematic()?;
         self.doc.components.iter().filter(|component| component.reference == reference).flat_map(|component| component.symbols.iter()).find_map(|placed| {
             let screen = &schematic.screens[schematic.hierarchy[placed.sheet].screen].screen;
             screen.items.iter().find_map(|item| match item {
@@ -171,18 +145,6 @@ impl State {
                 Some(at) => self.focus_on_location(at),
                 None => self.focus_on_selection(),
             }
-        }
-    }
-
-    pub fn mail_to_board(&mut self, payload: &str) {
-        if let Some(mail) = parse(payload) {
-            self.sync_board_selection(&mail.spec, mail.with_nets);
-        }
-    }
-
-    pub fn mail_to_schematic(&mut self, payload: &str) {
-        if let Some(mail) = parse(payload) {
-            self.sync_schematic_selection(&mail.spec, mail.with_nets);
         }
     }
 }

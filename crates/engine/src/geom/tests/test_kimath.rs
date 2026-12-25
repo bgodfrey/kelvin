@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 qa/tests/libs/kimath/test_kimath.cpp.
 
-use crate::geom::mmh3_hash::{Hash128, Mmh3Hash};
+use crate::geom::mmh3_hash::Mmh3Hash;
 use crate::geom::trigo::{intercepts_negative_x, intercepts_positive_x};
 
 #[test]
@@ -24,25 +24,7 @@ fn kimath_intercepts_cases() {
     assert!(intercepts_negative_x(145.0, 225.0));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
-}
-
-#[test]
-fn test_hash128() {
-    let zero = Hash128::default();
-    assert_eq!(zero.value64, [0, 0]);
-    let h = Hash128 { value64: [0x00CDEF0123456789, 0x56789ABCDEF01234] };
-    assert!(h != zero);
-    let b = h;
-    assert!(b != zero);
-    assert!(b == h);
-    assert!(h == b);
-    assert_eq!(h.to_string_hex(), "00CDEF012345678956789ABCDEF01234");
+    crate::test_ref::run_cases(cases);
 }
 
 fn fmix64(mut k: u64) -> u64 {

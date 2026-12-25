@@ -47,7 +47,7 @@ fn walkaround_drag_stops_at_the_nearest_valid_point_instead_of_snapping_back() {
     assert_eq!(dragged_end(&world, dragger.current_node(), (0, 0)), (reachable.x, 0));
 
     for overshoot in [100000, 400000] {
-        let r = run(&mut world, &settings, |ctx| dragger.drag(ctx, V2::new(limit + overshoot, 0)));
+        let _r = run(&mut world, &settings, |ctx| dragger.drag(ctx, V2::new(limit + overshoot, 0)));
         let mut status = false;
         assert!(!dragger.get_force_mark_obstacles_mode(&mut status));
         assert!(status, "overshoot {overshoot}: the committed drag is not the shown one");

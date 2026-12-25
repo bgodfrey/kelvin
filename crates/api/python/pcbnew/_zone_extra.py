@@ -2,6 +2,7 @@ from kipy.proto.board import board_types_pb2 as proto
 from kipy.proto.common.types import base_types_pb2 as base
 
 from . import _constants as C
+from . import _wire
 from ._geometry import EDA_ANGLE, VECTOR2I
 from ._layer_ids import IsCopperLayer
 from ._structs import SwigPyObject
@@ -252,13 +253,11 @@ class ZONE_EXTRA:
             self._touch()
 
     def SetCornerSmoothingType(self, kind):
-        from ._items import _append_varint
-
         kind = _int_argument(kind, "ZONE_SetCornerSmoothingType", 2, "ZONE_SETTINGS::CORNER_SMOOTHING")
         self._member("corner_smoothing", kind)
         copper = self._copper_message()
         if copper is not None:
-            _append_varint(copper, 11, kind + 1)
+            _wire.append_varint(copper, 11, kind + 1)
             self._touch()
 
     def SetCornerRadius(self, radius):

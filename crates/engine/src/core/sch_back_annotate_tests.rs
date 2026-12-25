@@ -6,11 +6,11 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 
+use super::sheet_fixture_tests::{FONT, symbols, write_sheet};
 use super::design::DocId;
 use super::pcb_tests::call;
 use super::Engine;
 
-pub(super) const FONT: &str = "(effects (font (size 1.27 1.27)))";
 pub(super) const SHEET: &str = "aaaaaaaa-0000-4000-8000-0000000000ff";
 
 fn symbol(reference: &str, value: &str, uuid: u32) -> String {
@@ -58,37 +58,17 @@ fn default_footprints() -> Vec<String> {
 fn open_with(name: &str, footprints: &[String]) -> Engine {
     let dir = crate::test_ref::scratch(&format!("back-annotate-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") \
-             (lib_symbols (symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \
-             (property \"Value\" \"R\" (at 0 0 0) {FONT}))) {} {} (embedded_fonts no))\n",
-            symbol("R1", "10k", 20),
-            symbol("R2", "10k", 21),
-        ),
-    )
-    .unwrap();
+    write_sheet(
+        &dir.join("t.kicad_sch"),
+        SHEET,
+        &format!("(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) (property \"Value\" \"R\" (at 0 0 0) {FONT}))"),
+        &format!("{} {}", symbol("R1", "10k", 20), symbol("R2", "10k", 21)),
+    );
     let base = crate::pcb::write_board(&Board::default());
     let footprints = footprints.join(" ");
     let board = format!("{} {footprints})\n", base.trim_end().strip_suffix(')').expect("a board file ends with a parenthesis"));
     std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
     Engine::open(&dir.join("t.kicad_pro")).unwrap()
-}
-
-fn symbols(engine: &Engine) -> Vec<Symbol> {
-    engine
-        .design()
-        .schematic()
-        .screens[0]
-        .screen
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn text(symbol: &Symbol, id: FieldId) -> String {
@@ -178,19 +158,12 @@ fn open_with_nets(name: &str) -> Engine {
              (instances (project \"t\" (path \"/{SHEET}\" (reference \"{reference}\") (unit 1)))))"
         )
     };
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") \
-             (lib_symbols {lib}) {} {} \
-             (wire (pts (xy 50 46.99) (xy 40.64 46.99)) (stroke (width 0) (type default)) (uuid \"ffffffff-0000-4000-8000-000000000001\")) \
-             (label \"A\" (at 40.64 46.99 180) {FONT} (uuid \"ffffffff-0000-4000-8000-000000000002\")) \
-             (embedded_fonts no))\n",
-            placed("R1", 50, 20),
-            placed("R2", 90, 21),
-        ),
-    )
-    .unwrap();
+    write_sheet(
+        &dir.join("t.kicad_sch"),
+        SHEET,
+        &lib,
+        &format!("{} {} (wire (pts (xy 50 46.99) (xy 40.64 46.99)) (stroke (width 0) (type default)) (uuid \"ffffffff-0000-4000-8000-000000000001\")) (label \"A\" (at 40.64 46.99 180) {FONT} (uuid \"ffffffff-0000-4000-8000-000000000002\"))", placed("R1", 50, 20), placed("R2", 90, 21)),
+    );
     let base = crate::pcb::write_board(&Board::default());
     let pad = |net: &str| format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"{net}\"))");
     let footprints = [

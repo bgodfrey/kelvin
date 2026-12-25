@@ -44,6 +44,16 @@ fn strip_one_space(mut text: String) -> String {
     text
 }
 
+pub(super) fn name_and_value(line: &str) -> (String, String) {
+    if let Some(quoted) = line.strip_prefix('"') {
+        return quoted.split_once('"').map_or_else(Default::default, |(name, value)| (name.to_string(), strip_one_space(value.to_string())));
+    }
+    let mut iss = Iss::new(line);
+    let name = iss.next_word();
+    iss.ws();
+    (name, strip_one_space(iss.rest()))
+}
+
 fn read_naming(ss: &mut Iss, next_token: &mut String, naming: &mut String, read_next: bool) {
     match next_token.as_str() {
         "PREFIX" | "SUFFIX" | "START" | "INCREMENT" => {
@@ -73,12 +83,7 @@ impl Parser {
         let mut pending_sig_pins = 0;
         let mut pending_unused_pins = 0;
 
-        while let Some(mut line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
-
+        while let Some(mut line) = self.read_data_line() {
             if line.starts_with('{') && current_part_type.is_some() {
                 while let Some(attr_line) = self.read_line() {
                     line = attr_line;
@@ -89,19 +94,7 @@ impl Parser {
                         self.push_back_line(line);
                         return;
                     }
-                    let (mut attr_name, mut attr_value) = (String::new(), String::new());
-                    if line.starts_with('"') {
-                        if let Some(end_quote) = line[1..].find('"').map(|at| at + 1) {
-                            attr_name = line[1..end_quote].to_string();
-                            attr_value = line[end_quote + 1..].to_string();
-                        }
-                    } else {
-                        let mut attr_ss = Iss::new(&line);
-                        attr_ss.word(&mut attr_name);
-                        attr_ss.ws();
-                        attr_value = attr_ss.rest();
-                    }
-                    attr_value = strip_one_space(attr_value);
+                    let (attr_name, attr_value) = name_and_value(&line);
                     if !attr_name.is_empty() && !attr_value.is_empty() {
                         let key = current_part_type.as_ref().expect("checked above");
                         self.part_types.get_mut(key).expect("the part type exists").attributes.insert(attr_name, attr_value);
@@ -217,11 +210,7 @@ impl Parser {
 
     pub(super) fn parse_section_reuse(&mut self) {
         let mut current_block: Option<String> = None;
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
             let mut keyword = String::new();
             ss.word(&mut keyword);
@@ -278,11 +267,7 @@ impl Parser {
 
     pub(super) fn parse_section_cluster(&mut self) {
         let mut current_cluster: Option<usize> = None;
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
             let mut first_token = String::new();
             ss.word(&mut first_token);
@@ -320,11 +305,7 @@ impl Parser {
     }
 
     pub(super) fn parse_section_jumper(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
             let (mut name, mut flags) = (String::new(), String::new());
             let (mut minlen, mut maxlen, mut lenincr) = (0.0, 0.0, 0.0);
@@ -355,26 +336,8 @@ impl Parser {
             }
 
             for _ in 0..lcount {
-                let mut attr = Attribute::default();
                 let Some(line) = self.read_line() else { break };
-                let mut ss_attr = Iss::new(&line);
-                let (mut visible_str, mut mirrored_str, mut right_reading_str) = (String::new(), String::new(), String::new());
-                ss_attr.word(&mut visible_str);
-                ss_attr.f64(&mut attr.x);
-                ss_attr.f64(&mut attr.y);
-                ss_attr.f64(&mut attr.orientation);
-                ss_attr.i32(&mut attr.level);
-                ss_attr.f64(&mut attr.height);
-                ss_attr.f64(&mut attr.width);
-                ss_attr.word(&mut mirrored_str);
-                ss_attr.word(&mut attr.hjust);
-                ss_attr.word(&mut attr.vjust);
-                if !ss_attr.fail() {
-                    attr.visible = matches!(visible_str.as_str(), "VALUE" | "FULL_NAME" | "NAME" | "FULL_BOTH" | "BOTH");
-                    attr.mirrored = mirrored_str == "M" || mirrored_str == "1";
-                    ss_attr.word(&mut right_reading_str);
-                    attr.right_reading = right_reading_str == "Y" || right_reading_str == "ORTHO";
-                }
+                let mut attr = Attribute::parse(&line, &["M", "1"]);
                 if self.has_font_lines {
                     let Some(font_line) = self.read_line() else { break };
                     attr.font_info = font_line;
@@ -386,11 +349,7 @@ impl Parser {
     }
 
     pub(super) fn parse_section_testpoint(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
             let mut point_type = String::new();
             ss.word(&mut point_type);
@@ -465,11 +424,7 @@ impl Parser {
     }
 
     pub(super) fn parse_section_diffpair(&mut self) {
-        while let Some(line) = self.read_line() {
-            if line.starts_with('*') {
-                self.push_back_line(line);
-                break;
-            }
+        while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
             let mut token = String::new();
             ss.word(&mut token);

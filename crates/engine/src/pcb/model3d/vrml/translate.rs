@@ -234,12 +234,9 @@ impl Translator<'_> {
             }
             facets[f].add_color(pc1);
         }
-        let data = calc_shape(&mut facets, face_set.ccw, face_set.crease_limit)?;
-        let point = |p: [f32; 3]| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
-        let coords: Vec<[f64; 3]> = data.vertices.iter().map(|&p| point(p)).collect();
-        let normals = data.normals.iter().map(|n| sg_vector(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]))).collect();
-        let index = (0..coords.len() as i32).collect();
-        Some(self.b.new_face_set(parent, coords, index, normals, data.colors))
+        let mut data = calc_shape(&mut facets, face_set.ccw, face_set.crease_limit)?;
+        let colors = std::mem::take(&mut data.colors);
+        Some(self.b.new_shaded_face_set(parent, &data, colors))
     }
 
     fn translate_box(&mut self, node: usize, parent: usize) -> Option<SgNode> {

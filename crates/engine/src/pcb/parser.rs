@@ -122,6 +122,25 @@ impl<'a> Parser<'a> {
         self.lx.next_tok()
     }
 
+    pub(super) fn next_list(&mut self) -> Result<bool> {
+        match self.next()? {
+            Tok::Right => Ok(false),
+            Tok::Left => self.next().map(|_| true),
+            _ => Err(self.lx.expecting("(")),
+        }
+    }
+
+    pub(super) fn closing<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let value = read(self)?;
+        self.need_right()?;
+        Ok(value)
+    }
+
+    pub(super) fn parse_text(&mut self) -> Result<String> {
+        self.lx.need_symbol_or_number()?;
+        Ok(self.text())
+    }
+
     pub fn is(&self, keyword: &str) -> bool {
         self.lx.is(keyword)
     }
@@ -266,11 +285,7 @@ impl<'a> Parser<'a> {
             return Err(self.lx.expecting("xy or arc"));
         }
         let (mut start, mut mid, mut end) = (None, None, None);
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let slot = if self.is("start") {
                 &mut start
             } else if self.is("mid") {

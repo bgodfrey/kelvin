@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_text.cpp (GetDrawRotation, TransformTextToPolySet, buildBoundingHull,
 // TransformShapeToPolygon) and common/eda_text.cpp (GetEffectiveTextShape).
 
-use crate::font::{get_font, Angle, Glyph, HAlign as FontHAlign, Metrics, TextAttributes, VAlign as FontVAlign};
+use crate::font::{get_font, Angle, Glyph, Metrics, TextAttributes};
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_compound::ShapeCompound;
@@ -15,7 +15,7 @@ use super::board::Board;
 use super::footprint::Footprint;
 use super::item_polygons::geom_angle;
 use super::plot::brditems_text::rendered_text_shape;
-use super::text::{EdaText, HAlign, Text, VAlign};
+use super::text::{EdaText, Text};
 use super::text_vars::shown_text;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180, ANGLE_90};
 use super::units::ki_round;
@@ -38,16 +38,8 @@ pub fn draw_rotation(text: &EdaText, in_footprint: bool) -> EdaAngle {
 pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
     TextAttributes {
         font_name: text.font_name.clone(),
-        halign: match text.h_align {
-            HAlign::Left => FontHAlign::Left,
-            HAlign::Center => FontHAlign::Center,
-            HAlign::Right => FontHAlign::Right,
-        },
-        valign: match text.v_align {
-            VAlign::Top => FontVAlign::Top,
-            VAlign::Center => FontVAlign::Center,
-            VAlign::Bottom => FontVAlign::Bottom,
-        },
+        halign: text.h_align,
+        valign: text.v_align,
         angle: Angle::from_degrees(rotation.degrees()),
         line_spacing: text.line_spacing,
         stroke_width: if text.widened { crate::kicad11::base_width(text.stroke_width) } else { text.stroke_width },

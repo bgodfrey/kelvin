@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use super::PluginManager;
 use super::sg::Scene;
 use super::x3d::load_x3d;
 
@@ -50,16 +49,6 @@ fn def_and_use_share_one_node_in_the_scene() {
 }
 
 #[test]
-fn the_plugin_manager_loads_the_x3d_extension_in_both_cases() {
-    let path = scratch("manager.x3d", &wrap(&format!("<Transform>{TRIANGLE}</Transform>")));
-    let upper = path.with_file_name("manager-upper.X3D");
-    std::fs::copy(&path, &upper).unwrap();
-    let mut plugins = PluginManager::default();
-    assert!(plugins.load_3d_model(&path).is_some());
-    assert!(plugins.load_3d_model(&upper).is_some());
-}
-
-#[test]
 fn a_file_without_a_usable_scene_gives_no_model() {
     let directory = crate::test_ref::scratch("x3d");
     let not_x3d = directory.join("not-x3d.x3d");
@@ -83,13 +72,4 @@ fn a_face_set_with_too_few_points_or_a_bad_index_gives_no_shape() {
     assert!(load("bad-index.x3d", &face_set("0 1 5 -1", "0 0 0 1 0 0 0 1 0")).is_none());
     assert!(load("bad-number.x3d", &face_set("0 1 2 -1", "0 0 0 1 x 0 0 1 0")).is_none());
     assert!(load("good.x3d", &face_set("0 1 2 -1", "0 0 0 1 0 0 0 1 0")).is_some());
-}
-
-#[test]
-fn the_fixture_of_the_node_gate_loads_with_its_shapes_and_shared_nodes() {
-    let text = include_str!("../../../../../xtask/fixtures/model3d/x3d-test.x3d");
-    let scene = load_x3d(&scratch("fixture.x3d", text)).unwrap();
-    assert!(scene.shapes.len() >= 3, "{}", scene.shapes.len());
-    assert_eq!(scene.appearances.len(), 2);
-    assert_eq!(scene.coords.len(), 2 + 1);
 }

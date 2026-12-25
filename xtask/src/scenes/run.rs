@@ -9,6 +9,8 @@ use super::{
     EXTRAS, FAIL_LINE, SceneRule, decode_rgba, dialog_count, md5_of, parse_contract, parse_identical, parse_two_dialogs, region_difference, tree_texts,
 };
 
+use crate::fs_util::copy_tree;
+
 struct DesignSources {
     pic_programmer: PathBuf,
     cm5_minima: PathBuf,
@@ -183,7 +185,7 @@ fn render_one(
                 _ => &designs.pic_programmer,
             };
             let copy = scratch.join("design");
-            if let Err(error) = crate::fs_util::copy_tree(source, &copy) {
+            if let Err(error) = copy_tree(source, &copy) {
                 return fail(format!("cannot copy the design: {error}"));
             }
             match project_file(&copy) {

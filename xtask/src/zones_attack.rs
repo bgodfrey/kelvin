@@ -19,6 +19,8 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::pcb::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneConnection, ZoneFillMode};
 use kelvin_engine::pcb::zone_fill::{fill_board_zones, fill_memo_for_board, fill_memo_stats, release_all_fill_memos, release_idle_fill_memos, set_fill_memo_enabled, set_fill_memo_min_vertices};
 
+use crate::fs_util::kicad_ref;
+
 fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("zones-attack-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
@@ -108,7 +110,7 @@ struct Work {
 }
 
 fn make_work(shown: &str, tag: &str) -> Option<(Work, State)> {
-    let source = crate::fs_util::kicad_ref().join(shown);
+    let source = kicad_ref().join(shown);
     let stem = source.file_stem()?.to_string_lossy().into_owned();
     let dir = scratch().join(format!("{tag}-{stem}"));
     let _ = fs::remove_dir_all(&dir);

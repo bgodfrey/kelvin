@@ -5,6 +5,7 @@ use crate::sch::label::{SpinStyle, spin_style};
 use crate::sch::items::LineLayer;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{open_sheet, root_items};
 use super::{Call, Engine};
 
 const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
@@ -31,28 +32,15 @@ fn engine(name: &str) -> Engine {
             id(8)
         ),
     ];
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n",
-            items.join(" ")
-        ),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&file, ROOT, "", &items.join(" "))
 }
 
 fn edit(engine: &mut Engine, args: serde_json::Value) {
     engine.apply_batch(&[Call { command: "schematic.edit_text_and_graphics".to_string(), args }]).unwrap();
 }
 
-fn items(engine: &Engine) -> Vec<SchItem> {
-    let design = engine.design();
-    design.screen(design.documents()[0]).items.clone()
-}
-
 fn label(engine: &Engine, text: &str) -> crate::sch::label::Label {
-    items(engine).into_iter().find_map(|item| if let SchItem::Label(label) = item { (label.text.text == text).then_some(label) } else { None }).unwrap()
+    root_items(engine).into_iter().find_map(|item| if let SchItem::Label(label) = item { (label.text.text == text).then_some(label) } else { None }).unwrap()
 }
 
 #[test]
@@ -63,11 +51,11 @@ fn global_edit_scopes_cases() {
                 assert_eq!(label(&engine, "SIG").text.size.x, 20000, "a wire label follows the wires scope");
                 assert_eq!(label(&engine, "D[0..3]").text.size.x, 12700, "a bus label follows the buses scope");
                 assert_eq!(label(&engine, "G").text.size.x, 12700);
-                let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+                let note = root_items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
                 assert_eq!(note.text.size.x, 12700);
                 edit(&mut engine, json!({ "text_size": 3000000, "wires": false, "buses": true, "global_labels": true, "schematic_graphics": true }));
                 assert_eq!((label(&engine, "SIG").text.size.x, label(&engine, "D[0..3]").text.size.x, label(&engine, "G").text.size.x), (20000, 30000, 30000));
-                let note = items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
+                let note = root_items(&engine).into_iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
                 assert_eq!(note.text.size.x, 30000);
                         }),
         ("the_net_filter_keeps_only_matching_connected_items", || {
@@ -110,7 +98,7 @@ fn global_edit_scopes_cases() {
                         }),
         ("the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet", || {
                 let (_dir, mut engine) = drawn_project("sheet-scopes");
-                let sheet_of = |engine: &Engine| items(engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+                let sheet_of = |engine: &Engine| root_items(engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
                 let before = sheet_of(&engine);
                 let only = |scope: &str| {
                     let mut args = serde_json::Map::new();
@@ -147,7 +135,7 @@ fn global_edit_scopes_cases() {
                 engine
                     .apply_batch(&[Call { command: "symbol.place".into(), args: json!({ "document": "sub.kicad_sch", "lib_id": "Device:R", "at": [25_400_000, 25_400_000], "annotate": true }) }])
                     .unwrap();
-                let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
+                let sheet = root_items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
                 engine.apply_batch(&[Call { command: "item.duplicate".into(), args: json!({ "ids": [sheet.to_string()], "at": [127_000_000, 76_200_000] }) }]).unwrap();
                 let schematic = engine.design().schematic();
                 let children: Vec<_> = schematic.hierarchy.iter().filter(|path| path.path.0.len() > 1).collect();
@@ -171,18 +159,14 @@ fn global_edit_scopes_cases() {
                 assert_eq!(size(&engine), 20_000, "the instance that matches the filter changes the shared item");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
 fn lines_take_width_style_and_color_and_a_junction_follows_the_items_it_touches() {
     let mut engine = engine("lines");
     edit(&mut engine, json!({ "line_width": 200000, "line_style": "dash", "line_color": "#ff0000", "junction_size": 900000, "junction_color": "#00ff00", "buses": false }));
-    for item in items(&engine) {
+    for item in root_items(&engine) {
         match item {
             SchItem::Line(line) if line.layer == LineLayer::Wire => {
                 assert_eq!((line.stroke.width, line.stroke.style), (2000, LineStyle::Dash));
@@ -208,7 +192,7 @@ fn drawn_project(name: &str) -> (std::path::PathBuf, Engine) {
             Call { command: "sheet.add".into(), args: json!({ "document": "p.kicad_sch", "name": "Sub", "file": "sub.kicad_sch", "at": [127_000_000, 25_400_000], "size": [25_400_000, 12_700_000] }) },
         ])
         .unwrap();
-    let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
+    let sheet = root_items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.uuid) } else { None }).unwrap();
     engine.apply_batch(&[Call { command: "sheet_pin.add".into(), args: json!({ "sheet": sheet.to_string(), "name": "IN" }) }]).unwrap();
     (dir, engine)
 }
@@ -216,7 +200,7 @@ fn drawn_project(name: &str) -> (std::path::PathBuf, Engine) {
 fn symbol_sizes(engine: &Engine) -> (Vec<(String, i32)>, Vec<(String, i32)>) {
     let mut ordinary = Vec::new();
     let mut power = Vec::new();
-    for item in items(engine) {
+    for item in root_items(engine) {
         if let SchItem::Symbol(symbol) = item {
             let into = if symbol.lib_id.lib_nickname == "power" { &mut power } else { &mut ordinary };
             into.extend(symbol.fields.iter().map(|field| (field.name.clone(), field.text.size.x)));

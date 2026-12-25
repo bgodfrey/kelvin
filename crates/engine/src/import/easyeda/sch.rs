@@ -5,12 +5,12 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::import::common::imported_schematic::imported_schematic;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::sch::common::KiidPath;
-use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::field::Field;
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic};
 use crate::sch::sheet::{Sheet, SheetInstance};
 use crate::sch::transform::sheet_autoplace_fields;
 use crate::font::strings::{escape_string, EscapeContext};
@@ -269,18 +269,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str) 
         }
     }
 
-    let mut schematic = Schematic {
-        screens,
-        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-        sheet_screens,
-        hierarchy: Vec::new(),
-        project_name: project_name.to_string(),
-        embedded_fonts: false,
-        embedded_files: EmbeddedFiles::default(),
-        errors: Vec::new(),
-        bus_aliases: Vec::new(),
-        variants: Default::default(),
-    };
+    let mut schematic = imported_schematic(screens, sheet_screens, root_uuid, project_name);
     schematic.refresh_hierarchy();
     Ok(LoadedSchematic { schematic })
 }

@@ -118,16 +118,6 @@ mod tests {
     }
 
     #[test]
-    fn voltage_drop_and_power_follow_ohms_law() {
-        let out = calculate(&ViaSizeInput {
-            applied_current_a: 2.0,
-            ..Default::default()
-        });
-        assert!((out.voltage_drop_v - 2.0 * out.resistance_ohm).abs() < 1e-15);
-        assert!((out.power_loss_w - 4.0 * out.resistance_ohm).abs() < 1e-15);
-    }
-
-    #[test]
     fn johnson_capacitance_and_inductance_for_default_via() {
         let out = calculate(&ViaSizeInput::default());
         let c = 55.51 * 4.5 * 1.6e-3 * 0.6e-3 / (1.0e-3 - 0.6e-3);

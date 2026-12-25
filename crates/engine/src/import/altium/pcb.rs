@@ -427,13 +427,11 @@ impl<'a> AltiumPcb<'a> {
     }
 
     pub fn parse(&mut self, file: &mut AltiumPcbCompoundFile, mapping: &BTreeMap<AltiumPcbDir, &str>) -> Result<(), AltiumError> {
-        if let Some(board_dir) = mapping.get(&AltiumPcbDir::Board6) {
-            if file.file.find_stream(&[board_dir, "Data"])?.is_none() {
-                return Err(AltiumError(
-                    "This file does not appear to be in a valid PCB Binary Version 6.0 format. In Altium Designer, make sure to save as \"PCB Binary Files (*.PcbDoc)\"."
-                        .into(),
-                ));
-            }
+        if let Some(board_dir) = mapping.get(&AltiumPcbDir::Board6) && file.file.find_stream(&[board_dir, "Data"])?.is_none() {
+            return Err(AltiumError(
+                "This file does not appear to be in a valid PCB Binary Version 6.0 format. In Altium Designer, make sure to save as \"PCB Binary Files (*.PcbDoc)\"."
+                    .into(),
+            ));
         }
         for (is_required, directory) in PARSER_ORDER {
             let Some(mapped_directory) = mapping.get(&directory) else { continue };

@@ -10,6 +10,7 @@ use std::{env, fs};
 use kelvin_api::plugin::{PluginActionScope, PluginManager};
 use kelvin_engine::core::Engine;
 
+use crate::fs_util::kicad_ref;
 use crate::cli_jobs::kelvin_binary;
 use crate::design_blocks::copy_project;
 use crate::netlist::run_captured;
@@ -196,7 +197,7 @@ fn run_board(kelvin: &Path, interpreter: &Path, work: &Path, source: &Path, tall
 }
 
 fn plugin_round_trip(kelvin: &Path, interpreter: &Path, work: &Path) -> Result<String, String> {
-    let board = copy_project(&crate::fs_util::kicad_ref().join(BOARDS[0]), &work.join("plugin-board"))?;
+    let board = copy_project(&kicad_ref().join(BOARDS[0]), &work.join("plugin-board"))?;
     let socket = work.join("plugin.sock");
     let server = Server::start(kelvin, &board, &PathBuf::from(socket.to_string_lossy().replace('\\', "/")))?;
     let folder = work.join("plugins/org.kelvin.gate");
@@ -231,7 +232,7 @@ fn plugin_round_trip(kelvin: &Path, interpreter: &Path, work: &Path) -> Result<S
         }]
     });
     fs::write(folder.join("plugin.json"), manifest.to_string()).map_err(|error| error.to_string())?;
-    let schema = crate::fs_util::kicad_ref().join("api/schemas/api.v1.schema.json");
+    let schema = kicad_ref().join("api/schemas/api.v1.schema.json");
     let mut manager = PluginManager::new(&schema, interpreter, &work.join("environments")).map_err(|error| format!("{}: {error:?}", schema.display()))?;
     let messages = manager.reload_plugins(&[work.join("plugins")]);
     if !messages.is_empty() {
@@ -299,7 +300,7 @@ pub fn gate(corpus: bool) -> ExitCode {
         let interpreter = kipy_python(&work)?;
         let mut tally = Tally::default();
         for source in BOARDS {
-            run_board(&kelvin, &interpreter, &work, &crate::fs_util::kicad_ref().join(source), &mut tally)?;
+            run_board(&kelvin, &interpreter, &work, &kicad_ref().join(source), &mut tally)?;
         }
         if corpus {
             let (eligible, other): (Vec<PathBuf>, Vec<PathBuf>) = crate::corpus(&["kicad_pcb"]).into_iter().partition(|board| meets_the_call_list(board));

@@ -4,8 +4,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Board layout and routing | Kelvin</title>
-    <meta name="description" content="This page walks through laying out and routing a .kicad_pcb board in Kelvin: bringing in footprints from the schematic, setting up the stack-up and design..." />
+    <title>PCB layout and routing | Kelvin manual</title>
+    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/board.md" title="Read this chapter in Markdown" />
+    <meta name="description" content="Place footprints, route tracks, tune lengths and fill copper zones. Learn when to use interactive routing and how to review an autorouter preview." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
@@ -122,6 +123,15 @@
 <li><strong>Footprints and libraries:</strong> Run <strong>Inspect &gt; Compare Footprint with Library</strong> to check a placed footprint against its library, or <strong>Tools &gt; Update Footprints from Library...</strong> to refresh footprints. Press <code>Ctrl+E</code> (<strong>Open in Footprint Editor</strong>) to open the selected footprint in the footprint editor.</li>
 <li><strong>Ratsnest:</strong> The ratsnest shows unrouted connections as thin lines. Control it with <strong>Show Ratsnest</strong>, <strong>Curved Ratsnest Lines</strong>, and <strong>Local Ratsnest</strong> (for one footprint). Run <strong>Hide Net in Ratsnest</strong> and <strong>Show Net in Ratsnest</strong> to hide or restore one net&#39;s lines.</li>
 </ul>
+<h2 id="x-ray-voltage-loss-current-and-heat">X-ray: voltage loss, current and heat</h2>
+<p>Run <strong>X-ray</strong> from the command palette on a routed board to see how much voltage each part loses on its way from the supply, where the copper is crowded, and where the board gets warm. <code>Esc</code> closes it.</p>
+<ul class="dots">
+<li><strong>Where the power comes in:</strong> Kelvin reads the supply from the design. When it cannot tell, it asks you to pick the connector or pin.</li>
+<li><strong>Currents:</strong> Without them, X-ray shows each path for a current it assumes and says so. Select a part and enter what it draws from its datasheet to get its real loss. The answers are kept in <code>.kelvin/xray.json</code> in the project.</li>
+<li><strong>Results:</strong> Parts are listed worst first. Select one to colour its path on the board, in 2D or 3D, and to find the track that loses the most.</li>
+<li><strong>Make these tracks wider:</strong> Kelvin widens the tracks where most is lost, as far as the design rules allow. <strong>Undo</strong> takes it back.</li>
+</ul>
+<p>Fill zones first (<code>B</code>), because X-ray calculates only copper that is on the board. It treats the supply as steady: it does not cover start-up peaks or high-frequency noise. Heat is an estimate for a board in still air. From a shell, use <code>kelvin pcb xray BOARD.kicad_pcb</code>.</p>
     </main>
   </body>
 </html>

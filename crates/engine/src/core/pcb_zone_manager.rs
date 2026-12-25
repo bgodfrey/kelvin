@@ -40,20 +40,16 @@ pub(super) const AUTO_ASSIGNED_PRIORITIES: QueryDef = QueryDef {
 };
 
 fn auto_assigned_priorities(engine: &Engine, _args: &Args) -> Result<serde_json::Value, CommandError> {
-    let Some((_, board)) = &engine.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
-    let mut assigned = crate::pcb::board::Board::clone(board);
+    let board = engine.design().loaded_board()?;
+    let mut assigned = board.clone();
     let changed = auto_assign_zone_priorities(&mut assigned);
     let priorities: serde_json::Map<String, serde_json::Value> = assigned.zones.iter().map(|zone| (zone.uuid.to_string(), json!(zone.priority))).collect();
     Ok(json!({ "changed": changed, "priorities": priorities }))
 }
 
 fn auto_assign_priorities(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
-    let Some((_, board)) = &commit.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
-    let mut assigned = crate::pcb::board::Board::clone(board);
+    let board = commit.design().loaded_board()?;
+    let mut assigned = board.clone();
     let changed = auto_assign_zone_priorities(&mut assigned);
     let changes: Vec<(Kiid, Zone)> = board
         .zones
@@ -165,11 +161,7 @@ mod tests {
                     assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (50, 50));
                                         }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 

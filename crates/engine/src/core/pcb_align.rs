@@ -10,7 +10,6 @@ use crate::geom::box2::Box2I;
 use crate::geom::distribute::{get_deltas_for_distribute_by_gaps, get_deltas_for_distribute_by_points};
 use crate::kiid::Kiid;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::{footprint_bbox, pad_bbox};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -21,6 +20,7 @@ use super::pcb_draw::checked_point;
 use super::pcb_item::{self, BoardRef};
 use super::pcb_property::is_locked;
 use super::pcb_select::item_bbox;
+use super::pcb_table_paste::table_of_cell;
 use super::CommandError;
 
 const EDGES: &[&str] = &["left", "right", "top", "bottom", "center_x", "center_y"];
@@ -105,7 +105,7 @@ pub(super) fn parent_footprint(design: &Design, id: Kiid) -> Option<&Footprint> 
 }
 
 fn is_table_cell(design: &Design, id: Kiid) -> bool {
-    design.pcb().drawings.iter().any(|drawing| matches!(drawing, Drawing::Table(table) if table.cells.iter().any(|cell| cell.textbox.uuid == id)))
+    table_of_cell(&design.pcb().drawings, id).is_some()
 }
 
 fn child_refused(id: Kiid, footprint: &Footprint) -> CommandError {

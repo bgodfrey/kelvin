@@ -80,7 +80,7 @@ pub(super) const EXTEND_LINES: CommandDef = CommandDef {
                   Exactly two lines are needed; a rectangle or a polygon counts as its edges.",
     args: &[IDS],
     kicad_actions: &["pcbnew.InteractiveEdit.extendLines"],
-    run: extend_lines,
+    run: |commit, args| modify_lines(commit, args, Routine::Extend),
 };
 
 enum Routine {
@@ -365,8 +365,4 @@ fn chamfer_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn dogbone_corners(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let radius = i32::try_from(args.int("radius")).map_err(|_| CommandError::argument("radius", "the radius does not fit a coordinate".to_string()))?;
     modify_lines(commit, args, Routine::Dogbone { radius, add_slots: args.bool("add_slots") })
-}
-
-fn extend_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    modify_lines(commit, args, Routine::Extend)
 }

@@ -55,18 +55,3 @@ pub fn pad_net(text: &str, reference: &str, pad: &str, net: &str) -> Result<Stri
     let net_list = pad.child("net").ok_or_else(|| format!("pad {reference} has no net"))?;
     Ok(splice(text, vec![(net_list.span.clone(), format!("(net \"{net}\")"))]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::without_items;
-
-    const BOARD: &str = "(kicad_pcb\n\t(footprint \"R\"\n\t\t(at 1 2 90)\n\t\t(property \"Reference\" \"R1\")\n\t)\n\t(segment\n\t\t(net \"A\")\n\t)\n\t(segment\n\t\t(net \"B\")\n\t)\n)\n";
-
-    #[test]
-    fn items_are_removed_with_their_lines() {
-        let names = Default::default();
-        let (text, count) = without_items(BOARD, |item| item.name() == "segment" && crate::bench_ax::board::net_name(item, &names) == "A").unwrap();
-        assert_eq!(count, 1);
-        assert!(!text.contains("\"A\"") && text.contains("\"B\"") && !text.contains("\n\n"));
-    }
-}

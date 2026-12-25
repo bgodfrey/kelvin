@@ -88,9 +88,9 @@ pub const LAYERS: CommandDef = CommandDef {
 
 const BAD_CHARS: &str = "*?\\/:\"<>|%";
 
-pub(super) fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
+fn ids_on_layer(board: &Board, layer: PcbLayerId) -> impl Iterator<Item = Kiid> + '_ {
     let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
-    let track_on = |track: &BoardTrack| match track {
+    let track_on = move |track: &&BoardTrack| match track {
         BoardTrack::Via(via) if via.via_type == ViaType::Through => false,
         BoardTrack::Via(via) => {
             let (top, bottom) = via.layer_pair();
@@ -98,9 +98,13 @@ pub(super) fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
         }
         _ => track.layer_set(count, front, back).contains(layer),
     };
-    board.drawings.iter().any(|drawing: &Drawing| drawing.layer_set().contains(layer))
-        || board.tracks.iter().any(track_on)
-        || board.zones.iter().any(|zone| zone.layers.contains(layer))
+    let drawings = board.drawings.iter().filter(move |drawing| drawing.layer_set().contains(layer)).map(Drawing::uuid);
+    let zones = board.zones.iter().filter(move |zone| zone.layers.contains(layer)).map(|zone| zone.uuid);
+    drawings.chain(board.tracks.iter().filter(track_on).map(BoardTrack::uuid)).chain(zones)
+}
+
+pub(super) fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
+    ids_on_layer(board, layer).next().is_some()
 }
 
 fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -171,10 +175,7 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if !removed.is_empty() && args.bool("delete_items") {
         deleted = board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).collect();
     } else if !removed.is_empty() {
-        return Err(CommandError::Refused(format!(
-            "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
-            removed.join(", ")
-        )));
+        return Err(items_on_removed(&removed));
     }
     let resolved: Vec<(PcbLayerId, String)> = enabled.seq().into_iter().map(|layer| (layer, name_of(layer))).collect();
     let layers_changed = enabled != board.enabled_layers;
@@ -183,11 +184,7 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     commit.edit_board_settings(|settings| {
         if enabled != settings.enabled_layers {
-            let mut mask = enabled;
-            for layer in MANDATORY {
-                mask.set(layer);
-            }
-            settings.enabled_layers = mask;
+            settings.enabled_layers = with_mandatory(enabled);
         }
         for (layer, name) in &resolved {
             let descr = &mut settings.layers[layer.0 as usize];
@@ -229,30 +226,27 @@ pub fn items_on_removed_layers(board: &Board, layers: &Value, units: EdaUnits) -
     let map = item_map(board);
     let mut found = Vec::new();
     for layer in board.enabled_layers.without(enabled).seq() {
-        let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
-        let mut ids: Vec<Kiid> = Vec::new();
-        ids.extend(board.drawings.iter().filter(|drawing| drawing.layer_set().contains(layer)).map(Drawing::uuid));
-        for track in &board.tracks {
-            let on = match track {
-                BoardTrack::Via(via) if via.via_type == ViaType::Through => false,
-                BoardTrack::Via(via) => {
-                    let (top, bottom) = via.layer_pair();
-                    top == layer || bottom == layer
-                }
-                _ => track.layer_set(count, front, back).contains(layer),
-            };
-            if on {
-                ids.push(track.uuid());
-            }
-        }
-        ids.extend(board.zones.iter().filter(|zone| zone.layers.contains(layer)).map(|zone| zone.uuid));
-        for id in ids {
+        for id in ids_on_layer(board, layer) {
             if let Some(&item) = map.get(&id) {
                 found.push(RemovedItem { id, description: item_description(board, item, units) });
             }
         }
     }
     found
+}
+
+pub(super) fn with_mandatory(mut enabled: Lset) -> Lset {
+    for layer in MANDATORY {
+        enabled.set(layer);
+    }
+    enabled
+}
+
+pub(super) fn items_on_removed(layers: &[String]) -> CommandError {
+    CommandError::Refused(format!(
+        "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
+        layers.join(", ")
+    ))
 }
 
 pub(super) fn removed_layers_with_items(board: &Board, enabled: Lset) -> Vec<String> {

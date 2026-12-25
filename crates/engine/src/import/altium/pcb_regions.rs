@@ -169,10 +169,7 @@ impl AltiumPcb<'_> {
             self.polygons.push(Some(index));
             self.board.zones.push(zone.into());
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Polygons6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Polygons6")
     }
 
     pub(super) fn parse_shape_based_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
@@ -204,10 +201,7 @@ impl AltiumPcb<'_> {
             }
             primitive_index += 1;
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("ShapeBasedRegions6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("ShapeBasedRegions6")
     }
 
     fn region_keepout_zone(&mut self, elem: &ARegion6) -> Option<Zone> {
@@ -477,10 +471,7 @@ impl AltiumPcb<'_> {
             self.polygon_fills.insert((zone, klayer), fill);
             self.board.zones[zone].is_filled = true;
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("Regions6 stream is not fully parsed".into()));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Regions6")
     }
 }
 

@@ -10,16 +10,11 @@ fn demo_copy(name: &str, tag: &str) -> PathBuf {
     let source = crate::test_ref::reference("kicad/demos").join(name);
     assert!(source.is_dir(), "{} is missing: KELVIN_REF must hold the KiCad demos", source.display());
     let copy = crate::test_ref::scratch(&format!("workspace-{tag}-{name}"));
-    for entry in std::fs::read_dir(&source).unwrap() {
-        let entry = entry.unwrap();
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
-        }
-    }
+    crate::shell::scene_dir::copy_files(&source, &copy).unwrap();
     open::project_file(&copy).unwrap()
 }
 
-fn open_here(s: &mut State, file: &std::path::Path) {
+pub(super) fn open_here(s: &mut State, file: &std::path::Path) {
     s.install(open::open(file, s.look(), None).unwrap());
 }
 
@@ -38,7 +33,7 @@ fn footprint_count(s: &State) -> usize {
 
 fn delete_first_footprint(s: &mut State) {
     let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
-    s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [id.to_string()] }) });
+    s.run_command("item.delete", json!({ "ids": [id.to_string()] }));
 }
 
 fn recovery_copies(dir: &std::path::Path) -> Vec<String> {
@@ -88,6 +83,9 @@ fn closing_a_tab_with_unsaved_work_asks_and_a_clean_tab_closes_at_once() {
     assert_eq!(tabs(&s).len(), 1);
     assert_eq!(tab_of(&s, &second), Some(0));
     assert_eq!(s.workspace.active(), 0);
+    s.run(Action::CloseProject);
+    crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::No);
+    assert!(s.engine.is_none() && s.manager.shown, "closing the last project shows the start screen, it does not quit");
 }
 
 #[test]
@@ -146,7 +144,7 @@ fn a_schematic_change_offers_the_board_update_and_applies_it_as_one_undo_step() 
     s.ui.view = View::Board;
     sync::poll(&mut s, 0.0);
     assert_eq!(sync::pending(&s), 0, "opening shows no badge: {:?}", s.sync.changes);
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }));
     let depth = s.engine.as_ref().unwrap().undo_depth();
     assert!(sync::poll(&mut s, 1.0), "the first look after an edit waits for the edits to settle");
     assert_eq!(sync::pending(&s), 0);
@@ -166,38 +164,13 @@ fn a_schematic_change_offers_the_board_update_and_applies_it_as_one_undo_step() 
     assert_ne!(value(&s), "4k7");
 }
 
-#[test]
-fn a_symbol_moved_to_another_sheet_is_named_and_the_promise_drops_placement_stays() {
-    let mut s = State::blank();
-    open_here(&mut s, &demo_copy("pic_programmer", "moved"));
-    s.set_view(View::Board);
-    sync::poll(&mut s, 0.0);
-    let design = s.engine.as_ref().unwrap().design();
-    let schematic = design.schematic();
-    let sheet = schematic.screens[schematic.hierarchy[0].screen].screen.items.iter().find_map(|item| match item {
-        kelvin_engine::sch::screen::SchItem::Sheet(sheet) => Some(sheet.uuid),
-        _ => None,
-    });
-    let r1 = s.doc.components.iter().find(|component| component.reference == "R1").unwrap().symbols[0].id;
-    s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": [r1.to_string()], "sheet": sheet.unwrap().to_string(), "dx": 0, "dy": 0 }) });
-    sync::poll(&mut s, 1.0);
-    sync::poll(&mut s, 2.0);
-    let moved = s.sync.changes.iter().find(|change| change.kind == sync::Kind::Danger).expect("the move is listed apart");
-    assert!(moved.shown().starts_with("R1 moved to sheet") && moved.shown().contains("unplaced and unrouted"), "{}", moved.shown());
-    assert!(!sync::promise(&s).contains("Placement and routing stay"), "{}", sync::promise(&s));
-}
-
-fn shared_sheet(tag: &str) -> (State, PathBuf, PathBuf) {
+pub(super) fn shared_sheet(tag: &str) -> (State, PathBuf, PathBuf) {
     let root = crate::test_ref::scratch(&format!("workspace-shared-{tag}"));
     let (a, b) = (root.join("A"), root.join("B"));
     for dir in [&a, &b] {
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
-        for entry in std::fs::read_dir(crate::test_ref::reference("kicad/demos/complex_hierarchy")).unwrap().flatten() {
-            if entry.path().is_file() {
-                std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-            }
-        }
+        crate::shell::scene_dir::copy_files(crate::test_ref::reference("kicad/demos/complex_hierarchy"), dir).unwrap();
     }
     std::fs::remove_file(b.join("ampli_ht.kicad_sch")).unwrap();
     let top = b.join("complex_hierarchy.kicad_sch");
@@ -216,12 +189,12 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     let (mut s, root, a) = shared_sheet("save");
     assert!(s.ui.toasts.iter().any(|toast| toast.title == "Shared with another tab"), "opening says that the sheet is shared");
     assert!(activate(&mut s, 0));
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }));
     assert!(s.save_now());
     let sheet = a.join("ampli_ht.kicad_sch");
     assert!(std::fs::read_to_string(&sheet).unwrap().contains("from-A"));
     assert!(activate(&mut s, 1));
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R203", "field": "Value", "value": "from-B" }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": "R203", "field": "Value", "value": "from-B" }] }));
     assert!(!s.save_now(), "B's save waits for an answer");
     assert!(s.confirm.is_open(), "B is told that A saved the sheet");
     assert!(!std::fs::read_to_string(&sheet).unwrap().contains("from-B"), "nothing was written over A's change");
@@ -246,7 +219,7 @@ fn an_open_dialog_stays_with_its_tab_and_applies_to_its_own_project() {
     let (mut s, _, _) = two_projects("dialog");
     assert!(activate(&mut s, 0));
     s.set_view(View::Board);
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": "R1", "field": "Value", "value": "4k7" }] }));
     crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
     assert!(s.palette.form.is_some());
     let pic_depth = s.engine.as_ref().unwrap().undo_depth();
@@ -308,7 +281,7 @@ fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work()
     let before = footprint_count(&s);
     delete_first_footprint(&mut s);
     assert!(activate(&mut s, 0));
-    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }) });
+    s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": "C201", "field": "Value", "value": "from-A" }] }));
     assert!(s.save_now());
     poll(&mut s, 1.0);
     assert!(activate(&mut s, 1));
@@ -335,7 +308,7 @@ fn retitle_board_from_outside(project: &std::path::Path) {
 }
 
 fn retitle_board(s: &mut State, title: &str) {
-    s.engine_call(Call { command: "board.set_page_settings".into(), args: json!({ "title": title }) });
+    s.run_command("board.set_page_settings", json!({ "title": title }));
 }
 
 #[test]

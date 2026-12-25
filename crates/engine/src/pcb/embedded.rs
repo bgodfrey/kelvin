@@ -12,7 +12,7 @@ use super::out::{quote, Out};
 use super::parser::Parser;
 use super::text::EdaText;
 
-const MIME_BASE64_LENGTH: usize = 76;
+pub(crate) const MIME_BASE64_LENGTH: usize = 76;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddedFileType {
@@ -77,30 +77,18 @@ impl Parser<'_> {
     }
 
     fn parse_embedded_file_list(&mut self, files: &mut EmbeddedFiles) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if !self.is("file") {
                 return Err(self.lx.expecting("file"));
             }
             let mut file: Option<EmbeddedFile> = None;
-            while self.next()? != Tok::Right {
-                if self.lx.cur_tok() != Tok::Left {
-                    return Err(self.lx.expecting("("));
-                }
-                self.next()?;
+            while self.next_list()? {
                 let key = self.text();
                 if key != "name" && file.is_none() {
                     return Err(self.lx.expecting("name"));
                 }
                 match key.as_str() {
-                    "checksum" => {
-                        self.lx.need_symbol_or_number()?;
-                        file.as_mut().expect("checked").data_hash = self.text();
-                        self.need_right()?;
-                    }
+                    "checksum" => file.as_mut().expect("checked").data_hash = self.closing(Self::parse_text)?,
                     "data" => {
                         if self.next()? != Tok::Bar {
                             if self.lx.cur_tok() == Tok::Right {

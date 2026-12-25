@@ -33,10 +33,6 @@ pub fn len(v: V2) -> f64 {
     f64::from(v.x).hypot(f64::from(v.y))
 }
 
-pub fn dir(v: V2) -> f64 {
-    f64::from(v.y).atan2(f64::from(v.x))
-}
-
 pub fn arc_sweep(center: V2, start: V2, mid: V2, end: V2) -> (f64, f64) {
     let angle_of = |p: V2| (f64::from(p.y) - f64::from(center.y)).atan2(f64::from(p.x) - f64::from(center.x));
     let a0 = angle_of(start);

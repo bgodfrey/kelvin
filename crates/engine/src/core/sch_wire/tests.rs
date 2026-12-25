@@ -9,6 +9,7 @@ use crate::geom::V2;
 use crate::sch::screen::SchItem;
 use crate::sch::wires;
 
+use super::super::sheet_fixture_tests::write_sheet;
 use super::super::{Call, Engine};
 
 const H1: &str = "bbbbbbbb-0000-4000-8000-000000000001";
@@ -18,14 +19,7 @@ const V2_ID: &str = "bbbbbbbb-0000-4000-8000-000000000003";
 fn scratch(name: &str, items: &str) -> PathBuf {
     let dir = crate::test_ref::scratch(&format!("sch-wire-{name}"));
     let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"bbbbbbbb-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {items} (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
+    write_sheet(&file, "bbbbbbbb-0000-4000-8000-0000000000ff", "", items);
     file
 }
 

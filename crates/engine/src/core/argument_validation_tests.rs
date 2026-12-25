@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::ax::{AxError, Detail, Fault};
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine, ProblemKind};
 use crate::core::pcb_tests::{FOOTPRINT, PAD, board, board_with_project, call, footprint, track};
+use crate::core::sheet_fixture_tests::open_sheet;
 
 const HUGE: i64 = 4_294_967_297;
 const VIA: &str = "eeeeeeee-0000-4000-8000-000000000061";
@@ -45,16 +46,7 @@ fn schematic_engine(name: &str) -> Engine {
          (pin \"2\" (uuid \"eeeeeeee-0000-4000-8000-000000000073\")) \
          (instances (project \"t\" (path \"/eeeeeeee-0000-4000-8000-0000000000ff\" (reference \"R1\") (unit 1)))))"
     );
-    let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {lib}) {symbol} (embedded_fonts no))\n"
-        ),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), "eeeeeeee-0000-4000-8000-0000000000ff", &lib, &symbol)
 }
 
 fn refused_command(engine: &mut Engine, command: &str, args: Value, argument: &str) {

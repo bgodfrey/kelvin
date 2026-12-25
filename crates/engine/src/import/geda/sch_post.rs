@@ -217,17 +217,15 @@ impl SchIoGeda {
             symbol.field_mut(FieldId::Datasheet).set_text(&documentation);
         }
 
-        if let Some(attr) = find_attr_struct(&pending.attrs, "description") {
-            if !attr.value.is_empty() {
-                let at = field_text_pos(&symbol, self.to_kicad(attr.x, attr.y));
-                let size = to_kicad_dist(attr.size * 10);
-                let field = symbol.field_mut(FieldId::Description);
-                field.set_text(&attr.value);
-                field.text.visible = attr.visible;
-                if attr.visible {
-                    field.text.pos = at;
-                    field.text.set_text_size(V2::new(size, size), true);
-                }
+        if let Some(attr) = find_attr_struct(&pending.attrs, "description") && !attr.value.is_empty() {
+            let at = field_text_pos(&symbol, self.to_kicad(attr.x, attr.y));
+            let size = to_kicad_dist(attr.size * 10);
+            let field = symbol.field_mut(FieldId::Description);
+            field.set_text(&attr.value);
+            field.text.visible = attr.visible;
+            if attr.visible {
+                field.text.pos = at;
+                field.text.set_text_size(V2::new(size, size), true);
             }
         }
 
@@ -442,11 +440,9 @@ impl SchIoGeda {
         }
         let mut wire_endpoints: Vec<(V2, usize)> = Vec::new();
         for (index, item) in self.screen.items.iter().enumerate() {
-            if let SchItem::Line(line) = item {
-                if line.layer == LineLayer::Wire {
-                    wire_endpoints.push((line.start, index));
-                    wire_endpoints.push((line.end, index));
-                }
+            if let SchItem::Line(line) = item && line.layer == LineLayer::Wire {
+                wire_endpoints.push((line.start, index));
+                wire_endpoints.push((line.end, index));
             }
         }
         let entry_size = mils_to_iu(DEFAULT_SCH_ENTRY_SIZE);

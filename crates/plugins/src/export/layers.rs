@@ -1,18 +1,17 @@
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_BOARD_OUTLINE_AREA, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_POINTS, LAYER_RATSNEST, LAYER_VIA_NETNAMES, PCB_LAYER_ID_COUNT};
 use kelvin_engine::kicad11::{Output, refusal};
-use kelvin_render::pcb::{BoardScene, DisplayOptions, Inputs, Palette, ViewOptions, Visibility};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, Palette, ViewOptions, Visibility};
 use kelvin_render::{Camera, Headless};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::error::Failure;
 use crate::outputs::{self, Outputs, Reach};
-use crate::picture::{Band, Image, stack};
+use crate::picture::{Band, Image, board_inputs, stack};
 
 const OP: &str = "kelvin.export.layers";
 
@@ -42,14 +41,7 @@ fn layer_named(board: &Board, name: &str) -> Option<PcbLayerId> {
 
 fn draw(engine: &Engine, shown: &[PcbLayerId], centre: [f64; 2], pixels_per_nm: f64, size: (u32, u32)) -> Result<Vec<u8>, String> {
     let board = engine.design().pcb();
-    let inputs = match engine.design().connectivity() {
-        Some(connectivity) => Inputs::from_connectivity(board, connectivity),
-        None => {
-            let mut connected = board.clone();
-            let connectivity = ConnectivityData::build(&mut connected);
-            Inputs::from_connectivity(&connected, &connectivity)
-        }
-    };
+    let inputs = board_inputs(engine, board);
     let mut visibility = Visibility::all();
     visibility.layers = Lset::of(shown);
     visibility.hidden_elements.extend([LAYER_RATSNEST, LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_VIA_NETNAMES, LAYER_POINTS, LAYER_BOARD_OUTLINE_AREA]);

@@ -217,9 +217,7 @@ pub(super) fn clean_shapes(shapes: Vec<Shape>, options: &Options, max_error: i32
 }
 
 fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let Some((_, board)) = &commit.design().board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
+    let board = commit.design().loaded_board()?;
     let max_error = board.design.max_error;
     let tolerance = tolerance_of(args)?;
     let dry_run = args.bool("dry_run");

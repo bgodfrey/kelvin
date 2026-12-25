@@ -11,10 +11,13 @@ use kelvin_engine::parts::datasheet::text::{Page, pages};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::apart;
+use crate::clock::Clock;
 use crate::datasheet;
 use crate::error::Failure;
 use crate::host::{HostState, parse};
 use crate::policy::{Permission, Permissions};
+use crate::sim::SimRun;
 
 const LIST_BYTES: usize = 5_000;
 
@@ -65,6 +68,7 @@ impl Default for Datasheets {
 pub(crate) enum Prepared {
     Fetched(Downloaded),
     Read(PathBuf, Option<Vec<Page>>),
+    Simulated(Result<Value, Failure>),
 }
 
 pub(crate) struct Aside {
@@ -117,7 +121,24 @@ fn pdf_asked(engine: &Engine, state: &HostState, op: &str, args: &str) -> Option
     (!state.datasheets.pages.contains_key(&path)).then_some(path)
 }
 
-pub(crate) fn aside(engine: &Engine, state: &HostState, op: &str, args: &str) -> Option<Aside> {
+fn simulation(engine: &Engine, permissions: &Permissions, clocks: [Arc<Clock>; 2], op: &str, args: &str) -> Option<Aside> {
+    let given: Value = serde_json::from_str(args).ok()?;
+    let args: SimRun = parse(op, given.clone()).ok()?;
+    if [Permission::SchematicRead, Permission::ProgramsOpen].into_iter().any(|needed| permissions.require(needed, op).is_err()) {
+        return None;
+    }
+    let begun = apart::script(engine, args, given);
+    let job = engine.run_job();
+    Aside::start(move |told| {
+        let stop = || told.load(Ordering::Relaxed) || job.cancelled() || clocks.iter().any(|clock| clock.must_interrupt());
+        Prepared::Simulated(begun.and_then(|run| run(&stop)))
+    })
+}
+
+pub(crate) fn aside(engine: &Engine, state: &HostState, clocks: [Arc<Clock>; 2], op: &str, args: &str) -> Option<Aside> {
+    if state.simulates_apart(op) {
+        return simulation(engine, &state.permissions, clocks, op, args);
+    }
     if op == "check_datasheets" {
         let (project, urls) = download_asked(engine, &state.permissions, op, args)?;
         let fetch = state.datasheets.fetch;

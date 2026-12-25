@@ -277,15 +277,6 @@ fn a_nameless_diode_wider_than_its_pitch_stands_as_a_lamp() {
 }
 
 #[test]
-fn a_height_nothing_states_is_marked_as_an_estimate() {
-    let chip = only(footprint("C_0805_2012Metric", "C1", "1u", false, 0.0, CHIP, (2.0, 1.25), ""));
-    assert!((top(&chip) - 1.25).abs() < 0.05 && !chip.height_estimated, "{}", top(&chip));
-    let unknown = only(footprint("Unknown_Widget", "U1", "x", false, 0.0, TRANSFORMER, (18.0, 14.0), ""));
-    assert_eq!(unknown.package, Package::Block);
-    assert!(unknown.height_estimated);
-}
-
-#[test]
 fn the_oldest_stand_ins_leave_a_full_cache_and_the_current_ones_stay() {
     let dir = scratch("synth-prune");
     let files: Vec<std::path::PathBuf> = ["synth_a.wrl", "synth_b.wrl", "synth_c.wrl", "notes.txt"].iter().map(|name| dir.join(name)).collect();

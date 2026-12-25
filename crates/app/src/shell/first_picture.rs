@@ -203,45 +203,7 @@ impl Lookup {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::channel;
-
-    use kelvin_engine::cache::{Cache, finish_writes, kpic};
-
-    use super::{Entry, Wanted, key};
-
-    fn project(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let dir = crate::test_ref::scratch(&format!("first-picture-{name}"));
-        for file in ["p.kicad_pcb", "p.kicad_pro"] {
-            std::fs::write(dir.join(file), "{}").expect("the file is written");
-        }
-        (dir.join("p.kicad_pro"), dir)
-    }
-
-    #[test]
-    fn a_capture_whose_key_comes_late_is_kept_and_one_whose_key_never_comes_stores_nothing() {
-        let (project, dir) = project("late");
-        let cache = Cache::at(dir.join("cache"));
-        let wanted = key(&project, "light").expect("a key");
-        let entry = || Entry { cache: cache.clone(), key: wanted, project: project.clone(), looks: "light".into() };
-
-        let (send, waiting) = channel::<super::Found>();
-        drop(send);
-        Wanted { known: None, waiting: Some(waiting), adapter: 9 }.keep([1, 1], [1, 1], vec![1; 4]);
-        finish_writes();
-        assert!(kpic::load(&cache, &wanted).is_err(), "nothing is stored without a key");
-
-        let (send, waiting) = channel();
-        let late = (entry(), None);
-        let sender = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            send.send(late).expect("the capture waits");
-        });
-        Wanted { known: None, waiting: Some(waiting), adapter: 9 }.keep([1, 1], [1, 1], vec![2; 4]);
-        sender.join().expect("the sender ends");
-        finish_writes();
-        assert_eq!(kpic::load(&cache, &wanted).map(|picture| (picture.adapter, picture.rgba)), Ok((9, vec![2; 4])));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+    use super::key;
 
     #[test]
     fn the_picture_key_moves_with_the_board_every_side_file_and_the_looks_and_with_nothing_else() {

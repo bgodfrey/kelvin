@@ -4,7 +4,7 @@ use super::*;
 
 pub fn unrouted_pad(s: &mut State) -> (Kiid, usize) {
     let track = {
-        let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| &**board).unwrap();
+        let board = s.board().unwrap();
         board.tracks.iter().find_map(|t| match t {
             BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
             _ => None,
@@ -376,7 +376,7 @@ pub(super) fn two_route_box(s: &State) -> (kelvin_engine::geom::box2::Box2I, std
 
 fn scene_selected(s: &mut State) {
     s.tools.active = None;
-    let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.tracks.iter().find_map(|track| match track {
+    let track = s.board().and_then(|board| board.tracks.iter().find_map(|track| match track {
         BoardTrack::Track(track) if track.mid.is_none() && track.start.y == track.end.y && (track.end.x - track.start.x).abs() > 3_000_000 => Some(track.uuid),
         _ => None,
     }));
@@ -389,7 +389,7 @@ fn scene_selected(s: &mut State) {
 }
 
 fn scene_pairs(s: &State, across: bool) -> Vec<(V2, V2)> {
-    let Some(board) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b) else { return Vec::new() };
+    let Some(board) = s.board() else { return Vec::new() };
     let pads = || board.footprints.iter().flat_map(|f| f.pads.iter().map(move |p| (f.reference() == "P1", p))).filter(|(_, p)| p.net > 0);
     let squared = |a: V2, b: V2| i64::from(a.x - b.x) * i64::from(a.x - b.x) + i64::from(a.y - b.y) * i64::from(a.y - b.y);
     let mut out: Vec<(bool, i64, V2, V2)> = Vec::new();
@@ -413,12 +413,12 @@ fn scene_pad_exit(s: &mut State, layer: &str, mode: &str) {
         eprintln!("kelvin: scene set-up route pad-exit: no pad pair");
         return;
     };
-    let found = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+    let found = s.board().and_then(|board| {
         board.footprints.iter().find_map(|f| f.pads.iter().find(|p| p.pos == start).map(|p| (f.uuid, p.uuid)))
     });
     let Some((footprint, pad)) = found else { return };
     scene_edit(s, "board_item.rotate", json!({ "ids": [footprint.to_string()], "angle": 30 }));
-    let turned = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+    let turned = s.board().and_then(|board| {
         board.footprints.iter().flat_map(|f| f.pads.iter()).find(|p| p.uuid == pad).map(|p| p.pos)
     });
     let Some(start) = turned else { return };
@@ -451,7 +451,7 @@ fn scene_shoves(s: &mut State, a: V2, b: V2, layer: &str) -> bool {
 }
 
 fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
-    let Some((id, layer, at, to)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+    let Some((id, layer, at, to)) = s.board().and_then(|board| {
         board.tracks.iter().find_map(|t| match t {
             BoardTrack::Track(t) if t.mid.is_none() && V2::new(t.end.x - t.start.x, t.end.y - t.start.y).squared_euclidean_norm() > 8_000_000i64 * 8_000_000 => {
                 let fraction = if free_angle { 0.0 } else { 0.5 };
@@ -469,7 +469,7 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
 }
 
 fn scene_drag_footprint(s: &mut State, layer: &str, mode: &str) {
-    let Some((id, at)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+    let Some((id, at)) = s.board().and_then(|board| {
         board.footprints.iter().find_map(|footprint| {
             let joined = footprint.pads.iter().any(|pad| {
                 board.tracks.iter().any(|t| matches!(t, BoardTrack::Track(t) if t.start == pad.pos || t.end == pad.pos))
@@ -488,10 +488,9 @@ fn scene_drag_footprint(s: &mut State, layer: &str, mode: &str) {
 pub fn settings_scene(s: &mut State, mode: &str) {
     s.ui.view = super::super::super::View::Board;
     open_settings(s);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.choose("mode", mode);
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 pub fn pair_dimensions_scene(s: &mut State) {

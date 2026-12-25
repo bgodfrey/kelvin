@@ -5,6 +5,7 @@ pub mod form;
 pub(in crate::shell) mod form_footer;
 pub mod form_apply;
 pub mod form_export;
+pub mod form_job;
 pub mod form_many;
 pub mod form_import;
 pub mod form_table;

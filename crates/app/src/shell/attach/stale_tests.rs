@@ -12,7 +12,7 @@ fn trusted(test: &str) -> (State, std::path::PathBuf) {
     let project = pic_programmer(test);
     let mut s = State::blank();
     s.install(open::open(&project, s.look(), None).unwrap());
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     in_mode(&mut s, AgentMode::TrustedLive);
     (s, project)
 }
@@ -98,7 +98,7 @@ fn an_explicit_if_revision_is_enforced_in_review_mode_and_a_review_proposal_is_n
     let project = pic_programmer("stale-explicit");
     let mut s = State::blank();
     s.install(open::open(&project, s.look(), None).unwrap());
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let saw = s.engine.as_ref().unwrap().revision();
     the_user_moves_u1(&mut s);
     let refusal = refused(&nudge(&mut s, json!({ "if_revision": saw })));

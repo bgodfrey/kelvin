@@ -38,10 +38,6 @@ pub fn get_constraint_code(constraint_type: ConstraintName) -> &'static str {
     CODE_MAP.iter().find(|(ty, _)| *ty == constraint_type).map_or("", |(_, code)| code)
 }
 
-pub fn get_constraint_type_from_code(code: &str) -> Option<ConstraintName> {
-    CODE_MAP.iter().find(|(_, c)| *c == code).map(|(ty, _)| *ty)
-}
-
 pub fn is_numeric_input_type(constraint_type: ConstraintName) -> bool {
     use ConstraintName as P;
     matches!(

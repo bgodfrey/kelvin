@@ -1,14 +1,13 @@
-use std::sync::mpsc::Sender;
-
 use kelvin_ax::attach::tool_name;
 use kelvin_ax::ax::{Out, Syntax};
 use kelvin_ax::codemode;
 use kelvin_engine::ax::{self as facade, Edited};
 use kelvin_engine::core::{Applied, Author, Call, Diff, Engine, QUERIES, Transaction, describe};
-use kelvin_plugins::Failure;
+use kelvin_plugins::{Failure, apart};
 use serde_json::Value;
 
-use super::{BoardChange, State, to_value};
+use super::owner::Answer;
+use super::{BoardChange, State, reply_value, to_value};
 use crate::shell::feedback::Kind;
 
 pub(super) fn said(failure: &Failure, named: Option<Out>) -> String {
@@ -76,13 +75,20 @@ pub(super) fn card_lines(s: &State, calls: &[Call], asked: &[Call], summary: usi
     (lines, files)
 }
 
+fn query_of<'a>(tool: &str, args: &'a Value) -> Option<(&'a str, &'a Value)> {
+    match tool {
+        "query" => args["name"].as_str().map(|name| (name, &args["args"])),
+        _ => QUERIES.iter().find(|def| tool_name(def.name) == tool).map(|def| (def.name, args)),
+    }
+}
+
+pub(super) fn simulates(tool: &str, args: &Value) -> bool {
+    query_of(tool, args).is_some_and(|(name, _)| apart::runs_apart(name))
+}
+
 pub(super) fn barred(tool: &str, args: &Value) -> Option<String> {
     let mcp = Some(Out { format: Default::default(), syntax: Syntax::Mcp });
-    let queried = match tool {
-        "query" => args["name"].as_str().and_then(|name| kelvin_plugins::barred_query(name, &args["args"])),
-        _ => QUERIES.iter().find(|def| tool_name(def.name) == tool).and_then(|def| kelvin_plugins::barred_query(def.name, args)),
-    };
-    if let Some(failure) = queried {
+    if let Some(failure) = query_of(tool, args).and_then(|(name, args)| kelvin_plugins::barred_query(name, args)) {
         return Some(said(&failure, mcp));
     }
     let previews = tool == "preview_batch" || (tool == "edit" && args["preview"].as_bool() == Some(true));
@@ -108,7 +114,20 @@ pub(super) fn unchanged_reply(revision: u64, description: String, named: Option<
 }
 
 impl State {
-    pub(super) fn nothing_to_review(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Sender<Result<Value, String>>, diff: Diff) {
+    pub(super) fn agent_simulates(&mut self, session: u64, tool: &str, args: Value, reply: Answer) {
+        if self.native.running() {
+            let _ = reply.send(Err("a script is at work on the design, so this simulation would see its unfinished edits; try again when the script is done".to_owned()));
+            return;
+        }
+        let aside = self.engine.as_ref().expect("admission needs the open project").aside();
+        let name = query_of(tool, &args).filter(|_| tool != "query").map(|(name, _)| name.to_owned());
+        self.agent_away(session, reply, move |_, stopped| match name {
+            Some(name) => apart::query(&aside, &name, &args, stopped).map_err(|error| error.to_string()),
+            None => kelvin_ax::ax::simulation(&aside, args, Syntax::Mcp, stopped).map(reply_value),
+        });
+    }
+
+    pub(super) fn nothing_to_review(&mut self, session: u64, calls: Vec<Call>, named: Option<Out>, reply: Answer, diff: Diff) {
         if kelvin_plugins::runs_alone(&calls) {
             let author = self.agent_name(session);
             return self.run_alone(calls, author, named, reply);
@@ -117,7 +136,7 @@ impl State {
         let _ = reply.send(Ok(unchanged_reply(revision, describe(&calls), named, diff)));
     }
 
-    fn run_alone(&mut self, calls: Vec<Call>, author: String, named: Option<Out>, reply: Sender<Result<Value, String>>) {
+    fn run_alone(&mut self, calls: Vec<Call>, author: String, named: Option<Out>, reply: Answer) {
         let title = describe(&calls);
         let engine = self.engine.as_mut().expect("a proposal needs a project");
         let board = match apply_for_agent(engine, calls, Author::Agent { name: author.clone() }, named) {

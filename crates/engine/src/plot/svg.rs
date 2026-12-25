@@ -1,18 +1,14 @@
 // Port of KiCad 10.0.8 common/plotters/SVG_plotter.cpp.
 
-use std::fmt::Write as _;
-use std::io::Write as _;
-
 use crate::font::{self, Font, Metrics, TextAttributes};
 use crate::geom::box2::Box2D;
 use crate::geom::eda_angle::{ANGLE_180, EdaAngle};
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::rotate_point_d;
 use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{f6, fixed};
+use super::fmt::{f6, fixed, write_fixed};
 use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotImage, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
 use super::pslike::{self, PsLike};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
@@ -146,6 +142,16 @@ impl SvgPlotter {
         self.base.write("</g>\n");
         self.base.write("</g>\n");
         self.graphics_changed = true;
+    }
+
+    fn write_point(&mut self, lead: &str, x: f64, y: f64) {
+        let mut line = String::with_capacity(48);
+        line.push_str(lead);
+        write_fixed(&mut line, x, self.precision);
+        line.push(' ');
+        write_fixed(&mut line, y, self.precision);
+        line.push('\n');
+        self.base.write(&line);
     }
 
     fn p(&self, value: f64) -> String {
@@ -389,10 +395,12 @@ impl Plotter for SvgPlotter {
         }
         let pos = self.base.user_to_device_coordinates(corner_list[0]);
         let mut s = format!("d=\"M {},{}\n", self.p(pos.x), self.p(pos.y));
-        let precision = self.precision;
         for corner in &corner_list[1..corner_list.len() - 1] {
             let pos = self.base.user_to_device_coordinates(*corner);
-            let _ = writeln!(s, "{:.precision$},{:.precision$}", pos.x, pos.y);
+            write_fixed(&mut s, pos.x, self.precision);
+            s.push(',');
+            write_fixed(&mut s, pos.y, self.precision);
+            s.push('\n');
         }
         if corner_list.first() == corner_list.last() {
             s.push_str("Z\" /> \n");
@@ -444,13 +452,11 @@ impl Plotter for SvgPlotter {
                 self.set_fill_mode(FillT::NoFill);
             }
             self.flush_style();
-            let precision = self.precision;
-            let _ = writeln!(self.base.out, "<path d=\"M{:.precision$} {:.precision$}", pos_dev.x, pos_dev.y);
+            self.write_point("<path d=\"M", pos_dev.x, pos_dev.y);
         } else if self.base.pen_state != plume || pos != self.base.pen_lastpos {
             self.flush_style();
             let pos_dev = self.base.user_to_device_coordinates(pos);
-            let precision = self.precision;
-            let _ = writeln!(self.base.out, "L{:.precision$} {:.precision$}", pos_dev.x, pos_dev.y);
+            self.write_point("L", pos_dev.x, pos_dev.y);
         }
         self.base.pen_state = plume;
         self.base.pen_lastpos = pos;
@@ -500,32 +506,6 @@ impl Plotter for SvgPlotter {
         self.base.write("</g> \n</svg>\n");
         true
     }
-
-    fn flash_pad_circle(&mut self, pad_pos: V2, diameter: i32, data: PlotData) {
-        pslike::flash_pad_circle(self, pad_pos, diameter, data);
-    }
-
-    fn flash_pad_oval(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_oval(self, pad_pos, size, pad_orient, data);
-    }
-
-    fn flash_pad_rect(&mut self, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_rect(self, pad_pos, size, pad_orient, data);
-    }
-
-    fn flash_pad_round_rect(&mut self, pad_pos: V2, size: V2, corner_radius: i32, orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_round_rect(self, pad_pos, size, corner_radius, orient, data);
-    }
-
-    fn flash_pad_custom(&mut self, _pad_pos: V2, _size: V2, _pad_orient: EdaAngle, polygons: &ShapePolySet, data: PlotData) {
-        pslike::flash_pad_custom(self, polygons, data);
-    }
-
-    fn flash_pad_trapez(&mut self, pad_pos: V2, corners: &[V2; 4], pad_orient: EdaAngle, data: PlotData) {
-        pslike::flash_pad_trapez(self, pad_pos, corners, pad_orient, data);
-    }
-
-    fn flash_regular_polygon(&mut self, _shape_pos: V2, _diameter: i32, _corner_count: i32, _orient: EdaAngle, _data: PlotData) {}
 
     fn text(&mut self, pos: V2, color: &Color4d, text: &str, spec: &TextSpec, data: PlotData) {
         self.set_fill_mode(FillT::NoFill);

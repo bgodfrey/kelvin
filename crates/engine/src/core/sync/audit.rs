@@ -36,7 +36,7 @@ fn audit(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 
 fn rail_mismatch(engine: &Engine, rail: &str) -> Result<Value, CommandError> {
     let design = engine.design();
-    let Some((_, board)) = &design.board else { return Err(CommandError::Refused("the project has no board".to_owned())) };
+    let board = design.loaded_board()?;
     let netlist = super::netlist_of_schematic(design, engine.project.as_ref())?;
     let mut rows: Vec<(String, String, String, String)> = Vec::new();
     for footprint in board.footprints.iter() {
@@ -80,7 +80,7 @@ fn held(folder: &Path, relative: &str) -> Held {
 
 fn missing_3d(engine: &Engine) -> Result<Value, CommandError> {
     let design = engine.design();
-    let Some((_, board)) = &design.board else { return Err(CommandError::Refused("the project has no board".to_owned())) };
+    let board = design.loaded_board()?;
     let mut rows: Vec<(String, String)> = Vec::new();
     for footprint in board.footprints.iter() {
         if footprint.models.is_empty() {

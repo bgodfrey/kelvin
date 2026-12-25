@@ -64,9 +64,7 @@ impl Search<'_> {
 
 fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     let find = args.text("find");
     if find.is_empty() {
         return Err(CommandError::argument("find", "the text to find is empty".to_string()));

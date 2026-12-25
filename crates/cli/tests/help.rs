@@ -1,23 +1,10 @@
-use std::path::Path;
-use std::process::Command;
+#[path = "common/folder.rs"]
+mod folder;
+#[path = "common/run.rs"]
+mod run;
 
-fn kelvin(dir: &Path, args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .current_dir(dir)
-        .args(args)
-        .env("KELVIN_OFFLINE", "1")
-        .env_remove("KELVIN_LEVEL")
-        .output()
-        .unwrap();
-    (output.status.code().unwrap_or(-1), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
-}
-
-fn empty_folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-{name}-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
-    std::fs::create_dir(&dir).unwrap();
-    dir
-}
+use folder::folder;
+use run::kelvin;
 
 const KICAD_PATHS: &str = "version
 fp; fp export; fp export svg; fp upgrade
@@ -45,7 +32,7 @@ fn paths(list: &str) -> impl Iterator<Item = &str> {
 
 #[test]
 fn contract_every_command_path_answers_help_under_its_own_name_and_writes_nothing() {
-    let dir = empty_folder("help");
+    let dir = folder("help");
     for path in paths(KICAD_PATHS).chain(paths(KELVIN_PATHS)) {
         for flag in ["--help", "-h"] {
             let mut args: Vec<&str> = path.split_whitespace().collect();
@@ -84,7 +71,7 @@ fn contract_every_command_path_answers_help_under_its_own_name_and_writes_nothin
 
 #[test]
 fn contract_a_refused_command_line_prints_the_usage_of_the_kelvin_path() {
-    let dir = empty_folder("help-refused");
+    let dir = folder("help-refused");
     for (args, usage) in [
         ("pcb drc --nonsense none.kicad_pcb", "Usage: kelvin pcb drc ["),
         ("pcb export gerbers --nonsense none.kicad_pcb", "Usage: kelvin pcb export gerbers ["),
@@ -101,7 +88,7 @@ fn contract_a_refused_command_line_prints_the_usage_of_the_kelvin_path() {
 
 #[test]
 fn contract_bad_attach_ports_extra_projects_and_repeated_levels_are_refused_without_opening_a_file() {
-    let dir = empty_folder("mcp-options");
+    let dir = folder("mcp-options");
     for args in ["mcp --attach=0", "mcp --attach=65536", "mcp --attach bad", "mcp --attach 42 other", "mcp a b", "mcp --level read --level=all"] {
         let (code, out, err) = kelvin(&dir, &args.split_whitespace().collect::<Vec<_>>());
         assert_eq!((code, out.as_str()), (2, ""), "{args}: {err}");

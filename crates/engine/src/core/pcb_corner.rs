@@ -34,6 +34,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::pcb_draw::board_holding;
 use super::pcb_edit::{modify_board, reset_uuids};
 use super::pcb_item::BoardItem;
 use super::pcb_property::is_locked;
@@ -484,13 +485,6 @@ pub(super) fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     }
 }
 
-fn max_error_of(design: &super::design::Design, library: Option<DocId>) -> i32 {
-    match library {
-        Some(doc) => crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings).design.max_error,
-        None => design.pcb().design.max_error,
-    }
-}
-
 fn table_cell_of(design: &super::design::Design, id: Kiid) -> Option<(Table, usize)> {
     let (_, board) = design.board.as_ref()?;
     board.drawings.iter().find_map(|drawing| match drawing {
@@ -584,7 +578,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         };
     }
     let library = super::footprint_edit::child_document(commit.design(), id).ok();
-    let max_error = max_error_of(commit.design(), library);
+    let max_error = board_holding(commit.design(), library).design.max_error;
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
@@ -660,7 +654,7 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let points = pcb_tuning_pattern::edit_points(generator);
         return Ok(json!({ "points": points.map(|p| [p.x, p.y]), "lines": [] }));
     }
-    let Some(points) = make_points(&item, max_error_of(design, super::footprint_edit::child_document(design, id).ok())) else {
+    let Some(points) = make_points(&item, board_holding(design, super::footprint_edit::child_document(design, id).ok()).design.max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
     let lines: Vec<Value> = points

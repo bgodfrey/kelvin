@@ -21,6 +21,7 @@ use super::super::pcb_create::load_footprint;
 use super::super::pcb_edit::{drawing_uuid, reset_uuids};
 use super::super::CommandError;
 use super::super::pcb_item::{BoardItem, move_item};
+use super::super::pcb_table_paste::copy_text_attributes;
 use super::super::pcb_transform::{FlipContext, flip_item, keep_upright, set_footprint_orientation};
 use super::similarity::{drawing_similarity, field_similarity, group_similarity, match_by_similarity, pad_similarity, point_similarity, zone_similarity};
 
@@ -94,21 +95,7 @@ fn process_text_item(source: &Text, dest: &mut Text, reset_text: bool, flags: &E
         *updated |= src.h_align != dst.h_align || src.v_align != dst.v_align || src.size != dst.size || src.stroke_width != dst.stroke_width || src.angle != dst.angle || source.knockout != dest.knockout;
         keep_upright(dest);
     } else {
-        let (src, dst) = (&source.base, &mut dest.base);
-        dst.font_name.clone_from(&src.font_name);
-        dst.size = src.size;
-        dst.stroke_width = src.stroke_width;
-        dst.angle = src.angle;
-        dst.line_spacing = src.line_spacing;
-        dst.h_align = src.h_align;
-        dst.v_align = src.v_align;
-        dst.italic = src.italic;
-        dst.bold = src.bold;
-        dst.mirrored = src.mirrored;
-        dst.multiline = src.multiline;
-        dst.keep_upright = src.keep_upright;
-        dst.visible = src.visible;
-        dst.color = src.color;
+        copy_text_attributes(&mut dest.base, &source.base);
         dest.knockout = source.knockout;
     }
     if flags.reset_text_positions {

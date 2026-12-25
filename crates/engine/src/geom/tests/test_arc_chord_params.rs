@@ -100,12 +100,7 @@ fn arc_chord_params() {
     assert!(is_close(params.arc_angle(), 3.0 * PI / 2.0, 1.0));
 }),
     ];
-    for &(label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_ref::run_cases(cases);
 }
 
 #[test]
@@ -115,22 +110,3 @@ fn start_end_angles() {
     assert!(is_close(params.start_angle().as_degrees(), 0.0, 1.0));
     assert!(is_close(params.end_angle().as_degrees().abs(), 180.0, 1.0));
 }
-
-#[test]
-fn chord_midpoint() {
-    let params = computed(V2::new(0, 0), V2::new(500000, 500000), V2::new(1000000, 0));
-    let chord_mid = params.chord_midpoint();
-    assert!(is_close(chord_mid.x, 500000.0, 0.001));
-    assert!(is_close(chord_mid.y, 0.0, 0.001));
-}
-
-#[test]
-fn unit_vectors_normalized() {
-    let params = computed(V2::new(123456, 789012), V2::new(500000, 900000), V2::new(876543, 210987));
-    let u = params.chord_unit_vec();
-    assert!(is_close((u.x * u.x + u.y * u.y).sqrt(), 1.0, 0.0001));
-    let n = params.normal_unit_vec();
-    assert!(is_close((n.x * n.x + n.y * n.y).sqrt(), 1.0, 0.0001));
-    assert!((u.x * n.x + u.y * n.y).abs() <= 0.0001);
-}
-

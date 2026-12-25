@@ -10,7 +10,7 @@ use crate::shell::chrome::pill;
 use crate::shell::icons;
 use crate::shell::keymap::Action;
 use crate::shell::State;
-use crate::theme::{motion, space, text as ty};
+use crate::theme::{space, text as ty};
 use crate::shell::feedback::Kind;
 
 pub struct Fetching {

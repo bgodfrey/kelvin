@@ -394,10 +394,8 @@ impl PcbIoPads<'_> {
 
         let pin_key = format!("{}.{}", part.name, term.name);
 
-        if let Some(net_name) = self.pin_to_net_map.get(&pin_key) {
-            if let Some(net) = self.find_net(net_name) {
-                pad.net = net;
-            }
+        if let Some(net_name) = self.pin_to_net_map.get(&pin_key) && let Some(net) = self.find_net(net_name) {
+            pad.net = net;
         }
 
         pad
@@ -432,18 +430,12 @@ impl PcbIoPads<'_> {
             } else {
                 let mut attr_value = String::new();
 
-                if let Some(instance_attrs) = instance_attrs {
-                    if let Some(value) = instance_attrs.get(&attr.name) {
-                        attr_value = value.clone();
-                    }
+                if let Some(instance_attrs) = instance_attrs && let Some(value) = instance_attrs.get(&attr.name) {
+                    attr_value = value.clone();
                 }
 
-                if attr_value.is_empty() {
-                    if let Some(part_type) = part_type {
-                        if let Some(value) = part_type.attributes.get(&attr.name) {
-                            attr_value = value.clone();
-                        }
-                    }
+                if attr_value.is_empty() && let Some(part_type) = part_type && let Some(value) = part_type.attributes.get(&attr.name) {
+                    attr_value = value.clone();
                 }
 
                 if attr_value.is_empty() {
@@ -513,10 +505,8 @@ impl PcbIoPads<'_> {
 
             let mut decal_name = pads_part.decal.clone();
 
-            if !pads_part.explicit_decal {
-                if let Some(part_type) = parser.part_types.get(&decal_name) {
-                    decal_name = part_type.decal_name.clone();
-                }
+            if !pads_part.explicit_decal && let Some(part_type) = parser.part_types.get(&decal_name) {
+                decal_name = part_type.decal_name.clone();
             }
 
             let decal_list = split_alternates(&decal_name);
@@ -846,10 +836,8 @@ impl PcbIoPads<'_> {
             pad.set_attribute(PadAttrib::Smd);
             pad.padstack.layer_set = if layer == B_CU { Lset::of(&[B_CU]) } else { Lset::of(&[F_CU]) };
 
-            if !tp.net_name.is_empty() {
-                if let Some(net) = self.board.find_net_by_name(&convert_inverted_net_name(&tp.net_name)) {
-                    pad.net = net;
-                }
+            if !tp.net_name.is_empty() && let Some(net) = self.board.find_net_by_name(&convert_inverted_net_name(&tp.net_name)) {
+                pad.net = net;
             }
 
             footprint.pads.push(pad);

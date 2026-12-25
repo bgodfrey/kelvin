@@ -2,7 +2,7 @@ use crate::shell::chrome::Cut;
 use std::collections::HashSet;
 use std::thread::JoinHandle;
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::Engine;
 use rune::{Cursor, El, col, el, row, text};
 use rune_kit::Switch;
 use serde_json::{Map, Value};
@@ -272,7 +272,7 @@ pub fn apply(s: &mut State) {
     let unlinks = s.sync.unlinks;
     let count = pending(s).saturating_sub(unlinks);
     let before = s.engine.as_ref().map(Engine::revision);
-    s.engine_call(Call { command: COMMAND.into(), args: Value::Object(options) });
+    s.run_command(COMMAND, Value::Object(options));
     if s.engine.as_ref().map(Engine::revision) != before {
         s.sync.open = false;
         s.say(crate::shell::feedback::Kind::HiddenEdit { undo: false }, "Board updated from the schematic", applied_words(count, unlinks));

@@ -14,7 +14,7 @@ use crate::shell::State;
 use crate::shell::chrome::{Cut, group_label};
 use crate::shell::dialog_shell::{Action, Body, Footer, Primary, Spec, Width, dialog};
 use crate::shell::palette::form::chip;
-use crate::theme::{Colors, kit, radius, size as sizes, space, text as ty};
+use crate::theme::{Colors, kit, radius, size as sizes, space, step, text as ty};
 
 const TITLE: &str = "3D Models";
 const WIDTH: f32 = 780.0;
@@ -115,16 +115,6 @@ fn number(edit: &TextEdit) -> Option<f64> {
 }
 
 impl ModelsPanel {
-    #[cfg(test)]
-    pub(crate) fn set_directory(&mut self, directory: &str) {
-        self.directory = directory.to_owned();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn request_browse(&mut self, browse: Browse) {
-        self.browse = Some(browse);
-    }
-
     pub(super) fn models(&self) -> Option<Vec<Model3d>> {
         self.rows.iter().map(ModelRow::model).collect()
     }
@@ -207,6 +197,13 @@ impl State {
             Some(_) => self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()),
             None => self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint)),
         };
+        let models = models.into_iter().map(|mut model| {
+            let pending = panel.embeds.iter().find(|path| model.filename == format!("kicad-embed://{}", crate::embedded_files::file_name(path)));
+            if let Some(path) = pending {
+                model.filename = path.to_string_lossy().into_owned();
+            }
+            model
+        }).collect();
         let footprint = found.map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).map(|mut footprint| {
             footprint.models = models;
             Ok(footprint)
@@ -291,6 +288,11 @@ impl State {
 
 fn input(p: &ModelsPanel, key: String, label: &'static str, edit: &TextEdit, width: Option<f32>, access: impl Fn(&mut State) -> &mut TextEdit + 'static) -> El {
     TextInput::new(edit).width(width).label(label).text_style(ty::LABEL).height(28.0).on_edit(access).build(&p.kit).key(key)
+}
+
+fn axis_line(c: &Colors) -> El {
+    let line = row().key("models-axes").gap(step::S2).px(space::ROW_PAD).child(el().w(LABEL_W));
+    line.children(AXES.map(|axis| row().w(FIELD_W).justify_center().child(text(axis).font(ty::LABEL).color(c.ink_muted))))
 }
 
 fn triple_line(p: &ModelsPanel, c: &Colors, label: &'static str, unit: &'static str, selected: usize, edits: &[TextEdit; 3], field: fn(usize) -> Field) -> El {
@@ -418,6 +420,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         col()
             .gap(4.0)
             .child(group_label(c, "Offset, rotation and scale of the selected model"))
+            .child(axis_line(c))
             .child(triple_line(p, c, "Scale", "", selected, &model.scale, Field::Scale))
             .child(triple_line(p, c, "Rotation", "deg", selected, &model.rotation, Field::Rotation))
             .child(triple_line(p, c, "Offset", "mm", selected, &model.offset, Field::Offset))
@@ -438,14 +441,8 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         key: "models",
         scrim: "models-scrim",
         content: "models-content",
-        role: "dialog",
-        title: format!("{TITLE} of {}", p.reference),
-        subject: None,
         width: Width::Fixed(WIDTH),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::close_footprint_models),
+        ..crate::dialogs::sheet_spec(format!("{TITLE} of {}", p.reference), State::close_footprint_models)
     };
     let primary = if valid {
         Primary::Ready { key: "models-ok".to_owned(), label: "Save model choices".to_owned(), press: State::footprint_models_ok }

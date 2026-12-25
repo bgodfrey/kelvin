@@ -4,45 +4,34 @@
 // KiCad's dialogs open with and an output file beside the board; Enter writes the files.
 
 use super::keymap::Action;
-use super::palette::form::{ExportSpec, Form, always};
+use super::palette::form::ExportSpec;
 use super::State;
 use serde_json::Value;
-use crate::shell::feedback::Kind;
 
 const UNSPECIFIED: (&str, &str) = ("include_unspecified", "Include 'Unspecified' components");
 const DNP: (&str, &str) = ("include_dnp", "Include 'Do not populate' components");
 
 const IDF: ExportSpec = ExportSpec {
-    shown: always,
-    job: None,
     query: "board.export_idf",
     files: &[("emn", "emn"), ("emp", "emp")],
-    initial: &[],
     about: "IDFv3 pairs a mechanical board outline (.emn) with a component library (.emp).",
     labels: &[("units", "Output units"), ("reference_point", "Board reference point"), UNSPECIFIED, DNP],
     choices: &[("units", &["Millimeters", "Mils"])],
+    ..ExportSpec::EMPTY
 };
 
 const HYPERLYNX: ExportSpec = ExportSpec {
-    shown: always,
-    job: None,
     query: "board.export_hyperlynx",
     files: &[("hyp", "text")],
-    initial: &[],
     about: "Writes the board outline, the stackup, the devices and the copper of each net as a HyperLynx file, in inches.",
-    labels: &[],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 const SPECCTRA_DSN: ExportSpec = ExportSpec {
-    shown: always,
-    job: None,
     query: "board.export_specctra_dsn",
     files: &[("dsn", "text")],
-    initial: &[],
     about: "Writes the board as a Specctra DSN file for an external autorouter such as Freerouting: the layers, the outline, the rules, the footprints, the nets and the wires that exist.",
-    labels: &[],
-    choices: &[],
+    ..ExportSpec::EMPTY
 };
 
 fn vrml_shown(values: &Value, name: &str) -> bool {
@@ -51,7 +40,6 @@ fn vrml_shown(values: &Value, name: &str) -> bool {
 
 const VRML: ExportSpec = ExportSpec {
     shown: vrml_shown,
-    job: None,
     query: "board.export_vrml",
     files: &[("wrl", "text")],
     initial: &[("units", "m"), ("origin", "0, 0"), ("copy_models", "false"), ("models_dir", "shapes3D")],
@@ -67,6 +55,7 @@ const VRML: ExportSpec = ExportSpec {
         DNP,
     ],
     choices: &[("units", &["Millimeters", "Meters", "Tenths of an inch", "Inches"])],
+    ..ExportSpec::EMPTY
 };
 
 fn spec_of(action: Action) -> Option<&'static ExportSpec> {
@@ -82,12 +71,7 @@ fn spec_of(action: Action) -> Option<&'static ExportSpec> {
 impl State {
     pub(super) fn export_board(&mut self, action: Action) {
         let Some(spec) = spec_of(action) else { return };
-        let Some(form) = Form::of_export(self, spec) else {
-            self.say(Kind::Refusal { near: None }, "Export", "The project has no board.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(spec, "Export", "The project has no board.");
     }
 }
 

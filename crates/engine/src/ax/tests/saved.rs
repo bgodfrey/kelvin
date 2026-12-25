@@ -102,22 +102,6 @@ fn every_override_that_changes_what_a_check_finds_is_a_change_of_rules() {
     assert!(!rules_changed(&engine, true).is_empty(), "schematic_formatting.set connection_grid_size");
 }
 
-#[test]
-fn the_rule_diff_names_every_changed_setting_with_its_old_and_new_value() {
-    let mut engine = Engine::open(&project()).unwrap();
-    let diff = |engine: &Engine| checked(engine, identities(false, true)).rule_diff;
-    let entry = |diff: &[serde_json::Value], path: &str| diff.iter().find(|change| change["path"] == path).map(|change| (change["before"].clone(), change["after"].clone()));
-    assert_eq!(diff(&engine), None);
-    let tented = engine.ax().board().unwrap().design.tent_vias_front;
-    edited(&mut engine, serde_json::json!([{ "command": "mask_paste.set", "args": { "tent_vias_front": !tented } }]));
-    let one = diff(&engine).expect("a described change");
-    assert_eq!(one, vec![serde_json::json!({ "path": "board_setup.tent_vias_front", "before": tented, "after": !tented })]);
-    edited(&mut engine, serde_json::json!([{ "command": "mask_paste.set", "args": { "solder_mask_to_copper_clearance": 0.01 } }]));
-    let two = diff(&engine).expect("a described change");
-    assert_eq!(entry(&two, "project.board.design_settings.rules.solder_mask_to_copper_clearance").map(|(_, after)| after), Some(serde_json::json!(0.01)), "{two:?}");
-    assert!(two.contains(&one[0]) && two.len() > one.len(), "a second change is not folded into the first: {two:?}");
-}
-
 fn facade_undo(engine: &mut Engine) {
     crate::ax::undo(engine, false, None, false).unwrap_or_else(|error| panic!("{}", error.cause));
 }

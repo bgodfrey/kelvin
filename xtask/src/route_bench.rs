@@ -21,6 +21,8 @@ use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::router::pns_counters;
 use serde_json::{Value, json};
 
+use crate::fs_util::ref_dir;
+
 pub struct Counting;
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -50,7 +52,7 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.dealloc(pointer, layout) };
         if ON.load(Ordering::Relaxed) {
             let size = layout.size() as u64;
-            let _ = LIVE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |live| Some(live.saturating_sub(size)));
+            let _ = LIVE.try_update(Ordering::Relaxed, Ordering::Relaxed, |live| Some(live.saturating_sub(size)));
         }
     }
 
@@ -62,7 +64,7 @@ unsafe impl GlobalAlloc for Counting {
             if new >= old {
                 grow(new - old);
             } else {
-                let _ = LIVE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |live| Some(live.saturating_sub(old - new)));
+                let _ = LIVE.try_update(Ordering::Relaxed, Ordering::Relaxed, |live| Some(live.saturating_sub(old - new)));
             }
             CALLS.fetch_add(1, Ordering::Relaxed);
         }
@@ -627,7 +629,7 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
     let (from, to) = (edge.source_pos, edge.target_pos);
     let at = |p: kelvin_engine::geom::V2| json!([i64::from(p.x), i64::from(p.y)]);
 
-    let mut timed = |engine: &mut Engine, name: &str, args: Value| -> Result<(f64, Value, Value), String> {
+    let timed = |engine: &mut Engine, name: &str, args: Value| -> Result<(f64, Value, Value), String> {
         pns_counters::reset();
         let mark = alloc_mark();
         let started = Instant::now();
@@ -693,7 +695,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
+    let root = ref_dir();
     let scratch = env::temp_dir().join("route-bench");
     let boards: Vec<(&str, &str)> = boards_of(&options.set).into_iter().filter(|(_, board)| options.board.as_ref().is_none_or(|filter| board.contains(filter.as_str()))).collect();
     if boards.is_empty() {

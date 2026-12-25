@@ -18,7 +18,7 @@ pub(super) struct Reordered {
 pub(super) fn refused(current: &Routed, base: &Board) -> Vec<i32> {
     let mut waiting: HashMap<_, _> = current.open.retriable.iter().map(|want| (base.net_name(want.net), want.net)).collect();
     let mut nets = Vec::new();
-    for row in rows(&current.output, "failed") {
+    for row in rows_of(&current.output, "failed") {
         let Some(name) = row["net"].as_str().filter(|name| waiting.contains_key(name)) else { continue };
         let fixed = row["neck"]["blocker_uuid"].as_str().and_then(Kiid::parse).is_some_and(|id| find_by_uuid(base, &id).is_some());
         if !fixed && ORDER_BOUND.contains(&row["kind"].as_str().unwrap_or_default()) && let Some(net) = waiting.remove(name) {
@@ -93,7 +93,7 @@ pub(super) fn evidence(plan: &Plan, found: &Reordered) -> Value {
 pub(super) fn adopt(current: &Routed, found: Reordered) -> Routed {
     let mut out = found.routed;
     out.shoved |= found.moved > 0;
-    let carried: Vec<Value> = rows(&current.output, "warnings").filter(|row| row["code"] == "zones_filled_before_search").cloned().collect();
+    let carried: Vec<Value> = rows_of(&current.output, "warnings").filter(|row| row["code"] == "zones_filled_before_search").cloned().collect();
     if let Some(warnings) = out.output["warnings"].as_array_mut() {
         warnings.extend(carried);
     }

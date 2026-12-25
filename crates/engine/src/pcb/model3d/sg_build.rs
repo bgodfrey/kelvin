@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use super::sg::{FaceSet, Link, Scene, Shape, Transform};
+use super::sg::{FaceSet, Link, Scene, Shape, Transform, sg_vector};
+use super::vrml::ShapeData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum SgNode {
@@ -107,6 +108,14 @@ impl Builder {
             SgNode::Appearance(_) => self.scene.shapes[parent].appearance = None,
             SgNode::FaceSet(_) => self.scene.shapes[parent].face_set = None,
         }
+    }
+
+    pub(super) fn new_shaded_face_set(&mut self, shape: usize, data: &ShapeData, colors: Vec<[f32; 3]>) -> SgNode {
+        let point = |p: [f32; 3]| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
+        let coords: Vec<[f64; 3]> = data.vertices.iter().map(|&p| point(p)).collect();
+        let normals = data.normals.iter().map(|n| sg_vector(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]))).collect();
+        let index = (0..coords.len() as i32).collect();
+        self.new_face_set(shape, coords, index, normals, colors)
     }
 
     pub(super) fn new_face_set(&mut self, shape: usize, coords: Vec<[f64; 3]>, index: Vec<i32>, normals: Vec<[f64; 3]>, colors: Vec<[f32; 3]>) -> SgNode {

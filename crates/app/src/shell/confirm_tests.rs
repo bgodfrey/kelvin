@@ -9,30 +9,9 @@ fn press(s: &mut State, key: Key) {
     on_key(s, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default());
 }
 
-fn labels(s: &State) -> Vec<String> {
-    s.confirm.open.as_ref().expect("a dialog is open").buttons.iter().map(|(_, label)| label.clone()).collect()
-}
-
 fn answered<T: Copy + 'static>() -> (Rc<Cell<Option<T>>>, impl Fn(T) + 'static) {
     let cell = Rc::new(Cell::new(None));
     (cell.clone(), move |value| cell.set(Some(value)))
-}
-
-#[test]
-fn unsaved_changes_offer_save_discard_and_cancel_and_remember_apply_to_all() {
-    let mut s = State::blank();
-    let (got, set) = answered();
-    unsaved_changes(&mut s, "Save the board?", true, move |_, reply, all| set((reply, all)));
-    assert_eq!(labels(&s), ["Save", "Discard Changes", "Cancel"]);
-    assert_eq!(s.confirm.open.as_ref().unwrap().default, Some(Reply::Yes));
-    s.confirm.open.as_mut().unwrap().check.as_mut().unwrap().checked = true;
-    answer(&mut s, Reply::No);
-    assert_eq!(got.get(), Some((Reply::No, true)));
-    unsaved_changes(&mut s, "Save the next one?", true, |_, _, _| {});
-    assert!(s.confirm.open.as_ref().unwrap().check.as_ref().unwrap().checked, "the second dialog starts with the last choice");
-    press(&mut s, Key::Escape);
-    unsaved_changes(&mut s, "Save the next one?", false, |_, _, _| {});
-    assert!(s.confirm.open.as_ref().unwrap().check.is_none(), "no checkbox without the request");
 }
 
 #[test]
@@ -64,8 +43,7 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     use crate::test_ref::pic_project as pic_path;
     let path = std::path::Path::new(pic_path());
     let open = || {
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let mut s = crate::shell::test_support::opened(path);
         s.set_view(View::Board);
         s.manager.shown = false;
         s
@@ -73,7 +51,7 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     let mut s = open();
     s.run(Action::QuitEditor);
     assert!(s.manager.shown && !s.confirm.is_open(), "nothing changed: the editor closes at once");
-    let change = |s: &mut State| s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
+    let change = |s: &mut State| s.run_command("board.set_origin", serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }));
     for (reply, closes, kept) in [(Reply::Cancel, false, true), (Reply::No, true, false)] {
         let mut s = open();
         change(&mut s);

@@ -5,7 +5,6 @@ use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::json;
 
 use super::super::super::keymap::Action;
-use super::super::super::open;
 use super::super::super::{BOARD, State, tools};
 use super::super::run::Checker;
 use crate::test_ref::reference;
@@ -20,8 +19,7 @@ fn delete(track: Kiid) -> Call {
 
 #[test]
 fn a_finished_edit_updates_the_design_checks_and_a_drag_or_draft_stops_and_holds_them() {
-    let mut s = State::blank();
-    s.install(open::open(&reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"));
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     s.run(Action::RunDrc);
     s.wait_for_check();
@@ -52,8 +50,7 @@ fn a_finished_edit_updates_the_design_checks_and_a_drag_or_draft_stops_and_holds
 
 #[test]
 fn a_result_updated_after_an_edit_never_reaches_a_saved_report_or_passes_the_check_before_a_fab_output() {
-    let mut s = State::blank();
-    s.install(open::open(&reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"));
     s.run(Action::RunDrc);
     s.wait_for_check();
     let engine = s.engine.as_mut().unwrap();

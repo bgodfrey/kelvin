@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use crate::pcb::pad::{Pad, PadAttrib};
+use crate::pcb::pad::Pad;
 use crate::pcb::padstack::*;
 use crate::pcb::units::ki_round;
 

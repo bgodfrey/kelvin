@@ -23,7 +23,7 @@ pub(in crate::shell) struct Run {
 impl State {
     pub(in crate::shell) fn fill_all_zones(&mut self) {
         if self.waker.is_none() || self.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
-            return self.engine_call(Call { command: "zone.fill".into(), args: json!({}) });
+            return self.run_command("zone.fill", json!({}));
         }
         if self.checks.fill.is_some() {
             return self.say(super::feedback::Kind::Info, "Fill all zones", "The zones are being filled already.");

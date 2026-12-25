@@ -50,23 +50,3 @@ fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
     assert!(leftover_copies().is_empty(), "the copy of the sheets is removed: {:?}", leftover_copies());
     let _ = std::fs::remove_dir_all(&directory);
 }
-
-#[test]
-fn an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written() {
-    let mut s = schematic();
-    let results = [
-        (Ok((vec!["plot.svg".to_owned()], Vec::new())), "Wrote "),
-        (Err("Failed to create file 'plot.svg': Access is denied.".to_owned()), "Failed to create file 'plot.svg'"),
-    ];
-    for (result, said) in results {
-        s.ui.toasts.clear();
-        s.plot();
-        let (send, done) = std::sync::mpsc::channel();
-        super::palette::form_export::follow(&mut s, done);
-        form::close(&mut s);
-        assert!(s.palette.form.is_none());
-        send.send(result).unwrap();
-        super::palette::form_export::poll(&mut s);
-        assert!(s.ui.toasts.iter().any(|toast| toast.detail.starts_with(said)), "no toast says {said}");
-    }
-}

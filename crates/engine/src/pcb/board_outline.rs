@@ -239,7 +239,6 @@ pub const MULTIPLE_OUTLINES: &str = "(multiple board outlines not supported)";
 type Handler<'h> = Option<&'h mut dyn FnMut(OutlineError<usize>)>;
 
 fn check_self_intersections(polygons: &ShapePolySet, handler: &mut Handler, owners: &Owners) -> bool {
-    let Some(report) = handler else { return check_self_intersections_quietly(polygons) };
     let mut segments = Vec::new();
     let mut it = polygons.citerate_segments_with_holes();
     while it.valid() {
@@ -267,45 +266,13 @@ fn check_self_intersections(polygons: &ShapePolySet, handler: &mut Handler, owne
             } else {
                 seg1.intersect(seg2, true, false)
             };
-            if let Some(point) = point {
-                report(OutlineError { message: SELF_INTERSECTING.to_string(), a: owner(&seg1), b: owner(seg2), point });
-                self_intersecting = true;
-            }
+            let Some(point) = point else { continue };
+            let Some(report) = handler else { return false };
+            report(OutlineError { message: SELF_INTERSECTING.to_string(), a: owner(&seg1), b: owner(seg2), point });
+            self_intersecting = true;
         }
     }
     !self_intersecting
-}
-
-fn check_self_intersections_quietly(polygons: &ShapePolySet) -> bool {
-    let mut segments = Vec::new();
-    let mut it = polygons.citerate_segments_with_holes();
-    while it.valid() {
-        let mut segment = it.get(polygons);
-        if lexicographical_compare(segment.a, segment.b) > 0 {
-            std::mem::swap(&mut segment.a, &mut segment.b);
-        }
-        segments.push(segment);
-        it.advance(polygons);
-    }
-    segments.sort_by(|a: &Seg, b: &Seg| {
-        let order = if a.a != b.a { lexicographical_compare(a.a, b.a) } else { lexicographical_compare(a.b, b.b) };
-        order.cmp(&0)
-    });
-    for i in 0..segments.len() {
-        let seg1 = segments[i];
-        for seg2 in &segments[i + 1..] {
-            if longer(seg2.a, seg1.b) {
-                break;
-            }
-            if (seg1.a == seg2.a && seg1.b == seg2.b) || (seg1.a == seg2.b && seg1.b == seg2.a) {
-                return false;
-            }
-            if seg1.intersect(seg2, true, false).is_some() {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 pub fn convert_outline_to_polygon(

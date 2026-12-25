@@ -75,7 +75,7 @@ impl Matcher {
     }
 
     pub fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
-        self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || wildcard_matches(&self.wildcard, term_chars)
+        self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
     }
 }
 
@@ -127,27 +127,6 @@ fn quantifiers_have_operands(pattern: &str) -> bool {
         }
     }
     true
-}
-
-fn wildcard_matches(pattern: &[char], term: &[char]) -> bool {
-    let (mut p, mut t) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while t < term.len() {
-        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == term[t]) {
-            p += 1;
-            t += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
-            star = Some((p, t));
-            p += 1;
-        } else if let Some((star_p, star_t)) = star {
-            p = star_p + 1;
-            t = star_t + 1;
-            star = Some((star_p, star_t + 1));
-        } else {
-            return false;
-        }
-    }
-    pattern[p..].iter().all(|&c| c == '*')
 }
 
 pub fn for_each_bus_member(pattern: &str, function: &mut dyn FnMut(&str)) {

@@ -16,12 +16,14 @@ use kelvin_engine::sch::parse_schematic;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sexpr;
 
+use crate::fs_util::{oracle_dir, ref_dir};
 use crate::import_compare::{canonical_children, multiset_difference, shorten};
 use crate::import_eagle::{kicad_resave, safe_name, CORPUS_DIRS};
+use crate::import_gate::{file_name, file_stem, resave_page, Tally};
 
 fn corpus() -> Vec<PathBuf> {
     let mut inputs: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| crate::fs_util::ref_dir().join(dir)).collect();
+    let mut dirs: Vec<PathBuf> = CORPUS_DIRS.iter().map(|dir| ref_dir().join(dir)).collect();
     while let Some(dir) = dirs.pop() {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for path in entries.flatten().map(|entry| entry.path()) {
@@ -154,13 +156,13 @@ fn parity_counts(board: &Path, private: &Path) -> Result<BTreeMap<String, usize>
 }
 
 pub fn project_compare(filter: Option<&str>) -> ExitCode {
-    let (mut passed, mut failed) = (0, 0);
+    let mut tally = Tally::default();
     for input in corpus() {
-        let name = input.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = file_stem(&input);
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
-        let private = crate::fs_util::oracle_dir("import-eagle").join("project").join(safe_name(&name));
+        let private = oracle_dir("import-eagle").join("project").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
         let project_file = private.join(format!("{name}.kicad_pro"));
         let mut problems = Vec::new();
@@ -168,8 +170,7 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         let result = match project_op("project.import", &args) {
             Ok(result) => result,
             Err(error) => {
-                failed += 1;
-                println!("{name}: FAIL: the import fails: {error}");
+                tally.fail(&name, format_args!("the import fails: {error}"));
                 continue;
             }
         };
@@ -179,21 +180,13 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
         }
 
         let resave = private.join("kicad-resave");
-        let mut pages = 0;
         let page_files: Vec<PathBuf> = result["schematics"].as_array().into_iter().flatten().map(|page| PathBuf::from(page.as_str().unwrap_or_default())).collect();
-        for page in &page_files {
-            let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-            let text = read_text(page);
-            let expected: String = text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-            let dir = resave.join(format!("sch-{pages}"));
-            fs::create_dir_all(&dir).expect("create a private directory");
-            fs::write(dir.join(format!("{name}.kicad_pro")), "{}\n").expect("write the project file");
-            problems.extend(kicad_resave("sch", &dir, &page_name, &text, &expected));
-            pages += 1;
+        for (index, page) in page_files.iter().enumerate() {
+            problems.extend(resave_page(&resave.join(format!("sch-{index}")), &name, &file_name(page), &read_text(page)));
         }
         if let Some(library) = result["symbol_library"].as_str() {
             let library = PathBuf::from(library);
-            let file = library.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let file = file_name(&library);
             let text = read_text(&library);
             problems.extend(kicad_resave("sym", &resave.join("sym"), &file, &text, &text));
         }
@@ -262,22 +255,14 @@ pub fn project_compare(filter: Option<&str>) -> ExitCode {
             }
         }
 
-        if problems.is_empty() {
-            passed += 1;
-            println!(
-                "{name}: pass; pages {pages}, assignments {assignments}, board footprints {footprints}, cache saved {}, cache files that Kelvin re-saves unchanged {cache_files}, KiCad normalizes {normalized}, log lines {log_lines}, DRC {parity}",
-                result["footprints_saved_to_cache"]
-            );
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!(
+            "pages {}, assignments {assignments}, board footprints {footprints}, cache saved {}, cache files that Kelvin re-saves unchanged {cache_files}, KiCad normalizes {normalized}, log lines {log_lines}, DRC {parity}",
+            page_files.len(),
+            result["footprints_saved_to_cache"],
+        ));
     }
-    println!("import-eagle project: {passed} pass, {failed} failed");
+    println!("import-eagle project: {} pass, {} failed", tally.passed, tally.failed);
     println!("{}", crate::oracle_run::child_process_line());
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    tally.exit_code()
 }
 

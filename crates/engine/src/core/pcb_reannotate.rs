@@ -345,9 +345,7 @@ fn build_footprint_list(commit: &Commit, options: &Options, run: &mut Run, bad: 
 }
 
 fn reannotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if commit.design().board.is_none() {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
+    commit.design().loaded_board()?;
     let scope = args.opt_text("scope").filter(|scope| !scope.is_empty()).unwrap_or("all").to_owned();
     if !["all", "front", "back", "selection"].contains(&scope.as_str()) {
         return Err(CommandError::argument("scope", "expected all, front, back or selection".to_string()));

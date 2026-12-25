@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -7,8 +6,7 @@ use super::*;
 
 fn opened(name: &str) -> (State, V2, V2) {
     let project = crate::test_ref::demo_for(&format!("route-worker-{name}"), "pic_programmer/pic_programmer.kicad_pro");
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(project);
     s.ui.view = crate::shell::View::Board;
     unrouted_pad(&mut s);
     let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();

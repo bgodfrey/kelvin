@@ -10,7 +10,7 @@ use kelvin_engine::pcb::embedded::EmbeddedFileType;
 use kelvin_engine::project::backup::sha256_hex;
 use kelvin_engine::sch::connectivity::graph::wx_cmp;
 
-use super::common_script::pcb_document;
+use super::common_script::{other_board, pcb_document};
 use super::{error, ok, request, with_server, Snapshot, Tally};
 
 const FAILED: &str = "embedded file validation failed";
@@ -50,7 +50,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         tally.response(name, label, &got, &expected);
     };
     let document = pcb_document(snapshot);
-    let other = ct::DocumentSpecifier { identifier: Some(ct::document_specifier::Identifier::BoardFilename("other.kicad_pcb".to_string())), ..document.clone() };
+    let other = other_board(&document);
     let original: Vec<ct::EmbeddedFile> = with_server(shared, |api| {
         let board = &api.engine.design().board.as_ref().expect("a board").1;
         board

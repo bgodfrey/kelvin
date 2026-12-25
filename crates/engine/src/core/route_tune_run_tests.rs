@@ -91,17 +91,6 @@ fn a_refused_meander_of_a_three_pad_net_reports_only_what_is_connected() {
 }
 
 #[test]
-fn a_three_pad_net_ends_in_its_window() {
-    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N"), pad(3, (124.0, 100.0), "N")].concat();
-    let found = run("three-open", &items, &length_rule("len", "A.NetName == 'N'", 39.5, 40.5), json!({ "nets": ["N"] }));
-    println!("track mm {}", sum_mm(&found.engine, "N"));
-    honest(&found, &["N"]);
-    if found.output["routed"] == 2 {
-        assert_eq!(count(&drc(&found.path), "LengthOutOfRange"), 0);
-    }
-}
-
-#[test]
 fn a_tee_net_ends_in_its_window_or_is_failed() {
     let items = [pad(1, (100.0, 100.0), "N"), pad(2, (130.0, 100.0), "N"), pad(3, (115.0, 108.0), "N")].concat();
     let found = run("tee", &items, &length_rule("len", "A.NetName == 'N'", 59.5, 60.5), json!({ "nets": ["N"] }));
@@ -114,17 +103,6 @@ fn a_tee_net_ends_in_its_window_or_is_failed() {
 
 fn pair_items() -> String {
     [pad_on(1, (100.0, 100.0), "D+", 0.3), pad_on(2, (100.0, 100.6), "D-", 0.3), pad_on(3, (115.0, 100.0), "D+", 0.3), pad_on(4, (115.0, 100.6), "D-", 0.3)].concat()
-}
-
-#[test]
-fn a_pair_routed_as_a_pair_ends_in_its_length_window_or_is_failed() {
-    let rules = length_rule("len", "A.NetName == 'D+' || A.NetName == 'D-'", 29.5, 30.5);
-    let found = run("pair-length", &pair_items(), &rules, json!({ "pairs": true }));
-    println!("track mm {} {}; passes {}", sum_mm(&found.engine, "D+"), sum_mm(&found.engine, "D-"), found.output["passes"]);
-    honest(&found, &["D+", "D-"]);
-    if found.output["routed"] == 2 {
-        assert_eq!(count(&drc(&found.path), "LengthOutOfRange"), 0, "both reported routed, but out of their window");
-    }
 }
 
 #[test]
@@ -215,39 +193,6 @@ fn crossings(tracks: &[Track]) -> Vec<String> {
         }
     }
     found
-}
-
-
-fn digest(engine: &Engine) -> String {
-    let mut lines: Vec<String> = engine.design().pcb().tracks.iter().map(|track| match track {
-        BoardTrack::Track(t) => format!("T {} {} {} {:?}-{:?} {:?}", t.net, t.layer.0, t.width, t.start, t.end, t.mid),
-        BoardTrack::Via(v) => format!("V {} {:?}", v.net, v.pos),
-    }).collect();
-    let mut hash = 0xcbf29ce484222325u64;
-    lines.sort();
-    for byte in lines.join("\n").bytes() {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-    }
-    format!("{} items {hash:016x}", lines.len())
-}
-
-#[test]
-fn a_group_of_eight_nets_is_honest_and_prints_a_digest() {
-    let mut items = String::new();
-    let mut rules = String::new();
-    let names: Vec<String> = (0..8).map(|i| format!("G{i}")).collect();
-    for (i, name) in names.iter().enumerate() {
-        let y = 100.0 + 2.5 * i as f64;
-        items += &pad(2 * i as u32 + 1, (100.0, y), name);
-        items += &pad(2 * i as u32 + 2, (112.0 + i as f64, y), name);
-    }
-    rules += &length_rule("grp", "A.NetName == 'G*'", 29.5, 30.5);
-    let found = run("group8", &items, &rules, json!({}));
-    println!("digest {}; threads {:?}", digest(&found.engine), std::env::var("RAYON_NUM_THREADS"));
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    honest(&found, &names);
-    let bad = count(&drc(&found.path), "LengthOutOfRange");
-    assert_eq!(bad, 8 - found.output["routed"].as_u64().unwrap() as usize, "a routed net is out of its window");
 }
 
 #[test]

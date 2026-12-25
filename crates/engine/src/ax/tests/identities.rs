@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::*;
 use crate::library::LibraryManager;
@@ -39,11 +39,6 @@ fn opened(name: &str, text: &str) -> Engine {
     let file = scratch("identities").join(name);
     std::fs::write(&file, text).unwrap();
     Engine::open(&file).unwrap()
-}
-
-fn rows(engine: &Engine, query: Value) -> Value {
-    let query: Query = serde_json::from_value(query).unwrap();
-    serde_json::to_value(engine.ax().find(&query).unwrap().rows).unwrap()
 }
 
 #[test]

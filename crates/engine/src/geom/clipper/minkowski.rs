@@ -2,7 +2,6 @@
 // Clipper2 is copyright Angus Johnson 2010-2023 and is under the Boost Software License 1.0 (https://www.boost.org/LICENSE_1_0.txt).
 
 use super::core::{FillRule, Path64, Paths64, is_positive};
-use super::engine::{ClipType, Clipper64};
 
 fn minkowski(pattern: &[super::core::Point64], path: &[super::core::Point64], is_sum: bool, is_closed: bool) -> Paths64 {
     let delta = if is_closed { 0 } else { 1 };

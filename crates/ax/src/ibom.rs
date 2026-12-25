@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use kelvin_engine::fab::ibom::{build, Options};
 
+use crate::board_command;
 use crate::cli::Outcome;
-use crate::fab::failure;
 
 const USAGE: &str = "usage: kelvin pcb ibom BOARD [-o FILE.html] [--tracks]\n\
 \n\
@@ -31,18 +31,15 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
+    board_command::with_options(args, USAGE, options, write)
+}
+
+fn write(options: Options) -> Outcome {
     if !options.board.is_file() {
-        return failure(3, format!("{}: no such board", options.board.display()));
+        return Outcome::failed(3, format!("{}: no such board", options.board.display()));
     }
     match build(&options) {
-        Ok(summary) => Outcome { stdout: format!("{}: {} parts in {} BOM lines, {} bytes\n", options.output.display(), summary.parts, summary.lines, summary.bytes), ..Outcome::default() },
-        Err(error) => failure(1, error.to_string()),
+        Ok(summary) => Outcome::said(format!("{}: {} parts in {} BOM lines, {} bytes\n", options.output.display(), summary.parts, summary.lines, summary.bytes)),
+        Err(error) => Outcome::failed(1, error),
     }
 }

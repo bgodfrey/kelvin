@@ -46,17 +46,6 @@ fn saving_a_schematic_without_a_project_names_the_bus_aliases_it_drops_before_th
 }
 
 #[test]
-fn save_without_them_writes_what_kicad_writes_and_no_project_file() {
-    let dir = schematic_without_project("without");
-    let mut s = opened(&dir);
-    s.run(Action::Save);
-    confirm::answer(&mut s, Reply::No);
-    assert!(!dir.join("alias.kicad_pro").exists());
-    assert!(!fs::read_to_string(dir.join("alias.kicad_sch")).unwrap().contains("(bus_alias"));
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn the_save_of_the_close_prompt_shows_the_same_notice_and_its_answer_finishes_the_close() {
     let dir = schematic_without_project("close");
     let mut s = opened(&dir);

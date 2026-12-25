@@ -6,7 +6,6 @@
 
 use crate::core::ReadScope;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 

@@ -6,6 +6,7 @@ use crate::shell::feedback::Kind;
 pub mod page_settings;
 pub mod pcb;
 pub mod sch;
+mod table_borders;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,7 +25,7 @@ use rune_kit::{Menu, MenuItem};
 
 use crate::shell::State;
 use crate::shell::chrome::{self, Weight};
-use crate::shell::dialog_shell::Action;
+use crate::shell::dialog_shell::{Action, Spec, Width};
 use crate::shell::palette::form::{self, Form};
 use crate::theme::space;
 
@@ -158,6 +159,27 @@ pub struct Dialog {
 }
 
 impl Dialog {
+    pub const PLAIN: Dialog = Dialog {
+        report: "",
+        idle: "",
+        title: "",
+        command: "",
+        controls: &[],
+        args: |values, _| values.clone(),
+        renamed: &[],
+        shown: |_, _| true,
+        changed: |_, _| {},
+        key: title_key,
+        check: |_| None,
+        apply: "",
+        buttons: &[],
+        default: None,
+        modeless: false,
+        selection: false,
+        load: |_, _| {},
+        closed: |_, _| {},
+    };
+
     pub fn control(&self, arg: &str) -> Option<&'static str> {
         let renamed = self.renamed.iter().find(|(from, _)| *from == arg).map(|(_, to)| *to);
         renamed.or_else(|| self.controls.iter().find(|c| c.def.name == arg).map(|c| c.def.name))
@@ -175,14 +197,60 @@ pub fn refusal_words(command: Option<&str>, message: String) -> String {
     }
 }
 
-pub fn unchanged(_: &mut Form, _: &str) {}
+pub fn number(values: &Values, name: &str) -> f64 {
+    values.get(name).and_then(Value::as_f64).unwrap_or(0.0)
+}
 
-pub fn no_load(_: &State, _: &mut Form) {}
+pub(crate) fn given(values: &Values, names: impl IntoIterator<Item = &'static str>) -> impl Iterator<Item = (String, Value)> {
+    names.into_iter().filter_map(|name| Some((name.to_owned(), values.get(name)?.clone())))
+}
 
-pub fn no_close(_: &mut State, _: &Values) {}
+pub(crate) fn filled(values: &Values, names: impl IntoIterator<Item = &'static str>) -> impl Iterator<Item = (String, Value)> {
+    given(values, names).filter(|(_, value)| !value.is_null() && value.as_str() != Some(""))
+}
 
-pub fn no_check(_: &Values) -> Option<(&'static str, String)> {
-    None
+pub(crate) fn source_value<'a>(form: &'a Form, name: &str) -> Option<&'a str> {
+    let field = form.fields.iter().find(|field| field.def.name == name)?;
+    Some(field.source.as_ref()?.value.as_str())
+}
+
+pub(crate) fn dry_run(s: &mut State) -> bool {
+    let Some(mut call) = s.palette.form.as_ref().map(Form::call) else { return false };
+    call.args["dry_run"] = Value::Bool(true);
+    match s.engine_apply(call) {
+        Ok(_) => true,
+        Err(error) => {
+            s.say(Kind::Refusal { near: None }, "Not done", error);
+            false
+        }
+    }
+}
+
+pub(crate) fn preview_cleanup(s: &mut State) {
+    if !dry_run(s) {
+        return;
+    }
+    form::record_messages(s);
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.messages.is_empty()) {
+        form.messages.push(("info".into(), "Nothing to clean up with these options.".into()));
+    }
+    form::check(s);
+}
+
+pub(crate) fn sheet_spec(title: impl Into<String>, close: fn(&mut State)) -> Spec {
+    Spec {
+        key: "",
+        scrim: "",
+        content: "",
+        role: "dialog",
+        title: title.into(),
+        subject: None,
+        width: Width::Fixed(0.0),
+        height_hint: None,
+        top: None,
+        click_outside: false,
+        close: Some(close),
+    }
 }
 
 pub fn subject_line<const N: usize>(parts: [&str; N]) -> String {

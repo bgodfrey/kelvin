@@ -58,7 +58,7 @@ fn schematic_export_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comm
             let id = LibId { lib_nickname: target.to_string(), item_name: key.1.clone() };
             for &(screen, symbol) in &symbol_map[key] {
                 let doc = DocId::Screen(screen);
-                let linked = match commit.design().screen(doc).items.iter().find(|item| item.uuid() == symbol) {
+                let linked = match commit.design().sch_item(doc, symbol) {
                     Some(SchItem::Symbol(found)) if found.lib_name.is_empty() => Some(id.format()),
                     Some(SchItem::Symbol(found)) => Some(found.lib_name.clone()),
                     _ => None,

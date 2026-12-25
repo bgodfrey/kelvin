@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashSet};
-use std::path::Path;
 use std::time::Instant;
 
 use kelvin_engine::action::grid_helper::GridHelperGrids;
@@ -12,15 +11,14 @@ use rune::{Mods, Tx};
 
 use super::super::{Active, board, pointer_snapped, world};
 use super::{Anchor, Magnetic, Snapper, item_anchors};
-use crate::shell::{BOARD, State, View, open};
+use crate::shell::{BOARD, State, View};
 
 fn jetson_path() -> &'static str {
     crate::test_ref::demo("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro")
 }
 
 fn dragging(path: &str) -> State {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(path), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.canvases[BOARD].set_viewport([1440.0, 900.0]);
     s.set_view(View::Board);
     super::super::bench_drag_scene(&mut s);

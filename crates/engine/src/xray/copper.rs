@@ -3,7 +3,6 @@ use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::vector2d::V2;
 use crate::pcb::board::Board;
-use crate::pcb::item_polygons::pad_to_polygon;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::DrillShape;
@@ -116,7 +115,7 @@ fn add_copper(board: &Board, net: Option<i32>, layer: PcbLayerId, error: i32, co
     }
     for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()) {
         if wanted(pad.net) && pad.attribute != PadAttrib::Npth && pad.is_on_layer(layer) {
-            pad_to_polygon(pad, copper, layer, 0, error, ErrorLoc::Inside, error);
+            pad.transform_shape_to_polygon(copper, layer, 0, error, ErrorLoc::Inside, error);
         }
     }
 }

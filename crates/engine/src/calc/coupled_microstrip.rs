@@ -139,11 +139,7 @@ impl CoupledMicrostrip {
     }
 
     fn output(&self, synthesis: bool) -> CoupledMicrostripOutput {
-        let (hi, lo) = if synthesis {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis);
         let angle = (self.ang_l_e * self.ang_l_o).sqrt();
         CoupledMicrostripOutput {
             z0_even_ohm: self.z0_e,

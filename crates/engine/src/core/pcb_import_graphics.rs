@@ -101,6 +101,11 @@ pub(super) fn dxf_units(args: &Args) -> Result<DxfImportUnits, CommandError> {
         .ok_or_else(|| CommandError::argument("units", format!("'{wanted}' is not a unit: Inches, Feet, Millimeters, Centimeter or Mils.")))
 }
 
+pub(super) fn nothing_found(messages: &[String]) -> CommandError {
+    let warnings: String = messages.iter().map(|warning| format!("{warning}\n")).collect();
+    CommandError::argument("file", format!("{warnings}No graphic items found in file."))
+}
+
 fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     let layer = drawing_layer_of(design, args)?;
     let holder = holder_of(design, args)?;
@@ -129,13 +134,7 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
         import_gfx::import_svg(&data, scale, &mut importer);
     }
     if importer.items.is_empty() {
-        let mut message = String::new();
-        for warning in &importer.messages {
-            message.push_str(warning);
-            message.push('\n');
-        }
-        message.push_str("No graphic items found in file.");
-        return Err(CommandError::argument("file", message));
+        return Err(nothing_found(&importer.messages));
     }
     let mut items = importer.items;
 

@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::label::LabelKind;
@@ -119,7 +118,7 @@ fn parts(s: &State) -> Vec<Part> {
     if s.ui.view != View::Schematic {
         return Vec::new();
     }
-    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.schematic()) else { return Vec::new() };
     let screen = sheets.screen(schematic);
     let wanted: HashSet<Kiid> = s.shown_selection().into_iter().collect();
     let mut found = Vec::new();
@@ -227,7 +226,7 @@ fn table_cell_selection(s: &State) -> bool {
 
 fn selected_table_cells(s: &State) -> Vec<(i32, i32, i32, i32)> {
     let selected = s.shown_selection();
-    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.schematic()) else { return Vec::new() };
     let mut cells = Vec::new();
     for item in &sheets.screen(schematic).items {
         let SchItem::Table(table) = item else { continue };
@@ -362,7 +361,7 @@ fn all_pins_or_sheet_pins(s: &State) -> bool {
 fn selected_symbol_pin(s: &State) -> Option<(&kelvin_engine::sch::symbol::Symbol, &kelvin_engine::sch::symbol::SymbolPin, &kelvin_engine::sch::lib_symbol::Pin)> {
     use kelvin_engine::sch::lib_symbol::LibItem;
     let [id] = s.shown_selection()[..] else { return None };
-    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let schematic = s.schematic()?;
     let screen = s.sheets.as_ref()?.screen(schematic);
     screen.items.iter().find_map(|item| {
         let SchItem::Symbol(symbol) = item else { return None };
@@ -701,7 +700,7 @@ fn change_to_entries() -> Vec<Entry> {
 
 pub(in crate::shell) fn same_symbol_multi_unit_selection(s: &State) -> Vec<Kiid> {
     let selected = s.shown_selection();
-    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.schematic()) else { return Vec::new() };
     if s.ui.view != View::Schematic || selected.len() < 2 {
         return Vec::new();
     }
@@ -774,7 +773,7 @@ fn unit_rows(s: &State) -> Vec<Row> {
 
 pub(super) fn select_unit(s: &mut State, id: Kiid, unit: i32) {
     let set_unit = move |s: &mut State, swap: bool| {
-        s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit, "swap": swap }) })
+        s.run_command("symbol.set_unit", serde_json::json!({ "id": id.to_string(), "unit": unit, "swap": swap }))
     };
     let other_sheet = s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::sheet_of_other_unit(engine.design(), id, unit));
     let (Some(other_sheet), Some((_, symbol, lib))) = (other_sheet, selected_placed_symbol(s)) else { return set_unit(s, false) };
@@ -864,7 +863,7 @@ fn remove_corner(s: &State) -> bool {
 }
 
 fn polyline_corners(s: &State, id: Kiid) -> Option<usize> {
-    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let schematic = s.schematic()?;
     s.sheets.as_ref()?.screen(schematic).items.iter().find_map(|item| match item {
         SchItem::Shape(shape) if shape.uuid == id && shape.kind == ShapeKind::Poly => Some(shape.points.len()),
         _ => None,
@@ -876,7 +875,7 @@ fn arc_is_edited(s: &State) -> bool {
 }
 
 fn shape_of(s: &State, id: Kiid) -> Option<ShapeKind> {
-    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let schematic = s.schematic()?;
     let screen = s.sheets.as_ref()?.screen(schematic);
     screen.items.iter().find_map(|item| match item {
         SchItem::Shape(shape) if shape.uuid == id => Some(shape.kind),

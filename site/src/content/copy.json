@@ -1,8 +1,8 @@
 {
   "meta": {
-    "title": "Kelvin: PCB design, reimagined. Rust, KiCad 10 compatible",
-    "description": "PCB design, reimagined. A free, open-source PCB design tool in Rust that opens and saves KiCad 10 projects, with an MCP server for AI agents.",
-    "og_description": "PCB design, reimagined. Free and open source. Opens and saves KiCad 10 projects, and an AI agent can edit the board with you."
+    "title": "Kelvin | Free PCB design software for KiCad files and AI agents",
+    "description": "Open and save KiCad 10 projects, import files from 14 other tools and route boards by hand or with an AI agent. Free and open source for Mac, Windows and Linux.",
+    "og_description": "Route by hand or by prompt. Check the whole board in seconds. Free and open source for macOS, Windows and Linux."
   },
   "nav": {
     "links": [
@@ -23,7 +23,7 @@
   },
   "hero": {
     "h1": "PCB design, reimagined.",
-    "sub": "Kelvin is a Rust PCB design tool that opens and saves KiCad 10 projects.",
+    "sub": "Route by hand or by prompt.\nCheck the whole board in seconds.",
     "cta_primary": "Download",
     "cta_os": "Download for {os}"
   },
@@ -136,7 +136,19 @@
         "s": 0.91
       }
     ],
-    "cli": "Same subcommands and arguments as kicad-cli, so existing scripts keep working."
+    "cli": "Same subcommands and arguments as kicad-cli, so existing scripts keep working.",
+    "comparison": [
+      "4× faster",
+      "⅓ the cost"
+    ],
+    "times": [
+      "3m 19s",
+      "13m 23s"
+    ],
+    "cost": [
+      "$0.67",
+      "$2.12"
+    ]
   },
   "views": {
     "h2": "Six views, one window.",
@@ -144,48 +156,70 @@
     "tabs": [
       {
         "name": "Board",
-        "caption": "Route traces and fill zones."
-      },
-      {
-        "name": "Schematic",
-        "caption": "Draw the circuit and run ERC."
-      },
-      {
-        "name": "Gerber",
-        "caption": "Inspect what the fab will receive."
+        "caption": "Route traces and fill copper zones.",
+        "file": "board.webp",
+        "alt": "Copper traces and pads on the Kelvin board"
       },
       {
         "name": "3D",
-        "caption": "See the assembled board."
+        "caption": "Check the fit of the assembled board.",
+        "file": "3d.webp",
+        "alt": "The assembled Kelvin board, viewed from above"
+      },
+      {
+        "name": "Gerber",
+        "caption": "Inspect the layers before fabrication.",
+        "file": "gerber.webp",
+        "alt": "Solder mask openings for the Kelvin board"
+      },
+      {
+        "name": "Schematic",
+        "caption": "Wire the circuit and check connections.",
+        "file": "schematic.svg",
+        "alt": "Memory chip U2 with a bypass capacitor and two pull-up resistors"
       },
       {
         "name": "Footprint",
-        "caption": "Edit a part’s pads."
+        "caption": "Set the size and spacing of the pads.",
+        "file": "footprint.svg",
+        "alt": "Eight pads for U2 with a 1.27 mm pitch"
       },
       {
         "name": "Symbol",
-        "caption": "Edit a part’s schematic symbol."
+        "caption": "Name each pin and set its function.",
+        "file": "symbol.svg",
+        "alt": "Schematic symbol for U2 with eight labeled pins"
       }
     ],
     "stat": "Pan and zoom on a Mac mini M4 took 0.515 ms median, 144.1 ms at the 95th percentile per frame on the CPU."
   },
   "everything": {
-    "h2": "A full replacement for KiCad.",
-    "sub": "Kelvin is a file-by-file port of KiCad 10.0.8 that saves in KiCad’s format, so you can switch back anytime. It also carries KiCad’s importers for 11 other tools, ported.",
-    "importers": [
-      "Altium",
-      "Allegro",
-      "CADSTAR",
-      "Eagle",
-      "EasyEDA",
-      "EasyEDA Pro",
-      "Fabmaster",
-      "gEDA",
-      "LTspice",
-      "PADS",
-      "P-CAD"
-    ],
-    "native": "KiCad 10"
+    "h2": "Bring your designs with you.",
+    "sub": "Import boards and schematics from 14 tools.",
+    "importers": {
+      "Allegro": ".brd",
+      "Altium Designer": ".PcbDoc .SchDoc",
+      "CADSTAR": ".cpa .csa",
+      "CircuitMaker": ".CMPcbDoc",
+      "CircuitStudio": ".CSPcbDoc",
+      "EAGLE": ".brd .sch",
+      "EasyEDA": ".json .zip",
+      "EasyEDA Pro": ".epro .zip",
+      "Fabmaster": ".fab .txt",
+      "gEDA": ".pcb .sch",
+      "LTspice": ".asc",
+      "PADS": ".asc .txt",
+      "P-CAD": ".pcb",
+      "SolidWorks PCB": ".SWPcbDoc"
+    },
+    "native": "Open and save KiCad 10 files",
+    "extensions": [
+      ".kicad_pro",
+      ".kicad_sch",
+      ".kicad_pcb",
+      ".kicad_sym",
+      ".kicad_mod"
+    ]
   },
   "download": {
     "h2": "Download Kelvin.",
@@ -304,8 +338,8 @@
     "placeholder": "Search commands and parts"
   },
   "open": {
-    "h2": "Free software, written in Rust.",
-    "sub": "Kelvin is an independent port of KiCad, not endorsed by the KiCad project. It is free software under GPL-3.0-or-later.",
+    "h2": "Free and open source.",
+    "sub": "Written in Rust. Maintained by one person.",
     "sponsor": "One person maintains it, and you can sponsor the work on GitHub.",
     "links": [
       "Source",
@@ -319,23 +353,23 @@
     "items": [
       {
         "q": "Is Kelvin a fork of KiCad?",
-        "a": "No. Kelvin is about 938,000 lines of Rust porting KiCad 10.0.8 file by file, with a new GPU canvas and single-window UI. It is an independent project; the KiCad project does not endorse it."
+        "a": "No. Kelvin is an independent, file-by-file port of KiCad 10.0.8 in about 938,000 lines of Rust. It adds a GPU canvas and a single window for all six editors. The KiCad project does not endorse Kelvin."
       },
       {
         "q": "Can I move a project back to KiCad?",
-        "a": "Yes. Kelvin opens KiCad 10 projects and saves in KiCad’s own format, keeping KiCad’s rounding and order. Every difference from KiCad is listed in docs/deviations.md, and Kelvin leaves your KiCad settings folder untouched."
+        "a": "Yes. Kelvin saves in KiCad’s own format and preserves its rounding and item order. You can reopen the project in KiCad, and Kelvin leaves your KiCad settings alone."
       },
       {
-        "q": "Is there a faster editor that opens KiCad files?",
-        "a": "Yes. Kelvin opens KiCad 10 projects (.kicad_pro, .kicad_sch, .kicad_pcb) as they are and saves them in KiCad’s format. Its command line beat kicad-cli on every job measured on KiCad’s own demo boards, and it shows the board, schematic, Gerber, 3D, footprint and symbol editors in one window. See the speed benchmarks at trykelvin.app/speed/."
+        "q": "Can I run checks on KiCad files faster?",
+        "a": "Yes. Kelvin opens .kicad_pro, .kicad_sch and .kicad_pcb files directly. Its command line finished ahead of kicad-cli in every completed timing comparison on KiCad’s demo boards."
       },
       {
         "q": "Is it stable enough for real work?",
-        "a": "It is an early beta: expect rough edges and the occasional crash. Every KiCad 10 tool is ported and checked against KiCad’s own files and outputs, and Kelvin saves in KiCad’s format, so you can go back to KiCad at any time. Keep your project in git or keep a copy before you open it."
+        "a": "Kelvin is in early beta. It can still crash, so keep your project in version control or make a copy before opening it. You can switch back to KiCad at any time."
       },
       {
         "q": "Does Kelvin need KiCad installed?",
-        "a": "No. The Windows package holds KiCad 10’s symbol and footprint libraries and ngspice for the simulator, without 3D models; the macOS and Linux packages also include ngspice. A build from source reads the libraries from a KiCad 10 installation."
+        "a": "No. The Windows package includes KiCad 10’s symbol and footprint libraries, without the 3D models. All three packages include ngspice. If you build from source, Kelvin reads libraries from a KiCad 10 installation."
       },
       {
         "q": "Which AI agents work with Kelvin?",
@@ -343,31 +377,31 @@
       },
       {
         "q": "What does Kelvin cost, and what is the licence?",
-        "a": "Kelvin is free software under GPL-3.0-or-later, the same licence as KiCad. The full source is on GitHub, maintained by one person, with optional sponsorship through GitHub Sponsors."
+        "a": "Kelvin costs $0. The editor, command line and MCP server are free under GPL-3.0-or-later. You can design boards offline without an account. If you connect an AI agent, its provider may charge you."
       },
       {
         "q": "Which platforms are supported?",
-        "a": "Prebuilt releases target Windows x64, macOS on Apple silicon (arm64), and Linux x86_64 with glibc 2.35 or later. You can also build from source with Rust edition 2024."
+        "a": "Download Kelvin for Windows x64, macOS on Apple silicon, or Linux x86_64 with glibc 2.35 or later. You can also build from source with Rust edition 2024."
       },
       {
         "q": "Is Kelvin an MCP server for KiCad?",
-        "a": "Kelvin has its own MCP server that reads and writes KiCad 10 project files directly, so Claude Code, Codex or Cursor can edit a KiCad board without KiCad installed or running. It is not a KiCad plugin: kelvin mcp runs on Kelvin’s own Rust engine, and kelvin mcp --attach works in a running Kelvin window."
+        "a": "Kelvin runs its own MCP server. It reads and writes KiCad 10 project files directly, so an agent can work on a board even without KiCad installed."
       },
       {
         "q": "Can I use Kelvin without any AI?",
-        "a": "Yes. Kelvin is a complete PCB editor and command line without AI. Agents connect only when you press Cmd+J (Ctrl+J on Windows and Linux) or run kelvin mcp. Designing, checking and exporting a board need no account and no internet connection."
+        "a": "Yes. You can edit, check and export boards without an account or an internet connection. Agents only connect when you enable them."
       },
       {
         "q": "Does Kelvin have a built-in autorouter?",
-        "a": "Yes. Alongside KiCad’s interactive push-and-shove router, Kelvin includes a built-in native Rust autorouter with background execution, live preview, per-net Keep/Discard, and one-click undo. It is aimed at small-to-medium 2-layer boards and selected nets; use push-and-shove for dense multilayer BGA escapes."
+        "a": "Yes. Kelvin can route small and medium two-layer boards in the background. You can preview changes, keep or discard each net, and undo the result. Use the interactive push-and-shove router for dense BGA layouts."
       },
       {
         "q": "How do I connect Claude Code, Codex, or Cursor?",
-        "a": "Run kelvin ax setup --install claude-code (or codex, cursor, droid), or register /full/path/to/kelvin mcp in your client config. Use kelvin mcp --attach (or press Cmd+J inside Kelvin) so edits preview live on your open board with DRC diffs and one-click undo."
+        "a": "Run kelvin ax setup --install claude-code, substituting codex or cursor for your client. Use kelvin mcp --attach to preview changes on the open board and review the design rule checks."
       },
       {
         "q": "Why is it called Kelvin?",
-        "a": "After Lord Kelvin. He said you don’t know a thing until you can measure it in numbers, so every speed and memory figure on this page is a measured time or size. Board designers already use his name: a Kelvin connection is the four-wire way to measure across a sense resistor. His temperature scale runs this page, from copper’s melting point at 1357.77 K down to room temperature."
+        "a": "It’s named after Lord Kelvin, who championed measurement. His name also turns up on circuit boards. A Kelvin connection uses four wires to measure across a sense resistor."
       }
     ]
   },

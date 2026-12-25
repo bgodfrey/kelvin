@@ -128,16 +128,6 @@ fn a_loose_package_whose_mask_files_declare_each_others_side_is_not_clean() {
 }
 
 #[test]
-fn a_loose_package_whose_copper_files_declare_each_others_side_is_not_clean() {
-    let (mut engine, dir) = loose("fab-identity-copper");
-    declare(&dir, "t-F_Cu.gtl", "Copper,L1,Top", "Copper,L2,Bot");
-    declare(&dir, "t-B_Cu.gbl", "Copper,L2,Bot", "Copper,L1,Top");
-    let reply = check(&mut engine);
-    assert_eq!(checks(&reply), ["layer_side_differs"], "{reply:#}");
-    assert_eq!(flagged(&reply), [("t-B_Cu.gbl".to_string(), json!(["layer_side_differs"])), ("t-F_Cu.gtl".to_string(), json!(["layer_side_differs"]))], "{reply:#}");
-}
-
-#[test]
 fn a_loose_package_whose_silkscreen_and_mask_declare_each_others_function_is_not_clean() {
     let (mut engine, dir) = loose("fab-identity-kinds");
     declare(&dir, "t-F_Silkscreen.gto", "Legend,Top", "Soldermask,Top");

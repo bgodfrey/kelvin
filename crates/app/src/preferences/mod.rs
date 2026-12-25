@@ -25,8 +25,6 @@ mod dialogs_extra_tests;
 #[cfg(test)]
 mod program_tests;
 #[cfg(test)]
-mod plugin_tests;
-#[cfg(test)]
 mod theme_file_tests;
 pub mod scenes;
 mod view;
@@ -965,6 +963,7 @@ impl State {
             if let Some(engine) = self.engine.as_mut() {
                 engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
             }
+            self.rebuild_sheet();
         }
         if preferences.touched[File::Pcbnew as usize] {
             self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());

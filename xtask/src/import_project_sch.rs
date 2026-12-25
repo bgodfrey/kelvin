@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -12,18 +11,16 @@ use serde_json::{json, Value};
 use crate::import_cadstar_sch::EXPECTED_ERRORS;
 use crate::import_eagle::{kicad_resave, safe_name};
 use crate::import_pads_sch::KICAD_REFUSES_ITS_OUTPUT;
-
-fn root(name: &str) -> PathBuf {
-    PathBuf::from(env::var(name).unwrap_or_else(|_| panic!("{name} is set in .cargo/config.toml")))
-}
+use crate::import_gate::{entries, file_name, fixtures, resave_page, Tally};
+use crate::fs_util::{oracle_root, ref_dir};
 
 const KICAD_NORMALIZES_ON_LOAD: [&str; 2] = ["multislot_test.sch", "text_angle_test.sch"];
 
 type Case = (&'static str, PathBuf, Option<String>);
 
 fn corpus() -> Vec<Case> {
-    let reference = root("KELVIN_REF");
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import");
+    let reference = ref_dir();
+    let fixtures = fixtures("");
     let mut files: Vec<Case> = Vec::new();
     let mut altium = Vec::new();
     for dir in ["kicad/qa/data/eeschema/plugins/altium", "kicad/qa/data/pcbnew/plugins/altium"].map(|dir| reference.join(dir)).into_iter().chain([fixtures.join("altium")]) {
@@ -31,13 +28,13 @@ fn corpus() -> Vec<Case> {
     }
     files.extend(altium.into_iter().map(|(format, path)| (format, path, None)));
     for dir in [reference.join("kicad/qa/data/pcbnew/plugins/easyeda"), fixtures.join("easyeda")] {
-        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        for path in entries(&dir) {
             if kelvin_engine::import::easyeda::sch::can_read_schematic_file(&path) {
                 files.push(("easyeda", path, None));
             }
         }
     }
-    for path in fs::read_dir(reference.join("kicad/qa/data/pcbnew/plugins/easyedapro")).into_iter().flatten().flatten().map(|entry| entry.path()) {
+    for path in entries(&reference.join("kicad/qa/data/pcbnew/plugins/easyedapro")) {
         if !kelvin_engine::import::easyedapro::sch::can_read_schematic_file(&path) {
             continue;
         }
@@ -51,7 +48,7 @@ fn corpus() -> Vec<Case> {
         ("pads", reference.join("kicad/qa/data/eeschema/plugins/pads"), true),
         ("pads", fixtures.join("padslogic"), true),
     ] {
-        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        for path in entries(&dir) {
             let extension = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
             let wanted = if pads {
                 ["asc", "txt"].contains(&extension.as_str()) && detect_pads_file_type(&path) == PadsFileKind::SchematicAscii
@@ -64,7 +61,7 @@ fn corpus() -> Vec<Case> {
         }
     }
     for dir in [reference.join("kicad/qa/data/eeschema/io/geda"), reference.join("kicad/qa/data/eeschema/io/geda/ayab")] {
-        for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        for path in entries(&dir) {
             if kelvin_engine::import::geda::can_read_schematic_file(&path) {
                 files.push(("geda", path, None));
             }
@@ -75,7 +72,7 @@ fn corpus() -> Vec<Case> {
 }
 
 fn altium_files(dir: &Path, files: &mut Vec<(&'static str, PathBuf)>) {
-    for path in fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+    for path in entries(&dir) {
         if path.is_dir() {
             altium_files(&path, files);
         } else if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("schdoc")) {
@@ -123,13 +120,13 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let work = root("KELVIN_ORACLE").join(format!("import-project-sch-{}", std::process::id()));
-    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    let work = oracle_root().join(format!("import-project-sch-{}", std::process::id()));
+    let mut tally = Tally::default();
     for (format, input, sch_id) in corpus() {
-        let file_name = input.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let input_name = file_name(&input);
         let name = match &sch_id {
-            Some(id) => format!("{file_name}#{id}"),
-            None => file_name,
+            Some(id) => format!("{input_name}#{id}"),
+            None => input_name,
         };
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
@@ -151,11 +148,9 @@ pub fn run(args: &[&str]) -> ExitCode {
             Ok(result) => result,
             Err(error) => {
                 if EXPECTED_ERRORS.iter().any(|(file, _)| *file == name) {
-                    refused += 1;
-                    println!("{name}: refused as KiCad's loader refuses it: {error}");
+                    tally.refuse(&name, format_args!("refused as KiCad's loader refuses it: {error}"));
                 } else {
-                    failed += 1;
-                    println!("{name}: FAIL: the import fails: {error}");
+                    tally.fail(&name, format_args!("the import fails: {error}"));
                 }
                 continue;
             }
@@ -168,17 +163,13 @@ pub fn run(args: &[&str]) -> ExitCode {
         if !refuses_own_page && !KICAD_NORMALIZES_ON_LOAD.contains(&name.as_str()) {
             let resave = private.join("kicad-resave");
             for (index, page) in pages.iter().enumerate() {
-                let page_name = page.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+                let page_name = file_name(page);
                 let text = read_text(page);
                 if has_shared_identifiers(&text) || has_aliased_fields(&text) {
                     shared += 1;
                     continue;
                 }
-                let expected: String = text.lines().filter(|line| *line != "\t(embedded_fonts no)").map(|line| format!("{line}\n")).collect();
-                let dir = resave.join(format!("sch-{index}"));
-                fs::create_dir_all(&dir).expect("create a private directory");
-                fs::write(dir.join("project.kicad_pro"), "{}\n").expect("write the project file");
-                problems.extend(kicad_resave("sch", &dir, &page_name, &text, &expected));
+                problems.extend(resave_page(&resave.join(format!("sch-{index}")), "project", &page_name, &text));
             }
         }
         if let Some(library) = result["symbol_library"].as_str() {
@@ -242,23 +233,13 @@ pub fn run(args: &[&str]) -> ExitCode {
             },
         }
 
-        if problems.is_empty() {
-            passed += 1;
-            println!(
-                "{name}: pass; pages {}, library {}, log lines {}, pages with shared identifiers {shared}",
-                pages.len(),
-                result["symbol_library"].as_str().is_some(),
-                lines(&result["log"]).len()
-            );
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!(
+            "pages {}, library {}, log lines {}, pages with shared identifiers {shared}",
+            pages.len(),
+            result["symbol_library"].as_str().is_some(),
+            lines(&result["log"]).len(),
+        ));
     }
     let _ = fs::remove_dir_all(&work);
-    println!("import-project-sch: {passed} pass, {refused} refused as KiCad refuses, {failed} failed");
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    tally.finish("import-project-sch", "refused as KiCad refuses")
 }

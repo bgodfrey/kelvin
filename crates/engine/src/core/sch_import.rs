@@ -27,7 +27,7 @@ use crate::sch::sheet::SheetInstance;
 use crate::sch::items::Group;
 use crate::sch::screen::{SchItem, Screen};
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
@@ -659,12 +659,8 @@ pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, sourc
     install_nested(commit, &mut nested, &mut taken)?;
     let loaded = nested.screen;
     let mut new_sheet = sch_create::new_sheet(commit.design(), doc, &sheet.name, &file_name, position, size, sheet.fields);
-    if let Some(color) = sheet.border_color {
-        new_sheet.border_color = color;
-    }
-    if let Some(color) = sheet.background_color {
-        new_sheet.background_color = color;
-    }
+    set_if_given(&mut new_sheet.border_color, sheet.border_color);
+    set_if_given(&mut new_sheet.background_color, sheet.background_color);
     let sheet_id = new_sheet.uuid;
     commit.stage_files(vec![FileOp::Write { path: absolute.clone(), text }]);
     let screen = commit.new_screen(absolute, loaded);

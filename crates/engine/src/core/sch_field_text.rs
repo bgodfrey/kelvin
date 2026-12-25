@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_field_properties.cpp (UpdateField, updateText) and eeschema/fields_grid_table.cpp (FIELDS_GRID_TABLE::SetValue).
 
+use crate::core::args::set_if_given;
 use crate::sch::common::{Color, HAlign, VAlign};
 use crate::sch::field::Field;
 use crate::properties::field_justify::{effective_horiz, effective_vert, set_effective_horiz, set_effective_vert};
@@ -9,6 +10,7 @@ use super::CommandError;
 use super::args::Args;
 use super::sch_global_edit::{MAX_TEXT_SIZE, MIN_TEXT_SIZE, parse_color};
 use super::sch_create::to_iu;
+use super::sch_draw::{h_align, v_align};
 
 pub(super) struct FieldText {
     show_name: Option<bool>,
@@ -35,16 +37,8 @@ impl FieldText {
             show_name: args.opt_bool("show_name"),
             can_autoplace: args.opt_bool("can_autoplace"),
             private: args.opt_bool("private"),
-            h_align: args.opt_text("h_align").map(|name| match name {
-                "left" => HAlign::Left,
-                "center" => HAlign::Center,
-                _ => HAlign::Right,
-            }),
-            v_align: args.opt_text("v_align").map(|name| match name {
-                "top" => VAlign::Top,
-                "center" => VAlign::Center,
-                _ => VAlign::Bottom,
-            }),
+            h_align: args.opt_text("h_align").map(h_align),
+            v_align: args.opt_text("v_align").map(v_align),
             italic: args.opt_bool("italic"),
             bold: args.opt_bool("bold"),
             size: args.opt_int("size").map(|nm| to_iu("size", nm)).transpose()?,
@@ -68,30 +62,18 @@ impl FieldText {
         if let Some(align) = self.v_align {
             set_effective_vert(field, owner, align);
         }
-        if let Some(italic) = self.italic {
-            field.text.italic = italic;
-        }
-        if let Some(bold) = self.bold {
-            field.text.bold = bold;
-        }
+        set_if_given(&mut field.text.italic, self.italic);
+        set_if_given(&mut field.text.bold, self.bold);
         if let Some(font) = &self.font {
             field.text.font.clear();
             if font != DEFAULT_FONT_NAME {
                 field.text.resolve_font(font);
             }
         }
-        if let Some(color) = self.color {
-            field.text.color = color;
-        }
-        if let Some(show_name) = self.show_name {
-            field.show_name = show_name;
-        }
-        if let Some(can_autoplace) = self.can_autoplace {
-            field.can_autoplace = can_autoplace;
-        }
-        if let Some(private) = self.private {
-            field.private = private;
-        }
+        set_if_given(&mut field.text.color, self.color);
+        set_if_given(&mut field.show_name, self.show_name);
+        set_if_given(&mut field.can_autoplace, self.can_autoplace);
+        set_if_given(&mut field.private, self.private);
         let vertical_changed = (before.0 == 90.0) != (field.text.angle == 90.0);
         vertical_changed || before.1 != effective_horiz(field, owner) || before.2 != effective_vert(field, owner)
     }

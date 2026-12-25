@@ -4,7 +4,7 @@ use rune::{Cursor, El, col, el, row, text};
 
 use crate::shell::State;
 use crate::shell::checks::inspect::{Block, blocks};
-use crate::shell::checks::{follow, report_block};
+use crate::shell::checks::report_block;
 use crate::shell::dialog_shell::{Action, Body, Footer, Primary, Spec, Width, dialog};
 use crate::theme::{kit, radius, text as ty};
 
@@ -17,7 +17,6 @@ pub struct Page {
 }
 
 pub struct Report {
-    pub name: String,
     pub title: String,
     pub pages: Vec<Page>,
     pub page: usize,
@@ -27,11 +26,11 @@ pub struct Report {
 
 impl Report {
     pub fn html(title: &str, lines: Vec<String>) -> Report {
-        Report { name: String::new(), title: title.to_owned(), pages: vec![Page { title: String::new(), lines }], page: 0, book: false, clearable: false }
+        Report { title: title.to_owned(), pages: vec![Page { title: String::new(), lines }], page: 0, book: false, clearable: false }
     }
 
-    pub fn book(name: &str, title: &str) -> Report {
-        Report { name: name.to_owned(), title: title.to_owned(), pages: Vec::new(), page: 0, book: true, clearable: false }
+    pub fn book(title: &str) -> Report {
+        Report { title: title.to_owned(), pages: Vec::new(), page: 0, book: true, clearable: false }
     }
 
     pub fn add_html_page(&mut self, title: &str, lines: Vec<String>) {
@@ -148,7 +147,7 @@ pub mod scenes {
 
     pub fn book(s: &mut State) {
         s.set_view(View::Board);
-        let mut report = Report::book("inspect-drc-error", "Violation Report");
+        let mut report = Report::book("Violation Report");
         report.add_html_page("Summary", vec!["<h7>Clearance resolution for:</h7>".to_owned(), "<ul><li>Layer F.Cu</li><li>Track [] on F.Cu</li></ul>".to_owned()]);
         report.add_html_page("F.Cu", vec!["Checking netclass 'Default' clearance: 0.2000 mm.".to_owned(), "Resolved clearance: 0.2000 mm.".to_owned()]);
         s.show_report(report);

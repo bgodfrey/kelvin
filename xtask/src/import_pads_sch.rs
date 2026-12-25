@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -8,10 +7,11 @@ use kelvin_engine::import::pads::sch_io::can_read_schematic_file;
 use kelvin_engine::import::pads::sch_load::load_schematic_file;
 use kelvin_engine::import::pads::sch_parser::PadsSchParser;
 use kelvin_engine::sch::hierarchy::Schematic;
-use kelvin_engine::sch::{parse_schematic, write_screen, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
+use kelvin_engine::sch::{parse_schematic, write_screen};
 
-use crate::import_cadstar_sch::export_pdf;
+use crate::fs_util::{oracle_dir, ref_dir};
 use crate::import_eagle::{check_import, safe_name, ItemCounts};
+use crate::import_gate::{file_name, file_stem, fixtures, listed_files, no_symbols, root_page_pdf, run_sch, Tally};
 
 const CORPUS_DIR: &str = "kicad/qa/data/eeschema/plugins/pads";
 const LIBRARY_NAME: &str = "pads_import";
@@ -19,27 +19,11 @@ const LIBRARY_NAME: &str = "pads_import";
 pub const KICAD_REFUSES_ITS_OUTPUT: &[&str] = &["issue23420_codepage_schematic.txt"];
 
 fn corpus() -> Vec<PathBuf> {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(CORPUS_DIR);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import/padslogic");
-    let mut files: Vec<PathBuf> = [reference, fixtures]
-        .iter()
-        .filter_map(|dir| fs::read_dir(dir).ok())
-        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("asc")))
-        .collect();
-    files.sort();
-    files
+    listed_files(&[ref_dir().join(CORPUS_DIR), fixtures("padslogic")], &["txt", "asc"])
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        ["sch", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), false),
-        ["sch-pdf", rest @ ..] if rest.len() <= 1 => sch_compare(rest.first().copied(), true),
-        _ => {
-            eprintln!("usage: cargo xtask import-pads (sch | sch-pdf) [filter]");
-            ExitCode::FAILURE
-        }
-    }
+    run_sch("import-pads", args, sch_compare)
 }
 
 fn source_counts(file: &Path) -> Result<Vec<(ItemCounts, bool)>, String> {
@@ -89,38 +73,30 @@ fn renumber_shared_identifiers(schematic: &mut Schematic) -> usize {
 }
 
 fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
-    let (mut passed, mut refused, mut failed) = (0, 0, 0);
+    let mut tally = Tally::default();
     for file in corpus() {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let name = file_name(&file);
         if filter.is_some_and(|f| !name.contains(f)) {
             continue;
         }
         if !can_read_schematic_file(&file) {
-            refused += 1;
-            println!("{name}: not a PADS Logic file");
+            tally.refuse(&name, "not a PADS Logic file");
             continue;
         }
-        let private = crate::fs_util::oracle_dir("import-pads-sch").join(safe_name(&name));
+        let private = oracle_dir("import-pads-sch").join(safe_name(&name));
         let _ = fs::remove_dir_all(&private);
-        let stem = file.file_stem().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let stem = file_stem(&file);
         let mut log = WxLog::default();
         let mut imported = match load_schematic_file(&file, &private, &stem, &mut log) {
             Ok(imported) => imported,
             Err(error) => {
-                failed += 1;
-                println!("{name}: FAIL: the import fails: {error}");
+                tally.fail(&name, format_args!("the import fails: {error}"));
                 continue;
             }
         };
-        let library = SymbolLib {
-            kicad11: None,
-            version: SEXPR_SYMBOL_LIB_FILE_VERSION,
-            generator_version: GENERATOR_VERSION.to_string(),
-            symbols: Vec::new(),
-        };
         let shared_identifiers = renumber_shared_identifiers(&mut imported.schematic);
         let mut problems = Vec::new();
-        let counts = check_import(&imported.schematic, LIBRARY_NAME, &library, &private, &mut problems);
+        let counts = check_import(&imported.schematic, LIBRARY_NAME, &no_symbols(), &private, &mut problems);
         match source_counts(&file) {
             Ok(pages) if pages.len() == counts.len() => {
                 for (index, (ours, (theirs, root))) in counts.iter().zip(&pages).enumerate() {
@@ -144,25 +120,14 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             }
         }
         if pdf && !refuses {
-            let root_page = imported.schematic.screens[0].file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-            problems.extend(export_pdf(&private, &root_page));
+            problems.extend(root_page_pdf(&private, &imported.schematic));
         }
-        if problems.is_empty() {
-            passed += 1;
-            println!(
-                "{name}: pass; pages {}, items {counts:?}, subpart separator {:?}, shared identifiers {shared_identifiers}, log lines {}, KiCad refuses its own page {refuses}",
-                counts.len(),
-                imported.subpart_id_separator,
-                log.lines.len()
-            );
-        } else {
-            failed += 1;
-            println!("{name}: FAIL");
-            for problem in problems {
-                println!("  {problem}");
-            }
-        }
+        tally.case(&name, &problems, format_args!(
+            "pages {}, items {counts:?}, subpart separator {:?}, shared identifiers {shared_identifiers}, log lines {}, KiCad refuses its own page {refuses}",
+            counts.len(),
+            imported.subpart_id_separator,
+            log.lines.len(),
+        ));
     }
-    println!("import-pads sch: {passed} pass, {refused} not a PADS Logic file, {failed} failed");
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    tally.finish("import-pads sch", "not a PADS Logic file")
 }

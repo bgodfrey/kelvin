@@ -441,7 +441,7 @@ fn marked_reference(s: &State, id: u32) -> Option<&str> {
     if !matches!(marker.code, DrcCode::SilkMaskClearance | DrcCode::SilkClearance) {
         return None;
     }
-    let (_, board) = s.engine.as_ref()?.design().board.as_ref()?;
+    let board = s.board()?;
     marker.node.items.iter().find_map(|(id, _)| {
         board.footprints.iter().find(|fp| fp.field(FieldId::Reference).text.uuid == *id).map(|fp| fp.reference())
     })

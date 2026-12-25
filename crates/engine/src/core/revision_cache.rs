@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub struct RevisionCache<T>(Mutex<Option<(u64, Arc<T>)>>);
 
@@ -15,16 +15,16 @@ impl<T> std::fmt::Debug for RevisionCache<T> {
 }
 
 impl<T> RevisionCache<T> {
+    fn lock(&self) -> MutexGuard<'_, Option<(u64, Arc<T>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn prepare(&self, revision: u64, build: impl FnOnce() -> T) {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.as_ref().is_some_and(|(built_at, _)| *built_at >= revision) {
-            return;
-        }
-        *guard = Some((revision, Arc::new(build())));
+        self.prepare_from(revision, |_| Arc::new(build()));
     }
 
     pub(super) fn prepare_from(&self, revision: u64, build: impl FnOnce(Option<(u64, Arc<T>)>) -> Arc<T>) {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.lock();
         if guard.as_ref().is_some_and(|(built_at, _)| *built_at >= revision) {
             return;
         }
@@ -33,7 +33,7 @@ impl<T> RevisionCache<T> {
     }
 
     pub(super) fn get_from(&self, revision: u64, build: impl FnOnce(Option<(u64, Arc<T>)>) -> Arc<T>) -> Arc<T> {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.lock();
         if let Some((built_at, value)) = guard.as_ref()
             && *built_at == revision
         {
@@ -46,14 +46,14 @@ impl<T> RevisionCache<T> {
     }
 
     pub(super) fn forget_after(&self, revision: u64) {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.lock();
         if guard.as_ref().is_some_and(|(built_at, _)| *built_at > revision) {
             *guard = None;
         }
     }
 
     pub(super) fn take(&self, revision: u64) -> Option<Arc<T>> {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.lock();
         if guard.as_ref().is_some_and(|(built_at, _)| *built_at == revision) {
             return guard.take().map(|(_, value)| value);
         }
@@ -61,23 +61,15 @@ impl<T> RevisionCache<T> {
     }
 
     pub fn get(&self, revision: u64, build: impl FnOnce() -> T) -> Arc<T> {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((built_at, value)) = guard.as_ref()
-            && *built_at == revision
-        {
-            return value.clone();
-        }
-        let value = Arc::new(build());
-        *guard = Some((revision, value.clone()));
-        value
+        self.get_from(revision, |_| Arc::new(build()))
     }
 
     pub fn peek(&self, revision: u64) -> Option<Arc<T>> {
-        let guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let guard = self.lock();
         guard.as_ref().filter(|(built_at, _)| *built_at == revision).map(|(_, value)| value.clone())
     }
 
     pub fn put(&self, revision: u64, value: T) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((revision, Arc::new(value)));
+        *self.lock() = Some((revision, Arc::new(value)));
     }
 }

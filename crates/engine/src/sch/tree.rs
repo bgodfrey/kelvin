@@ -27,16 +27,6 @@ const FULL_MAX: [i32; 3] = [i32::MAX; 3];
 const MARKER_SIZE: i32 = 13 * 1500;
 pub const FIRST_MARKER_INDEX: usize = usize::MAX / 2;
 
-fn owns(item: &SchItem, uuid: Kiid) -> bool {
-    item.uuid() == uuid
-        || match item {
-            SchItem::Symbol(symbol) => symbol.pins.iter().any(|pin| pin.uuid == uuid),
-            SchItem::Sheet(sheet) => sheet.pins.iter().any(|pin| pin.uuid == uuid),
-            SchItem::Table(table) => table.cells.iter().any(|cell| cell.uuid == uuid),
-            _ => false,
-        }
-}
-
 fn child_texts(item: &SchItem) -> Vec<&str> {
     match item {
         SchItem::Symbol(symbol) => symbol.fields.iter().map(|field| field.text.text.as_str()).collect(),
@@ -57,7 +47,7 @@ pub fn exclusion_markers(schematic: &Schematic, exclusions: &BTreeSet<String>) -
     let screens = || schematic.hierarchy.iter().map(|sheet| sheet.screen);
     let resolve = |uuid: &str| {
         let uuid = Kiid::parse(uuid)?;
-        screens().find_map(|screen| schematic.screens[screen].screen.items.iter().find(|item| owns(item, uuid)).map(|item| (screen, item)))
+        screens().find_map(|screen| schematic.screens[screen].screen.items.iter().find(|item| item.uuid() == uuid || item.has_child(uuid)).map(|item| (screen, item)))
     };
     let mut markers = Vec::new();
     for serialized in exclusions {

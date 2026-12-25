@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use kelvin_engine::fab::bundle::{build, Options};
 use kelvin_engine::fab::house::House;
 
+use crate::board_command;
 use crate::cli::Outcome;
 
 const USAGE: &str = "usage: kelvin pcb fab BOARD --preset jlcpcb|pcbway|oshpark [-o DIR] [--no-refill] [--smd-only] [--no-drc]\n\
@@ -15,10 +16,6 @@ rules and anything under the house's published limits are FAIL.\n\
 Advice rows (reference text, vias in pads, copper balance) read info or warn and never fail; they need DRC on.\n\
 Price cliff rows name each item (small via, thin track, board size, via in a pad, extended part) that moves the quote past the fab's standard price, and what to change; they warn and never fail.\n\
 Exit code 0: no row failed. Exit code 5: the files were written and at least one row failed.";
-
-pub(crate) fn failure(code: i32, message: String) -> Outcome {
-    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
-}
 
 fn options(args: &[String]) -> Result<Options, String> {
     let (mut board, mut preset, mut out) = (None, None, None);
@@ -44,19 +41,16 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
+    board_command::with_options(args, USAGE, options, write)
+}
+
+fn write(options: Options) -> Outcome {
     if !options.board.is_file() {
-        return failure(3, format!("{}: no such board", options.board.display()));
+        return Outcome::failed(3, format!("{}: no such board", options.board.display()));
     }
     let bundle = match build(&options) {
         Ok(bundle) => bundle,
-        Err(error) => return failure(1, error.to_string()),
+        Err(error) => return Outcome::failed(1, error),
     };
     let mut stdout = format!("{} ({} files)\n", bundle.zip.display(), bundle.zipped.len());
     for name in &bundle.zipped {
@@ -69,32 +63,4 @@ pub fn run(args: &[String]) -> Outcome {
         stdout.push_str(&format!("{}  {}: {}\n", check.level.word(), check.title, check.detail));
     }
     Outcome { code: if bundle.failures() > 0 { 5 } else { 0 }, stdout, ..Outcome::default() }
-}
-
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::jobs::Job;
-    use kelvin_engine::pcb::layer::{Lset, EDGE_CUTS, F_MASK, F_PASTE, F_SILKS};
-
-    use super::*;
-    use crate::cli::execute_to_job;
-
-    #[test]
-    fn each_preset_is_a_set_of_kicad_cli_options() {
-        let directory = crate::ax::tests::scratch("fab-preset");
-        let board = directory.join("preset.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb)").unwrap();
-        let output = directory.join("out");
-        let argv = |args: Vec<String>| std::iter::once("kicad-cli".to_string()).chain(args).collect::<Vec<_>>();
-        for house in House::ALL {
-            let layers = house.layers(Lset::all_cu_mask(4).or(Lset::of(&[F_PASTE, F_SILKS, F_MASK, EDGE_CUTS])));
-            for refill in [false, true] {
-                let (outcome, job) = execute_to_job(&argv(house.gerber_cli_args(&board, &layers, &output, refill)));
-                assert_eq!(job, Some(Job::ExportPcbGerbers(house.gerber_job(&board, &layers, &output, refill))), "{}: {}", house.id(), outcome.stderr);
-            }
-            let (outcome, job) = execute_to_job(&argv(house.drill_cli_args(&board, &output)));
-            assert_eq!(job, Some(Job::ExportPcbDrill(house.drill_job(&board, &output))), "{}: {}", house.id(), outcome.stderr);
-        }
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
 }

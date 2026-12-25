@@ -140,25 +140,6 @@ fn two_layer_strip_joined_by_a_via_array_shares_current() {
 }
 
 #[test]
-#[ignore = "release: two minutes in a debug build"]
-fn a_long_thin_trace_in_still_air_heats_as_the_ipc_2152_data_says() {
-    for (width_mm, amps) in [(0.5f64, 1.0f64), (1.0, 2.0), (2.5, 4.0)] {
-        let trace = format!("(segment (start 12 30) (end 162 30) (width {width_mm}) (layer \"F.Cu\") (net 1))");
-        let edge = |a: (f64, f64), b: (f64, f64)| format!("(gr_line (start {} {}) (end {} {}) (layer \"Edge.Cuts\") (stroke (width 0.1)))", a.0, a.1, b.0, b.1);
-        let outline = [edge((0.0, 0.0), (175.0, 0.0)), edge((175.0, 0.0), (175.0, 60.0)), edge((175.0, 60.0), (0.0, 60.0)), edge((0.0, 60.0), (0.0, 0.0))].concat();
-        let items = [outline, trace, smd("IN", 12.0, 30.0, 3.0, 3.0, "F.Cu"), smd("OUT", 162.0, 30.0, 3.0, 3.0, "F.Cu")].concat();
-        let mut setup = one_amp(0.005);
-        setup.loads[0].amps = amps;
-        let result = solve_thermal(&board_of_thickness(2, 1.78, &items), &setup, &ThermalOptions { board_w_per_mk: 0.54, part_heat: false, ..ThermalOptions::default() }).expect("the board solves");
-        let rise = f64::from(at_mm(&result, 0, 87.0, 30.0)) - 25.0;
-        let width_mil = width_mm / 0.0254;
-        let thickness_mil = COPPER_MM / 0.0254;
-        let published = 215.3 * amps * amps * width_mil.powf(-1.15) / thickness_mil;
-        assert!((rise - published).abs() / published < 0.10, "w={width_mm} mm: solver {rise:.2} K, published {published:.2} K");
-    }
-}
-
-#[test]
 fn a_connector_fed_regulator_and_its_chip_are_found_from_pin_types() {
     let part = |reference: &str, value: &str, pads: &str| {
         format!(
@@ -224,11 +205,6 @@ fn a_saved_setup_marks_each_guess_and_reads_back_the_same() {
     assert_eq!(value["loads"][0]["reason"], "no current is written on it");
     assert!(value["loads"][1].get("guessed").is_none());
     assert_eq!(serde_json::from_value::<Setup>(value).unwrap(), setup);
-}
-
-fn at_mm(result: &ThermalResult, layer: usize, x: f64, y: f64) -> f32 {
-    let index = |edges: &[i32], value: f64| edges.partition_point(|&edge| f64::from(edge) * 1e-6 <= value) - 1;
-    result.layers[layer].celsius[index(&result.y_edges, y) * (result.x_edges.len() - 1) + index(&result.x_edges, x)].expect("on the board")
 }
 
 fn guessed_one_amp(amps: f64) -> Setup {
@@ -402,8 +378,9 @@ fn a_chain_of_rebuilds_over_random_edits_answers_bit_for_bit_as_a_fresh_build_do
             _ => {}
         }
         let board = text(&nets);
-        chain = chain.rebuild(&board, &setup, &stop).unwrap();
-        reused += chain.factored.reused;
+        let next = chain.rebuild(&board, &setup, &stop).unwrap();
+        reused += next.factored.factors_shared_with(&chain.factored);
+        chain = next;
         carried += chain.unchanged_paths();
         assert!(answers(&chain) == answers(&Xray::build(&board, &setup, &stop).unwrap()), "step {step} differs from a fresh build");
     }

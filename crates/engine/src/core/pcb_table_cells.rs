@@ -15,6 +15,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::{BoardItem, move_text_box, shape_position};
+use super::sch_table_cells::{old_index, save_csv};
 use super::CommandError;
 
 const CELLS: ArgDef = ArgDef::new("ids", ArgKind::Ids, "The selected table cells; they must belong to one table.");
@@ -153,10 +154,9 @@ fn selected_table(commit: &Commit, args: &Args) -> Result<(Table, Vec<usize>), C
 }
 
 fn change(commit: &mut Commit, args: &Args, edit: impl FnOnce(&mut Table, &[usize]) -> Result<(), CommandError>) -> Result<(), CommandError> {
-    let (table, cells) = selected_table(commit, args)?;
-    let mut edited = table.clone();
-    edit(&mut edited, &cells)?;
-    replace_table(commit, edited)
+    let (mut table, cells) = selected_table(commit, args)?;
+    edit(&mut table, &cells)?;
+    replace_table(commit, table)
 }
 
 pub(super) fn replace_table(commit: &mut Commit, table: Table) -> Result<(), CommandError> {
@@ -202,7 +202,7 @@ pub(super) fn set_position(table: &mut Table, wanted: V2) {
     }
 }
 
-fn copy_cell(source: &TableCell) -> TableCell {
+pub(super) fn copy_cell(source: &TableCell) -> TableCell {
     let mut cell = source.clone();
     cell.textbox.uuid = Kiid::random();
     cell.textbox.text.text.clear();
@@ -269,23 +269,14 @@ fn delete_lines(commit: &mut Commit, args: &Args, rows: bool) -> Result<(), Comm
         at += 1;
         !deleted.contains(&line_of(at - 1))
     });
-    let old_index = |line: usize| {
-        let mut old = line;
-        for &gone in &deleted {
-            if gone <= old {
-                old += 1;
-            }
-        }
-        old
-    };
     if rows {
         for row in 0..edited.row_count() {
-            edited.set_row_height(row, old_heights.get(old_index(row)).copied().unwrap_or(0));
+            edited.set_row_height(row, old_heights.get(old_index(row, &deleted)).copied().unwrap_or(0));
         }
     } else {
         edited.col_count -= i32::try_from(deleted.len()).unwrap_or(0);
         for column in 0..self::columns(&edited) {
-            edited.set_col_width(column, old_widths.get(old_index(column)).copied().unwrap_or(0));
+            edited.set_col_width(column, old_widths.get(old_index(column, &deleted)).copied().unwrap_or(0));
         }
     }
     set_position(&mut edited, origin);
@@ -364,23 +355,10 @@ fn unmerge_cells(table: &mut Table, cells: &[usize]) -> Result<(), CommandError>
     Ok(())
 }
 
-fn csv_field(text: &str) -> String {
-    if text.contains([',', '"', '\n']) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text.to_string() }
-}
-
 fn export_table_csv(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (table, _) = selected_table(commit, args)?;
     let columns = columns(&table);
     let board = commit.design().pcb();
-    let mut text = String::new();
-    for row in 0..table.row_count() {
-        let fields: Vec<String> = (0..columns).map(|column| csv_field(&table_cell_shown_text(board, None, &table, row * columns + column, 0))).collect();
-        text.push_str(&fields.join(","));
-        text.push('\n');
-    }
-    let mut path = args.text("path").to_string();
-    if !path.to_lowercase().ends_with(".csv") {
-        path.push_str(".csv");
-    }
-    std::fs::write(&path, text).map_err(|_| CommandError::Refused(format!("Failed to open file: {path}")))
+    let shown = |row: usize| (0..columns).map(|column| table_cell_shown_text(board, None, &table, row * columns + column, 0)).collect();
+    save_csv(args, (0..table.row_count()).map(shown).collect())
 }

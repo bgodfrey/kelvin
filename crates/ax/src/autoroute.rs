@@ -1,16 +1,15 @@
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::job::Job;
-use kelvin_engine::core::{Call, Engine, autoroute_digest};
+use kelvin_engine::core::{Call, autoroute_digest};
 use serde_json::{Map, Value, json};
 
+use crate::board_command::{self, nanometres, save};
 use crate::cli::{Outcome, gate};
-use crate::fab::failure;
-use crate::stitch::{nanometres, save};
 
 const AFTER_ROUTE_OPENS: u32 = 20;
 
@@ -171,30 +170,23 @@ fn progress(job: Arc<Job>, done: Arc<AtomicBool>) -> std::thread::JoinHandle<()>
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
+    board_command::with_options(args, USAGE, options, route)
+}
+
+fn route(options: Options) -> Outcome {
     let job = Arc::new(Job::default());
     if let Some(seconds) = options.args.get("max_seconds").and_then(Value::as_u64).filter(|&seconds| seconds > 0) {
         job.bound(Duration::from_secs(seconds));
     }
-    let _claim = match (!options.dry_run).then(|| crate::claim::take(&options.board)).transpose() {
-        Ok(claim) => claim,
-        Err(message) => return failure(1, message),
-    };
     let opening = Instant::now();
-    let mut engine = match Engine::open(&options.board) {
-        Ok(engine) => engine,
-        Err(error) => return failure(3, format!("{}: {error}", options.board.display())),
+    let (_claim, mut engine) = match board_command::open(&options.board, !options.dry_run) {
+        Ok(opened) => opened,
+        Err(outcome) => return outcome,
     };
     job.keep_after_route(opening.elapsed() * AFTER_ROUTE_OPENS);
     let input = match engine.autoroute_input(&Value::Object(options.args.clone())) {
         Ok(input) => input,
-        Err(error) => return failure(1, error.to_string()),
+        Err(error) => return Outcome::failed(1, error),
     };
     let done = Arc::new(AtomicBool::new(false));
     let watcher = std::io::stderr().is_terminal().then(|| progress(job.clone(), done.clone()));
@@ -205,14 +197,14 @@ pub fn run(args: &[String]) -> Outcome {
     }
     let routed = match routed {
         Ok(routed) => routed,
-        Err(error) => return failure(1, error.to_string()),
+        Err(error) => return Outcome::failed(1, error),
     };
     if !engine.hand_over_autorouted(routed) {
-        return failure(1, "the board changed while it routed, so the routes were not kept".to_string());
+        return Outcome::failed(1, "the board changed while it routed, so the routes were not kept");
     }
     let applied = match engine.apply_batch(&[Call { command: "board.merge_autorouted".to_string(), args: json!({}) }]) {
         Ok(applied) => applied,
-        Err(error) => return failure(1, error.error.to_string()),
+        Err(error) => return Outcome::failed(1, error.error.to_string()),
     };
     let mut output = applied.output.into_iter().next().unwrap_or(Value::Null);
     let digest = autoroute_digest(&output, 100_000);
@@ -256,6 +248,7 @@ pub fn run(args: &[String]) -> Outcome {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use super::*;
 
     #[test]

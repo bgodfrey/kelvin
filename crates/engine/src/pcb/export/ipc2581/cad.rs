@@ -4,7 +4,7 @@
 // pcbnew/board_stackup_manager/stackup_predefined_prms.cpp (the standard colours).
 
 use crate::pcb::board_stackup::{build_board_thickness_from_stackup, layer_distance};
-use crate::pcb::export::gendrill_writer_base::{is_covered, is_plugged, is_tented};
+use crate::pcb::export::layer_items::auxiliary_via_layers;
 use crate::pcb::layer::*;
 use crate::pcb::padstack::{is_front_layer, DrillProps, Padstack, PostMachiningMode};
 use crate::pcb::setup::{StackupItem, StackupItemType};
@@ -367,32 +367,7 @@ impl Ipc2581Writer<'_> {
     }
 
     pub(super) fn generate_auxilliary_layers(&mut self, cad_data: NodeId) {
-        for (index, track) in self.board.tracks.iter().enumerate() {
-            let BoardTrack::Via(via) = track else { continue };
-            let padstack = &via.padstack;
-            let (top, bottom) = (via.top_layer(), via.bottom_layer());
-            let mut new_layers = Vec::new();
-            if padstack.drill.is_filled.unwrap_or(false) {
-                new_layers.push((AuxLayerType::Filling, top, bottom));
-            }
-            if padstack.drill.is_capped.unwrap_or(false) {
-                new_layers.push((AuxLayerType::Capping, top, bottom));
-            }
-            for layer in [top, bottom] {
-                if is_plugged(padstack, layer) {
-                    new_layers.push((AuxLayerType::Plugging, layer, UNDEFINED_LAYER));
-                }
-                if is_covered(padstack, layer) {
-                    new_layers.push((AuxLayerType::Covering, layer, UNDEFINED_LAYER));
-                }
-                if is_tented(padstack, layer) {
-                    new_layers.push((AuxLayerType::Tenting, layer, UNDEFINED_LAYER));
-                }
-            }
-            for key in new_layers {
-                self.auxiliary_layers.entry(key).or_default().push(index);
-            }
-        }
+        self.auxiliary_layers = auxiliary_via_layers(self.board);
         let keys: Vec<_> = self.auxiliary_layers.keys().copied().collect();
         for (kind, first, second) in keys {
             let (name, function) = match kind {

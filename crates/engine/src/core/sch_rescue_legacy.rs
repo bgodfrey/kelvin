@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::design_block::FileOp;
-use crate::kiid::Kiid;
 use crate::project::project_file::ProjectFile;
 use crate::sch::SymbolLib;
 use crate::sch::common::LibId;
@@ -17,10 +16,9 @@ use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::commit::Commit;
-use super::design::{Design, DocId, Item};
-use super::sch_change_symbols::append_lib_symbol;
+use super::design::{Design, DocId};
 use super::sch_create::flatten;
-use super::sch_rescue::{Candidate, pins_conflict_with};
+use super::sch_rescue::{Candidate, Relink, pins_conflict_with, relink_symbols};
 use super::CommandError;
 
 pub(super) struct LegacyLib {
@@ -146,7 +144,7 @@ pub(super) fn rescue(commit: &mut Commit, candidates: &[Candidate], libs: Vec<Le
     if let Some(existing) = libs.iter().find(|lib| lib.name == nickname) {
         rescue.symbols = existing.lib.symbols.iter().map(|symbol| flatten(&existing.lib, symbol)).collect();
     }
-    let mut changed: Vec<(usize, Kiid, LibId, LibSymbol)> = Vec::new();
+    let mut changed: Vec<Relink> = Vec::new();
     for candidate in candidates {
         let Some(source) = candidate.cache.as_ref().or(candidate.lib.as_ref()) else { continue };
         let mut entry = source.clone();
@@ -159,25 +157,12 @@ pub(super) fn rescue(commit: &mut Commit, candidates: &[Candidate], libs: Vec<Le
                 if let SchItem::Symbol(symbol) = item
                     && symbol.lib_id.item_name == candidate.requested.item_name
                 {
-                    changed.push((screen, symbol.uuid, candidate.new_id.clone(), entry.clone()));
+                    changed.push(Relink { doc: DocId::Screen(screen), id: symbol.uuid, lib_id: candidate.new_id.clone(), entry: entry.clone() });
                 }
             }
         }
     }
-    for (screen, id, new_id, entry) in changed {
-        let doc = DocId::Screen(screen);
-        let Some(mut symbol) = commit.design().screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-            _ => None,
-        }) else {
-            continue;
-        };
-        symbol.lib_id = new_id;
-        symbol.lib_name.clear();
-        let entry = append_lib_symbol(commit, doc, &mut symbol, entry)?;
-        symbol.update_pins(Some(&entry));
-        commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
-    }
+    relink_symbols(commit, changed)?;
     commit.stage_files(vec![FileOp::WriteText { path: file.clone(), text: write_library(&rescue) }]);
     let mut names: Vec<String> = legacy_lib_names(commit.project_file()?);
     names.retain(|name| *name != nickname);

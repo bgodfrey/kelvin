@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use crate::geom::box2::Box2I;
 use crate::library::search::{FootprintFilter, SearchHit, search as library_search};
 use crate::library::tables::LibraryScopeName;
 use crate::library::{LibraryError, LibraryKind, LibraryManager, split_lib_id};
@@ -12,7 +13,7 @@ use crate::sch::lib_symbol::{LibItem, Pin, PinOrientation};
 use crate::sch::pin_type_token;
 
 use super::error::{AxError, Fault};
-use super::find::Glob;
+use super::find::{Glob, hull};
 use super::{mm, sch_mm, toon};
 
 pub const SYMBOL_CARD_BYTES: usize = 3700;
@@ -359,22 +360,10 @@ pub fn footprint_card(manager: &LibraryManager, lib_id: &str) -> Result<Footprin
     }
     let total = grouped.len();
     grouped.truncate(MAX_PAD_ROWS);
-    let mut bounds: Option<crate::geom::box2::Box2I> = None;
-    let mut grow = |item: crate::geom::box2::Box2I| match bounds.as_mut() {
-        Some(held) => {
-            held.merge(&item);
-        }
-        None => bounds = Some(item),
-    };
-    for pad in &footprint.pads {
-        grow(pad_bbox(pad, 0));
-    }
     let court = courtyard(&footprint, if footprint.layer == crate::pcb::layer::B_CU { B_CRTYD } else { F_CRTYD });
     let court_box = (court.outline_count() > 0).then(|| court.bbox(0));
-    if let Some(item) = court_box {
-        grow(item);
-    }
-    let size = |item: Option<crate::geom::box2::Box2I>| item.map_or([0.0, 0.0], |item| [mm(item.width()), mm(item.height())]);
+    let bounds = hull(footprint.pads.iter().map(|pad| pad_bbox(pad, 0)).chain(court_box));
+    let size = |item: Option<Box2I>| item.map_or([0.0, 0.0], |item| [mm(item.width()), mm(item.height())]);
     let notes: Vec<String> = footprint
         .drawings
         .iter()
@@ -550,11 +539,7 @@ pub fn libraries_page(
             }
             let mut entry = LibRow { name: row.nickname.clone(), kind: kind.name(), count: None, unread: None };
             if counts {
-                let count = match kind {
-                    LibraryKind::Symbol => manager.symbol_library(&row.nickname).map(|library| library.infos.len()),
-                    LibraryKind::Footprint => manager.footprint_library(&row.nickname).map(|library| library.infos.len()),
-                };
-                match count {
+                match with_names(manager, kind, &row.nickname, |names| names.count()) {
                     Ok(n) => entry.count = Some(n),
                     Err(error) => entry.unread = Some(error.to_string()),
                 }
@@ -586,18 +571,19 @@ fn smd_name(prefix: &str, token: &str) -> String {
     }
 }
 
-fn symbol_exists(manager: &LibraryManager, lib_id: &str) -> bool {
-    match split_lib_id(lib_id) {
-        Ok((nickname, name)) => manager.symbol_library(nickname).is_ok_and(|library| library.infos.iter().any(|info| info.name == name)),
-        Err(_) => false,
+fn with_names<T>(manager: &LibraryManager, kind: LibraryKind, nickname: &str, read: impl FnOnce(&mut dyn Iterator<Item = &str>) -> T) -> Result<T, LibraryError> {
+    match kind {
+        LibraryKind::Symbol => manager.symbol_library(nickname).map(|library| read(&mut library.infos.iter().map(|info| info.name.as_str()))),
+        LibraryKind::Footprint => manager.footprint_library(nickname).map(|library| read(&mut library.infos.iter().map(|info| info.name.as_str()))),
     }
 }
 
+fn exists(manager: &LibraryManager, kind: LibraryKind, lib_id: &str) -> bool {
+    split_lib_id(lib_id).is_ok_and(|(nickname, name)| with_names(manager, kind, nickname, |mut names| Iterator::any(&mut names, |held| held == name)).unwrap_or(false))
+}
+
 fn footprint_exists(manager: &LibraryManager, lib_id: &str) -> bool {
-    match split_lib_id(lib_id) {
-        Ok((nickname, name)) => manager.footprint_library(nickname).is_ok_and(|library| library.infos.iter().any(|info| info.name == name)),
-        Err(_) => false,
-    }
+    exists(manager, LibraryKind::Footprint, lib_id)
 }
 
 fn closest(manager: &LibraryManager, kind: LibraryKind, text: &str) -> Vec<String> {
@@ -645,12 +631,7 @@ fn rank_near<'a, T>(items: impl Iterator<Item = (&'a str, T)>, wanted: &str) -> 
 }
 
 fn closest_in_library(manager: &LibraryManager, kind: LibraryKind, nickname: &str, wanted: &str) -> Vec<String> {
-    let id = |name: &str| format!("{nickname}:{name}");
-    match kind {
-        LibraryKind::Symbol => manager.symbol_library(nickname).map(|library| rank_near(library.infos.iter().map(|info| (info.name.as_str(), info.name.as_str())), wanted).into_iter().map(id).collect::<Vec<String>>()),
-        LibraryKind::Footprint => manager.footprint_library(nickname).map(|library| rank_near(library.infos.iter().map(|info| (info.name.as_str(), info.name.as_str())), wanted).into_iter().map(id).collect::<Vec<String>>()),
-    }
-    .unwrap_or_default()
+    with_names(manager, kind, nickname, |names| rank_near(names.map(|name| (name, format!("{nickname}:{name}"))), wanted)).unwrap_or_default()
 }
 
 fn shortened(text: &str) -> Option<&str> {
@@ -679,40 +660,37 @@ fn miss(manager: &LibraryManager, what: &str, wanted: &str, kind: LibraryKind, t
     AxError::new(Fault::NotFound, Some(what), format!("{wanted} is not in the libraries"), hint).choices(near)
 }
 
+struct Passive {
+    words: &'static [&'static str],
+    symbol: &'static str,
+    library: &'static str,
+    prefix: &'static str,
+    other: (&'static str, &'static str),
+}
+
+const DRAWN_SMALLER: &str = "the same part drawn smaller";
+const PASSIVES: [Passive; 5] = [
+    Passive { words: &["cap", "capacitor"], symbol: "Device:C", library: "Capacitor_SMD", prefix: "C", other: ("Device:C_Polarized", "polarized; the need does not ask for it") },
+    Passive { words: &["res", "resistor"], symbol: "Device:R", library: "Resistor_SMD", prefix: "R", other: ("Device:R_Small", DRAWN_SMALLER) },
+    Passive { words: &["led"], symbol: "Device:LED", library: "LED_SMD", prefix: "LED", other: ("Device:LED_Small", DRAWN_SMALLER) },
+    Passive { words: &["diode"], symbol: "Device:D", library: "Diode_SMD", prefix: "D", other: ("Device:D_Schottky", "Schottky; the need does not ask for it") },
+    Passive { words: &["ind", "inductor", "inductance"], symbol: "Device:L", library: "Inductor_SMD", prefix: "L", other: ("Device:L_Small", DRAWN_SMALLER) },
+];
+
 pub fn pick(manager: &LibraryManager, need: &str) -> Result<Pick, AxError> {
     let words: Vec<String> = need.split_whitespace().map(|word| word.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '.').to_owned()).filter(|word| !word.is_empty()).collect();
     let lower: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
     let plain = |word: &str| -> String { word.replace(['-', '_'], "") };
     let at = |word: &str| lower.iter().position(|held| plain(held) == plain(word));
     let package = lower.iter().find(|word| metric_of(word).is_some()).cloned();
-    let (symbol, footprint, kind_words): (String, String, &[&str]) = if at("cap").is_some() || at("capacitor").is_some() {
-        let footprint = package.as_deref().map_or_else(String::new, |token| format!("Capacitor_SMD:{}", smd_name("C", token)));
-        (
-            "Device:C".to_owned(),
-            footprint,
-            &["cap", "capacitor"],
-        )
-    } else if at("res").is_some() || at("resistor").is_some() {
-        let footprint = package.as_deref().map_or_else(String::new, |token| format!("Resistor_SMD:{}", smd_name("R", token)));
-        (
-            "Device:R".to_owned(),
-            footprint,
-            &["res", "resistor"],
-        )
-    } else if at("led").is_some() {
-        let footprint = package.as_deref().map_or_else(String::new, |token| format!("LED_SMD:{}", smd_name("LED", token)));
-        ("Device:LED".to_owned(), footprint, &["led"])
-    } else if at("diode").is_some() {
-        let code = lower.iter().find(|word| plain(word).starts_with("sod") || plain(word).starts_with("do2")).map(|word| word.to_uppercase());
-        let footprint = code.as_deref().map_or_else(String::new, |code| format!("Diode_SMD:D_{code}"));
-        ("Device:D".to_owned(), footprint, &["diode"])
-    } else if at("ind").is_some() || at("inductor").is_some() || at("inductance").is_some() {
-        let footprint = package.as_deref().map_or_else(String::new, |token| format!("Inductor_SMD:{}", smd_name("L", token)));
-        (
-            "Device:L".to_owned(),
-            footprint,
-            &["ind", "inductor", "inductance"],
-        )
+    let passive = PASSIVES.iter().find(|passive| passive.words.iter().any(|word| at(word).is_some()));
+    let (symbol, footprint, kind_words): (String, String, &[&str]) = if let Some(passive) = passive {
+        let name = if passive.symbol == "Device:D" {
+            lower.iter().find(|word| plain(word).starts_with("sod") || plain(word).starts_with("do2")).map(|word| format!("D_{}", word.to_uppercase()))
+        } else {
+            package.as_deref().map(|token| smd_name(passive.prefix, token))
+        };
+        (passive.symbol.to_owned(), name.map_or_else(String::new, |name| format!("{}:{name}", passive.library)), passive.words)
     } else if at("hole").is_some() || at("mounting").is_some() {
         let size = lower.iter().find(|word| matches!(word.as_str(), "m2" | "m3" | "m4" | "m5")).map_or("m2", String::as_str).to_owned();
         let drilled = match size.as_str() {
@@ -754,7 +732,7 @@ pub fn pick(manager: &LibraryManager, need: &str) -> Result<Pick, AxError> {
             "use lib.find: kelvin.lib.find(\"0603 capacitor\", {kind: \"footprint\"}) searches the libraries",
         ));
     };
-    if !symbol_exists(manager, &symbol) {
+    if !exists(manager, LibraryKind::Symbol, &symbol) {
         return Err(miss(manager, "symbol", &symbol, LibraryKind::Symbol, symbol.rsplit(':').next().unwrap_or(&symbol)));
     }
     if !footprint.is_empty() && !footprint_exists(manager, &footprint) {
@@ -798,31 +776,17 @@ fn alternatives(manager: &LibraryManager, symbol: &str, footprint: &str, sized: 
         .into_iter()
         .map(|(id, variant)| Alternative { symbol: symbol.to_owned(), footprint: id, reason: format!("{variant} variant; the pick takes the plain footprint") })
         .collect();
-    let chip = match symbol {
-        "Device:C" => Some(("Capacitor_SMD", "C")),
-        "Device:R" => Some(("Resistor_SMD", "R")),
-        "Device:LED" => Some(("LED_SMD", "LED")),
-        "Device:L" => Some(("Inductor_SMD", "L")),
-        _ => None,
-    };
+    let passive = PASSIVES.iter().find(|passive| passive.symbol == symbol);
     if footprint.is_empty() && !sized {
-        let ids: Vec<String> = match chip {
-            Some((library, prefix)) => ["0603", "0805"].iter().map(|size| format!("{library}:{}", smd_name(prefix, size))).collect(),
-            None if symbol == "Device:D" => vec!["Diode_SMD:D_SOD-123".to_owned(), "Diode_SMD:D_SOD-323".to_owned()],
-            None => Vec::new(),
-        };
+        let ids = passive.map_or_else(Vec::new, |passive| {
+            let names = if symbol == "Device:D" { ["D_SOD-123", "D_SOD-323"].map(str::to_owned) } else { ["0603", "0805"].map(|size| smd_name(passive.prefix, size)) };
+            names.map(|name| format!("{}:{name}", passive.library)).to_vec()
+        });
         found.extend(ids.into_iter().filter(|id| footprint_exists(manager, id)).map(|id| Alternative { symbol: symbol.to_owned(), footprint: id, reason: "the need names no package, so none was picked".to_owned() }));
     }
-    let other = match symbol {
-        "Device:C" => Some(("Device:C_Polarized", "polarized; the need does not ask for it")),
-        "Device:R" => Some(("Device:R_Small", "the same part drawn smaller")),
-        "Device:LED" => Some(("Device:LED_Small", "the same part drawn smaller")),
-        "Device:L" => Some(("Device:L_Small", "the same part drawn smaller")),
-        "Device:D" => Some(("Device:D_Schottky", "Schottky; the need does not ask for it")),
-        "Switch:SW_Push" => Some(("Switch:SW_Push_Dual", "two contacts; the need does not ask for them")),
-        _ => None,
-    };
-    if let Some((id, reason)) = other.filter(|(id, _)| symbol_exists(manager, id)) {
+    let button = (symbol == "Switch:SW_Push").then_some(("Switch:SW_Push_Dual", "two contacts; the need does not ask for them"));
+    let other = passive.map(|passive| passive.other).or(button);
+    if let Some((id, reason)) = other.filter(|(id, _)| exists(manager, LibraryKind::Symbol, id)) {
         found.push(Alternative { symbol: id.to_owned(), footprint: footprint.to_owned(), reason: reason.to_owned() });
     }
     found.truncate(MAX_ALTERNATIVES);

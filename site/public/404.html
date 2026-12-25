@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Page not found · Kelvin</title>
+    <meta name="robots" content="noindex" />
+    <style>
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        min-height: 100svh;
+        background: #f5f5f7;
+        color: #1b1b1d;
+        text-align: center;
+        font:
+          18px system-ui,
+          sans-serif;
+      }
+      main {
+        width: 100%;
+      }
+      svg {
+        width: 100%;
+        filter: drop-shadow(0 2px 1px #6b381433);
+      }
+      h1 {
+        font-size: clamp(34px, 5vw, 82px);
+        font-weight: 500;
+        letter-spacing: -0.055em;
+        margin: 4vw 0;
+      }
+      a {
+        display: table;
+        margin: 22px auto;
+        color: inherit;
+        text-underline-offset: 5px;
+      }
+      a:first-of-type {
+        background: #1b1b1d;
+        color: white;
+        padding: 14px 27px;
+        border-radius: 60px;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg
+        viewBox="0 0 1100 320"
+        aria-label="404"
+        role="img"
+        fill="none"
+        stroke="#c35921"
+        stroke-width="4"
+        stroke-linejoin="round"
+      >
+        <defs>
+          <path
+            id="wire"
+            d="M-40 196H210L339 43H357V292M211 196H512M450 196V93L500 43H600L650 93V196H589M450 196V246L496 292H604L650 246V196H764L893 43H911V292M764 196H1140"
+          />
+        </defs>
+        <use href="#wire" transform="translate(-10 -10)" />
+        <use href="#wire" />
+        <use href="#wire" transform="translate(10 10)" />
+        <g fill="white">
+          <circle cx="512" cy="196" r="6" />
+          <circle cx="589" cy="196" r="6" />
+          <circle cx="502" cy="186" r="5" />
+          <circle cx="579" cy="186" r="5" />
+          <circle cx="522" cy="206" r="5" />
+          <circle cx="599" cy="206" r="5" />
+        </g>
+      </svg>
+      <h1>Page not found.</h1>
+      <a href="/">Back to Kelvin</a>
+      <a href="/manual/">Open the manual</a>
+    </main>
+  </body>
+</html>

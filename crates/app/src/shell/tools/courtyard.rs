@@ -78,7 +78,7 @@ fn label_of(s: &State, conflicts: &[Conflict], ids: &[Kiid]) -> Option<String> {
     let moved = conflicts.iter().find(|conflict| ids.contains(&conflict.item))?;
     let other_conflict = conflicts.iter().find(|conflict| !ids.contains(&conflict.item))?;
     let (distance, dir) = push_out(outline_box(&moved.outlines)?, outline_box(&other_conflict.outlines)?)?;
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+    let board = s.board()?;
     let other = board.footprints.iter().find(|footprint| footprint.uuid == other_conflict.item)?;
     let reference = other.reference();
     let name = if reference.is_empty() { "another footprint".to_owned() } else { reference.to_owned() };

@@ -65,6 +65,21 @@ pub fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{0B}' | '\u{0C}')
 }
 
+pub fn next_lines<'a>(file: &'a TextFile, line_idx: &mut usize, num_lines: i64) -> Vec<&'a str> {
+    let start = *line_idx;
+    *line_idx += usize::try_from(num_lines).unwrap_or(0).min(file.len().saturating_sub(start));
+    (start..*line_idx).map(|index| file.line(index)).collect()
+}
+
+pub fn skip_block(file: &TextFile, line_idx: &mut usize) {
+    while *line_idx < file.len() {
+        *line_idx += 1;
+        if trim_right(file.line(*line_idx - 1)) == "}" {
+            break;
+        }
+    }
+}
+
 pub fn trim_right(text: &str) -> &str {
     text.trim_end_matches(is_space)
 }
@@ -139,10 +154,8 @@ impl<'a> Tokenizer<'a> {
     }
 
     pub fn next_long(&mut self, value: &mut i64) {
-        if self.has_more_tokens() {
-            if let Some(parsed) = to_long(&self.next_token()) {
-                *value = parsed;
-            }
+        if self.has_more_tokens() && let Some(parsed) = to_long(&self.next_token()) {
+            *value = parsed;
         }
     }
 

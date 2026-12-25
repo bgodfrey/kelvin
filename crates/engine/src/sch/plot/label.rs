@@ -3,10 +3,10 @@
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
-use crate::geom::eda_angle::{ANGLE_90, ANGLE_180, ANGLE_270};
 use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
 use crate::plot::{FillT, Plotter};
+use crate::sch::bounding_box::{directive_shape, global_label_outline};
 use crate::sch::common::EdaText;
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
 use crate::sch::sheet::SheetPin;
@@ -14,12 +14,10 @@ use crate::sch::symbol::Transform;
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
 
-use super::eda_text::{self, effective_text_pen_width, rotate_point};
+use super::eda_text::{self, effective_text_pen_width};
 use super::field::plot_field;
 use super::resolve::FieldOwner;
-use super::{MILS, NetInfo, PlotContext, color4d};
-
-const DIRECTIVE_SYMBOL_SIZE: i32 = 20 * MILS;
+use super::{NetInfo, PlotContext, color4d};
 
 const TEMPLATE_IN_HN: &[i32] = &[6, 0, 0, -1, -1, -2, -1, -2, 1, -1, 1, 0, 0];
 const TEMPLATE_IN_HI: &[i32] = &[6, 0, 0, 1, 1, 2, 1, 2, -1, 1, -1, 0, 0];
@@ -73,15 +71,6 @@ fn text_offset(text: &EdaText, ctx: &PlotContext) -> i32 {
 
 fn label_box_expansion(text: &EdaText, ctx: &PlotContext) -> i32 {
     ki_round(ctx.render.label_size_ratio * text.size.y as f64)
-}
-
-fn rotate_for_spin(point: V2, spin: SpinStyle) -> V2 {
-    match spin {
-        SpinStyle::Left => point,
-        SpinStyle::Up => rotate_point(point, V2::ZERO, ANGLE_270),
-        SpinStyle::Right => rotate_point(point, V2::ZERO, ANGLE_180),
-        SpinStyle::Bottom => rotate_point(point, V2::ZERO, ANGLE_90),
-    }
 }
 
 pub fn label_shown_text(label: &Label, ctx: &PlotContext) -> String {
@@ -143,80 +132,7 @@ fn hier_shape(text: &EdaText, shape: LabelShape) -> Vec<V2> {
 }
 
 fn global_shape(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {
-    let text = &label.text;
-    let margin = label_box_expansion(text, ctx);
-    let half_size = text.size.y / 2 + margin;
-    let line_width = label_pen_width(label, ctx);
-    let symb_len = text_box.width() as i32 + 2 * margin;
-    let x = symb_len + line_width + 3;
-    let y = half_size + line_width + 3;
-    let mut points = vec![V2::new(0, 0), V2::new(0, -y), V2::new(-x, -y), V2::new(-x, 0), V2::new(-x, y), V2::new(0, y)];
-    let mut x_offset = 0;
-    match label.shape {
-        LabelShape::Input => {
-            x_offset = -half_size;
-            points[0].x += half_size;
-        }
-        LabelShape::Output => points[3].x -= half_size,
-        LabelShape::Bidi | LabelShape::TriState => {
-            x_offset = -half_size;
-            points[0].x += half_size;
-            points[3].x -= half_size;
-        }
-        _ => {}
-    }
-    let spin = spin_style(text);
-    let mut points: Vec<V2> = points.into_iter().map(|mut point| {
-        point.x += x_offset;
-        rotate_for_spin(point, spin) + text.pos
-    }).collect();
-    points.push(points[0]);
-    points
-}
-
-fn directive_shape(label: &Label) -> Vec<V2> {
-    let pin_length = label.pin_length;
-    let mut symbol_size = DIRECTIVE_SYMBOL_SIZE;
-    let points = match label.shape {
-        LabelShape::Dot | LabelShape::Round => {
-            if label.shape == LabelShape::Dot {
-                symbol_size = ki_round(symbol_size as f64 * 0.7);
-            }
-            vec![
-                V2::new(0, 0),
-                V2::new(0, pin_length - symbol_size),
-                V2::new(0, pin_length),
-                V2::new(-DIRECTIVE_SYMBOL_SIZE, pin_length),
-                V2::new(0, pin_length),
-                V2::new(DIRECTIVE_SYMBOL_SIZE, pin_length + symbol_size),
-            ]
-        }
-        LabelShape::Diamond => vec![
-            V2::new(0, 0),
-            V2::new(0, pin_length - symbol_size),
-            V2::new(-2 * DIRECTIVE_SYMBOL_SIZE, pin_length),
-            V2::new(0, pin_length + symbol_size),
-            V2::new(2 * DIRECTIVE_SYMBOL_SIZE, pin_length),
-            V2::new(0, pin_length - symbol_size),
-            V2::new(0, 0),
-        ],
-        LabelShape::Rectangle => {
-            symbol_size = ki_round(symbol_size as f64 * 0.8);
-            vec![
-                V2::new(0, 0),
-                V2::new(0, pin_length - symbol_size),
-                V2::new(-2 * symbol_size, pin_length - symbol_size),
-                V2::new(-2 * symbol_size, pin_length + symbol_size),
-                V2::new(2 * symbol_size, pin_length + symbol_size),
-                V2::new(2 * symbol_size, pin_length - symbol_size),
-                V2::new(0, pin_length - symbol_size),
-                V2::new(0, 0),
-            ]
-        }
-        _ => Vec::new(),
-    };
-    let spin = spin_style(&label.text);
-    points.into_iter().map(|point| rotate_for_spin(point, spin) + label.text.pos).collect()
+    global_label_outline(label, text_box.width() as i32, label_box_expansion(&label.text, ctx), label_pen_width(label, ctx))
 }
 
 pub fn label_shape_points(label: &Label, text_box: Box2I, ctx: &PlotContext) -> Vec<V2> {

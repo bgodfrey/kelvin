@@ -725,14 +725,9 @@ pub fn view(s: &State, p: &Preferences, window: [f32; 2]) -> El {
         key: "preferences",
         scrim: "preferences-scrim",
         content: "preferences-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: dialog_shell::Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(if p.grid_form.is_some() { State::grid_form_cancel } else { State::close_preferences }),
+        ..crate::dialogs::sheet_spec(TITLE, if p.grid_form.is_some() { State::grid_form_cancel } else { State::close_preferences })
     };
     if let Some(form) = &p.grid_form {
         let label = if form.editing.is_some() { "Update grid" } else { "Add grid" };

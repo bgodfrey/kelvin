@@ -84,7 +84,7 @@ pub(super) fn board_of(s: &State) -> Option<&Board> {
     if s.ui.view != View::Board {
         return None;
     }
-    s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board)
+    s.board()
 }
 
 pub(super) fn parts(s: &State) -> Vec<Part> {

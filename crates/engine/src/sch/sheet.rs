@@ -107,10 +107,6 @@ impl Sheet {
         self.instances.iter().find(|instance| &instance.path == parent_path).map_or("", |instance| instance.page_number.as_str())
     }
 
-    pub fn root_instance(&self) -> Option<&SheetInstance> {
-        self.instances.iter().find(|instance| instance.path.0.is_empty())
-    }
-
     pub fn new_pin(&self, name: &str) -> SheetPin {
         let mut pin = SheetPin { text: EdaText::new(name), shape: LabelShape::Input, side: SheetSide::Left, uuid: Kiid::random() };
         pin.text.multiline = false;

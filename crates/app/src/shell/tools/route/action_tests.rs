@@ -7,8 +7,7 @@ use crate::test_ref::pic_project as pic_path;
 
 fn board() -> State {
     let path = Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.ui.view = crate::shell::View::Board;
     s
 }
@@ -20,7 +19,7 @@ fn breaking_a_locked_track_asks_first_and_the_confirmation_breaks_it_in_one_undo
     let track = first_long_track(&s).expect("the board has a long horizontal track");
     s.engine_apply(Call { command: "board_item.lock".into(), args: json!({ "ids": [track.to_string()], "mode": "lock" }) }).unwrap();
     s.set_selection(HashSet::from([track]));
-    let middle = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| {
+    let middle = s.board().and_then(|board| {
         board.tracks.iter().find_map(|t| match t {
             BoardTrack::Track(t) if t.uuid == track => Some(V2::new((t.start.x + t.end.x) / 2, t.start.y)),
             _ => None,

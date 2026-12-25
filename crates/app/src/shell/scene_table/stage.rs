@@ -41,12 +41,12 @@ fn two_plugins(s: &mut State) {
 pub fn set_image_width_60mm(s: &mut State, png: &[u8]) {
     let header = kelvin_engine::drawing_sheet::PngHeader::read(png).expect("the reference image is a PNG");
     let scale = 60_000_000.0 * f64::from(header.ppi) / (25_400_000.0 * f64::from(header.width));
-    let image = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.drawings.iter().rev().find_map(|drawing| match drawing {
+    let image = s.board().and_then(|board| board.drawings.iter().rev().find_map(|drawing| match drawing {
         kelvin_engine::pcb::item::Drawing::ReferenceImage(image) => Some(image.uuid),
         _ => None,
     }));
     if let Some(id) = image {
-        s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": scale }) });
+        s.run_command("image.edit", serde_json::json!({ "ids": [id.to_string()], "scale": scale }));
     }
 }
 
@@ -91,20 +91,18 @@ pub fn plugins_run(s: &mut State) {
 
 pub fn dogbone_corners_no_slots(s: &mut State) {
     dogbone_corners(s);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.toggle("add_slots", false);
-    }
-    palette::form::check(s);
+    });
 }
 
 pub fn reference_image_carry(s: &mut State) {
     s.ui.view = View::Board;
     let (file, png) = reference_picture();
     tools::draw_action(s, Action::DrawReferenceImage);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.fill("file", &file);
-    }
-    palette::form::check(s);
+    });
     palette::form::apply(s);
     set_image_width_60mm(s, &png);
     tools::moved(s, [720.0, 420.0], &mut Tx::default());
@@ -113,7 +111,7 @@ pub fn reference_image_carry(s: &mut State) {
 pub fn reference_image_point_editor(s: &mut State) {
     s.set_view(View::Board);
     let (file, png) = reference_picture();
-    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": file }) });
+    s.run_command("board.add_reference_image", serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": file }));
     let image = s.last_added.first().copied();
     set_image_width_60mm(s, &png);
     s.set_selection(image.into_iter().collect());
@@ -138,7 +136,7 @@ fn reference_picture() -> (String, Vec<u8>) {
 }
 
 fn select_board_outline(s: &mut State) {
-    let ids = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board.drawings.iter().filter_map(|drawing| match drawing {
+    let ids = s.board().map(|board| board.drawings.iter().filter_map(|drawing| match drawing {
         kelvin_engine::pcb::item::Drawing::Shape(shape) if shape.layer == kelvin_engine::pcb::layer::EDGE_CUTS => Some(shape.uuid),
         _ => None,
     }).collect()).unwrap_or_default();
@@ -152,10 +150,10 @@ pub fn dogbone_corners(s: &mut State) {
 
 pub fn pad_backdrill(s: &mut State) {
     s.set_view(View::Board);
-    let pad = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.attribute == kelvin_engine::pcb::pad::PadAttrib::Pth && pad.padstack.drill.shape != kelvin_engine::pcb::padstack::DrillShape::Oblong).map(|pad| pad.uuid));
+    let pad = s.board().and_then(|board| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.attribute == kelvin_engine::pcb::pad::PadAttrib::Pth && pad.padstack.drill.shape != kelvin_engine::pcb::padstack::DrillShape::Oblong).map(|pad| pad.uuid));
     s.set_selection(pad.into_iter().collect());
     s.item_action(model::ItemAction::PadProperties);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         let changed = form.dialog.map(|dialog| dialog.changed);
         form.choose("backdrill", "both");
         changed.map(|changed| changed(form, "backdrill"));
@@ -164,8 +162,7 @@ pub fn pad_backdrill(s: &mut State) {
         form.choose("top_post_machining", "counterbore");
         form.fill("top_post_machining_size", "1.8");
         form.fill("top_post_machining_depth", "0.3");
-    }
-    palette::form::check(s);
+    });
 }
 
 pub fn item_colors_own(s: &mut State) {
@@ -243,7 +240,7 @@ pub fn gerber_page_both(s: &mut State) {
 pub fn select_connection_pins(s: &mut State) {
     s.set_view(View::Schematic);
     let (wires, pins): (Vec<Kiid>, HashSet<Kiid>) = {
-        let Some(schematic) = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()) else { return };
+        let Some(schematic) = s.schematic() else { return };
         let screen = s.sheets.as_ref().expect("sheets").screen(schematic);
         let wires = screen.items.iter().filter_map(|item| match item { kelvin_engine::sch::screen::SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Wire => Some(item.uuid()), _ => None }).collect();
         let pins = screen.items.iter().filter_map(|item| match item { kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| pin.uuid)), _ => None }).flatten().collect();
@@ -263,13 +260,13 @@ pub fn board_group_entered(s: &mut State) {
     s.set_view(View::Board);
     let mut ids = Vec::new();
     for (y, width) in [(90_000_000_i64, 250_000_i64), (93_000_000, 400_000)] {
-        s.engine_call(Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }) });
+        s.run_command("board.add_track", json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }));
         ids.extend(std::mem::take(&mut s.last_added));
     }
     let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
-    s.engine_call(Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    s.run_command("board_item.group", json!({ "ids": ids }));
     let group = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups.last().map(|group| group.uuid));
-    s.engine_call(Call { command: "board_group.set".into(), args: json!({ "id": group.map(|id| id.to_string()), "name": "Power stage" }) });
+    s.run_command("board_group.set", json!({ "id": group.map(|id| id.to_string()), "name": "Power stage" }));
     s.set_selection(group.into_iter().collect());
     s.run(Action::GroupEnter);
     s.zoom_to_selection(false);
@@ -322,11 +319,8 @@ pub fn nets_scene(s: &mut State) {
 
 pub fn move_ratsnest_scene(s: &mut State) {
     s.ui.view = View::Board;
-    s.engine_call(Call { command: "board.delete_items".into(), args: json!({ "tracks": true, "zones": true }) });
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    s.run_command("board.delete_items", json!({ "tracks": true, "zones": true }));
+    s.await_connected();
     s.ui.toasts.clear();
     tools::courtyard_scene(s);
 }
@@ -423,10 +417,7 @@ pub fn pcm_repositories(s: &mut State) {
 
 pub fn move_track_ratsnest_scene(s: &mut State) {
     s.ui.view = View::Board;
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    s.await_connected();
     let Some(board) = s.engine.as_ref().map(|e| e.design().pcb()) else { return };
     let Some((track, from)) = board.tracks.iter().find_map(|track| if let kelvin_engine::pcb::track::BoardTrack::Track(t) = track { (t.net > 0 && t.mid.is_none() && (t.end - t.start).x.abs() > 2_000_000).then_some((t.uuid, t.start)) } else { None }) else { return };
     let away = from + V2::new(-14_000_000, 10_000_000);
@@ -442,10 +433,10 @@ pub fn move_track_ratsnest_scene(s: &mut State) {
 pub fn propose_move(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
     let Some((reference, id)) = s.doc.components.iter().find_map(|c| c.symbols.iter().find(|r| r.sheet == current).map(|r| (c.reference.clone(), r.id))) else { return };
-    s.agents.sessions.push((1, "Agent".into(), 0.0));
+    s.agents.seat(1, "Agent");
     let (reply, _) = std::sync::mpsc::channel();
     let asked = Call { command: "item.move".into(), args: json!({ "ids": [reference], "dx": 2.54 }) };
-    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], Some(vec![asked]), None, reply);
+    s.propose(1, vec![Call { command: "item.move".into(), args: json!({ "ids": [id.to_string()], "dx": 2_540_000 }) }], Some(vec![asked]), None, reply.into());
     s.agent_status("item move".into());
 }
 
@@ -499,7 +490,7 @@ pub fn gerber_empty(s: &mut State) {
 pub fn footprint_wizard_scene(s: &mut State, second_page: bool) {
     s.show_footprint_editor();
     s.run(Action::Command("pcbnew.ModuleEditor.createFootprint"));
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.choose("wizard", "QFN");
         if let Some(dialog) = form.dialog {
             (dialog.changed)(form, "wizard");
@@ -507,8 +498,7 @@ pub fn footprint_wizard_scene(s: &mut State, second_page: bool) {
         if second_page {
             form.fill("page", "1");
         }
-    }
-    palette::form::check(s);
+    });
 }
 
 pub(super) fn turned_3d(s: &mut State, actions: &[Action]) {
@@ -553,10 +543,9 @@ pub fn palette(s: &mut State) {
 
 pub fn position_relative(s: &mut State) {
     dialog_scene(s, Action::PositionRelative, &[("x", "2.54"), ("y", "-1"), ("reference_x", "100"), ("reference_y", "80")], &[]);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.choose("reference", "point");
-    }
-    palette::form::check(s);
+    });
 }
 
 pub(super) fn panel_disclosures(s: &mut State, tab: layers_panel::appearance::Tab, all: bool) {

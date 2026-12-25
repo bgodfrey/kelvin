@@ -3,13 +3,12 @@
 use crate::core::FileArg;
 use std::path::Path;
 
-use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
-use crate::pcb::embedded::{EmbeddedFile, add_file};
+use crate::pcb::embedded::add_file;
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::pcb_embedded::type_of_extension;
+use super::super::pcb_embedded::{extract_file, read_file};
 use super::super::{CommandError, Engine};
 use super::{footprint_document, modify_footprint};
 
@@ -64,15 +63,7 @@ fn set_embedded_fonts(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 
 fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
-    let given = Path::new(args.text("file"));
-    let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
-    let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
-    let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
-    let file = EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash };
+    let file = read_file(commit.design(), args.text("file"))?;
     modify_footprint(commit, doc, |footprint| {
         add_file(&mut footprint.embedded_files, file);
         Ok(())
@@ -91,9 +82,6 @@ fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandE
 impl Engine {
     pub fn extract_footprint_embedded_file(&self, document: &str, name: &str, path: &Path) -> Result<(), String> {
         let doc = footprint_document(&self.design, document).map_err(|error| error.to_string())?;
-        let file = self.design.footprint(doc).embedded_files.get(name).ok_or_else(|| format!("The footprint has no embedded file '{name}'."))?;
-        let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
-            .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
-        crate::atomic_file::write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+        extract_file(&self.design.footprint(doc).embedded_files, "footprint", name, path)
     }
 }

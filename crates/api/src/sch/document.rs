@@ -109,7 +109,7 @@ fn set_settings(engine: &mut Engine, client: &str, screen: usize, mut args: Valu
 pub(super) fn get_page(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<ct::PageSettings, ApiResponseStatus> {
     let page = engine.design().screen_settings(asked_screen(engine, document)?).page;
     let sheet = engine.project.as_ref().map(|project| project.file.schematic_drawing_sheet_file()).unwrap_or_default();
-    Ok(page::message(page.kind.name(), (page.width_mils, page.height_mils), page.portrait, sheet))
+    Ok(page::message(page.type_as_string(), (page.width_mils, page.height_mils), page.portrait, sheet))
 }
 
 pub(super) fn set_page(engine: &mut Engine, client: &str, request: &cmd::SetPageSettings) -> Result<ct::PageSettings, ApiResponseStatus> {

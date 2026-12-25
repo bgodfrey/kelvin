@@ -9,7 +9,7 @@ use super::Active;
 use crate::shell::palette::form::Creating;
 
 fn selected_net(s: &State) -> Option<i32> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, b)| b)?;
+    let board = s.board()?;
     s.selected.iter().find_map(|id| match board.tracks.iter().find(|t| t.uuid() == *id)? {
         BoardTrack::Track(t) => Some(t.net),
         BoardTrack::Via(v) => Some(v.net),

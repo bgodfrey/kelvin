@@ -25,10 +25,6 @@ impl Coming {
             thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         })
     }
-
-    pub(super) fn ready(&self) -> bool {
-        self.tables.get().is_some() || self.thread.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(JoinHandle::is_finished)
-    }
 }
 
 pub(super) fn spawn_pick_fill(board: &Arc<Board>, tables: &Tables, stopped: Arc<AtomicBool>) {

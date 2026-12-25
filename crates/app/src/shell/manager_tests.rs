@@ -31,24 +31,22 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
     git(&source, &["add", "-A"]);
     git(&source, &["commit", "-q", "-m", "first"]);
     let place = crate::test_ref::scratch("place");
-    let mut s = State::blank();
-    s.run(Action::CloneProject);
-    s.manager.folder = rune::TextEdit::new(place.display().to_string());
-    s.manager.cloning.url = rune::TextEdit::new(source.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
-    s.manager.cloning.kind = Some(2);
-    s.manager.cloning.name = rune::TextEdit::new("amp-clone");
-    crate::project_manager::repository::start(&mut s);
+    let clone = || {
+        let mut s = State::blank();
+        s.run(Action::CloneProject);
+        s.manager.folder = rune::TextEdit::new(place.display().to_string());
+        s.manager.cloning.url = rune::TextEdit::new(source.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
+        s.manager.cloning.kind = Some(2);
+        s.manager.cloning.name = rune::TextEdit::new("amp-clone");
+        crate::project_manager::repository::start(&mut s);
+        s
+    };
+    let s = clone();
     assert_eq!(s.manager.cloning.error, None);
     assert_eq!(s.manager.project(), Some(place.join("amp-clone").join("boards").join("amp").join("amp.kicad_pro").as_path()));
     assert!(place.join("amp-clone").join("boards").join("amp").join("amp.kicad_pro").is_file());
 
-    let mut s = State::blank();
-    s.run(Action::CloneProject);
-    s.manager.folder = rune::TextEdit::new(place.display().to_string());
-    s.manager.cloning.url = rune::TextEdit::new(source.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
-    s.manager.cloning.kind = Some(2);
-    s.manager.cloning.name = rune::TextEdit::new("amp-clone");
-    crate::project_manager::repository::start(&mut s);
+    let mut s = clone();
     assert_eq!(s.manager.cloning.error.as_deref(), Some("The selected folder is not empty. Choose an empty folder."));
     assert!(s.manager.project().is_none());
 

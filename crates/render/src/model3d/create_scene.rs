@@ -378,6 +378,7 @@ pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMa
         return models;
     }
     let material_mode = MaterialMode::from_setting(render.render_material_mode);
+    cache.load_embedded(&adapter.board);
     for footprint in &adapter.board.footprints {
         let footprint_base_path = cache.footprint_library_path(footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {

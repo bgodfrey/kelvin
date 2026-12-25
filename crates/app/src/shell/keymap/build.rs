@@ -26,7 +26,7 @@ impl Keymap {
                     keys = keys.on(KeyPlatform::Mac, "none");
                 }
                 let keys = platform::mac_keys(action, keys);
-                Binding { action, id, command: command_of(id), name, group, scope, keys }
+                Binding { action, id, name, group, scope, keys }
             })
             .chain(super::super::plan::bindings())
             .collect();

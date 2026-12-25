@@ -14,6 +14,14 @@ pub(super) fn stroke(model_nm: f32, scale: f32) -> f32 {
     (model_nm * scale).max(PREVIEW_OUTLINE)
 }
 
+pub(super) fn preview_and_cross(s: &State, preview: Shape, [x, y]: [f32; 2]) -> Vec<El> {
+    const ARM: f32 = 9.0;
+    let ink = s.theme.c.accent;
+    let cross = Shape::new().line([x - ARM, y], [x + ARM, y], 1.0, LineCap::Butt, ink).line([x, y - ARM], [x, y + ARM], 1.0, LineCap::Butt, ink);
+    let over_the_canvas = |shape: Shape, key: &'static str| canvas(shape).key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    vec![over_the_canvas(preview, "draw-preview"), over_the_canvas(cross, "draw-cursor")]
+}
+
 pub fn dashed(shape: Shape, points: &[[f32; 2]], closed: bool, width: f32, color: rune::Color) -> Shape {
     const DASH: f32 = 8.0;
     let segments: Vec<([f32; 2], [f32; 2])> = if closed && points.len() > 2 {

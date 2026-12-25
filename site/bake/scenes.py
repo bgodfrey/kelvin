@@ -327,29 +327,31 @@ def palette():
 
 
 def everything():
-    s = Slab('everything', 1600, 860)
-    T0 = 0.4
-    names = [COPY['everything']['native']] + COPY['everything']['importers']
-    n = len(names)
-    mid = (n - 1) / 2
-    YC, CHIP, PITCH = 540.0, 1150.0, 42
+    s = Slab('everything', 1200, 800, scale=2.2)
     ends = []
-    for i in range(n):
-        y = YC + (i - mid) * PITCH
-        yb = YC + (i - mid) * 7
-        s.rrect(120, y - 11, 34, 22, 4, t0=0.0, grp=2)
-        X = 420 + abs(i - mid) * 18
-        t0 = T0 + abs(i - mid) * 0.05
-        s.circle((330, y), 7, t0=t0, grp=1)
-        d = min(14.0, abs(yb - y))
-        sg = 1 if yb > y else -1
-        pts = [(330, y), (X, y)] + ([(X, yb - sg * d), (X + d, yb)] if d else []) + [(CHIP + 6, yb)]
-        ends.append(s.track(pts, w=4.6, t0=t0, speed=760.0, grp=1, r=6))
-    s.rrect(CHIP, YC - 80, 300, 160, 18, t0=max(ends) - 0.1, grp=1)
-    for x, lag in zip(FEED_X, FEED_B):
-        s.rail([(x, -12), (x, 150)], w=W8, r=0, lag=lag)
-        s.rrect(x - 5.5, 146, 11, 30, 3)
-    s.finish({'t0': T0, 'end': max(ends) + 0.4, 'y0': YC - mid * PITCH, 'view': [870, 540, 1240]})
+
+    def pair(span, points, start, speed, width):
+        for side in (0, 1):
+            route = [(span - x if side else x, y) for x, y in points]
+            s.circle(route[0], width * 1.75, t0=start, grp=1)
+            finish = s.track(route, w=width, t0=start, speed=speed, grp=1, r=width * 2.25)
+            s.circle(route[-1], width * 1.4, t0=finish, grp=1)
+            ends.append(finish)
+
+    for i in range(-3, 4):
+        outside = 350 + i * 100
+        inside = 350 + i * 18
+        knee = 152 - 34 * abs(i)
+        points = [(18, outside), (knee, outside), (knee + abs(outside - inside), inside), (330, inside)]
+        pair(960, points, .16 + .075 * abs(i), 530, 4.6)
+    s.wordmark(359, 325, 242, t0=.83, speed=410, grp=1)
+    with s.at(1020, 0):
+        for i in range(7):
+            y = 150 + 100 * i
+            x = 27 + 9 * i
+            pair(180, [(8, y), (x - 10, y), (x, y - 10), (x, 76)], .12 + .06 * (6 - i), 680, 2.9)
+    s.wordmark(1026, 18, 168, t0=.92, speed=295, grp=1)
+    s.finish({'end': max(ends) + .42, 'view': [480, 350, 960], 'compact': [1110, 400, 180]})
 
 
 def opensrc():

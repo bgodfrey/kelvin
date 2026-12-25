@@ -68,13 +68,6 @@ impl Zones {
         }
     }
 
-    #[cfg(test)]
-    pub fn set_for_test(&mut self, clearance: &str, orientation: &str, hatched: bool) {
-        self.clearance.edit = rune::TextEdit::new(clearance);
-        self.orientation.edit = rune::TextEdit::new(orientation);
-        self.hatched = hatched;
-    }
-
     pub fn put(&self, out: &mut Map<String, Value>, units: EdaUnits) -> Result<(), (String, String)> {
         let length = |field: &str, length: &Length| required(length, units, field).map(|value| json!(value));
         out.insert("zone_fill_mode".into(), json!(i64::from(self.hatched)));

@@ -9,14 +9,13 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::track::BoardTrack;
 
 use super::CommandError;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_delete::modify_footprint;
+use super::pcb_edit::set_track_net;
 
 const CONNECTED_PADS_DOC: &str = "What to do with the pads outside the list that connect to a swapped pad on its old \
      net, as KiCad asks: ignore leaves their nets, swap gives them the new net. ask refuses and names them when \
@@ -59,13 +58,6 @@ pub(super) const SWAP_GATE_NETS: CommandDef = CommandDef {
 };
 
 type PadAt = (usize, usize);
-
-fn board<'c>(commit: &'c Commit<'_>) -> Result<&'c Board, CommandError> {
-    match &commit.design().board {
-        Some((_, board)) => Ok(board),
-        None => Err(CommandError::Refused("the project has no board".to_string())),
-    }
-}
 
 fn find_pad(board: &Board, id: Kiid) -> Result<PadAt, CommandError> {
     board
@@ -140,8 +132,8 @@ fn include_connected_pads(args: &Args, board: &Board, pads: &[PadAt], title: &st
 }
 
 fn swap_nets(commit: &mut Commit, args: &Args, title: &str, moves: &[(PadAt, i32, i32)]) -> Result<(), CommandError> {
-    let board = board(commit)?;
-    let data = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    let board = commit.design().loaded_board()?;
+    let data = commit.design().open_connectivity()?;
     let swapped: HashSet<PadAt> = moves.iter().map(|&(pad, _, _)| pad).collect();
     let mut item_new_nets: BTreeMap<ItemRef, i32> = BTreeMap::new();
     let mut unselected: Vec<PadAt> = Vec::new();
@@ -176,27 +168,21 @@ fn swap_nets(commit: &mut Commit, args: &Args, title: &str, moves: &[(PadAt, i32
     let footprints: Vec<(Kiid, Vec<(usize, i32)>)> =
         pad_nets.into_iter().map(|(footprint, nets)| (board.footprints[footprint].uuid, nets)).collect();
     for (id, nets) in footprints {
-        commit.modify(DocId::Board, id, |slot| {
-            if let Item::Board(BoardItem::Footprint(footprint)) = slot {
-                for (pad, net) in nets {
-                    footprint.pads[pad].net = net;
-                }
+        modify_footprint(commit, id, |footprint| {
+            for (pad, net) in nets {
+                footprint.pads[pad].net = net;
             }
         })?;
     }
     for (id, net) in track_nets {
-        commit.modify(DocId::Board, id, |slot| match slot {
-            Item::Board(BoardItem::Track(BoardTrack::Track(track))) => track.net = net,
-            Item::Board(BoardItem::Track(BoardTrack::Via(via))) => via.net = net,
-            _ => {}
-        })?;
+        set_track_net(commit, id, net)?;
     }
     commit.output(json!({ "changed": true }));
     Ok(())
 }
 
 fn swap_pad_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let board = board(commit)?;
+    let board = commit.design().loaded_board()?;
     let pads = args.ids("ids").iter().map(|&id| find_pad(board, id)).collect::<Result<Vec<PadAt>, _>>()?;
     if pads.len() < 2 {
         return Err(CommandError::argument("ids", "Swap Pad Nets needs two or more pads".to_string()));
@@ -219,7 +205,7 @@ fn find_pad_by_number(footprint: &Footprint, number: &str) -> Option<usize> {
 }
 
 fn swap_gate_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let board = board(commit)?;
+    let board = commit.design().loaded_board()?;
     let one_footprint = "Gate swapping must be performed on pads within one multi-gate footprint.";
     let pads = args.ids("ids").iter().map(|&id| find_pad(board, id)).collect::<Result<Vec<PadAt>, _>>()?;
     let Some(&(index, _)) = pads.first() else { return Err(gate_error(one_footprint)) };

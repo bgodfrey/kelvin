@@ -9,7 +9,7 @@ use rune::{Cursor, El, Key, KeyEvent, LineCap, ScrollSpec, Shape, TextEdit, Tx, 
 use rune_kit::{SegmentedControl, glyphs};
 use serde_json::{Value, json};
 
-use super::super::chrome::{Cut, self, Weight, panel};
+use super::super::chrome::{self, Weight, panel};
 use super::super::tools::{editor, screen};
 use super::super::{State, View, inspector, parts};
 use crate::theme::{Colors, motion, radius, space, step, text as ty};
@@ -190,7 +190,7 @@ impl State {
         assembly.chosen = at;
         assembly.only = only;
         let found: Vec<Kiid> = assembly.focus().iter().map(|placed| placed.footprint).collect();
-        let area = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+        let area = self.board().and_then(|board| {
             let boxes = board.footprints.iter().filter(|footprint| found.contains(&footprint.uuid)).filter_map(|footprint| footprint_bbox(board, footprint, false));
             boxes.reduce(|mut all, next| {
                 all.merge(&next);

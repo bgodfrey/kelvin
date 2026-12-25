@@ -10,12 +10,12 @@ use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode};
 use crate::pcb::trigo::EdaAngle;
 
+use crate::core::pcb_edit::set_given;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::pcb_delete::modify_footprint;
 use super::pcb_zone_edit::{ZONE_OVERRIDES, zone_connection};
-use super::pcb_item::BoardItem;
 use super::pcb_pad_primitives;
 use super::pcb_transform::reverse_pad_of_back_footprint;
 use super::{CommandError, bad};
@@ -194,23 +194,15 @@ impl Edit<'_> {
         if let Some(choice) = args.opt_text("hole_shape") {
             pad.padstack.drill.shape = if choice == "round" { DrillShape::Circle } else { DrillShape::Oblong };
         }
-        if let Some(x) = length(args, "hole_x")? {
-            hole.x = x;
-        }
-        if let Some(y) = length(args, "hole_y")? {
-            hole.y = y;
-        }
+        set_given(&mut hole.x, length(args, "hole_x")?);
+        set_given(&mut hole.y, length(args, "hole_y")?);
         if pad.padstack.drill.shape == DrillShape::Circle {
             hole.y = hole.x;
         }
         pad.padstack.drill.size = hole;
         let size = self.shape(pad, layer, args)?;
-        if let Some(length) = length(args, "pad_to_die_length")? {
-            pad.pad_to_die_length = length;
-        }
-        if let Some(delay) = length(args, "pad_to_die_delay")? {
-            pad.pad_to_die_delay = delay;
-        }
+        set_given(&mut pad.pad_to_die_length, length(args, "pad_to_die_length")?);
+        set_given(&mut pad.pad_to_die_delay, length(args, "pad_to_die_delay")?);
         if let Some(kind) = args.opt_text("fabrication_property") {
             pad.property = match kind {
                 "bga" => PadProp::Bga,
@@ -267,15 +259,9 @@ impl Edit<'_> {
         }
         {
             let props = pad.padstack.copper_layer_mut(F_CU);
-            if let Some(value) = nullable(args, "clearance")? {
-                props.clearance = value;
-            }
-            if let Some(value) = nullable(args, "thermal_gap")? {
-                props.thermal_gap = value;
-            }
-            if let Some(value) = nullable(args, "spoke_width")? {
-                props.thermal_spoke_width = value;
-            }
+            set_given(&mut props.clearance, nullable(args, "clearance")?);
+            set_given(&mut props.thermal_gap, nullable(args, "thermal_gap")?);
+            set_given(&mut props.thermal_spoke_width, nullable(args, "spoke_width")?);
             if let Some(angle) = args.opt_number("spoke_angle") {
                 props.thermal_spoke_angle = Some(EdaAngle(angle));
             }
@@ -343,12 +329,8 @@ impl Edit<'_> {
             pad.padstack.copper_layer_mut(layer).custom_shapes.clear();
         }
         let mut size = pad.size(layer);
-        if let Some(x) = length(args, "size_x")? {
-            size.x = x;
-        }
-        if let Some(y) = length(args, "size_y")? {
-            size.y = y;
-        }
+        set_given(&mut size.x, length(args, "size_x")?);
+        set_given(&mut size.y, length(args, "size_y")?);
         let circular = shape == PadShape::Circle || (shape == PadShape::Custom && pad.padstack.copper_layer(layer).shape.anchor_shape == PadShape::Circle);
         if circular {
             size.y = size.x;
@@ -365,12 +347,8 @@ impl Edit<'_> {
             delta = V2::default();
         }
         let mut offset = pad.padstack.copper_layer(layer).shape.offset;
-        if let Some(x) = length(args, "offset_x")? {
-            offset.x = x;
-        }
-        if let Some(y) = length(args, "offset_y")? {
-            offset.y = y;
-        }
+        set_given(&mut offset.x, length(args, "offset_x")?);
+        set_given(&mut offset.y, length(args, "offset_y")?);
         let corner = percent(args, "corner_ratio");
         let chamfer = percent(args, "chamfer_ratio");
         for (name, value) in [("corner_ratio", corner), ("chamfer_ratio", chamfer)] {
@@ -385,13 +363,9 @@ impl Edit<'_> {
             props.trapezoid_delta_size = delta;
             props.offset = offset;
             if shape == PadShape::RoundRect {
-                if let Some(ratio) = corner {
-                    props.round_rect_radius_ratio = ratio;
-                }
+                set_given(&mut props.round_rect_radius_ratio, corner);
             } else if shape == PadShape::ChamferedRect {
-                if let Some(ratio) = chamfer {
-                    props.chamfered_rect_ratio = ratio;
-                }
+                set_given(&mut props.chamfered_rect_ratio, chamfer);
                 props.round_rect_radius_ratio = match (shape_choice, corner) {
                     (Some("chamfered"), _) => 0.0,
                     (_, Some(ratio)) => ratio,
@@ -486,33 +460,17 @@ impl Edit<'_> {
     fn teardrop(&self, pad: &mut Pad) -> Result<(), CommandError> {
         let args = self.args;
         let params = &mut pad.teardrop;
-        if let Some(on) = args.opt_bool("teardrops") {
-            params.enabled = on;
-        }
+        set_given(&mut params.enabled, args.opt_bool("teardrops"));
         if let Some(prefer) = args.opt_bool("teardrop_prefer_zone_connection") {
             params.on_pads_in_zones = !prefer;
         }
-        if let Some(two) = args.opt_bool("teardrop_allow_two_tracks") {
-            params.allow_two_tracks = two;
-        }
-        if let Some(ratio) = percent(args, "teardrop_width_to_size_filter_percent") {
-            params.filter_ratio = ratio;
-        }
-        if let Some(ratio) = percent(args, "teardrop_length_percent") {
-            params.best_length_ratio = ratio;
-        }
-        if let Some(max) = length(args, "teardrop_max_length")? {
-            params.max_len = max;
-        }
-        if let Some(ratio) = percent(args, "teardrop_width_percent") {
-            params.best_width_ratio = ratio;
-        }
-        if let Some(max) = length(args, "teardrop_max_width")? {
-            params.max_width = max;
-        }
-        if let Some(curved) = args.opt_bool("teardrop_curved_edges") {
-            params.curved_edges = curved;
-        }
+        set_given(&mut params.allow_two_tracks, args.opt_bool("teardrop_allow_two_tracks"));
+        set_given(&mut params.filter_ratio, percent(args, "teardrop_width_to_size_filter_percent"));
+        set_given(&mut params.best_length_ratio, percent(args, "teardrop_length_percent"));
+        set_given(&mut params.max_len, length(args, "teardrop_max_length")?);
+        set_given(&mut params.best_width_ratio, percent(args, "teardrop_width_percent"));
+        set_given(&mut params.max_width, length(args, "teardrop_max_width")?);
+        set_given(&mut params.curved_edges, args.opt_bool("teardrop_curved_edges"));
         Ok(())
     }
 
@@ -576,10 +534,8 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         }
     }
     for (footprint, index, pad) in changed {
-        commit.modify(DocId::Board, footprint, |slot| {
-            if let Item::Board(BoardItem::Footprint(footprint)) = slot {
-                footprint.pads[index] = pad;
-            }
+        modify_footprint(commit, footprint, |footprint| {
+            footprint.pads[index] = pad;
         })?;
     }
     Ok(())

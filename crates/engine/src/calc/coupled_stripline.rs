@@ -105,11 +105,7 @@ impl CoupledStripline {
     }
 
     fn output(&self, synthesis: bool) -> CoupledStriplineOutput {
-        let (hi, lo) = if synthesis {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis);
         CoupledStriplineOutput {
             z0_even_ohm: self.z0_e,
             z0_odd_ohm: self.z0_o,

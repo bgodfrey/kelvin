@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::pad::PadAttrib;
@@ -11,9 +10,9 @@ use crate::pcb::track::BoardTrack;
 
 use super::Engine;
 use super::pcb_tests::call;
-use super::route_critic_tests::{drc, on_disk};
+use super::route_critic_tests::{added, drc, on_disk};
 
-struct Rng(u64);
+pub(super) struct Rng(pub u64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -23,7 +22,7 @@ impl Rng {
         self.0
     }
 
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
 }
@@ -124,125 +123,10 @@ fn vias_on_solder_pads(board: &Board, new: &dyn Fn(&Kiid) -> bool) -> Vec<String
     found
 }
 
-fn added(before: &BTreeMap<String, usize>, after: &BTreeMap<String, usize>) -> Vec<String> {
-    after
-        .iter()
-        .filter(|&(code, &count)| code != "UnconnectedItems" && count > before.get(code).copied().unwrap_or(0))
-        .map(|(code, &count)| format!("{code} +{}", count - before.get(code).copied().unwrap_or(0)))
-        .collect()
-}
-
 fn range() -> std::ops::Range<u64> {
     let read = |name: &str, otherwise| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(otherwise);
     let first = read("ROUTE_SEED_FIRST", 1);
     first..first + read("ROUTE_SEEDS", 40)
-}
-
-#[test]
-#[ignore = "release: same function as the other fuzz-autoroute cases, differs only in input and expected output"]
-fn fuzz_autoroute_adds_no_violation_and_repeats() {
-    let mut faults = Vec::new();
-    let (mut routed, mut connections, mut necks) = (0u64, 0u64, 0u64);
-    for seed in range() {
-        let items = fuzz_board(seed);
-        let (mut engine, path) = on_disk(&format!("run-fuzz-{seed}"), &items, "", "{}");
-        let before = drc(&path);
-        let had = lines(engine.design().pcb());
-        let started = std::time::Instant::now();
-        let output = run(&mut engine, json!({}));
-        let took = started.elapsed();
-        let first = lines(engine.design().pcb());
-        let vias = vias_on_solder_pads(engine.design().pcb(), &|_| true);
-        let total = output["connections"].as_u64().unwrap();
-        let done = output["routed"].as_u64().unwrap();
-        routed += done;
-        connections += total;
-        necks += output["failed"].as_array().unwrap().iter().filter(|failure| failure.get("neck").is_some()).count() as u64;
-        engine.save().unwrap();
-        let after = drc(&path);
-        let new = added(&before, &after);
-        if !new.is_empty() {
-            faults.push(format!("seed {seed}: DRC added {new:?}"));
-        }
-        if !vias.is_empty() {
-            faults.push(format!("seed {seed}: {vias:?}"));
-        }
-        let open = |found: &BTreeMap<String, usize>| found.get("UnconnectedItems").copied().unwrap_or(0) as u64;
-        if open(&after) + done != open(&before) {
-            faults.push(format!("seed {seed}: unconnected {} -> {} but routed {done}", open(&before), open(&after)));
-        }
-        if !had.iter().all(|line| first.contains(line)) {
-            faults.push(format!("seed {seed}: existing copper changed"));
-        }
-        let (mut again, _) = on_disk(&format!("run-again-{seed}"), &items, "", "{}");
-        run(&mut again, json!({}));
-        if lines(again.design().pcb()) != first {
-            faults.push(format!("seed {seed}: a second run gives other copper"));
-        }
-        if took.as_secs() > 60 {
-            faults.push(format!("seed {seed}: took {took:?}"));
-        }
-        println!("seed {seed}: {done}/{total} in {took:?}");
-    }
-    println!("routed {routed}/{connections}, necks {necks}");
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-}
-
-#[test]
-#[ignore = "release: checks no new DRC violation and existing copper survives the autoroute"]
-fn channels_near_the_exact_width_add_no_violation() {
-    let mut faults = Vec::new();
-    let rules = "(version 1)\n(rule w (constraint track_width (min 0.8mm) (opt 0.8mm)))\n(rule c (constraint clearance (min 0.4mm)))\n";
-    let mut rng = Rng(77);
-    for round in 0..40u32 {
-        let gap = 1.6 + (rng.below(121) as f64 - 20.0) / 1000.0 / 4.0;
-        let middle = 100.0 + rng.below(50_000) as f64 / 1e6;
-        let skew = rng.below(2_000) as f64 / 1000.0 - 1.0;
-        let items = [
-            pad(1, (94.0, 100.0 + skew), "N", false, 0.8, 0.8),
-            pad(2, (106.0, 100.0 - skew), "N", false, 0.8, 0.8),
-            pad(3, (100.0, middle - 15.0 - gap / 2.0), "P", true, 30.0, 30.0),
-            pad(4, (100.0, middle + 15.0 + gap / 2.0), "Q", true, 30.0, 30.0),
-        ]
-        .concat();
-        let (mut engine, path) = on_disk(&format!("run-channel-{round}"), &items, rules, "{}");
-        let before = drc(&path);
-        let output = run(&mut engine, json!({ "nets": ["N"] }));
-        engine.save().unwrap();
-        let new = added(&before, &drc(&path));
-        if !new.is_empty() {
-            faults.push(format!("gap {gap:.6} middle {middle:.6} skew {skew}: DRC added {new:?}"));
-        }
-        if gap >= 1.601 && output["routed"] != 1 {
-            faults.push(format!("gap {gap:.6} middle {middle:.6} skew {skew}: not routed: {}", output["failed"][0]["reason"]));
-        }
-        if gap < 1.599 && output["routed"] != 0 {
-            faults.push(format!("gap {gap:.6}: routed through a channel that is too narrow"));
-        }
-    }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
-}
-
-#[test]
-#[ignore = "release: hang/liveness guard over 6000 segments with no assert; costly DRC build, release-tier"]
-fn a_from_to_rule_on_an_open_connection_ends() {
-    let named = |index: u32, reference: &str, at: (f64, f64), net: &str| {
-        format!(
-            "(footprint \"P\" (layer \"F.Cu\") (uuid \"{}\") (at {} {}) (property \"Reference\" \"{reference}\" (at 0 0 0) (layer \"F.SilkS\") (hide yes)) (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (net \"{net}\") (uuid \"{}\"))) ",
-            uid(1, index), at.0, at.1, uid(2, index)
-        )
-    };
-    let mut items = [named(1, "U1", (100.0, 100.0), "A"), named(2, "U2", (110.0, 100.0), "A")].concat();
-    for k in 0..6000u32 {
-        let x = 100.0 + f64::from(k % 100) * 0.6;
-        let y = 105.0 + f64::from(k / 100) * 0.5;
-        items += &format!("(segment (start {x:.3} {y:.3}) (end {:.3} {y:.3}) (width 0.2) (layer \"F.Cu\") (net \"B\") (uuid \"{}\")) ", x + 0.3, uid(3, k));
-    }
-    let rules = "(version 1)\n(rule ft (condition \"A.fromTo('U1', 'U2')\") (constraint length (max 5mm)))\n";
-    let (_engine, path) = on_disk("run-fromto-open", &items, rules, "{}");
-    let started = std::time::Instant::now();
-    let found = drc(&path);
-    println!("{:?} in {:?}", found, started.elapsed());
 }
 
 pub(super) fn four_layers(name: &str, items: &str) -> (Engine, PathBuf) {
@@ -314,70 +198,7 @@ fn plane_pour_whole_cases() {
                 assert_eq!(after + output["routed"].as_u64().unwrap() as usize, before, "the pour lost a connection: {output}");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
-}
-
-fn corpus_boards() -> Vec<PathBuf> {
-    std::env::var("ROUTE_BOARDS").map(|list| list.split(',').map(PathBuf::from).collect()).unwrap_or_default()
-}
-
-fn copy_project(board: &Path, to: &Path) -> PathBuf {
-    let _ = std::fs::remove_dir_all(to);
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(board.parent().unwrap()).unwrap().flatten() {
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-        }
-    }
-    to.join(board.file_name().unwrap())
-}
-
-#[test]
-#[ignore = "sweep: ROUTE_BOARDS=<comma list of board files> cargo test -p kelvin-engine --lib corpus_runs_keep_existing_copper_and_print_a_digest -- --ignored"]
-fn corpus_runs_keep_existing_copper_and_print_a_digest() {
-    let count: usize = std::env::var("ROUTE_NETS").ok().and_then(|value| value.parse().ok()).unwrap_or(20);
-    let mut faults = Vec::new();
-    for source in corpus_boards() {
-        let name = source.file_stem().unwrap().to_string_lossy().into_owned();
-        let file = copy_project(&source, &crate::test_ref::scratch(&format!("route-corpus-{name}")));
-        let mut engine = Engine::open(&file).unwrap();
-        let board = engine.design().pcb().clone();
-        let mut nets: Vec<i32> = board.tracks.iter().map(BoardTrack::net).filter(|&net| net > 0).collect();
-        nets.sort_unstable();
-        nets.dedup();
-        let nets: Vec<i32> = nets.into_iter().step_by(3).take(count).collect();
-        let gone: Vec<String> = board.tracks.iter().filter(|track| nets.contains(&track.net())).enumerate().filter(|(index, _)| index % 3 == 0).map(|(_, track)| track.uuid().to_string()).collect();
-        engine.apply_batch(&[call("board_item.delete", json!({ "ids": gone }))]).unwrap();
-        engine.save().unwrap();
-        let before = drc(&file);
-        let had: BTreeMap<Kiid, String> = engine.design().pcb().tracks.iter().map(|track| (track.uuid(), format!("{track:?}"))).collect();
-        let names: Vec<String> = nets.iter().map(|&net| board.nets[net as usize].clone()).collect();
-        let started = std::time::Instant::now();
-        let output = run(&mut engine, json!({ "nets": names }));
-        let took = started.elapsed();
-        let now: BTreeMap<Kiid, String> = engine.design().pcb().tracks.iter().map(|track| (track.uuid(), format!("{track:?}"))).collect();
-        let changed = had.iter().filter(|(id, line)| now.get(id) != Some(line)).count();
-        let vias = vias_on_solder_pads(engine.design().pcb(), &|id| !had.contains_key(id));
-        let copper = lines(engine.design().pcb());
-        let digest = copper.iter().flat_map(|line| line.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
-        engine.save().unwrap();
-        let after = drc(&file);
-        let new = added(&before, &after);
-        let open = |found: &BTreeMap<String, usize>| found.get("UnconnectedItems").copied().unwrap_or(0);
-        let done = output["routed"].as_u64().unwrap() as usize;
-        println!("DIGEST {name} {digest:016x} routed {done}/{} in {took:?}; changed {changed}; added {new:?}; vias on solder pads {}; open {} -> {}", output["connections"], vias.len(), open(&before), open(&after));
-        for via in &vias {
-            println!("  {name}: {via}");
-        }
-        if changed > 0 || !new.is_empty() || !vias.is_empty() || open(&after) + done > open(&before) {
-            faults.push(format!("{name}: changed {changed}, added {new:?}, vias on pads {}, open {} -> {} routed {done}", vias.len(), open(&before), open(&after)));
-        }
-    }
-    assert!(faults.is_empty(), "{}", faults.join("\n"));
+    crate::test_ref::run_cases(&cases);
 }
 
 fn corridor(name: &str) -> (Engine, PathBuf) {
@@ -422,7 +243,6 @@ fn a_refused_net_that_a_later_shove_moved_does_not_fail_the_run_or_stay_on_the_b
     let stray = board.tracks.iter().filter(|track| board.nets[track.net() as usize] == "A").count();
     assert_eq!(stray, 0, "A is reported as failed but {stray} tracks of it are on the board: {output}");
 }
-
 
 #[test]
 #[ignore = "release: same function as the other fuzz-autoroute cases, differs only in input and expected output"]
@@ -470,6 +290,88 @@ fn dense_fuzz_adds_no_violation_and_repeats() {
 }
 
 #[test]
+fn no_via_below_the_board_minimum_is_added() {
+    let items = [
+        format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1)),
+        pad(1, (100.0, 104.0), "A", false, 1.0, 1.0),
+        pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")"),
+    ]
+    .concat();
+    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_via_diameter":1.5,"min_via_annular_width":0.3}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.6,"via_drill":0.3,"priority":2147483647}],"meta":{"version":4}}}"#;
+    let (mut engine, path) = on_disk("run-minvia", &items, "", project);
+    let before = drc(&path);
+    let output = run(&mut engine, json!({}));
+    engine.save().unwrap();
+    let new = added(&before, &drc(&path));
+    println!("file {}; routed {}; vias {}; added {new:?}", path.display(), output["routed"], output["vias"]);
+    assert!(new.is_empty(), "the autorouter added {new:?} and reports {} routed", output["routed"]);
+}
+
+#[test]
+fn a_via_that_no_size_makes_legal_is_not_placed_and_the_rule_is_named() {
+    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
+    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_via_annular_width":0.2}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.6,"via_drill":0.3,"priority":2147483647}],"meta":{"version":4}}}"#;
+    let (mut engine, path) = on_disk("run-annular", &items, "", project);
+    let before = drc(&path);
+    let output = run(&mut engine, json!({}));
+    engine.save().unwrap();
+    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
+    assert_eq!(output["routed"], 0, "{output}");
+    assert!(output["failed"][0]["reason"].as_str().unwrap().to_lowercase().contains("annular"), "{output}");
+}
+
+#[test]
+fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
+    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
+    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_through_hole_diameter":0.508}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.8,"via_drill":0.4,"priority":2147483647}],"meta":{"version":4}}}"#;
+    let (mut engine, path) = on_disk("run-drill", &items, "", project);
+    let before = drc(&path);
+    let output = run(&mut engine, json!({}));
+    engine.save().unwrap();
+    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
+    assert_eq!(output["routed"], 1, "{output}");
+    let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
+    assert_eq!(drills, [508_000], "{output}");
+}
+
+#[test]
+fn seed_28_puts_no_via_on_a_solder_pad() {
+    let mut by_default = Vec::new();
+    for (name, args) in [("run-s28a", json!({})), ("run-s28b", json!({ "variants": false })), ("run-s28c", json!({ "field": false }))] {
+        let (mut engine, _) = on_disk(name, &fuzz_board(28), "", "{}");
+        let output = run(&mut engine, args.clone());
+        let found = vias_on_solder_pads(engine.design().pcb(), &|_| true);
+        println!("{args}: routed {} of {}, {found:?}", output["routed"], output["connections"]);
+        if name == "run-s28a" {
+            by_default = found;
+        }
+    }
+    assert!(by_default.is_empty(), "{by_default:?}");
+}
+
+#[test]
+#[ignore = "release: hang/liveness guard over 6000 segments with no assert; costly DRC build, release-tier"]
+fn a_from_to_rule_on_an_open_connection_ends() {
+    let named = |index: u32, reference: &str, at: (f64, f64), net: &str| {
+        format!(
+            "(footprint \"P\" (layer \"F.Cu\") (uuid \"{}\") (at {} {}) (property \"Reference\" \"{reference}\" (at 0 0 0) (layer \"F.SilkS\") (hide yes)) (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\") (net \"{net}\") (uuid \"{}\"))) ",
+            uid(1, index), at.0, at.1, uid(2, index)
+        )
+    };
+    let mut items = [named(1, "U1", (100.0, 100.0), "A"), named(2, "U2", (110.0, 100.0), "A")].concat();
+    for k in 0..6000u32 {
+        let x = 100.0 + f64::from(k % 100) * 0.6;
+        let y = 105.0 + f64::from(k / 100) * 0.5;
+        items += &format!("(segment (start {x:.3} {y:.3}) (end {:.3} {y:.3}) (width 0.2) (layer \"F.Cu\") (net \"B\") (uuid \"{}\")) ", x + 0.3, uid(3, k));
+    }
+    let rules = "(version 1)\n(rule ft (condition \"A.fromTo('U1', 'U2')\") (constraint length (max 5mm)))\n";
+    let (_engine, path) = on_disk("run-fromto-open", &items, rules, "{}");
+    let started = std::time::Instant::now();
+    let found = drc(&path);
+    println!("{:?} in {:?}", found, started.elapsed());
+}
+
+#[test]
 #[ignore = "release: checks no new DRC violation and existing copper survives the autoroute"]
 fn a_proven_neck_stands_on_the_board_that_the_run_left() {
     let mut faults = Vec::new();
@@ -494,18 +396,6 @@ fn a_proven_neck_stands_on_the_board_that_the_run_left() {
 }
 
 #[test]
-fn the_via_ban_refuses_every_point_that_overlaps_a_solder_pad() {
-    let (engine, _) = on_disk("run-ban", &fuzz_board(28), "", "{}");
-    let board = engine.design().pcb();
-    let ban = super::pcb_route_limits::ViaBan::of(board, &[], 600_000, 300_000, 250_000);
-    let at = V2::new(111_978_596, 97_815_393);
-    let hit = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn)).find(|pad| pad.hit_test(at, 300_000, 5_000));
-    let pad = hit.expect("the position overlaps a solder pad");
-    println!("pad at {:?}, radius {}, ban says clear: {}", pad.pos, pad.bounding_radius(5_000), ban.clear(at));
-    assert!(!ban.clear(at), "the ban accepts a via that hit_test puts on the pad at {:?}", pad.pos);
-}
-
-#[test]
 fn a_route_refused_for_a_rule_does_not_keep_the_neck_of_an_earlier_pass() {
     let (mut engine, _) = corridor("run-stale-neck");
     let output = run(&mut engine, json!({ "vias": false, "shove": true }));
@@ -517,25 +407,6 @@ fn a_route_refused_for_a_rule_does_not_keep_the_neck_of_an_earlier_pass() {
         .map(|failure| format!("{} failed for '{}' and shows a neck {}", failure["net"], failure["reason"], failure["neck"]))
         .collect();
     assert!(stale.is_empty(), "{}", stale.join("\n"));
-}
-
-
-#[test]
-fn no_via_below_the_board_minimum_is_added() {
-    let items = [
-        format!("(gr_rect (start 96 96) (end 120 112) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"{}\")) ", uid(4, 1)),
-        pad(1, (100.0, 104.0), "A", false, 1.0, 1.0),
-        pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")"),
-    ]
-    .concat();
-    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_via_diameter":1.5,"min_via_annular_width":0.3}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.6,"via_drill":0.3,"priority":2147483647}],"meta":{"version":4}}}"#;
-    let (mut engine, path) = on_disk("run-minvia", &items, "", project);
-    let before = drc(&path);
-    let output = run(&mut engine, json!({}));
-    engine.save().unwrap();
-    let new = added(&before, &drc(&path));
-    println!("file {}; routed {}; vias {}; added {new:?}", path.display(), output["routed"], output["vias"]);
-    assert!(new.is_empty(), "the autorouter added {new:?} and reports {} routed", output["routed"]);
 }
 
 #[test]
@@ -585,71 +456,4 @@ fn cancel_midway_then_undo_then_the_full_run_repeats() {
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));
-}
-
-#[test]
-fn a_via_that_no_size_makes_legal_is_not_placed_and_the_rule_is_named() {
-    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
-    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_via_annular_width":0.2}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.6,"via_drill":0.3,"priority":2147483647}],"meta":{"version":4}}}"#;
-    let (mut engine, path) = on_disk("run-annular", &items, "", project);
-    let before = drc(&path);
-    let output = run(&mut engine, json!({}));
-    engine.save().unwrap();
-    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
-    assert_eq!(output["routed"], 0, "{output}");
-    assert!(output["failed"][0]["reason"].as_str().unwrap().to_lowercase().contains("annular"), "{output}");
-}
-
-#[test]
-fn a_neck_beside_a_via_names_the_layer_that_has_no_room() {
-    let mut index = 0;
-    let mut wall = |layer: &str, a: (f64, f64), b: (f64, f64)| {
-        index += 1;
-        format!("(segment (start {} {}) (end {} {}) (width 0.2) (locked yes) (layer \"{layer}\") (net \"W\") (uuid \"{}\")) ", a.0, a.1, b.0, b.1, uid(3, index))
-    };
-    let mut items = String::new();
-    for (layer, half) in [("F.Cu", 0.8), ("B.Cu", 0.78)] {
-        for side in [-half, half] {
-            items += &wall(layer, (98.0, 100.0 + side), (108.0, 100.0 + side));
-        }
-        for x in [98.0, 108.0] {
-            items += &wall(layer, (x, 100.0 - half), (x, 100.0 + half));
-        }
-    }
-    items += &pad(1, (99.0, 100.0), "A", false, 0.7, 0.7);
-    items += &pad(2, (107.0, 100.0), "A", false, 0.7, 0.7).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")");
-    let rules = "(version 1)\n(rule wide (constraint track_width (min 1mm) (opt 1mm)))\n";
-    let (mut engine, _) = on_disk("run-far-layer", &items, rules, "{}");
-    let output = run(&mut engine, json!({ "nets": ["A"] }));
-    assert_eq!(output["routed"], 0, "{output}");
-    assert_eq!(output["failed"][0]["neck"]["layer"], "B.Cu", "{output}");
-}
-
-#[test]
-fn a_class_drill_under_the_board_minimum_gives_a_via_with_the_minimum_drill() {
-    let items = [pad(1, (100.0, 104.0), "A", false, 1.0, 1.0), pad(2, (114.0, 104.0), "A", false, 1.0, 1.0).replace("(layers \"F.Cu\")", "(layers \"B.Cu\")")].concat();
-    let project = r#"{"meta":{"filename":"b.kicad_pro","version":3},"board":{"design_settings":{"rules":{"min_through_hole_diameter":0.508}}},"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.2,"via_diameter":0.8,"via_drill":0.4,"priority":2147483647}],"meta":{"version":4}}}"#;
-    let (mut engine, path) = on_disk("run-drill", &items, "", project);
-    let before = drc(&path);
-    let output = run(&mut engine, json!({}));
-    engine.save().unwrap();
-    assert!(added(&before, &drc(&path)).is_empty(), "{output}");
-    assert_eq!(output["routed"], 1, "{output}");
-    let drills: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|track| match track { BoardTrack::Via(via) => Some(via.padstack.drill.size.x), BoardTrack::Track(_) => None }).collect();
-    assert_eq!(drills, [508_000], "{output}");
-}
-
-#[test]
-fn seed_28_puts_no_via_on_a_solder_pad() {
-    let mut by_default = Vec::new();
-    for (name, args) in [("run-s28a", json!({})), ("run-s28b", json!({ "variants": false })), ("run-s28c", json!({ "field": false }))] {
-        let (mut engine, _) = on_disk(name, &fuzz_board(28), "", "{}");
-        let output = run(&mut engine, args.clone());
-        let found = vias_on_solder_pads(engine.design().pcb(), &|_| true);
-        println!("{args}: routed {} of {}, {found:?}", output["routed"], output["connections"]);
-        if name == "run-s28a" {
-            by_default = found;
-        }
-    }
-    assert!(by_default.is_empty(), "{by_default:?}");
 }

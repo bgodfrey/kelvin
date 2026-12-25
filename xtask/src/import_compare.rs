@@ -9,6 +9,8 @@ use kelvin_engine::jobs::ImportFormat;
 use kelvin_engine::sexpr::{self, List, Node};
 use serde_json::Value;
 
+use crate::fs_util::{corpus_files, kicad_ref, oracle_root};
+
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
 const KICAD_CRASH: &str = "-1073741819";
 const KICAD_CRASH_CAUSE: &str = "PAD::Flip on a footprint without a board";
@@ -56,9 +58,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let library = LIBRARY_PLUGINS.iter().find(|p| p.name == name);
     let cli_format = plugin.map_or(String::new(), |p| p.format.json_value().as_str().expect("a format has a name").to_string());
     let filter = args.get(1);
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join(format!("import-{format}"));
-    let cases: Vec<(PathBuf, Kind)> = corpus_files(&ref_root)
+    let ref_root = kicad_ref();
+    let root = oracle_root().join(format!("import-{format}"));
+    let cases: Vec<(PathBuf, Kind)> = corpus_files(vec![ref_root.join("demos"), ref_root.join("qa/data"), Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import")])
         .into_iter()
         .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
         .flat_map(|path| {
@@ -138,23 +140,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
 
 fn slug(name: &str) -> String {
     name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
-}
-
-fn corpus_files(ref_root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut pending = vec![ref_root.join("demos"), ref_root.join("qa/data"), Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/import")];
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    files
 }
 
 fn stage_input(kind: Kind, input: &Path, work: &Path) -> PathBuf {

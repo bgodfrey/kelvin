@@ -352,10 +352,7 @@ fn swap_pin_geometry(lib: &mut LibSymbol, first: usize, second: usize) {
 
 pub(super) fn apply_pin_swaps(commit: &mut Commit, screen: usize, id: Kiid, pairs: &[(String, String)]) -> Result<(), CommandError> {
     let doc = DocId::Screen(screen);
-    let Some(mut symbol) = commit.design().screen(doc).items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-        _ => None,
-    }) else {
+    let Some(mut symbol) = commit.design().sch_symbol(doc, id).cloned() else {
         return Ok(());
     };
     let name = symbol.sch_symbol_library_name();

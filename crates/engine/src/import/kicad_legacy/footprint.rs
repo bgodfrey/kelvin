@@ -228,14 +228,12 @@ impl LegacyBoard {
                 let (offs_y, end) = self.biu_parse(&line, end)?;
                 let mut shape = DrillShape::Circle;
                 let mut save = end;
-                if let Some(at) = line.strtok(Some(end), &mut save) {
-                    if line.at(at) == b'O' {
-                        shape = DrillShape::Oblong;
-                        let x = line.strtok(None, &mut save).ok_or_else(|| self.missing_number())?;
-                        drill_x = self.biu_parse(&line, x)?.0;
-                        let y = line.strtok(None, &mut save).ok_or_else(|| self.missing_number())?;
-                        drill_y = self.biu_parse(&line, y)?.0;
-                    }
+                if let Some(at) = line.strtok(Some(end), &mut save) && line.at(at) == b'O' {
+                    shape = DrillShape::Oblong;
+                    let x = line.strtok(None, &mut save).ok_or_else(|| self.missing_number())?;
+                    drill_x = self.biu_parse(&line, x)?.0;
+                    let y = line.strtok(None, &mut save).ok_or_else(|| self.missing_number())?;
+                    drill_y = self.biu_parse(&line, y)?.0;
                 }
                 pad.padstack.drill.shape = shape;
                 pad.padstack.copper_layer_mut(F_CU).shape.offset = V2 { x: offs_x, y: offs_y };

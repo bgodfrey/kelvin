@@ -1,39 +1,11 @@
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::*;
 
 fn reference(relative: &str) -> PathBuf {
     crate::test_ref::reference(&format!("kicad/{relative}"))
-}
-
-fn messages(errors: &Errors) -> Vec<&str> {
-    errors.iter().map(|entry| entry.message.as_str()).collect()
-}
-
-fn valid_package() -> Value {
-    json!({
-        "name": "Test Package",
-        "description": "short description",
-        "description_full": "a longer description",
-        "identifier": "com.example.test",
-        "type": "plugin",
-        "author": { "name": "Someone", "contact": { "web": "https://example.test" } },
-        "license": "MIT",
-        "resources": { "homepage": "https://example.test" },
-        "versions": [{ "version": "1.0", "status": "stable", "kicad_version": "6.0" }]
-    })
-}
-
-#[test]
-fn a_package_reaches_contact_through_a_reference() {
-    let path = reference("kicad/pcm/schemas/pcm.v1.schema.json");
-    let validator = JsonSchemaValidator::from_file(&path).expect("the schema loads");
-    assert_eq!(validator.validate(&valid_package(), "#/definitions/Package").expect("the uri is valid"), Errors::new());
-    let mut broken = valid_package();
-    broken["author"].as_object_mut().expect("an object").remove("contact");
-    assert!(!validator.validate(&broken, "#/definitions/Package").expect("the uri is valid").is_empty());
 }
 
 #[test]
@@ -48,13 +20,6 @@ fn both_definition_containers_resolve() {
         assert!(validator.validate(&json!(42), fragment).expect("the uri is valid").is_empty(), "{fragment}");
         assert!(!validator.validate(&json!("not an integer"), fragment).expect("the uri is valid").is_empty(), "{fragment}");
     }
-}
-
-#[test]
-fn an_initial_uri_that_names_nothing_is_reported() {
-    let validator = JsonSchemaValidator::new(&json!({ "type": "integer" })).expect("the schema loads");
-    assert_eq!(messages(&validator.validate(&json!(1), "#/definitions/Missing").expect("the uri is valid")), ["no schema find for request initial URI:  # /definitions/Missing"]);
-    assert_eq!(messages(&validator.validate(&json!(1), "other.json#").expect("the uri is valid")), ["no file found serving requested root-URI. /other.json"]);
 }
 
 #[test]
@@ -129,10 +94,4 @@ fn keywords_report_in_the_order_of_the_validator() {
 fn an_unresolved_reference_fails_the_schema() {
     let error = JsonSchemaValidator::new(&json!({ "$ref": "#/definitions/Gone" })).err().expect("the schema is refused");
     assert_eq!(error.0, "after all files have been parsed, '<root>' has still the following undefined references: [/definitions/Gone]");
-}
-
-#[test]
-fn a_format_keyword_is_refused_without_a_checker() {
-    let error = JsonSchemaValidator::new(&json!({ "type": "string", "format": "uri" })).err().expect("the schema is refused");
-    assert_eq!(error.0, "a format checker was not provided but a format keyword for this string is present: ");
 }

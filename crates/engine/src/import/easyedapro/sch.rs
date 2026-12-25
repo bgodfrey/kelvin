@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::import::common::imported_schematic::imported_schematic;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::import::common::wx_log::WxLog;
 use crate::import::easyeda::sch::{new_sub_sheet, set_references};
@@ -12,9 +13,8 @@ use crate::import::easyeda::zip::ZipEntry;
 use crate::import::easyeda::IoError;
 use crate::import::common::sch_screen::fixup_junctions_after_import;
 use crate::sch::common::KiidPath;
-use crate::sch::embedded::EmbeddedFiles;
 use crate::sch::field::FieldId;
-use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
+use crate::sch::hierarchy::{LoadedScreen, Schematic};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::SheetInstance;
@@ -251,18 +251,7 @@ pub fn load_schematic_file(
     let mut sheet_screens = vec![Vec::new()];
     let empty_library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None };
     let finish = |screens: Vec<LoadedScreen>, sheet_screens: Vec<Vec<usize>>, root_name: String, library: SymbolLib| {
-        let mut schematic = Schematic {
-            screens,
-            top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-            sheet_screens,
-            hierarchy: Vec::new(),
-            project_name: project_name.to_string(),
-            embedded_fonts: false,
-            embedded_files: EmbeddedFiles::default(),
-            errors: Vec::new(),
-            bus_aliases: Vec::new(),
-            variants: Default::default(),
-        };
+        let mut schematic = imported_schematic(screens, sheet_screens, root_uuid, project_name);
         schematic.refresh_hierarchy();
         LoadedSchematic { schematic, root_name, library_name: library_name.clone(), library }
     };

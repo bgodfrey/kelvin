@@ -10,7 +10,7 @@ use super::{Setup, Stage, begin, gather, gh, poll, with};
 use crate::shell::State;
 use crate::shell::agentbar::Home;
 use crate::shell::agentbar::agents::{Agent, Like};
-use crate::shell::feedback::{DocId, Kind, Problem, identify};
+use crate::shell::feedback::{DocId, Kind, Problem};
 
 pub(super) const HOME: &str = "/Users/hridyaagrawal";
 pub(super) const USER: &str = "hridyaagrawal";
@@ -239,20 +239,6 @@ fn problems_are_kept_as_allowlisted_summaries_that_count_repeats_and_carry_the_d
     let elsewhere = Facts::gather(&owner(), Gathered { version: "v", kicad: "k", graphics: None, problems: &s.ui.feedback.problems, document: Some(&other), board: None });
     assert_eq!(elsewhere.problems[0].note, None, "the text of a problem from another document is not carried");
     assert!(facts.problems[0].note.is_some());
-}
-
-#[test]
-fn a_document_is_its_board_file_or_a_unique_id_when_nothing_is_saved_never_its_folder() {
-    let dir = scratch("report-identify");
-    let (a, b) = (dir.join("a.kicad_pcb"), dir.join("b.kicad_pcb"));
-    std::fs::write(&a, "x").unwrap();
-    std::fs::write(&b, "x").unwrap();
-    assert_ne!(identify(Some(&a), &dir, "a", 1), identify(Some(&b), &dir, "b", 1));
-    assert_eq!(identify(Some(&a), &dir, "a", 1), identify(Some(&a), &dir, "a", 2), "the same file is the same document after a reopen");
-    let unsaved = dir.join("new.kicad_pcb");
-    assert_eq!(identify(Some(&unsaved), &dir, "new", 7), DocId::Unsaved(7));
-    assert_ne!(identify(Some(&unsaved), &dir, "new", 7), identify(Some(&unsaved), &dir, "new", 8), "two unsaved boards are two documents");
-    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]

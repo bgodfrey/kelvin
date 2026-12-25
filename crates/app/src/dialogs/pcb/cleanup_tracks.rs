@@ -1,12 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_cleanup_tracks_and_vias.cpp (the Cleanup Tracks and Vias dialog of the board editor, with its preview of the changes).
 
-use kelvin_engine::core::{ArgDef, ArgKind, Call};
-use serde_json::Value;
+use kelvin_engine::core::{ArgDef, ArgKind};
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
-use crate::shell::State;
-use crate::shell::palette::form::{self, Form};
-use crate::shell::feedback::Kind;
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, on, preview_cleanup};
+use crate::shell::palette::form::Form;
 
 const fn action(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Bool, "").default("true"), label, "Actions")
@@ -26,7 +23,7 @@ static CONTROLS: [Control; 11] = [
     Control::new(ArgDef::new("selected_only", ArgKind::Bool, "").default("false"), "Selected items only", "Filter Items"),
 ];
 
-static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview }];
+static BUTTONS: [Button; 1] = [Button { label: "Preview changes", press: preview_cleanup }];
 
 pub static CLEANUP_TRACKS_AND_VIAS: Dialog = Dialog {
     report: "Changes to apply",
@@ -35,18 +32,10 @@ pub static CLEANUP_TRACKS_AND_VIAS: Dialog = Dialog {
     command: "board.cleanup_tracks_and_vias",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update PCB",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -55,23 +44,8 @@ fn args(values: &Values, form: &Form) -> Values {
         let Some(value) = values.get(control.def.name).filter(|value| !value.is_null() && value.as_str() != Some("")) else { continue };
         args.insert(control.def.name.to_owned(), value.clone());
     }
-    if values.get("selected_only") == Some(&Value::Bool(true)) {
+    if on(values, "selected_only") {
         args.insert("selection".into(), serde_json::json!(form.ids));
     }
     args
-}
-
-fn preview(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut args = args(&form.values(), form);
-    args.insert("dry_run".into(), Value::Bool(true));
-    if let Err(error) = s.engine_apply(Call { command: "board.cleanup_tracks_and_vias".into(), args: Value::Object(args) }) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
-    }
-    form::record_messages(s);
-    if let Some(form) = s.palette.form.as_mut().filter(|form| form.messages.is_empty()) {
-        form.messages.push(("info".into(), "Nothing to clean up with these options.".into()));
-    }
-    form::check(s);
 }

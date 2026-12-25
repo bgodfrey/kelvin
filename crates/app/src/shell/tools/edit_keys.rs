@@ -56,7 +56,7 @@ fn run_schematic(s: &mut State, edit: Edit) {
         Edit::AutoplaceFields => {
             let settings = &s.ui.eeschema;
             let args = json!({ "ids": ids, "allow_rejustify": settings.autoplace_fields_allow_rejustify, "align_to_grid": settings.autoplace_fields_align_to_grid });
-            s.engine_call(Call { command: "item.autoplace_fields".into(), args });
+            s.run_command("item.autoplace_fields", args);
         }
         Edit::EditReference => crate::dialogs::sch::field_properties::open_field(s, "Reference"),
         Edit::EditValue => crate::dialogs::sch::field_properties::open_field(s, "Value"),
@@ -93,7 +93,7 @@ pub fn run(s: &mut State, edit: Edit) {
     }
     match edit {
         Edit::ZoneFillAll if !footprint_view => return s.fill_all_zones(),
-        Edit::ZoneUnfillAll if !footprint_view => return s.engine_call(Call { command: "zone.unfill".into(), args: json!({}) }),
+        Edit::ZoneUnfillAll if !footprint_view => return s.run_command("zone.unfill", json!({})),
         _ => {}
     }
     if edit == Edit::RotateByAngle {
@@ -133,7 +133,7 @@ pub fn run(s: &mut State, edit: Edit) {
         Edit::AddCorner if ids.len() == 1 => {
             let Some(point) = s.ui.pointer else { return };
             let at: V2 = editor(s).mirror(s, world(s, point));
-            s.engine_call(Call { command: "board_item.add_corner".into(), args: json!({ "id": ids[0], "at": [at.x, at.y] }) });
+            s.run_command("board_item.add_corner", json!({ "id": ids[0], "at": [at.x, at.y] }));
         }
         Edit::EditInFootprintEditor if !footprint_view => edit_selection(s, &ids),
         _ => {}
@@ -142,7 +142,7 @@ pub fn run(s: &mut State, edit: Edit) {
 
 fn unroute(s: &mut State, ids: Vec<String>) {
     let remainder = s.engine.as_ref().and_then(|engine| engine.query("board.unroute_segment_remainder", &json!({ "ids": ids })).ok());
-    s.engine_call(Call { command: "board.unroute_segment".into(), args: json!({ "ids": ids }) });
+    s.run_command("board.unroute_segment", json!({ "ids": ids }));
     if let Some(remainder) = remainder {
         let kept = remainder["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
         s.set_selection(kept);
@@ -160,7 +160,7 @@ fn edit_selection(s: &mut State, ids: &[String]) {
                 Some(format!("{}:{}", footprint.fpid.library, footprint.fpid.item))
             });
             let Some(name) = name else { return };
-            s.engine_call(Call { command: "footprint.load_from_board".into(), args: json!({ "footprint": ids[0] }) });
+            s.run_command("footprint.load_from_board", json!({ "footprint": ids[0] }));
             s.show_footprint_editor();
             s.open_library_footprint(name, true);
         }

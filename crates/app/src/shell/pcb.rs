@@ -178,14 +178,6 @@ impl Pcb {
         }
     }
 
-    #[cfg(test)]
-    pub fn pick_tables_ready(&self) -> bool {
-        match &self.tables {
-            Tables::Ready(_) => true,
-            Tables::Coming(coming) => coming.ready(),
-        }
-    }
-
     fn built(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], carry: Option<Carry>, indexed: bool) -> (Pcb, Scene) {
         let board: &Board = snapshot;
         kelvin_engine::trace::mark("Pcb::built: start");

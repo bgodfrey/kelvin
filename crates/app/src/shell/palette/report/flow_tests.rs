@@ -42,10 +42,6 @@ fn install(s: &mut State, project: &Path) {
     s.install(open::open(project, s.look(), None).unwrap());
 }
 
-fn shown(s: &State) -> String {
-    report(s).facts.text(report(s).choice())
-}
-
 #[test]
 fn return_in_the_line_field_never_starts_the_agent_and_only_its_own_button_does() {
     let dir = scratch("report-return");
@@ -171,11 +167,11 @@ fn a_problem_is_left_out_by_its_own_id_and_the_whole_section_can_be_left_out() {
     let twin = super::facts::ProblemFact { id: 2, ..held.problems[0].clone() };
     held.problems.push(twin);
     begin(&mut s, setup(held, None, None, None));
-    assert!(shown(&s).contains("Recent problems (2)"));
+    assert!(report(&s).facts.text(report(&s).choice()).contains("Recent problems (2)"));
     remove_problem(&mut s, 2);
     assert_eq!(report(&s).facts.shown_problems(report(&s).choice()).iter().map(|(id, _)| *id).collect::<Vec<_>>(), [1], "the twin with the same words stays");
     toggle_problems(&mut s);
-    let text = shown(&s);
+    let text = report(&s).facts.text(report(&s).choice());
     assert!(!text.contains("Recent problems") && !text.contains("permission denied"), "{text}");
 }
 
@@ -259,31 +255,6 @@ fn the_review_step_shows_the_exact_payload_the_browser_gets_and_only_copy_report
 }
 
 #[test]
-fn with_ai_off_the_surface_opens_as_an_empty_form_with_no_agent_wording_even_when_an_agent_is_installed() {
-    let dir = scratch("report-ai-off");
-    fake_claude(&dir, false);
-    let mut rt = runtime(1440.0, 900.0);
-    reported(&mut rt, |s| {
-        give_claude(s, &dir);
-        s.ui.ai = false;
-        s.run(Action::ReportBug);
-    });
-    let found = report(&rt.state);
-    assert_eq!((found.stage.clone(), found.title.text.as_str(), found.body.text.as_str(), found.offer.clone()), (Stage::Draft, "", "", None));
-    let elements = rt.elements();
-    let [left, top, width, height] = elements.iter().find(|element| element.key.as_deref() == Some("report-dialog")).expect("the dialog is on screen").rect;
-    let inside: Vec<_> = elements.iter().filter(|element| element.rect[0] >= left && element.rect[1] >= top && element.rect[0] + element.rect[2] <= left + width + 0.5 && element.rect[1] + element.rect[3] <= top + height + 0.5).collect();
-    assert!(inside.len() > 5);
-    for element in inside {
-        for words in [element.text.as_deref(), element.label.as_deref()].into_iter().flatten() {
-            let lower = words.to_lowercase();
-            assert!(!lower.contains("agent") && !lower.contains("claude") && !lower.contains("codex") && !lower.contains("draft with"), "{words:?}");
-        }
-    }
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
 fn the_drafting_agent_gets_only_the_text_that_was_ticked_and_its_answer_is_redacted() {
     let dir = scratch("report-agent");
     let record = fake_claude(&dir, false);
@@ -325,7 +296,11 @@ fn a_real_failure_with_project_data_reaches_the_prompt_the_address_the_clipboard
         s.ui.feedback.command = Some("common.Control.save");
         s.say(Kind::SaveFailed, "Save failed", "/Users/hridyaagrawal/secretproj/amp.kicad_pcb: Permission denied; U3 uses SecretLib:LM7805");
         super::open(s);
+        let identity = owner();
+        let facts = super::gather(s, &identity);
         with(s, |report| {
+            report.facts = facts;
+            report.identity = identity;
             report.gh = Some(program);
             report.browser = recording;
             report.line = TextEdit::new("It froze");

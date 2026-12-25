@@ -208,7 +208,6 @@ mod tests {
     use kelvin_engine::pcb::track::BoardTrack;
 
     use super::*;
-    use crate::shell::open;
 
     use crate::test_ref::pic_project as pic_path;
 
@@ -231,8 +230,7 @@ mod tests {
     #[ignore = "release: two real autoroute runs on the demo board; one-undo atomicity is real but the runs cost far too much per edit"]
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
         let path = std::path::Path::new(pic_path());
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
+        let mut s = crate::shell::test_support::opened(path);
         s.ui.view = crate::shell::View::Board;
         let horizontal: Vec<Kiid> = {
             let board = s.engine.as_ref().unwrap().design().pcb();
@@ -347,8 +345,7 @@ mod tests {
     }
 
     fn one_open_connection() -> (State, Kiid) {
-        let mut s = State::blank();
-        s.install(open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
+        let mut s = crate::test_ref::installed_pic();
         s.ui.view = crate::shell::View::Board;
         let track = s
             .engine
@@ -413,8 +410,7 @@ mod tests {
     #[test]
     fn keep_and_route_the_rest_writes_only_the_kept_part_and_starts_a_run_on_the_others() {
         use std::collections::BTreeSet;
-        let mut s = State::blank();
-        s.install(open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
+        let mut s = crate::test_ref::installed_pic();
         s.ui.view = crate::shell::View::Board;
         s.waker = Some(Arc::new(|| {}));
         super::super::scenes::delete_open_tracks(&mut s, 12);

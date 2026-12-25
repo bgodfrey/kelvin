@@ -3,7 +3,8 @@ use serde_json::json;
 use crate::sch::items::Table;
 use crate::sch::screen::SchItem;
 
-use super::sch_import_tests::{call, project, root_items};
+use super::sheet_fixture_tests::root_items;
+use super::sch_import_tests::{call, project};
 use super::Engine;
 
 fn tables(engine: &Engine) -> Vec<Table> {

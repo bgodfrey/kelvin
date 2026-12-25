@@ -1,42 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 use kelvin_engine::core::{find_command, find_query};
 use kelvin_engine::kiid::Kiid;
 
+use crate::source_tree::{is_test_file, listed_sources, worktree_root};
+
 const ALLOW: &str = "xtask/checks/words.txt";
 type Hits = BTreeMap<String, usize>;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask words");
-        return ExitCode::FAILURE;
-    }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
+pub fn run() -> ExitCode {
+    let root = worktree_root();
     let glossary = std::fs::read_to_string(root.join("docs/polish/glossary.md")).expect("read the interface glossary");
     let banned = terms(&glossary);
     let allowed = std::fs::read_to_string(root.join(ALLOW)).expect("read the words allow list");
-    let files = Command::new("git")
-        .current_dir(&root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "crates/app/src/*.rs"])
-        .output()
-        .expect("list app sources");
-    if !files.status.success() {
-        eprintln!("{}", String::from_utf8_lossy(&files.stderr));
-        return ExitCode::FAILURE;
-    }
     let mut hits = Hits::new();
-    for file in String::from_utf8(files.stdout).expect("UTF-8 file names").lines() {
-        if file.ends_with("/tests.rs") || file.ends_with("_tests.rs") || file.contains("/tests/") {
-            continue;
+    for (file, source) in listed_sources(&root, &["crates/app/src/*.rs"]) {
+        if !is_test_file(&file) {
+            scan(&file, &source, &banned, &mut hits);
         }
-        let path = root.join(file);
-        if !path.exists() {
-            continue;
-        }
-        let source = std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{file}: {error}"));
-        scan(file, &source, &banned, &mut hits);
     }
     let problems = evaluate(&hits, &allowed);
     for problem in &problems {

@@ -200,6 +200,7 @@ pub fn prefetch_models(settings: &ComponentSettings<'_>, cache: &mut ModelCache)
     if settings.params.board_only || !settings.params.export_components {
         return;
     }
+    cache.load_embedded(settings.board);
     let mut files = Vec::new();
     for footprint in &settings.board.footprints {
         let base_path = cache.footprint_library_path(footprint);

@@ -3,7 +3,7 @@
 use crate::shell::chrome::Cut;
 use std::borrow::Cow;
 
-use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Select, SelectAppearance, TextInput};
 
 use super::export::Tab;
@@ -11,15 +11,15 @@ use super::export_view::{self, tabs};
 use super::variants;
 use super::panel::{SIDE_W, controls};
 use super::{Column, FieldsTable, Scope, Step, TITLE, cell_key, row_key, table};
+use crate::cells::{self, ROW_H};
 use crate::shell::dialog_shell;
 use crate::shell::model::typed_text;
 use crate::shell::{State, icons};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, space, text as ty};
 
 const WIDTH: f32 = 1120.0;
 const HEIGHT: f32 = 700.0;
 const TOOLBAR_H: f32 = 52.0;
-const ROW_H: f32 = 28.0;
 const GRID_HEAD_H: f32 = 30.0;
 const EDIT: &str = "fields-cell-edit";
 
@@ -34,7 +34,7 @@ fn grid_row(s: &State, i: usize) -> El {
     let shown = t.shown();
     let count = shown.len();
     let cells = shown.into_iter().map(|(column_at, column)| cell(t, at, column_at, column, r.cells.get(column_at).map_or("", String::as_str), count, c));
-    row().h(ROW_H).items_center().px(8.0).fill(crate::shell::chrome::stripe(s, at, rune::Color::TRANSPARENT)).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
+    cells::grid_row(crate::shell::chrome::stripe(s, at, rune::Color::TRANSPARENT), c).children(cells)
 }
 
 fn width(column: &Column) -> Option<f32> {
@@ -98,19 +98,9 @@ fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown: &str, columns: usize, c: &Colors) -> El {
     let editing = t.cell == Some((row_at, column_at));
-    let key = cell_key(row_at, column_at);
     if editing {
         let invalid = t.invalid == Some((row_at, column_at));
-        let input = text_input(&t.edit, ty::FIGURE).color(if invalid { c.error } else { c.ink })
-            .key(EDIT)
-            .label(if invalid { format!("{}, invalid value", column.label) } else { column.label.clone() })
-            .single_line()
-            .px(space::ROW_PAD)
-            .py(3.0)
-            .radius(radius::TIP)
-            .fill(c.well)
-            .border(1.0, if invalid { c.error } else { c.accent })
-            .caret(c.accent, c.accent_wash)
+        let input = cells::editor(&t.edit, EDIT, &column.label, invalid, c)
             .on_edit(|s: &mut State| &mut table(s).edit)
             .on_input_key(|s: &mut State, ev, tx| {
                 match ev.key {
@@ -144,14 +134,9 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
     let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned());
     let flips = column.attribute();
     let body = if mixed { body.help("The symbols of this row differ here. Type a value to set all of them.") } else { body };
-    sized(row().key(key).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column, columns)
-        .fill(if active { c.active } else { rune::Color::TRANSPARENT })
-        .hover(c.hover).press(c.pressed)
+    sized(cells::frame(cell_key(row_at, column_at), active, c).child(body), column, columns)
         .cursor(if column.derived() { Cursor::Default } else { Cursor::Text })
-        .motion(motion::FAST)
-        .focusable(active)
         .focus_ring(1.5, -1.5, c.accent)
-        .role("button")
         .label(if mixed { format!("{}: mixed values", column.label) } else { format!("{}: {label}", column.label) })
         .on_press_tx(move |s: &mut State, tx| {
             s.fields_table_commit(Step::Stay, tx);
@@ -302,14 +287,9 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
         key: "fields-table",
         scrim: "fields-table-scrim",
         content: "fields-table-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width,
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_fields_table),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_fields_table)
     };
     let count = t.rows.len();
     let (summary, error) = match &t.status {
@@ -329,25 +309,4 @@ pub fn view(s: &State, t: &FieldsTable, window: [f32; 2]) -> El {
         primary: dialog_shell::Primary::Ready { key: "fields-close".to_owned(), label: "Close".to_owned(), press: State::close_fields_table },
     };
     dialog_shell::dialog(s, window, spec, dialog_shell::Body::Fill(content), footer).children(layer)
-}
-
-#[cfg(test)]
-#[test]
-fn grouped_headers_never_take_the_scroll_key_of_a_symbol_row_or_group_checkbox() {
-    let mut s = crate::test_ref::installed_pic();
-    super::scenes::grouped(&mut s);
-    let t = s.fields_table.as_ref().unwrap();
-    let shown: Vec<_> = (0..t.grouped_rows.len()).map(|i| grid_key(&s, i)).collect();
-    let expected: Vec<Cow<'_, str>> = (0..t.rows.len()).map(|at| Cow::Owned(row_key(t, at))).collect();
-    assert!(shown.len() > expected.len());
-    assert_eq!(shown.iter().filter(|key| key.starts_with("row-")).collect::<Vec<_>>(), expected.iter().collect::<Vec<_>>());
-    for at in 0..t.columns.len() {
-        assert!(!shown.iter().any(|key| key.as_ref() == format!("fields-group-{at}")));
-    }
-    s.fields_table_group_symbols();
-    let t = s.fields_table.as_ref().unwrap();
-    assert!(t.grouped_rows.is_empty());
-    for at in 0..t.rows.len() {
-        assert_eq!(grid_key(&s, at), row_key(t, at));
-    }
 }

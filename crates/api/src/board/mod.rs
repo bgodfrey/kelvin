@@ -9,12 +9,12 @@ mod items;
 mod track;
 mod zone;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
-use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT};
+use kelvin_engine::pcb::layer::{Lset, PCB_LAYER_ID_COUNT};
 use kelvin_engine::pcb::pad::{ZoneLayerOverride, ZoneLayerOverrides};
 use kelvin_engine::pcb::padstack::Teardrop;
 

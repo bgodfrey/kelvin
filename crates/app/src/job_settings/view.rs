@@ -128,14 +128,8 @@ pub fn view(s: &State, p: &JobSettings, window: [f32; 2]) -> El {
         key: "job-settings",
         scrim: "job-settings-scrim",
         content: "job-settings-content",
-        role: "dialog",
-        title: p.kind.title().to_owned(),
-        subject: None,
         width: Width::Fixed(if p.kind == Kind::Execute { 760.0 } else { 560.0 }),
-        height_hint: None,
-        top: None,
-        click_outside: false,
-        close: Some(State::job_settings_close),
+        ..crate::dialogs::sheet_spec(p.kind.title(), State::job_settings_close)
     };
     let footer = Footer::Actions {
         summary: None,

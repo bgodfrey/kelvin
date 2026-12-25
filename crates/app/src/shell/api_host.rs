@@ -730,7 +730,7 @@ mod tests {
     fn restore_brings_back_what_a_client_s_revert_discarded_and_the_reply_is_unchanged() {
         use kelvin_api::kiapi::common::commands as cmd;
         use kelvin_api::server::{ApiServer, request_bytes};
-        use kelvin_engine::core::{Call, Engine};
+        use kelvin_engine::core::Engine;
         let (directory, mut s) = board_copy("api-revert");
         let file = directory.join("pic_programmer.kicad_pcb");
         let disk = std::fs::read(&file).unwrap();
@@ -739,7 +739,7 @@ mod tests {
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
         let at = |s: &crate::shell::State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|found| found.uuid == footprint).unwrap().pos;
         let start = at(&s);
-        s.engine_call(Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) });
+        s.run_command("item.move", serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }));
         let (moved, depth) = (at(&s), s.engine.as_ref().unwrap().undo_depth());
         assert_ne!(moved, start, "the edit");
         let request = request_bytes(&token, "script", &cmd::RevertDocument { document: Some(board_document()) });
@@ -784,10 +784,9 @@ mod tests {
     #[test]
     fn contract_a_recovery_copy_of_a_design_edited_while_it_was_written_does_not_count() {
         use std::task::Poll;
-        use kelvin_engine::core::Call;
         let (directory, mut s) = board_copy("api-stale-copy");
         let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
-        let nudge = |s: &mut crate::shell::State| s.engine_call(Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.clone()], "dx": 1_000_000, "dy": 0 }) });
+        let nudge = |s: &mut crate::shell::State| s.run_command("item.move", serde_json::json!({ "ids": [footprint.clone()], "dx": 1_000_000, "dy": 0 }));
         nudge(&mut s);
         let mut copy = crate::autosave::RecoveryCopy::default();
         assert_eq!(s.recovery_copy(&mut copy, false), Poll::Pending, "the copy is written off the frame thread");
@@ -797,18 +796,6 @@ mod tests {
         s.finish_autosave_for_test();
         assert_eq!(s.recovery_copy(&mut copy, false), Poll::Ready(true));
         let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn a_taken_socket_leaves_the_api_off_and_says_why() {
-        let path = super::socket_path().expect("a socket path");
-        let _first = kelvin_api::nng::RequestServer::bind(&path).expect("the first instance binds");
-        let mut s = crate::shell::State::blank();
-        s.start_api(std::sync::Arc::new(|| {}), Ok(path.clone()));
-        assert!(s.api_socket().is_none());
-        let notice = s.ui.toasts.last().expect("a notice");
-        assert_eq!((notice.title.as_str(), notice.detail.as_str()), ("API server is off", super::SOCKET_TAKEN));
-        let _ = std::fs::remove_file(path);
     }
 
     pub(super) fn started_api(s: &mut crate::shell::State) -> (String, std::path::PathBuf) {

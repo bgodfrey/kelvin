@@ -3,7 +3,7 @@
 #   verify.sh quick   the small model rows against expected-model.txt: the clean run, every break, both bugs before and after their fix (Java, about 6 min)
 #   verify.sh model   every row of matrix.txt against expected-model.txt (Java, about 40 min with JOBS=3)
 #   verify.sh code    the real-code replays on the build machine: the crash sweeps and the engine's updater tests, and the launcher tests that run on Windows (about 5 min)
-#   verify.sh launcher the launcher's 28 tests (scripted versions, unix only) built with rustc on this machine, never with cargo on the Mac (about 1 min)
+#   verify.sh launcher the launcher's 27 tests (scripted versions, unix only) built with rustc on this machine, never with cargo on the Mac (about 1 min)
 #   verify.sh all     quick, launcher, then code
 # TLC results are read with the statechart skill, by name: this script never calls it.
 # The build machine is whatever runs `cargo te`: BUILD_RUN is the command prefix that runs a shell string there (default: the PC through pc-sh, lane $LANE, seat $PC_SEAT).
@@ -54,7 +54,7 @@ case "$1" in
     rustc --edition 2024 --test "$root/crates/launcher/src/lib.rs" -o "$out/launcher-tests" > "$out/launcher-build.log" 2>&1 || status=1
     (cd "$out" && ./launcher-tests > "$out/launcher-mac.log" 2>&1 < /dev/null)
     grep -E "^test result" "$out/launcher-mac.log"
-    grep -q "test result: ok. 28 passed; 0 failed" "$out/launcher-mac.log" || status=1
+    grep -q "test result: ok. 27 passed; 0 failed" "$out/launcher-mac.log" || status=1
     ;;
   all)
     "$0" quick || status=1

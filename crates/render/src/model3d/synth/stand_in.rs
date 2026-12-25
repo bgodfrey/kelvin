@@ -33,6 +33,7 @@ pub fn with_stand_ins(board: &Board, cache: &mut ModelCache) -> io::Result<(Boar
 }
 
 pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) -> io::Result<(Board, Vec<StandIn>)> {
+    cache.load_embedded(board);
     cache.preload_footprints(&board.footprints);
     let mut display = board.clone();
     let mut made = Vec::new();

@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key};
+use crate::dialogs::{Control, Dialog, Picker, Values, text};
 use crate::shell::confirm::{self, Reply};
 use crate::shell::palette::form::Form;
 use crate::shell::State;
@@ -34,24 +34,16 @@ static CONTROLS: [Control; 17] = [
 ];
 
 pub static NEW_SYMBOL: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "New Symbol",
     command: "lib_symbol.create",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
     check,
     apply: "Create symbol",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn flag(values: &Values, name: &str, otherwise: bool) -> bool {
@@ -74,8 +66,8 @@ fn changed(form: &mut Form, name: &str) {
     match name {
         "parent" => {
             let values = form.values();
-            let parent = values.get("parent").and_then(Value::as_str).unwrap_or_default();
-            let typed = values.get("name").and_then(Value::as_str).unwrap_or_default();
+            let parent = text(&values, "parent");
+            let typed = text(&values, "name");
             if typed.is_empty() || form.pool.get(1).is_some_and(|defaulted| defaulted == typed) {
                 let derived = format!("{parent}_1");
                 form.fill("name", &derived);

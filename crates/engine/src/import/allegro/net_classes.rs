@@ -219,10 +219,8 @@ impl<'a> Builder<'a> {
         let table_key = match block.block_type {
             0x26 => {
                 let mut table_key = data_as!(block, MatchGroup).group_ptr;
-                if table_key != 0 {
-                    if let Some(next) = self.db.object_by_key(table_key).filter(|next| next.block_type == 0x26) {
-                        table_key = data_as!(next, MatchGroup).group_ptr;
-                    }
+                if table_key != 0 && let Some(next) = self.db.object_by_key(table_key).filter(|next| next.block_type == 0x26) {
+                    table_key = data_as!(next, MatchGroup).group_ptr;
                 }
                 table_key
             }

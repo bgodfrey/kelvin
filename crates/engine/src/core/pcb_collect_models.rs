@@ -14,8 +14,8 @@ use crate::project::env_vars::Environment;
 use super::args::Args;
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_item::BoardItem;
+use super::pcb_delete::modify_footprint;
+use super::design::DocId;
 use super::CommandError;
 
 const STEP_ALTERNATIVES: [&str; 9] = ["stp", "step", "STP", "STEP", "Stp", "Step", "stpz", "stpZ", "STPZ"];
@@ -89,8 +89,7 @@ fn collect_3d_models(commit: &mut Commit, _args: &Args) -> Result<(), CommandErr
     }
     commit.edit_board_embedded_files(|board_files, _| *board_files = files);
     for (id, renamed) in changes {
-        commit.modify(DocId::Board, id, |slot| {
-            let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+        modify_footprint(commit, id, |footprint| {
             for (index, link) in renamed {
                 footprint.models[index].filename = link;
             }

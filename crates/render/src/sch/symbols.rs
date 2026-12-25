@@ -10,7 +10,8 @@ use kelvin_engine::geom::eda_angle::ANGLE_90;
 use kelvin_engine::geom::trigo::rotate_point_around;
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::common::{EdaText, HAlign, VAlign, flip_h, flip_v};
+use kelvin_engine::sch::bounding_box::text_item;
+use kelvin_engine::sch::common::{EdaText, HAlign, VAlign};
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind};
 use kelvin_engine::sch::shape::{Shape, ShapeKind};
@@ -25,7 +26,7 @@ use super::painter::Painter;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
 use super::shapes::{mirror_shape, move_shape, rotate_shape_ccw, shape_bounding_box, shape_view_layers};
-use super::text::{is_fields_layer, text_box, text_item, FieldOwner, TextDraw, TextKind};
+use super::text::{is_fields_layer, text_box, FieldOwner, TextDraw, TextKind};
 use super::textboxes::text_box_view_layers;
 
 pub const SYMBOL_LAYERS: [i32; 10] = [
@@ -91,7 +92,7 @@ fn normalize_justification(text: &mut EdaText, inverse: bool) {
     if text.h_align == HAlign::Center && text.v_align == VAlign::Center {
         return;
     }
-    let bbox = text_box(&text_item(text, text.text.clone()));
+    let bbox = text_box(&text_item(text, &text.text));
     let (w, h) = ((bbox.width() / 2) as i32, (bbox.height() / 2) as i32);
     let mut delta = V2::ZERO;
     let horizontal = text.angle == 0.0 || text.angle == 180.0;
@@ -119,7 +120,7 @@ fn rotate_text_ccw(text: &mut EdaText) {
     let mut pt = text.pos;
     rotate_point_around(&mut pt, V2::ZERO, ANGLE_90);
     if text.angle == 90.0 {
-        text.h_align = flip_h(text.h_align);
+        text.h_align = text.h_align.flipped();
     }
     text.angle = if text.angle == 90.0 { 0.0 } else { 90.0 };
     text.pos = pt;
@@ -131,16 +132,16 @@ fn mirror_text(text: &mut EdaText, left_right: bool) {
     if left_right {
         text.pos.x = -text.pos.x;
         if horizontal {
-            text.h_align = flip_h(text.h_align);
+            text.h_align = text.h_align.flipped();
         } else {
-            text.v_align = flip_v(text.v_align);
+            text.v_align = text.v_align.flipped();
         }
     } else {
         text.pos.y = -text.pos.y;
         if horizontal {
-            text.v_align = flip_v(text.v_align);
+            text.v_align = text.v_align.flipped();
         } else {
-            text.h_align = flip_h(text.h_align);
+            text.h_align = text.h_align.flipped();
         }
     }
     normalize_justification(text, true);
@@ -162,7 +163,7 @@ fn mirror_text_box(text_box: &mut TextBox, left_right: bool) {
         text_box.end.y = -text_box.end.y;
     }
     if horizontal == left_right {
-        text_box.text.h_align = flip_h(text_box.text.h_align);
+        text_box.text.h_align = text_box.text.h_align.flipped();
     }
 }
 
@@ -260,7 +261,7 @@ fn lib_pin_bounding_box(painter: &Painter, pin: &Pin) -> Box2I {
 
 impl Painter<'_> {
     fn lib_text_bounding_box(&self, text: &EdaText) -> Box2I {
-        self.text_bounding_box(&text_item(text, text.text.clone()))
+        self.text_bounding_box(&text_item(text, &text.text))
     }
 
     fn symbol_body_box(&self, symbol: &Symbol, lib: &LibSymbol, include_pins: bool) -> Box2I {

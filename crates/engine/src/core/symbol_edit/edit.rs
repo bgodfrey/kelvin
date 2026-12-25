@@ -4,9 +4,7 @@
 
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
-use crate::geom::util::ki_round;
 use crate::kiid::Kiid;
-use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::symbol_editor::pins::{self, PushedProperty};
 
@@ -14,6 +12,7 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::sch_create::point_iu;
+use super::super::sch_edit::nearest_half_grid;
 use super::super::CommandError;
 use super::{Edit, LIBRARY, SYMBOL, item_index, items};
 
@@ -131,7 +130,7 @@ pub(in crate::core) const LIB_PIN_PUSH: CommandDef = CommandDef {
     run: lib_pin_push,
 };
 
-fn selection(symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>), CommandError> {
+fn selection(commit: &mut Commit, symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>), CommandError> {
     let mut items = Vec::new();
     for &id in args.opt_ids("ids").unwrap_or_default() {
         let index = item_index(symbol, id, "ids")?;
@@ -155,27 +154,16 @@ fn selection(symbol: &LibSymbol, args: &Args) -> Result<(Vec<usize>, Vec<usize>)
     if items.is_empty() && fields.is_empty() {
         return Err(CommandError::argument("ids", "name at least one draw item or field".to_string()));
     }
+    if !items.is_empty() && symbol.is_derived {
+        Edit::open_drawing(commit, args)?;
+    }
     Ok((items, fields))
-}
-
-fn grid() -> i32 {
-    mils_to_iu(50.0)
-}
-
-fn nearest_half_grid(point: V2) -> V2 {
-    let size = f64::from(grid()) / 2.0;
-    let x = ki_round(f64::from(point.x) / size);
-    let y = ki_round(f64::from(point.y) / size);
-    V2::new(ki_round(f64::from(x) * size), ki_round(f64::from(y) * size))
 }
 
 fn lib_item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open(commit, args)?;
     let delta = point_iu("dx", [args.int("dx"), args.int("dy")])?;
-    let (items, fields) = selection(&edit.symbol, args)?;
-    if !items.is_empty() && edit.symbol.is_derived {
-        return Edit::open_drawing(commit, args).map(|_| ());
-    }
+    let (items, fields) = selection(commit, &edit.symbol, args)?;
     for index in items {
         items::move_by(&mut edit.symbol.items[index], delta);
     }
@@ -188,10 +176,7 @@ fn lib_item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn lib_item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open(commit, args)?;
-    let (items, fields) = selection(&edit.symbol, args)?;
-    if !items.is_empty() && edit.symbol.is_derived {
-        return Edit::open_drawing(commit, args).map(|_| ());
-    }
+    let (items, fields) = selection(commit, &edit.symbol, args)?;
     let ccw = args.text("direction") == "ccw";
     let centre = match (items.as_slice(), fields.as_slice()) {
         ([index], []) => items::position(&edit.symbol.items[*index]),
@@ -210,10 +195,7 @@ fn lib_item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
 
 fn lib_item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open(commit, args)?;
-    let (items, fields) = selection(&edit.symbol, args)?;
-    if !items.is_empty() && edit.symbol.is_derived {
-        return Edit::open_drawing(commit, args).map(|_| ());
-    }
+    let (items, fields) = selection(commit, &edit.symbol, args)?;
     let direction = if args.text("flip") == "top_bottom" { FlipDirection::TopBottom } else { FlipDirection::LeftRight };
     let axis = |point: V2| if direction == FlipDirection::TopBottom { point.y } else { point.x };
     match (items.as_slice(), fields.as_slice()) {
@@ -224,8 +206,8 @@ fn lib_item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         ([], [index]) => {
             let text = &mut edit.symbol.fields[*index].text;
             match direction {
-                FlipDirection::TopBottom => text.v_align = flipped_v(text.v_align),
-                FlipDirection::LeftRight => text.h_align = flipped_h(text.h_align),
+                FlipDirection::TopBottom => text.v_align = text.v_align.flipped(),
+                FlipDirection::LeftRight => text.h_align = text.h_align.flipped(),
             }
         }
         _ => {
@@ -240,24 +222,6 @@ fn lib_item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
     edit.store(commit);
     Ok(())
-}
-
-fn flipped_h(align: crate::sch::common::HAlign) -> crate::sch::common::HAlign {
-    use crate::sch::common::HAlign;
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-fn flipped_v(align: crate::sch::common::VAlign) -> crate::sch::common::VAlign {
-    use crate::sch::common::VAlign;
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
 }
 
 fn lib_item_swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -292,10 +256,7 @@ fn lib_item_swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn lib_item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open(commit, args)?;
-    let (items, fields) = selection(&edit.symbol, args)?;
-    if !items.is_empty() && edit.symbol.is_derived {
-        return Edit::open_drawing(commit, args).map(|_| ());
-    }
+    let (items, fields) = selection(commit, &edit.symbol, args)?;
     let synchronized = args.opt_bool("synchronized").unwrap_or_else(|| pins::synchronized_by_default(&edit.symbol));
     let symbol = &edit.symbol;
     let mut doomed: Vec<Kiid> = Vec::new();

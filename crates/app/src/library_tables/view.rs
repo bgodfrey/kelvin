@@ -244,14 +244,9 @@ pub fn view(s: &State, p: &LibraryTables, window: [f32; 2]) -> El {
         key,
         scrim: "library-tables-scrim",
         content: "library-tables-content",
-        role: "dialog",
-        title: p.title().to_owned(),
-        subject: None,
         width: WIDTH_SPEC,
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(if p.options.is_some() { State::options_cancel } else { State::close_library_tables }),
+        ..crate::dialogs::sheet_spec(p.title(), if p.options.is_some() { State::options_cancel } else { State::close_library_tables })
     };
     let reset = dialog_shell::Action::new("library-reset", "Reset Libraries", |s: &mut State, _tx| s.library_tables_reset());
     let reset = if p.tab != 0 { reset.disabled("Switch to the first tab to reset the libraries.") } else { reset };

@@ -1,6 +1,7 @@
 import copy
 
 from . import _constants as C
+from . import _wire
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from kipy.proto.board import board_types_pb2 as proto
 from kipy.proto.common.types import base_types_pb2 as base
@@ -61,129 +62,19 @@ def _view(owner):
     return PADSTACK._bound(owner)._model()
 
 
-def _unknown_entries(message, number):
-    from ._items import _varint
-
-    data = message.SerializeToString()
-    position = 0
-    entries = []
-    while position < len(data):
-        tag, position = _varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            _, position = _varint(data, position)
-        elif kind == 1:
-            position += 8
-        elif kind == 2:
-            size, position = _varint(data, position)
-            if tag >> 3 == number:
-                entries.append(data[position : position + size])
-            position += size
-        elif kind == 5:
-            position += 4
-        else:
-            break
-    return entries
-
-
-def _replace_unknown(message, number, payloads):
-    from ._items import _varint
-
-    data = message.SerializeToString()
-    position = 0
-    kept = bytearray()
-    while position < len(data):
-        start = position
-        tag, position = _varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            _, position = _varint(data, position)
-        elif kind == 1:
-            position += 8
-        elif kind == 2:
-            size, position = _varint(data, position)
-            position += size
-        elif kind == 5:
-            position += 4
-        else:
-            break
-        if tag >> 3 != number:
-            kept += data[start:position]
-    for payload in payloads:
-        tag = (number << 3) | 2
-        out = bytearray()
-        for item in (tag, len(payload)):
-            while item > 0x7F:
-                out.append((item & 0x7F) | 0x80)
-                item >>= 7
-            out.append(item)
-        kept += out + payload
-    message.ParseFromString(bytes(kept))
-
-
-def _set_unknown_varint(message, number, value):
-    from ._items import _varint
-
-    data = message.SerializeToString()
-    position = 0
-    kept = bytearray()
-    while position < len(data):
-        start = position
-        tag, position = _varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            _, position = _varint(data, position)
-        elif kind == 1:
-            position += 8
-        elif kind == 2:
-            size, position = _varint(data, position)
-            position += size
-        elif kind == 5:
-            position += 4
-        else:
-            break
-        if tag >> 3 != number or kind != 0:
-            kept += data[start:position]
-    for item in (number << 3, int(value)):
-        while item > 0x7F:
-            kept.append((item & 0x7F) | 0x80)
-            item >>= 7
-        kept.append(item)
-    message.ParseFromString(bytes(kept))
-
-
 class ZONE_LAYER_OVERRIDES:
     _overrides_field = 0
 
     def _overrides(self):
-        from ._items import _varint
-
         result = {}
-        for payload in _unknown_entries(self._proto, self._overrides_field):
-            position, layer, value = 0, 0, 0
-            while position < len(payload):
-                tag, position = _varint(payload, position)
-                number = tag >> 3
-                number_value, position = _varint(payload, position)
-                if number == 1:
-                    layer = number_value
-                elif number == 2:
-                    value = number_value
-            result[layer_from_proto(layer)] = ZLO_FROM_PROTO.get(value, C.ZLO_NONE)
+        for payload in _wire.unknown_entries(self._proto, self._overrides_field):
+            entry = {number: value for number, _, value, _ in _wire.fields(payload)}
+            result[layer_from_proto(entry.get(1, 0))] = ZLO_FROM_PROTO.get(entry.get(2, 0), C.ZLO_NONE)
         return result
 
     def _store_overrides(self, values):
-        payloads = []
-        for layer, value in values.items():
-            payload = bytearray()
-            for number, item in ((1, layer_to_proto(layer)), (2, ZLO_TO_PROTO[value])):
-                payload.append(number << 3)
-                while item > 0x7F:
-                    payload.append((item & 0x7F) | 0x80)
-                    item >>= 7
-                payload.append(item)
-            payloads.append(bytes(payload))
-        _replace_unknown(self._proto, self._overrides_field, payloads)
+        payloads = [_wire.varints(1 << 3, layer_to_proto(layer), 2 << 3, ZLO_TO_PROTO[value]) for layer, value in values.items()]
+        _wire.replace_unknown(self._proto, self._overrides_field, payloads)
         self._touch()
 
     def GetZoneLayerOverride(self, layer):
@@ -577,7 +468,7 @@ class PAD_EXTRA(PADSTACK_FORWARD):
         self.SetThermalSpokeAngle(master.GetThermalSpokeAngle())
         self.SetLocalThermalGapOverride(master.GetLocalThermalGapOverride())
         self.SetCustomShapeInZoneOpt(master.GetCustomShapeInZoneOpt())
-        _replace_unknown(self._proto, self._teardrop_field, _unknown_entries(master._proto, self._teardrop_field))
+        _wire.replace_unknown(self._proto, self._teardrop_field, _wire.unknown_entries(master._proto, self._teardrop_field))
 
     def CheckPad(self, units, for_pad_properties, handler):
         raise TypeError("in method 'PAD_CheckPad', argument 4 of type 'std::function< void (int,wxString const &) > const &'")
@@ -590,14 +481,14 @@ class PAD_EXTRA(PADSTACK_FORWARD):
     def ClonePad(self):
         copy = self.__class__(self._proto.__class__(), self._board)
         copy._proto.CopyFrom(self._proto)
-        _replace_unknown(copy._proto, self._overrides_field, [])
+        _wire.replace_unknown(copy._proto, self._overrides_field, [])
         copy._parent = self._parent
         copy._detached = True
         return copy
 
     def Clone(self):
         copy = super().Clone()
-        _replace_unknown(copy._proto, self._overrides_field, [])
+        _wire.replace_unknown(copy._proto, self._overrides_field, [])
         return copy
 
     @staticmethod

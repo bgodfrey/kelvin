@@ -18,11 +18,11 @@ use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_FOOTPRINT_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T,
     PCB_TEXTBOX_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T,
 };
-use super::super::item_polygons::{bezier_points, geom_angle, poly_outlines, shape_center, shape_radius, shape_width};
 use super::super::layer::{
     Lset, PcbLayerId, B_ADHES, B_CRTYD, B_CU, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CRTYD, F_CU, F_MASK, F_PASTE, F_SILKS,
 };
 use super::super::shape::ShapeType;
+use super::super::shape_geom::{geom_angle, geom_chain};
 use super::super::trigo::{rotate_point, rotate_point_about, EdaAngle};
 use super::code::DrcCode;
 use super::engine::Constraint;
@@ -412,25 +412,25 @@ impl Physical<'_, '_> {
             let constraint = self.eval(DrcConstraintType::PhysicalClearance, item, None, layer);
             if let ItemRef::PcbShape(shape) = item.view(pcb) {
                 let shape = &shape.base;
-                let width = shape_width(shape);
+                let width = shape.width();
                 match shape.shape {
                     ShapeType::Poly => {
-                        if let Some(outline) = poly_outlines(shape).first() {
-                            self.test_shape_line_chain(outline, width, layer, item, &constraint);
+                        if let Some(outline) = shape.poly.iter().find_map(|polygon| polygon.first()) {
+                            self.test_shape_line_chain(&geom_chain(outline), width, layer, item, &constraint);
                         }
                     }
                     ShapeType::Bezier => {
                         let mut as_poly = ShapeLineChain::new();
-                        for point in bezier_points(shape, max_error) {
+                        for point in shape.bezier_points(max_error) {
                             as_poly.append(point, false);
                         }
                         self.test_shape_line_chain(&as_poly, width, layer, item, &constraint);
                     }
                     ShapeType::Arc => {
                         let mut as_poly = ShapeLineChain::new();
-                        let center = shape_center(shape);
+                        let center = shape.arc_center;
                         let angle = -shape.arc_angle();
-                        let radius = shape_radius(shape);
+                        let radius = shape.radius();
                         let steps = get_arc_to_segment_count(radius, max_error, geom_angle(angle));
                         as_poly.append(shape.start, false);
                         for step in 1..=steps {

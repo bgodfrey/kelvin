@@ -5,7 +5,7 @@ use kelvin_engine::library::LibraryKind;
 use rune::TextEdit;
 use serde_json::Value;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key};
+use crate::dialogs::{Button, Control, Dialog, Values, given};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input, Pick};
 
@@ -37,24 +37,16 @@ const fn controls() -> [Control; SLOTS + 4] {
 static CONTROLS: [Control; SLOTS + 4] = controls();
 
 pub static FOOTPRINT_WIZARD: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Footprint Wizard",
     command: "footprint.wizard",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Export Footprint to Editor",
     buttons: &[Button { label: "Back", press: previous_page }, Button { label: "Next", press: next_page }],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn chosen(values: &Values) -> Option<&'static WizardDef> {
@@ -134,11 +126,7 @@ fn load(s: &State, form: &mut Form) {
 
 fn args(values: &Values, _: &Form) -> Values {
     let mut args = Values::new();
-    for name in [WIZARD, LIBRARY, OVERWRITE] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, [WIZARD, LIBRARY, OVERWRITE]));
     let mut given = serde_json::Map::new();
     if let Some(def) = chosen(values) {
         for (slot, param) in def.params().list.iter().enumerate().take(SLOTS) {

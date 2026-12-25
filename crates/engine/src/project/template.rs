@@ -195,10 +195,6 @@ impl ProjectTemplate {
         ProjectTemplate { base_path: path.to_path_buf(), title, description, icon, category, error }
     }
 
-    pub fn html_file(&self) -> PathBuf {
-        self.base_path.join(METADIR).join(METAFILE_INFO_HTML)
-    }
-
     pub fn prj_dir_name(&self) -> String {
         self.base_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     }

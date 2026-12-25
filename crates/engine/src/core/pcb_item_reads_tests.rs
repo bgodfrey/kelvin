@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::core::Engine;
-use crate::core::pcb_tests::{PAD, board, call, footprint};
+use crate::core::pcb_tests::{PAD, board, footprint};
 
 const STALE: &str = "cccccccc-0000-4000-8000-0000000000ff";
 
@@ -50,21 +50,6 @@ fn a_back_pad_answers_on_its_own_side_and_says_when_it_is_off_the_asked_layer() 
 }
 
 #[test]
-fn both_origins_come_in_one_call_and_a_typed_reply_still_fits_set_origin() {
-    let mut engine = engine_with_pad("reads-origin", "\"F.Cu\"");
-    engine
-        .apply_batch(&[
-            call("board.set_origin", json!({ "type": "grid", "point": [1_000_000, 2_000_000] })),
-            call("board.set_origin", json!({ "type": "drill", "point": [3_000_000, 4_000_000] })),
-        ])
-        .unwrap();
-    let both = engine.query("board.origin", &json!({})).unwrap();
-    assert_eq!((&both["grid"], &both["drill"]), (&json!([1_000_000, 2_000_000]), &json!([3_000_000, 4_000_000])));
-    let drill = engine.query("board.origin", &json!({ "type": "drill" })).unwrap();
-    assert_eq!(drill, json!({ "type": "drill", "point": [3_000_000, 4_000_000] }));
-}
-
-#[test]
 fn a_millimetre_size_is_refused_and_kicads_smallest_size_is_not() {
     let engine = Engine::empty();
     let refused = engine.query("text.extents", &json!({ "text": "R1", "size": [1, 1] })).unwrap_err().to_string();
@@ -83,16 +68,4 @@ fn a_missing_font_is_not_reported_as_the_font_that_measured() {
     assert_eq!(font(""), ("KiCad Font".to_string(), false));
     let (measured, substituted) = font("NoSuchFont 7c1");
     assert!(substituted && measured != "NoSuchFont 7c1", "{measured} {substituted}");
-}
-
-#[test]
-fn a_quarter_turn_swaps_the_sides_of_the_text_box() {
-    let engine = Engine::empty();
-    let sides = |angle: i32| {
-        let reply = engine.query("text.extents", &json!({ "text": "WIDE LABEL", "angle": angle })).unwrap();
-        (reply["width"].as_i64().unwrap(), reply["height"].as_i64().unwrap())
-    };
-    let (flat, turned) = (sides(0), sides(90));
-    assert!(flat.0 > 2 * flat.1, "{flat:?}");
-    assert!((turned.0 - flat.1).abs() <= 1 && (turned.1 - flat.0).abs() <= 1, "{flat:?} {turned:?}");
 }

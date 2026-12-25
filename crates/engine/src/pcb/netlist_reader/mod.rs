@@ -234,13 +234,6 @@ impl Netlist {
         self.reorder(order);
     }
 
-    pub fn sort_by_fpid(&mut self) {
-        let mut order: Vec<usize> = (0..self.components.len()).collect();
-        let key = |component: &Component| (component.fpid.library.clone(), component.fpid.item.clone());
-        sort_by(&mut order, |&a, &b| key(&self.components[a]) > key(&self.components[b]));
-        self.reorder(order);
-    }
-
     fn reorder(&mut self, order: Vec<usize>) {
         let mut taken: Vec<Option<Component>> = std::mem::take(&mut self.components).into_iter().map(Some).collect();
         self.components = order.into_iter().map(|index| taken[index].take().expect("each index once")).collect();

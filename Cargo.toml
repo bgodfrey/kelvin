@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/engine", "crates/render", "crates/app", "crates/ax", "crates/cli", "crates/api", "crates/plugins", "crates/launcher", "xtask"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -60,11 +60,13 @@ debug = false
 opt-level = 2
 
 [profile.release]
-codegen-units = 16
+codegen-units = 1
+lto = "fat"
 incremental = false
 
 [profile.perf]
 inherits = "release"
+codegen-units = 16
 opt-level = 3
 lto = false
 debug = false

@@ -22,6 +22,7 @@ pub mod turntable;
 use kelvin_engine::pcb::dimension::Dimension;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, DimensionShape};
 
+use crate::headless::texture_rgba;
 use crate::pcb::paint::dimension::DimShape;
 
 use camera::TrackBall;
@@ -109,26 +110,7 @@ impl Headless3d {
     }
 
     pub fn rgba(&self) -> Vec<u8> {
-        let (width, height) = self.size;
-        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("model3d readback"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("model3d readback") });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &self.target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        );
-        self.queue.submit([encoder.finish()]);
-        let slice = readback.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the 3D readback"));
-        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU copies the 3D frame");
-        let mapped = slice.get_mapped_range().expect("read the mapped 3D readback");
-        (0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect()
+        texture_rgba(&self.device, &self.queue, &self.target, self.size)
     }
 }
 

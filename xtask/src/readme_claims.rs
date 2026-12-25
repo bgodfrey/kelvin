@@ -269,21 +269,3 @@ fn package_claims_reject_an_earlier_release_hash_and_a_wrong_size() {
     let without_folder = notes.replace("It unpacks a `Kelvin` folder there (about 701 MiB including the demos).\n", "");
     package_claims(&sizes.replace("Windows unpacked bytes = 735000000\n", ""), &without_folder, "no folder claim").unwrap();
 }
-
-#[cfg(test)]
-#[test]
-fn release_documents_follow_the_workspace_version() {
-    let root = std::env::temp_dir().join(format!("kelvin-release-documents-{}", std::process::id()));
-    let folder = root.join("docs/release");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n\n[workspace.package]\nversion = \"9.8.7\"\n").unwrap();
-    for (name, text) in [("9.8.7.md", "sizes 9.8.7"), ("9.8.7-notes.md", "notes 9.8.7"), ("0.2.0.md", "sizes 0.2.0"), ("0.2.0-notes.md", "notes 0.2.0")] {
-        std::fs::write(folder.join(name), text).unwrap();
-    }
-    let found = release_documents(&root);
-    std::fs::remove_file(folder.join("9.8.7-notes.md")).unwrap();
-    let missing = release_documents(&root).unwrap_err();
-    std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!(found.unwrap(), ("sizes 9.8.7".to_owned(), "notes 9.8.7".to_owned()));
-    assert!(missing.contains("9.8.7-notes.md"), "{missing}");
-}

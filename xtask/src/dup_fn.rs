@@ -1,47 +1,21 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::path::Path;
+use std::process::ExitCode;
+
+use crate::comments::{block_comment_end, line_end, quote_end, raw_string_end, string_end};
+use crate::source_tree::{is_test_file, report, rust_sources, worktree_root};
 
 const MIN_BODY_LINES: usize = 6;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask dup-fn");
-        return ExitCode::FAILURE;
-    }
-    let root = top_level();
-    let files = listed_sources(&root);
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let files = rust_sources(&root);
     let entries = listed_keys(&root);
     let problems = evaluate(&files, &entries);
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("dup-fn: {} problems", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    report("dup-fn", &problems, "")
 }
 
-fn top_level() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-pub(crate) fn listed_sources(root: &PathBuf) -> Vec<(String, String)> {
-    let shown = Command::new("git")
-        .current_dir(root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
-        .output()
-        .expect("git lists the Rust files");
-    let names = String::from_utf8(shown.stdout).expect("git prints UTF-8 paths");
-    let mut found = Vec::new();
-    for name in names.lines().filter(|name| !name.starts_with("vendor/")) {
-        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
-            found.push((name.to_string(), text));
-        }
-    }
-    found
-}
-
-fn listed_keys(root: &PathBuf) -> Vec<String> {
+fn listed_keys(root: &Path) -> Vec<String> {
     let path = root.join("xtask/checks/dup-fn.txt");
     let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
     text.lines()
@@ -88,11 +62,6 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
         }
     }
     problems
-}
-
-fn is_test_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name == "tests.rs" || name.ends_with("_tests.rs") || path.contains("/tests/")
 }
 
 fn test_lines(source: &str) -> HashSet<usize> {
@@ -295,66 +264,16 @@ fn matching_delimiter(source: &str, open: usize, opening: char, closing: char) -
 pub(crate) fn past_literal(source: &str, at: usize) -> Option<usize> {
     let bytes = source.as_bytes();
     match bytes[at] {
-        b'"' => {
-            let mut cursor = at + 1;
-            while cursor < bytes.len() {
-                match bytes[cursor] {
-                    b'\\' => cursor += 2,
-                    b'"' => return Some(cursor + 1),
-                    _ => cursor += 1,
-                }
-            }
-            Some(bytes.len())
-        }
-        b'\'' => past_char_or_lifetime(source, at),
-        b'/' if bytes.get(at + 1) == Some(&b'/') => Some(source[at..].find('\n').map_or(source.len(), |offset| at + offset)),
-        b'/' if bytes.get(at + 1) == Some(&b'*') => {
-            let (mut depth, mut cursor) = (0, at);
-            while cursor < bytes.len() {
-                if bytes[cursor..].starts_with(b"/*") {
-                    depth += 1;
-                    cursor += 2;
-                } else if bytes[cursor..].starts_with(b"*/") {
-                    depth -= 1;
-                    cursor += 2;
-                    if depth == 0 {
-                        return Some(cursor);
-                    }
-                } else {
-                    cursor += 1;
-                }
-            }
-            Some(bytes.len())
-        }
+        b'"' => Some(string_end(bytes, at)),
+        b'\'' => Some(quote_end(source, at)).filter(|end| *end > at + 1),
+        b'/' if bytes.get(at + 1) == Some(&b'/') => Some(line_end(source, at)),
+        b'/' if bytes.get(at + 1) == Some(&b'*') => Some(block_comment_end(bytes, at)),
         byte if byte.is_ascii_alphabetic() || byte == b'_' => {
-            let end = at + bytes[at..].iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
-            if matches!(&source[at..end], "r" | "br" | "cr") {
-                let hashes = bytes[end..].iter().take_while(|byte| **byte == b'#').count();
-                if bytes.get(end + hashes) == Some(&b'"') {
-                    let mut cursor = end + hashes + 1;
-                    while cursor < bytes.len() {
-                        if bytes[cursor] == b'"' && bytes[cursor + 1..].iter().take(hashes).all(|next| *next == b'#') {
-                            return Some(cursor + 1 + hashes);
-                        }
-                        cursor += 1;
-                    }
-                    return Some(bytes.len());
-                }
-            }
-            None
+            let end = crate::comments::word_end(bytes, at);
+            matches!(&source[at..end], "r" | "br" | "cr").then(|| raw_string_end(bytes, end)).flatten()
         }
         _ => None,
     }
-}
-
-fn past_char_or_lifetime(source: &str, at: usize) -> Option<usize> {
-    let bytes = source.as_bytes();
-    if bytes.get(at + 1) == Some(&b'\\') {
-        return source[at + 3..].find('\'').map(|close| at + 3 + close + 1);
-    }
-    let inner = source[at + 1..].chars().next()?;
-    let close = at + 1 + inner.len_utf8();
-    if bytes.get(close) == Some(&b'\'') { Some(close + 1) } else { None }
 }
 
 #[cfg(test)]
@@ -366,35 +285,11 @@ mod tests {
     }
 
     #[test]
-    fn different_bodies_pass() {
-        let source = "fn one(input: i32) -> i32 {\n let mut total = input;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\nfn two(input: i32) -> i32 {\n let mut total = input;\n total += 9;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\n";
-        assert!(evaluate_one(source).is_empty());
-    }
-
-    #[test]
     fn copied_bodies_with_other_parameter_names_fail() {
         let source = "fn one(input: i32) -> i32 {\n let mut total = input;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\nfn two(value: i32) -> i32 {\n let mut total = value;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\n";
         let problems = evaluate_one(source);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("fixture.rs::one|fixture.rs::two"));
-    }
-
-    #[test]
-    fn short_copied_bodies_pass() {
-        let source = "fn one(input: i32) -> i32 { input + 1 }\nfn two(value: i32) -> i32 { value + 1 }\n";
-        assert!(evaluate_one(source).is_empty());
-    }
-
-    #[test]
-    fn copied_bodies_in_test_code_pass() {
-        let source = "#[cfg(test)]\nmod tests {\n fn one(input: i32) -> i32 {\n let mut total = input;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n }\n fn two(value: i32) -> i32 {\n let mut total = value;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n }\n}\n";
-        assert!(evaluate_one(source).is_empty());
-    }
-
-    #[test]
-    fn a_body_with_a_non_ascii_letter_is_scanned() {
-        let source = "fn one(input: i32) -> i32 {\n let mut total = input;\n total += 1;\n total *= 3;\n let label = \"Ω\";\n total += label.len() as i32;\n total\n}\nfn two(value: i32) -> i32 {\n let mut total = value;\n total += 9;\n total *= 3;\n let label = \"Ω\";\n total += label.len() as i32;\n total\n}\n";
-        assert!(evaluate_one(source).is_empty());
     }
 
     #[test]

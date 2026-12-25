@@ -252,6 +252,7 @@ mod tests {
     use crate::geom::V2;
     use crate::sch::screen::SchItem;
 
+    use super::super::sheet_fixture_tests::open_sheet;
     use super::super::{Call, Engine};
 
     const BUS: &str = "ffffffff-0000-4000-8000-000000000001";
@@ -259,16 +260,12 @@ mod tests {
 
     fn engine(test: &str, extra: &str) -> Engine {
         let dir = crate::test_ref::scratch(&format!("sch-bus-{test}"));
-        let file = dir.join("t.kicad_sch");
-        std::fs::write(
-            &file,
-            format!(
-                "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\")                  (uuid \"ffffffff-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols)                  (bus (pts (xy 0 0) (xy 25.4 0)) (stroke (width 0) (type default)) (uuid \"{BUS}\")) {extra}(embedded_fonts no))
-"
-            ),
+            open_sheet(
+            &dir.join("t.kicad_sch"),
+            "ffffffff-0000-4000-8000-0000000000ff",
+            "",
+            &format!("(bus (pts (xy 0 0) (xy 25.4 0)) (stroke (width 0) (type default)) (uuid \"{BUS}\")) {extra}"),
         )
-        .unwrap();
-        Engine::open(&file).unwrap()
     }
 
     fn unfold(engine: &mut Engine, at: [i64; 2], points: &[[i64; 2]]) {

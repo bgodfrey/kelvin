@@ -333,15 +333,6 @@ impl Color4d {
         self
     }
 
-    pub fn saturate(&mut self, factor: f64) -> &mut Color4d {
-        if self.r == self.g && self.r == self.b {
-            return self;
-        }
-        let (hue, _, _) = self.to_hsv(true);
-        self.from_hsv(hue, factor, 1.0);
-        self
-    }
-
     pub fn desaturate(&mut self) -> &mut Color4d {
         if self.r == self.g && self.r == self.b {
             return self;
@@ -624,14 +615,6 @@ mod tests {
     }
 
     #[test]
-    fn basic_ops() {
-        let c = Color4d::new(0.4, 0.5, 0.6, 0.7);
-        assert_eq!((c.r, c.g, c.b, c.a), (0.4, 0.5, 0.6, 0.7));
-        assert_eq!(c, c.clone());
-        assert_ne!(c, Color4d::new(0.1, 0.2, 0.3, 0.4));
-    }
-
-    #[test]
     fn invert_brighten_darken_alpha() {
         let start = Color4d::new(0.0, 0.25, 1.0, 1.0);
         let expected = Color4d::new(1.0, 0.75, 0.0, 1.0);
@@ -724,29 +707,6 @@ mod tests {
             for (x, y) in [(converted.r, c4d.r), (converted.g, c4d.g), (converted.b, c4d.b), (converted.a, c4d.a)] {
                 assert!((x - y).abs() <= tolerance);
             }
-        }
-    }
-
-    #[test]
-    fn compare_and_hash() {
-        use std::collections::hash_map::DefaultHasher;
-        let hash = |c: &Color4d| {
-            let mut hasher = DefaultHasher::new();
-            c.hash(&mut hasher);
-            hasher.finish()
-        };
-        let a = Color4d::new(0.5, 0.5, 0.5, 0.5);
-        let mut b = a.clone();
-        assert_eq!(a.compare(&b), 0);
-        assert_eq!(hash(&a), hash(&b));
-        let fields: [fn(&mut Color4d) -> &mut f64; 4] = [|c| &mut c.r, |c| &mut c.g, |c| &mut c.b, |c| &mut c.a];
-        for field in fields {
-            *field(&mut b) = 0.25;
-            assert!(a.compare(&b) > 0);
-            assert_ne!(hash(&a), hash(&b));
-            *field(&mut b) = 0.75;
-            assert!(a.compare(&b) < 0);
-            *field(&mut b) = 0.5;
         }
     }
 

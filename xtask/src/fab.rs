@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{fs, thread};
 
 use kelvin_engine::gerber;
 
+use crate::fs_util::{copy_folder_files, files_under, is_lock_file, oracle_root};
 use crate::oracle_run::{child_process_line, is_known_failure, oracle_for};
 
 pub mod compare;
@@ -30,23 +31,8 @@ pub fn run(command: &str, args: &[&str]) -> ExitCode {
     }
 }
 
-fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            files_under(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
 fn parse(dirs: &[PathBuf]) -> ExitCode {
-    let mut files = Vec::new();
-    for dir in dirs {
-        files_under(dir, &mut files);
-    }
+    let mut files: Vec<PathBuf> = dirs.iter().flat_map(|dir| files_under(dir)).collect();
     files.sort();
     let (mut parsed, mut skipped, mut with_messages, mut panics, mut items) = (0, 0, 0, 0, 0usize);
     let started = Instant::now();
@@ -88,7 +74,7 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
 const NON_COPPER_LAYERS: &str = "F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.CrtYd,B.CrtYd,F.Fab,B.Fab,Dwgs.User,Cmts.User,Eco1.User,Eco2.User,Margin";
 
 fn oracle() -> ExitCode {
-    let out_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("fab");
+    let out_root = oracle_root().join("fab");
     let boards: Vec<PathBuf> = super::corpus(&["kicad_pcb"]).into_iter().filter(|path| path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/").contains("/demos/")).collect();
     let pending = Mutex::new(boards);
     let failures = Mutex::new(Vec::new());
@@ -100,7 +86,7 @@ fn oracle() -> ExitCode {
                     let Some(board) = pending.lock().expect("no worker panics while it holds the lock").pop() else { return };
                     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
                     let work = out_root.parent().expect("the fab directory has a parent").join(format!("work-fab-{worker}"));
-                    let private_board = copy_project(&board, &work);
+                    let private_board = copy_folder_files(&board, &work, |path| !is_lock_file(path));
                     for variant in Variant::ALL {
                         let out = out_root.join(&stem).join(variant.name);
                         let mut command = crate::kicad_cli::command();
@@ -147,19 +133,6 @@ impl Variant {
 fn layer_list() -> String {
     let inner: Vec<String> = (1..=30).map(|n| format!("In{n}.Cu")).collect();
     format!("F.Cu,B.Cu,{},{NON_COPPER_LAYERS}", inner.join(","))
-}
-
-fn copy_project(board: &Path, work: &Path) -> PathBuf {
-    let _ = fs::remove_dir_all(work);
-    fs::create_dir_all(work).expect("create work directory");
-    let project_dir = board.parent().expect("a file has a parent");
-    for entry in fs::read_dir(project_dir).expect("read project directory").flatten() {
-        let path = entry.path();
-        if path.is_file() && !entry.file_name().to_string_lossy().starts_with('~') {
-            fs::copy(&path, work.join(entry.file_name())).expect("copy project file");
-        }
-    }
-    work.join(board.file_name().expect("a board has a name"))
 }
 
 const FAB_EXTENSIONS: [&str; 15] = ["gbr", "drl", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "gml", "exc", "xln"];

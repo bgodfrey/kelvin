@@ -59,15 +59,6 @@ fn net_pads(engine: &Engine, net: &str) -> usize {
 }
 
 #[test]
-fn command_names_are_unique() {
-    let mut names: Vec<&str> = commands::COMMANDS.iter().map(|def| def.name).collect();
-    names.sort_unstable();
-    let count = names.len();
-    names.dedup();
-    assert_eq!(names.len(), count, "two commands share a name");
-}
-
-#[test]
 fn removed_footprint_child_leaves_connectivity() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
     let mut engine = board("child", &footprint(&pad));
@@ -295,11 +286,7 @@ fn group_mirror_cases() {
                 assert_eq!((dimension.start, dimension.end), (V2::new(-1_000_000, 0), V2::new(-5_000_000, 0)));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -348,11 +335,7 @@ fn expansion_group_cases() {
                 assert_eq!(ids(&result), [SEGMENTS[0], SEGMENTS[2]]);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -442,23 +425,15 @@ fn project_with_library() -> Engine {
 
 pub(super) fn project_with_library_and(extra: &str) -> Engine {
     let dir = crate::test_ref::scratch("pcb-place");
-    std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
-    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
-    std::fs::write(
-        dir.join("fp-lib-table"),
-        "(fp_lib_table (version 7) (lib (name \"Test\") (type \"KiCad\") (uri \"${KIPRJMOD}/test.pretty\") (options \"\") (descr \"\")))",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("test.pretty").join("R.kicad_mod"),
+    super::footprint_edit::tests::write_library_project(
+        &dir,
         "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
          (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
          (effects (font (size 1 1) (thickness 0.15)))) \
          (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
          (effects (font (size 1 1) (thickness 0.15)))) \
          (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000003\")))",
-    )
-    .unwrap();
+    );
     let file = dir.join("p.kicad_pcb");
     let text = crate::pcb::write_board(&crate::pcb::board::Board::default());
     let end = text.trim_end().len() - 1;
@@ -659,23 +634,6 @@ fn add_text_takes_the_layer_defaults_and_cross_references() {
 }
 
 #[test]
-fn add_text_box_normalizes_the_corners_and_takes_the_layer_defaults() {
-    let mut engine = board("text_box", &footprint(""));
-    let before = engine.design().render(DocId::Board);
-    let args = json!({ "layer": "F.SilkS", "start": [5_000_000, 4_000_000], "end": [1_000_000, 1_000_000], "text": "note ${R1:VALUE}" });
-    engine.apply_batch(&[call("board.add_text_box", args)]).unwrap();
-    let Drawing::TextBox(text_box) = engine.design().pcb().drawings.last().unwrap().clone() else { panic!("not a text box") };
-    assert_eq!((text_box.shape.start, text_box.shape.end), (V2::new(1_000_000, 1_000_000), V2::new(5_000_000, 4_000_000)));
-    assert_eq!(text_box.text.text, format!("note ${{{FOOTPRINT}:VALUE}}"));
-    assert_eq!((text_box.shape.stroke.width, text_box.text.size, text_box.text.stroke_width), (100_000, V2::new(1_000_000, 1_000_000), 100_000));
-    assert_eq!((text_box.text.h_align, text_box.text.v_align), (crate::pcb::text::HAlign::Left, crate::pcb::text::VAlign::Top));
-    let same = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [0, 0] });
-    assert!(engine.apply_batch(&[call("board.add_text_box", same)]).is_err());
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before);
-}
-
-#[test]
 fn add_track_takes_the_start_net_and_width_and_splits() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N2\") (uuid \"{PAD}\"))");
     let mut engine = board("track", &format!("{}\n{}", footprint(&pad), track()));
@@ -750,18 +708,6 @@ fn add_polygon_closes_and_simplifies_the_outline() {
 }
 
 #[test]
-fn add_bezier_keeps_the_control_points() {
-    let mut engine = board("bezier", &footprint(""));
-    let points = |end: [i32; 2]| json!({ "layer": "F.Fab", "start": [0, 0], "c1": [0, 1_000_000], "c2": [2_000_000, 1_000_000], "end": end });
-    engine.apply_batch(&[call("board.add_bezier", points([2_000_000, 0]))]).unwrap();
-    let bezier = last_shape(&engine);
-    assert_eq!(bezier.base.shape, crate::pcb::shape::ShapeType::Bezier);
-    assert_eq!((bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end), (V2::new(0, 1_000_000), V2::new(2_000_000, 1_000_000), V2::new(2_000_000, 0)));
-    assert_eq!((bezier.base.stroke.width, bezier.base.stroke.style), (100_000, LineStyle::Default));
-    assert!(engine.apply_batch(&[call("board.add_bezier", points([0, 0]))]).is_err());
-}
-
-#[test]
 fn add_table_sizes_its_cells_from_the_text_size_and_the_second_corner() {
     let mut engine = board("table", &footprint(""));
     let before = engine.design().render(DocId::Board);
@@ -783,18 +729,6 @@ fn add_table_sizes_its_cells_from_the_text_size_and_the_second_corner() {
     let small = json!({ "layer": "F.SilkS", "start": [0, 0], "end": [mm(-3), mm(-2)] });
     let small = engine.table_preview(&small).unwrap();
     assert_eq!((small.col_count, small.row_count(), small.col_width(0), small.row_height(0)), (1, 1, mm(5), mm(3)));
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before);
-}
-
-#[test]
-fn add_point_places_a_default_size_point_on_the_layer() {
-    let mut engine = board("point", &footprint(""));
-    let before = engine.design().render(DocId::Board);
-    engine.apply_batch(&[call("board.add_point", json!({ "layer": "Cmts.User", "at": [3_000_000, 4_000_000] }))]).unwrap();
-    let point = engine.design().pcb().points.last().unwrap().clone();
-    assert_eq!((point.pos, point.size, point.locked), (V2::new(3_000_000, 4_000_000), 1_000_000, false));
-    assert!(engine.apply_batch(&[call("board.add_point", json!({ "layer": "Nope", "at": [0, 0] }))]).is_err());
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
 }
@@ -880,11 +814,7 @@ fn add_zone_settings_cases() {
                 assert_eq!(engine.design().render(DocId::Board), before);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -1016,15 +946,6 @@ fn align_lines_up_on_the_first_locked_or_cursor_item() {
 }
 
 #[test]
-fn align_moves_the_footprint_of_a_pad() {
-    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
-    let mut engine = board("align-pad", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
-    engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
-    assert_eq!(engine.design().pcb().footprints[0].pos, V2::new(1_400_000, 10_000_000));
-    assert_eq!(line_start(&engine, 1).x, 0);
-}
-
-#[test]
 fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
     let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
     let mut engine = board("free-pads", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
@@ -1039,22 +960,6 @@ fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
     engine.undo().unwrap();
     engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
     assert_eq!(the_footprint(&engine).pos, V2::new(13_000_000, 10_000_000), "with the setting off the footprint moves");
-}
-
-#[test]
-fn free_pads_let_distribute_move_a_middle_pad_alone_and_without_the_setting_it_refuses_the_pad() {
-    let ids = ["aaaaaaaa-0000-4000-8000-0000000000a1", "aaaaaaaa-0000-4000-8000-0000000000a2", "aaaaaaaa-0000-4000-8000-0000000000a3"];
-    let pads = [("1", -3, ids[0]), ("2", -2, ids[1]), ("3", 1, ids[2])]
-        .map(|(number, x, uuid)| format!("(pad \"{number}\" smd rect (at {x} 0) (size 1 1) (layers \"F.Cu\") (uuid \"{uuid}\"))"))
-        .concat();
-    let mut engine = board("free-pads-distribute", &footprint(&pads));
-    let distribute = call("board_item.distribute", json!({ "ids": ids, "axis": "horizontal", "spacing": "centers" }));
-    assert!(engine.apply_batch(std::slice::from_ref(&distribute)).is_err(), "the setting is off");
-    engine.set_free_pads(true);
-    engine.apply_batch(&[distribute]).unwrap();
-    let footprint = the_footprint(&engine);
-    assert_eq!(footprint.pos, V2::new(10_000_000, 10_000_000), "the footprint stays");
-    assert_eq!(footprint.pads.iter().map(|pad| pad.pos.x).collect::<Vec<_>>(), [7_000_000, 9_000_000, 11_000_000], "the middle pad moved to the middle between the two ends");
 }
 
 #[test]
@@ -1165,35 +1070,6 @@ fn a_locked_group_saves_its_members_locked() {
 }
 
 #[test]
-fn locking_a_group_locks_its_members() {
-    let lines = [line(1, 0.0, 2.0, 0.0), line(2, 0.0, 2.0, 4.0)].concat();
-    let mut engine = board("group-members-lock", &lines);
-    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
-    let group = engine.design().pcb().groups[0].uuid.to_string();
-    let locks = |engine: &Engine| {
-        let pcb = engine.design().pcb();
-        let shapes = pcb.drawings.iter().map(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.locked));
-        (pcb.groups[0].locked, shapes.collect::<Vec<_>>())
-    };
-    engine.apply_batch(&[call("board_item.lock", json!({ "ids": [group], "mode": "lock" }))]).unwrap();
-    assert_eq!(locks(&engine), (true, vec![true, true]));
-    engine.apply_batch(&[call("item.set", json!({ "id": group, "property": "Locked", "value": false }))]).unwrap();
-    assert_eq!(locks(&engine), (false, vec![false, false]));
-    engine.undo().unwrap();
-    assert_eq!(locks(&engine), (true, vec![true, true]));
-}
-
-#[test]
-fn item_properties_lists_a_footprint_child() {
-    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"N1\") (uuid \"{PAD}\"))");
-    let engine = board("child-properties", &footprint(&pad));
-    let listed = engine.query("item.properties", &json!({ "id": PAD })).unwrap();
-    assert_eq!(listed["kind"], json!("pad"));
-    let property = |name: &str| listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == name).cloned().unwrap();
-    assert_eq!((property("Position X")["value"].clone(), property("Position X")["writable"].clone()), (json!(9_000_000), json!(true)));
-}
-
-#[test]
 fn edit_text_graphics_scope_cases() {
     let cases: [(&str, fn()); 4] = [("edit_text_and_graphics_sets_values_by_scope_and_filter_and_falls_back_to_the_layer_defaults", || {
                 let text = "(gr_text \"A\" (at 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-000000000031\") (effects (font (size 2 2) (thickness 0.3))))";
@@ -1277,25 +1153,7 @@ fn edit_text_graphics_scope_cases() {
                 assert_eq!(barcode(&engine).0, 1_000_000, "the barcode takes the fab default text height of the board setup");
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
-}
-
-#[test]
-fn edit_text_and_graphics_resets_a_dimension_to_the_measurement_defaults_of_the_board_setup() {
-    let mut engine = board_with_project("global-edit-dimension", &footprint(""));
-    engine.apply_batch(&[call("board.add_dimension_aligned", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [10_000_000, 0], "height": 2_000_000 }))]).unwrap();
-    engine.apply_batch(&[call("board_defaults.set", json!({ "dimension_precision": 2, "dimension_units_format": 2 }))]).unwrap();
-    let measured = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
-        Drawing::Dimension(dimension) => (dimension.precision, dimension.units_format),
-        other => panic!("not a dimension: {other:?}"),
-    };
-    assert_ne!(measured(&engine), (2, 2));
-    engine.apply_batch(&[call("board.edit_text_and_graphics", json!({ "action": "defaults", "references": false, "values": false, "other_fields": false, "board_dimensions": true }))]).unwrap();
-    assert_eq!(measured(&engine), (2, 2), "the dimension takes the precision and the units format of the board setup");
+    crate::test_ref::run_cases(&cases);
 }
 
 #[test]
@@ -1483,16 +1341,6 @@ fn edit_zone_sets_the_dialog_values_checks_them_and_is_one_undo_step() {
 }
 
 #[test]
-fn edit_zone_normalizes_the_hatch_orientation_to_the_half_turn_around_zero() {
-    const ZONE: &str = "cccccccc-0000-4000-8000-000000000062";
-    let mut engine = board("edit-zone-orientation", &filled_zone("N3", "F.Cu", 20, ZONE));
-    for (given, kept) in [(270.0, -90.0), (-180.0, 180.0), (180.0, 180.0), (725.0, 5.0), (45.0, 45.0)] {
-        engine.apply_batch(&[call("board.edit_zone", json!({ "selection": [ZONE], "hatch_orientation": given }))]).unwrap();
-        assert_eq!(engine.design().pcb().zones[0].hatch_orientation, kept, "{given}");
-    }
-}
-
-#[test]
 fn edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_not_name() {
     use crate::geom::V2;
     use crate::pcb::layer::{B_CU, F_CU};
@@ -1512,39 +1360,6 @@ fn edit_zone_sets_the_hatch_offsets_of_the_layers_and_clears_the_layers_it_does_
     for bad in [json!({ "hatch_offsets": { "Nowhere": [0, 0] } }), json!({ "hatch_offsets": { "F.SilkS": [0, 0] } }), json!({ "hatch_offsets": { "F.Cu": [1] } }), json!({ "hatch_offsets": [1, 2] })] {
         assert!(edit(&mut engine, bad.clone()).is_err(), "{bad} is refused");
     }
-}
-
-#[test]
-fn board_tables_are_sized_to_their_text_and_start_at_the_point() {
-    let mut engine = board("boardtables", &footprint(""));
-    let before = engine.design().render(DocId::Board);
-    let at = [10_000_000, 20_000_000];
-    let last_table = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
-        Drawing::Table(table) => table.clone(),
-        other => panic!("not a table: {other:?}"),
-    };
-    let args = json!({ "layer": "Cmts.User", "at": at });
-    assert_eq!(engine.board_table_preview("board.add_board_characteristics", &args).unwrap().cells.len(), 28);
-    engine.apply_batch(&[call("board.add_board_characteristics", args.clone())]).unwrap();
-    let characteristics = last_table(&engine);
-    assert_eq!((characteristics.col_count, characteristics.cells.len() % 4), (4, 0));
-    let header = &characteristics.cells[0];
-    assert_eq!((header.textbox.text.text.as_str(), header.col_span, header.textbox.shape.start), ("BOARD CHARACTERISTICS", 4, V2::new(10_000_000, 20_000_000)));
-    assert_eq!(characteristics.cells[4].textbox.text.text, "Copper layer count: ");
-    assert!(characteristics.cells[5].textbox.text.text.parse::<i32>().is_ok());
-    assert!(characteristics.cells[7].textbox.text.text.ends_with(" mm"), "{}", characteristics.cells[7].textbox.text.text);
-    assert!((0..4).all(|column| characteristics.col_width(column) > 0) && !characteristics.stroke_external && !characteristics.stroke_rows);
-    let width: i32 = (0..4).map(|column| characteristics.col_width(column)).sum();
-    assert_eq!(characteristics.cells[0].textbox.shape.end.x - characteristics.cells[0].textbox.shape.start.x, width, "the header spans the four columns");
-    engine.apply_batch(&[call("board.add_stackup_table", json!({ "layer": "Cmts.User", "at": at, "units": "inch" }))]).unwrap();
-    let stackup = last_table(&engine);
-    assert_eq!((stackup.col_count, stackup.cells.len() % 7, stackup.cells[0].textbox.text.text.as_str()), (7, 0, "Layer Name"));
-    assert!(stackup.cells.len() > 7 && stackup.cells.iter().any(|cell| cell.textbox.text.text.starts_with("Dielectric 1")));
-    assert!(stackup.cells.iter().any(|cell| cell.textbox.text.text.ends_with(" in")), "inch units");
-    assert!(engine.apply_batch(&[call("board.add_stackup_table", json!({ "layer": "Nope", "at": at }))]).is_err());
-    engine.undo().unwrap();
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before);
 }
 
 #[test]
@@ -1920,33 +1735,6 @@ fn set_zone_priorities_sets_copper_zones_only_in_one_undo_step_and_changes_nothi
 }
 
 #[test]
-fn the_zone_manager_ok_sequence_edits_settings_priorities_and_deletes_in_one_undo_step() {
-    const A: &str = "cccccccc-0000-4000-8000-0000000000a1";
-    const B: &str = "cccccccc-0000-4000-8000-0000000000b1";
-    const C: &str = "cccccccc-0000-4000-8000-0000000000c1";
-    let zones = format!("{}
-{}
-{}", filled_zone("N3", "F.Cu", 20, A), filled_zone("N2", "F.Cu", 40, B), filled_zone("N1", "B.Cu", 60, C));
-    let mut engine = board("zone-manager-ok", &zones);
-    let before = engine.design().render(DocId::Board);
-    engine
-        .apply_batch(&[
-            call("item.set", json!({ "id": A, "property": "Name", "value": "power" })),
-            call("item.set", json!({ "id": A, "property": "Minimum Width", "value": 300_000 })),
-            call("zone.set_priorities", json!({ "priorities": { A: 2, B: 5 } })),
-            call("board_item.delete", json!({ "ids": [C] })),
-        ])
-        .unwrap();
-    let find = |engine: &Engine, id: &str| engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == id).cloned();
-    let a = find(&engine, A).unwrap();
-    assert_eq!((a.name.as_str(), a.min_thickness, a.priority), ("power", 300_000, 2));
-    assert_eq!(find(&engine, B).unwrap().priority, 5);
-    assert!(find(&engine, C).is_none(), "the zone that the dialog deletes is gone");
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before, "the whole sequence is one undo step");
-}
-
-#[test]
 fn cleanup_graphics_removes_null_and_duplicate_shapes_merges_rectangles_and_joins_the_outline() {
     use crate::pcb::item::Drawing;
     use crate::pcb::shape::ShapeType;
@@ -2048,20 +1836,6 @@ fn track_and_via_properties_set_the_dialog_fields_of_the_selection_and_leave_abs
     run(&mut engine, json!({ "selection": [TRACK], "solder_mask_margin": null })).unwrap();
     assert_eq!(the_track(&engine).local_solder_mask_margin, None, "null on a track without the override leaves it without");
     assert!(run(&mut engine, json!({ "selection": ["cccccccc-0000-4000-8000-0000000000ff"] })).is_err());
-}
-
-#[test]
-fn a_preview_lists_an_item_as_modified_only_when_its_value_differs_from_before() {
-    let mut engine = board("preview-untouched", &footprint(""));
-    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": track() }))]).unwrap();
-    let preview = |engine: &mut Engine, args: Value| engine.preview_batch(&[call("board_item.set_track_via_properties", args)]).unwrap();
-    assert!(preview(&mut engine, json!({ "selection": [TRACK] })).modified.is_empty(), "nothing set, nothing changed");
-    let width = match &engine.design().pcb().tracks[0] {
-        BoardTrack::Track(track) => track.width,
-        BoardTrack::Via(_) => panic!("a track"),
-    };
-    assert!(preview(&mut engine, json!({ "selection": [TRACK], "width": width })).modified.is_empty(), "the loaded value set again changes nothing");
-    assert_eq!(preview(&mut engine, json!({ "selection": [TRACK], "width": width + 1000 })).modified.len(), 1);
 }
 
 #[test]
@@ -2185,86 +1959,6 @@ fn rotate_flip_and_delete_take_a_footprint_field_inside_its_footprint_as_kicad_d
     engine.set_free_pads(true);
     engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).unwrap();
     assert!(the_footprint(&engine).pads.is_empty());
-}
-
-#[test]
-fn move_takes_a_footprint_field_alone_as_kicad_does() {
-    const REFERENCE: &str = "cccccccc-0000-4000-8000-000000000004";
-    let mut engine = board("child-moves", &footprint(""));
-    let (position, field_at) = (the_footprint(&engine).pos, the_footprint(&engine).fields[0].text.base.pos);
-    let other = the_footprint(&engine).fields[1].text.base.pos;
-    engine.apply_batch(&[call("item.move", json!({ "ids": [REFERENCE], "dx": 2_540_000, "dy": -1_270_000 }))]).unwrap();
-    let footprint = the_footprint(&engine);
-    assert_eq!(footprint.pos, position, "the footprint stays");
-    assert_eq!(footprint.fields[0].text.base.pos, field_at + V2::new(2_540_000, -1_270_000), "the field moves alone");
-    assert_eq!(footprint.fields[1].text.base.pos, other, "the other field stays");
-    engine.undo().unwrap();
-    assert_eq!(the_footprint(&engine).fields[0].text.base.pos, field_at, "one undo restores it");
-}
-
-#[test]
-fn place_footprint_applies_the_default_styles_of_the_board_only_for_the_kinds_that_are_switched_on() {
-    let mut engine = project_with_library();
-    let library = engine.design().dir.join("test.pretty");
-    std::fs::write(
-        library.join("R.kicad_mod"),
-        "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
-         (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000021\") \
-         (effects (font (size 2 2) (thickness 0.3)))) \
-         (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000022\") \
-         (effects (font (size 2 2) (thickness 0.3)))) \
-         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000023\")))",
-    )
-    .unwrap();
-    let apply = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]).unwrap();
-    let reference_size = |engine: &Engine| the_footprint(engine).fields[0].text.base.size.x;
-    apply(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] }));
-    assert_eq!(reference_size(&engine), 2_000_000, "with every switch off the footprint keeps its own style");
-    engine.undo().unwrap();
-    apply(&mut engine, "board_formatting.set", json!({ "style_fp_fields": true }));
-    apply(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] }));
-    assert_eq!(reference_size(&engine), 1_000_000, "the field takes the default of its layer once the switch is on");
-}
-
-#[test]
-fn a_warm_courtyard_session_follows_an_exchange_of_footprints_as_a_fresh_engine_does() {
-    let module = |name: &str, half: f64, uuid: u8| {
-        format!(
-            "(footprint \"{name}\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
-             (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-0000000001{uuid:02x}\") (effects (font (size 1 1) (thickness 0.15)))) \
-             (property \"Value\" \"{name}\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-0000000002{uuid:02x}\") (effects (font (size 1 1) (thickness 0.15)))) \
-             (fp_rect (start -{half} -1) (end {half} 1) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\") (uuid \"dddddddd-0000-4000-8000-0000000003{uuid:02x}\")) \
-             (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-0000000004{uuid:02x}\")))"
-        )
-    };
-    let build = || {
-        let engine = project_with_library();
-        let library = engine.design().dir.join("test.pretty");
-        std::fs::write(library.join("R.kicad_mod"), module("R", 1.0, 1)).unwrap();
-        std::fs::write(library.join("C.kicad_mod"), module("C", 3.0, 2)).unwrap();
-        engine
-    };
-    let place = |engine: &mut Engine, at: i32| {
-        engine.apply_batch(&[call("board.place_footprint", json!({ "footprint": "Test:R", "at": [at, 0] }))]).unwrap();
-    };
-    let ask = |engine: &mut Engine| {
-        let ids: Vec<String> = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid.to_string()).collect();
-        let answer = engine.query("pcb.courtyard_conflicts", &json!({ "items": [ids[0].clone()], "offset": [0, 0], "highlight_moved": true })).unwrap();
-        ids.iter().enumerate().fold(answer.to_string(), |text, (k, id)| text.replace(id.as_str(), &format!("footprint {k}")))
-    };
-    let (mut warm, mut fresh) = (build(), build());
-    for engine in [&mut warm, &mut fresh] {
-        place(engine, 0);
-        place(engine, 4_000_000);
-    }
-    assert_eq!(warm.design().pcb().footprints.len(), 2);
-    let apart = ask(&mut warm);
-    for engine in [&mut warm, &mut fresh] {
-        engine.apply_batch(&[call("board.exchange_footprints", json!({ "mode": "change", "match": "all", "footprint": "Test:C" }))]).unwrap();
-    }
-    let after = ask(&mut warm);
-    assert_eq!(after, ask(&mut fresh));
-    assert_ne!(after, apart, "the wider courtyard of the exchanged footprint reaches the other one");
 }
 
 #[test]

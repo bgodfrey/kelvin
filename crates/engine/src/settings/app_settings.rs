@@ -32,64 +32,30 @@ pub fn default_zoom_list(app: &str) -> Vec<f64> {
     }
 }
 
-fn grids(sizes: &[(&str, &str)]) -> Vec<Grid> {
-    sizes.iter().map(|(x, y)| Grid::new("", x, y)).collect()
+fn grids(sizes: &[&str]) -> Vec<Grid> {
+    sizes.iter().map(|size| Grid::new("", size, size)).collect()
 }
 
 pub fn default_grid_size_list(app: &str) -> Vec<Grid> {
     if is_schematic_app(app) {
-        grids(&[("100 mil", "100 mil"), ("50 mil", "50 mil"), ("25 mil", "25 mil"), ("10 mil", "10 mil")])
+        grids(&["100 mil", "50 mil", "25 mil", "10 mil"])
     } else if app == "pl_editor" {
-        grids(&[("5.00 mm", "5.00 mm"), ("2.50 mm", "2.50 mm"), ("2.00 mm", "2.00 mm"), ("1.00 mm", "1.00 mm"), ("0.50 mm", "0.50 mm"), ("0.25 mm", "0.25 mm"), ("0.20 mm", "0.20 mm"), ("0.10 mm", "0.10 mm")])
+        grids(&["5.00 mm", "2.50 mm", "2.00 mm", "1.00 mm", "0.50 mm", "0.25 mm", "0.20 mm", "0.10 mm"])
     } else if app == "gerbview" {
-        grids(&[
-            ("100 mil", "100 mil"),
-            ("50 mil", "50 mil"),
-            ("25 mil", "25 mil"),
-            ("20 mil", "20 mil"),
-            ("10 mil", "10 mil"),
-            ("5 mil", "5 mil"),
-            ("2.5 mil", "2.5 mil"),
-            ("2 mil", "2 mil"),
-            ("1 mil", "1 mil"),
-            ("0.5 mil", "0.5 mil"),
-            ("0.2 mil", "0.2 mil"),
-            ("0.1 mil", "0.1 mil"),
-            ("5.0 mm", "5.0 mm"),
-            ("1.5 mm", "2.5 mm"),
-            ("1.0 mm", "1.0 mm"),
-            ("0.5 mm", "0.5 mm"),
-            ("0.25 mm", "0.25 mm"),
-            ("0.2 mm", "0.2 mm"),
-            ("0.1 mm", "0.1 mm"),
-            ("0.05 mm", "0.0 mm"),
-            ("0.025 mm", "0.0 mm"),
-            ("0.01 mm", "0.0 mm"),
-        ])
+        let sizes = &[
+            "100 mil", "50 mil", "25 mil", "20 mil", "10 mil", "5 mil", "2.5 mil", "2 mil", "1 mil", "0.5 mil", "0.2 mil",
+            "0.1 mil", "5.0 mm", "1.5 mm", "1.0 mm", "0.5 mm", "0.25 mm", "0.2 mm", "0.1 mm", "0.05 mm", "0.025 mm", "0.01 mm",
+        ];
+        let height = |width| match width {
+            "1.5 mm" => "2.5 mm",
+            "0.05 mm" | "0.025 mm" | "0.01 mm" => "0.0 mm",
+            _ => width,
+        };
+        sizes.iter().map(|&width| Grid::new("", width, height(width))).collect()
     } else {
         grids(&[
-            ("1000 mil", "1000 mil"),
-            ("500 mil", "500 mil"),
-            ("250 mil", "250 mil"),
-            ("200 mil", "200 mil"),
-            ("100 mil", "100 mil"),
-            ("50 mil", "50 mil"),
-            ("25 mil", "25 mil"),
-            ("20 mil", "20 mil"),
-            ("10 mil", "10 mil"),
-            ("5 mil", "5 mil"),
-            ("2 mil", "2 mil"),
-            ("1 mil", "1 mil"),
-            ("5.0 mm", "5.0 mm"),
-            ("2.5 mm", "2.5 mm"),
-            ("1.0 mm", "1.0 mm"),
-            ("0.5 mm", "0.5 mm"),
-            ("0.25 mm", "0.25 mm"),
-            ("0.2 mm", "0.2 mm"),
-            ("0.1 mm", "0.1 mm"),
-            ("0.05 mm", "0.05 mm"),
-            ("0.025 mm", "0.025 mm"),
-            ("0.01 mm", "0.01 mm"),
+            "1000 mil", "500 mil", "250 mil", "200 mil", "100 mil", "50 mil", "25 mil", "20 mil", "10 mil", "5 mil", "2 mil",
+            "1 mil", "5.0 mm", "2.5 mm", "1.0 mm", "0.5 mm", "0.25 mm", "0.2 mm", "0.1 mm", "0.05 mm", "0.025 mm", "0.01 mm",
         ])
     }
 }
@@ -347,10 +313,8 @@ impl Params for AppSettingsBase {
 }
 
 pub fn migrate_fix_lib_tree_column_width(internals: &mut Value) -> bool {
-    if let Some(width) = json::at(internals, "lib_tree.column_width").and_then(i32::from_json) {
-        if width < 150 {
-            json::set(internals, "lib_tree.column_width", Value::from(300));
-        }
+    if let Some(width) = json::at(internals, "lib_tree.column_width").and_then(i32::from_json) && width < 150 {
+        json::set(internals, "lib_tree.column_width", Value::from(300));
     }
     true
 }

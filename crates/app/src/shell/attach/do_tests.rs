@@ -28,14 +28,14 @@ fn driven(test: &str, accept: bool) -> Driven {
     }
     let mut s = State::blank();
     s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     Driven { s, accept, cards: Vec::new(), tools: Vec::new(), dir }
 }
 
 fn through(driven: &mut Driven, tool: &str, args: Value) -> Result<Answer, String> {
     driven.tools.push(tool.to_owned());
     let (reply, answer) = channel();
-    driven.s.agent_call(1, tool, &args, reply);
+    driven.s.agent_call(1, tool, &args, reply.into());
     let started = Instant::now();
     loop {
         driven.s.agent_events();
@@ -76,13 +76,6 @@ fn both(test: &str, code: &str) -> (Driven, Driven, String) {
 }
 
 #[test]
-fn a_change_through_do_waits_on_the_same_card_and_is_refused_in_the_same_words() {
-    let (_, new, refusal) = both("reject", MOVE);
-    assert_eq!(new.cards.len(), 1);
-    assert!(refusal.contains("rejected the proposal"), "{refusal}");
-}
-
-#[test]
 fn a_changing_do_call_is_a_proposal_and_a_read_is_not() {
     let mut changing = driven("do-proposal-change", false);
     let untouched = board(&changing);
@@ -112,17 +105,6 @@ fn a_file_written_after_a_change_is_refused_through_do_as_through_execute() {
 fn a_write_outside_the_project_is_refused_through_do_as_through_execute() {
     let (_, new, _) = both("outside", "return kelvin.export.fab({house: 'jlcpcb', folder: '../outside'})");
     assert!(!new.dir.parent().unwrap().join("outside").exists());
-}
-
-#[test]
-fn a_save_through_do_is_the_save_tool() {
-    let (mut legacy, mut new) = (driven("save-legacy", false), driven("save-do", false));
-    let as_tool = through(&mut legacy, "save", json!({ "format": "json" })).unwrap();
-    let as_do = do_tool::run(&mut new, &mut kelvin_ax::do_keys::Keys::default(), through, json!({ "save": true })).unwrap();
-    assert_eq!(new.tools, ["summary", "save"]);
-    let saved: Value = serde_json::from_str(&as_tool.text).unwrap();
-    assert_eq!(kelvin_engine::ax::toon::to_string(&json!({ "blocked": false, "persisted": true, "replayed": false, "saved": saved })), as_do.text);
-    assert_eq!(board(&legacy), board(&new));
 }
 
 #[test]

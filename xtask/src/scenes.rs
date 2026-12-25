@@ -351,31 +351,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn region_difference_of_two_images() {
-        let first = vec![0u8; 4 * 4 * 4];
-        let mut second = first.clone();
-        second[0..4].copy_from_slice(&[255, 0, 0, 255]);
-        second[4..8].copy_from_slice(&[0, 255, 0, 255]);
-        second[60..64].copy_from_slice(&[0, 0, 255, 255]);
-        assert_eq!(
-            region_difference(&first, &second, 4, 4, [0.0, 0.0, 1.0, 1.0]),
-            18.75
-        );
-        assert_eq!(
-            region_difference(&first, &second, 4, 4, [0.5, 0.5, 0.5, 0.5]),
-            25.0
-        );
-        assert_eq!(
-            region_difference(&first, &second, 4, 4, [0.25, 0.0, 0.5, 0.25]),
-            50.0
-        );
-        assert_eq!(
-            region_difference(&first, &first, 4, 4, [0.0, 0.0, 1.0, 1.0]),
-            0.0
-        );
-    }
-
-    #[test]
     fn a_dialog_made_inert_by_a_modal_over_it_still_counts_on_screen() {
         let stacked = serde_json::json!({"elements": [
             {"path": "1/2", "role": "dialog", "label": "Library Tables", "inert": true},

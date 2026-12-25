@@ -173,6 +173,18 @@ fn clusters(data: &mut ConnectivityData, board: &mut crate::pcb::board::Board) -
     found.iter().map(|cluster| cluster.items().iter().map(|&id| data.algo.list.items[id].parent).collect()).collect()
 }
 
+fn carried_like_fresh(data: ConnectivityData, old: &crate::pcb::board::Board, source: &crate::pcb::board::Board, label: &str) -> ConnectivityData {
+    let mut carried_board = source.clone();
+    let mut data = super::carry_connectivity(data, old, source).expect("an edit keeps the order of the items it leaves");
+    data.propagate_nets_before_ratsnest(&mut carried_board);
+    let mut fresh_board = source.clone();
+    let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
+    assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "{label}");
+    assert_eq!(dangling(&data, &carried_board), dangling(&fresh, &fresh_board), "{label}");
+    assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "{label}");
+    data
+}
+
 fn carry_through(mut engine: Engine, steps: Vec<Option<Vec<Call>>>) {
     let mut old = engine.design().pcb().clone();
     let (mut data, _) = ConnectivityData::build_before_ratsnest(&mut old.clone());
@@ -184,14 +196,7 @@ fn carry_through(mut engine: Engine, steps: Vec<Option<Vec<Call>>>) {
             None => assert!(engine.undo().is_some()),
         }
         let source = engine.design().pcb().clone();
-        let mut carried_board = source.clone();
-        data = super::carry_connectivity(data, &old, &source).expect("an edit keeps the order of the items it leaves");
-        data.propagate_nets_before_ratsnest(&mut carried_board);
-        let mut fresh_board = source.clone();
-        let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
-        assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "step {step}");
-        assert_eq!(dangling(&data, &carried_board), dangling(&fresh, &fresh_board), "step {step}");
-        assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "step {step}");
+        data = carried_like_fresh(data, &old, &source, &format!("step {step}"));
         old = source;
     }
 }
@@ -295,14 +300,7 @@ fn a_connectivity_carried_across_random_edits_gives_what_a_fresh_build_gives() {
                 }
             }
             let source = engine.design().pcb().clone();
-            let mut carried_board = source.clone();
-            data = super::carry_connectivity(data, &old, &source).expect("an edit keeps the order of the items it leaves");
-            data.propagate_nets_before_ratsnest(&mut carried_board);
-            let mut fresh_board = source.clone();
-            let (mut fresh, _) = ConnectivityData::build_before_ratsnest(&mut fresh_board);
-            assert_eq!(crate::pcb::write_board(&carried_board), crate::pcb::write_board(&fresh_board), "{name} step {step}");
-            assert_eq!(dangling(&data, &carried_board), dangling(&fresh, &fresh_board), "{name} step {step}");
-            assert_eq!(clusters(&mut data, &mut carried_board), clusters(&mut fresh, &mut fresh_board), "{name} step {step}");
+            data = carried_like_fresh(data, &old, &source, &format!("{name} step {step}"));
             old = source;
         }
     }

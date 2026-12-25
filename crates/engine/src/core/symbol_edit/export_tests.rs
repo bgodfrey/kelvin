@@ -2,9 +2,9 @@ use serde_json::json;
 
 use crate::sch::screen::SchItem;
 
+use super::super::sheet_fixture_tests::{FONT, open_sheet};
 use super::super::{Call, Engine};
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
 const R1: &str = "eeeeeeee-0000-4000-8000-000000000001";
 const GND: &str = "eeeeeeee-0000-4000-8000-000000000002";
 const GONE: &str = "eeeeeeee-0000-4000-8000-000000000003";
@@ -43,20 +43,12 @@ fn project_with(name: &str, extra: &str) -> Engine {
     let header = "(kicad_symbol_lib (version 20241209) (generator \"kicad_symbol_editor\") (generator_version \"9.0\")";
     std::fs::write(dir.join("Lib.kicad_sym"), format!("{header} {} {})\n", lib_symbol("R", false, ""), lib_symbol("GND", true, ""))).unwrap();
     std::fs::write(dir.join("Out.kicad_sym"), format!("{header} {})\n", lib_symbol("Old", false, ""))).unwrap();
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {} {}) {} {} {} (embedded_fonts no))\n",
-            lib_symbol("R", false, "Lib"),
-            lib_symbol("GND", true, "Lib"),
-            placed(R1, "Lib:R", "R1", 50.8),
-            placed(GND, "Lib:GND", "#PWR01", 63.5),
-            extra
-        ),
+    open_sheet(
+        &dir.join("t.kicad_sch"),
+        "eeeeeeee-0000-4000-8000-0000000000ff",
+        &format!("{} {}", lib_symbol("R", false, "Lib"), lib_symbol("GND", true, "Lib")),
+        &format!("{} {} {}", placed(R1, "Lib:R", "R1", 50.8), placed(GND, "Lib:GND", "#PWR01", 63.5), extra),
     )
-    .unwrap();
-    Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
 fn apply(engine: &mut Engine, args: serde_json::Value) {

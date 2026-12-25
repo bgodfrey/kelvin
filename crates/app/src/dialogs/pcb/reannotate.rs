@@ -1,13 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_board_reannotate.cpp (the Geographical Reannotation dialog: footprint order, location, sort grid, scope, exclusions, start numbers and prefixes, with its change log).
 
-use kelvin_engine::core::{ArgDef, ArgKind, Call};
+use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, dry_run, on};
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
-use crate::shell::feedback::Kind;
 
 static CONTROLS: [Control; 13] = [
     Control::new(ArgDef::new("sort", ArgKind::Text, "").values(&["0", "1", "2", "3", "4", "5", "6", "7"]).default("\"0\""), "Footprint order", "Footprint Order")
@@ -37,18 +36,11 @@ pub static REANNOTATE: Dialog = Dialog {
     command: "board.reannotate",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Reannotate PCB",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -64,7 +56,7 @@ fn args(values: &Values, form: &Form) -> Values {
         args.insert("selection".into(), json!(form.ids));
     }
     for name in ["exclude_locked", "remove_front_prefix", "remove_back_prefix", "accept_invalid"] {
-        args.insert(name.into(), json!(values.get(name) == Some(&Value::Bool(true))));
+        args.insert(name.into(), json!(on(values, name)));
     }
     for name in ["exclude_list", "front_prefix", "back_prefix"] {
         args.insert(name.into(), json!(text(name)));
@@ -82,13 +74,8 @@ fn load(s: &State, form: &mut Form) {
 }
 
 fn preview(s: &mut State) {
-    let Some(form) = s.palette.form.as_ref() else { return };
-    let mut args = args(&form.values(), form);
-    args.insert("dry_run".into(), Value::Bool(true));
-    if let Err(error) = s.engine_apply(Call { command: "board.reannotate".into(), args: Value::Object(args) }) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
-        return;
+    if dry_run(s) {
+        form::record_messages(s);
+        form::check(s);
     }
-    form::record_messages(s);
-    form::check(s);
 }

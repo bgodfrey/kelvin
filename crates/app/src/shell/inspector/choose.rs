@@ -33,7 +33,7 @@ pub fn option_key(index: usize) -> String {
 }
 
 fn board(s: &State) -> Option<&Board> {
-    s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| &**b)
+    s.board()
 }
 
 fn layer(board: &Board, id: PcbLayerId) -> Choice {

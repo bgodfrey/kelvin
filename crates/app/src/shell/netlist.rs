@@ -32,24 +32,12 @@ const ARGS: [ArgDef; 4] = [
 ];
 
 const JOB: JobSpec = JobSpec {
-    title: "Export Netlist",
-    name: "sch.netlist",
-    args: &ARGS,
-    output: "Output folder",
     output_note: "Absolute, or relative to the schematic file. Created when it does not exist.",
-    default_output: output_directory,
     notice,
-    run: Runner::Worker(run),
-    opens: false,
-    report: "",
-    file: false,
-    options: super::fab_board::no_options,
-    verb: "Export",
     placeholder: "Path of the folder to write",
     preview,
-    suffix: |_| None,
-    asks_before_replacing: None,
     extras: Some(&EXTRAS),
+    ..JobSpec::to_folder("Export Netlist", "sch.netlist", &ARGS, output_directory, Runner::Worker(run))
 };
 
 static EXTRAS: Extras = Extras { remember: |_, _, _| None, movable: &[], below, risk: |_| None };
@@ -57,12 +45,10 @@ static EXTRAS: Extras = Extras { remember: |_, _, _| None, movable: &[], below, 
 const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
-    query: "",
-    files: &[],
-    initial: &[],
     about: "Writes the netlist of the schematic in the format that your board tool, your simulator or your fab reads.",
     labels: &[("format", "Netlist format"), ("current_sheet_as_root", "Use current sheet as root"), ("plugin_title", "Title"), ("plugin_command", "Netlist command")],
     choices: &[("format", &["KiCad", "KiCad XML", "PADS", "Allegro", "CADSTAR", "OrCAD PCB2", "SPICE", "SPICE model", "Plugin exporter"])],
+    ..ExportSpec::EMPTY
 };
 
 pub(super) fn shown(values: &Value, name: &str) -> bool {
@@ -221,11 +207,6 @@ fn script_command(path: &Path) -> String {
 }
 
 impl State {
-    #[cfg(test)]
-    pub fn netlist_exporters(&self) -> Vec<(String, String)> {
-        exporters(self)
-    }
-
     fn netlist_store_exporters(&mut self, list: &[(String, String)]) {
         self.ui.eeschema.netlist_plugins = Value::Array(list.iter().map(|(name, command)| json!({ "name": name, "path": "", "command": command })).collect());
         save_app_settings(new_eeschema_settings, &self.ui.eeschema);
@@ -291,12 +272,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Export Netlist", "The netlist is made from the schematic: open the schematic first.");
             return;
         }
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Export Netlist", "The project has no schematic.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        self.open_export_form(&SPEC, "Export Netlist", "The project has no schematic.");
     }
 }
 
@@ -324,10 +300,9 @@ pub mod scenes {
 
     pub fn spice(s: &mut State) {
         open(s);
-        if let Some(form) = s.palette.form.as_mut() {
+        s.fill_form(|form| {
             form.choose("format", "spice");
             form.toggle("current_sheet_as_root", true);
-        }
-        crate::shell::palette::form::check(s);
+        });
     }
 }

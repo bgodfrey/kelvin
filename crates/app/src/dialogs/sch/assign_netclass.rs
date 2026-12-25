@@ -11,8 +11,7 @@ use kelvin_engine::sch::connectivity::netclass::Matcher;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
-use super::text;
-use crate::dialogs::{Control, Dialog, Values, no_check, title_key};
+use crate::dialogs::{Control, Dialog, Values, text};
 use crate::shell::{State, View};
 use crate::shell::palette::form::{self, Form};
 use crate::shell::feedback::Kind;
@@ -37,17 +36,12 @@ pub static ASSIGN_NETCLASS: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[("patterns", "pattern")],
-    shown: |_, _| true,
     changed,
-    key: title_key,
-    check: no_check,
     apply: "Assign",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
     closed: restore,
+    ..Dialog::PLAIN
 };
 
 fn args(values: &Values, _: &Form) -> Values {

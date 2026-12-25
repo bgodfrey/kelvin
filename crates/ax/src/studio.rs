@@ -12,10 +12,6 @@ pub const GLB_USAGE: &str = "usage: kelvin pcb export glb --studio [-o FILE] [-f
 pub const PCB3D_USAGE: &str = "usage: kelvin pcb export pcb3d [-o FILE] [-f] [--no-synth] [--include-dnp] BOARD";
 const LISTED_MISSING: usize = 20;
 
-fn failure(message: String) -> Outcome {
-    Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 struct Request {
     board: PathBuf,
     output: PathBuf,
@@ -87,16 +83,16 @@ fn describe(output: &Path, summary: &Summary, seconds: f64) -> String {
 fn export(request: &Request, write: impl FnOnce(&Input, &mut Reporter) -> Result<(Vec<u8>, String), export::ExportError>) -> Outcome {
     let mut reporter = Reporter::default();
     let path = request.board.to_string_lossy().into_owned();
-    let Some(loaded) = get_board(&path, &mut reporter) else { return failure(format!("The file {path} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
+    let Some(loaded) = get_board(&path, &mut reporter) else { return Outcome::failed(1, format!("The file {path} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
     let project = Project::open(&loaded.file.path.with_extension("kicad_pro")).ok();
     let name = loaded.file.name();
     let input = Input { board: &loaded.board, project: project.as_ref(), file: &loaded.file.path, name: &name };
     let (bytes, report) = match write(&input, &mut reporter) {
         Ok(written) => written,
-        Err(error) => return failure(format!("{path}: {error}")),
+        Err(error) => return Outcome::failed(1, format!("{path}: {error}")),
     };
     if let Err(error) = std::fs::write(&request.output, bytes) {
-        return failure(format!("cannot write {}: {error}", request.output.display()));
+        return Outcome::failed(1, format!("cannot write {}: {error}", request.output.display()));
     }
     let warnings: String = reporter.messages.iter().filter(|(severity, _)| matches!(severity, Severity::Warning | Severity::Error)).map(|(_, message)| format!("{message}\n")).collect();
     Outcome { stdout: report, stderr: warnings, ..Outcome::default() }
@@ -105,7 +101,7 @@ fn export(request: &Request, write: impl FnOnce(&Input, &mut Reporter) -> Result
 pub fn run_glb(args: &[String]) -> Outcome {
     let request = match parse(args, "glb", GLB_USAGE) {
         Ok(request) => request,
-        Err(message) => return failure(message),
+        Err(message) => return Outcome::failed(1, message),
     };
     let started = Instant::now();
     export(&request, |input, reporter| {
@@ -130,10 +126,10 @@ fn describe_pcb3d(output: &Path, summary: &Pcb3dSummary, seconds: f64) -> String
 pub fn run_pcb3d(args: &[String]) -> Outcome {
     let request = match parse(args, "pcb3d", PCB3D_USAGE) {
         Ok(request) => request,
-        Err(message) => return failure(message),
+        Err(message) => return Outcome::failed(1, message),
     };
     if !request.options.components || request.options.paste.is_some() || request.options.pixels_per_mm != Options::default().pixels_per_mm {
-        return failure(PCB3D_USAGE.into());
+        return Outcome::failed(1, PCB3D_USAGE);
     }
     let started = Instant::now();
     export(&request, |input, reporter| {

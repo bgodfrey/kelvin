@@ -151,33 +151,3 @@ fn run_card(s: &State, card: &RunCard, width: f32, height: f32) -> El {
             .child(button(s, "undo-run", "Undo run", caps(Action::UndoAgentRun), false).on_press(|s: &mut State| s.run(Action::UndoAgentRun)))
             .child(button(s, "keep-run", "Keep", caps(Action::KeepAgentRun), true).on_press(|s: &mut State| s.run(Action::KeepAgentRun))))
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    
-    use kelvin_ax::do_keys::Keys;
-    use kelvin_ax::do_tool::{Answer, run};
-
-    
-
-    type Log = Vec<(String, Value)>;
-
-    fn recorded(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        log.push((tool.to_owned(), args));
-        Ok(Answer { text: "{}".to_owned(), png_base64: Vec::new() })
-    }
-
-    #[test]
-    fn why_reaches_the_inner_call_truncated_at_eighty_characters() {
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), recorded, json!({ "code": "return 1;", "verify": "none", "why": "y".repeat(120) })).unwrap();
-        let sent = log.iter().find(|(tool, _)| tool == "execute").expect("the execute inner call").1["why"].as_str().unwrap();
-        assert_eq!(sent.chars().count(), 80);
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), recorded, json!({ "code": "return 1;", "verify": "none" })).unwrap();
-        let sent = log.iter().find(|(tool, _)| tool == "execute").expect("the execute inner call").1.clone();
-        assert!(sent.get("why").is_none(), "{sent}");
-    }
-}

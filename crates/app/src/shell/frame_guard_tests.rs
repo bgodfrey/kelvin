@@ -11,7 +11,9 @@ fn drain_save(s: &mut State) -> Vec<String> {
     let mut touches = Vec::new();
     let started = Instant::now();
     while s.saving.is_some() {
-        let ((), found) = watching(|| drop(s.take_saved()));
+        let ((), found) = watching(|| {
+            s.take_saved();
+        });
         touches.extend(found);
         assert!(started.elapsed().as_secs() < 60, "the save did not end");
         std::thread::sleep(std::time::Duration::from_millis(2));

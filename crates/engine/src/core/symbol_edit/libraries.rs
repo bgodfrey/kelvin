@@ -2,18 +2,16 @@
 
 use crate::core::FileArg;
 use crate::core::Effect;
-use std::path::Path;
 
 use serde_json::json;
 
-use crate::library::LibraryKind;
 use crate::sch::parse_symbol_lib;
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::CommandError;
-use super::files::{added_table_entry, given_path, kicad_sym, read_file};
+use super::files::{added_table_entry, given_path, new_nickname, read_file};
 
 pub(in crate::core) const SYMBOL_LIBRARY_ADD: CommandDef = CommandDef {
     name: "symbol_library.add",
@@ -46,17 +44,9 @@ pub(in crate::core) const LIBRARY_SET_PINNED: CommandDef = CommandDef {
 };
 
 fn symbol_library_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let file = given_path(commit, args);
-    kicad_sym(&file)?;
-    let nickname = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
-    if nickname.is_empty() {
-        return Err(CommandError::argument("path", "the file has no name".to_string()));
-    }
-    let design = commit.design();
-    if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
-        return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
-    }
-    parse_symbol_lib(&read_file(Path::new(&file))?).map_err(|_| CommandError::Refused("Could not open the library file.".to_string()))?;
+    let file = given_path(commit.design(), args);
+    new_nickname(commit.design(), &file)?;
+    parse_symbol_lib(&read_file(&file)?).map_err(|_| CommandError::Refused("Could not open the library file.".to_string()))?;
     let row = added_table_entry(commit, &file, args.text("table") == "global")?;
     commit.stage_files(vec![row]);
     Ok(())

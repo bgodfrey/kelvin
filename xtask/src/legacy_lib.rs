@@ -1,18 +1,19 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::sch::legacy_lib::LegacyLibCache;
 use kelvin_engine::sch::write_symbol_lib;
 
+use crate::fs_util::{kicad_ref, oracle_root};
 use crate::corpus;
 
 const ORACLE_LIMIT: Duration = Duration::from_secs(900);
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
-    let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
+    let oracle_root = oracle_root();
+    let ref_root = kicad_ref();
     let (mut equal, mut different, mut failed) = (0, Vec::new(), Vec::new());
     for path in corpus(&["lib"]) {
         if filter.is_some_and(|f| !path.to_string_lossy().replace('\\', "/").contains(f)) {

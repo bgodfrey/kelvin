@@ -95,7 +95,6 @@ impl Symbol {
     }
 }
 
-
 pub fn decode_utf8(state: &mut u32, codep: &mut u32, byte: u8) -> u32 {
     let kind = UTF8D[byte as usize] as u32;
     *codep = if *state != 0 { (byte as u32 & 0x3f) | (*codep << 6) } else { (0xffu32 >> kind) & byte as u32 };

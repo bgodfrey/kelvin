@@ -22,7 +22,7 @@
 
     pub(super) fn ask(s: &mut State, tool: &str, args: Value) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
-        s.agent_call(1, tool, &args, reply);
+        s.agent_call(1, tool, &args, reply.into());
         previewed(s);
         answer
     }
@@ -49,7 +49,7 @@
         let project = pic_programmer("wire-names");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         let mut refusal = |tool: &str| {
             let answer = ask(&mut s, tool, json!({ "unlisted": true })).recv_timeout(std::time::Duration::from_secs(60));
             answer.unwrap_or_else(|_| panic!("{tool}: no answer")).err().unwrap_or_default()
@@ -84,7 +84,7 @@
         let _ = std::fs::remove_dir_all(directory.join(".history"));
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         let history = kelvin_engine::vcs::HistoryConfig::load();
         let retitle = |s: &mut State, title: &str| {
             s.engine.as_mut().unwrap().apply_batch(&[Call { command: "schematic.set_page_settings".into(), args: json!({ "title": title }) }]).unwrap();
@@ -108,7 +108,7 @@
         let project = pic_programmer("own-undo");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         let start = u1_x(&s);
         let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
         let engine = s.engine.as_mut().unwrap();
@@ -136,7 +136,7 @@
         let (first, second) = (pic_programmer("switch"), demo("complex_hierarchy", "switch"));
         let mut s = State::blank();
         s.install(open::open(&first, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         assert!(text(&ask(&mut s, "check", json!({}))).contains("warnings:"));
         let checked = text(&ask(&mut s, "render", json!({ "violation": 1 })));
         assert!(checked.contains("view: board") && checked.contains("violation 1 of the DRC at revision 0: "), "{checked}");
@@ -157,21 +157,15 @@
         let (first, second) = (pic_programmer("switch-running"), demo("complex_hierarchy", "switch-running"));
         let mut s = State::blank();
         s.install(open::open(&first, s.look(), None).unwrap());
-        let (send, events) = channel();
-        s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None, level: None }).unwrap();
-        let (reply, checked) = channel();
-        send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
-        let (reply, summed) = channel();
-        send.send(Event::Call { session: 1, tool: "summary".into(), args: json!({}), reply }).unwrap();
+        let next = open::open(&second, s.look(), None).unwrap();
+        let agent = s.agents.door()(1, None);
+        let checked = agent.call("check", json!({})).unwrap();
+        let summed = agent.call("summary", json!({})).unwrap();
         s.agent_events();
         assert!(s.agents.running.is_some() && s.agents.queued.len() == 1);
-        let mut switched = s.agents.project.lock().unwrap();
-        *switched += 1;
-        drop(switched);
-        s.install(open::open(&second, s.look(), None).unwrap());
-        assert_eq!(summed.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
-        assert_eq!(checked.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
+        s.install(next);
+        assert_eq!(summed.recv().unwrap(), Err(End::Project.words().to_owned()));
+        assert_eq!(checked.recv().unwrap(), Err(End::Project.words().to_owned()));
         for project in [first, second] {
             let _ = std::fs::remove_dir_all(project.parent().unwrap());
         }
@@ -181,34 +175,73 @@
     fn two_agents_with_one_name_cannot_undo_each_others_changes() {
         let (mut s, symbol) = opened("twins");
         s.agents.sessions.clear();
-        let (send, events) = channel();
-        s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Agent".into(), run: None, level: None }).unwrap();
-        send.send(Event::Connected { session: 2, name: "Agent".into(), run: None, level: None }).unwrap();
+        let door = s.agents.door();
+        let _twins = [door(1, None), door(2, None)];
         s.agent_events();
-        assert_eq!(s.agents.sessions.iter().map(|session| session.1.as_str()).collect::<Vec<_>>(), ["Agent", "Agent 2"]);
+        assert_eq!(s.agents.sessions.iter().map(|session| session.1.as_str()).collect::<Vec<_>>(), ["Probe", "Probe 2"]);
         let answer = move_call(&mut s, symbol);
         s.settle_proposal(true);
         assert_eq!(answer.recv().unwrap().unwrap()["revision"], 1);
         let (reply, undone) = channel();
-        s.agent_call(2, "undo", &json!({}), reply);
+        s.agent_call(2, "undo", &json!({}), reply.into());
         assert!(undone.recv().unwrap().is_err());
         assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 1);
     }
 
+
+    #[test]
+    fn contract_an_agent_that_left_begins_no_queued_call_and_a_late_cancel_stops_no_next_call() {
+        let project = pic_programmer("left");
+        let mut s = State::blank();
+        s.install(open::open(&project, s.look(), None).unwrap());
+        let door = s.agents.door();
+        let (stays, leaves) = (door(1, None), door(2, None));
+        let ask = |tool: &str| stays.call(tool, json!({})).unwrap();
+        let first = ask("check");
+        let left = leaves.call("summary", json!({})).unwrap();
+        let after = ask("summary");
+        drop(leaves);
+        s.agent_events();
+        assert_eq!(left.try_recv().unwrap(), Err(End::Left.words().to_owned()));
+        assert!(first.recv().unwrap().unwrap()["text"].as_str().unwrap().contains("check: drc"));
+        let settled = |s: &mut State| {
+            let started = std::time::Instant::now();
+            while s.agents.running.is_some() || !s.agents.queued.is_empty() {
+                assert!(started.elapsed() < std::time::Duration::from_secs(60));
+                std::thread::yield_now();
+                s.agent_events();
+            }
+        };
+        settled(&mut s);
+        assert!(after.recv().unwrap().is_ok());
+        assert_eq!(s.agents.sessions.iter().map(|session| session.0).collect::<Vec<_>>(), [1]);
+
+        let answered = ask("check");
+        s.agent_events();
+        assert!(answered.recv().unwrap().is_ok());
+        while !s.agents.running.as_ref().unwrap().job.is_finished() {
+            std::thread::yield_now();
+        }
+        stays.cancel();
+        let next = ask("check");
+        settled(&mut s);
+        let said = next.recv().unwrap();
+        assert!(said.is_ok(), "{said:?}");
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
 
     fn opened(test: &str) -> (State, Kiid) {
         let mut s = State::blank();
         s.install(open::open(&pic_programmer(test), s.look(), None).unwrap());
         let current = s.sheets.as_ref().unwrap().current;
         let symbol = s.doc.components.iter().flat_map(|c| &c.symbols).find(|r| r.sheet == current).unwrap().id;
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         (s, symbol)
     }
 
     fn move_call(s: &mut State, symbol: Kiid) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
-        s.agent_call(1, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply);
+        s.agent_call(1, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply.into());
         previewed(s);
         answer
     }
@@ -221,7 +254,7 @@
         assert!(s.doc.agent.proposal.is_some());
         assert!(answer.try_recv().is_err());
         let (second, refused) = channel();
-        s.agent_call(1, "item_delete", &json!({ "ids": [symbol.to_string()] }), second);
+        s.agent_call(1, "item_delete", &json!({ "ids": [symbol.to_string()] }), second.into());
         assert_eq!(refused.recv().unwrap(), Err("another proposal waits for review".to_string()));
         s.settle_proposal(true);
         assert_eq!(answer.recv().unwrap().unwrap()["revision"], 1);
@@ -273,7 +306,7 @@
         let project = pic_programmer("run-undo");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         apply_mode(&mut s);
         let start = u1_x(&s);
         move_step(&mut s);
@@ -301,7 +334,7 @@
         let project = pic_programmer("run-save");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         apply_mode(&mut s);
         let board = project.with_extension("kicad_pcb");
         let before = std::fs::read(&board).unwrap();
@@ -332,17 +365,17 @@
         let project = pic_programmer("auto-once");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         apply_mode(&mut s);
         let calls = |dx: &str| json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": dx } }] });
         let (reply, answer) = channel();
-        s.agent_call(1, "edit", &calls("1mm"), reply);
+        s.agent_call(1, "edit", &calls("1mm"), reply.into());
         assert!(s.agents.proposing.is_none() && s.agents.pending.is_none(), "an auto-applied edit is not previewed first");
         let reply = answer.try_recv().expect("the edit answered inside the call").unwrap();
         assert!(reply["text"].as_str().unwrap().contains("applied: true"), "{reply}");
         let revision = s.engine.as_ref().unwrap().revision();
         let (reply, answer) = channel();
-        s.agent_call(1, "edit", &calls("0mm"), reply);
+        s.agent_call(1, "edit", &calls("0mm"), reply.into());
         let reply = answer.try_recv().expect("the no-op answered inside the call").unwrap();
         assert!(reply["text"].as_str().unwrap().contains("applied: false"), "{reply}");
         assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
@@ -354,7 +387,7 @@
         let project = pic_programmer("trusted-save");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         in_mode(&mut s, AgentMode::TrustedLive);
         let start = u1_x(&s);
         let board = project.with_extension("kicad_pcb");
@@ -376,8 +409,8 @@
         let project = pic_programmer("run-level");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
-        s.agents.levels.insert(1, super::level::SessionLevel::asked(Some(kelvin_ax::access::Level::Read)));
+        let _agent = s.agents.door()(1, Some(Level::Read));
+        s.agent_events();
         apply_mode(&mut s);
         let revision = s.engine.as_ref().unwrap().revision();
         let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
@@ -398,7 +431,8 @@
         let project = pic_programmer("forty");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        let agent = s.agents.door()(1, None);
+        s.agent_events();
         apply_mode(&mut s);
         let start = u1_x(&s);
         move_step(&mut s);
@@ -416,8 +450,7 @@
         assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 40);
         use crate::shell::keymap::Action;
         s.run(Action::StopAgent);
-        let after_stop = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
-        assert!(after_stop.try_recv().unwrap().unwrap_err().contains("stopped"));
+        assert_eq!(agent.call("edit", json!({})).err(), Some(End::Stopped));
         assert_eq!(u1_x(&s), start + 41_000_000);
         s.run(Action::UndoAgentRun);
         assert_eq!(u1_x(&s), start + 1_000_000);
@@ -432,7 +465,7 @@
         let project = pic_programmer("run-export");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
+        s.agents.seat(1, "Probe");
         apply_mode(&mut s);
         let start = u1_x(&s);
         let file = project.with_file_name("review.html");

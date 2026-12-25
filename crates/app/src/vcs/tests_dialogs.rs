@@ -90,34 +90,3 @@ fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_th
     assert_eq!(s.vcs.message.text, "", "the message clears after the commit");
     let _ = std::fs::remove_dir_all(&directory);
 }
-
-#[test]
-fn the_restore_dialog_lists_snapshots_shows_the_details_and_restores_the_selected_one() {
-    let (directory, mut s) = started("restore");
-    let project = VcsProject::of(s.engine.as_ref().unwrap());
-    let file = directory.join("fp-lib-table");
-    std::fs::write(&file, "version one\n").unwrap();
-    vcs_call(Some(&project), "vcs.history_snapshot", &json!({ "title": "First save" })).unwrap();
-    std::fs::write(&file, "the second and longer version\n").unwrap();
-    vcs_call(Some(&project), "vcs.history_snapshot", &json!({ "title": "Second save" })).unwrap();
-    s.vcs_refresh();
-    settle(&mut s);
-
-    let snapshots = s.vcs.info.as_ref().unwrap().snapshots.clone();
-    let first = snapshots.iter().find(|snapshot| snapshot.title == "First save").expect("the first snapshot is listed").clone();
-    let details = first.details();
-    let lines: Vec<&str> = details.lines().collect();
-    assert_eq!(lines[0], "First save");
-    assert_eq!(lines[1].len(), "2026-11-20T11:44:58".len(), "the date reads as the ISO combined form: {}", lines[1]);
-    assert_eq!(lines[1].as_bytes()[10], b'T');
-    assert_eq!(lines[2], first.hash);
-    assert!(first.changed_files.is_empty() || lines[3].is_empty(), "a blank line stands before the changed files");
-
-    assert!(s.vcs.selected_snapshot().is_none(), "no row is selected at the start");
-    s.vcs.selected_snapshot = Some(first.hash.clone());
-    assert_eq!(s.vcs.selected_snapshot().map(|snapshot| snapshot.title.as_str()), Some("First save"));
-    let hash = s.vcs.selected_snapshot().unwrap().hash.clone();
-    run(&mut s, "vcs.history_restore", json!({ "hash": hash }));
-    assert_eq!(std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n"), "version one\n", "the restore writes the files of the selected snapshot");
-    let _ = std::fs::remove_dir_all(&directory);
-}

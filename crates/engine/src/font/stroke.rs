@@ -2,7 +2,8 @@
 use std::sync::OnceLock;
 
 use super::attributes::{TextStyle, ITALIC_TILT};
-use super::geometry::{ki_round, Angle, Box2D, Box2I, V2D};
+use crate::geom::box2::Box2I;
+use super::geometry::{ki_round, Angle, Box2D, V2D};
 use super::glyph::{Glyph, StrokeGlyph};
 use crate::geom::V2;
 
@@ -22,7 +23,7 @@ pub struct StrokeFont {
 
 pub struct TextRun {
     pub next: V2,
-    pub bounding_box: Box2I,
+    pub bounding_box: super::geometry::Box2I,
 }
 
 fn load_glyph(entry: &[u8]) -> StrokeGlyph {
@@ -137,6 +138,6 @@ impl StrokeFont {
         bounding_box.set_origin(position);
         bounding_box.set_end(V2::new(cursor.x.wrapping_sub(ki_round(glyph_size.x * INTER_CHAR)), (cursor.y as f64 - glyph_size.y) as i32));
         bounding_box.normalize();
-        TextRun { next: V2::new(cursor.x, position.y), bounding_box }
+        TextRun { next: V2::new(cursor.x, position.y), bounding_box: bounding_box.into() }
     }
 }

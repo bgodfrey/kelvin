@@ -46,9 +46,9 @@ mod leaving_tests;
 pub use parts::{Part, emphasize};
 pub use side::side;
 pub use strip::row_of as tool_strip;
-pub use tree::{TreeRow, panel};
+pub use tree::panel;
+use crate::library_tree::{self, TreeRow};
 
-pub const WIDTH: f32 = 300.0;
 const TREE: &str = "sym-tree";
 const FILTER: &str = "sym-filter";
 
@@ -314,7 +314,7 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let editor = &mut self.symbol_editor;
         editor.pinned = engine.project.as_ref().map(|project| project.file.pinned_symbol_libs()).unwrap_or_default();
-        editor.rows = tree::rows(engine.libraries(), &editor.filter.text, &editor.expanded, &editor.pinned);
+        editor.rows = library_tree::rows(engine.libraries(), LibraryKind::Symbol, &editor.filter.text, &editor.expanded, &editor.pinned);
         editor.cursor = editor.cursor.min(editor.rows.len().saturating_sub(1));
     }
 
@@ -370,7 +370,7 @@ impl State {
             self.toggle_symbol_library(nickname.to_owned());
         }
         let editor = &mut self.symbol_editor;
-        if let Some(index) = editor.rows.iter().position(|row| matches!(row, tree::TreeRow::Library { nickname: found, .. } if found == nickname)) {
+        if let Some(index) = editor.rows.iter().position(|row| matches!(row, TreeRow::Library { nickname: found, .. } if found == nickname)) {
             editor.cursor = index;
         }
     }
@@ -417,7 +417,7 @@ impl State {
     fn symbol_cursor_to_open(&mut self) {
         let editor = &mut self.symbol_editor;
         let open = editor.open.as_deref();
-        editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { nickname, name, .. } if open == Some(format!("{nickname}:{name}").as_str()))).unwrap_or(0);
+        editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Part { nickname, name, .. } if open == Some(format!("{nickname}:{name}").as_str()))).unwrap_or(0);
     }
 
     pub(crate) fn symbol_view(&self, nickname: &str, name: &str) -> Result<LibSymbol, String> {
@@ -455,10 +455,10 @@ impl State {
     pub fn step_symbol(&mut self, step: isize) {
         let editor = &self.symbol_editor;
         let Some(open) = editor.open.as_deref() else { return };
-        let Some(at) = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { nickname, name, .. } if format!("{nickname}:{name}") == open)) else { return };
+        let Some(at) = editor.rows.iter().position(|row| matches!(row, TreeRow::Part { nickname, name, .. } if format!("{nickname}:{name}") == open)) else { return };
         let others: Vec<usize> = if step > 0 { (at + 1..editor.rows.len()).collect() } else { (0..at).rev().collect() };
-        let next = others.into_iter().find(|index| matches!(editor.rows[*index], TreeRow::Symbol { .. }));
-        if let Some(TreeRow::Symbol { nickname, name, .. }) = next.map(|index| editor.rows[index].clone()) {
+        let next = others.into_iter().find(|index| matches!(editor.rows[*index], TreeRow::Part { .. }));
+        if let Some(TreeRow::Part { nickname, name, .. }) = next.map(|index| editor.rows[index].clone()) {
             self.open_library_symbol(format!("{nickname}:{name}"), true);
         }
     }
@@ -492,13 +492,13 @@ impl State {
         self.ui.hover = None;
         self.symbol_editor.cursor = row;
         self.symbol_editor.keyed = true;
-        tx.scroll_into_view_in(TREE, self.symbol_editor.rows[row].key());
+        tx.scroll_into_view_in(TREE, self.symbol_editor.rows[row].key("sym"));
     }
 
     pub fn activate_symbol_row(&mut self) {
         match self.symbol_editor.rows.get(self.symbol_row()).cloned() {
             Some(TreeRow::Library { nickname, .. }) => self.toggle_symbol_library(nickname),
-            Some(TreeRow::Symbol { nickname, name, .. }) => self.open_library_symbol(format!("{nickname}:{name}"), false),
+            Some(TreeRow::Part { nickname, name, .. }) => self.open_library_symbol(format!("{nickname}:{name}"), false),
             None => {}
         }
     }
@@ -510,7 +510,7 @@ impl State {
         if editor.filter.text.trim().is_empty() {
             self.symbol_cursor_to_open();
         } else {
-            editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Symbol { .. })).unwrap_or(0);
+            editor.cursor = editor.rows.iter().position(|row| matches!(row, TreeRow::Part { .. })).unwrap_or(0);
         }
         self.symbol_editor.keyed = true;
     }
@@ -615,7 +615,7 @@ impl State {
         }
         match editor.rows.get(editor.cursor)? {
             TreeRow::Library { nickname, .. } => Some((nickname.clone(), None)),
-            TreeRow::Symbol { nickname, name } => Some((nickname.clone(), Some(name.clone()))),
+            TreeRow::Part { nickname, name } => Some((nickname.clone(), Some(name.clone()))),
         }
     }
 

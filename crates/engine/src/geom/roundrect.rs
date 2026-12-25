@@ -55,10 +55,6 @@ impl RoundRect {
         self.rect.bbox(0)
     }
 
-    pub fn get_inflated(&self, outset: i32) -> RoundRect {
-        RoundRect::new(self.rect.get_inflated(outset), self.radius + outset, false)
-    }
-
     pub fn transform_to_polygon(&self, buffer: &mut ShapePolySet, max_error_in: i32) {
         let max_error = max_error_in / 5;
         let mut tmp = ShapePolySet::new();

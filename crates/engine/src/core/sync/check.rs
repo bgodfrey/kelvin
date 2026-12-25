@@ -111,9 +111,7 @@ impl UpdateCheck {
         let mut args = args.clone();
         args["dry_run"] = Value::Bool(true);
         let args = Args::parse(UPDATE_FROM_SCHEMATIC.args, &args)?;
-        if self.design.board.is_none() {
-            return Err(CommandError::Refused("the project has no board".to_string()));
-        }
+        self.design.loaded_board()?;
         let netlist = schematic_netlist(&self.design, self.project.as_ref())?;
         let options = update_options(&args);
         let by_reference = !options.lookup_by_timestamp;
@@ -314,12 +312,7 @@ mod tests {
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }),
         ];
-        for &(label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(cases);
     }
 
     fn footprint_dnp(engine: &Engine, reference: &str) -> bool {

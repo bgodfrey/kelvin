@@ -1,15 +1,12 @@
 use serde_json::json;
 
 use super::super::super::keymap::Action;
-use super::super::super::open;
 use super::super::super::State;
 use super::Checker;
 use crate::test_ref::reference;
 
 fn opened() -> State {
-    let mut s = State::blank();
-    s.install(open::open(&reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s
+    crate::shell::test_support::opened(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"))
 }
 
 fn finish(s: &mut State) {
@@ -77,8 +74,7 @@ fn a_broken_rules_file_leaves_a_shown_problem_and_no_markers() {
     let dir = crate::test_ref::scratch("checks-broken-rules");
     crate::test_ref::copy_dir(&reference("kicad/demos/pic_programmer"), &dir);
     fs::write(dir.join("pic_programmer.kicad_dru"), "(version 1)(rule \"x\" (constraint clearance (min 0.2mm)) (condition \"A.NetClass == 'HV'\"").unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(dir.join("pic_programmer.kicad_pro"));
     s.run(Action::RunDrc);
     finish(&mut s);
     let problem = s.checks.problem.as_ref().expect("the panel names the refusal");

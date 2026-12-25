@@ -3,7 +3,6 @@
 
 use crate::core::FileArg;
 use crate::core::ReadScope;
-use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -16,6 +15,7 @@ use crate::sch::symbol_editor::pin_table::{export_data, import_data};
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::super::design::Design;
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 use super::draw::{orientation, orientation_name, pin_shape, pin_shape_name, pin_type, pin_type_name};
@@ -142,16 +142,19 @@ fn lib_symbol_pin_table_text(engine: &Engine, args: &Args) -> Result<Value, Comm
     Ok(json!({ "csv": export_data(&symbol, &pin_refs, units(args)) }))
 }
 
-fn lib_pin_parse_table(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let text = match (args.opt_text("text"), args.opt_text("path")) {
-        (Some(text), None) => text.to_string(),
+fn table_text(design: &Design, args: &Args) -> Result<String, CommandError> {
+    match (args.opt_text("text"), args.opt_text("path")) {
+        (Some(text), None) => Ok(text.to_string()),
         (None, Some(path)) => {
-            let given = Path::new(path);
-            let file = if given.is_absolute() { given.to_path_buf() } else { engine.design().dir.join(given) };
-            std::fs::read_to_string(&file).map_err(|error| CommandError::Refused(format!("{}: {error}", file.display())))?
+            let file = design.dir.join(path);
+            std::fs::read_to_string(&file).map_err(|error| CommandError::Refused(format!("{}: {error}", file.display())))
         }
-        _ => return Err(CommandError::argument("text", "give the table as text or as path, one of them".to_string())),
-    };
+        _ => Err(CommandError::argument("text", "give the table as text or as path, one of them".to_string())),
+    }
+}
+
+fn lib_pin_parse_table(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let text = table_text(engine.design(), args)?;
     let lib = engine.design().library_view(args.text("library"))?;
     let symbol = lib.flatten(symbol_in(&lib, args.text("symbol"))?);
     let (pins, messages) = import_data(&symbol, &text, units(args));
@@ -183,15 +186,7 @@ fn lib_symbol_pin_table(engine: &Engine, args: &Args) -> Result<Value, CommandEr
 }
 
 fn lib_pin_import_table(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let text = match (args.opt_text("text"), args.opt_text("path")) {
-        (Some(text), None) => text.to_string(),
-        (None, Some(path)) => {
-            let given = Path::new(path);
-            let file = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
-            std::fs::read_to_string(&file).map_err(|error| CommandError::Refused(format!("{}: {error}", file.display())))?
-        }
-        _ => return Err(CommandError::argument("text", "give the table as text or as path, one of them".to_string())),
-    };
+    let text = table_text(commit.design(), args)?;
     let mut edit = Edit::open_drawing(commit, args)?;
     let (new_pins, messages) = import_data(&edit.symbol, &text, units(args));
     if !messages.is_empty() && !args.bool("ignore_errors") {

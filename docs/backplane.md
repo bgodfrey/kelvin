@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`b6403f9` (merged 23 December 2026). Rust 1.99.1.
+`2199d1014` (0.2.3, merged 24 December 2026). Rust 1.99.1.
 
 ## Why the schematic results differ
 

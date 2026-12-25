@@ -1,14 +1,14 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (the paper, the custom size, the title block, OnDateApplyClick), eeschema/dialogs/dialog_eeschema_page_settings.cpp (Export to other sheets) and pcbnew/dialogs/dialog_pcb_page_settings.cpp.
 
+use kelvin_engine::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::drawing_sheet::Clock;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::{EMBED_PREFIX, read_drawing_sheet};
-use kelvin_engine::sch::screen::{PageInfo, PageType, TitleBlock};
 use kelvin_render::library::page_preview;
 use serde_json::{Value, json};
 
-use super::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
+use super::{Button, Control, Dialog, Picker, Values, on, text};
 use crate::shell::{PREVIEW, State};
 use crate::shell::palette::form::{self, Form};
 use crate::shell::feedback::Kind;
@@ -107,29 +107,20 @@ pub static BOARD: Dialog = dialog("board.set_page_settings", &BOARD_CONTROLS, lo
 
 const fn dialog(command: &'static str, controls: &'static [Control], load: fn(&State, &mut Form)) -> Dialog {
     Dialog {
-        report: "",
-        idle: "",
         title: "Page Settings",
         command,
         controls,
         args,
-        renamed: &[],
         shown,
-        changed: unchanged,
-        key: title_key,
-        check: no_check,
         apply: "Save page settings",
         buttons: &BUTTONS,
-        default: None,
-        modeless: false,
-        selection: false,
         load,
-        closed: no_close,
+        ..Dialog::PLAIN
     }
 }
 
 fn shown(values: &Values, name: &str) -> bool {
-    let custom = values.get("paper").and_then(Value::as_str) == Some("User");
+    let custom = text(values, "paper") == "User";
     match name {
         "width" | "height" => custom,
         "orientation" => !custom,
@@ -149,9 +140,9 @@ fn args(values: &Values, form: &Form) -> Values {
             }
         }
     } else {
-        args.insert("portrait".into(), json!(values.get("orientation").and_then(Value::as_str) == Some("portrait")));
+        args.insert("portrait".into(), json!(text(values, "orientation") == "portrait"));
     }
-    let sheet = values.get("drawing_sheet").and_then(Value::as_str).unwrap_or_default();
+    let sheet = text(values, "drawing_sheet");
     match embedded_source(values) {
         Some(source) => args.insert("drawing_sheet_embed".into(), json!(source)),
         None => args.insert("drawing_sheet".into(), json!(sheet)),
@@ -159,7 +150,7 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in ["title", "date", "revision", "company"].into_iter().chain(COMMENTS) {
         args.insert(name.into(), json!(values.get(name).and_then(Value::as_str).unwrap_or_default()));
     }
-    let exported: Vec<&str> = EXPORTS.iter().filter(|(name, _)| values.get(*name) == Some(&Value::Bool(true))).map(|(name, _)| &name["export_".len()..]).collect();
+    let exported: Vec<&str> = EXPORTS.iter().filter(|(name, _)| on(values, name)).map(|(name, _)| &name["export_".len()..]).collect();
     if !exported.is_empty() {
         args.insert("export".into(), json!(exported));
     }
@@ -203,7 +194,7 @@ fn load_schematic(s: &State, form: &mut Form) {
     let Some(schematic) = &engine.design().schematic else { return };
     let screen = sheets.screen(schematic);
     let (page, block) = (&screen.page, &screen.title_block);
-    fill_page(form, page.kind.name(), page.portrait, page.width_mils, page.height_mils);
+    fill_page(form, page.page_type.name(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
     form.fill("drawing_sheet", &engine.project.as_ref().map(|project| project.file.schematic_drawing_sheet_file()).unwrap_or_default());
     form.fill("sheet_count", &schematic.hierarchy.len().to_string());
@@ -213,7 +204,7 @@ fn load_schematic(s: &State, form: &mut Form) {
 fn load_board(s: &State, form: &mut Form) {
     let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
     let (page, block) = (&board.page, &board.title_block);
-    fill_page(form, page.type_name(), page.portrait, page.width_mils, page.height_mils);
+    fill_page(form, page.type_as_string(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
     form.fill("drawing_sheet", &s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.board_drawing_sheet_file()).unwrap_or_default());
 }
@@ -271,9 +262,9 @@ pub fn draw_preview(s: &mut State) {
     let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(is_page_settings)) else { return };
     let values = form.values();
     let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
-    let kind = PageType::parse(&text("paper")).unwrap_or(PageType::A4);
-    let mut page = PageInfo::new(kind);
-    if kind == PageType::User {
+    let kind = PageSizeType::from_name(&text("paper")).unwrap_or(PageSizeType::A4);
+    let mut page = PageInfo::with_user_size(kind);
+    if kind == PageSizeType::User {
         let millimetres = |name: &str| (values.get(name).and_then(Value::as_i64).unwrap_or_default() as f64 / 1e6).clamp(MIN_USER_SIZE_MM, MAX_USER_SIZE_MM);
         page.set_user_size_mm(millimetres("width"), millimetres("height"));
     }

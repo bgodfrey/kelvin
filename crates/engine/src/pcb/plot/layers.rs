@@ -15,7 +15,7 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{layer_reads_connectivity, ConnectivityData};
 use crate::pcb::footprint_courtyard::courtyard;
-use crate::pcb::item_polygons::{geom_angle, merge_primitives_as_polygon, pad_round_rect_corner_radius, pad_to_polygon};
+use crate::pcb::item_polygons::{geom_angle, merge_primitives_as_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{PadShape, Primitive};
@@ -325,7 +325,7 @@ fn plot_pad_layer(
         }
         PadShape::RoundRect => {
             if same_xy_clearance {
-                let original_radius = pad_round_rect_corner_radius(&pad, layer);
+                let original_radius = pad.padstack.round_rect_radius(layer);
                 let new_radius = (original_radius + mask_clearance).max(0);
                 pad.padstack.copper_layer_mut(key).shape.size = pad_plots_size;
                 set_round_rect_corner_radius(&mut pad, layer, new_radius as f64);
@@ -350,7 +350,7 @@ fn plot_pad_layer(
                 }
                 dummy.padstack.orientation = crate::pcb::trigo::EdaAngle(0.0);
                 let mut outline = ShapePolySet::new();
-                pad_to_polygon(&dummy, &mut outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
+                dummy.transform_shape_to_polygon(&mut outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
                 if same_xy_clearance {
                     outline.inflate_with_linked_holes(mask_clearance, CornerStrategy::RoundAllCorners, max_error);
                 }

@@ -1,7 +1,7 @@
 use kelvin_engine::core::{Call, Draft, DraftMark};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use rune::{Color, Key, KeyEvent, Mods, TextEdit, Tx, edit_access, row, text, text_input};
+use rune::{Color, Key, KeyEvent, TextEdit, Tx, edit_access, row, text, text_input};
 use serde_json::{Value, json};
 
 use super::super::chrome::{self, Cut, surface};
@@ -309,7 +309,7 @@ pub fn view(s: &State) -> Option<rune::El> {
 
 pub fn scene(s: &mut State, reference: &str, angle: &str) {
     s.set_view(View::Board);
-    let found = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.uuid));
+    let found = s.board().and_then(|board| board.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.uuid));
     let Some(id) = found else { return };
     s.set_selection(std::iter::once(id).collect());
     s.zoom_to_selection(false);
@@ -331,6 +331,7 @@ pub(super) fn type_into(s: &mut State, text: &str) {
 
 #[cfg(test)]
 pub(super) fn press(s: &mut State, key: Key) {
+    use rune::Mods;
     let mut tx = Tx::default();
     answer_key(s, &KeyEvent { key, mods: Mods::default() }, &mut tx);
 }

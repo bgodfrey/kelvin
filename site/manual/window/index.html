@@ -4,8 +4,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>The window | Kelvin</title>
-    <meta name="description" content="This page explains how Kelvin&amp;#39;s single window is arranged so you can open projects, switch editors, split the workspace, find commands, and move..." />
+    <title>The Kelvin PCB workspace | Views and split screen</title>
+    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/window.md" title="Read this chapter in Markdown" />
+    <meta name="description" content="Switch between schematic, board, 3D, Gerber, footprint and symbol views. Learn how selection, split view, search and the command palette work in Kelvin." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
@@ -14,7 +15,7 @@
 <h1>The window</h1>
 <p class="doc-lead">This page explains how Kelvin&#39;s single window is arranged so you can open projects, switch editors, split the workspace, find commands, and move around the canvas.</p>
 <p>Kelvin puts all of its editors in one window. The title bar holds the project name and the view switch, the canvas fills the center, editing tools sit in a strip at the bottom of the canvas, and <strong>Checks</strong> opens on the right.</p>
-<p><figure class="shot"><div class="shot-frame"><img src="/manual/images/window-board.png" alt="The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right." width="1440" height="900" loading="lazy" /></div><figcaption>The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.</figcaption></figure></p>
+<figure class="shot"><div class="shot-frame"><img src="/manual/images/window-board.png" alt="The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right." width="1440" height="900" loading="lazy" /></div><figcaption>The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.</figcaption></figure>
 <h2 id="projects-and-tabs">Projects and tabs</h2>
 <p>When you start Kelvin, the start screen lists <strong>Recent projects</strong>, or <strong>Demo projects</strong> if you have none. Choose <strong>New project</strong> or <strong>Open Project</strong> to create or open a <code>.kicad_pro</code> file.</p>
 <p>Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use <strong>Open Recent</strong>, <strong>Open Project...</strong>, <strong>New Project...</strong>, <strong>Editors</strong>, <strong>Show in Finder</strong> (<strong>Show in File Manager</strong> on Windows and Linux), and <strong>Close Project</strong>. If the project is under version control, the menu also shows <strong>Edit history</strong> and the current git <strong>Branch</strong>.</p>
@@ -102,7 +103,7 @@
 <p>From a terminal, <code>kelvin update --check</code> only looks for a newer release. See <a href="/manual/command-line/#update-kelvin">Command line</a>.</p>
 <h3 id="whats-new">What&#39;s new</h3>
 <p>After an update, choose <strong>See what&#39;s new</strong> above the canvas. The notice appears once and goes away when you start working. You can reopen it from <strong>Help &gt; What&#39;s new</strong> or <a href="#search-and-the-command-palette">Search</a>.</p>
-<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.2, for example, <strong>Power rails</strong> dims everything else on an open board. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
+<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.3, for example, <strong>X-ray</strong> needs an open board. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
 <h2 id="view-controls">View controls</h2>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Action</th><th scope="col">Input</th></tr></thead><tbody>
 <tr><th scope="row">Zoom to fit the board or sheet</th><td><code>Ctrl+0</code> or <code>Shift+1</code></td></tr>

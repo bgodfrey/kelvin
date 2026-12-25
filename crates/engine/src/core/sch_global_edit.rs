@@ -13,12 +13,13 @@ use crate::sch::items::LineLayer;
 use crate::sch::label::{LabelKind, SpinStyle, set_spin_style};
 use crate::sch::screen::SchItem;
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::sch_connection::recalculate;
 use super::sch_create::to_iu;
+use super::sch_draw::{h_align, line_style, v_align};
 use super::CommandError;
 
 const SCOPE: &str = "Visit these items, as the Scope check boxes of the dialog.";
@@ -135,16 +136,8 @@ impl Settings {
         Ok(Settings {
             text_size,
             text_color: parse_color(args, "text_color")?,
-            h_align: args.opt_text("h_align").map(|name| match name {
-                "left" => HAlign::Left,
-                "center" => HAlign::Center,
-                _ => HAlign::Right,
-            }),
-            v_align: args.opt_text("v_align").map(|name| match name {
-                "top" => VAlign::Top,
-                "center" => VAlign::Center,
-                _ => VAlign::Bottom,
-            }),
+            h_align: args.opt_text("h_align").map(h_align),
+            v_align: args.opt_text("v_align").map(v_align),
             italic: args.opt_bool("italic"),
             bold: args.opt_bool("bold"),
             font: args.opt_text("font").map(str::to_owned),
@@ -157,13 +150,7 @@ impl Settings {
             visible: args.opt_bool("visible"),
             show_names: args.opt_bool("show_field_names"),
             line_width: size("line_width")?,
-            line_style: args.opt_text("line_style").map(|name| match name {
-                "solid" => LineStyle::Solid,
-                "dash" => LineStyle::Dash,
-                "dot" => LineStyle::Dot,
-                "dash_dot" => LineStyle::DashDot,
-                _ => LineStyle::DashDotDot,
-            }),
+            line_style: args.opt_text("line_style").map(line_style),
             line_color: parse_color(args, "line_color")?,
             fill_color: parse_color(args, "fill_color")?,
             junction_size: size("junction_size")?,
@@ -175,36 +162,12 @@ impl Settings {
         if let Some(size) = self.text_size {
             text.set_text_size(crate::geom::V2::new(size, size), false);
         }
-        if let Some(color) = self.text_color {
-            text.color = color;
-        }
+        set_if_given(&mut text.color, self.text_color);
         let (flip_x, flip_y) = mirrored.unwrap_or((false, false));
-        if let Some(mut align) = self.h_align {
-            if flip_x {
-                align = match align {
-                    HAlign::Left => HAlign::Right,
-                    HAlign::Right => HAlign::Left,
-                    other => other,
-                };
-            }
-            text.h_align = align;
-        }
-        if let Some(mut align) = self.v_align {
-            if flip_y {
-                align = match align {
-                    VAlign::Top => VAlign::Bottom,
-                    VAlign::Bottom => VAlign::Top,
-                    other => other,
-                };
-            }
-            text.v_align = align;
-        }
-        if let Some(italic) = self.italic {
-            text.italic = italic;
-        }
-        if let Some(bold) = self.bold {
-            text.bold = bold;
-        }
+        set_if_given(&mut text.h_align, self.h_align.map(|align| if flip_x { align.flipped() } else { align }));
+        set_if_given(&mut text.v_align, self.v_align.map(|align| if flip_y { align.flipped() } else { align }));
+        set_if_given(&mut text.italic, self.italic);
+        set_if_given(&mut text.bold, self.bold);
         if let Some(font) = &self.font {
             text.font.clear();
             text.resolve_font(font);
@@ -212,15 +175,9 @@ impl Settings {
     }
 
     fn stroke(&self, stroke: &mut Stroke) {
-        if let Some(width) = self.line_width {
-            stroke.width = width;
-        }
-        if let Some(style) = self.line_style {
-            stroke.style = style;
-        }
-        if let Some(color) = self.line_color {
-            stroke.color = color;
-        }
+        set_if_given(&mut stroke.width, self.line_width);
+        set_if_given(&mut stroke.style, self.line_style);
+        set_if_given(&mut stroke.color, self.line_color);
     }
 
     fn fill(&self, fill: &mut crate::sch::common::Fill) {
@@ -399,15 +356,9 @@ fn process(item: &mut SchItem, part: Part, set: &Settings) {
             }
         }
         (SchItem::Sheet(sheet), Part::Border) => {
-            if let Some(width) = set.line_width {
-                sheet.border_width = width;
-            }
-            if let Some(color) = set.line_color {
-                sheet.border_color = color;
-            }
-            if let Some(color) = set.fill_color {
-                sheet.background_color = color;
-            }
+            set_if_given(&mut sheet.border_width, set.line_width);
+            set_if_given(&mut sheet.border_color, set.line_color);
+            set_if_given(&mut sheet.background_color, set.fill_color);
         }
         (SchItem::Line(line), Part::Whole) => set.stroke(&mut line.stroke),
         (SchItem::Label(label), Part::Whole) => {
@@ -428,24 +379,16 @@ fn process(item: &mut SchItem, part: Part, set: &Settings) {
             set.fill(&mut shape.fill);
         }
         (SchItem::Junction(junction), Part::Whole) => {
-            if let Some(size) = set.junction_size {
-                junction.diameter = size;
-            }
-            if let Some(color) = set.junction_color {
-                junction.color = color;
-            }
+            set_if_given(&mut junction.diameter, set.junction_size);
+            set_if_given(&mut junction.color, set.junction_color);
         }
         _ => {}
     }
 }
 
 fn set_field(field: &mut crate::sch::field::Field, set: &Settings) {
-    if let Some(visible) = set.visible {
-        field.text.visible = visible;
-    }
-    if let Some(shown) = set.show_names {
-        field.show_name = shown;
-    }
+    set_if_given(&mut field.text.visible, set.visible);
+    set_if_given(&mut field.show_name, set.show_names);
 }
 
 fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -464,7 +407,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
     }
     for ((screen, id), parts) in grouped {
         let doc = DocId::Screen(screen);
-        let Some(mut item) = commit.design().screen(doc).items.iter().find(|item| item.uuid() == id).cloned() else { continue };
+        let Some(mut item) = commit.design().sch_item(doc, id).cloned() else { continue };
         for part in parts {
             process(&mut item, part, &set);
         }

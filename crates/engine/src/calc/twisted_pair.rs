@@ -100,11 +100,7 @@ impl TwistedPair {
     }
 
     fn output(&self, synthesis: Option<TwistedPairSolveFor>) -> TwistedPairOutput {
-        let (hi, lo) = if synthesis.is_some() {
-            (Status::Warning, Status::Error)
-        } else {
-            (Status::Error, Status::Warning)
-        };
+        let (hi, lo) = output_input_levels(synthesis.is_some());
         let crossed = self.d_in > self.d_out;
         let diameter = |name, bad: bool, selected: bool| match synthesis {
             None => param(name, bad || crossed, Status::Warning),

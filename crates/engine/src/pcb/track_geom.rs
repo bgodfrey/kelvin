@@ -13,7 +13,6 @@ use super::board::Board;
 use super::layer::*;
 use super::pad::ZoneLayerOverride;
 use super::post_machining::post_machining_knockout;
-use super::padstack::UnconnectedLayerMode;
 use super::track::{Track, Via};
 
 pub fn layer_range_contains(start: PcbLayerId, end: PcbLayerId, test: PcbLayerId) -> bool {

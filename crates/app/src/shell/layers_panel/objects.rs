@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (s_objectSettings, rebuildObjects).
 
-use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
-use rune::{Color, Cursor, Drag, El, Phase, color, el, row, spacer};
+use rune::{Color, Cursor, Drag, El, Phase, el, row, spacer};
 use rune_kit::glyphs;
 
 use super::super::chrome::{swap, weighted};
@@ -55,13 +54,9 @@ pub const SPACER_H: f32 = 6.0;
 const SLIDER_W: f32 = 56.0;
 const SECTION_W: f32 = 22.0;
 
-fn to_rune(c: &Color4d) -> Color {
-    Color { r: color::srgb_decode(c.r as f32), g: color::srgb_decode(c.g as f32), b: color::srgb_decode(c.b as f32), a: c.a as f32 }
-}
-
 fn object_color(s: &State, id: i32) -> Option<Color> {
     let c = s.pcb.as_ref()?.layer_color(id);
-    (c.r != 0.0 || c.g != 0.0 || c.b != 0.0 || c.a != 0.0).then(|| to_rune(&c))
+    (c.r != 0.0 || c.g != 0.0 || c.b != 0.0 || c.a != 0.0).then(|| crate::shell::look::shown_color(&c))
 }
 
 fn slider(s: &State, id: i32, label: &str, opacity: f64) -> El {

@@ -174,18 +174,16 @@ impl Ecoord {
         let Some((integer, used)) = scan_int(text) else { return Err(EagleError::Parser("Invalid coordinate".into())) };
         let mut value = convert_to_nm(integer as i32, unit);
         let rest = &text[used..];
-        if let Some(after_dot) = rest.strip_prefix('.') {
-            if let Some((fraction, fraction_len)) = scan_int(after_dot).filter(|(f, _)| *f >= 0) {
-                let mut digits = fraction_len;
-                let mut fraction = fraction as u64;
-                if digits >= DIVIDERS.len() {
-                    let denom = 10f64.powi((digits - DIVIDERS.len() + 1) as i32) as u64;
-                    digits = DIVIDERS.len() - 1;
-                    fraction /= denom;
-                }
-                let frac_value = (convert_to_nm(fraction as i32, unit) / DIVIDERS[digits]) as i32 as i64;
-                value = if negative { value - frac_value } else { value + frac_value };
+        if let Some(after_dot) = rest.strip_prefix('.') && let Some((fraction, fraction_len)) = scan_int(after_dot).filter(|(f, _)| *f >= 0) {
+            let mut digits = fraction_len;
+            let mut fraction = fraction as u64;
+            if digits >= DIVIDERS.len() {
+                let denom = 10f64.powi((digits - DIVIDERS.len() + 1) as i32) as u64;
+                digits = DIVIDERS.len() - 1;
+                fraction /= denom;
             }
+            let frac_value = (convert_to_nm(fraction as i32, unit) / DIVIDERS[digits]) as i32 as i64;
+            value = if negative { value - frac_value } else { value + frac_value };
         }
         Ok(Ecoord { value })
     }
@@ -446,10 +444,8 @@ impl Evia {
         let (mut front, mut back) = (0, 0);
         if let Some((f, used)) = scan_int(&extent) {
             front = f as i32;
-            if let Some(rest) = extent[used..].strip_prefix('-') {
-                if let Some((b, _)) = scan_int(rest) {
-                    back = b as i32;
-                }
+            if let Some(rest) = extent[used..].strip_prefix('-') && let Some((b, _)) = scan_int(rest) {
+                back = b as i32;
             }
         }
         Ok(Evia {

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" fill="none">
+  <title>U2, an eight-pin serial EEPROM</title>
+  <g stroke="#a93a22" stroke-width="4">
+    <rect x="351" y="135" width="498" height="330" fill="#fff8e3"/>
+    <path d="M225 202H351M225 267H351M225 332H351M225 397H351M849 267H975M849 332H975M600 135V44M600 465V556"/>
+    <g fill="#f6f6f5" stroke-width="3">
+      <circle cx="225" cy="202" r="7"/><circle cx="225" cy="267" r="7"/>
+      <circle cx="225" cy="332" r="7"/><circle cx="225" cy="397" r="7"/>
+      <circle cx="975" cy="267" r="7"/><circle cx="975" cy="332" r="7"/>
+      <circle cx="600" cy="44" r="7"/><circle cx="600" cy="556" r="7"/>
+    </g>
+  </g>
+  <g font-family="monospace" font-size="36" fill="#177267">
+    <text x="376" y="214">A0</text><text x="376" y="279">A1</text><text x="376" y="344">A2</text>
+    <text x="376" y="409">WP</text><text x="753" y="279">SDA</text><text x="753" y="344">SCL</text>
+    <g text-anchor="middle">
+      <text x="600" y="185">VCC</text><text x="600" y="440">GND</text>
+      <text x="600" y="291" fill="#2b3837" font-size="30">U2</text>
+      <text x="600" y="341" fill="#2b3837" font-size="44">24C64</text>
+    </g>
+    <g text-anchor="middle" fill="#a93a22" font-size="28">
+      <text x="289" y="187">1</text><text x="289" y="252">2</text><text x="289" y="317">3</text>
+      <text x="289" y="382">7</text><text x="912" y="252">5</text><text x="912" y="317">6</text>
+      <text x="576" y="98">8</text><text x="576" y="527">4</text>
+    </g>
+  </g>
+</svg>

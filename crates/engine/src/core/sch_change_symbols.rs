@@ -197,7 +197,7 @@ fn is_match(criterion: &Criterion, symbol: &Symbol, instance: &KiidPath) -> bool
 }
 
 fn symbol_at(design: &Design, doc: DocId, id: Kiid) -> &Symbol {
-    match design.screen(doc).items.iter().find(|item| item.uuid() == id) {
+    match design.sch_item(doc, id) {
         Some(SchItem::Symbol(symbol)) => symbol,
         _ => unreachable!("a matched symbol stays on its screen"),
     }
@@ -230,7 +230,7 @@ fn ref_des_number(reference: &str) -> i32 {
     reference.find(|c: char| c.is_ascii_digit()).and_then(|first| reference[first..].parse::<i32>().ok()).unwrap_or(-1)
 }
 
-fn set_attributes(field: &mut Field, source: &Field) {
+pub(super) fn set_attributes(field: &mut Field, source: &Field) {
     let text = std::mem::take(&mut field.text.text);
     let hyperlink = std::mem::take(&mut field.text.hyperlink);
     field.text = source.text.clone();
@@ -373,7 +373,7 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Criterion::Ids(ids) = &criterion {
         for &id in *ids {
             let doc = commit.find(id)?;
-            if !matches!(commit.design().screen(doc).items.iter().find(|item| item.uuid() == id), Some(SchItem::Symbol(_))) {
+            if !matches!(commit.design().sch_item(doc, id), Some(SchItem::Symbol(_))) {
                 return Err(CommandError::argument("ids", format!("{id} is not a symbol")));
             }
         }

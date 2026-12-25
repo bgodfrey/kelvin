@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::common::KiidPath;
-use crate::sch::connectivity::design::{letter_sub_reference, ref_des_prefix};
+use crate::sch::connectivity::design::{ref_des_prefix, unit_sub_reference};
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::{Schematic, SheetPath, to_long};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind};
@@ -188,26 +188,8 @@ pub fn clear_annotation(symbol: &mut Symbol, path: Option<&KiidPath>, reset_pref
 }
 
 pub fn sub_reference(lib: Option<&LibPart>, unit: i32, add_separator: bool, settings: &AnnotationSettings) -> String {
-    let mut sub = String::new();
-    if let Some(name) = lib.and_then(|lib| lib.unit_display_names.get(&unit)).filter(|name| !name.is_empty()) {
-        if settings.subpart_id_separator != 0 && add_separator {
-            sub.extend(char::from_u32(settings.subpart_id_separator));
-        }
-        sub.push_str(name);
-        return sub;
-    }
-    if unit < 1 {
-        return sub;
-    }
-    if settings.subpart_id_separator != 0 && add_separator {
-        sub.extend(char::from_u32(settings.subpart_id_separator));
-    }
-    if (u32::from('0')..=u32::from('9')).contains(&settings.subpart_first_id) {
-        sub.push_str(&unit.to_string());
-    } else {
-        sub.push_str(&letter_sub_reference(unit, settings.subpart_first_id));
-    }
-    sub
+    let separator = if add_separator { settings.subpart_id_separator } else { 0 };
+    unit_sub_reference(lib.map(|lib| &lib.unit_display_names), unit, separator, settings.subpart_first_id)
 }
 
 use crate::ctext::cmp_no_case;

@@ -138,11 +138,14 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
             let Ok(line) = line else { break };
             match &send {
                 Some(send) => {
-                    for said in read_line(&line) {
-                        if said == Said::Done && let Some(turns) = &turns {
-                            *turns.since.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
-                            turns.busy.store(false, Ordering::SeqCst);
-                        }
+                    let heard = read_line(&line);
+                    if heard.contains(&Said::Done)
+                        && let Some(turns) = &turns
+                    {
+                        *turns.since.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+                        turns.busy.store(false, Ordering::SeqCst);
+                    }
+                    for said in heard {
                         if send.send(said).is_err() {
                             return;
                         }

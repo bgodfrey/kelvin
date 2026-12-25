@@ -109,8 +109,8 @@ impl RouteLoan {
     }
 }
 
-fn discard(warm: Warm) {
-    let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(warm));
+fn discard(router: impl Send + 'static) {
+    let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(router));
 }
 
 impl RouteSession {
@@ -163,9 +163,7 @@ impl RouteSession {
         if self.tool.is_some() || self.lent.is_some() || self.warm.as_ref().is_some_and(|warm| warm.fits(board, &inputs)) {
             return;
         }
-        if let Some(stale) = self.warm.take() {
-            discard(stale);
-        }
+        self.cool();
         self.warm = Warm::spawn(board.clone(), inputs);
     }
 
@@ -231,7 +229,7 @@ impl RouteSession {
         self.settings = Some(tool.settings());
         self.generation += 1;
         self.inputs = None;
-        let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(tool));
+        discard(tool);
     }
 
     pub(super) fn take_for_commit(&mut self) -> Option<RouterTool> {
@@ -673,14 +671,19 @@ pub fn find_route_step(name: &str) -> Option<&'static StepDef> {
     ROUTE_STEPS.iter().find(|def| def.name == name)
 }
 
+fn no_route_in_progress(tool: &mut RouterTool) -> Result<(), CommandError> {
+    if tool.routing_in_progress() {
+        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
+    }
+    Ok(())
+}
+
 fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
     let at = point(args, "at")?;
     let layer = copper_layer(board, args.text("layer"))?;
     let net = net(board, args.opt_text("net"))?;
     let (width, via_diameter, via_drill) = (size(args, "width")?, size(args, "via_diameter")?, size(args, "via_drill")?);
-    if tool.routing_in_progress() {
-        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
-    }
+    no_route_in_progress(tool)?;
     tool.set_mode(mode(args.text("mode")));
     tool.set_diff_pair(args.bool("diff_pair"));
     tool.set_active_layer(layer);
@@ -698,9 +701,7 @@ fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Stri
     let at = point(args, "at")?;
     let layer = copper_layer(board, args.text("layer"))?;
     let items = args.ids("items");
-    if tool.routing_in_progress() {
-        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
-    }
+    no_route_in_progress(tool)?;
     if items.len() > 1 {
         let selected: std::collections::BTreeSet<_> = items.iter().copied().collect();
         let mut vias = board.tracks.iter().filter_map(|track| match track {
@@ -717,9 +718,7 @@ fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Stri
 }
 
 fn break_track(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<String>, CommandError> {
-    if tool.routing_in_progress() {
-        return Err(CommandError::Refused("a route is in progress; fix, finish or cancel it first".to_string()));
-    }
+    no_route_in_progress(tool)?;
     let broken = tool.break_track(point(args, "at")?, args.id("item")).map_err(refusal)?;
     Ok((!broken).then(|| "Nothing to break there: the point is at an end of the segment.".to_string()))
 }
@@ -791,15 +790,15 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
     Ok(Some(tool.size_choice().describe()))
 }
 
-fn pair_layer(board: &Board, args: &Args, name: &'static str) -> Result<PcbLayerId, CommandError> {
-    copper_layer(board, args.text(name)).map_err(|error| match error {
-        CommandError::Argument { reason, .. } => CommandError::argument(name, reason),
+fn pair_layer(board: &Board, argument: &str, layer: &str) -> Result<PcbLayerId, CommandError> {
+    copper_layer(board, layer).map_err(|error| match error {
+        CommandError::Argument { reason, .. } => CommandError::argument(argument, reason),
         other => other,
     })
 }
 
 fn set_layer_pair(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
-    let pair = LayerPair::new(pair_layer(board, args, "top")?, pair_layer(board, args, "bottom")?);
+    let pair = LayerPair::new(pair_layer(board, "top", args.text("top"))?, pair_layer(board, "bottom", args.text("bottom"))?);
     tool.set_layer_pair(pair);
     Ok((pair.layer_a == pair.layer_b).then(|| "Warning: top and bottom layers are same.".to_string()))
 }
@@ -810,10 +809,7 @@ fn set_layer_pairs(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<
     for item in items {
         let layer = |key: &str| {
             let name = item.get(key).and_then(serde_json::Value::as_str).ok_or_else(|| CommandError::argument("pairs", format!("A layer pair has no {key} layer.")))?;
-            copper_layer(board, name).map_err(|error| match error {
-                CommandError::Argument { reason, .. } => CommandError::argument("pairs", reason),
-                other => other,
-            })
+            pair_layer(board, "pairs", name)
         };
         let pair = LayerPair::new(layer("top")?, layer("bottom")?);
         let enabled = item.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);

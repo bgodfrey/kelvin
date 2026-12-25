@@ -697,11 +697,7 @@ impl Parser {
             facets[f].add_vertex(coords[idx as usize], idx);
         }
         let data = calc_shape(&mut facets, *ccw, *crease_limit)?;
-        let point = |p: [f32; 3]| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
-        let coords: Vec<[f64; 3]> = data.vertices.iter().map(|&p| point(p)).collect();
-        let normals = data.normals.iter().map(|n| sg_vector(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]))).collect();
-        let index = (0..coords.len() as i32).collect();
-        Some(b.new_face_set(parent, coords, index, normals, Vec::new()))
+        Some(b.new_shaded_face_set(parent, &data, Vec::new()))
     }
 }
 

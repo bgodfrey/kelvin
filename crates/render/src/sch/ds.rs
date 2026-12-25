@@ -32,7 +32,7 @@ impl Painter<'_> {
 
     pub fn draw_drawing_sheet(&self, out: &mut Vec<Prim>) {
         let page_info = self.sheet.page_info();
-        let items = build_draw_items(&self.sheet.drawing_sheet, &page_info, &self.sheet.title_block(), &self.drawing_sheet_context());
+        let items = build_draw_items(&self.sheet.drawing_sheet, &page_info, &self.sheet.screen.title_block, &self.drawing_sheet_context());
         let normal = self.settings.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);
         let default_pen = 0;
         let mut gal = self.gal(out, LAYER_DRAWINGSHEET, DRAWING_SHEET_ITEM);

@@ -43,7 +43,7 @@ fn remove_entry(path: &Path) -> io::Result<()> {
     }
 }
 
-fn remove_entrywise(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_entrywise(path: &Path) -> io::Result<()> {
     let mut first = None;
     for entry in std::fs::read_dir(path).map_err(|error| named(path, error))? {
         let child = entry.map_err(|error| named(path, error))?.path();
@@ -109,12 +109,7 @@ mod tests {
         assert_eq!(calls, 1);
     }),
         ];
-        for &(label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("panic");
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(cases);
     }
 
     #[test]

@@ -14,7 +14,7 @@ use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
 use super::text;
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, title_key, subject_line};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, given, subject_line};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::feedback::Kind;
@@ -56,45 +56,33 @@ static ITEM_BUTTONS: [Button; 5] = [
 ];
 
 pub static ITEM_FIELD_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Text Item Properties",
     command: "field.set",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
     check,
     apply: "Save text changes",
     buttons: &ITEM_BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static FIELD_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Text Item Properties",
     command: "field.set",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
     changed,
-    key: title_key,
     check,
     apply: "Save text changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub(crate) fn color_text(color: Color) -> String {
@@ -341,11 +329,7 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     args.insert("field".into(), json!(text(values, "field")));
     args.insert("text".into(), json!(escape_string(text(values, "text"), EscapeContext::QuotedStr)));
-    for name in ["visible", "show_name", "can_autoplace", "private", "bold", "italic"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["visible", "show_name", "can_autoplace", "private", "bold", "italic"]));
     for name in ["font", "color", "size", "orientation", "h_align", "v_align"] {
         if let Some(value) = values.get(name).filter(|value| !value.is_null()) {
             args.insert(name.into(), value.clone());

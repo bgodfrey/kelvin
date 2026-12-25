@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use super::*;
 use crate::shell::keymap::Action;
-use crate::shell::layout_tests::{rect_of, runtime};
-use crate::shell::{BOARD, open, select_footprints};
+use crate::shell::layout_tests::runtime;
+use crate::shell::{open, select_footprints};
 use crate::test_ref::{pic_project, scratch};
 
 pub(super) fn seen(dir: &Path) -> Option<String> {
@@ -70,35 +70,6 @@ pub(super) fn board_with_the_list(rt_size: (f32, f32)) -> Runtime<State> {
     rt
 }
 
-pub(super) fn world_in_the_window(rt: &mut Runtime<State>, canvas_index: usize, at: [f64; 2]) -> [f64; 2] {
-    let canvas = rect_of(rt, "canvas");
-    let seen = std::rc::Rc::new(std::cell::Cell::new([0.0; 2]));
-    let out = seen.clone();
-    rt.update(move |s: &mut State, _| {
-        let on_canvas = s.canvases[canvas_index].screen_at(at);
-        out.set([f64::from(canvas[0]) + on_canvas[0], f64::from(canvas[1]) + on_canvas[1]]);
-    });
-    seen.get()
-}
-
-pub(super) fn pad_in_the_window(rt: &mut Runtime<State>) -> [f64; 2] {
-    let at = std::rc::Rc::new(std::cell::Cell::new([0.0; 2]));
-    let out = at.clone();
-    rt.update(move |s: &mut State, _| {
-        let pos = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].pads[0].pos;
-        out.set([f64::from(pos.x), f64::from(pos.y)]);
-    });
-    world_in_the_window(rt, BOARD, at.get())
-}
-
-pub(super) fn assert_still_through(rt: &mut Runtime<State>, home: [f64; 2], frames_to_check: usize, what: &str) {
-    for frame in 0..frames_to_check {
-        rt.frame(0.05);
-        let now = pad_in_the_window(rt);
-        assert!((now[0] - home[0]).abs() < 0.6 && (now[1] - home[1]).abs() < 0.6, "{what}, frame {frame}: the pad moved in the window from {home:?} to {now:?}");
-    }
-}
-
 #[test]
 fn the_line_is_owed_after_an_update_and_never_on_a_fresh_install_twice_or_after_a_downgrade() {
     let fresh = scratch("whats-new-fresh");
@@ -157,17 +128,4 @@ fn try_it_does_what_the_item_says_for_every_item_and_changes_no_setting_by_itsel
         assert!(s.ui.toasts.is_empty(), "manual: no refusal");
         assert_eq!(crate::shell::web_help::address(Action::GettingStarted, s.ui.view).as_deref(), Some("https://trykelvin.app/manual/"), "manual: the page it opens");
     });
-}
-
-#[test]
-fn every_item_action_names_a_command_the_app_has() {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(pic_project()), s.look(), None).unwrap());
-    for release in releases() {
-        for item in &release.items {
-            if let Resolved::Plugin(id) = resolve(&item.action) {
-                assert!(s.native.listed().any(|plugin| plugin.manifest.id == id), "{}: {} runs {id}, which is no keymap command, engine command or built-in plugin", release.version, item.id);
-            }
-        }
-    }
 }

@@ -8,7 +8,8 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
-use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU, F_MASK, B_MASK, UNDEFINED_LAYER};
+use crate::pcb::board_stackup::layer_distance;
+use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU, F_MASK, B_MASK};
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::setup::{Stackup, StackupItem, StackupItemType};
 
@@ -81,10 +82,10 @@ pub fn stackup_height(board: &LengthBoard, first_layer: PcbLayerId, second_layer
         return 0;
     }
     if board.has_stackup {
-        get_layer_distance(&board.stackup, first_layer, second_layer)
+        layer_distance(&board.stackup, first_layer, second_layer)
     } else {
         let stackup = build_default_stackup_list(board);
-        get_layer_distance(&stackup, first_layer, second_layer)
+        layer_distance(&stackup, first_layer, second_layer)
     }
 }
 
@@ -120,52 +121,6 @@ fn build_default_stackup_list(board: &LengthBoard) -> Stackup {
     stackup
 }
 
-pub fn get_layer_distance(stackup: &Stackup, mut first_layer: PcbLayerId, mut second_layer: PcbLayerId) -> i32 {
-    if first_layer == second_layer {
-        return 0;
-    }
-    if second_layer != B_CU && (second_layer < first_layer || first_layer == B_CU) {
-        std::mem::swap(&mut first_layer, &mut second_layer);
-    }
-
-    let mut total = 0;
-    let mut start = false;
-    let mut half = false;
-
-    for item in &stackup.items {
-        let layer = if item.item_type == StackupItemType::Dielectric { UNDEFINED_LAYER } else { item.layer };
-
-        if layer != UNDEFINED_LAYER && !layer.is_copper() {
-            continue;
-        }
-
-        if !start && layer != UNDEFINED_LAYER && layer == first_layer {
-            start = true;
-            if first_layer != F_CU && first_layer != B_CU {
-                half = true;
-            }
-        } else if !start {
-            continue;
-        }
-
-        if start && layer != UNDEFINED_LAYER && layer == second_layer && second_layer != F_CU && second_layer != B_CU {
-            half = true;
-        }
-
-        for sublayer in &item.sublayers {
-            let sub_thickness = sublayer.thickness;
-            total += if half { sub_thickness / 2 } else { sub_thickness };
-        }
-
-        half = false;
-
-        if layer != UNDEFINED_LAYER && layer == second_layer {
-            break;
-        }
-    }
-    total
-}
-
 fn find_arc_pad_intersection(arc: &ShapeArc, pad_shape: &ShapePolySet, inside_point: V2) -> Option<V2> {
     let mut found = None;
     let mut best_dist_sq = i64::MAX;
@@ -191,6 +146,24 @@ fn find_arc_pad_intersection(arc: &ShapeArc, pad_shape: &ShapePolySet, inside_po
         }
     }
     found
+}
+
+fn replace_clipped_end(line: &mut ShapeLineChain, first_outside: i32, intersection_pt: Option<V2>, centre: V2, forward: bool) {
+    let mut new_chain = ShapeLineChain::new();
+    if forward {
+        new_chain.append(centre, false);
+        if let Some(pt) = intersection_pt {
+            new_chain.append(pt, false);
+        }
+        new_chain.append_chain(&line.slice(first_outside, -1));
+    } else {
+        new_chain.append_chain(&line.slice(0, first_outside));
+        if let Some(pt) = intersection_pt {
+            new_chain.append(pt, false);
+        }
+        new_chain.append(centre, false);
+    }
+    *line = new_chain;
 }
 
 fn clip_line_to_pad(line: &mut ShapeLineChain, pad: &LengthPad, layer: PcbLayerId, forward: bool) {
@@ -227,25 +200,9 @@ fn clip_line_to_pad(line: &mut ShapeLineChain, pad: &LengthPad, layer: PcbLayerI
         vertex += delta;
     }
 
-    if first_outside < 0 {
-        return;
+    if first_outside >= 0 {
+        replace_clipped_end(line, first_outside, intersection_pt, pad.get_position(), forward);
     }
-
-    let mut new_chain = ShapeLineChain::new();
-    if forward {
-        new_chain.append(pad.get_position(), false);
-        if let Some(pt) = intersection_pt {
-            new_chain.append(pt, false);
-        }
-        new_chain.append_chain(&line.slice(first_outside, -1));
-    } else {
-        new_chain.append_chain(&line.slice(0, first_outside));
-        if let Some(pt) = intersection_pt {
-            new_chain.append(pt, false);
-        }
-        new_chain.append(pad.get_position(), false);
-    }
-    *line = new_chain;
 }
 
 fn clip_line_to_via(line: &mut ShapeLineChain, via: &LengthVia, layer: PcbLayerId, forward: bool) {
@@ -284,25 +241,9 @@ fn clip_line_to_via(line: &mut ShapeLineChain, via: &LengthVia, layer: PcbLayerI
         vertex += delta;
     }
 
-    if first_outside < 0 {
-        return;
+    if first_outside >= 0 {
+        replace_clipped_end(line, first_outside, intersection_pt, via.get_position(), forward);
     }
-
-    let mut new_chain = ShapeLineChain::new();
-    if forward {
-        new_chain.append(via.get_position(), false);
-        if let Some(pt) = intersection_pt {
-            new_chain.append(pt, false);
-        }
-        new_chain.append_chain(&line.slice(first_outside, -1));
-    } else {
-        new_chain.append_chain(&line.slice(0, first_outside));
-        if let Some(pt) = intersection_pt {
-            new_chain.append(pt, false);
-        }
-        new_chain.append(via.get_position(), false);
-    }
-    *line = new_chain;
 }
 
 pub fn optimise_trace_in_pad(line: &mut ShapeLineChain, pad: &LengthPad, pcb_layer: PcbLayerId) {

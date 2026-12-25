@@ -4,7 +4,7 @@ use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
 use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, double_value_from_string_units, format_g};
 use kelvin_engine::properties::units::{string_from_value, value_from_string};
-use kelvin_engine::properties::value::Rgba;
+use kelvin_engine::sch::common::Color as Rgba;
 use kelvin_engine::properties::{Display, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::unescape_string;
 use serde_json::{Value as Json, json};
@@ -262,18 +262,7 @@ mod tests {
         assert_eq!(refusal(&radius, &Value::Int(2_000_000), &error, MM), "Width: Value must be less than or equal to 1.27 mm");
     }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
-                let message = if let Some(text) = payload.downcast_ref::<String>() {
-                    text.clone()
-                } else if let Some(text) = payload.downcast_ref::<&str>() {
-                    (*text).to_owned()
-                } else {
-                    String::new()
-                };
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_cases::run_cases(cases);
     }
 
 

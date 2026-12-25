@@ -187,19 +187,24 @@ struct Layout {
     y_min: Complex,
     y_range: Complex,
     corner_radius: f64,
+    steps: i64,
     bands: i64,
 }
 
 impl Layout {
-    fn new(outer_diameter: f64, inner_diameter: f64, deadzone: f64, corner_radius: f64, steps: i64, bands: i64) -> Layout {
-        let outer_radius = outer_diameter / 2.0;
-        let inner_radius = inner_diameter / 2.0;
+    fn new(params: &Params) -> Layout {
+        let outer_radius = params.num("Pads", "outer_diameter") / 2.0;
+        let inner_radius = params.num("Pads", "inner_diameter") / 2.0;
+        let deadzone = params.num("Pads", "deadzone");
+        let corner_radius = params.num("Pads", "corner_radius");
+        let steps = params.num("Pads", "steps") as i64;
+        let bands = params.num("Pads", "bands") as i64;
         let inner_corner_r = inner_radius + corner_radius;
         let corner_x = deadzone / 2.0 + corner_radius;
         let y_min = sqrt_of(inner_corner_r.powi(2) - corner_x.powi(2));
         let outer_corner_r = outer_radius - corner_radius;
         let y_max = sqrt_of(outer_corner_r.powi(2) - corner_x.powi(2));
-        Layout { angle_step: 2.0 * PI / steps as f64, corner_x, y_min, y_range: y_max.sub(y_min), corner_radius, bands }
+        Layout { angle_step: 2.0 * PI / steps as f64, corner_x, y_min, y_range: y_max.sub(y_min), corner_radius, steps, bands }
     }
 
     fn along(&self, i: i64) -> Complex {
@@ -233,13 +238,11 @@ fn create_pads(draw: &mut Draw, params: &Params) -> Result<()> {
     let outer_diameter = params.num("Pads", "outer_diameter");
     let inner_diameter = params.num("Pads", "inner_diameter");
     let deadzone = params.num("Pads", "deadzone");
-    let corner_radius = params.num("Pads", "corner_radius");
-    let steps = params.num("Pads", "steps") as i64;
-    let bands = params.num("Pads", "bands") as i64;
     let clearance = params.num("Pads", "clearance");
     let outer_radius = outer_diameter / 2.0;
     let inner_radius = inner_diameter / 2.0;
-    let layout = Layout::new(outer_diameter, inner_diameter, deadzone, corner_radius, steps, bands);
+    let layout = Layout::new(params);
+    let (steps, bands) = (layout.steps, layout.bands);
 
     let mut points_right: Vec<Vec<[Complex; 3]>> = Vec::new();
     let mut points_left: Vec<Vec<[Complex; 3]>> = Vec::new();
@@ -329,13 +332,8 @@ fn add_primitive_poly(pad: &mut Pad, poly: &ShapePolySet) {
 }
 
 fn draw_silkscreen_arcs(draw: &mut Draw, params: &Params) -> Result<()> {
-    let outer_diameter = params.num("Pads", "outer_diameter");
-    let inner_diameter = params.num("Pads", "inner_diameter");
-    let deadzone = params.num("Pads", "deadzone");
-    let corner_radius = params.num("Pads", "corner_radius");
-    let steps = params.num("Pads", "steps") as i64;
-    let bands = params.num("Pads", "bands") as i64;
-    let layout = Layout::new(outer_diameter, inner_diameter, deadzone, corner_radius, steps, bands);
+    let layout = Layout::new(params);
+    let (steps, bands) = (layout.steps, layout.bands);
 
     let mut outer_spikes: Vec<Vec<[Complex; 2]>> = Vec::new();
     let mut inner_spikes: Vec<Vec<[Complex; 2]>> = Vec::new();

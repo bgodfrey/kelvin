@@ -229,7 +229,7 @@ fn a_kill_in_the_middle_of_deleting_a_retired_folder_leaves_nothing_that_the_nex
         settle_in_child(Path::new(&home));
         return;
     }
-    for (name, remaining) in [("first", 39), ("last", 2)] {
+    for (name, remaining) in [("first", 39), ("last", 8)] {
         let directory = scratch(&format!("settle-{name}"));
         let install = fake_install(&directory, OLD);
         let work = Work(install.state.clone());

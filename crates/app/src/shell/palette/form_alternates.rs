@@ -135,8 +135,7 @@ pub mod scenes {
     use super::*;
 
     pub fn open(s: &mut State) {
-        s.show_symbol_editor();
-        s.open_library_symbol("Device:R".into(), true);
+        crate::shell::scene_table::open_symbol(s, "Device:R");
         let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
             kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
             _ => None,

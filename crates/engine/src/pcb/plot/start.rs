@@ -3,7 +3,8 @@
 
 use std::path::Path;
 
-use crate::drawing_sheet::{self as ds, build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
+use crate::drawing_sheet::PageInfo;
+use crate::drawing_sheet::{build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
 use crate::font::strings::{expand_text_vars, ExpandFlags};
 use crate::project::env_vars::Environment;
 use crate::project::project_file::ProjectFile;
@@ -12,7 +13,6 @@ use crate::pcb::export::{DateTime, BUILD_VERSION};
 use crate::pcb::layer::PcbLayerId;
 use crate::geom::box2::Box2I;
 use crate::pcb::footprint_bbox::compute_bounding_box;
-use crate::pcb::page::{PageInfo, PageSizeType as BoardPageSizeType};
 use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS};
 use crate::plot::dxf::{DxfPlotter, DxfUnits};
 use crate::plot::gerber::GerberPlotter;
@@ -51,7 +51,7 @@ fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
 }
 
 fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
-    let page_a4 = PageInfo::of_type(BoardPageSizeType::A4);
+    let page_a4 = PageInfo::standard(PageSizeType::A4, false);
     let page_info = &ctx.board.page;
     let size_iu = |page: &PageInfo| V2::new((IU_PER_MILS * page.width_mils) as i32, (IU_PER_MILS * page.height_mils) as i32);
     let page_size_iu = size_iu(page_info);
@@ -84,7 +84,7 @@ fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotPa
     let p = plotter.p();
     p.set_page_settings(PageSettings {
         size_mils: V2D { x: sheet_info.width_mils, y: sheet_info.height_mils },
-        type_name: sheet_info.type_name().to_string(),
+        type_name: sheet_info.type_as_string().to_string(),
         portrait: sheet_info.portrait,
     });
     p.set_viewport(offset, IU_PER_MILS / 10.0, compound_scale, opts.mirror);
@@ -124,21 +124,8 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
     };
     context.clock = Clock::now();
     context.kicad_version = ctx.kicad_version.map(str::to_string);
-    let page_type = PageSizeType::from_name(board.page.type_name()).unwrap_or(PageSizeType::A4);
-    let page_info = if page_type == PageSizeType::User {
-        ds::PageInfo { page_type, width_mils: board.page.width_mils, height_mils: board.page.height_mils, portrait: board.page.portrait }
-    } else {
-        ds::PageInfo::standard(page_type, board.page.portrait)
-    };
-    let block = &board.title_block;
-    let title_block = ds::TitleBlock {
-        title: block.title.clone(),
-        date: block.date.clone(),
-        revision: block.revision.clone(),
-        company: block.company.clone(),
-        comments: block.comments.clone(),
-    };
-    let items = build_draw_items(ctx.drawing_sheet, &page_info, &title_block, &context);
+    let page_info = if board.page.is_custom() { board.page } else { PageInfo::standard(board.page.page_type, board.page.portrait) };
+    let items = build_draw_items(ctx.drawing_sheet, &page_info, &board.title_block, &context);
     let color = plotter.render_settings().layer_colors.get(&LAYER_DRAWINGSHEET).cloned().unwrap_or(Color4d::UNSPECIFIED);
     plot_drawing_sheet(plotter, ctx.drawing_sheet, &items, &color);
 }

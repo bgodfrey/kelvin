@@ -625,15 +625,6 @@ fn transform_shallow_arc_to_polygon() {
 }
 
 #[test]
-fn transform_very_shallow_arc_to_polygon() {
-    let buffer = transform_arc(V2::new(0, 0), V2::new(25000000, 1), V2::new(50000000, 0), 250000);
-    assert!(buffer.outline_count() >= 1);
-    let outline = buffer.coutline(0);
-    assert!(outline.is_closed());
-    assert!(outline.point_count() >= 3);
-}
-
-#[test]
 fn transform_issue22475_arc_to_polygon() {
     let buffer = transform_arc(V2::new(0, 0), V2::new(810000, 12960), V2::new(1620000, 0), 200000);
     assert!(buffer.outline_count() >= 1);

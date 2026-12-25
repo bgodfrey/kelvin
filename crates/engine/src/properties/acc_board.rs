@@ -393,16 +393,10 @@ fn pcb_textbox(name: &str) -> Option<Accessor> {
         "Border Style" => read_write(
             |_, i| {
                 let style = textbox_of(i).shape.stroke.style;
-                Ok(Value::Enum(if style == LineStyle::Default { LineStyle::Solid as i32 } else { style as i32 }))
+                Ok(Value::Enum(style.or_solid() as i32))
             },
             |_, i, v| {
-                textbox_mut(i).shape.stroke.style = match int(v) {
-                    1 => LineStyle::Dash,
-                    2 => LineStyle::Dot,
-                    3 => LineStyle::DashDot,
-                    4 => LineStyle::DashDotDot,
-                    _ => LineStyle::Solid,
-                };
+                textbox_mut(i).shape.stroke.style = LineStyle::from_value(int(v).into()).or_solid();
                 Ok(())
             },
         ),

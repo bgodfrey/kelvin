@@ -163,7 +163,7 @@ fn fillet_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         .filter(|&radius| radius != 0)
         .ok_or_else(|| CommandError::argument("radius", "The radius must not be 0 and must fit the board.".to_string()))?;
     let board = commit.design().pcb();
-    let data = commit.design().connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
+    let data = commit.design().open_connectivity()?;
     if data.algo.list.is_dirty() {
         return Err(CommandError::Refused("the board connectivity is not up to date".to_string()));
     }

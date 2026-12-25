@@ -181,9 +181,7 @@ impl State {
             Action::Copy => format!("{}_copy", v.current),
             Action::Description => v.descriptions.get(&v.current).and_then(Value::as_str).unwrap_or_default().to_owned(),
         };
-        let mut input = TextEdit::new(text);
-        input.focused = true;
-        input.set_selection(0, input.text.len());
+        let input = crate::cells::selected_edit(text);
         v.entry = Some(Entry { action, input, error: None });
     }
 

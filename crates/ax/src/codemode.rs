@@ -313,8 +313,8 @@ pub fn open_design(engine: Option<&Engine>, out: Out) -> Result<(PathBuf, bool),
     Ok((design.file(*doc).to_path_buf(), !engine.modified().is_empty()))
 }
 
-pub fn test(caller: Caller, found: &Plugin, board: &Path, unsaved: bool, args: &PluginArgs, out: Out) -> Result<Reply, String> {
-    let tested = plugin::test(&Runner::new(caller), found, board, &args.params, &args.selection).map_err(said(out))?;
+pub fn test(runner: &Runner, found: &Plugin, board: &Path, unsaved: bool, args: &PluginArgs, out: Out) -> Result<Reply, String> {
+    let tested = plugin::test(runner, found, board, &args.params, &args.selection).map_err(said(out))?;
     let mut report = tested.report;
     if unsaved {
         report["note"] = json!("the open design has unsaved changes; the test used the files on disk");
@@ -391,7 +391,7 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
                 Some(board) => (board.clone(), false),
                 None => open_design(engine.as_deref(), out)?,
             };
-            test(Caller::Server(level), &found, &board, unsaved, &args, out)
+            test(&Runner::new(Caller::Server(level)), &found, &board, unsaved, &args, out)
         }
         Action::Run => {
             let registry = plugins.refresh(project);

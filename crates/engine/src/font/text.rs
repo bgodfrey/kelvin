@@ -4,7 +4,7 @@ use super::geometry::{ki_round, rotate_point_i, rotate_point_i_about, Box2I};
 use super::glyph::Glyph;
 use super::layout::split_lines;
 use super::get_font;
-use crate::geom::V2;
+use crate::geom::{box2, V2};
 
 pub fn pen_size_for_bold(text_size: i32) -> i32 {
     ki_round(text_size as f64 / 5.0)
@@ -40,7 +40,7 @@ impl Glyph {
         glyph
             .strokes
             .iter()
-            .flat_map(|stroke| stroke.windows(2).map(|pair| Segment { start: pair[0].truncate(), end: pair[1].truncate() }))
+            .flat_map(|stroke| stroke.windows(2).map(|pair| Segment { start: pair[0].to_v2(), end: pair[1].to_v2() }))
             .collect()
     }
 }
@@ -100,7 +100,7 @@ impl TextItem {
         if text.contains("~{") {
             overbar_offset = extents.y / 6;
         }
-        let mut bbox = Box2I::default();
+        let mut bbox = box2::Box2I::default();
         bbox.set_origin(pos);
         if attributes.multiline && line < 0 && strings.len() > 1 {
             for string in &strings[1..] {
@@ -110,32 +110,32 @@ impl TextItem {
             text_size.y += ki_round((strings.len() - 1) as f64 * font.interline(font_size.y as f64, metrics));
         }
         text_size.y += overbar_offset;
-        bbox.set_size(text_size.x as i64, text_size.y as i64);
+        bbox.set_size(text_size.to_v2l());
         let italic_offset = if attributes.italic { ki_round(font_size.y as f64 * ITALIC_TILT) } else { 0 };
-        let shift = (bbox.width - italic_offset as i64) as i32;
+        let shift = (bbox.width() - italic_offset as i64) as i32;
         match attributes.halign {
             HAlign::Left => {
                 if attributes.mirrored {
-                    bbox.set_x(bbox.pos.x.wrapping_sub(shift));
+                    bbox.set_x(bbox.origin().x.wrapping_sub(shift));
                 }
             }
-            HAlign::Center => bbox.set_x(bbox.pos.x.wrapping_sub(shift / 2)),
+            HAlign::Center => bbox.set_x(bbox.origin().x.wrapping_sub(shift / 2)),
             HAlign::Right => {
                 if !attributes.mirrored {
-                    bbox.set_x(bbox.pos.x.wrapping_sub(shift));
+                    bbox.set_x(bbox.origin().x.wrapping_sub(shift));
                 }
             }
         }
         match attributes.valign {
-            VAlign::Top => bbox.offset(0, -fudge_factor),
-            VAlign::Center => bbox.set_y(bbox.pos.y.wrapping_sub((bbox.height / 2) as i32)),
+            VAlign::Top => bbox.offset(V2::new(0, -fudge_factor)),
+            VAlign::Center => bbox.set_y(bbox.origin().y.wrapping_sub((bbox.height() / 2) as i32)),
             VAlign::Bottom => {
-                bbox.set_y(bbox.pos.y.wrapping_sub(bbox.height as i32));
-                bbox.offset(0, fudge_factor);
+                bbox.set_y(bbox.origin().y.wrapping_sub(bbox.height() as i32));
+                bbox.offset(V2::new(0, fudge_factor));
             }
         }
         bbox.normalize();
-        bbox
+        bbox.into()
     }
 
     pub fn line_positions(&self, line_count: i32, metrics: &Metrics) -> Vec<V2> {

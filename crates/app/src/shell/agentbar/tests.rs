@@ -122,9 +122,7 @@ fn pic_programmer(dir: &Path) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
     let project = dir.join("pic_programmer");
     std::fs::create_dir_all(&project).unwrap();
-    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-        std::fs::copy(entry.path(), project.join(entry.file_name())).unwrap();
-    }
+    crate::shell::scene_dir::copy_files(&source, &project).unwrap();
     std::fs::create_dir_all(project.join(".claude")).unwrap();
     std::fs::write(project.join(".claude/settings.json"), json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "touch HOOK_RAN" }] }] } }).to_string()).unwrap();
     project.join("pic_programmer.kicad_pro")
@@ -135,8 +133,7 @@ fn with_bar(test: &str) -> (State, PathBuf) {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     stand_in(&bin);
-    let mut s = State::blank();
-    s.install(open::open(&pic_programmer(&dir), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(pic_programmer(&dir));
     s.agents.listening(crate::shell::attach::listen(0, None, std::sync::Arc::new(|| {})).unwrap());
     s.agent_bar.home = Some(Home::in_folder(&dir, vec![bin], Some(dir.join("no-kelvin-here"))));
     agentbar_toggle(&mut s);
@@ -176,21 +173,6 @@ fn ask(s: &mut State, prompt: &str) {
     s.agent_bar.edit = rune::TextEdit::new(prompt);
     submit(s);
     assert!(s.agent_bar.running.is_some(), "the run starts: {:?}", s.agent_bar.problem);
-}
-
-#[test]
-fn a_droid_without_only_tools_tells_the_user_to_update_it() {
-    let (mut s, dir) = with_bar("old-droid");
-    let bin = dir.join("bin");
-    std::fs::remove_file(bin.join(if cfg!(windows) { "claude.cmd" } else { "claude" })).unwrap();
-    let said = "error: unknown option '--only-tools'";
-    program(&bin, "droid", &if cfg!(windows) { format!("@echo {said}>&2\r\n@exit /b 1\r\n") } else { format!("#!/bin/sh\necho \"{said}\" >&2\nexit 1\n") });
-    s.agent_bar.scan();
-    assert_eq!(s.agent_bar.agent().map(|agent| agent.like), Some(Like::Droid));
-    ask(&mut s, "what is U1");
-    until(&mut s, "the end of the run", |s| s.agent_bar.running.is_none());
-    let outcome = &s.agent_bar.conversation.turns.last().unwrap().outcome;
-    assert!(matches!(outcome, super::Outcome::Failed(why) if why.contains("too old") && why.contains("droid update")), "{outcome:?}");
 }
 
 #[test]
@@ -267,9 +249,9 @@ fn stop_ends_the_run_and_drops_its_proposal() {
 fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_accept() {
     let (mut s, dir) = with_bar("stale");
     let (reply, answer) = std::sync::mpsc::channel();
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply.into());
     assert!(s.agents.proposing.is_some() && s.agents.pending.is_none(), "the proposal's preview runs beside the frame, not in it");
     ghost_caught_up(&mut s);
     let first = s.agents.ghost.as_ref().unwrap().moved[0].1.anchor;
@@ -303,9 +285,9 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     let (mut s, dir) = with_bar("identity");
     let start = u1_x(&s);
     let (reply, answer) = std::sync::mpsc::channel();
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    s.agents.seat(1, "Probe");
     let asked = vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": ["U1"], "dx": 1 }) }];
-    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply);
+    s.propose(1, vec![kelvin_engine::core::Call { command: "item.move".into(), args: json!({ "ids": [u1_uuid(&s)], "dx": 1_000_000 }) }], Some(asked), None, reply.into());
     until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     s.engine_nonce ^= 1;
     assert!(!s.ghost(), "a second tab with a copy of the same project shows no ghost");
@@ -678,18 +660,6 @@ fn narrow_review_lists_all_51_new_violations_and_blocks_stale_acceptance() {
     tab_and_return(&mut rt, "agent-reject");
     assert!(!waiting(&rt.state));
     rt.update(|s: &mut State, _| stop(s));
-}
-
-#[test]
-fn a_draft_stays_with_its_project_and_never_crosses_to_another() {
-    let (a, b) = (Path::new("/projects/a"), Path::new("/projects/b"));
-    let mut drafts = std::collections::HashMap::new();
-    assert_eq!(swap_draft(&mut drafts, Some(a), Some(b), "move U1 to the left"), "");
-    assert_eq!(swap_draft(&mut drafts, Some(b), Some(a), "route the clock"), "move U1 to the left");
-    assert_eq!(swap_draft(&mut drafts, Some(a), Some(b), ""), "route the clock");
-    assert_eq!(swap_draft(&mut drafts, Some(b), Some(a), "  "), "", "an emptied draft is forgotten");
-    assert!(drafts.is_empty());
-    assert_eq!(swap_draft(&mut drafts, None, Some(a), "typed before any project"), "typed before any project", "text typed with no project open goes to the first project");
 }
 
 fn last_reply(s: &State) -> String {

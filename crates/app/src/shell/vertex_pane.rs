@@ -35,11 +35,6 @@ impl VertexPane {
         let (row, _) = self.cell.unwrap_or(self.active);
         self.rows.get(row).map(|point| (row, kelvin_engine::geom::V2::new(point[0] as i32, point[1] as i32)))
     }
-
-    #[cfg(test)]
-    pub(super) fn corners(&self) -> &[[i64; 2]] {
-        &self.rows
-    }
 }
 
 fn open_pane(s: &mut State) -> &mut VertexPane {
@@ -281,7 +276,7 @@ fn grid_row(s: &State, at: usize) -> El {
     if at >= p.rows.len() {
         return el();
     }
-    let number = sized(row().h(ROW_H - 2.0).px(space::ROW_PAD).items_center().child(text(format!("{}", at + 1)).font(ty::FIGURE).color(c.ink_muted)), 0);
+    let number = sized(row().h(ROW_H - 2.0).px(space::ROW_PAD).items_center().child(text(format!("{}", at + 1)).font(ty::FIGURE).color(c.ink)), 0);
     row().h(ROW_H).items_center().px(8.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(number).child(cell(s, p, at, 1)).child(cell(s, p, at, 2))
 }
 

@@ -17,7 +17,7 @@ use super::frame;
 use kelvin_engine::geom::V2;
 use kelvin_engine::threads::drop_later;
 
-use super::{State, View, dock, workspace};
+use super::{End, State, View, dock, workspace};
 
 pub(crate) use entry::arm_invitation;
 pub(super) use cue::Cue;
@@ -76,7 +76,7 @@ impl State {
                 Some("Finish the edit in the open dialog before starting the tour.")
             } else if self.ui.inspect.row.is_some() {
                 Some("Finish the field you are editing before starting the tour.")
-            } else if self.agents.pending.is_some() {
+            } else if self.agents.pending.is_some() || self.workspace.parked().any(|tab| tab.agents.pending.is_some()) {
                 Some("Review the agent's proposal before starting the tour.")
             } else {
                 None
@@ -94,12 +94,12 @@ impl State {
 
     fn enter_tour(&mut self, scratch: lamp::Scratch, opened: super::open::Opened) -> Result<(), String> {
         let restore = Restore { disclosed: self.disclosures(), window: self.ui.window_size, view: self.ui.view, docks: *self.ui.docks, manager_shown: self.manager.shown, panels: self.ui.panels, pcbnew: std::mem::take(&mut self.ui.pcbnew), eeschema: std::mem::take(&mut self.ui.eeschema) };
+        self.retire_agents(|_| true, End::Practice);
         let origin = workspace::park_for_tour(self);
         crate::dialogs::set_practice(true);
         self.manager.shown = false;
         self.install(opened);
         self.api_practice(true);
-        self.agents_practice(true);
         self.tour_quiet();
         self.set_view(View::Schematic);
         match self.tour_posed() {
@@ -130,8 +130,8 @@ impl State {
         (ui.layers_open, ui.inspector_open, ui.show_empty_fields, ui.library_tree_open, ui.hierarchy_open, ui.technical_open) = (layers, inspector, empty_fields, library_tree, hierarchy, technical);
     }
 
-    pub(in crate::shell) fn tour_origin_agents(&mut self) -> Option<&mut super::attach::Agents> {
-        self.tour.as_mut().map(|tour| &mut *tour.origin.agents)
+    pub(in crate::shell) fn state_behind_tour(&mut self) -> Option<&mut State> {
+        self.tour.as_mut().map(|tour| &mut *tour.origin)
     }
 
     fn tour_quiet(&mut self) {
@@ -172,7 +172,7 @@ impl State {
 
     fn give_back(&mut self, origin: Box<State>, scratch: lamp::Scratch, restore: Restore) {
         self.api_practice(false);
-        self.agents_practice(false);
+        self.agents.owners.end_practice();
         crate::dialogs::set_practice(false);
         let resized = restore.window != self.ui.window_size;
         let mut gone = workspace::unpark_from_tour(self, origin, resized);

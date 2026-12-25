@@ -4,22 +4,18 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::board_outline::board_polygon_outlines;
-use crate::pcb::component_class::{ComponentClassSettings, combined_component_classes};
-use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::expr::item::{ItemId, pad_principal_layer};
-use crate::pcb::expr::ExprBoard;
-use crate::pcb::net_settings::NetSettings;
+use crate::pcb::pad::Pad;
 use crate::project::Project;
-use crate::router::pns_kicad_iface::needs_connectivity;
 
 use super::ar_autoplacer::{ArAutoplacer, ArResult, AutoplaceHooks, Placement};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{Design, DocId, Item};
-use super::pcb_item::{BoardItem, move_footprint};
+use super::design::Design;
+use super::pcb_delete::modify_footprint;
+use super::pcb_item::move_footprint;
+use super::pcb_via_drc::with_drc_engine;
 use super::{CommandError, Engine};
 
 const OVERRIDE_LOCKS: ArgDef = ArgDef::new("override_locks", ArgKind::Bool, "Move locked footprints too.").default("false");
@@ -45,28 +41,13 @@ pub(super) const AUTOPLACE_OFFBOARD: CommandDef = CommandDef {
 };
 
 fn pad_clearances(design: &Design, project: Option<&Project>, board: &Board) -> Vec<Vec<i32>> {
-    let rules = design.rules_source();
-    let mut board = board.clone();
-    let file = project.map(|project| &project.file);
-    let settings = BoardDesignSettings::load(file, &board);
-    let net_settings = NetSettings::load(file, &board.legacy);
-    let connectivity = if needs_connectivity(&board) { ConnectivityData::build(&mut board) } else { ConnectivityData::default() };
-    let mut expr = ExprBoard::new(&board, &settings, &net_settings, &connectivity);
-    let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
-    expr.set_component_classes(classes);
-    let (engine, _) = DrcEngine::with_rules_text(&expr, rules.text, &rules.name);
-    board
-        .footprints
-        .iter()
-        .enumerate()
-        .map(|(footprint, item)| {
-            item.pads
-                .iter()
-                .enumerate()
-                .map(|(pad, shape)| engine.cached_own_clearance(&expr, ItemId::Pad { footprint: footprint as u32, pad: pad as u32 }, pad_principal_layer(shape)))
-                .collect()
-        })
-        .collect()
+    with_drc_engine(board.clone(), project, &design.rules_source(), |expr, engine| {
+        let clearance = |footprint: usize, pad: usize, shape: &Pad| {
+            engine.cached_own_clearance(expr, ItemId::Pad { footprint: footprint as u32, pad: pad as u32 }, pad_principal_layer(shape))
+        };
+        let footprints = expr.board.footprints.iter().enumerate();
+        footprints.map(|(footprint, item)| item.pads.iter().enumerate().map(|(pad, shape)| clearance(footprint, pad, shape)).collect()).collect()
+    })
 }
 
 pub struct AutoplaceJob {
@@ -153,11 +134,9 @@ fn autoplace(commit: &mut Commit, chosen: Vec<Kiid>, override_locks: bool) -> Re
 
 fn move_placed(commit: &mut Commit, placements: &[Placement]) -> Result<(), CommandError> {
     for placement in placements {
-        commit.modify(DocId::Board, placement.footprint, |item| {
-            if let Item::Board(BoardItem::Footprint(footprint)) = item {
-                let delta = placement.position - footprint.pos;
-                move_footprint(footprint, delta);
-            }
+        modify_footprint(commit, placement.footprint, |footprint| {
+            let delta = placement.position - footprint.pos;
+            move_footprint(footprint, delta);
         })?;
     }
     commit.output(serde_json::json!({ "placed": placements.iter().map(|placement| placement.footprint.to_string()).collect::<Vec<_>>() }));

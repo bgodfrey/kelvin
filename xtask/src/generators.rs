@@ -19,6 +19,8 @@ use kelvin_engine::router::pns_routing_settings::RoutingSettings;
 use kelvin_engine::router::pns_topology::Topology;
 use serde_json::json;
 
+use crate::fs_util::{copy_writable, kicad_ref, oracle_root};
+
 fn boards(dir: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
@@ -200,7 +202,7 @@ fn file_tunings(path: &Path, board: &Board) -> HashMap<Kiid, i64> {
 }
 
 pub fn compare(args: &[&str]) -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let root = kicad_ref();
     let mut found = Vec::new();
     boards(&root.join("demos"), &mut found);
     boards(&root.join("qa/data"), &mut found);
@@ -351,8 +353,8 @@ const GUI_ORACLE_NAMES: [(&str, &str); 12] = [
 ];
 
 pub fn gui_oracle(args: &[&str]) -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("generators-gui");
+    let root = kicad_ref();
+    let oracle = oracle_root().join("generators-gui");
     let (mut boards_equal, mut boards_different, mut boards_failed, mut generators, mut equal_patterns) = (0, 0, 0, 0, 0);
     let mut fields: BTreeMap<&'static str, usize> = BTreeMap::new();
     for (relative, name) in GUI_ORACLE_NAMES {
@@ -437,10 +439,7 @@ fn private_copy(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
         let from = folder.join(format!("{stem}.{extension}"));
         if from.is_file() {
             let to = dir.join(from.file_name().expect("a file has a name"));
-            fs::copy(&from, &to)?;
-            let mut permissions = fs::metadata(&to)?.permissions();
-            permissions.set_readonly(false);
-            fs::set_permissions(&to, permissions)?;
+            copy_writable(&from, &to)?;
         }
     }
     Ok(dir.join(format!("{stem}.kicad_pcb")))
@@ -499,7 +498,7 @@ fn measure_board(path: &Path, work: &Path, script: &Path, tolerance: i64) -> Res
 
 pub fn pcbnew_compare(args: &[&str]) -> ExitCode {
     const TOLERANCE: i64 = 10;
-    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let root = kicad_ref();
     let mut found = Vec::new();
     boards(&root.join("demos"), &mut found);
     boards(&root.join("qa/data"), &mut found);

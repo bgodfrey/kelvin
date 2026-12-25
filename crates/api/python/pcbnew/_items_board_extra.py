@@ -1,5 +1,6 @@
 import contextlib
 from . import _constants as C
+from . import _wire
 from ._geometry import VECTOR2I
 from ._items_extra import check_vector
 from ._swig import _swig_int
@@ -304,7 +305,6 @@ class BOARD_CONNECTED_ITEM_EXTRA:
         if not self._teardrop_field:
             self._local_teardrop = values
             return
-        from ._items import _append_message
         from ._kelvin import KelvinPadTeardropSettings
 
         message = KelvinPadTeardropSettings()
@@ -317,7 +317,7 @@ class BOARD_CONNECTED_ITEM_EXTRA:
         message.best_length_ratio = values["best_length_ratio"]
         message.best_width_ratio = values["best_width_ratio"]
         message.max_track_width_ratio = values["max_track_width"]
-        _append_message(self._proto, self._teardrop_field, message)
+        _wire.append_message(self._proto, self._teardrop_field, message)
         self._touch()
 
     def SetTeardropsEnabled(self, aEnable):

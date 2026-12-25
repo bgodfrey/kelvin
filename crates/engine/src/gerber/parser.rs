@@ -247,6 +247,34 @@ impl Parser {
         (line, has_point, digits)
     }
 
+    fn read_coordinate(&mut self, is_float: &mut bool, excellon: bool) -> (u8, i32) {
+        let mut decimal_scale = 1.0;
+        let type_coord = self.cur.take();
+        let (line, has_point, digits) = self.read_coordinate_number();
+        if has_point {
+            *is_float = true;
+        }
+        let value = parse_prefix(line.as_bytes());
+        let current_coord = if *is_float {
+            scale_to_iu(value, self.metric)
+        } else {
+            let is_x = matches!(type_coord, b'X' | b'I');
+            let fmt_scale = if is_x { self.fmt_scale.x } else { self.fmt_scale.y };
+            if self.no_trailing_zeros {
+                let digit_count = if is_x { self.fmt_len.x } else { self.fmt_len.y };
+                if digits < digit_count || (excellon && digits > digit_count) {
+                    decimal_scale = 10f64.powi(digit_count - digits);
+                }
+            }
+            let mut real_scale = scale_list(fmt_scale);
+            if self.metric {
+                real_scale /= 25.4;
+            }
+            kiround(value * real_scale * decimal_scale)
+        };
+        (type_coord, current_coord)
+    }
+
     pub fn read_xy(&mut self, excellon: bool) -> V2 {
         let mut pos = V2::ZERO;
         let mut is_float = false;
@@ -254,29 +282,7 @@ impl Parser {
             pos = self.current_pos;
         }
         while matches!(self.cur.peek(), b'X' | b'Y' | b'A') {
-            let mut decimal_scale = 1.0;
-            let type_coord = self.cur.take();
-            let (line, has_point, digits) = self.read_coordinate_number();
-            if has_point {
-                is_float = true;
-            }
-            let value = parse_prefix(line.as_bytes());
-            let current_coord = if is_float {
-                scale_to_iu(value, self.metric)
-            } else {
-                let fmt_scale = if type_coord == b'X' { self.fmt_scale.x } else { self.fmt_scale.y };
-                if self.no_trailing_zeros {
-                    let digit_count = if type_coord == b'X' { self.fmt_len.x } else { self.fmt_len.y };
-                    if digits < digit_count || (excellon && digits > digit_count) {
-                        decimal_scale = 10f64.powi(digit_count - digits);
-                    }
-                }
-                let mut real_scale = scale_list(fmt_scale);
-                if self.metric {
-                    real_scale /= 25.4;
-                }
-                kiround(value * real_scale * decimal_scale)
-            };
+            let (type_coord, current_coord) = self.read_coordinate(&mut is_float, excellon);
             match type_coord {
                 b'X' => pos.x = current_coord,
                 b'Y' => pos.y = current_coord,
@@ -297,29 +303,7 @@ impl Parser {
         let mut pos = V2::ZERO;
         let mut is_float = false;
         while matches!(self.cur.peek(), b'I' | b'J') {
-            let mut decimal_scale = 1.0;
-            let type_coord = self.cur.take();
-            let (line, has_point, digits) = self.read_coordinate_number();
-            if has_point {
-                is_float = true;
-            }
-            let value = parse_prefix(line.as_bytes());
-            let current_coord = if is_float {
-                scale_to_iu(value, self.metric)
-            } else {
-                let fmt_scale = if type_coord == b'I' { self.fmt_scale.x } else { self.fmt_scale.y };
-                if self.no_trailing_zeros {
-                    let digit_count = if type_coord == b'I' { self.fmt_len.x } else { self.fmt_len.y };
-                    if digits < digit_count {
-                        decimal_scale = 10f64.powi(digit_count - digits);
-                    }
-                }
-                let mut real_scale = scale_list(fmt_scale);
-                if self.metric {
-                    real_scale /= 25.4;
-                }
-                kiround(value * real_scale * decimal_scale)
-            };
+            let (type_coord, current_coord) = self.read_coordinate(&mut is_float, false);
             if type_coord == b'I' {
                 pos.x = current_coord;
             } else {
@@ -610,10 +594,8 @@ impl Parser {
             return true;
         }
         let (mut size, mut dcode, mut kind) = (V2::new(15, 15), 0, ApertureKind::Circle);
-        if command == 1 || command == 3 {
-            if let Some(tool) = self.aperture(self.current_tool) {
-                (size, dcode, kind) = (tool.size, tool.number, tool.kind);
-            }
+        if (command == 1 || command == 3) && let Some(tool) = self.aperture(self.current_tool) {
+            (size, dcode, kind) = (tool.size, tool.number, tool.kind);
         }
         match command {
             1 => {

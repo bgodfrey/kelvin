@@ -8,11 +8,11 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextInput};
 use super::export::Tab;
 use super::panel::{Kind, PresetList, SIDE_W, presets};
 use super::{FieldsTable, table};
+use crate::cells::ROW_H;
 use crate::shell::State;
 use crate::shell::chrome::{Cut, group_label};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
-const ROW_H: f32 = 28.0;
 const LINE_H: f32 = 18.0;
 const LABEL_W: f32 = 112.0;
 pub const TOOLBAR_H: f32 = 52.0;

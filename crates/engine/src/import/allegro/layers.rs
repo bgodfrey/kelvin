@@ -375,18 +375,14 @@ impl LayerMapper {
             set_layer_name(board, layer, name);
         }
         for (info, _) in static_layer_infos() {
-            if let Some(layer) = lookup(&layer_info_display_name(info)) {
-                if layer != UNDEFINED_LAYER {
-                    self.static_overrides.insert(info, layer);
-                }
+            if let Some(layer) = lookup(&layer_info_display_name(info)) && layer != UNDEFINED_LAYER {
+                self.static_overrides.insert(info, layer);
             }
         }
         for (info, dialog_name) in self.custom_dialog_names.clone() {
-            if let Some(layer) = lookup(&dialog_name) {
-                if layer != UNDEFINED_LAYER {
-                    self.custom_layer_to_ki.insert(info, layer);
-                    set_layer_name(board, layer, &dialog_name);
-                }
+            if let Some(layer) = lookup(&dialog_name) && layer != UNDEFINED_LAYER {
+                self.custom_layer_to_ki.insert(info, layer);
+                set_layer_name(board, layer, &dialog_name);
             }
         }
         let mut enabled = board.enabled_layers;

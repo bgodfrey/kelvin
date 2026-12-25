@@ -6,7 +6,7 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::action::grid_helper::GridHelperGrids;
-use rune::{Drag, El, Key, LineCap, Phase, Shape, Tx, canvas};
+use rune::{Drag, El, Key, LineCap, Phase, Shape, Tx};
 use serde_json::json;
 
 use super::super::keymap::Action;
@@ -349,8 +349,7 @@ fn preview(s: &State, draw: &Draw, cursor: V2) -> Shape {
 }
 
 pub fn scene_text_follows(s: &mut State) {
-    s.show_symbol_editor();
-    s.open_library_symbol("Device:R".into(), true);
+    crate::shell::scene_table::open_symbol(s, "Device:R");
     start(s, Kind::Text);
     s.tools.active = Some(Active::SymbolDraw(Draw::rigged(Kind::Text, vec![V2::new(5_080, 5_080)], V2::new(5_080, 5_080))));
     finish(s, &mut Tx::default());
@@ -363,11 +362,7 @@ pub fn scene_text_follows(s: &mut State) {
 
 pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let Some((cursor, anchor)) = draw.cursor else { return Vec::new() };
-    let c = &s.theme.c;
-    let p = screen(s, cursor);
-    let arm = 9.0;
-    let cross = Shape::new().line([p[0] - arm, p[1]], [p[0] + arm, p[1]], 1.0, LineCap::Butt, c.accent).line([p[0], p[1] - arm], [p[0], p[1] + arm], 1.0, LineCap::Butt, c.accent);
-    let mut out = vec![canvas(preview(s, draw, cursor)).key("draw-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), canvas(cross).key("draw-cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    let mut out = super::draw_marks::preview_and_cross(s, preview(s, draw, cursor), screen(s, cursor));
     out.extend(anchor.map(|a| grid::marker(s, a)));
     out
 }

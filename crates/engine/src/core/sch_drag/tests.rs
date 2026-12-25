@@ -3,6 +3,7 @@ use serde_json::json;
 use crate::geom::V2;
 use crate::sch::screen::SchItem;
 
+use super::super::sheet_fixture_tests::{open_sheet, root_items, write_sheet};
 use super::super::{Call, Engine};
 
 const G: i32 = 12_700;
@@ -19,17 +20,7 @@ fn mm(iu: i32) -> f64 {
 
 fn engine(name: &str, items: &[String]) -> Engine {
     let dir = crate::test_ref::scratch(&format!("sch-drag-{name}"));
-    let file = dir.join("t.kicad_sch");
-    std::fs::write(
-        &file,
-        format!(
-            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"cccccccc-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n",
-            items.join(" ")
-        ),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&dir.join("t.kicad_sch"), "cccccccc-0000-4000-8000-0000000000ff", "", &items.join(" "))
 }
 
 fn wire(id: &str, start: (i32, i32), end: (i32, i32)) -> String {
@@ -47,14 +38,9 @@ fn drag(engine: &mut Engine, ids: &[&str], dx: i32, dy: i32) {
     engine.apply_batch(&[Call { command: "item.drag".to_string(), args }]).unwrap();
 }
 
-fn items(engine: &Engine) -> Vec<SchItem> {
-    let design = engine.design();
-    design.screen(design.documents()[0]).items.clone()
-}
-
 fn wires(engine: &Engine) -> Vec<((i32, i32), (i32, i32))> {
     let grid = |p: V2| (p.x / G, p.y / G);
-    let mut found: Vec<_> = items(engine)
+    let mut found: Vec<_> = root_items(engine)
         .iter()
         .filter_map(|item| match item {
             SchItem::Line(line) => Some((grid(line.start), grid(line.end))),
@@ -67,7 +53,7 @@ fn wires(engine: &Engine) -> Vec<((i32, i32), (i32, i32))> {
 
 fn line_ends(engine: &Engine, id: &str) -> ((i32, i32), (i32, i32)) {
     let grid = |p: V2| (p.x / G, p.y / G);
-    items(engine)
+    root_items(engine)
         .iter()
         .find_map(|item| match item {
             SchItem::Line(line) if line.uuid.to_string() == id => Some((grid(line.start), grid(line.end))),
@@ -85,7 +71,7 @@ fn wire_drag_cases() {
                 assert_eq!(line_ends(&engine, W1), ((2, 0), (6, 0)));
                 assert_eq!(line_ends(&engine, W2), ((6, 0), (6, 1)));
                 assert_eq!(wires(&engine), vec![((2, 0), (6, 0)), ((4, 1), (4, 4)), ((6, 0), (6, 1)), ((6, 1), (4, 1))]);
-                assert!(!items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
+                assert!(!root_items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
                         }),
         ("wire_in_the_move_direction_slides", || {
                 let mut engine = engine("slide", &[wire(W1, (0, 0), (4, 0)), wire(W2, (4, 0), (4, 4)), wire(W3, (4, 4), (8, 4))]);
@@ -94,11 +80,7 @@ fn wire_drag_cases() {
                 assert_eq!(line_ends(&engine, W3), ((6, 4), (8, 4)));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 
@@ -127,11 +109,7 @@ fn wire_split_cases() {
                 assert_eq!(wires(&engine), vec![((0, 0), (1, 0)), ((2, 0), (4, 0))]);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 
@@ -143,7 +121,7 @@ fn label_off_a_junction_gets_a_wire() {
     let mut engine = engine("label", &[label, junction]);
     drag(&mut engine, &[LABEL], 2, 0);
     assert_eq!(wires(&engine), vec![((6, 0), (4, 0))]);
-    let labels: Vec<V2> = items(&engine)
+    let labels: Vec<V2> = root_items(&engine)
         .iter()
         .filter_map(|item| match item {
             SchItem::Label(label) => Some(label.text.pos),
@@ -151,7 +129,7 @@ fn label_off_a_junction_gets_a_wire() {
         })
         .collect();
     assert_eq!(labels, vec![V2::new(6 * G, 0)]);
-    assert!(!items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
+    assert!(!root_items(&engine).iter().any(|item| matches!(item, SchItem::Junction(_))));
 }
 
 const OFF: i32 = 2_540;
@@ -173,7 +151,7 @@ fn align(engine: &mut Engine, ids: &[&str]) {
 }
 
 fn ends(engine: &Engine, id: &str) -> (V2, V2) {
-    items(engine)
+    root_items(engine)
         .iter()
         .find_map(|item| match item {
             SchItem::Line(line) if line.uuid.to_string() == id => Some((line.start, line.end)),
@@ -197,7 +175,7 @@ fn align_to_grid_cases() {
                 let mut engine = engine("align-label", &[wire_at(W1, V2::ZERO, at), label]);
                 align(&mut engine, &[LABEL]);
                 assert_eq!(ends(&engine, W1), (V2::ZERO, V2::new(4 * G, 0)));
-                let labels: Vec<V2> = items(&engine)
+                let labels: Vec<V2> = root_items(&engine)
                     .iter()
                     .filter_map(|item| match item {
                         SchItem::Label(label) => Some(label.text.pos),
@@ -214,7 +192,7 @@ fn align_to_grid_cases() {
                 );
                 let mut engine = engine("align-text", &[text]);
                 align(&mut engine, &[TEXT]);
-                let texts: Vec<V2> = items(&engine)
+                let texts: Vec<V2> = root_items(&engine)
                     .iter()
                     .filter_map(|item| match item {
                         SchItem::Text(text) => Some(text.text.pos),
@@ -225,12 +203,7 @@ fn align_to_grid_cases() {
                         }),
         ("align_to_grid_snaps_the_corners_and_the_pins_of_a_sheet", || {
                 let dir = crate::test_ref::scratch("sch-drag-align-sheet");
-                std::fs::write(
-                    dir.join("s.kicad_sch"),
-                    "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-                     (uuid \"cccccccc-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n",
-                )
-                .unwrap();
+                write_sheet(&dir.join("s.kicad_sch"), "cccccccc-0000-4000-8000-0000000000fe", "", "");
                 let sheet = format!(
                     "(sheet (at {x} {y}) (size {w} {h}) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
                      (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{SHEET}\") \
@@ -247,16 +220,12 @@ fn align_to_grid_cases() {
                 );
                 let mut engine = engine("align-sheet", &[sheet]);
                 align(&mut engine, &[SHEET]);
-                let sheet = items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
+                let sheet = root_items(&engine).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).unwrap();
                 assert_eq!((sheet.position, sheet.size), (V2::new(G, G), V2::new(10 * G, 10 * G)));
                 assert_eq!(sheet.pins[0].text.pos, V2::new(11 * G, 5 * G));
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 

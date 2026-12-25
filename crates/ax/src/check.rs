@@ -87,7 +87,7 @@ pub fn run(args: &[String]) -> Outcome {
         None => Err(USAGE.to_owned()),
     };
     match result {
-        Ok(stdout) => Outcome { stdout, ..Outcome::default() },
-        Err(message) => Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() },
+        Ok(stdout) => Outcome::said(stdout),
+        Err(message) => Outcome::failed(1, message),
     }
 }

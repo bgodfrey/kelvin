@@ -51,7 +51,7 @@ pub(crate) fn get(engine: &Engine) -> Result<ct::PageSettings, ApiResponseStatus
     };
     let sheet = engine.project.as_ref().map(|project| project.file.board_drawing_sheet_file()).unwrap_or_default();
     let page = &board.page;
-    Ok(message(page.type_name(), (page.width_mils, page.height_mils), page.portrait, sheet))
+    Ok(message(page.type_as_string(), (page.width_mils, page.height_mils), page.portrait, sheet))
 }
 
 pub(crate) fn arguments(given: Option<&ct::PageSettings>, current_sheet: &str) -> Result<Value, ApiResponseStatus> {

@@ -11,22 +11,22 @@ use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::{ANGLE_90, ANGLE_270};
 use crate::geom::util::ki_round;
 use crate::geom::{V2, V2L};
-use crate::sch::common::{EdaText, FillType};
+use crate::sch::common::EdaText;
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinType};
 use crate::sch::screen::SchItem;
-use crate::sch::shape::{Shape, ShapeKind, normalize_degrees};
+use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::text::TextBox;
 
 use crate::sch::plot::eda_text::{self, effective_text_pen_width, rotate_point, text_angle};
 use crate::sch::plot::field::field_bounding_box;
-use crate::sch::bounding_box::pin_draw_orient;
+use crate::sch::bounding_box::{self, lib_item_selected, pin_draw_orient};
 use crate::sch::plot::pin::{format_stacked_pin_for_display, wx_string_split};
 use crate::sch::plot::resolve::FieldOwner;
-use crate::sch::plot::shape::bezier_points;
+use crate::sch::plot::shape::SCH_MAX_ERROR;
 use crate::sch::plot::{DEFAULT_TEXT_OFFSET_RATIO, MILS, PlotContext, transform_coordinate};
 
 pub const SCH_SHAPE_T: i32 = 51;
@@ -54,73 +54,7 @@ fn point_box(p: V2) -> Box2I {
 }
 
 pub fn shape_bbox(shape: &Shape) -> Box2I {
-    let mut bbox = Box2I::default();
-    match shape.kind {
-        ShapeKind::Rectangle => {
-            for p in [shape.start, V2::new(shape.end.x, shape.start.y), shape.end, V2::new(shape.start.x, shape.end.y)] {
-                bbox.merge_point(p);
-            }
-        }
-        ShapeKind::Circle => {
-            bbox.set_origin(shape.start);
-            let radius = shape.radius();
-            bbox.inflate(radius, radius);
-        }
-        ShapeKind::Arc => {
-            bbox.set_origin(shape.start);
-            bbox.merge_point(shape.end);
-            if shape.fill.kind != FillType::None {
-                bbox.merge_point(shape.arc_center);
-            }
-            let radius = shape.radius();
-            let (t1, t2) = shape.calc_arc_angles();
-            let (t1, t2) = (normalize_degrees(t1), normalize_degrees(t2));
-            let c = shape.arc_center;
-            let (right, down, left, up) =
-                (V2::new(c.x + radius, c.y), V2::new(c.x, c.y + radius), V2::new(c.x - radius, c.y), V2::new(c.x, c.y - radius));
-            if t2 > t1 {
-                if t1 < 0.0 && t2 > 0.0 {
-                    bbox.merge_point(right);
-                }
-                if t1 < 90.0 && t2 > 90.0 {
-                    bbox.merge_point(down);
-                }
-                if t1 < 180.0 && t2 > 180.0 {
-                    bbox.merge_point(left);
-                }
-                if t1 < 270.0 && t2 > 270.0 {
-                    bbox.merge_point(up);
-                }
-            } else {
-                if t1 < 0.0 || t2 > 0.0 {
-                    bbox.merge_point(right);
-                }
-                if t1 < 90.0 || t2 > 90.0 {
-                    bbox.merge_point(down);
-                }
-                if t1 < 180.0 || t2 > 180.0 {
-                    bbox.merge_point(left);
-                }
-                if t1 < 270.0 || t2 > 270.0 {
-                    bbox.merge_point(up);
-                }
-            }
-        }
-        ShapeKind::Poly => {
-            for &p in &shape.points {
-                bbox.merge_point(p);
-            }
-        }
-        ShapeKind::Bezier => {
-            for p in bezier_points(shape.start, shape.bezier_c1, shape.bezier_c2, shape.end) {
-                bbox.merge_point(p);
-            }
-        }
-    }
-    let half = shape.stroke.width.max(0) / 2;
-    bbox.inflate(half, half);
-    bbox.normalize();
-    bbox
+    bounding_box::shape_bbox(shape, SCH_MAX_ERROR)
 }
 
 pub(super) fn text_box_bbox(text_box: &TextBox) -> Box2I {
@@ -252,10 +186,6 @@ pub(crate) fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     bbox
 }
 
-fn lib_item_selected(unit: i32, body_style: i32, item_unit: i32, item_body_style: i32) -> bool {
-    !(item_unit > 0 && unit > 0 && unit != item_unit) && !(item_body_style > 0 && body_style > 0 && body_style != item_body_style)
-}
-
 pub fn lib_body_bbox(lib: &LibSymbol, unit: i32, body_style: i32, include_pins: bool, ctx: &PlotContext) -> Box2I {
     let mut bbox = Box2I::default();
     let metrics = crate::font::Metrics::DEFAULT;
@@ -350,37 +280,7 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
 }
 
 pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext) -> Box2I {
-    let pen = effective_text_pen_width(text, 0);
-    let margin = ki_round(ctx.settings.text_offset_ratio * text.size.y as f64);
-    let (mut x, mut y) = (text.pos.x, text.pos.y);
-    let height = text.size.y + pen + margin;
-    let length = text_box.width() as i32 + height;
-    let dangling = 12 * MILS;
-    let (dx, dy) = match crate::sch::label::spin_style(text) {
-        crate::sch::label::SpinStyle::Left => {
-            x += dangling;
-            y -= height / 2;
-            (-length, height)
-        }
-        crate::sch::label::SpinStyle::Up => {
-            x -= height / 2;
-            y += dangling;
-            (height, -length)
-        }
-        crate::sch::label::SpinStyle::Right => {
-            x -= dangling;
-            y -= height / 2;
-            (length, height)
-        }
-        crate::sch::label::SpinStyle::Bottom => {
-            x -= height / 2;
-            y -= dangling;
-            (height, length)
-        }
-    };
-    let mut b = Box2I::new(V2::new(x, y), V2L::new(dx as i64, dy as i64));
-    b.normalize();
-    b
+    bounding_box::hier_body_bbox_around(text, text_box, ki_round(ctx.settings.text_offset_ratio * text.size.y as f64))
 }
 
 fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
@@ -476,28 +376,13 @@ pub fn load_pen_width(item: &SchItem, ctx: &PlotContext) -> i32 {
                 ctx.connectivity.default_net_class.wire_width
             }
         }
-        SchItem::NoConnect(_) => ctx.settings.default_line_width.max(1),
-        SchItem::Shape(shape) => shape.stroke.width,
-        SchItem::RuleArea(area) => area.polyline.stroke.width,
-        SchItem::TextBox(text_box) => text_box.stroke.width,
-        SchItem::Text(text) => effective_text_pen_width(&text.text, 0),
-        SchItem::Label(label) => crate::sch::plot::label::label_pen_width(label, ctx),
-        SchItem::Sheet(sheet) => crate::sch::plot::sheet::sheet_pen_width(sheet, ctx),
-        SchItem::Table(table) => table.border_stroke.width,
-        _ => 0,
+        _ => crate::sch::plot::item_pen_width(item, ctx),
     }
 }
 
 pub fn item_bbox(item: &SchItem, linked: bool, ctx: &PlotContext) -> Box2I {
     match item {
-        SchItem::Line(line) => {
-            let width = load_pen_width(item, ctx) / 2;
-            let xmin = line.start.x.min(line.end.x) - width;
-            let ymin = line.start.y.min(line.end.y) - width;
-            let xmax = line.start.x.max(line.end.x) + width + 1;
-            let ymax = line.start.y.max(line.end.y) + width + 1;
-            Box2I::new(V2::new(xmin, ymin), V2L::new((xmax - xmin) as i64, (ymax - ymin) as i64))
-        }
+        SchItem::Line(line) => bounding_box::line_bbox_of_width(line, load_pen_width(item, ctx)),
         SchItem::Junction(junction) => {
             let diameter = if junction.diameter != 0 { junction.diameter } else { ctx.settings.junction_size(&ctx.connectivity.default_net_class) };
             let radius = (diameter / 2).max(1);

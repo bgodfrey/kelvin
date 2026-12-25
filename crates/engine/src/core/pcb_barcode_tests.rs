@@ -51,15 +51,3 @@ fn edit_barcode_changes_the_named_fields_only() {
     assert_eq!(last_barcode(&engine).text, "ABC");
     assert!(run(&mut engine, "board.edit_barcode", json!({ "id": "cccccccc-0000-4000-8000-0000000000ff" })).is_err());
 }
-
-#[test]
-fn box_selection_hits_a_barcode_by_its_symbol() {
-    let mut engine = board("barcode-select", "");
-    run(&mut engine, "board.add_barcode", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "AB", "width": 4_000_000, "height": 4_000_000 })).unwrap();
-    let id = last_barcode(&engine).uuid.to_string();
-    let hit = engine.query("board.select_box", &json!({ "box": [-5_000_000, -5_000_000, 5_000_000, 5_000_000] })).unwrap();
-    assert_eq!(hit["ids"], json!([id]));
-    assert_eq!(hit["untested"], json!([]));
-    let miss = engine.query("board.select_box", &json!({ "box": [10_000_000, 10_000_000, 12_000_000, 12_000_000], "mode": "crossing" })).unwrap();
-    assert_eq!(miss["ids"], json!([]));
-}

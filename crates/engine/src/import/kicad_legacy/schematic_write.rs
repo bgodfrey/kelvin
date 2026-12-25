@@ -6,11 +6,11 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::path::Path;
 
-use crate::drawing_sheet::{PageInfo, PageSizeType};
+use crate::drawing_sheet::PageInfo;
 use crate::geom::eda_angle::EdaAngle;
 use crate::libeval::units::format_g;
 use crate::sch::bounding_box::symbol_body_bbox;
-use crate::sch::common::{HAlign, LineStyle, Stroke, VAlign};
+use crate::sch::common::{HAlign, Stroke, VAlign};
 use crate::sch::field::{Field, FieldId};
 use crate::sch::items::{Bitmap, BusEntry, Junction, Line, LineLayer, NoConnect};
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
@@ -100,19 +100,14 @@ pub fn write_schematic(screen: &Screen, virtual_page_number: i32, page_count: i3
     let _ = writeln!(out, "EESchema Schematic File Version {EESCHEMA_VERSION}");
     let _ = writeln!(out, "EELAYER {SCH_LAYER_ID_COUNT} 0");
     out.push_str("EELAYER END\n");
-    let page_kind = PageSizeType::from_name(screen.page.kind.name()).expect("every page type has a drawing sheet type");
-    let page = if page_kind == PageSizeType::User {
-        PageInfo::new(page_kind, false, (screen.page.width_mils, screen.page.height_mils))
-    } else {
-        PageInfo::standard(page_kind, screen.page.portrait)
-    };
+    let page = PageInfo::from_stored(&screen.page);
     let _ = writeln!(
         out,
         "$Descr {} {} {}{}",
-        page_kind.name(),
+        page.type_as_string(),
         page.width_mils as i32,
         page.height_mils as i32,
-        if page_kind != PageSizeType::User && page.portrait { " portrait" } else { "" }
+        if !page.is_custom() && page.portrait { " portrait" } else { "" }
     );
     out.push_str("encoding utf-8\n");
     let _ = writeln!(out, "Sheet {virtual_page_number} {page_count}");
@@ -304,7 +299,7 @@ fn stroke_suffix(stroke: &Stroke) -> String {
     if stroke.width != 0 {
         let _ = write!(suffix, " width {}", iu_to_mils(stroke.width));
     }
-    let _ = write!(suffix, " style {}", crate::sch::line_style_token(stroke.style));
+    let _ = write!(suffix, " style {}", stroke.style.token());
     let color = stroke.color;
     if (color.r, color.g, color.b, color.a) != (0.0, 0.0, 0.0, 0.0) {
         let _ = write!(suffix, " {}", Color4d::new(color.r, color.g, color.b, color.a).to_css_string());

@@ -48,20 +48,6 @@ const SPEC_FIELDS: &str = "A part spec is one JSON object. Sizes are millimetres
                      left, pin 1 at the origin; body and pad are [width, height]; drill makes them through-hole
   pins               every pad: number, name, type [side group unit]
                      side is left, right, top or bottom; pins of one group stay together; units start at 1";
-const KINDS: [PinType; 12] = [
-    PinType::Input,
-    PinType::Output,
-    PinType::Bidi,
-    PinType::TriState,
-    PinType::Passive,
-    PinType::Nic,
-    PinType::Unspecified,
-    PinType::PowerIn,
-    PinType::PowerOut,
-    PinType::OpenCollector,
-    PinType::OpenEmitter,
-    PinType::Nc,
-];
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,7 +117,7 @@ fn bad(message: impl Into<String>) -> PartError {
 }
 
 pub fn spec_help() -> String {
-    format!("{SPEC_FIELDS}\n                     type is one of {}\n\nExample:\n{EXAMPLE_SPEC}", KINDS.map(pin_type_token).join(", "))
+    format!("{SPEC_FIELDS}\n                     type is one of {}\n\nExample:\n{EXAMPLE_SPEC}", PinType::ALL.map(pin_type_token).join(", "))
 }
 
 pub fn parse_spec(text: &str) -> Result<PartSpec, PartError> {
@@ -174,8 +160,8 @@ fn drafts(pins: &[PinSpec], footprint: &Footprint) -> Result<(Vec<Draft>, BTreeS
                 repeated.insert(number);
             }
         }
-        let kind = KINDS.into_iter().find(|kind| pin_type_token(*kind) == pin.kind).ok_or_else(|| {
-            bad(format!("pin {number} has the type {:?}; use one of {}", pin.kind, KINDS.map(pin_type_token).join(", ")))
+        let kind = PinType::ALL.into_iter().find(|kind| pin_type_token(*kind) == pin.kind).ok_or_else(|| {
+            bad(format!("pin {number} has the type {:?}; use one of {}", pin.kind, PinType::ALL.map(pin_type_token).join(", ")))
         })?;
         let unit = pin.unit.unwrap_or(1);
         if !(1..=MOST_UNITS).contains(&unit) {

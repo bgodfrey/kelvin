@@ -223,11 +223,11 @@ const RETIRED: &str = "retired-";
 const OWNER: &str = "kelvin-retired 1";
 const CONDEMNED: &str = "deleting";
 
-fn claim(install: &Install, version: &str) -> Result<File, String> {
+fn claim(install: &Install, version: &str) -> Result<journal::Held, String> {
     let holder = layout::presence(&install.state, version);
     let file = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(false).open(&holder).map_err(|error| named(&holder, error))?;
     file.try_lock().map_err(|_| format!("Kelvin {version} is running"))?;
-    Ok(file)
+    Ok(journal::Held(file))
 }
 
 fn record(version: &str, id: &str) -> String {

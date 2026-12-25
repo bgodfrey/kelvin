@@ -1,18 +1,16 @@
-use kelvin_engine::core::Call;
 use kelvin_engine::pcb::footprint::Footprint;
 use rune::Key;
 use serde_json::json;
 
 use super::super::keymap::Action;
-use super::super::{State, View, open, select_footprints};
+use super::super::{State, View, select_footprints};
 use super::rotate_card::{press, type_into};
 
 const ROTATE_BY_ANGLE: Action = Action::Command("kelvin.Edit.rotateByAngle");
 
 fn board() -> State {
     let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.ui.view = View::Board;
     s
 }
@@ -74,7 +72,7 @@ fn any_other_engine_command_ends_the_preview_instead_of_failing_busy() {
     let start = footprint(&s, "U1");
     open_on_u1(&mut s);
     type_into(&mut s, "45");
-    s.engine_call(Call { command: "board_item.flip".into(), args: json!({ "ids": [start.uuid.to_string()], "direction": "top_bottom" }) });
+    s.run_command("board_item.flip", json!({ "ids": [start.uuid.to_string()], "direction": "top_bottom" }));
     assert!(s.tools.rotate.is_none());
     assert!(!s.engine.as_ref().unwrap().drafting());
     assert_eq!(turned_by(&s, "U1", &start), 0.0, "the abandoned preview left no turn behind");

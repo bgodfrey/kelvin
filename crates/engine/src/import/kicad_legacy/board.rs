@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -11,8 +12,6 @@ use crate::pcb::layer::*;
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::{NetClass, DEFAULT};
 use crate::pcb::overbar::convert_to_new_overbar_notation;
-use crate::pcb::page::{PageInfo, PageSizeType};
-use crate::pcb::page::TitleBlock;
 use crate::pcb::parser::Parser;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
 use crate::pcb::text::{HAlign, Text, VAlign};
@@ -79,11 +78,9 @@ pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, 
     }
     let (via_drill, uvia_drill) = (legacy.via_drill, legacy.uvia_drill);
     for track in &mut legacy.board.tracks {
-        if let BoardTrack::Via(via) = track {
-            if via.padstack.drill.size.x <= 0 {
-                let drill = if via.via_type == ViaType::Micro { uvia_drill } else { via_drill };
-                via.padstack.drill.size = V2 { x: drill, y: drill };
-            }
+        if let BoardTrack::Via(via) = track && via.padstack.drill.size.x <= 0 {
+            let drill = if via.via_type == ViaType::Micro { uvia_drill } else { via_drill };
+            via.padstack.drill.size = V2 { x: drill, y: drill };
         }
     }
     Ok(legacy.board)
@@ -334,10 +331,8 @@ impl LegacyBoard {
         while let Some(mut line) = self.read_line() {
             if line.testline("Units") {
                 let mut save = 0;
-                if let Some(token) = line.strtok(Some(5), &mut save) {
-                    if line.c_str(token) == b"mm" {
-                        self.disk_to_biu = IU_PER_MM;
-                    }
+                if let Some(token) = line.strtok(Some(5), &mut save) && line.c_str(token) == b"mm" {
+                    self.disk_to_biu = IU_PER_MM;
                 }
             } else if line.testline("LayerCount") {
                 let count = line.int_parse(10).0;
@@ -397,11 +392,9 @@ impl LegacyBoard {
                 let width = line.strtok(None, &mut save);
                 let height = line.strtok(None, &mut save);
                 let orient = line.strtok(None, &mut save);
-                if page.page_type == PageSizeType::User {
-                    if let (Some(w), Some(h)) = (width, height) {
-                        page.set_width_mils(line.int_parse(w).0 as f64);
-                        page.set_height_mils(line.int_parse(h).0 as f64);
-                    }
+                if page.page_type == PageSizeType::User && let (Some(w), Some(h)) = (width, height) {
+                    page.set_width_mils(line.int_parse(w).0 as f64);
+                    page.set_height_mils(line.int_parse(h).0 as f64);
                 }
                 if orient.is_some_and(|o| line.c_str(o) == b"portrait") {
                     page.set_portrait(true);
@@ -610,20 +603,18 @@ impl LegacyBoard {
                 }
                 net = Some((convert_to_new_overbar_notation(&name), code));
             } else if line.testline("$EndEQUIPOT") {
-                if let Some((name, code)) = net {
-                    if code > 0 {
-                        let new_code = match self.board.nets.iter().position(|n| *n == name) {
-                            Some(existing) => existing as i32,
-                            None => {
-                                self.board.nets.push(name);
-                                self.board.nets.len() as i32 - 1
-                            }
-                        };
-                        if self.net_codes.len() as i64 <= net_code as i64 {
-                            self.net_codes.resize(net_code as usize + 1, 0);
+                if let Some((name, code)) = net && code > 0 {
+                    let new_code = match self.board.nets.iter().position(|n| *n == name) {
+                        Some(existing) => existing as i32,
+                        None => {
+                            self.board.nets.push(name);
+                            self.board.nets.len() as i32 - 1
                         }
-                        self.net_codes[net_code as usize] = new_code;
+                    };
+                    if self.net_codes.len() as i64 <= net_code as i64 {
+                        self.net_codes.resize(net_code as usize + 1, 0);
                     }
+                    self.net_codes[net_code as usize] = new_code;
                 }
                 return Ok(());
             }

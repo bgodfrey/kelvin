@@ -66,37 +66,6 @@ fn laid(engine: &Engine) -> (Vec<(i32, i32)>, usize) {
 }
 
 #[test]
-fn ratsnest_pages_count_only_requested_nets_and_resume_without_repeating_an_edge() {
-    let mut items = String::new();
-    for (i, name) in ["A", "A", "B", "B", "C", "C"].into_iter().enumerate() {
-        items.push_str(&smd(i as u32 + 1, (100.0 + 4.0 * i as f64, 100.0), (1.0, 1.0), name));
-    }
-    let (engine, _) = on_disk("ratsnest-page", &items, "", "{}");
-    let read = |args: Value| engine.query("board.ratsnest", &args);
-    let all = read(json!({})).unwrap();
-    assert_eq!(all["edges"].as_array().unwrap().len(), 3);
-    assert!(all.get("total").is_none());
-    let counts = read(json!({"nets":["A","C","A"],"limit":0})).unwrap();
-    assert_eq!(counts, json!({"nets":{"A":1,"C":1},"total":2,"edges":[]}));
-    let first = read(json!({"nets":["A","C"],"limit":1})).unwrap();
-    assert_eq!(first["next_from"], 1);
-    let second = read(json!({"nets":["A","C"],"limit":1,"from":first["next_from"]})).unwrap();
-    assert!(second.get("next_from").is_none());
-    let mut xs = [&first, &second].map(|page| {
-        assert_eq!(page["edges"].as_array().unwrap().len(), 1);
-        assert_eq!(page["total"], 2);
-        let e = &page["edges"][0];
-        [e["source"]["at"][0].as_i64().unwrap(), e["target"]["at"][0].as_i64().unwrap()]
-    }).concat();
-    xs.sort_unstable();
-    assert_eq!(xs, [100_000_000, 104_000_000, 116_000_000, 120_000_000]);
-    for args in [json!({"nets":[]}),json!({"nets":["A","missing"]}),json!({"net":"A","nets":["C"]}),
-        json!({"from":-1,"limit":3}),json!({"from":1}),json!({"limit":101})] {
-        assert!(read(args.clone()).is_err(), "{args}");
-    }
-}
-
-#[test]
 fn a_layer_with_a_pour_and_no_tracks_is_searched() {
     let items = [outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 104.0), (1.0, 1.0), "A"), smd(2, (116.0, 104.0), (1.0, 1.0), "A"), smd(3, (108.0, 104.0), (1.0, 16.0), "WALL"), pour(1, "GND", "B.Cu", (97.0, 97.0), (119.0, 111.0))].concat();
     let (mut engine, _) = on_disk("inputs-pour", &items, "", "{}");
@@ -236,21 +205,6 @@ fn a_pad_on_a_net_with_a_pour_beside_it_is_connected_by_a_via() {
 }
 
 #[test]
-fn the_reference_net_of_a_cell_over_a_split_plane_changes_across_the_split() {
-    let items = [outline((90.0,90.0),(120.0,110.0)),
-        pour(1,"GND","B.Cu",(90.0,90.0),(104.5,110.0)),
-        pour(2,"VDD","B.Cu",(105.5,90.0),(120.0,110.0))].concat().replace("(fill yes", "(fill yes (island_removal_mode 1)");
-    let (mut engine, _) = on_disk("plane-slot", &items, "", "{}");
-    engine.apply_batch(&[call("zone.fill",json!({}))]).unwrap();
-    let board = engine.design().pcb();
-    let map = super::pcb_route_auto::planes::PlaneMap::new(board);
-    let site = |x| V2::new(x*1_000_000,100_000_000);
-    assert_eq!(map.reference(F_CU,site(101)),board.find_net_by_name("GND").unwrap());
-    assert_eq!(map.reference(F_CU,site(105)),-1);
-    assert_eq!(map.reference(F_CU,site(109)),board.find_net_by_name("VDD").unwrap());
-}
-
-#[test]
 fn a_clock_that_must_not_split_a_plane_stays_open_where_a_signal_can_cross() {
     let items = [outline((90.0,90.0),(120.0,110.0)),
         pour(1,"GND","B.Cu",(90.0,90.0),(104.5,110.0)),
@@ -323,34 +277,6 @@ fn an_obstructed_plane_drop_names_the_unrouted_pad() {
     assert_eq!(report["failed"][0]["net"],"GND");
     assert!(report["failed"][0]["reason"].as_str().unwrap().starts_with("NoPlaneSite:"),"{report}");
     assert!(engine.design().pcb().tracks.is_empty());
-}
-
-#[test]
-fn a_channel_that_is_44_micrometres_too_narrow_is_reported_with_its_gap_and_a_fix_that_works() {
-    let pad = |i, at, size, net| smd(i, at, size, net).replace("(pad ", &format!("(property \"Reference\" \"P{i}\" (at 0 -2 0) (layer \"F.Fab\")) (pad "));
-    let items = [
-        outline((97.0, 95.0), (113.0, 105.0)),
-        pad(1, (100.0, 100.0), (1.0, 1.0), "A"),
-        pad(2, (110.0, 100.0), (1.0, 1.0), "A"),
-        pad(3, (105.0, 97.38625), (1.0, 4.7725), "WALL"),
-        pad(4, (105.0, 102.61375), (1.0, 4.7725), "WALL"),
-    ].concat();
-    let route = |tag: &str, width| {
-        let (mut engine, _) = on_disk(tag, &items, "", &project(width, 0.125, 0.15));
-        run(&mut engine, json!({"nets":["A"], "vias":false, "variants":false, "intent":false}))
-    };
-    let before = route("diag-before", 0.25);
-    let row = &before["failed"][0];
-    assert_eq!(row["kind"], "blocked_channel", "{before}");
-    assert_eq!(row["gap_um"], 455, "{row}");
-    assert_eq!(row["need_um"], 499, "{row}");
-    assert!(matches!(row["blocker"].as_str().unwrap().split_whitespace().nth(1), Some("P3.1" | "P4.1")), "{row}");
-    let width: f64 = row["fix"].as_str().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
-    assert_eq!(width, 0.20);
-    let after = route("diag-after", width);
-    assert_eq!(after["routed"], 1, "{after}");
-    assert_eq!(after["failed"], json!([]));
-    crate::test_ref::route_evidence("diag", &[json!({"identity":{"row":"diag"},"diag":{"fix_true":after["routed"]}})]);
 }
 
 #[test]

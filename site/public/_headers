@@ -1,0 +1,6 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/compare/:editor/index.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://trykelvin.app/compare/:editor/>; rel="canonical"

@@ -29,17 +29,10 @@ pub struct Color {
 
 impl Color {
     pub const UNSPECIFIED: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
+    pub const BLACK: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LineStyle {
-    Default,
-    Solid,
-    Dash,
-    Dot,
-    DashDot,
-    DashDotDot,
-}
+pub use crate::pcb::shape::LineStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stroke {
@@ -81,35 +74,7 @@ impl Default for Fill {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HAlign {
-    Left,
-    Center,
-    Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VAlign {
-    Top,
-    Center,
-    Bottom,
-}
-
-pub fn flip_h(align: HAlign) -> HAlign {
-    match align {
-        HAlign::Left => HAlign::Right,
-        HAlign::Right => HAlign::Left,
-        HAlign::Center => HAlign::Center,
-    }
-}
-
-pub fn flip_v(align: VAlign) -> VAlign {
-    match align {
-        VAlign::Top => VAlign::Bottom,
-        VAlign::Bottom => VAlign::Top,
-        VAlign::Center => VAlign::Center,
-    }
-}
+pub use crate::font::{HAlign, VAlign};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdaText {
@@ -224,77 +189,7 @@ pub fn escape_no_space(text: &str) -> String {
     text.replace(' ', "{space}")
 }
 
-pub fn unescape_string(source: &str) -> String {
-    if !source.contains('{') {
-        return source.to_string();
-    }
-    let chars: Vec<char> = source.chars().collect();
-    if chars.len() <= 2 {
-        return source.to_string();
-    }
-    let mut out = String::with_capacity(source.len());
-    let mut ch = '\0';
-    let mut i = 0;
-    while i < chars.len() {
-        let prev = ch;
-        ch = chars[i];
-        if ch != '{' {
-            out.push(ch);
-            i += 1;
-            continue;
-        }
-        let mut token = String::new();
-        let mut depth = 1;
-        let mut terminated = false;
-        i += 1;
-        while i < chars.len() {
-            ch = chars[i];
-            if ch == '{' {
-                depth += 1;
-            } else if ch == '}' {
-                depth -= 1;
-            }
-            if depth <= 0 {
-                terminated = true;
-                break;
-            }
-            token.push(ch);
-            i += 1;
-        }
-        if !terminated {
-            out.push('{');
-            out.push_str(&unescape_string(&token));
-        } else if matches!(prev, '$' | '~' | '^' | '_') {
-            out.push('{');
-            out.push_str(&unescape_string(&token));
-            out.push('}');
-        } else {
-            match token.as_str() {
-                "dblquote" => out.push('"'),
-                "quote" => out.push('\''),
-                "lt" => out.push('<'),
-                "gt" => out.push('>'),
-                "backslash" => out.push('\\'),
-                "slash" => out.push('/'),
-                "bar" => out.push('|'),
-                "comma" => out.push(','),
-                "colon" => out.push(':'),
-                "space" => out.push(' '),
-                "dollar" => out.push('$'),
-                "tab" => out.push('\t'),
-                "return" => out.push('\n'),
-                "brace" => out.push('{'),
-                _ => {
-                    out.push('{');
-                    out.push_str(&unescape_string(&token));
-                    out.push('}');
-                }
-            }
-        }
-        i += 1;
-    }
-    out
-}
+pub use crate::font::strings::unescape_string;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct KiidPath(pub Vec<Kiid>);

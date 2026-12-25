@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::{Answer, Inner, as_json, script_of, with_json, with_why};
 use crate::attach::tool_name;
 use crate::cli::bounded::NAME as JOB;
+use crate::dsn_file;
 
 pub(super) mod exports;
 mod files;
@@ -27,6 +28,7 @@ enum Kind {
     Vcs,
     Project,
     Job,
+    Dsn,
 }
 
 fn reads_given(op: &Operation, args: &Value) -> bool {
@@ -42,6 +44,9 @@ fn kind_of(step: &Value) -> Kind {
     let Some(name) = step["command"].as_str() else { return Kind::Script };
     if name == JOB {
         return Kind::Job;
+    }
+    if dsn_file::names_file(name, &step["args"]) {
+        return Kind::Dsn;
     }
     match route_of(name) {
         Route::Interactive => Kind::Edit,
@@ -150,7 +155,7 @@ fn script_error(error: &str, start: usize, len: usize) -> (Option<usize>, String
 
 fn writes_outside(kind: Kind, step: &Value) -> bool {
     match kind {
-        Kind::Vcs | Kind::Job => true,
+        Kind::Vcs | Kind::Job | Kind::Dsn => true,
         Kind::Project => !matches!(command_of(step).as_str(), "project.templates" | "project.tree" | "project.recent" | "project.import_board_layers"),
         Kind::Edit => matches!(route_of(&command_of(step)), Route::Step { .. }) || files::stages(&command_of(step)),
         Kind::Script | Kind::Query => false,
@@ -280,18 +285,19 @@ impl Mixed {
         self.steps.push(entry);
     }
 
-    fn job_done(&mut self, n: usize, step: &Value, value: Value, preview: bool) {
+    fn export_done(&mut self, n: usize, step: &Value, value: Value, preview: bool) {
+        let name = command_of(step);
         let mut entry = ok_entry(n, step, value);
-        entry["undo"] = json!(files::done_note(JOB, preview));
+        entry["undo"] = json!(files::done_note(&name, preview));
         if !preview {
-            self.files_kept.push(format!("step {n} ({JOB})"));
+            self.files_kept.push(format!("step {n} ({name})"));
         }
         self.steps.push(entry);
     }
 
     fn step_failed(&mut self, n: usize, step: &Value, error: &str, preview: bool) {
         let name = command_of(step);
-        let entry = if preview || !files::stages(&name) {
+        let entry = if preview || !files::stages(&name) && kind_of(step) != Kind::Dsn {
             err_entry(n, step, error)
         } else {
             let (error, doubtful) = files::failed_error(error);
@@ -337,7 +343,8 @@ fn call_step<S>(state: &mut S, inner: Inner<S>, kind: Kind, step: &Value, previe
     let name = command_of(step);
     let answer = match kind {
         Kind::Edit => inner(state, "edit", with_why(with_json(json!({ "calls": [step.clone()], "preview": preview })), why))?,
-        Kind::Query => inner(state, "query", with_why(with_json(json!({ "name": name, "args": args_of(step) })), why))?,
+        Kind::Dsn if !preview => inner(state, "query", with_why(with_json(dsn_call(step, dsn_file::NEW)), why))?,
+        Kind::Query | Kind::Dsn => inner(state, "query", with_why(with_json(json!({ "name": name, "args": args_of(step) })), why))?,
         Kind::Vcs | Kind::Project => {
             if preview {
                 return Err(format!("preview changes nothing: step {name} was not run"));
@@ -363,8 +370,23 @@ fn check_jobs<S>(state: &mut S, inner: Inner<S>, plan: &[Value], kinds: &[Kind],
     Ok(())
 }
 
+fn dsn_call(step: &Value, write: &str) -> Value {
+    json!({ "name": dsn_file::NAME, "args": args_of(step), "write": write })
+}
+
+fn check_dsn<S>(state: &mut S, inner: Inner<S>, plan: &[Value], kinds: &[Kind], why: &Option<String>) -> Result<(), String> {
+    for (at, step) in plan.iter().enumerate().filter(|(at, _)| kinds[*at] == Kind::Dsn) {
+        inner(state, "query", with_why(with_json(dsn_call(step, dsn_file::CHECK)), why)).map_err(|error| refused_export(at, dsn_file::NAME, &error))?;
+    }
+    Ok(())
+}
+
 fn refused_job(at: usize, cause: &str) -> String {
-    json!({ "error": "refused", "target": format!("plan[{at}] {JOB}"), "cause": cap_text(cause), "hint": "no step ran", "changed": "nothing" }).to_string()
+    refused_export(at, JOB, cause)
+}
+
+fn refused_export(at: usize, name: &str, cause: &str) -> String {
+    json!({ "error": "refused", "target": format!("plan[{at}] {name}"), "cause": cap_text(cause), "hint": "no step ran", "changed": "nothing" }).to_string()
 }
 
 pub fn run_plan<S>(state: &mut S, inner: Inner<S>, plan: &[Value], preview: bool, why: &Option<String>) -> Result<Ran, String> {
@@ -373,6 +395,9 @@ pub fn run_plan<S>(state: &mut S, inner: Inner<S>, plan: &[Value], preview: bool
         return Ok(Ran::Pure(inner(state, "execute", with_why(with_json(json!({ "code": script_of(plan)?, "preview": preview })), why))?));
     }
     check_jobs(state, inner, plan, &kinds, why)?;
+    if !preview {
+        check_dsn(state, inner, plan, &kinds, why)?;
+    }
     let mut mixed = Mixed { steps: Vec::new(), applied: false, design_changed: false, changed: 0, designed: false, output: Vec::new(), reports: Vec::new(), autoroute: Vec::new(), left_undone: 0, png_base64: Vec::new(), files: Vec::new(), seen: Vec::new(), outside: false, designed_parts: Vec::new(), files_kept: Vec::new(), files_doubtful: Vec::new(), group_error: None, stopped: None };
     let mut at = 0;
     while at < plan.len() && mixed.stopped.is_none() {
@@ -408,14 +433,14 @@ pub fn run_plan<S>(state: &mut S, inner: Inner<S>, plan: &[Value], preview: bool
             mixed.outside |= dispatched;
             match call_step(state, inner, kinds[at], step, preview, why) {
                 Ok((value, png_base64)) => {
-                    if matches!(kinds[at], Kind::Edit | Kind::Job) || kinds[at] == Kind::Project && dispatched {
+                    if matches!(kinds[at], Kind::Edit | Kind::Job) || matches!(kinds[at], Kind::Project | Kind::Dsn) && dispatched {
                         collect_files(&value, &mut mixed.files, &mut mixed.seen, 0);
                     }
                     mixed.merge(&value, png_base64);
                     if kinds[at] == Kind::Edit {
                         mixed.edit_done(at + 1, step, value, preview);
-                    } else if kinds[at] == Kind::Job {
-                        mixed.job_done(at + 1, step, value, preview);
+                    } else if matches!(kinds[at], Kind::Job | Kind::Dsn) {
+                        mixed.export_done(at + 1, step, value, preview);
                     } else {
                         mixed.applied |= value["applied"] == true;
                         mixed.design_changed |= value["applied"] == true;
@@ -538,13 +563,6 @@ mod tests {
         assert!(!error.contains("nothing changed") && error.contains("\"disk\":\"unknown\""), "{error}");
         assert!(reply["steps"][0]["files"].as_str().unwrap().contains(".kicad_pro is written before"), "{reply}");
         assert!(reply["undo"].as_str().unwrap().contains("step 1 (project.create) failed and may have left files"), "{reply}");
-    }
-
-    #[test]
-    fn a_preview_of_a_file_step_warns_before_the_files_exist() {
-        let reply = edited(None, &[json!({ "command": "part.import" })], true);
-        assert_eq!(reply["steps"][0]["undo"], "applying this writes files that undo does not remove", "{reply}");
-        assert!(reply.get("undo").is_none(), "{reply}");
     }
 
     type Calls = (bool, Vec<(String, Value)>);

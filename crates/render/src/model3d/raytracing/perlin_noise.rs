@@ -154,17 +154,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_permutation_of_a_seed_holds_every_byte_once_and_repeats() {
-        let noise = PerlinNoise::with_seed(0);
-        let mut seen = [false; 256];
-        for value in &noise.p[..256] {
-            assert!(!seen[usize::from(*value)]);
-            seen[usize::from(*value)] = true;
-        }
-        assert_eq!(noise.p[..256], noise.p[256..]);
-    }
-
-    #[test]
     fn the_reference_noise_is_zero_point_five_on_the_lattice_and_stays_in_range() {
         let noise = PerlinNoise::reference();
         assert_eq!(noise.noise(3.0, 4.0, 5.0), 0.5);

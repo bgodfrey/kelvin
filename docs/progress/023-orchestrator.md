@@ -91,3 +91,32 @@ The owner: "huge code cleanup and de-bloating ... dead code, useless slop, ofc i
 - PC round on 06745af513: one failure, an xtask test with a 600 ms limit for starting a process; only its hanging case keeps that limit now.
 - drc-rest: `far-net-not-refilled` and `courtyard-rules-local` are caught (the script never ran their scenarios); 44 scenarios pass, corpus comparison and sweep 0 mismatches. On Linux a third scenario fails under both breaks as well, on the PC it does not; reason unknown.
 - Running: cull batch 2 (engine; the rest), test speed round 2, attached SPICE (one app test timed out twice, cause unknown), Rust release settings and hot paths.
+
+### 18:55, 23 December
+
+- `023-gate` at 49209291d2 holds everything merged since b32ebb2641: test cull batch 2 of the engine (3,618 to 3,290) and of the other crates (1,560 to 1,355), and a compile fix for the macOS tests. 4,674 tests in all, from 6,721. Linux round 0 failed, source checks 0, `mac-check` 0.
+- `~/kelvin-build/mac-check <worktree>` (every target on the Mac mini, about 2 min 20 s) is part of each merge gate: GitHub's macOS check failed on b32ebb2641 because the cull had broken test code that only macOS compiles.
+- `box-full` is sharded: 154 s on two boxes, and it proves that each test ran exactly once.
+- Windows: round 2 failed 100 tests with `os error 1450`, and the PC crashed at 18:19. Round 4 runs with 14 threads. Failed so far: one named pipe test of the KiCad API server with a 0.6 s idle limit, under load.
+- The Linux loader crash has a second entry: `vkGetDeviceProcAddr` while a device is made. Branch `023-loader` keeps one instance per setting for the life of the process and makes devices one at a time on Linux.
+- PRs 71 and 72 are merged and tested on Linux in `023-prs`; the owner decides on them, on a reply to 74 and on 73 (AppImage).
+- Attached SPICE is at eae4c8db01 and in security review 3 (GPT-6.3 Astra). The cleanup lane (`023-cleanup`) surveys, the Rust speed lane compares four release builds, the test speed lane looks for two flakes.
+
+## 23 December, 20:45
+
+- Pushed at 19:55 (5c146b4543): pull requests 71, 72 and 75, the cleanup, the Linux graphics loader fix. GitHub CI green.
+- Security review 3 of 023-attach-sim: do not merge; answered with one owner for each connection. Review 4 (09dcf2facd): do not merge. Level, cancel and disconnect hold on every route. Left: window input is held while a script waits for a simulation, Stop can take the wrong one of two external agents, `kelvin mcp --attach` hangs when its stdout fails while stdin stays open. With the lane.
+- Locks that were given back only by closing the file: version claim and download slot of the updater (4fd123c705), `kelvin.json` on a refused edit. A child in mid-spawn kept them held.
+- Agent chat: a message sent right after a reply could count as idle, and the agent's input closed during its turn.
+- Gate of the three fixes: Linux 4,669 tests in two shards, 0 failed; the two faults failed in about a third of joint runs before, 0 of 40 after; updater models 13 of 13 as expected, crash tests 6, side 21, launcher 27; macOS check rc 0; Windows app 512 passed, 0 failed, source checks rc 0.
+- CI: reuses the last build of `main`, chosen by content hash (`.github/unchanged_files.py`); the site has its own workflow; both start only for the paths that they read.
+- Test speed lane done, its two boxes deleted. An engine split (`core` and `ax` out) would cut the core test compile from about 451 to 120 s (estimate): after 0.2.3.
+- 023-speed: fat LTO gives -3.5 % time and a 21 % smaller program for a 17 minute build; hot paths in work.
+
+## 23 December, 21:40
+
+- Agent SPICE is on `main` (023-attach-sim 7cc2b944d3). Security review 5 asked for one fix, which run Stop acts on; its diff was read and accepted by the orchestrator. All eight planned pieces of 0.2.3 are on `main`.
+- Known limits: one member of a JSON-RPC array cannot be cancelled alone; edits stay refused while a script runs; on Windows the bridge ends once the app closes its socket.
+- Gate at 787c776784: Windows full round passed (48 programs, 0 failed, all source checks), macOS check rc 0, site tests 6 of 6, Linux 4,690 of 4,691. The one failure was a test that gave its stand-in lock back only by closing the file.
+- After it, 860f7ec23a: the macOS installer's wait-for-every-copy lock is unlocked when let go of. Updater tests: Windows 89 and launcher 7 passed, macOS check rc 0. Under 40 busy loops on Linux: 1 of 126 rounds failed ("text file busy" when a test starts a program it has just copied); 3 of 32 failed before.
+- Next: 023-speed, then the combined test of `main` with the KiCad comparisons. Release only on the owner's word.

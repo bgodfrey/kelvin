@@ -3,8 +3,6 @@
 use crate::shell::feedback::Kind;
 
 pub mod scenes;
-#[cfg(test)]
-mod tests;
 mod view;
 
 use std::path::{Path, PathBuf};

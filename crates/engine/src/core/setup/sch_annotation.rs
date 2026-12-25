@@ -10,6 +10,7 @@ use super::super::CommandError;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::sch_formatting::loaded;
 
 const SCHEMATIC: &str = "schematic";
 pub const UNIT_NOTATIONS: [(&str, u8, u8); 7] =
@@ -37,12 +38,6 @@ fn method() -> Param<i32> {
 
 fn reuse() -> Param<bool> {
     Param::new("reuse_designators", true)
-}
-
-fn loaded<S: Spec>(spec: &S, document: &Value) -> S::Value {
-    let mut value = spec.default_value();
-    spec.load(&mut value, document, true);
-    value
 }
 
 fn unit_notation(first_id: i32, separator: i32) -> usize {

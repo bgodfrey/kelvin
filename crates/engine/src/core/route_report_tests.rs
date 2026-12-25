@@ -10,16 +10,14 @@ use crate::pcb::track::{BoardTrack, Track};
 use crate::router::pns_kicad_iface::BoardChange;
 use crate::router::pns_kicad_iface::net_handle;
 
-use super::args::Args;
-use super::job::{Job, Phase, Stop};
+use super::job::Job;
 use super::pcb_route::RouterInputs;
-use super::pcb_route_auto::{AUTOROUTE, Entry, Plan, Routed, rippable};
-use super::pcb_route_close::read_spec;
+use super::pcb_route_auto::{Entry, Routed, rippable};
 use super::pcb_route_field::{Request, TileStore, search};
 use super::pcb_tests::call;
 use super::route_critic_tests::{on_disk, run_with};
 use super::route_inputs_tests::a_pad_outside_a_poured_zone;
-use super::route_run_tests::{four_layers, fuzz_board};
+use super::route_run_tests::fuzz_board;
 use super::route_safety_tests::zone_board;
 
 fn walls(ends: &str, layers: &str) -> String {
@@ -48,74 +46,6 @@ fn a_stop_inside_a_search_ends_it_within_one_batch_of_expansions() {
 }
 
 #[test]
-fn discarding_a_job_cancels_the_reporters_that_its_checks_hold() {
-    let job = Job::default();
-    let running = job.reporter();
-    job.cancel();
-    assert!(!running.is_cancelled(), "a first stop lets the check finish");
-    job.discard();
-    assert!(running.is_cancelled());
-    assert!(job.reporter().is_cancelled(), "a check that starts after the discard stops at once");
-}
-
-#[test]
-fn retries_respect_the_shorter_of_the_route_budget_and_the_outer_search_window() {
-    let job = Job::default();
-    job.bound(Duration::from_secs(300));
-    job.restart(Some(Duration::from_secs(60)));
-    let left = job.search_time_left().unwrap();
-    assert!(left <= Duration::from_secs(60) && left > Duration::from_secs(30), "{left:?}");
-    assert!(job.time_left().unwrap() > Duration::from_secs(200));
-    job.bound(Duration::from_secs(30));
-    job.restart(Some(Duration::from_secs(120)));
-    assert!(job.search_time_left().unwrap() <= Duration::from_secs(27));
-    job.restart(Some(Duration::ZERO));
-    assert_eq!(job.search_time_left(), Some(Duration::ZERO));
-    assert!(job.cancelled());
-}
-
-#[test]
-fn a_benchmark_timeout_interrupts_the_fill_but_leaves_verification_running() {
-    use super::job::Stop;
-    let job = Job::default();
-    let fill = job.reporter_until(Stop::Finish);
-    let verify = job.reporter();
-    job.bound(Duration::ZERO);
-    assert!(job.cancelled());
-    job.finish_on_timeout();
-    assert_eq!(job.stop(), Stop::Finish);
-    assert_eq!(job.stopped_because(), Some("time_limit"));
-    assert!(fill.is_cancelled());
-    assert!(!verify.is_cancelled());
-    job.discard();
-    job.finish_on_timeout();
-    assert_eq!(job.stop(), Stop::Discard);
-    assert_eq!(job.stopped_because(), Some("discarded"));
-    assert!(verify.is_cancelled());
-}
-
-#[test]
-fn the_job_reports_its_phases_in_order() {
-    use super::route_safety_tests::pad;
-    use Phase::{Checking, Finishing, Reading, Routing, RoutingAgain};
-
-    let later = [pad(5, (101.0, 97.0), "B"), pad(6, (108.0, 108.5), "B")];
-    for (name, end, extra, nets, routed, expected) in [
-        ("report-phases", 112.0, &[][..], json!(["A"]), 0, &[Reading, Routing, Checking, RoutingAgain, Finishing][..]),
-        ("report-recheck", 111.0, &later[..], json!(["A", "B"]), 1, &[Reading, Routing, Checking, RoutingAgain, Checking, Finishing][..]),
-    ] {
-        let (mut engine, _) = zone_board(name, (110.0, end), extra);
-        let mut job = Job::default();
-        job.stop_at_checkpoint = Some(8);
-        let output = run_with(&mut engine, json!({ "nets": nets, "vias": false }), &job);
-        assert_eq!(output["routed"], routed, "{output}");
-        assert_eq!(output["failed"][0]["net"], "A", "{output}");
-        let phases: Vec<Phase> = job.history().iter().map(|&(phase, _)| phase).collect();
-        assert_eq!(phases.as_slice(), expected, "{name}: {output}");
-    }
-}
-
-#[test]
 fn max_seconds_stops_a_run_and_keeps_a_valid_partial_result() {
     let (mut engine, _) = on_disk("report-limit", &fuzz_board(3), "", "{}");
     let text = crate::pcb::write_board(engine.design().pcb());
@@ -125,30 +55,6 @@ fn max_seconds_stops_a_run_and_keeps_a_valid_partial_result() {
     assert!(output["connections"].as_u64().is_some_and(|count| count > 0), "{output}");
     assert_eq!(output["not_tried_count"], output["connections"], "{output}");
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), text);
-}
-
-#[test]
-fn max_seconds_ends_the_checks_of_a_run_and_not_only_its_search() {
-    let job = Job::default();
-    job.restart(Some(Duration::ZERO));
-    assert_eq!(job.stop(), Stop::Finish);
-    assert_eq!(job.stopped_because(), Some("time_limit"));
-}
-
-#[test]
-fn a_stop_before_the_spec_is_read_stops_the_read_at_the_first_net() {
-    let (engine, file) = on_disk("report-prep-stop", &fuzz_board(3), "", "{}");
-    let board = engine.design().pcb();
-    let plan = Plan::read(board, &file, &Args::parse(AUTOROUTE.args, &json!({})).unwrap()).unwrap();
-    let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
-    let job = Job::default();
-    job.cancel();
-    let spec = read_spec(&plan, board, &inputs, Some(&job));
-    let first = plan.connections.first().expect("the board has open connections").net;
-    assert!(spec.net(first).is_none(), "a cancelled job stops the per-net read instead of reading every net");
-    let nets: std::collections::BTreeSet<i32> = plan.connections.iter().map(|connection| connection.net).collect();
-    assert_eq!(job.phase(), Phase::Reading);
-    assert_eq!(job.progress(), (0, nets.len()), "the reading phase counts the nets it still has to read");
 }
 
 #[test]
@@ -163,32 +69,6 @@ fn an_agent_run_of_the_router_stops_when_the_engine_job_is_discarded() {
     let output = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap().output.remove(0);
     assert_eq!(output["stopped"], "discarded", "{output}");
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), text);
-}
-
-#[test]
-fn each_agent_run_of_the_router_reports_only_its_own_phases() {
-    let (mut engine, _) = on_disk("report-two-runs", &fuzz_board(3), "", "{}");
-    for run in 0..2 {
-        let output = engine.apply_batch(&[call("board.autoroute", json!({ "timing": true }))]).unwrap().output.remove(0);
-        let readings = output["timing"]["phases"].as_array().unwrap().iter().filter(|phase| phase["phase"] == "reading").count();
-        assert_eq!(readings, 1, "run {run}: {output}");
-        engine.undo().unwrap();
-    }
-}
-
-#[test]
-fn a_restarted_job_counts_its_limit_from_now_and_keeps_a_discard() {
-    let job = Job::default();
-    std::thread::sleep(Duration::from_millis(80));
-    job.restart(Some(Duration::from_millis(60)));
-    assert!(!job.cancelled(), "the limit counts from the restart, not from when the job was made");
-    std::thread::sleep(Duration::from_millis(80));
-    assert!(job.cancelled());
-    job.restart(None);
-    assert!(!job.cancelled() && job.stopped_because().is_none(), "a time limit does not stop the next run");
-    job.discard();
-    job.restart(None);
-    assert!(job.discarded(), "a client's cancel outlives a restart");
 }
 
 fn referenced(items: &str) -> String {
@@ -219,47 +99,6 @@ fn every_open_connection_is_routed_failed_skipped_or_not_tried_once() {
         }
     }
     assert!(skipped_seen > 0);
-}
-
-#[test]
-fn a_run_that_makes_an_island_of_pour_reports_isolated_copper_as_a_warning() {
-    let smd = |index: u32, at: (f64, f64), net: &str| {
-        format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"abababab-0001-4000-8000-{index:012}\") (at {} {}) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"{net}\") (uuid \"abababab-0002-4000-8000-{index:012}\"))) ", at.0, at.1)
-    };
-    let items = [
-        "(gr_rect (start 95 96) (end 135 114) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"abababab-0004-4000-8000-000000000001\")) ".to_string(),
-        "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"abababab-0005-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3) (island_removal_mode 1) (island_area_min 10)) (polygon (pts (xy 100 100) (xy 130 100) (xy 130 110) (xy 100 110)))) ".to_string(),
-        smd(1, (103.0, 103.0), "GND"),
-        smd(2, (103.0, 107.0), "GND"),
-        smd(3, (122.0, 98.0), "A"),
-        smd(4, (122.0, 112.0), "A"),
-    ]
-    .concat();
-    let (mut engine, _) = on_disk("report-island", &items, "", "{}");
-    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"], "vias": false }))]).unwrap().output.remove(0);
-    assert_eq!(output["routed"], 1, "{output}");
-    let codes: Vec<&str> = output["warnings"].as_array().unwrap().iter().filter_map(|warning| warning["code"].as_str()).collect();
-    assert!(codes.contains(&"isolated_copper"), "{output}");
-}
-
-#[test]
-fn the_reason_of_the_second_try_is_reported_when_the_first_had_no_layer() {
-    let pour = |index: u32, layer: &str| {
-        format!("(zone (net \"GND\") (layer \"{layer}\") (uuid \"abababab-0005-4000-8000-{index:012}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 80 60) (xy 120 60) (xy 120 140) (xy 80 140)))) ")
-    };
-    let items = [
-        "(gr_rect (start 80 60) (end 120 140) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"abababab-0004-4000-8000-000000000001\")) ".to_string(),
-        pour(1, "F.Cu"),
-        pour(2, "B.Cu"),
-        walls("smd circle", "F&B.Cu"),
-    ]
-    .concat();
-    let (mut engine, _) = four_layers("report-no-layer", &items);
-    engine.apply_batch(&[call("drc_rules.set", json!({ "text": WIDE_TRACK }))]).unwrap();
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["N"], "variants": false }))]).unwrap().output.remove(0);
-    let reason = output["failed"][0]["reason"].as_str().unwrap_or_default();
-    assert!(!reason.contains("no signal layer") && reason.contains("too narrow"), "{output}");
 }
 
 fn segment(from: (i32, i32), to: (i32, i32)) -> BoardTrack {

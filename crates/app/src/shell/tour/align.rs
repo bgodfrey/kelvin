@@ -29,7 +29,7 @@ pub struct Insets {
 }
 
 pub fn resolve(s: &State) -> Result<Anchors, String> {
-    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board).ok_or("the practice board has no board")?;
+    let board = s.board().ok_or("the practice board has no board")?;
     let mut found = Vec::new();
     for reference in ["R1", "D1"] {
         let component = s.doc.components.iter().find(|component| component.reference == reference).ok_or_else(|| format!("{reference} is missing"))?;

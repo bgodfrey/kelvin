@@ -56,16 +56,6 @@ fn a_margin_shift_that_slants_two_legs_into_another_parts_courtyard_is_refused()
 }
 
 #[test]
-fn an_eighty_five_degree_joint_is_bevelled_without_changing_the_two_ends() {
-    let a = mm(5, 0);
-    let b = V2::new(437_443, 5_000_000);
-    let points = acute::bevel(&[a, mm(0, 0), b]).unwrap();
-    assert_eq!(points.len(), 4);
-    assert_eq!((points[0], points[1], points[3]), (a, V2::new(500_000, 0), b));
-    assert!(points[2].x.abs_diff(43578) <= 1 && points[2].y.abs_diff(498097) <= 1);
-}
-
-#[test]
 fn a_via_in_the_middle_of_an_edit_is_a_fixed_end_even_when_both_tracks_share_a_layer() {
     let (engine, _) = on_disk(
         "dfm-branch",

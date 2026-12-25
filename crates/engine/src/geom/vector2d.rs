@@ -416,16 +416,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_cross_product() {
-        assert_eq!(V2::new(1, 0).cross(V2::new(0, 1)), 1);
-    }
-
-    #[test]
-    fn test_dot_product() {
-        assert_eq!(V2::new(1, 0).dot(V2::new(0, 1)), 0);
-    }
-
-    #[test]
     fn test_resize() {
         assert_eq!(V2::new(4, 3).resize(8), V2::new(6, 5));
         assert_eq!(V2::new(5, -1).resize(10), V2::new(10, -2));

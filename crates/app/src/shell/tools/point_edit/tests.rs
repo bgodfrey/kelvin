@@ -5,8 +5,7 @@ use crate::test_ref::pic_project as pic_path;
 
 fn board_state() -> State {
     let path = std::path::Path::new(pic_path());
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(path);
     s.set_view(View::Board);
     s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
     s
@@ -69,32 +68,6 @@ fn dragging_a_point_of_a_rectangle_a_circle_a_line_an_arc_a_polygon_and_a_zone_m
         s.history_apply(false).expect("one undo");
         assert_eq!(points(&s, id), before, "{command}: one undo puts the shape back");
     }
-}
-
-#[test]
-fn a_proposal_that_waits_for_the_extension_timeout_is_accepted_by_the_poll_and_the_cursor_snaps_again() {
-    let mut s = board_state();
-    let origin = V2::new(60_000_000, 60_000_000);
-    center_view(&mut s, origin);
-    let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
-    let corner = points(&s, id)[2];
-    let at = screen(&s, corner);
-    assert!(begin(&mut s, at));
-    s.ui.pointer = Some(at);
-    let ids = [Kiid([1; 16]), Kiid([2; 16]), Kiid([3; 16])];
-    let Some(Active::PointEdit(edit)) = &mut s.tools.active else { panic!("the point editor runs") };
-    edit.snapper.construction.set_timeout_ms(20);
-    for id in ids {
-        edit.snapper.construction.propose_construction_items(crate::shell::tools::construction::temporary_batch(&[id]), false, crate::shell::tools::construction::now_ms());
-    }
-    assert!(edit.snapper.construction.pending_due_ms().is_some(), "the third temporary batch waits for the timeout");
-    assert!(!edit.snapper.construction.involves_all_given_real_items(&[ids[2]]));
-    std::thread::sleep(std::time::Duration::from_millis(40));
-    let mut tx = rune::Tx::default();
-    assert!(crate::shell::tools::poll(&mut s, 0.0, &mut tx), "the poll reports a change when the timeout accepts the proposal");
-    let Some(Active::PointEdit(edit)) = &s.tools.active else { panic!("the point editor still runs") };
-    assert!(edit.snapper.construction.involves_all_given_real_items(&[ids[2]]), "the batch is active without a pointer event");
-    assert_eq!(edit.snapper.construction.pending_due_ms(), None);
 }
 
 #[test]

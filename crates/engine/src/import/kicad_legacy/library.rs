@@ -75,17 +75,15 @@ pub fn read_library(source: &str, bytes: &[u8]) -> Result<BTreeMap<String, Footp
     let mut legacy = LegacyBoard::for_library(source, reader, disk_to_biu);
     let mut footprints: BTreeMap<String, Footprint> = BTreeMap::new();
     loop {
-        if let Some(line) = &current {
-            if line.testline("$MODULE") {
-                let name = from_utf8(&replace_illegal_file_name_chars(str_purge(line.c_str(7))));
-                let mut footprint = legacy.load_footprint(&name)?;
-                if footprints.contains_key(&name) {
-                    let renamed = unique_name(&footprints, &name);
-                    footprint.fpid = LibId { library: String::new(), item: renamed.clone() };
-                    footprints.insert(renamed, footprint);
-                } else {
-                    footprints.insert(name, footprint);
-                }
+        if let Some(line) = &current && line.testline("$MODULE") {
+            let name = from_utf8(&replace_illegal_file_name_chars(str_purge(line.c_str(7))));
+            let mut footprint = legacy.load_footprint(&name)?;
+            if footprints.contains_key(&name) {
+                let renamed = unique_name(&footprints, &name);
+                footprint.fpid = LibId { library: String::new(), item: renamed.clone() };
+                footprints.insert(renamed, footprint);
+            } else {
+                footprints.insert(name, footprint);
             }
         }
         current = legacy.read_line();

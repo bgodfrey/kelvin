@@ -89,9 +89,7 @@ pub(super) fn top(s: &mut State, footprints: bool, query: &str, count: usize) ->
 
 pub(super) fn state() -> State {
     let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let mut s = State::blank();
-    s.install(super::open::open(path, s.look(), None).unwrap());
-    s
+    crate::shell::test_support::opened(path)
 }
 
 fn name_of(lib_id: &str) -> &str {

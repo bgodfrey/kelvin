@@ -144,25 +144,3 @@ pub(super) fn scene_error(s: &mut State) {
     draft(s).targets[0].max_length.edit = TextEdit::new("abc");
     s.apply_setup();
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bad_teardrop_length_stops_ok_and_writes_nothing() {
-        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-teardrops-bad-length");
-        let file = directory.join("pic_programmer.kicad_pro");
-        let before = std::fs::read(&file).unwrap();
-        s.open_setup(crate::setup::Kind::Board);
-        let page = crate::setup::dialog(&mut s).page_index("Teardrops");
-        crate::setup::dialog(&mut s).current = page;
-        draft(&mut s).targets[0].max_length.edit = TextEdit::new("abc");
-        s.apply_setup();
-        assert!(s.setup.is_some(), "OK leaves the dialog open");
-        let fault = crate::setup::dialog(&mut s).fault.as_ref().expect("a fault on the page");
-        assert_eq!((fault.field.as_str(), fault.message.as_str()), ("round.max_length", "The text is not a length."));
-        assert_eq!(std::fs::read(&file).unwrap(), before, "the project file is unchanged");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-}

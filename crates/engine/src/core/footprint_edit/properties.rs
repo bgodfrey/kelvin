@@ -6,19 +6,19 @@ use std::collections::BTreeSet;
 
 use serde_json::Value as Json;
 
-use crate::pcb::footprint::{
-    FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE, Footprint, StackupMode,
-};
+use crate::pcb::footprint::{Footprint, StackupMode};
 use crate::pcb::footprint_editor::tech_and_user_layers;
 use crate::pcb::layer::{
     B_ADHES, B_CRTYD, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CRTYD, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, MARGIN, PcbLayerId, RESCUE,
 };
 
+use crate::core::pcb_edit::set_given;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::pcb_zone_edit::{ZONE_OVERRIDES, zone_connection};
 use super::super::pcb_footprint_models::parse_models;
+use super::super::pcb_footprint_properties::{length, set_fabrication_flags, set_mounting};
 use super::super::{CommandError, bad};
 use super::library::{check_name, make_room};
 use super::{footprint_document, modify_footprint};
@@ -69,13 +69,6 @@ pub(in super::super) const SET_PROPERTIES: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.ModuleEditor.footprintProperties"],
     run: set_properties,
 };
-
-fn length(json: &Json, name: &str) -> Result<Option<i32>, CommandError> {
-    if json.is_null() {
-        return Ok(None);
-    }
-    json.as_i64().and_then(|value| i32::try_from(value).ok()).map(Some).ok_or_else(|| bad(name, "expected null or an integer"))
-}
 
 fn layers(json: &Json, name: &str) -> Result<Lset, CommandError> {
     let mut set = Lset::EMPTY;
@@ -181,14 +174,6 @@ fn jumper_pad_groups(footprint: &Footprint, rows: &[String]) -> Result<Vec<BTree
         .collect()
 }
 
-fn set_flag(attributes: &mut i32, flag: i32, on: Option<bool>) {
-    match on {
-        Some(true) => *attributes |= flag,
-        Some(false) => *attributes &= !flag,
-        None => {}
-    }
-}
-
 fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
     let mut target = commit.design().library_footprint(doc).target.clone();
@@ -208,26 +193,10 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         if let Some(text) = args.opt_text("keywords") {
             footprint.keywords = text.to_string();
         }
-        let mut attributes = footprint.attributes;
-        if let Some(kind) = args.opt_text("type") {
-            attributes &= !(FP_THROUGH_HOLE | FP_SMD);
-            attributes |= match kind {
-                "through_hole" => FP_THROUGH_HOLE,
-                "smd" => FP_SMD,
-                _ => 0,
-            };
-        }
-        set_flag(&mut attributes, FP_BOARD_ONLY, args.opt_bool("board_only"));
-        set_flag(&mut attributes, FP_EXCLUDE_FROM_POS_FILES, args.opt_bool("exclude_from_position_files"));
-        set_flag(&mut attributes, FP_EXCLUDE_FROM_BOM, args.opt_bool("exclude_from_bom"));
-        set_flag(&mut attributes, FP_DNP, args.opt_bool("dnp"));
-        footprint.attributes = attributes;
-        if let Some(allow) = args.opt_bool("allow_missing_courtyard") {
-            footprint.allow_missing_courtyard = allow;
-        }
-        if let Some(allow) = args.opt_bool("allow_solder_mask_bridges") {
-            footprint.allow_solder_mask_bridges = allow;
-        }
+        set_mounting(&mut footprint.attributes, args);
+        set_fabrication_flags(&mut footprint.attributes, args);
+        set_given(&mut footprint.allow_missing_courtyard, args.opt_bool("allow_missing_courtyard"));
+        set_given(&mut footprint.allow_solder_mask_bridges, args.opt_bool("allow_solder_mask_bridges"));
         if let Some(json) = args.opt_json("clearance") {
             let clearance = length(json, "clearance")?;
             if clearance.is_some_and(|value| value < 0) {
@@ -263,9 +232,7 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         if let Some(json) = args.opt_json("net_tie_pad_groups") {
             footprint.net_tie_pad_groups = texts(json, "net_tie_pad_groups")?.into_iter().filter(|group| !group.is_empty()).collect();
         }
-        if let Some(jumpers) = args.opt_bool("duplicate_pad_numbers_are_jumpers") {
-            footprint.duplicate_pad_numbers_are_jumpers = jumpers;
-        }
+        set_given(&mut footprint.duplicate_pad_numbers_are_jumpers, args.opt_bool("duplicate_pad_numbers_are_jumpers"));
         if let Some(json) = args.opt_json("jumper_pad_groups") {
             footprint.jumper_pad_groups = jumper_pad_groups(footprint, &texts(json, "jumper_pad_groups")?)?;
         }

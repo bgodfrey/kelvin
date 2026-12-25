@@ -96,7 +96,7 @@ fn texts() -> [(&'static str, Param<String>); 4] {
     ]
 }
 
-fn loaded<S: Spec>(spec: &S, document: &Value) -> S::Value {
+pub(super) fn loaded<S: Spec>(spec: &S, document: &Value) -> S::Value {
     let mut value = spec.default_value();
     spec.load(&mut value, document, true);
     value

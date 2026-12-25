@@ -244,7 +244,7 @@ fn short(net: &RouteNet) -> &str {
 
 pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
     let meter = hud.meter.as_ref()?;
-    let board = &s.engine.as_ref()?.design().board.as_ref()?.1;
+    let board = s.board()?;
     let units = measure::units(s);
     let length = |nm: i64| measure::dimension_label("", nm as f64, units, true);
     let size = match meter.pair_gap {

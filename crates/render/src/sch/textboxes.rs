@@ -16,7 +16,7 @@ use super::gal::{tag_part, Gal, Prim};
 use super::painter::{color4d, ColorKey, Painter};
 use super::shapes::{is_solid_fill, shape_bounding_box, stroking_shapes};
 use super::stroke::{stroke, StrokeShape};
-use super::text::{stroke_text, text_item};
+use super::text::stroke_text;
 
 pub const TABLE_LAYERS: [i32; 3] = [LAYER_NOTES, LAYER_NOTES_BACKGROUND, LAYER_SELECTION_SHADOWS];
 
@@ -141,7 +141,7 @@ impl Painter<'_> {
         let [left, top, right, bottom] = text_box.margins;
         let column = if text.angle == 90.0 || text.angle == 270.0 { size.y.abs() - (top + bottom) } else { size.x.abs() - (left + right) };
         let face = self.font(text);
-        let mut item = text_item(text, String::new());
+        let mut item = kelvin_engine::sch::bounding_box::text_item(text, "");
         let pen = item.effective_pen_width(0);
         shown = face.linebreak_text(&shown, column, text.size, pen, text.bold, text.italic);
         item.attributes.stroke_width = item.effective_pen_width(self.settings.default_pen_width);

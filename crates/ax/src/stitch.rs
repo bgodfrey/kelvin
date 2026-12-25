@@ -1,10 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use kelvin_engine::core::{Call, DocId, Engine};
 use serde_json::{json, Map, Value};
 
-use crate::cli::{Outcome, gate};
-use crate::fab::failure;
+use crate::board_command::{self, BoardEdit, Report, nanometres};
+use crate::cli::Outcome;
 
 const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zone|area] [--zone UUID] [--spacing MM]\n\
                                               [--offset MM] [--via DIAMETER/DRILL] [--keep-away NET=MM]\n\
@@ -20,24 +19,7 @@ Nothing is written when the checks that do {save: true} runs hold the change (ne
 changed rules, pads off their nets; exit code 1); --force writes anyway. A run that gives up places no\n\
 via, writes nothing and exits 1.";
 
-#[derive(Debug, PartialEq)]
-struct Options {
-    board: PathBuf,
-    output: Option<PathBuf>,
-    args: Map<String, Value>,
-    dry_run: bool,
-    force: bool,
-}
-
-pub(crate) fn nanometres(flag: &str, text: &str) -> Result<i64, String> {
-    let value: f64 = text.parse().map_err(|_| format!("{flag} takes a length in millimetres, not {text:?}"))?;
-    if !(0.0..=1000.0).contains(&value) {
-        return Err(format!("{flag} {text} is out of range"));
-    }
-    Ok((value * 1e6).round() as i64)
-}
-
-fn options(args: &[String]) -> Result<Options, String> {
+fn options(args: &[String]) -> Result<BoardEdit, String> {
     let (mut board, mut output, mut dry_run, mut force) = (None, None, false, false);
     let mut call = Map::new();
     let mut keep_away = Vec::new();
@@ -72,15 +54,15 @@ fn options(args: &[String]) -> Result<Options, String> {
     if !keep_away.is_empty() {
         call.insert("keep_away".to_string(), json!(keep_away));
     }
-    Ok(Options { board, output, args: call, dry_run, force })
+    Ok(BoardEdit { board, output, args: call, dry_run, force })
 }
 
 fn millimetres(value: &Value) -> f64 {
     value.as_f64().unwrap_or_default() / 1e6
 }
 
-fn summary(report: &Value) -> String {
-    format!(
+fn describe(report: &Value) -> Report {
+    let mut text = format!(
         "net {}: {} vias of {}/{} mm placed, {} mm apart, {} mm inside the outline\n\
          {} places tried, {} without room, {} taken out by DRC ({} rounds)\n\
          DRC violations: {} before, {} after\n",
@@ -96,68 +78,31 @@ fn summary(report: &Value) -> String {
         report["drc_rounds"],
         report["violations_before"],
         report["violations_after"],
-    )
-}
-
-pub(crate) fn save(engine: &mut Engine, output: Option<&Path>) -> Result<Vec<PathBuf>, String> {
-    let Some(path) = output else { return engine.save().map_err(|error| error.to_string()) };
-    if path.extension().is_none_or(|extension| extension != "kicad_pcb") {
-        return Err(format!("{}: -o writes a board, so it needs the extension .kicad_pcb", path.display()));
-    }
-    engine.backup_before_first_save().map_err(|failed| failed.to_string())?;
-    kelvin_engine::atomic_file::write_text(path, &engine.design().render(DocId::Board)).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(vec![path.to_path_buf()])
-}
-
-pub fn run(args: &[String]) -> Outcome {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        return Outcome { stdout: format!("{USAGE}\n"), ..Outcome::default() };
-    }
-    let options = match options(args) {
-        Ok(options) => options,
-        Err(message) => return failure(1, format!("{message}\n{USAGE}")),
-    };
-    let _claim = match (!options.dry_run).then(|| crate::claim::take(&options.board)).transpose() {
-        Ok(claim) => claim,
-        Err(message) => return failure(1, message),
-    };
-    let mut engine = match Engine::open(&options.board) {
-        Ok(engine) => engine,
-        Err(error) => return failure(3, format!("{}: {error}", options.board.display())),
-    };
-    let call = Call { command: "board.stitch_vias".to_string(), args: Value::Object(options.args) };
-    let report = match gate::board_edit(&mut engine, call) {
-        Ok(report) => report,
-        Err(error) => return failure(1, error),
-    };
-    let mut stdout = summary(&report);
+    );
     for warning in report["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        stdout.push_str(&format!("{warning}\n"));
+        text.push_str(&format!("{warning}\n"));
     }
     let gave_up = report["gave_up"] == true;
     if gave_up {
-        stdout.push_str("The DRC still found a new violation after the last round: every via was taken out again\n");
+        text.push_str("The DRC still found a new violation after the last round: every via was taken out again\n");
     }
-    if report["placed"] == 0 {
-        stdout.push_str("Nothing placed: the board is unchanged\n");
-    } else if !options.dry_run {
-        if let Err(why) = gate::holds(&mut engine) {
-            if !options.force {
-                return Outcome { code: 1, stdout, stderr: format!("nothing was written: {why}\n--force writes it anyway\n"), ..Outcome::default() };
-            }
-            stdout.push_str(&format!("Saving because of --force, although {why}\n"));
-        }
-        match save(&mut engine, options.output.as_deref()) {
-            Ok(written) => written.iter().for_each(|path| stdout.push_str(&format!("Saved {}\n", path.display()))),
-            Err(message) => return Outcome { code: 1, stdout, stderr: format!("{message}\n"), ..Outcome::default() },
-        }
+    let changed = report["placed"] != 0;
+    if !changed {
+        text.push_str("Nothing placed: the board is unchanged\n");
     }
-    Outcome { code: i32::from(gave_up), stdout, ..Outcome::default() }
+    Report { code: i32::from(gave_up), text, changed }
+}
+
+pub fn run(args: &[String]) -> Outcome {
+    board_command::with_options(args, USAGE, options, |options| board_command::edit(options, "board.stitch_vias", describe))
 }
 
 #[cfg(test)]
 mod tests {
+    use kelvin_engine::core::Engine;
+
     use super::*;
+    use crate::board_command::save;
 
     #[test]
     fn a_stitched_board_is_saved_as_a_save_is_with_a_backup_of_the_project_and_without_truncating_it() {

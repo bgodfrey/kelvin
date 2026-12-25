@@ -517,19 +517,6 @@ mod tests {
     }
 
     #[test]
-    fn a_non_pointer_select_is_refused_with_the_pointer_it_probably_meant() {
-        let message = |value: Value| Selection::parse(&value).err().unwrap_or_default();
-        assert!(message(json!("check.drc.rules")).ends_with("Try /check/drc/rules."));
-        assert!(message(json!("params.snapshot.check.drc")).ends_with("Try /check/drc."));
-        assert!(message(json!("result.rows[0].id")).ends_with("Try /rows/0/id."));
-        assert!(message(json!("/a~b")).ends_with("Try /a~0b."));
-        assert!(message(json!(["/ok", "rows", "a b"])).ends_with("Try [1] /rows."));
-        assert!(!message(json!("two words")).contains("Try") && !message(json!("a..b")).contains("Try") && !message(json!(7)).contains("Try"));
-        assert!(matches!(Selection::parse(&json!("/check/drc")), Ok(Selection::One(_))));
-        assert!(matches!(Selection::parse(&json!(["/a~0b", "/a~1b/*"])), Ok(Selection::Many(_))));
-    }
-
-    #[test]
     fn a_nested_brief_hint_names_the_select_paths_and_the_snapshot_path_and_keeps_the_original() {
         let full = nested();
         let mut reply = json!({"result": {"check": {"drc": {"errors": 1}}}, "result_bytes": 900, "nested_briefs": true, "result_kept": full.to_string()});

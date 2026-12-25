@@ -43,12 +43,8 @@ pub(super) fn smd_pad(v_size: f64, h_size: f64, shape: PadShape, rot_degree: f64
 }
 
 pub(super) fn aperture_pad(v_size: f64, h_size: f64, shape: PadShape, rot_degree: f64) -> Pad {
-    let mut pad = new_pad();
-    pad.padstack.set_size(size_of(h_size, v_size), F_CU);
-    pad.padstack.copper_layer_mut(F_CU).shape.shape = shape;
-    pad.set_attribute(PadAttrib::Smd);
+    let mut pad = smd_pad(v_size, h_size, shape, rot_degree);
     pad.padstack.layer_set = Lset::of(&[F_PASTE]);
-    pad.set_orientation(EdaAngle(rot_degree));
     pad
 }
 
@@ -172,14 +168,6 @@ impl PadArray {
             if line >= line_count {
                 line = 0;
             }
-        }
-    }
-
-    pub(super) fn custom(&self, dc: &mut Draw, positions: &[[f64; 2]]) {
-        for (index, position) in positions.iter().enumerate() {
-            let pos = dc.transform_point(position[0], position[1]);
-            let pad = self.pad_at(index == 0, pos);
-            dc.footprint.pads.push(self.named(pad, || (self.first_pad_num + index as i64).to_string()));
         }
     }
 }

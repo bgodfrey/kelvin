@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::kiid::Kiid;
 
 use super::board_pieces::is_piece_item;
@@ -14,7 +15,6 @@ use super::item::Drawing;
 use super::layer::{LayerType, Lset, PcbLayerId, *};
 use super::lexer::{Lexer, PcbError, Result, Tok};
 use super::out::{iu, quote, Out};
-use super::page::{PageInfo, TitleBlock};
 use super::parser::{Keyword, Parser};
 use super::plot::PlotParams;
 use super::point::{cmp_points, Point};
@@ -494,11 +494,7 @@ impl Parser<'_> {
     }
 
     fn parse_general_section(&mut self) -> Result<()> {
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if self.is("thickness") {
                 let thickness = self.parse_board_units("thickness")?;
                 self.board_mut().design.board_thickness = thickness;
@@ -671,11 +667,7 @@ impl Parser<'_> {
         let name = self.text();
         self.lx.need_symbol()?;
         let mut class = LegacyNetClass { name: name.clone(), ..LegacyNetClass::default() };
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             let key = self.text();
             if key == "add_net" {
                 self.lx.need_symbol_or_number()?;

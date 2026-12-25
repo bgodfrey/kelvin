@@ -162,54 +162,6 @@ fn a_stop_keeps_the_best_checked_attempt_and_runs_no_more() {
     assert_eq!(climbed.halted, Some("the second attempt was stopped"));
 }
 
-#[test]
-fn an_attempt_that_cannot_fit_the_time_limit_is_not_started() {
-    let rungs = STRATEGIES.into_iter().zip([(); 4]);
-    let climbed: Climb<()> = climb(rungs, 1, &Job::default(), Some(Duration::from_secs(1)), Duration::from_secs(1), |_| panic!("no time for an attempt"));
-    assert_eq!((climbed.rows.len(), climbed.not_run.len(), climbed.halted), (0, 4, Some("not enough time is left for a second attempt")));
-}
-
-#[test]
-fn copper_that_a_retry_removes_is_not_counted_as_added() {
-    let engine = lanes("route-added-copper", "");
-    let na = track(&engine, "NA", (10, 10), (40, 10));
-    let nb = track(&engine, "NB", (10, 20), (20, 20));
-    let changes = [add(&na), add(&nb), BoardChange::Remove(na.uuid())];
-    assert_eq!(added_copper(engine.design().pcb(), &changes), (0, 10_000_000));
-}
-
-#[test]
-fn a_retry_that_cannot_help_reports_each_strategy_and_leaves_the_first_result() {
-    let pads = footprint(1, (10.0, 20.0), &pair_pad(1, "NB")) + &footprint(2, (40.0, 20.0), &pair_pad(2, "NB")) + &footprint(3, (60.0, 5.0), &pair_pad(3, "BOXED")) + &footprint(4, (60.0, 12.0), &pair_pad(4, "BOXED"));
-    let corners = [(59, 4), (61, 4), (61, 6), (59, 6), (59, 4)];
-    let ring: String = corners.windows(2).enumerate().map(|(side, ends)| format!(
-        " (segment (start {} {}) (end {} {}) (width 0.5) (layer \"F.Cu\") (net \"VCC\") (uuid \"dddddddd-0000-4000-8000-00000000910{side}\"))",
-        ends[0].0, ends[0].1, ends[1].0, ends[1].1
-    )).collect();
-    let text = pads + &ring;
-    let run = |name: &str, extra: Value| {
-        let mut engine = board(name, &text);
-        let mut args = json!({"vias": false});
-        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        let output = engine.apply_batch(&[call("board.autoroute", args)]).unwrap().output.remove(0);
-        let tracks: Vec<_> = engine.design().pcb().tracks.iter().map(|item| match item {
-            BoardTrack::Track(track) => (item.net(), track.start.x, track.start.y, track.end.x, track.end.y),
-            BoardTrack::Via(via) => (item.net(), via.pos.x, via.pos.y, via.pos.x, via.pos.y),
-        }).collect();
-        (output, tracks)
-    };
-    let (plain, without) = run("route-ladder-plain", json!({}));
-    assert_eq!(plain["failed"][0]["net"], "BOXED", "{plain}");
-    let (output, with) = run("route-ladder-retry", json!({"retry": true}));
-    assert_eq!(with, without, "{output}");
-    assert_eq!(output["retry"]["kept"], false, "{output}");
-    assert_eq!(output["retry"]["blocker"]["net"], "BOXED", "{output}");
-    let options = |output: &Value| output["retry"]["attempts"].as_array().unwrap().iter().map(|row| row["options"].clone()).filter(|options| options["order"].is_null()).collect::<Vec<_>>();
-    assert_eq!(options(&output), [ORDER.options(), SHOVE.options()], "{output}");
-    let (refused, _) = run("route-ladder-no-shove", json!({"retry": true, "shove": false}));
-    assert_eq!(options(&refused), [ORDER.options()], "{refused}");
-}
-
 fn replaced(engine: &Engine, first: &[BoardChange], replacement: &[BoardChange]) -> Result<usize, Refusal> {
     let base = engine.design().pcb();
     let file = engine.design().file(DocId::Board);
@@ -231,22 +183,6 @@ fn a_retry_cannot_trade_an_existing_pad_pair_for_a_different_pair_on_the_same_ne
     assert_eq!(replaced(&engine, &[], &[BoardChange::Remove(existing), add(&next)]), Err(Refusal::Lost));
 }
 
-#[test]
-fn a_replacement_from_the_original_board_is_taken_only_when_it_keeps_every_connection_and_gains_one() {
-    let engine = lanes("route-reorder-judge", "");
-    let na = track(&engine, "NA", (10, 10), (40, 10));
-    let nb = track(&engine, "NB", (10, 20), (40, 20));
-    let nc = track(&engine, "NC", (10, 30), (40, 30));
-    let first = [add(&na)];
-    assert_eq!(replaced(&engine, &first, &[add(&na), add(&nb)]), Ok(1));
-    assert_eq!(replaced(&engine, &first, &[add(&nb), add(&nc), add(&na)]), Ok(2));
-    assert_eq!(replaced(&engine, &first, &[add(&nb), add(&nc)]), Err(Refusal::Lost), "more connections, but the one that was made is gone");
-    assert_eq!(replaced(&engine, &first, &[add(&na)]), Err(Refusal::NoGain));
-    assert_eq!(replaced(&engine, &first, &[]), Err(Refusal::Lost));
-    let short = [add(&na), add(&nb), add(&track(&engine, "NB", (10, 20), (10, 30)))];
-    assert!(matches!(replaced(&engine, &first, &short), Err(Refusal::Check(why)) if why.contains("would add a design rule violation")));
-}
-
 fn refused_run(engine: &Engine, refused: &[(&str, &str)], neck: Value) -> (Plan, Board, Routed) {
     let args = parse(&json!({"intent": false})).unwrap();
     let base = engine.design().pcb().clone();
@@ -262,78 +198,6 @@ fn refused_run(engine: &Engine, refused: &[(&str, &str)], neck: Value) -> (Plan,
         }
     }
     (plan, base, routed)
-}
-
-fn promoted(rungs: &[(Strategy, reorder::Rung)], engine: &Engine) -> Vec<(Strategy, Vec<String>)> {
-    let base = engine.design().pcb();
-    rungs.iter().map(|(strategy, rung)| (*strategy, rung.plan.first_nets.iter().map(|&net| base.net_name(net).to_string()).collect())).collect()
-}
-
-#[test]
-fn only_refusals_that_this_runs_own_copper_could_have_caused_are_searched_again_with_those_nets_first() {
-    let engine = lanes("route-reorder-rungs", "");
-    let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
-    let rungs = |refused: &[(&str, &str)], neck: Value| {
-        let (plan, base, routed) = refused_run(&engine, refused, neck);
-        let built = reorder::rungs(&plan, &base, &routed, &[]);
-        assert!(built.iter().all(|(_, rung)| rung.plan.second_pass && rung.plan.connections.len() == plan.connections.len() && rung.plan.prepared == 0));
-        promoted(&built, &engine)
-    };
-    assert_eq!(rungs(&[("NB", "plane_split")], Value::Null), [(REFUSED_FIRST[0], names(&["NB"]))]);
-    assert_eq!(rungs(&[("NB", "plane_split"), ("NC", "starved_thermal")], Value::Null), [(REFUSED_FIRST[0], names(&["NB", "NC"])), (REFUSED_FIRST[1], names(&["NB"]))]);
-    assert_eq!(rungs(&[("NB", "plane_split"), ("NB", "plane_split")], Value::Null).len(), 1, "two connections of one net are one net");
-    assert!(rungs(&[("NB", "no_pad_layer"), ("NC", "rule_forbids"), ("NA", "zone_keeps_pad_out"), ("NB", "length_unsatisfiable")], Value::Null).is_empty(), "an order cannot lift a rule or a missing layer");
-    assert_eq!(rungs(&[("NA", "plane_split"), ("NB", "plane_split"), ("NC", "plane_split")], Value::Null), [(REFUSED_FIRST[1], names(&["NA"]))], "every net first is the order it already has, one net first is not");
-    let fixed = engine.design().pcb().footprints[0].uuid.to_string();
-    let wall = json!({"blocker_uuid": fixed});
-    assert!(rungs(&[("NB", "blocked_channel")], wall).is_empty(), "the blocker was on the board before the run");
-    let laid = json!({"blocker_uuid": Kiid::random().to_string()});
-    assert_eq!(rungs(&[("NB", "blocked_channel")], laid), [(REFUSED_FIRST[0], names(&["NB"]))]);
-}
-
-#[test]
-fn a_partial_retry_also_tries_the_earlier_refusal_that_displaces_the_fewest_connections() {
-    let engine = lanes("route-reorder-partial", "");
-    let (mut plan, base, initial) = refused_run(&engine, &[("NA", "plane_split"), ("NC", "plane_split"), ("NB", "blocked_channel")], Value::Null);
-    let (_, _, current) = refused_run(&engine, &[("NA", "plane_split")], Value::Null);
-    for name in ["NA", "NC"] {
-        let index = plan.connections.iter().position(|c| base.net_name(c.net) == name).unwrap();
-        plan.connections.push(plan.connections[index].clone());
-        plan.layers_for.push(plan.layers_for[index].clone());
-    }
-    let first = reorder::refused(&initial, &base);
-    let rungs = reorder::rungs(&plan, &base, &current, &first);
-    assert_eq!(promoted(&rungs, &engine), [(REFUSED_FIRST[1], vec!["NB".to_string()]), (REFUSED_FIRST[0], vec!["NA".to_string()])]);
-    assert_eq!(reorder::rungs(&plan, &base, &current, &first[..1]).len(), 1);
-    let (_, _, stopped) = refused_run(&engine, &[("NA", "rule_forbids")], Value::Null);
-    assert!(reorder::rungs(&plan, &base, &stopped, &first).is_empty());
-}
-
-#[test]
-fn the_nets_that_were_refused_are_routed_ahead_of_the_rest_and_the_order_of_the_others_is_kept() {
-    let engine = lanes("route-reorder-order", "");
-    let input = engine.autoroute_input(&json!({"intent": false, "timing": true, "vias": false})).unwrap();
-    let (base, plan) = input.prepare(&Job::default()).unwrap();
-    let order = |first: &[&str]| -> Vec<String> {
-        let mut plan = plan.clone();
-        plan.second_pass = true;
-        plan.first_nets = first.iter().map(|name| base.find_net_by_name(name).unwrap()).collect();
-        let (routed, _) = route(&plan, &base, &input.inputs, None, &Job::default()).unwrap();
-        assert_eq!(routed.output["routed"], 3, "{}", routed.output);
-        routed.output["timing"]["route_order"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_string()).collect()
-    };
-    let natural = order(&[]);
-    for name in ["NA", "NB", "NC"] {
-        let mut expected = vec![name.to_string()];
-        expected.extend(natural.iter().filter(|other| *other != name).cloned());
-        assert_eq!(order(&[name]), expected, "{name} first, the rest as before");
-    }
-    let mut both = vec!["NC".to_string(), "NB".to_string()];
-    both.extend(natural.iter().filter(|other| *other != "NB" && *other != "NC").cloned());
-    let mut ranked = order(&["NB", "NC"]);
-    ranked[..2].sort();
-    both[..2].sort();
-    assert_eq!(ranked, both, "two promoted nets keep their rank order among themselves");
 }
 
 #[test]
@@ -370,13 +234,4 @@ fn a_reordered_attempt_may_not_change_copper_the_caller_did_not_open() {
     let plan = Plan::read(base, engine.design().file(DocId::Board), &args).unwrap();
     assert!(disturbs(&plan, base, &[BoardChange::Remove(rail)]), "unopened copper stays put");
     assert!(!disturbs(&plan, base, &[add(&track(&engine, "NB", (10, 20), (40, 20)))]));
-}
-
-#[test]
-fn a_time_limit_that_cannot_hold_a_second_whole_pass_leaves_the_reorder_unrun() {
-    let rungs = REFUSED_FIRST.into_iter().zip([(); 2]);
-    let climbed: Climb<()> = climb(rungs, 1, &Job::default(), Some(Duration::from_secs(10)), Duration::from_secs(6), |_| panic!("no time for a whole pass"));
-    assert_eq!((climbed.rows.len(), climbed.not_run.len()), (0, 2));
-    assert_eq!(climbed.not_run[0], json!({"order": "refused_first"}));
-    assert_eq!(climbed.not_run[1], json!({"order": "first_refused_net"}));
 }

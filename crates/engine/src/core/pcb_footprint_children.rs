@@ -8,6 +8,8 @@ use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
+use crate::pcb::pad::Pad;
+use crate::pcb::text::Text;
 use crate::pcb::trigo::EdaAngle;
 
 use super::CommandError;
@@ -98,23 +100,7 @@ pub(super) fn split_texts(commit: &Commit, ids: &[Kiid]) -> (Vec<Kiid>, Vec<Chil
 }
 
 pub(super) fn move_by(commit: &mut Commit, child: Child, delta: V2) -> Result<(), CommandError> {
-    modify(commit, child, |footprint| match child.kind {
-        Kind::Field => {
-            if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == child.id) {
-                field.text.base.pos = field.text.base.pos + delta;
-            }
-        }
-        Kind::Text => {
-            for drawing in &mut footprint.drawings {
-                if let Drawing::Text(text) = drawing
-                    && text.uuid == child.id
-                {
-                    text.base.pos = text.base.pos + delta;
-                }
-            }
-        }
-        Kind::Pad => {}
-    })
+    edit(commit, child, |text| text.base.pos = text.base.pos + delta, |_| {})
 }
 
 pub(super) fn position(commit: &Commit, child: Child) -> Option<V2> {
@@ -137,11 +123,11 @@ fn modify(commit: &mut Commit, child: Child, change: impl FnOnce(&mut Footprint)
     })
 }
 
-pub(super) fn rotate(commit: &mut Commit, child: Child, centre: V2, angle: EdaAngle) -> Result<(), CommandError> {
+fn edit(commit: &mut Commit, child: Child, on_text: impl Fn(&mut Text), on_pad: impl FnOnce(&mut Pad)) -> Result<(), CommandError> {
     modify(commit, child, |footprint| match child.kind {
         Kind::Field => {
             if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == child.id) {
-                pcb_transform::rotate_text(&mut field.text, centre, angle);
+                on_text(&mut field.text);
             }
         }
         Kind::Text => {
@@ -149,40 +135,24 @@ pub(super) fn rotate(commit: &mut Commit, child: Child, centre: V2, angle: EdaAn
                 if let Drawing::Text(text) = drawing
                     && text.uuid == child.id
                 {
-                    pcb_transform::rotate_text(text, centre, angle);
+                    on_text(text);
                 }
             }
         }
         Kind::Pad => {
             if let Some(pad) = footprint.pads.iter_mut().find(|pad| pad.uuid == child.id) {
-                pad.rotate(centre, angle);
+                on_pad(pad);
             }
         }
     })
 }
 
+pub(super) fn rotate(commit: &mut Commit, child: Child, centre: V2, angle: EdaAngle) -> Result<(), CommandError> {
+    edit(commit, child, |text| pcb_transform::rotate_text(text, centre, angle), |pad| pad.rotate(centre, angle))
+}
+
 pub(super) fn flip(commit: &mut Commit, child: Child, centre: V2, direction: FlipDirection, context: &FlipContext) -> Result<(), CommandError> {
-    modify(commit, child, |footprint| match child.kind {
-        Kind::Field => {
-            if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == child.id) {
-                pcb_transform::flip_text(&mut field.text, centre, direction, context);
-            }
-        }
-        Kind::Text => {
-            for drawing in &mut footprint.drawings {
-                if let Drawing::Text(text) = drawing
-                    && text.uuid == child.id
-                {
-                    pcb_transform::flip_text(text, centre, direction, context);
-                }
-            }
-        }
-        Kind::Pad => {
-            if let Some(pad) = footprint.pads.iter_mut().find(|pad| pad.uuid == child.id) {
-                pcb_transform::flip_pad(pad, centre, direction, context);
-            }
-        }
-    })
+    edit(commit, child, |text| pcb_transform::flip_text(text, centre, direction, context), |pad| pcb_transform::flip_pad(pad, centre, direction, context))
 }
 
 pub(super) fn delete(commit: &mut Commit, child: Child) -> Result<(), CommandError> {

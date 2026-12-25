@@ -12,6 +12,7 @@ from ._session import Session
 from ._vector import _SwigDeque
 
 from . import _constants as C
+from . import _wire
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
@@ -67,63 +68,6 @@ UNCONNECTED_MODES = {1: C.UNCONNECTED_LAYER_MODE_KEEP_ALL, 2: C.UNCONNECTED_LAYE
 UNCONNECTED_MODES_TO_PROTO = {value: key for key, value in UNCONNECTED_MODES.items()}
 
 
-def _varint(data, position):
-    value = shift = 0
-    while True:
-        byte = data[position]
-        position += 1
-        value |= (byte & 0x7F) << shift
-        shift += 7
-        if not byte & 0x80:
-            return value, position
-
-
-def _unknown_varint(message, number):
-    data = message.SerializeToString()
-    position = 0
-    found = 0
-    while position < len(data):
-        tag, position = _varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            value, position = _varint(data, position)
-            if tag >> 3 == number:
-                found = value
-        elif kind == 1:
-            position += 8
-        elif kind == 2:
-            size, position = _varint(data, position)
-            position += size
-        elif kind == 5:
-            position += 4
-        else:
-            break
-    return found
-
-
-def _unknown_message(message, number, cls):
-    data = message.SerializeToString()
-    position = 0
-    found = cls()
-    while position < len(data):
-        tag, position = _varint(data, position)
-        kind = tag & 7
-        if kind == 0:
-            _, position = _varint(data, position)
-        elif kind == 1:
-            position += 8
-        elif kind == 2:
-            size, position = _varint(data, position)
-            if tag >> 3 == number:
-                found.ParseFromString(data[position : position + size])
-            position += size
-        elif kind == 5:
-            position += 4
-        else:
-            break
-    return found
-
-
 def _distance(value_nm):
     return base.Distance(value_nm=value_nm)
 
@@ -154,14 +98,6 @@ def _chain_area(chain):
     return abs(area * 0.5)
 
 
-def _append_varint(message, number, value):
-    out = bytearray()
-    for item in (number << 3, value):
-        while item > 0x7F:
-            out.append((item & 0x7F) | 0x80)
-            item >>= 7
-        out.append(item)
-    message.MergeFromString(bytes(out))
 VIA_TYPES = {
     proto.ViaType.VT_THROUGH: C.VIATYPE_THROUGH,
     proto.ViaType.VT_BLIND_BURIED: C.VIATYPE_BLIND,
@@ -244,17 +180,6 @@ class DRAWINGS(_SwigDeque):
 
 class PADS(_SwigDeque):
     pass
-
-
-def _append_message(message, number, value):
-    payload = value.SerializeToString()
-    out = bytearray()
-    for item in ((number << 3) | 2, len(payload)):
-        while item > 0x7F:
-            out.append((item & 0x7F) | 0x80)
-            item >>= 7
-        out.append(item)
-    message.MergeFromString(bytes(out) + payload)
 
 
 def vector(message):
@@ -1029,7 +954,7 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         return self._outer(True).solder_mask_settings.solder_mask_margin.value_nm
 
     def GetIsFree(self):
-        return bool(_unknown_varint(self._proto, 10))
+        return bool(_wire.unknown_varint(self._proto, 10))
 
     def GetIsNotFree(self):
         return not self.GetIsFree()
@@ -1380,10 +1305,10 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         self._touch()
 
     def GetProperty(self):
-        return PAD_PROPERTIES.get(_unknown_varint(self._proto, FAB_PROPERTY_FIELD), C.PAD_PROP_NONE)
+        return PAD_PROPERTIES.get(_wire.unknown_varint(self._proto, FAB_PROPERTY_FIELD), C.PAD_PROP_NONE)
 
     def SetProperty(self, value):
-        _append_varint(self._proto, FAB_PROPERTY_FIELD, PAD_PROPERTIES_TO_PROTO[_swig_int(value, "PAD_SetProperty", 2, "PAD_PROP")])
+        _wire.append_varint(self._proto, FAB_PROPERTY_FIELD, PAD_PROPERTIES_TO_PROTO[_swig_int(value, "PAD_SetProperty", 2, "PAD_PROP")])
         self._touch()
 
     def GetOrientation(self):
@@ -1599,10 +1524,10 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
         return self._copper().connection.thermal_spokes.width.value_nm
 
     def GetCornerSmoothingType(self):
-        return max(0, _unknown_varint(self._copper(), 11) - 1)
+        return max(0, _wire.unknown_varint(self._copper(), 11) - 1)
 
     def GetCornerRadius(self):
-        return _unknown_message(self._copper(), 12, base.Distance).value_nm
+        return _wire.unknown_message(self._copper(), 12, base.Distance).value_nm
 
     def GetDoNotAllowZoneFills(self):
         return self._keepout("keepout_copper", False)

@@ -167,14 +167,9 @@ pub fn view(s: &State, d: &BomDialog, window: [f32; 2]) -> El {
         key: "bom-dialog",
         scrim: "bom-dialog-scrim",
         content: "bom-dialog-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width: dialog_shell::Width::Fixed(WIDTH),
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_bom_dialog),
+        ..crate::dialogs::sheet_spec(TITLE, State::close_bom_dialog)
     };
     let ready = d.selected.and_then(|index| d.entries.get(index)).is_some_and(|entry| !entry.missing);
     let shown_error = d.error.clone().filter(|error| !error.is_empty() && d.adding.is_none());

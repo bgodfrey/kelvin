@@ -3,7 +3,7 @@
 
 use super::footprint::Footprint;
 use super::item::Drawing;
-use super::text::{EdaText, HAlign, VAlign};
+use super::text::EdaText;
 use super::trigo::{rotate_point_about, EdaAngle, ANGLE_180};
 
 pub fn set_footprint_orientation(footprint: &mut Footprint, angle: EdaAngle, max_error: i32) -> bool {
@@ -50,16 +50,8 @@ fn keep_upright(text: &mut EdaText) {
     }
     let angle = text.angle.normalized();
     if angle >= ANGLE_180 {
-        text.h_align = match text.h_align {
-            HAlign::Left => HAlign::Right,
-            HAlign::Center => HAlign::Center,
-            HAlign::Right => HAlign::Left,
-        };
-        text.v_align = match text.v_align {
-            VAlign::Top => VAlign::Bottom,
-            VAlign::Center => VAlign::Center,
-            VAlign::Bottom => VAlign::Top,
-        };
+        text.h_align = text.h_align.flipped();
+        text.v_align = text.v_align.flipped();
         text.set_text_angle((angle + ANGLE_180).normalized());
     }
 }

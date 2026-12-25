@@ -14,7 +14,9 @@ use crate::sch::netlist::{DEFAULT_BUS_WIDTH, DEFAULT_WIRE_WIDTH, bus_aliases, lo
 use crate::sch::screen::SchItem;
 use crate::settings::color4d::Color4d;
 
-use super::{Connectivity, NetClassStyle, NetInfo, line_style_of};
+use crate::sch::common::LineStyle;
+
+use super::{Connectivity, NetClassStyle, NetInfo};
 
 fn human_readable_name(constituents: &[String]) -> String {
     match constituents {
@@ -28,7 +30,7 @@ fn human_readable_name(constituents: &[String]) -> String {
 
 fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetClassStyle) -> NetClassStyle {
     let mils = |value: f64| crate::geom::util::ki_round(value * super::MILS as f64);
-    let mut style = NetClassStyle { wire_width: default.wire_width, bus_width: default.bus_width, color: Color4d::UNSPECIFIED, line_style: line_style_of(0) };
+    let mut style = NetClassStyle { wire_width: default.wire_width, bus_width: default.bus_width, color: Color4d::UNSPECIFIED, line_style: LineStyle::Solid };
     for name in constituents.iter().rev() {
         if name == DEFAULT {
             style.wire_width = default.wire_width;
@@ -44,7 +46,7 @@ fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetC
             style.bus_width = mils(width);
         }
         if let Some(line_style) = class.line_style {
-            style.line_style = line_style_of(line_style);
+            style.line_style = LineStyle::from_value(line_style).or_solid();
         }
         let color = class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
         if color != Color4d::UNSPECIFIED {

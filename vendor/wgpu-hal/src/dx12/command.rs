@@ -973,6 +973,13 @@ impl crate::CommandEncoder for super::CommandEncoder {
                     unsafe { list.ClearRenderTargetView(*rtv, &value, None) };
                 }
                 if let Some(ref target) = cat.resolve_target {
+                    // Forced by D3D12: a placed render target starts with a clear, a discard or a full copy. A resolve is none of these, and AMD's driver then reads the target as empty.
+                    let region = Direct3D12::D3D12_DISCARD_REGION {
+                        FirstSubresource: target.view.subresource_index,
+                        NumSubresources: 1,
+                        ..Default::default()
+                    };
+                    unsafe { list.DiscardResource(&target.view.texture, Some(&region)) };
                     self.pass.resolves.push(super::PassResolve {
                         src: (
                             cat.target.view.texture.clone(),

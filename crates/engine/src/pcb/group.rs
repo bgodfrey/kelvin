@@ -167,10 +167,7 @@ impl Parser<'_> {
                     }
                     self.need_right()?;
                 }
-                "locked" => {
-                    group.locked = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "locked" => group.locked = self.closing(Self::parse_bool)?,
                 "members" => {
                     while self.next()? != Tok::Right {
                         group.members.push(self.cur_str_to_kiid());
@@ -266,12 +263,7 @@ mod tests {
                 assert_eq!(members(&board), [(kiid(4), vec![kiid(9)]), (kiid(2), vec![kiid(3)]), (kiid(3), vec![])]);
             }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-                let message = payload.downcast_ref::<&str>().map(|text| (*text).to_owned()).or_else(|| payload.downcast_ref::<String>().cloned()).unwrap_or_default();
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_ref::run_cases(&cases);
     }
 
 }

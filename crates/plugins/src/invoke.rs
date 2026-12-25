@@ -6,7 +6,7 @@ use std::time::Duration;
 use kelvin_engine::core::{Author, Engine};
 use serde_json::{Map, Value, json};
 
-use crate::clock::{Clock, Limits};
+use crate::clock::{Clock, Limits, Stopper};
 use crate::error::Failure;
 use crate::guest::Guest;
 use crate::heap::Heap;
@@ -151,6 +151,7 @@ pub fn params(engine: &Engine, manifest: &Manifest, given: &Map<String, Value>, 
 
 pub struct Runner {
     caller: Caller,
+    pub(crate) stop: Stopper,
 }
 
 pub(crate) fn checked(plugin: &Plugin) -> Result<Cow<'_, Plugin>, Failure> {
@@ -177,7 +178,18 @@ pub struct Invocation<'a> {
 
 impl Runner {
     pub fn new(caller: Caller) -> Runner {
-        Runner { caller }
+        Runner { caller, stop: Stopper::default() }
+    }
+
+    pub fn stopped_by(caller: Caller, stop: Stopper) -> Runner {
+        Runner { caller, stop }
+    }
+
+    pub fn going(&self) -> Result<(), Failure> {
+        match self.stop.stopped() {
+            true => Err(Failure::new("cancelled", "plugin", "the run was stopped before it finished", "run it again")),
+            false => Ok(()),
+        }
     }
 
     pub fn run(&self, engine: &mut Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Outcome, Failure> {
@@ -211,7 +223,7 @@ impl Runner {
             Runtime::Js => Session::start(engine, script, mode),
             Runtime::Python => {
                 let logs = LogSink::new(script.limits.log_bytes);
-                let clock = Arc::new(Clock::start(script.limits));
+                let clock = Arc::new(Clock::start(script.limits, script.stop.clone()));
                 let state = HostState::new(engine, &script, mode, logs.clone(), clock.clone())?;
                 let heap = Heap::new(script.limits.memory);
                 let start = if mode == Mode::Preview { python::preview_guest } else { python::guest };
@@ -222,6 +234,7 @@ impl Runner {
     }
 
     fn script(&self, engine: &Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Result<Script, Failure> {
+        self.going()?;
         sandboxed(self.caller.level(), plugin)?;
         let manifest = &plugin.manifest;
         let params = params(engine, manifest, invocation.params, invocation.selection)?;
@@ -246,6 +259,7 @@ impl Runner {
             permissions: self.caller.plugin_permissions(&manifest.permissions),
             selection: invocation.selection.to_vec(),
             limits: invocation.limits.unwrap_or(default_limits),
+            stop: self.stop.clone(),
             callable: invocation.callable,
             external: invocation.external,
             shell_docs: None,

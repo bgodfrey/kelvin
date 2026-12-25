@@ -1,6 +1,7 @@
 
 use serde_json::{Value, json};
 
+use super::sheet_fixture_tests::open_sheet;
 use super::Engine;
 
 const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
@@ -24,12 +25,7 @@ fn engine() -> Engine {
         wire((25.4, 76.2), (50.8, 76.2), 3),
         label("OTHER", (25.4, 76.2), 3),
     ];
-    std::fs::write(
-        &file,
-        format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {} (embedded_fonts no))\n", items.join(" ")),
-    )
-    .unwrap();
-    Engine::open(&file).unwrap()
+    open_sheet(&file, ROOT, "", &items.join(" "))
 }
 
 fn tree(engine: &Engine, args: Value) -> Value {
@@ -79,11 +75,7 @@ fn net_navigator_tree_cases() {
                 assert_eq!(names(&one), ["/SIG"]);
                         }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(case)) {
-            panic!("case {label}: {}", payload.downcast_ref::<String>().map_or_else(|| payload.downcast_ref::<&str>().map_or("panic".to_owned(), |m| (*m).to_owned()), Clone::clone));
-        }
-    }
+    crate::test_ref::run_cases(&cases);
 }
 
 

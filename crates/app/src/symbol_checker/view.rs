@@ -31,14 +31,9 @@ pub fn view(s: &State, p: &SymbolChecker, window: [f32; 2]) -> El {
         key: "symbol-checker",
         scrim: "symbol-checker-scrim",
         content: "symbol-checker-content",
-        role: "dialog",
-        title: title_text.to_owned(),
-        subject: None,
         width: Width::Fixed(WIDTH),
         height_hint: Some((if clean { 180.0 } else { HEIGHT }) - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::close_symbol_checker),
+        ..crate::dialogs::sheet_spec(title_text, State::close_symbol_checker)
     };
     let footer = Footer::Actions {
         summary: None,

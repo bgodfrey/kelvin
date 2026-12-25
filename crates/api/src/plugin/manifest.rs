@@ -73,10 +73,6 @@ impl ApiPlugin {
         self.config_file.parent().unwrap_or(Path::new(""))
     }
 
-    pub fn action_settings_key(&self, action: &PluginAction) -> String {
-        format!("{}.{}", self.identifier, action.identifier)
-    }
-
     pub fn is_valid_identifier(identifier: &str) -> bool {
         let pattern = Regex::new(r"^[a-zA-Z]{2,}(\.([a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]|[a-zA-Z0-9])){2,}$").expect("the identifier pattern is valid");
         pattern.is_match(identifier)

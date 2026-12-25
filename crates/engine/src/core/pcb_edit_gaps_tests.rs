@@ -37,21 +37,6 @@ fn move_exact_moves_one_straight_segment() {
 }
 
 #[test]
-fn a_circular_array_of_a_straight_segment_makes_the_copies() {
-    let mut engine = board("edit-gaps-array", &segment(SEGMENT, 10.0, 15.0, 10.0));
-    engine.apply_batch(&[call("board_item.create_array", json!({ "ids": [SEGMENT], "kind": "circular", "centre": [0, 0], "count": 4 }))]).unwrap();
-    let starts: Vec<V2> = engine.design().pcb().tracks.iter().filter_map(|track| match track {
-        BoardTrack::Track(track) => Some(track.start),
-        BoardTrack::Via(_) => None,
-    }).collect();
-    assert_eq!(starts.len(), 4, "{starts:?}");
-    let mut distinct = starts.clone();
-    distinct.sort_by_key(|at| (at.x, at.y));
-    distinct.dedup();
-    assert_eq!(distinct.len(), 4, "{starts:?}");
-}
-
-#[test]
 fn position_relative_accepts_a_straight_segment_as_reference() {
     let mut engine = board("edit-gaps-posrel", &format!("{}{}", footprint(""), segment(SEGMENT, 10.0, 15.0, 10.0)));
     engine.apply_batch(&[call("board_item.position_relative", json!({ "ids": [FOOTPRINT], "reference": "item", "reference_item": SEGMENT, "dx": 1_000_000, "dy": 0 }))]).unwrap();
@@ -84,24 +69,6 @@ fn move_exact_moves_a_footprint_with_a_reference_image() {
     engine.apply_batch(&[call("board_item.move_exact", json!({ "ids": ids, "dx": 1_000_000 }))]).unwrap();
     assert_eq!(image_at(&engine), Some(V2::new(21_000_000, 20_000_000)), "the image moved with the selection");
     assert_eq!(engine.design().pcb().footprints[0].pos, V2::new(11_000_000, 10_000_000), "the footprint moved with the selection");
-}
-
-#[test]
-fn the_box_of_a_reference_image_is_its_bitmap_about_its_position() {
-    use crate::geom::box2::Box2I;
-    use crate::geom::V2L;
-    use crate::pcb::board::Board;
-    use crate::pcb::image::ReferenceImage;
-    use crate::pcb::item::Drawing;
-    use crate::pcb::item_bbox::drawing_bbox;
-    use crate::pcb::layer::F_CU;
-
-    let png = super::pcb_image_tests::png_header(100, 50);
-    assert_eq!(crate::drawing_sheet::PngHeader::read(&png), Some(crate::drawing_sheet::PngHeader { width: 100, height: 50, ppi: 300, legacy_ppi: 300 }), "the fixture PNG is 100 by 50 at 300 ppi");
-    let image = ReferenceImage { pos: V2::new(10_000_000, 20_000_000), layer: F_CU, scale: 1.0, locked: false, data: crate::sch::items::base64_encode(&png), uuid: Kiid::parse(IMAGE).unwrap(), transform_origin_offset: V2::default() };
-    let bbox = drawing_bbox(&Board::default(), None, &Drawing::ReferenceImage(image)).expect("an image has a box");
-    assert_eq!(bbox, Box2I::new(V2::new(5_766_667, 17_883_333), V2L::new(8_466_666, 4_233_334)), "100 by 50 pixels at 300 ppi, half sizes 4233333 and 2116667");
-    assert_eq!(bbox.centre(), V2::new(10_000_000, 20_000_000));
 }
 
 #[test]

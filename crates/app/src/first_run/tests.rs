@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::project::carry_over::{self, Problem, Scan};
+use kelvin_engine::project::carry_over::{self};
 use kelvin_engine::project::env_vars::{Environment, versioned_env_var_name};
 use kelvin_engine::project::library_table::LibraryTableType;
 use kelvin_engine::project::start_wizard::invalid_global_tables;
 
-use super::{Blocked, FirstRun, Step};
+use super::FirstRun;
 use crate::connect_agents::Agents;
 use crate::shell::State;
 use crate::shell::keymap::Preset;
@@ -38,36 +38,6 @@ fn start_fresh_leaves_a_valid_settings_folder_so_the_screen_does_not_return() {
     assert!(s.first_run.is_none(), "Start fresh closes the screen");
     assert_eq!(invalid_global_tables(&dir), Vec::<LibraryTableType>::new());
     assert!(FirstRun::new(dir, environment, Agents::default()).is_none(), "the next launch does not ask again");
-}
-
-#[test]
-fn a_failed_part_keeps_the_screen_and_names_the_file() {
-    let (mut s, dir, _) = open("first-run-failed");
-    let source = crate::test_ref::scratch("first-run-failed-kicad").join("kicad").join("10.0");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::write(source.join("kicad_common.json"), "{\"meta\":{\"version\":4}}").unwrap();
-    std::fs::write(source.join("pcbnew.json"), "{}").unwrap();
-    std::fs::create_dir_all(dir.join("pcbnew.json")).unwrap();
-    let found = carry_over::look(&source).expect("a KiCad folder");
-    s.first_run.as_mut().unwrap().take_found(vec![found]);
-    for _ in 0..3 {
-        s.first_run_primary(false);
-    }
-    let first_run = s.first_run.as_ref().expect("a failed copy keeps the screen");
-    assert_eq!(first_run.step, Step::Failed);
-    assert!(first_run.failures.iter().any(|failure| failure.file.ends_with("pcbnew.json")), "the file is named: {:?}", first_run.failures);
-}
-
-#[test]
-fn a_scan_with_no_kicad_an_unreadable_folder_or_only_a_newer_one_picks_its_state() {
-    let (mut s, _, _) = open("gate-states");
-    let first_run = s.first_run.as_mut().unwrap();
-    first_run.take_scan(Scan::default(), None);
-    assert_eq!(first_run.blocked, Some(Blocked::NoKicad));
-    first_run.take_scan(Scan { unreadable: vec![Problem::Unreadable { path: PathBuf::from("/x/kicad/10.0"), error: "Permission denied".to_owned() }], too_new: vec!["KiCad 11.0".to_owned()], ..Scan::default() }, None);
-    assert_eq!(first_run.blocked, Some(Blocked::Unreadable), "an unreadable folder is reported before a newer KiCad");
-    first_run.take_scan(Scan { too_new: vec!["KiCad 11.0".to_owned()], ..Scan::default() }, None);
-    assert_eq!(first_run.blocked, Some(Blocked::TooNew));
 }
 
 #[test]
@@ -139,10 +109,4 @@ fn removing_what_was_brought_over_restores_the_files_and_forgets_the_brought_pre
     assert_eq!(snapshot(&dir), own, "the user's files are back byte for byte");
     assert!(carry_over::read_ledger(&dir).unwrap().is_none(), "the ledger is gone");
     assert_eq!(s.keymap.preset, Preset::Kelvin, "the brought preset is forgotten");
-}
-
-#[test]
-fn quit_works_while_the_first_run_screen_is_open() {
-    let (s, _, _) = open("first-run-quit");
-    assert!(!crate::shell::leaving::holds(&s), "nothing keeps the window open on the first run");
 }

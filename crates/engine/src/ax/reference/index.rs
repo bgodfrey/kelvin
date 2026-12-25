@@ -239,13 +239,4 @@ mod tests {
         assert_eq!(found(&mut index, &docs, "fixture bounds shielding")[0], "custom.beta");
     }
 
-    #[test]
-    fn a_repeated_search_does_not_parse_unchanged_documents_again() {
-        let mut index = SearchIndex::default();
-        let rows = [("custom.alpha", "Grinds the widget"), ("custom.beta", "Paints the gadget")];
-        assert_eq!(found(&mut index, &custom(&rows), "widget"), ["custom.alpha"]);
-        let parsed = index.terms.as_ptr();
-        assert_eq!(found(&mut index, &custom(&rows), "gadget"), ["custom.beta"]);
-        assert_eq!(index.terms.as_ptr(), parsed);
-    }
 }

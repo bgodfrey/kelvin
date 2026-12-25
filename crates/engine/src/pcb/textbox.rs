@@ -128,11 +128,7 @@ impl Parser<'_> {
             return Err(self.lx.expecting("text value"));
         }
         textbox.text.text = self.text();
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             match self.lx.text() {
                 "locked" => textbox.locked = self.parse_maybe_absent_bool(true)?,
                 "start" => {
@@ -157,10 +153,7 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "stroke" => self.parse_stroke(&mut stroke)?,
-                "border" => {
-                    textbox.border_enabled = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "border" => textbox.border_enabled = self.closing(Self::parse_bool)?,
                 "margins" => {
                     textbox.margin_left = self.parse_board_units("left margin")?;
                     textbox.margin_top = self.parse_board_units("top margin")?;
@@ -169,10 +162,7 @@ impl Parser<'_> {
                     found_margins = true;
                     self.need_right()?;
                 }
-                "layer" => {
-                    textbox.layer = self.parse_board_item_layer()?;
-                    self.need_right()?;
-                }
+                "layer" => textbox.layer = self.closing(Self::parse_board_item_layer)?,
                 "knockout" => {
                     if span.is_some() {
                         return Err(self.lx.expecting(expected));

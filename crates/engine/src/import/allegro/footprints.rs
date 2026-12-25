@@ -156,10 +156,8 @@ impl<'a> Builder<'a> {
                 }
             } else {
                 for mut item in self.build_graphic_items(area_block)? {
-                    if let Drawing::Shape(shape) = &mut item {
-                        if shape.layer != F_CRTYD && shape.layer != B_CRTYD {
-                            shape.base.fill = FillType::FilledShape;
-                        }
+                    if let Drawing::Shape(shape) = &mut item && shape.layer != F_CRTYD && shape.layer != B_CRTYD {
+                        shape.base.fill = FillType::FilledShape;
                     }
                     footprint.drawings.push(item);
                 }

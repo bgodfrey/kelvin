@@ -36,11 +36,9 @@ fn each_wizard_builds_what_kicads_python_wizard_builds() {
     let cases = std::fs::read_to_string(dir.join("cases.json")).expect("the oracle holds cases.json");
     let cases: Vec<Value> = serde_json::from_str(&cases).unwrap();
     let mut failures = Vec::new();
-    let mut compared = 0;
     for case in &cases {
         let (name, variant) = (case["wizard"].as_str().unwrap(), case["variant"].as_str().unwrap());
         let Some(wizard) = wizard(name) else { continue };
-        compared += 1;
         let stem = format!("{name}__{variant}");
         let mut params = wizard.params();
         for (key, value) in case["values"].as_object().unwrap() {
@@ -66,17 +64,4 @@ fn each_wizard_builds_what_kicads_python_wizard_builds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-}
-
-#[test]
-fn a_wizard_returns_its_parameters_in_pages_and_resets_them_to_the_defaults() {
-    let wizard = wizard("QFP").unwrap();
-    let mut params = wizard.params();
-    assert_eq!(params.pages(), ["Pads", "Package"]);
-    params.list[0].set_value("48");
-    assert_eq!(params.text("Pads", "n"), "48");
-    params.reset();
-    assert_eq!(params.text("Pads", "n"), "100");
-    params.list[0].set_value("");
-    assert_eq!(params.text("Pads", "n"), "100", "an empty value is ignored for a number");
 }

@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Picker, Values, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, source_value};
 use crate::shell::State;
 use crate::shell::palette::form::{Form, Input, Pick};
 
@@ -43,24 +43,15 @@ const fn controls() -> [Control; ROWS + 9] {
 static CONTROLS: [Control; ROWS + 9] = controls();
 
 pub static REPEAT_LAYOUT: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Repeat Multichannel Layout",
     command: "board.repeat_layout",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
     check,
     apply: "Repeat Layout",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn count(values: &Values) -> usize {
@@ -152,7 +143,7 @@ fn args(values: &Values, form: &Form) -> Values {
         .iter()
         .take(count(values))
         .filter(|row| values.get(**row).and_then(Value::as_bool) == Some(true))
-        .filter_map(|row| form.fields.iter().find(|field| field.def.name == *row).and_then(|field| field.source.as_ref()).map(|source| json!(source.value)))
+        .filter_map(|row| source_value(form, row).map(Value::from))
         .collect();
     args.insert("targets".into(), Value::Array(targets));
     if let Some(anchor) = values.get(ANCHOR).and_then(Value::as_str).filter(|anchor| !anchor.is_empty()) {

@@ -266,11 +266,7 @@ impl Parser<'_> {
     pub fn parse_zone_layer_property(&mut self, properties: &mut BTreeMap<PcbLayerId, Option<V2>>) -> Result<()> {
         let mut layer = UNDEFINED_LAYER;
         let mut hatching_offset = None;
-        while self.next()? != Tok::Right {
-            if self.lx.cur_tok() != Tok::Left {
-                return Err(self.lx.expecting("("));
-            }
-            self.next()?;
+        while self.next_list()? {
             if self.is("layer") {
                 layer = self.parse_board_item_layer()?;
                 self.need_right()?;
@@ -320,11 +316,7 @@ impl Parser<'_> {
                     let on_copper = zone.is_on_copper_layer();
                     zone.net = self.parse_net(on_copper)?.unwrap_or(-1);
                 }
-                "net_name" => {
-                    self.lx.need_symbol_or_number()?;
-                    legacy_net_name = self.text();
-                    self.need_right()?;
-                }
+                "net_name" => legacy_net_name = self.closing(Self::parse_text)?,
                 "layer" => {
                     let layer = self.parse_board_item_layer()?;
                     zone.set_layer_set(Lset::of(&[layer]));
@@ -347,10 +339,7 @@ impl Parser<'_> {
                     hatch_pitch = self.parse_board_units("hatch pitch")?;
                     self.need_right()?;
                 }
-                "priority" => {
-                    zone.priority = self.parse_int("zone priority")? as u32;
-                    self.need_right()?;
-                }
+                "priority" => zone.priority = self.closing(|p| p.parse_int("zone priority"))? as u32,
                 "connect_pads" => {
                     while self.next()? != Tok::Right {
                         if self.lx.cur_tok() == Tok::Left {
@@ -360,18 +349,12 @@ impl Parser<'_> {
                             "yes" => zone.pad_connection = ZoneConnection::Full,
                             "no" => zone.pad_connection = ZoneConnection::None,
                             "thru_hole_only" => zone.pad_connection = ZoneConnection::ThtThermal,
-                            "clearance" => {
-                                zone.clearance = self.parse_board_units("zone clearance")?;
-                                self.need_right()?;
-                            }
+                            "clearance" => zone.clearance = self.closing(|p| p.parse_board_units("zone clearance"))?,
                             _ => return Err(self.lx.expecting("yes, no, or clearance")),
                         }
                     }
                 }
-                "min_thickness" => {
-                    zone.min_thickness = self.parse_board_units("min_thickness")?;
-                    self.need_right()?;
-                }
+                "min_thickness" => zone.min_thickness = self.closing(|p| p.parse_board_units("min_thickness"))?,
                 "filled_areas_thickness" => {
                     if !self.parse_bool()? {
                         is_stroked_fill = false;
@@ -447,8 +430,7 @@ impl Parser<'_> {
                     self.need_left()?;
                     self.next()?;
                     let layer = if self.is("layer") {
-                        let layer = self.parse_board_item_layer()?;
-                        self.need_right()?;
+                        let layer = self.closing(Self::parse_board_item_layer)?;
                         if self.next()? != Tok::Left {
                             return Err(self.lx.expecting("("));
                         }
@@ -491,10 +473,7 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "attr" => self.parse_zone_attr(&mut zone)?,
-                "locked" => {
-                    zone.locked = self.parse_bool()?;
-                    self.need_right()?;
-                }
+                "locked" => zone.locked = self.closing(Self::parse_bool)?,
                 _ => {
                     return Err(self.lx.expecting(
                         "net, layer/layers, tstamp, hatch, priority, connect_pads, min_thickness, fill, polygon, filled_polygon, fill_segments, attr, locked, uuid, or name",
@@ -559,26 +538,11 @@ impl Parser<'_> {
                     };
                     self.need_right()?;
                 }
-                "hatch_thickness" => {
-                    zone.hatch_thickness = self.parse_board_units("hatch_thickness")?;
-                    self.need_right()?;
-                }
-                "hatch_gap" => {
-                    zone.hatch_gap = self.parse_board_units("hatch_gap")?;
-                    self.need_right()?;
-                }
-                "hatch_orientation" => {
-                    zone.hatch_orientation = self.parse_double("hatch_orientation")?;
-                    self.need_right()?;
-                }
-                "hatch_smoothing_level" => {
-                    zone.hatch_smoothing_level = self.parse_double("hatch_smoothing_level")? as i32;
-                    self.need_right()?;
-                }
-                "hatch_smoothing_value" => {
-                    zone.hatch_smoothing_value = self.parse_double("hatch_smoothing_value")?;
-                    self.need_right()?;
-                }
+                "hatch_thickness" => zone.hatch_thickness = self.closing(|p| p.parse_board_units("hatch_thickness"))?,
+                "hatch_gap" => zone.hatch_gap = self.closing(|p| p.parse_board_units("hatch_gap"))?,
+                "hatch_orientation" => zone.hatch_orientation = self.closing(|p| p.parse_double("hatch_orientation"))?,
+                "hatch_smoothing_level" => zone.hatch_smoothing_level = self.closing(|p| p.parse_double("hatch_smoothing_level"))? as i32,
+                "hatch_smoothing_value" => zone.hatch_smoothing_value = self.closing(|p| p.parse_double("hatch_smoothing_value"))?,
                 "hatch_border_algorithm" => {
                     self.next()?;
                     zone.hatch_border_algorithm = match self.lx.text() {
@@ -588,22 +552,13 @@ impl Parser<'_> {
                     };
                     self.need_right()?;
                 }
-                "hatch_min_hole_area" => {
-                    zone.hatch_hole_min_area = self.parse_double("hatch_min_hole_area")?;
-                    self.need_right()?;
-                }
+                "hatch_min_hole_area" => zone.hatch_hole_min_area = self.closing(|p| p.parse_double("hatch_min_hole_area"))?,
                 "arc_segments" => {
                     self.parse_int("arc segment count")?;
                     self.need_right()?;
                 }
-                "thermal_gap" => {
-                    zone.thermal_gap = self.parse_board_units("thermal_gap")?;
-                    self.need_right()?;
-                }
-                "thermal_bridge_width" => {
-                    zone.thermal_spoke_width = self.parse_board_units("thermal_bridge_width")?;
-                    self.need_right()?;
-                }
+                "thermal_gap" => zone.thermal_gap = self.closing(|p| p.parse_board_units("thermal_gap"))?,
+                "thermal_bridge_width" => zone.thermal_spoke_width = self.closing(|p| p.parse_board_units("thermal_bridge_width"))?,
                 "smoothing" => {
                     self.next()?;
                     match self.lx.text() {

@@ -431,13 +431,6 @@ impl<'a> Lexer<'a> {
         Ok(tok)
     }
 
-    pub fn need_bar(&mut self) -> Result<()> {
-        if self.next_tok()? != Tok::Bar {
-            return Err(self.expecting("|"));
-        }
-        Ok(())
-    }
-
     pub fn expecting(&self, what: &str) -> PcbError {
         self.error(format!("Expecting '{what}'"))
     }

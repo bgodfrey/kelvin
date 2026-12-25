@@ -5,8 +5,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::sch::embedded::EmbeddedFiles;
-use crate::sch::hierarchy::{Schematic, TopLevel};
+use crate::import::common::imported_schematic::imported_schematic;
+use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::Screen;
 
 mod asc_parser;
@@ -66,21 +66,19 @@ fn find_data_dir_in(schematic: &Path, local_data: Option<PathBuf>, user_data_par
     if let Some(mac_app) = mac_app.filter(|_| !data_dir.is_dir()) {
         data_dir = mac_app;
     }
-    if !data_dir.is_dir() {
-        if let Some(documents) = documents {
-            let mut candidates: Vec<PathBuf> = fs::read_dir(documents)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|entry| entry.path().is_dir() && entry.file_name().to_string_lossy().to_lowercase().starts_with("ltspice"))
-                .map(|entry| entry.path())
-                .collect();
-            candidates.sort();
-            for candidate in candidates {
-                data_dir = candidate.join("lib");
-                if data_dir.is_dir() {
-                    break;
-                }
+    if !data_dir.is_dir() && let Some(documents) = documents {
+        let mut candidates: Vec<PathBuf> = fs::read_dir(documents)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir() && entry.file_name().to_string_lossy().to_lowercase().starts_with("ltspice"))
+            .map(|entry| entry.path())
+            .collect();
+        candidates.sort();
+        for candidate in candidates {
+            data_dir = candidate.join("lib");
+            if data_dir.is_dir() {
+                break;
             }
         }
     }
@@ -121,18 +119,7 @@ pub fn load_with_data_dir(path: &Path, project_dir: &Path, project_name: &str, d
     };
     reports.splice(0..0, lt.reports);
     screens[0].file = root_file;
-    let mut schematic = Schematic {
-        screens,
-        top_levels: vec![TopLevel { screen: 0, uuid: root_uuid }],
-        sheet_screens,
-        hierarchy: Vec::new(),
-        project_name: project_name.to_string(),
-        embedded_fonts: false,
-        embedded_files: EmbeddedFiles::default(),
-        errors: Vec::new(),
-        bus_aliases: Vec::new(),
-        variants: Default::default(),
-    };
+    let mut schematic = imported_schematic(screens, sheet_screens, root_uuid, project_name);
     schematic.refresh_hierarchy();
     LoadedLtspice { schematic, reports }
 }

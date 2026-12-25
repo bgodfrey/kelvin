@@ -4,33 +4,19 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
+#[path = "common/folder.rs"]
+mod folder;
+#[path = "common/two_nets.rs"]
+mod two_nets;
+
+use folder::folder;
+use two_nets::two_nets;
+
 const TITLE: &str = "kelvin.apply('board.set_page_settings', {title: 'viaonce'}); return kelvin.query('setup', {page: 'title_block'}).title;";
 const SHORT: &str = "kelvin.apply('board.add_track', {layer: 'F.Cu', start: [105000000, 105000000], end: [125000000, 120000000], width: 250000}); return 1;";
 
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kelvin-once-{name}-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn two_nets() -> String {
-    let pads: String = [(1, "A", 105, 105), (2, "A", 125, 105), (3, "B", 105, 120), (4, "B", 125, 120)]
-        .iter()
-        .map(|(n, net, x, y)| {
-            let code = if *net == "A" { 1 } else { 2 };
-            format!(
-                "(footprint \"P\" (layer \"F.Cu\") (uuid \"22222222-0000-4000-8000-00000000000{n}\") (at {x} {y}) (property \"Reference\" \"U{n}\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"33333333-0000-4000-8000-00000000000{n}\")) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net {code} \"{net}\") (uuid \"44444444-0000-4000-8000-00000000000{n}\")))\n"
-            )
-        })
-        .collect();
-    format!(
-        "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (net 1 \"A\") (net 2 \"B\")\n(gr_rect (start 100 96) (end 140 130) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"11111111-1111-1111-1111-111111111401\"))\n{pads})\n"
-    )
-}
-
 fn project(name: &str) -> (PathBuf, PathBuf) {
-    let dir = folder(name);
+    let dir = folder(&format!("once-{name}"));
     std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();
     std::fs::write(dir.join("b.kicad_pcb"), two_nets()).unwrap();
     (dir.clone(), dir.join("b.kicad_pcb"))

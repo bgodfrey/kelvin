@@ -17,6 +17,7 @@ pub mod idf_common;
 pub mod ipc2581;
 pub mod odb;
 pub mod jobs;
+mod layer_items;
 #[cfg(test)]
 mod refused_fill_tests;
 pub mod pad_compare;

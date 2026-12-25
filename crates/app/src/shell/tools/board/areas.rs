@@ -112,7 +112,7 @@ fn zone_taken(area: &Area, outline: &[LineChain], seen: impl Fn(V2) -> V2, bound
 }
 
 pub fn net_items(s: &State) -> Vec<Kiid> {
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
+    let Some(board) = s.board() else { return Vec::new() };
     let mut nets: HashSet<i32> = HashSet::new();
     let mut each = |item: ItemId| {
         if s.selected.contains(&item.uuid(board))
@@ -131,7 +131,7 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
 }
 
 pub fn items_on_nets(s: &State, nets: &HashSet<i32>) -> Vec<Kiid> {
-    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
+    let Some(board) = s.board() else { return Vec::new() };
     let filter = &s.tools.select.filter;
     let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(BOARD, board, item, true);
     let tracks = (0..board.tracks.len() as u32).map(ItemId::Track);

@@ -1,13 +1,13 @@
 use kelvin_app::canvas::guides::{Ray, Slant, Slanted};
 use kelvin_engine::geom::V2;
-use rune::{El, LineCap, Shape, col, text};
+use rune::{El, LineCap, Shape};
 
-use super::{CASING, LINE, TICK, centred_on, tidy};
+use super::{CASING, LINE, TICK, length_pill, tidy};
 use crate::shell::State;
 use crate::shell::model::{field_angle, length_text};
 use crate::shell::tools::draw_marks::{dashed, value_pill};
 use crate::shell::tools::screen;
-use crate::theme::{motion, radius, text as ty};
+
 
 const MARGIN: f32 = 48.0;
 const PIN_FAINT: f32 = 0.5;
@@ -98,18 +98,7 @@ pub(super) fn paint(s: &State, slanted: &Slanted, shape: Shape) -> (Shape, Vec<E
         return (shape, names);
     }
     let below = [centre[0], lo[1].max(hi[1])];
-    let glyphs = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);
-    let rows = lines.len();
-    let pill = col()
-        .key("guide-slant")
-        .px(crate::theme::step::S1H)
-        .py(crate::theme::step::HALF)
-        .radius(radius::KEYCAP)
-        .fill(s.theme.c.ground)
-        .transition(motion::at_once())
-        .instant_changes()
-        .children(lines.into_iter().enumerate().map(|(k, line)| text(line).font(ty::BODY_STRONG.features("'tnum' 1")).color(if k == 0 { s.theme.c.ink } else { s.theme.c.ink_muted })));
     let mut out = names;
-    out.push(centred_on(s, below, 0, glyphs, rows).child(pill));
+    out.push(length_pill(s, "guide-slant".to_owned(), below, 0, lines));
     (shape, out)
 }

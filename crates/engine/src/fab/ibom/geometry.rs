@@ -14,7 +14,6 @@ use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::{drawing_bbox, pad_bbox};
-use crate::pcb::item_polygons::{pad_round_rect_corner_radius, pad_to_polygon};
 use crate::pcb::layer::*;
 use crate::pcb::pad::Pad;
 use crate::pcb::padstack::PadShape;
@@ -75,7 +74,7 @@ pub fn footprint_bounds(board: &Board) -> [i64; 4] {
 
 fn outlines(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Vec<Vec<i64>> {
     let mut set = ShapePolySet::new();
-    pad_to_polygon(pad, &mut set, layer, 0, max_error, ErrorLoc::Inside, max_error);
+    pad.transform_shape_to_polygon(&mut set, layer, 0, max_error, ErrorLoc::Inside, max_error);
     (0..set.outline_count()).map(|index| set.coutline(index).cpoints().iter().flat_map(|point| [um(point.x), um(point.y)]).collect()).collect()
 }
 
@@ -108,7 +107,7 @@ fn pad(pad: &Pad, marked: &[&str], max_error: i32) -> Option<Value> {
         PadShape::Circle => json!([0, um(center.x), um(center.y), um(shape.size.x / 2)]),
         PadShape::Oval => rounded(shape.size.x.min(shape.size.y) / 2),
         PadShape::Rectangle => rounded(0),
-        PadShape::RoundRect => rounded(pad_round_rect_corner_radius(pad, layer)),
+        PadShape::RoundRect => rounded(pad.padstack.round_rect_radius(layer)),
         PadShape::Trapezoid | PadShape::ChamferedRect | PadShape::Custom => json!([2, outlines(pad, layer, max_error)]),
     };
     let mut value = json!({ "s": u8::from(front) | u8::from(back) << 1, "g": geometry, "n": pad.net });

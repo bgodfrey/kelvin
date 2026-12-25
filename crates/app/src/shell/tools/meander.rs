@@ -192,10 +192,9 @@ fn open_settings(s: &mut State) {
     }
     let creating = Creating { command: "board.place_tuning_pattern", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::TUNING_SETTINGS, creating);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         crate::dialogs::pcb::fill_tuning_settings(form, &current);
-    }
-    crate::shell::palette::form::check(s);
+    });
 }
 
 pub fn settings_settled(s: &mut State, settings: Value) {
@@ -315,7 +314,7 @@ fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
 }
 
 pub(super) fn track_at(s: &State, at: V2) -> Option<Kiid> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+    let board = s.board()?;
     let accuracy = (per_point(s) * PICK_SLOP) as i32;
     let active = i32::from(s.doc.active_layer.0);
     let hits: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
@@ -427,7 +426,7 @@ fn stroke_line(s: &State, shape: Shape, stroke: &Stroke, width: f32, color: rune
 
 fn refresh(s: &mut State) {
     let Some((mode, Some((track, at)), to)) = state_of(s).map(|m| (m.mode, m.picked, m.cursor)) else { return };
-    let masked = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+    let masked = s.board().and_then(|board| {
         board.tracks.iter().find_map(|candidate| match candidate {
             BoardTrack::Track(candidate) if candidate.uuid == track => Some(stroke(candidate)),
             _ => None,
@@ -501,7 +500,7 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     let line = |shape: Shape, stroke: &Stroke, width: f32, color: rune::Color| stroke_line(s, shape, stroke, width, color);
     if m.picked.is_none() {
         let hovered = m.hover.and_then(|id| {
-            let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
+            let board = s.board()?;
             board.tracks.iter().find_map(|track| match track {
                 BoardTrack::Track(track) if track.uuid == id => Some(stroke(track)),
                 _ => None,
@@ -730,8 +729,7 @@ mod tests {
     #[test]
     fn two_clicks_place_a_tuning_pattern_in_one_step_and_escape_goes_back_one_stage() {
         let path = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb"));
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let mut s = crate::shell::test_support::opened(path);
         s.ui.view = crate::shell::View::Board;
         let generators = |s: &State| s.engine.as_ref().unwrap().design().pcb().generators.len();
         let before = generators(&s);

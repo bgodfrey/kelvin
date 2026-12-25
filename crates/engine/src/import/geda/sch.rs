@@ -17,7 +17,8 @@ use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::Transform;
 use crate::sch::text::Text;
 
-use super::wx::{make_absolute, to_long, trim_both, trim_left, trim_right, TextFile, Tokenizer};
+use super::sch_symbols::{path_tokens, take_numbers};
+use super::wx::{make_absolute, next_lines, skip_block, to_long, trim_both, trim_left, trim_right, TextFile, Tokenizer};
 
 pub const GEDA_DEFAULT_TEXT_SIZE_MILS: i32 = 50;
 pub const DEFAULT_SYMBOL_SIZE_MILS: i32 = 200;
@@ -101,16 +102,7 @@ pub fn parse_attributes(file: &TextFile, line_idx: &mut usize) -> Vec<Attr> {
             tok.next_long(&mut num_lines);
             let [x, y, _color, size, vis, show_nv, angle, align] = fields;
             *line_idx += 1;
-            let mut content = String::new();
-            let mut i = 0;
-            while i < num_lines && *line_idx < file.len() {
-                if i > 0 {
-                    content.push('\n');
-                }
-                content.push_str(file.line(*line_idx));
-                *line_idx += 1;
-                i += 1;
-            }
+            let content = next_lines(file, line_idx, num_lines).join("\n");
             if let Some((name, value)) = content.split_once('=') {
                 let mut value = value.to_string();
                 if value.chars().count() >= 2 && value.starts_with('"') && value.ends_with('"') {
@@ -477,16 +469,7 @@ impl SchIoGeda {
             tok.next_long(&mut align);
             num_lines = 1;
         }
-        let mut content = String::new();
-        let mut i = 0;
-        while i < num_lines && *line_idx < file.len() {
-            if i > 0 {
-                content.push('\n');
-            }
-            content.push_str(file.line(*line_idx));
-            *line_idx += 1;
-            i += 1;
-        }
+        let content = next_lines(file, line_idx, num_lines).join("\n");
         let mut content = convert_overbars(&content);
         if vis == 0 {
             maybe_parse_attributes(file, line_idx);
@@ -613,16 +596,7 @@ impl SchIoGeda {
         let mut tok = Tokenizer::new(line);
         tok.skip();
         let [_color, width, _cap, dash_style, _length, _space, _fill, _fill_width, _a1, _p1, _a2, _p2, num_lines] = read_longs::<13>(&mut tok);
-        let mut path_data = String::new();
-        let mut i = 0;
-        while i < num_lines && *line_idx < file.len() {
-            if i > 0 {
-                path_data.push(' ');
-            }
-            path_data.push_str(trim_right(file.line(*line_idx)));
-            *line_idx += 1;
-            i += 1;
-        }
+        let path_data = path_tokens(file, line_idx, num_lines);
         let stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style));
         let mut start_point = V2::ZERO;
         let mut current = V2::ZERO;
@@ -779,13 +753,7 @@ impl SchIoGeda {
                 'P' => self.parse_pin(&line, &file, &mut line_idx),
                 '[' => self.parse_embedded_component(&file, &mut line_idx),
                 '{' => {
-                    while line_idx < file.len() {
-                        if trim_right(file.line(line_idx)) == "}" {
-                            line_idx += 1;
-                            break;
-                        }
-                        line_idx += 1;
-                    }
+                    skip_block(&file, &mut line_idx);
                 }
                 _ => {}
             }
@@ -896,15 +864,4 @@ impl SchIoGeda {
         let name = if name.is_empty() { "noname".to_string() } else { name };
         crate::import::common::string_utils::fix_illegal_library_name_chars(&format!("{name}-geda-import"))
     }
-}
-
-fn take_numbers<const N: usize>(tok: &mut Tokenizer) -> Option<[i64; N]> {
-    let mut values = [0i64; N];
-    for value in &mut values {
-        if !tok.has_more_tokens() {
-            return None;
-        }
-        *value = to_long(&tok.next_token())?;
-    }
-    Some(values)
 }

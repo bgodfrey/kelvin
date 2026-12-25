@@ -1,7 +1,7 @@
+#[cfg(feature = "count-allocs")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -11,11 +11,13 @@ use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use serde_json::json;
 
-use super::{BOARD, State, View, open};
+use super::{BOARD, State, View};
 
+#[cfg(feature = "count-allocs")]
 const BIG: u64 = 128 * 1024;
 const LOG: usize = 512;
 
+#[cfg(feature = "count-allocs")]
 struct Counting;
 
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
@@ -44,6 +46,7 @@ fn thread_id() -> u64 {
     })
 }
 
+#[cfg(feature = "count-allocs")]
 fn note(size: u64) {
     ALLOCS.fetch_add(1, Relaxed);
     BYTES.fetch_add(size, Relaxed);
@@ -70,6 +73,7 @@ fn note(size: u64) {
     }
 }
 
+#[cfg(feature = "count-allocs")]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         LIVE.fetch_add(layout.size() as i64, Relaxed);
@@ -155,19 +159,11 @@ fn report(name: &str, what: &str, s: &Spent) {
     );
 }
 
-fn connect(s: &mut State) {
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-}
-
 fn jetson() -> State {
     let project = crate::test_ref::demo_for("pf-edit-counts", "jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro");
-    let mut s = State::blank();
-    s.install(open::open(Path::new(project), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(project);
     s.set_view(View::Board);
-    connect(&mut s);
+    s.await_connected();
     s.waker = Some(Arc::new(|| {}));
     s.first_frame = true;
     s
@@ -384,7 +380,7 @@ fn drawn(s: &mut State) -> (Vec<u64>, usize, usize) {
 
 fn settle(s: &mut State) {
     s.finish_board_rebuild();
-    connect(s);
+    s.await_connected();
     s.finish_board_rebuild();
 }
 
@@ -540,10 +536,9 @@ fn a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_buil
 #[ignore = "release: Stale lit selection after deferred refresh is a visible wrong-state bug"]
 fn a_selection_dropped_before_the_deferred_refresh_leaves_nothing_lit() {
     let project = crate::test_ref::demo_for("pf-edit-lit", "pic_programmer/pic_programmer.kicad_pro");
-    let mut s = State::blank();
-    s.install(open::open(Path::new(project), s.look(), None).unwrap());
+    let mut s = crate::shell::test_support::opened(project);
     s.set_view(View::Board);
-    connect(&mut s);
+    s.await_connected();
     s.waker = Some(Arc::new(|| {}));
     s.first_frame = true;
     settle(&mut s);

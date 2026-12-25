@@ -4,11 +4,11 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::properties::CoordType;
 use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::vector2d::V2D;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::offset_item::offset;
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close};
+use crate::dialogs::{Control, Dialog, Values, given, on, number};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -26,8 +26,6 @@ static CONTROLS: [Control; 9] = [
 ];
 
 pub static MOVE_EXACT: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Move Item",
     command: "board_item.move_exact",
     controls: &CONTROLS,
@@ -36,22 +34,14 @@ pub static MOVE_EXACT: Dialog = Dialog {
     shown,
     changed,
     key,
-    check: no_check,
     apply: "Move",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
-fn number(values: &Values, name: &str) -> f64 {
-    values.get(name).and_then(Value::as_f64).unwrap_or(0.0)
-}
-
 fn polar(values: &Values) -> bool {
-    values.get("polar") == Some(&Value::Bool(true))
+    on(values, "polar")
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -61,11 +51,7 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("dx".into(), json!(dx));
     args.insert("dy".into(), json!(dy));
     args.insert("angle".into(), json!(number(values, "rotate")));
-    for name in ["anchor", "anchor_x", "anchor_y"] {
-        if let Some(value) = values.get(name) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(given(values, ["anchor", "anchor_x", "anchor_y"]));
     args
 }
 

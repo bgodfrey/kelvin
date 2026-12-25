@@ -217,7 +217,7 @@ class SwigIntegers(unittest.TestCase):
                         call(value)
                 with self.assertRaisesRegex(SystemError, f"{class_name}_{name}"):
                     call(2**31)
-                with mock.patch.object(_items, "_append_message"):
+                with mock.patch("pcbnew._wire.append_message"):
                     call(None)
 
     def test_contract_the_thermal_gap_refuses_a_float(self):

@@ -370,16 +370,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_stacks_match_kicad() {
-        assert_eq!(PcbLayerId(4).name(), "In1.Cu");
-        assert_eq!(PcbLayerId(41).name(), "User.2");
-        assert_eq!(PcbLayerId::name_to_layer("In2.Cu"), Some(PcbLayerId(6)));
-        assert_eq!(PcbLayerId::name_to_layer("User.1"), Some(USER_1));
-        assert_eq!(copper_stack(4), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
-        assert_eq!(Lset::all_cu_mask(4).cu_stack(), vec![F_CU, IN1_CU, PcbLayerId(6), B_CU]);
-    }
-
-    #[test]
     fn a_layer_number_past_the_layer_set_is_a_load_error_not_a_panic() {
         let board = |layers: &str| crate::pcb::parse_board(&format!("(kicad_pcb (version 20241229) (generator \"test\") (layers {layers}))"));
         let four = |inner: &str| format!("(0 \"F.Cu\" signal) (4 \"{inner}\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)");

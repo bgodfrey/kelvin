@@ -10,7 +10,7 @@ use crate::geom::trigo::rotate_point_around;
 use crate::geom::util::ki_round;
 
 use super::bounding_box::{DrawingSettings, field_drawn_pos, field_text_pos, label_body_bbox, label_pen_width, sheet_pen_width, text_offset};
-use super::common::{EdaText, HAlign, VAlign, flip_h};
+use super::common::{EdaText, HAlign, VAlign};
 use super::field::{Field, FieldId};
 use super::items::{BusEntry, Line, Table};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style, spin_style};
@@ -49,7 +49,7 @@ fn is_vertical(degrees: f64) -> bool {
 }
 
 fn flip_h_justify(text: &mut EdaText) {
-    text.h_align = flip_h(text.h_align);
+    text.h_align = text.h_align.flipped();
 }
 
 fn toggled_angle(degrees: f64) -> f64 {
@@ -618,11 +618,7 @@ pub fn symbol_field_rotate(symbol: &mut Symbol, index: usize, centre: V2, ccw: b
 pub fn symbol_field_mirror(symbol: &mut Symbol, index: usize, vertical: bool) {
     let Some(field) = symbol.fields.get_mut(index) else { return };
     if vertical {
-        field.text.v_align = match field.text.v_align {
-            VAlign::Top => VAlign::Bottom,
-            VAlign::Bottom => VAlign::Top,
-            VAlign::Center => VAlign::Center,
-        };
+        field.text.v_align = field.text.v_align.flipped();
     } else {
         flip_h_justify(&mut field.text);
     }

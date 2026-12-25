@@ -594,7 +594,6 @@ fn marquee(s: &State, rect: [f32; 4]) -> El {
         .border(1.0, c.accent.alpha(if touching { 0.5 } else { 0.9 }))
 }
 
-pub use tools::{cursor_overlay, grid_overlay, snap};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::theme::motion::set_reduced(cx.is_reduced_motion());

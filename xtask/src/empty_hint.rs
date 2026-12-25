@@ -1,16 +1,15 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::path::Path;
+use std::process::ExitCode;
+
+use crate::source_tree::{allowed_counts, is_test_file, report, rust_sources, worktree_root};
 
 const ROOTS: [&str; 3] = ["crates/plugins/src/", "crates/ax/src/", "crates/cli/src/"];
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if !args.is_empty() {
-        eprintln!("usage: cargo xtask empty-hint");
-        return ExitCode::FAILURE;
-    }
-    let root = top_level();
-    let (allowed, broken) = listed_allowances(&root);
+pub fn run() -> ExitCode {
+    let root = worktree_root();
+    let (allowed, broken) = allowed_counts(&root, "empty-hint.txt", "count");
+    let allowed: BTreeMap<String, usize> = allowed.into_iter().collect();
     let found = empty_sites(&root);
     let mut problems = broken;
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -27,50 +26,14 @@ pub fn run(args: &[&str]) -> ExitCode {
             problems.push(format!("{file}: the empty-hint allow list keeps {kept} but only {actual} empty hint(s) remain"));
         }
     }
-    for problem in &problems {
-        println!("{problem}");
-    }
-    println!("empty-hint: {} problems", problems.len());
-    if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    report("empty-hint", &problems, "")
 }
 
-fn top_level() -> PathBuf {
-    let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    PathBuf::from(String::from_utf8(shown.stdout).expect("git prints a UTF-8 path").trim_end())
-}
-
-fn listed_allowances(root: &PathBuf) -> (BTreeMap<String, usize>, Vec<String>) {
-    let path = root.join("xtask/checks/empty-hint.txt");
-    let Ok(text) = std::fs::read_to_string(&path) else { return (BTreeMap::new(), Vec::new()) };
-    let mut entries = BTreeMap::new();
-    let mut problems = Vec::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        let mut fields = line.split('\t');
-        let key = fields.next().unwrap_or_default().to_string();
-        match fields.next().and_then(|field| field.parse::<usize>().ok()) {
-            Some(count) => {
-                entries.insert(key, count);
-            }
-            None => problems.push(format!("{key}: the entry holds no count")),
-        }
-    }
-    (entries, problems)
-}
-
-fn is_test_file(name: &str) -> bool {
-    let stem = name.rsplit('/').next().unwrap_or(name);
-    name.contains("/tests/") || stem == "tests.rs" || stem.ends_with("_tests.rs")
-}
-
-fn empty_sites(root: &PathBuf) -> Vec<(String, usize)> {
-    let shown = Command::new("git").current_dir(root).args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs"]).output().expect("git lists the Rust files");
-    let names = String::from_utf8(shown.stdout).expect("git prints UTF-8 paths");
+fn empty_sites(root: &Path) -> Vec<(String, usize)> {
     let mut found = Vec::new();
-    for name in names.lines().filter(|name| ROOTS.iter().any(|root| name.starts_with(root)) && !is_test_file(name)) {
-        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
-            for line in lines_of(&text) {
-                found.push((name.to_string(), line));
-            }
+    for (name, text) in rust_sources(root) {
+        if ROOTS.iter().any(|root| name.starts_with(root)) && !is_test_file(&name) {
+            found.extend(lines_of(&text).into_iter().map(|line| (name.clone(), line)));
         }
     }
     found.sort();

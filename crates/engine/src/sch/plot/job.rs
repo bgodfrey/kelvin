@@ -250,7 +250,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
             return Some(DrawingSheet::default_sheet());
         }
         let expanded = project.as_ref().map_or_else(|| name.to_string(), |project| project.environment.expand(name, true));
-        let embedded = embedded_sheet_path(name, |embedded| schematic.embedded_files.0.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+        let embedded = embedded_sheet_path(name, |embedded| schematic.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
         let path = match embedded {
             Some((_, path)) => path,
             None if Path::new(&expanded).is_absolute() => PathBuf::from(&expanded),
@@ -352,24 +352,7 @@ fn compare_hierarchical(schematic: &Schematic, a: usize, b: usize) -> std::cmp::
 }
 
 pub(super) fn screen_page(screen: &Screen) -> ds::PageInfo {
-    let page = &screen.page;
-    let page_type = PageSizeType::from_name(page.kind.name()).unwrap_or(PageSizeType::A4);
-    if page_type == PageSizeType::User {
-        ds::PageInfo { page_type, width_mils: page.width_mils, height_mils: page.height_mils, portrait: page.portrait }
-    } else {
-        ds::PageInfo::standard(page_type, page.portrait)
-    }
-}
-
-fn title_block(screen: &Screen) -> ds::TitleBlock {
-    let block = &screen.title_block;
-    ds::TitleBlock {
-        title: block.title.clone(),
-        date: block.date.clone(),
-        revision: block.revision.clone(),
-        company: block.company.clone(),
-        comments: block.comments.clone(),
-    }
+    if screen.page.is_custom() { screen.page } else { ds::PageInfo::standard(screen.page.page_type, screen.page.portrait) }
 }
 
 fn page_settings(page: &ds::PageInfo) -> PageSettings {
@@ -532,7 +515,7 @@ impl SchPlotSession {
         };
         context.clock = Clock::now();
         context.kicad_version = Some(KICAD_VERSION.to_string());
-        let items = build_draw_items(&self.drawing_sheet, page, &title_block(screen), &context);
+        let items = build_draw_items(&self.drawing_sheet, page, &screen.title_block, &context);
         let color = self.render.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);
         let color = if plotter.color_mode() { color } else { Color4d::BLACK };
         plot_drawing_sheet(plotter, &self.drawing_sheet, &items, &color);
@@ -548,7 +531,7 @@ impl SchPlotSession {
         (plot_page, scale)
     }
 
-    fn plot_sheet_content(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
+    fn plot_page_frame(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
         if self.opts.use_background_color && plotter.color_mode() {
             plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
             let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
@@ -557,6 +540,10 @@ impl SchPlotSession {
         if self.opts.plot_drawing_sheet {
             self.plot_sheet_frame(plotter, ctx, actual_page);
         }
+    }
+
+    fn plot_sheet_content(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
+        self.plot_page_frame(plotter, ctx, actual_page);
         plot_screen(plotter, ctx);
         plotter.end_plot();
     }
@@ -670,17 +657,6 @@ impl SchPlotSession {
         plotter
     }
 
-    fn plot_pdf_page_frame(&self, plotter: &mut PdfPlotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
-        if self.opts.use_background_color && plotter.color_mode() {
-            plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
-            let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
-            plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
-        }
-        if self.opts.plot_drawing_sheet {
-            self.plot_sheet_frame(plotter, ctx, actual_page);
-        }
-    }
-
     pub(super) fn pdf_page_order(&self, index: usize) -> PdfPageOrder {
         let ctx = self.context(index);
         let tree = crate::sch::tree::ScreenTree::at_plot(&ctx);
@@ -700,7 +676,7 @@ impl SchPlotSession {
         let mut plotter = self.new_pdf_page_plotter();
         self.setup_plot_page_pdf(&mut plotter, &actual_page);
         plotter.begin_detached_page();
-        self.plot_pdf_page_frame(&mut plotter, &ctx, &actual_page);
+        self.plot_page_frame(&mut plotter, &ctx, &actual_page);
         plotter.leave_detached_gap((!order.1.bitmaps.is_empty()).then(|| ctx.render.default_pen_width()));
         plot_screen_after_bitmaps(&mut plotter, &ctx, &order.0, &order.1);
         plotter.into_detached_page()
@@ -757,7 +733,7 @@ impl SchPlotSession {
                 .flatten()
                 .is_some_and(|page| plotter.place_detached_page(page, |plotter| plot_screen_bitmaps(plotter, &ctx, &orders[i].1)));
             if !placed {
-                self.plot_pdf_page_frame(&mut plotter, &ctx, &actual_page);
+                self.plot_page_frame(&mut plotter, &ctx, &actual_page);
                 plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
             }
         }

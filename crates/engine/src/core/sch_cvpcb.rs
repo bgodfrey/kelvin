@@ -15,7 +15,7 @@ use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::library::manager::LibraryManager;
 use crate::project::Project;
-use crate::sch::annotate::{Reference, SymbolFilter, sheet_symbols};
+use crate::sch::annotate::Reference;
 use crate::sch::cvpcb::associate::{Assignments, AutoMatch, Association, FilterOptions};
 use crate::sch::cvpcb::equ::build_equivalence_list;
 use crate::sch::cvpcb::footprints::{FootprintInfo, FootprintList, Guess};
@@ -27,7 +27,7 @@ use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::export_loaded;
 use crate::sch::screen::SchItem;
 
-use super::args::{ArgDef, ArgKind, Args};
+use super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
@@ -411,7 +411,7 @@ impl FieldEdits {
         let index = match self.symbols.iter().position(|(existing, _)| *existing == key) {
             Some(index) => index,
             None => {
-                let Some(SchItem::Symbol(symbol)) = design.screen(DocId::Screen(screen)).items.iter().find(|item| item.uuid() == id) else {
+                let Some(SchItem::Symbol(symbol)) = design.sch_item(DocId::Screen(screen), id) else {
                     unreachable!("the symbol list holds symbols of the design")
                 };
                 self.symbols.push((key, symbol.clone()));
@@ -423,7 +423,7 @@ impl FieldEdits {
 
     fn push(self, commit: &mut Commit) -> Result<(), CommandError> {
         for ((screen, id), symbol) in self.symbols {
-            let unchanged = matches!(commit.design().screen(DocId::Screen(screen)).items.iter().find(|item| item.uuid() == id), Some(SchItem::Symbol(current)) if *current == symbol);
+            let unchanged = matches!(commit.design().sch_item(DocId::Screen(screen), id), Some(SchItem::Symbol(current)) if *current == symbol);
             if !unchanged {
                 commit.modify(DocId::Screen(screen), id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
             }
@@ -433,7 +433,7 @@ impl FieldEdits {
 }
 
 fn footprint_text(design: &Design, row: &Reference) -> String {
-    match design.screen(DocId::Screen(row.screen)).items.iter().find(|item| item.uuid() == row.symbol) {
+    match design.sch_item(DocId::Screen(row.screen), row.symbol) {
         Some(SchItem::Symbol(symbol)) => symbol.fields.iter().find(|field| field.id == FieldId::Footprint).map(|field| field.text.text.clone()).unwrap_or_default(),
         _ => String::new(),
     }
@@ -582,9 +582,7 @@ fn symbol_import_footprint_assignments(commit: &mut Commit, args: &Args) -> Resu
         for row in rows.iter().filter(|row| row.reference == reference) {
             let field = edits.symbol(design, row.screen, row.symbol).field_mut(FieldId::Footprint);
             field.set_text(&footprint);
-            if let Some(visible) = visibility {
-                field.text.visible = visible;
-            }
+            set_if_given(&mut field.text.visible, visibility);
         }
     }
     edits.push(commit)

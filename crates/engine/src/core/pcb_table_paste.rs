@@ -9,7 +9,7 @@ use crate::pcb::table::{Table, TableCell};
 use crate::pcb::text::EdaText;
 
 use super::commit::Commit;
-use super::pcb_table_cells::{block_bounds, column_of, columns, position, replace_table, row_of, set_position};
+use super::pcb_table_cells::{block_bounds, column_of, columns, copy_cell, position, replace_table, row_of, set_position};
 use super::CommandError;
 
 pub(super) fn table_of_cell(drawings: &[Drawing], cell: Kiid) -> Option<&Table> {
@@ -45,15 +45,7 @@ pub(super) fn delete_unselected_cells(table: &mut Table, selected: &BTreeSet<Kii
     table.normalize();
 }
 
-fn copy_cell(source: &TableCell) -> TableCell {
-    let mut cell = source.clone();
-    cell.textbox.uuid = Kiid::random();
-    cell.textbox.text.text.clear();
-    cell.textbox.text.render_cache = None;
-    cell
-}
-
-fn set_attributes(target: &mut EdaText, source: &EdaText) {
+pub(super) fn copy_text_attributes(target: &mut EdaText, source: &EdaText) {
     target.font_name.clone_from(&source.font_name);
     target.size = source.size;
     target.stroke_width = source.stroke_width;
@@ -68,6 +60,10 @@ fn set_attributes(target: &mut EdaText, source: &EdaText) {
     target.keep_upright = source.keep_upright;
     target.visible = source.visible;
     target.color = source.color;
+}
+
+fn set_attributes(target: &mut EdaText, source: &EdaText) {
+    copy_text_attributes(target, source);
     target.render_cache = None;
 }
 

@@ -6,7 +6,8 @@ use std::time::Duration;
 use kelvin_engine::gerber::{self, Bounds, ExportLayer, FileKind, UNDEFINED_LAYER, UNSELECTED_LAYER, Viewport};
 use kelvin_engine::pcb::layer::PcbLayerId;
 
-use crate::fab_export::{Board, oracle_root, private_copy};
+use crate::fab_export::{Board, private_copy};
+use crate::fs_util::oracle_root;
 
 const BOARDS: [&str; 4] = ["pic_programmer", "interf_u", "ecc83-pp", "video"];
 const LAYERS: &str = "F.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts";

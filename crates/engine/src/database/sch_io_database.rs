@@ -128,11 +128,9 @@ impl SchIoDatabase {
             symbol_name = symbol.clone();
         }
 
-        if table_name.is_empty() {
-            if let Some((table, symbol)) = alias_name.split_once('/') {
-                table_name = table.to_string();
-                symbol_name = symbol.to_string();
-            }
+        if table_name.is_empty() && let Some((table, symbol)) = alias_name.split_once('/') {
+            table_name = table.to_string();
+            symbol_name = symbol.to_string();
         }
 
         let Some(settings) = &self.settings else { return Ok(None) };
@@ -171,10 +169,6 @@ impl SchIoDatabase {
         Ok(names)
     }
 
-    pub fn get_available_symbol_fields(&self) -> Vec<String> {
-        self.custom_fields.iter().cloned().collect()
-    }
-
     pub fn get_default_symbol_fields(&self) -> Vec<String> {
         self.default_shown_fields.iter().cloned().collect()
     }
@@ -204,10 +198,8 @@ impl SchIoDatabase {
                     value.hash(&mut row_hasher);
                 }
                 row_hasher.finish().hash(&mut hasher);
-                if let Some(text) = result.get(&table.symbols_col) {
-                    if let Some(id) = parse_lib_id(text) {
-                        id.lib_nickname.hash(&mut hasher);
-                    }
+                if let Some(text) = result.get(&table.symbols_col) && let Some(id) = parse_lib_id(text) {
+                    id.lib_nickname.hash(&mut hasher);
                 }
             }
         }
@@ -406,19 +398,15 @@ pub fn load_symbol_from_row(
     let mut footprints_list: Vec<String> = Vec::new();
     if let Some(footprints) = row.get(&table.footprints_col) {
         footprints_list = footprints.split([';', '\t', '\r', '\n']).filter(|token| !token.is_empty()).map(String::from).collect();
-        if let Some(first) = footprints_list.first() {
-            if let Some(field) = symbol.field_mut(FieldId::Footprint) {
-                field.set_text(first);
-            }
+        if let Some(first) = footprints_list.first() && let Some(field) = symbol.field_mut(FieldId::Footprint) {
+            field.set_text(first);
         }
     }
 
     let property = |column: &str| if column.is_empty() { None } else { row.get(column) };
 
-    if let Some(value) = property(&table.properties.description) {
-        if let Some(field) = symbol.field_mut(FieldId::Description) {
-            field.set_text(value);
-        }
+    if let Some(value) = property(&table.properties.description) && let Some(field) = symbol.field_mut(FieldId::Description) {
+        field.set_text(value);
     }
     if let Some(value) = property(&table.properties.keywords) {
         symbol.keywords = value.clone();

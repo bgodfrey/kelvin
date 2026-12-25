@@ -1,6 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::import::cadstar::pcb_io;
 use kelvin_engine::import::common::wx_log::WxLog;
@@ -11,10 +11,12 @@ use kelvin_engine::pcb::parse_footprint;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::pcb::track::BoardTrack;
 
+use crate::fs_util::kicad_ref;
+
 const SHOWN_DIFFERENCES: usize = 6;
 
 pub fn run() -> ExitCode {
-    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let ref_root = kicad_ref();
     let failures = qa_checks(&ref_root);
     for failure in &failures {
         println!("FAIL {failure}");

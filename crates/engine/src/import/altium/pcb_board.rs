@@ -35,10 +35,6 @@ const DEFAULT_EDGE_WIDTH_MM: f64 = 0.05;
 const FORBIDDEN_FILE_NAME_CHARS: &str = "*?\\/:\"<>|";
 pub(super) const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
-fn not_fully_parsed(stream: &str) -> AltiumError {
-    AltiumError(format!("{stream} stream is not fully parsed"))
-}
-
 pub fn win_file_name(path: &str) -> (String, String) {
     let full = path.rsplit(['\\', '/']).next().unwrap_or("").to_string();
     let full = match full.split_once(':') {
@@ -155,19 +151,14 @@ impl AltiumPcb<'_> {
                 .or_default()
                 .push(elem);
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("ExtendedPrimitiveInformation"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("ExtendedPrimitiveInformation")
     }
 
     pub(super) fn parse_board6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
         let unexpected = || AltiumError("Board6 stream, unexpected item while parsing stackup".into());
         let mut elem = ABoard6::read(reader, &mut self.log)?;
         self.drain_log();
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Board6"));
-        }
+        reader.expect_fully_parsed("Board6")?;
         self.board.design.aux_origin = elem.origin;
         self.board.design.grid_origin = elem.origin;
 
@@ -477,9 +468,7 @@ impl AltiumPcb<'_> {
                 self.net_settings.net_classes.insert(netclass_name, netclass);
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Classes6"));
-        }
+        reader.expect_fully_parsed("Classes6")?;
         self.net_classes_loaded = true;
         Ok(())
     }
@@ -514,10 +503,7 @@ impl AltiumPcb<'_> {
             self.components.push(self.board.footprints.len());
             self.board.footprints.push(footprint.into());
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Components6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Components6")
     }
 
     pub(super) fn helper_embed_model(footprint: &mut crate::pcb::footprint::Footprint, model_name: &str, compressed: &[u8]) -> String {
@@ -643,10 +629,7 @@ impl AltiumPcb<'_> {
                 show: true,
             });
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("ComponentsBodies6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("ComponentsBodies6")
     }
 
     pub(super) fn parse_models_data(
@@ -693,10 +676,7 @@ impl AltiumPcb<'_> {
                 };
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Models"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Models")
     }
 
     pub fn map_schematic_net_names(&mut self, schematics: &[std::path::PathBuf]) {
@@ -728,10 +708,7 @@ impl AltiumPcb<'_> {
             self.board.nets.push(net_name);
             self.altium_to_kicad_netcodes.push(netcode);
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Nets6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Nets6")
     }
 
     pub(super) fn parse_rules6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
@@ -781,10 +758,7 @@ impl AltiumPcb<'_> {
         for message in messages {
             self.report(message, Severity::Info);
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("Rules6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("Rules6")
     }
 
     pub(super) fn parse_board_regions_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
@@ -792,18 +766,12 @@ impl AltiumPcb<'_> {
             ARegion6::read(reader, false, &mut self.log)?;
             self.drain_log();
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("BoardRegions"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("BoardRegions")
     }
 
     pub(super) fn parse_wide_strings6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
         self.unicode_strings = reader.read_wide_string_table();
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("WideStrings6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("WideStrings6")
     }
 
     pub(super) fn parse_smart_unions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
@@ -813,19 +781,13 @@ impl AltiumPcb<'_> {
                 self.tuning_unions.push(elem);
             }
         }
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("SmartUnions6"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("SmartUnions6")
     }
 
     pub(super) fn parse_union_names_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
         reader.read_u32();
         self.union_names = reader.read_wide_string_table();
-        if reader.get_remaining_bytes() != 0 {
-            return Err(not_fully_parsed("UnionNames"));
-        }
-        Ok(())
+        reader.expect_fully_parsed("UnionNames")
     }
 }
 

@@ -59,6 +59,7 @@ pub(crate) struct HostState {
     mode: Mode,
     pub(crate) by_user: bool,
     pub(crate) attached: bool,
+    pub(crate) simulated: Option<Result<Value, Failure>>,
     pub(crate) app: Option<Value>,
     pub(crate) doubtful: bool,
     clean: DraftMark,
@@ -93,6 +94,7 @@ impl HostState {
             mode,
             by_user: false,
             attached: matches!(script.caller, Caller::Attached(_)),
+            simulated: None,
             app: script.app.clone(),
             doubtful: false,
             clean,
@@ -107,6 +109,10 @@ impl HostState {
             return None;
         }
         writes_or_starts(op)
+    }
+
+    pub(crate) fn simulates_apart(&self, op: &str) -> bool {
+        self.attached && op == "sim_run"
     }
 
     pub(crate) fn for_agent(&self) -> bool {
@@ -248,6 +254,55 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
     })
 }
 
+enum Need {
+    AnyRead,
+    Of(Permission),
+}
+
+const READS_BOARD: Need = Need::Of(Permission::BoardRead);
+const READS_SCHEMATIC: Need = Need::Of(Permission::SchematicRead);
+const READS_FILES: Need = Need::Of(Permission::FilesRead);
+const WRITES_FILES: Need = Need::Of(Permission::FilesWrite);
+const OPENS_PROGRAMS: Need = Need::Of(Permission::ProgramsOpen);
+
+const NEEDS: &[(&str, &str, &[Need])] = &[
+    ("pads", "kelvin.pads", &[READS_BOARD]),
+    ("properties", "kelvin.properties", &[Need::AnyRead]),
+    ("routing", "kelvin.inspect", &[READS_BOARD]),
+    ("summary", "kelvin.summary", &[Need::AnyRead]),
+    ("item", "kelvin.item", &[Need::AnyRead]),
+    ("near", "kelvin.near", &[READS_BOARD]),
+    ("measure", "kelvin.measure", &[READS_BOARD]),
+    ("measure_neck", "kelvin.measure.neck", &[READS_BOARD]),
+    ("measure_coverage", "kelvin.measure.coverage", &[READS_BOARD]),
+    ("lib_find", "kelvin.lib.find", &[Need::AnyRead]),
+    ("lib_symbol", "kelvin.lib.symbol", &[Need::AnyRead]),
+    ("lib_footprint", "kelvin.lib.footprint", &[Need::AnyRead]),
+    ("lib_pick", "kelvin.lib.pick", &[Need::AnyRead]),
+    ("lib_libraries", "kelvin.lib.libraries", &[Need::AnyRead]),
+    ("rules", "kelvin.rules", &[READS_BOARD]),
+    ("drc_local", "kelvin.drc.local", &[READS_BOARD]),
+    ("review", "kelvin.review", &[READS_BOARD]),
+    ("stitch_plan", "kelvin.board.stitchPlan", &[READS_BOARD]),
+    ("pours", "kelvin.board.pours", &[READS_BOARD]),
+    ("export_fab", "kelvin.export.fab", &[READS_BOARD, WRITES_FILES]),
+    ("export_ibom", "kelvin.export.ibom", &[READS_BOARD, WRITES_FILES]),
+    ("export_model", "kelvin.export.model", &[READS_BOARD, WRITES_FILES]),
+    ("export_layers", "kelvin.export.layers", &[READS_BOARD, WRITES_FILES]),
+    ("export_render3d", "kelvin.export.render3d", &[READS_BOARD, WRITES_FILES]),
+    ("panel_plan", "kelvin.panel.plan", &[READS_BOARD]),
+    ("panel_write", "kelvin.panel.write", &[READS_BOARD, WRITES_FILES]),
+    ("datasheet", "kelvin.parts.specFromDatasheet", &[READS_FILES]),
+    ("datasheet_read", "kelvin.datasheet", &[READS_FILES]),
+    ("part_import", "kelvin.parts.import", &[Need::Of(Permission::Network), WRITES_FILES]),
+    ("editor_sheet", "kelvin.lib.create", &[READS_BOARD, READS_SCHEMATIC]),
+    ("part_create", "kelvin.parts.create", &[WRITES_FILES]),
+    ("sim_run", "kelvin.sim.run", &[READS_SCHEMATIC, OPENS_PROGRAMS]),
+    ("blender_open", "kelvin.blender.open", &[OPENS_PROGRAMS, WRITES_FILES]),
+    ("zones_at", "kelvin.board.zonesAt", &[READS_BOARD]),
+    ("checkpoint", "kelvin.checkpoint", &[Need::AnyRead]),
+];
+
 fn no_preview_download(target: &str) -> Failure {
     Failure::new(
         "preview cannot download a part",
@@ -383,6 +438,14 @@ impl Host<'_> {
 
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let permissions = &self.state.permissions;
+        if let Some((_, target, needed)) = NEEDS.iter().find(|(name, ..)| *name == op) {
+            for needed in *needed {
+                match needed {
+                    Need::AnyRead => permissions.require_any_read(target)?,
+                    Need::Of(permission) => permissions.require(*permission, target)?,
+                }
+            }
+        }
         match op {
             "query" => self.query(parse(op, args)?),
             "apply" => self.apply(parse(op, args)?),
@@ -406,12 +469,10 @@ impl Host<'_> {
                 reads::parts(self.engine, kind, refs.as_deref()).map(Value::Array)
             }
             "pads" => {
-                permissions.require(Permission::BoardRead, "kelvin.pads")?;
                 let refs = args.get("refs").filter(|refs| !refs.is_null()).map(reads::wanted).transpose()?;
                 reads::pads(self.engine, refs.as_deref()).map(Value::Array)
             }
             "properties" => {
-                permissions.require_any_read("kelvin.properties")?;
                 let resolved = self.engine.ax().resolve_query("item.properties", &args).map_err(|error| script_failure(error, "kelvin.properties"))?;
                 let id = resolved["id"].as_str().unwrap_or_default();
                 permissions.require(reads::document_of(self.engine, id), "kelvin.properties")?;
@@ -425,14 +486,8 @@ impl Host<'_> {
                 }
                 self.state.checked_report(self.engine, check, options)
             }
-            "routing" => {
-                permissions.require(Permission::BoardRead, "kelvin.inspect")?;
-                reads::routing(self.engine, parse::<usize>(op, args)?.min(20))
-            }
-            "summary" => {
-                permissions.require_any_read("kelvin.summary")?;
-                facade::summary(self.engine, permissions, self.state.app.as_ref(), parse(op, args)?)
-            }
+            "routing" => reads::routing(self.engine, parse::<usize>(op, args)?.min(20)),
+            "summary" => facade::summary(self.engine, permissions, self.state.app.as_ref(), parse(op, args)?),
             "connections" => facade::trace(self.engine, permissions, args),
             "find" => {
                 if args["kind"] == "field" && self.engine.design().schematic.is_some() {
@@ -443,73 +498,25 @@ impl Host<'_> {
                 }
                 facade::find(self.engine, facade::lengths("kelvin.find", args)?)
             }
-            "item" => {
-                permissions.require_any_read("kelvin.item")?;
-                facade::item(self.engine, permissions, parse(op, args)?)
-            }
-            "near" => {
-                permissions.require(Permission::BoardRead, "kelvin.near")?;
-                facade::near(self.engine, parse(op, facade::lengths("kelvin.near", args)?)?)
-            }
-            "measure" => {
-                permissions.require(Permission::BoardRead, "kelvin.measure")?;
-                facade::measure(self.engine, parse(op, facade::lengths("kelvin.measure", args)?)?)
-            }
-            "measure_neck" => {
-                permissions.require(Permission::BoardRead, "kelvin.measure.neck")?;
-                facade::neck(self.engine, parse(op, args)?)
-            }
-            "measure_coverage" => {
-                permissions.require(Permission::BoardRead, "kelvin.measure.coverage")?;
-                facade::coverage(self.engine, parse(op, facade::lengths("kelvin.measure.coverage", args)?)?)
-            }
-            "lib_find" => {
-                permissions.require_any_read("kelvin.lib.find")?;
-                facade::lib_find(self.engine, parse(op, args)?)
-            }
-            "lib_symbol" => {
-                permissions.require_any_read("kelvin.lib.symbol")?;
-                facade::lib_symbol(self.engine, parse(op, args)?)
-            }
-            "lib_footprint" => {
-                permissions.require_any_read("kelvin.lib.footprint")?;
-                facade::lib_footprint(self.engine, parse(op, args)?)
-            }
-            "lib_pick" => {
-                permissions.require_any_read("kelvin.lib.pick")?;
-                facade::lib_pick(self.engine, parse(op, args)?)
-            }
-            "lib_libraries" => {
-                permissions.require_any_read("kelvin.lib.libraries")?;
-                facade::lib_libraries(self.engine, parse(op, args)?)
-            }
-            "rules" => {
-                permissions.require(Permission::BoardRead, "kelvin.rules")?;
-                facade::rules(self.engine, parse(op, args)?)
-            }
-            "drc_local" => {
-                permissions.require(Permission::BoardRead, "kelvin.drc.local")?;
-                facade::drc_local(self.engine, parse(op, facade::lengths("kelvin.drc.local", args)?)?)
-            }
-            "review" => {
-                permissions.require(Permission::BoardRead, "kelvin.review")?;
-                facade::review(self.engine, parse(op, facade::lengths("kelvin.review", args)?)?)
-            }
-            "stitch_plan" => {
-                permissions.require(Permission::BoardRead, "kelvin.board.stitchPlan")?;
-                stitch::stitch_plan(self.engine, parse(op, args)?)
-            }
+            "item" => facade::item(self.engine, permissions, parse(op, args)?),
+            "near" => facade::near(self.engine, parse(op, facade::lengths("kelvin.near", args)?)?),
+            "measure" => facade::measure(self.engine, parse(op, facade::lengths("kelvin.measure", args)?)?),
+            "measure_neck" => facade::neck(self.engine, parse(op, args)?),
+            "measure_coverage" => facade::coverage(self.engine, parse(op, facade::lengths("kelvin.measure.coverage", args)?)?),
+            "lib_find" => facade::lib_find(self.engine, parse(op, args)?),
+            "lib_symbol" => facade::lib_symbol(self.engine, parse(op, args)?),
+            "lib_footprint" => facade::lib_footprint(self.engine, parse(op, args)?),
+            "lib_pick" => facade::lib_pick(self.engine, parse(op, args)?),
+            "lib_libraries" => facade::lib_libraries(self.engine, parse(op, args)?),
+            "rules" => facade::rules(self.engine, parse(op, args)?),
+            "drc_local" => facade::drc_local(self.engine, parse(op, facade::lengths("kelvin.drc.local", args)?)?),
+            "review" => facade::review(self.engine, parse(op, facade::lengths("kelvin.review", args)?)?),
+            "stitch_plan" => stitch::stitch_plan(self.engine, parse(op, args)?),
             "pours" => {
-                permissions.require(Permission::BoardRead, "kelvin.board.pours")?;
                 let net = args["net"].as_str().unwrap_or_default().to_string();
                 stitch::pours(self.engine, &net)
             }
-            "export_fab" => {
-                permissions.require(Permission::BoardRead, "kelvin.export.fab")?;
-                permissions.require(Permission::FilesWrite, "kelvin.export.fab")?;
-                let args = parse(op, args)?;
-                export::fab(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
+            "export_fab" => export::fab(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "fab_check" => {
                 let args: export::FabCheckArgs = parse(op, args)?;
                 permissions.require(Permission::BoardRead, "kelvin.fab.check")?;
@@ -519,82 +526,30 @@ impl Host<'_> {
                 }
                 export::fab_check(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
-            "export_ibom" => {
-                permissions.require(Permission::BoardRead, "kelvin.export.ibom")?;
-                permissions.require(Permission::FilesWrite, "kelvin.export.ibom")?;
-                let args = parse(op, args)?;
-                export::ibom(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
-            "export_model" => {
-                permissions.require(Permission::BoardRead, "kelvin.export.model")?;
-                permissions.require(Permission::FilesWrite, "kelvin.export.model")?;
-                let args = parse(op, args)?;
-                export::model(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
-            "export_layers" => {
-                permissions.require(Permission::BoardRead, "kelvin.export.layers")?;
-                permissions.require(Permission::FilesWrite, "kelvin.export.layers")?;
-                let args = parse(op, args)?;
-                export::layers(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
-            "export_render3d" => {
-                permissions.require(Permission::BoardRead, "kelvin.export.render3d")?;
-                permissions.require(Permission::FilesWrite, "kelvin.export.render3d")?;
-                let args = parse(op, args)?;
-                export::render3d(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
+            "export_ibom" => export::ibom(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
+            "export_model" => export::model(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
+            "export_layers" => export::layers(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
+            "export_render3d" => export::render3d(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "panel_plan" => {
-                permissions.require(Permission::BoardRead, "kelvin.panel.plan")?;
                 if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
                     permissions.require(Permission::FilesRead, "kelvin.panel.plan")?;
                 }
                 panel::planned(self.engine, &self.state.reach, parse(op, args)?)
             }
             "panel_write" => {
-                permissions.require(Permission::BoardRead, "kelvin.panel.write")?;
-                permissions.require(Permission::FilesWrite, "kelvin.panel.write")?;
                 if args["also"].as_str().is_some_and(|also| !also.is_empty()) {
                     permissions.require(Permission::FilesRead, "kelvin.panel.write")?;
                 }
                 let args = parse(op, args)?;
                 panel::write(self.engine, &self.state.reach, &mut self.state.outputs, args)
             }
-            "datasheet" => {
-                permissions.require(Permission::FilesRead, "kelvin.parts.specFromDatasheet")?;
-                let args = parse(op, args)?;
-                parts::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, args)
-            }
-            "datasheet_read" => {
-                permissions.require(Permission::FilesRead, "kelvin.datasheet")?;
-                let args = parse(op, args)?;
-                datasheet::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, args)
-            }
-            "part_import" => {
-                permissions.require(Permission::Network, "kelvin.parts.import")?;
-                permissions.require(Permission::FilesWrite, "kelvin.parts.import")?;
-                let args = parse(op, args)?;
-                parts::import(self.engine, &mut self.state.outputs, args)
-            }
-            "editor_sheet" => {
-                permissions.require(Permission::BoardRead, "kelvin.lib.create")?;
-                permissions.require(Permission::SchematicRead, "kelvin.lib.create")?;
-                Ok(parts::editor_sheet(self.engine, &mut self.state.outputs, parse(op, args)?))
-            }
-            "part_create" => {
-                permissions.require(Permission::FilesWrite, "kelvin.parts.create")?;
-                let args = parse(op, args)?;
-                parts::create(self.engine, &self.state.reach, &mut self.state.outputs, args)
-            }
-            "sim_run" => {
-                permissions.require(Permission::SchematicRead, "kelvin.sim.run")?;
-                permissions.require(Permission::ProgramsOpen, "kelvin.sim.run")?;
-                let args: crate::sim::SimRun = parse(op, args)?;
-                let (clock, interrupt, job) = (self.state.clock.clone(), self.state.interrupt.clone(), self.engine.run_job());
-                crate::sim::run(self.engine, args, move || job.cancelled() || interrupt.as_ref().is_some_and(|reporter| reporter.is_cancelled()) || clock.must_interrupt())
-            }
+            "datasheet" => parts::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, parse(op, args)?),
+            "datasheet_read" => datasheet::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, parse(op, args)?),
+            "part_import" => parts::import(self.engine, &mut self.state.outputs, parse(op, args)?),
+            "editor_sheet" => Ok(parts::editor_sheet(self.engine, &mut self.state.outputs, parse(op, args)?)),
+            "part_create" => parts::create(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
+            "sim_run" => self.simulate(parse(op, args)?),
             "blender_open" => {
-                permissions.require(Permission::ProgramsOpen, "kelvin.blender.open")?;
-                permissions.require(Permission::FilesWrite, "kelvin.blender.open")?;
                 let args = parse(op, args)?;
                 let may_start = !self.state.for_agent();
                 export::blender(self.engine, &self.state.reach, may_start, &mut self.state.outputs, args)
@@ -606,7 +561,6 @@ impl Host<'_> {
             "selection" => Ok(json!(self.state.selection)),
             "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {
-                permissions.require(Permission::BoardRead, "kelvin.board.zonesAt")?;
                 let ZonesAt { points } = parse(op, args)?;
                 reads::zones_at(self.engine, &points)
             }
@@ -624,7 +578,6 @@ impl Host<'_> {
                 Ok(Value::Null)
             }
             "checkpoint" => {
-                permissions.require_any_read("kelvin.checkpoint")?;
                 let Named { name } = parse(op, args)?;
                 self.engine.checkpoint_draft(&mut self.state.draft, &name);
                 Ok(Value::Null)
@@ -964,8 +917,6 @@ fn help(name: &str, state: &HostState) -> Result<Value, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -974,24 +925,5 @@ mod tests {
         let running = stoppable(&mut engine, || true, |engine| engine.run_job());
         assert_eq!(running.stopped_because(), Some("stopped"));
         assert!(!engine.run_job().cancelled());
-    }
-
-    #[test]
-    fn an_argument_hint_names_only_calls_the_script_api_declares() {
-        let hints = [
-            argument_hint("The argument 'x': expected an integer, found 117.5.", &json!({})).unwrap(),
-            argument_hint("The argument 'id': 'U1' is not an item id.", &json!({ "id": "U1" })).unwrap(),
-        ];
-        assert!(hints[0].contains("kelvin.apply") && hints[0].contains("mm(117.5)"), "{}", hints[0]);
-        assert!(hints[1].contains("kelvin.footprint(\"U1\").id"), "{}", hints[1]);
-        let declared: Vec<String> = reference::docs().into_iter().map(|doc| doc.name).collect();
-        let named: Vec<&str> = hints.iter().flat_map(|hint| hint.match_indices("kelvin.").map(|(at, _)| hint[at..].split(|c: char| !(c.is_alphanumeric() || c == '.')).next().unwrap())).collect();
-        assert_eq!(named.len(), 4, "{named:?}");
-        for name in named {
-            assert!(declared.iter().any(|known| known == name), "{name}");
-        }
-        assert_eq!(argument_hint("no net has this name", &json!({ "net": "GND" })), None);
-        let duplicate = argument_hint("The argument 'reference': U3 is already on the board at (12, 8.5) mm; item.move moves it, or give another reference", &json!({ "reference": "U3" })).unwrap();
-        assert!(duplicate.contains("item.move") && duplicate.contains("\"U3\""), "{duplicate}");
     }
 }

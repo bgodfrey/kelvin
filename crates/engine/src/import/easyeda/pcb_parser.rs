@@ -36,7 +36,7 @@ use super::IoError;
 
 pub(super) const DIRECT_MODEL_UUID_KEY: &str = "JLC_3DModel";
 pub(super) const MODEL_SIZE_KEY: &str = "JLC_3D_Size";
-pub(super) const DEFAULT_COURTYARD_WIDTH_MM: f64 = 0.05;
+const DEFAULT_COURTYARD_WIDTH_MM: f64 = 0.05;
 
 pub(super) fn shape_join_distance() -> i32 {
     mm_to_iu(1.5)
@@ -633,39 +633,7 @@ impl PcbParser {
             board_copy = parent.as_ref().map(|board| Board { nets: board.nets.clone(), ..Board::default() });
         }
 
-        let edge_indices: Vec<usize> = footprint
-            .drawings
-            .iter()
-            .enumerate()
-            .filter(|(_, drawing)| matches!(drawing, Drawing::Shape(shape) if shape.layer_set().contains(EDGE_CUTS)))
-            .map(|(index, _)| index)
-            .collect();
-        connect_drawing_shapes(&mut footprint.drawings, &edge_indices);
-
-        if !footprint_is_on_layer(&footprint, F_CRTYD) {
-            let board = board_copy.unwrap_or_default();
-            let mut bbox = footprint_layer_bbox(&board, &footprint, Lset::of(&[F_CU, F_FAB, F_PASTE, F_MASK, EDGE_CUTS]), max_error);
-            bbox.inflate_by(mm_to_iu(0.25));
-            let mut shape = new_shape(ShapeType::Rectangle);
-            shape.base.stroke.width = mm_to_iu(DEFAULT_COURTYARD_WIDTH_MM);
-            shape.set_layer(F_CRTYD);
-            shape.base.start = bbox.origin();
-            shape.base.end = bbox.end();
-            footprint.drawings.push(Drawing::Shape(shape));
-        }
-
-        let has_fab_ref = footprint.drawings.iter().any(|drawing| match drawing {
-            Drawing::Text(text) => text.layer == F_FAB && text.base.text == "${REFERENCE}",
-            _ => false,
-        });
-        if !has_fab_ref {
-            let mut ref_text = Text::new_in_footprint(footprint.pos, footprint.layer);
-            ref_text.layer = F_FAB;
-            ref_text.base.set_text_size(V2::new(mm_to_iu(0.5), mm_to_iu(0.5)));
-            ref_text.base.stroke_width = mm_to_iu(0.1);
-            ref_text.base.text = "${REFERENCE}".to_string();
-            footprint.drawings.push(Drawing::Text(Box::new(ref_text)));
-        }
+        add_courtyard_and_reference(&mut footprint, &board_copy.unwrap_or_default(), max_error);
         Ok(footprint)
     }
 
@@ -687,6 +655,41 @@ impl PcbParser {
             .collect();
         connect_drawing_shapes(&mut board.drawings, &edge_indices);
         Ok(())
+    }
+}
+
+pub fn add_courtyard_and_reference(footprint: &mut Footprint, board: &Board, max_error: i32) {
+    let edge_indices: Vec<usize> = footprint
+        .drawings
+        .iter()
+        .enumerate()
+        .filter(|(_, drawing)| matches!(drawing, Drawing::Shape(shape) if shape.layer_set().contains(EDGE_CUTS)))
+        .map(|(index, _)| index)
+        .collect();
+    connect_drawing_shapes(&mut footprint.drawings, &edge_indices);
+
+    if !footprint_is_on_layer(footprint, F_CRTYD) {
+        let mut bbox = footprint_layer_bbox(board, footprint, Lset::of(&[F_CU, F_FAB, F_PASTE, F_MASK, EDGE_CUTS]), max_error);
+        bbox.inflate_by(mm_to_iu(0.25));
+        let mut shape = new_shape(ShapeType::Rectangle);
+        shape.base.stroke.width = mm_to_iu(DEFAULT_COURTYARD_WIDTH_MM);
+        shape.set_layer(F_CRTYD);
+        shape.base.start = bbox.origin();
+        shape.base.end = bbox.end();
+        footprint.drawings.push(Drawing::Shape(shape));
+    }
+
+    let has_fab_ref = footprint.drawings.iter().any(|drawing| match drawing {
+        Drawing::Text(text) => text.layer == F_FAB && text.base.text == "${REFERENCE}",
+        _ => false,
+    });
+    if !has_fab_ref {
+        let mut ref_text = Text::new_in_footprint(footprint.pos, footprint.layer);
+        ref_text.layer = F_FAB;
+        ref_text.base.set_text_size(V2::new(mm_to_iu(0.5), mm_to_iu(0.5)));
+        ref_text.base.stroke_width = mm_to_iu(0.1);
+        ref_text.base.text = "${REFERENCE}".to_string();
+        footprint.drawings.push(Drawing::Text(Box::new(ref_text)));
     }
 }
 

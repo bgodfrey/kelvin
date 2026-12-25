@@ -495,14 +495,9 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         key: "footprint-assignment",
         scrim: "footprint-assignment-scrim",
         content: "footprint-assignment-content",
-        role: "dialog",
-        title: TITLE.to_owned(),
-        subject: None,
         width,
         height_hint: Some(HEIGHT - space::HEADER_H - space::DIALOG_FOOTER_H),
-        top: None,
-        click_outside: false,
-        close: Some(State::fp_close),
+        ..crate::dialogs::sheet_spec(TITLE, State::fp_close)
     };
     let assigned = a.model.netlist.components.len() - a.unassigned();
     let line = match (a.ask, &a.message) {

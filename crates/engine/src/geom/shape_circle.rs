@@ -20,10 +20,6 @@ impl ShapeCircle {
         ShapeCircle { circle: Circle::new(center, radius) }
     }
 
-    pub const fn from_circle(circle: Circle) -> ShapeCircle {
-        ShapeCircle { circle }
-    }
-
     pub fn bbox(&self, clearance: i32) -> Box2I {
         let rc = V2::new(self.circle.radius + clearance, self.circle.radius + clearance);
         Box2I::from_size(self.circle.center - rc, rc * 2)

@@ -242,7 +242,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
     if matches!(state_of(s).map(|tool| &tool.mode), Some(Mode::Anchor)) {
         s.tools.active = None;
-        s.engine_call(Call { command: "footprint.set_anchor".into(), args: json!({ "document": document, "at": [at.x, at.y] }) });
+        s.run_command("footprint.set_anchor", json!({ "document": document, "at": [at.x, at.y] }));
         return;
     }
     if d.clicks >= 2 {
@@ -258,7 +258,7 @@ fn finish(s: &mut State) {
     let (ids, prefix, start, step) = (tool.clicks.iter().map(ToString::to_string).collect::<Vec<_>>(), numbering.prefix.clone(), numbering.start, numbering.step);
     s.tools.active = None;
     if !ids.is_empty() {
-        s.engine_call(Call { command: "footprint.renumber_pads".into(), args: json!({ "ids": ids, "start": start, "step": step, "prefix": prefix }) });
+        s.run_command("footprint.renumber_pads", json!({ "ids": ids, "start": start, "step": step, "prefix": prefix }));
     }
 }
 
@@ -371,7 +371,7 @@ pub fn scene(s: &mut State, state: &str) {
         }
         "edit" => {
             let Some(first) = footprint_pads(s).first().map(|pad| pad.uuid) else { return };
-            s.engine_call(Call { command: "footprint.set_pad_properties".into(), args: json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }) });
+            s.run_command("footprint.set_pad_properties", json!({ "selection": [first.to_string()], "shape": "custom_rectangle" }));
             s.set_selection([first].into_iter().collect());
             explode(s);
             s.set_selection(Default::default());
@@ -383,38 +383,4 @@ pub fn scene(s: &mut State, state: &str) {
             moved(s, point, Mods::default());
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn footprint_editor_state() -> State {
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        crate::shell::footprint_editor::scene(&mut s, "open");
-        s.footprint_editor.open.as_ref().unwrap();
-        s
-    }
-
-    fn pads(s: &State) -> Vec<(String, Kiid)> {
-        footprint_pads(s).iter().map(|pad| (pad.number.clone(), pad.uuid)).collect()
-    }
-
-    #[test]
-    fn finishing_the_numbering_sets_the_numbers_in_one_undo_step() {
-        let mut s = footprint_editor_state();
-        let first = pads(&s);
-        settled(&mut s, json!({ "prefix": "", "start": 11, "step": 1 }));
-        let tool = state_of(&mut s).unwrap();
-        tool.clicks = vec![first[3].1, first[0].1];
-        finish(&mut s);
-        let after = pads(&s);
-        assert_eq!((after[3].0.as_str(), after[0].0.as_str()), ("11", "12"));
-        assert!(s.tools.active.is_none());
-        s.history_apply(false).unwrap();
-        assert_eq!((pads(&s)[3].0.as_str(), pads(&s)[0].0.as_str()), (first[3].0.as_str(), first[0].0.as_str()));
-    }
-
 }

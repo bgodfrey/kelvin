@@ -209,44 +209,6 @@ pub(crate) fn load(board_file: &Path) -> Option<(Board, V2, V2)> {
     Some((board, lo, hi))
 }
 
-pub struct Canvas {
-    pub size: [u32; 2],
-    pub rgba: Vec<u8>,
-}
-
-pub fn canvases(board_file: &Path, palettes: &[Palette], size: [u32; 2], margin: u32) -> Option<Vec<Canvas>> {
-    let (board, lo, hi) = load(board_file)?;
-    let inputs = Inputs::default();
-    let span = [(f64::from(hi.x) - f64::from(lo.x)).max(1.0), (f64::from(hi.y) - f64::from(lo.y)).max(1.0)];
-    let fine = [size[0] * SUPER, size[1] * SUPER];
-    let room = fine.map(|side| f64::from(side.saturating_sub(2 * margin * SUPER).max(1)));
-    let pixels_per_nm = (room[0] / span[0]).min(room[1] / span[1]);
-    let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm };
-    let one = |palette: &Palette| {
-        let hidden = [LAYER_RATSNEST, LAYER_GRID, LAYER_GRID_AXES, LAYER_ANCHOR, LAYER_DRAWINGSHEET, LAYER_PAGE_LIMITS, LAYER_CURSOR, LAYER_POINTS];
-        let layers = [F_CU, B_CU, F_SILKS, EDGE_CUTS].map(PcbLayerId);
-        let options = ViewOptions {
-            palette: *palette,
-            display: DisplayOptions { net_names: 0, pad_numbers: false, show_page_limits: false, ..DisplayOptions::default() },
-            visibility: Visibility { layers: Lset::of(&layers), hidden_elements: hidden.into_iter().collect() },
-            active_layer: F_CU,
-            ..ViewOptions::default()
-        };
-        let fine_pixels = render_rgba(&BoardScene::build(&board, &inputs, options, pixels_per_nm).scene, &camera, (fine[0], fine[1]));
-        let mut rgba = Vec::with_capacity((size[0] * size[1] * 4) as usize);
-        for y in 0..size[1] {
-            for x in 0..size[0] {
-                for channel in 0..4 {
-                    let sum: u32 = (0..SUPER * SUPER).map(|n| u32::from(fine_pixels[(((y * SUPER + n / SUPER) * fine[0] + x * SUPER + n % SUPER) * 4 + channel) as usize])).sum();
-                    rgba.push((sum / (SUPER * SUPER)) as u8);
-                }
-            }
-        }
-        Canvas { size, rgba }
-    };
-    Some(palettes.iter().map(one).collect())
-}
-
 #[cfg(test)]
 pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
     type Key = (std::path::PathBuf, Option<(u64, std::time::SystemTime)>, [u32; 3]);

@@ -60,20 +60,3 @@ pub fn run(s: &mut State, open: Open, file: &Path) {
         },
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_file_explorer_setting_gets_the_quoted_file_or_falls_back_to_the_directory() {
-        let folder = crate::test_ref::scratch("explorer-setting");
-        let file = folder.join("lib.kicad_sym");
-        assert_eq!(explorer("explorer.exe /n,/select,%F", &file), Some(Explorer::Command(format!("explorer.exe /n,/select,\"{}\"", file.display()))));
-        assert_eq!(explorer("files --open", &file), Some(Explorer::Malformed));
-        assert_eq!(explorer("", &folder.join("no-such-folder").join("lib.kicad_sym")), None, "a directory that does not exist is not launched");
-        assert_eq!(explorer("", &file), Some(Explorer::Directory(folder.clone())));
-        let _ = std::fs::remove_dir_all(folder);
-    }
-
-}

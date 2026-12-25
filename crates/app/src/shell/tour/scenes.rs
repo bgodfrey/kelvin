@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::super::workspace::{self, split};
@@ -30,10 +29,10 @@ pub(in crate::shell) fn origin(s: &mut State) {
     workspace::activate(s, 2);
     s.set_view(View::Board);
     split::toggle(s);
-    let footprints: Vec<_> = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board.footprints.iter().map(|footprint| footprint.uuid).collect()).unwrap_or_default();
+    let footprints: Vec<_> = s.board().map(|board| board.footprints.iter().map(|footprint| footprint.uuid).collect()).unwrap_or_default();
     if let [first, second, ..] = footprints[..] {
         s.set_selection(HashSet::from([first]));
-        s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [second.to_string()] }) });
+        s.run_command("item.delete", json!({ "ids": [second.to_string()] }));
     }
     dock::toggle_checks(s);
 }

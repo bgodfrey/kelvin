@@ -98,11 +98,7 @@ fn output(i: &CoaxInput, z0: f64, angle: f64, d_in: f64, d_out: f64, length: f64
         }
     }
 
-    let (hi, lo) = if synthesis.is_some() {
-        (Status::Warning, Status::Error)
-    } else {
-        (Status::Error, Status::Warning)
-    };
+    let (hi, lo) = output_input_levels(synthesis.is_some());
     let crossed = d_in > d_out;
     let diameter = |name, bad: bool, selected: bool| match synthesis {
         None => param(name, bad || crossed, Status::Warning),

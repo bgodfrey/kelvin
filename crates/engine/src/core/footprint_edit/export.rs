@@ -13,7 +13,7 @@ use crate::pcb::text::FieldId;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::design::{DocId, Item};
+use super::super::pcb_delete::modify_footprint;
 use super::super::pcb_edit::reset_uuids;
 use super::super::pcb_item::{BoardItem, move_zone};
 use super::super::pcb_transform::{FlipContext, footprint_for_library};
@@ -80,10 +80,8 @@ fn export_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     }
     if args.bool("relink") {
         for id in relinked {
-            commit.modify(DocId::Board, id, |item| {
-                if let Item::Board(BoardItem::Footprint(footprint)) = item {
-                    footprint.fpid.library = nickname.to_string();
-                }
+            modify_footprint(commit, id, |footprint| {
+                footprint.fpid.library = nickname.to_string();
             })?;
         }
     }

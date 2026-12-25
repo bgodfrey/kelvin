@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 
 use crate::geom::stl_sort;
 
@@ -580,9 +581,37 @@ impl ConnectivityAlgo {
         clusters
     }
 
+    #[cfg(test)]
     pub fn search_clean_clusters(&self, board: &Board, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<CnCluster> {
         assert!(!self.list.is_dirty(), "a shared cluster search needs searched connections");
         self.collect_clusters(board, mode, exclude_zones, single_net, &mut self.next_cluster_serial.clone())
+    }
+
+    pub fn clean_cluster_parents(&self, item: ItemRef, mode: ClusterSearchMode, exclude_zones: bool, single_net: i32) -> Vec<ItemRef> {
+        assert!(!self.list.is_dirty(), "a shared cluster search needs searched connections");
+        let within_any_net = mode != ClusterSearchMode::Propagate;
+        let items = &self.list.items;
+        let walkable = |id: ItemId| items[id].valid() && !(exclude_zones && items[id].kicad_type == PCB_ZONE_T);
+        let mut queue: Vec<ItemId> = self
+            .item_entry(item)
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let net = items[id].net();
+                walkable(id) && !(within_any_net && net <= 0) && !(single_net >= 0 && net != single_net)
+            })
+            .collect();
+        let mut seen: FxHashSet<ItemId> = queue.iter().copied().collect();
+        let mut at = 0;
+        while let Some(&current) = queue.get(at) {
+            at += 1;
+            for &next in items[current].connected_items() {
+                if walkable(next) && !(within_any_net && items[next].net() != items[current].net()) && seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        queue.into_iter().map(|id| items[id].parent).collect()
     }
 
     fn collect_clusters(
@@ -659,10 +688,7 @@ impl ConnectivityAlgo {
             })
             .collect();
         *serial += roots.len() as u64;
-        let mut order: Vec<usize> = (0..clusters.len()).collect();
-        stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
-        let mut slots: Vec<Option<CnCluster>> = clusters.into_iter().map(Some).collect();
-        order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
+        in_net_order(clusters)
     }
 
     pub fn unsettle(&mut self) {
@@ -779,10 +805,7 @@ impl ConnectivityAlgo {
             })
             .collect();
         self.next_cluster_serial += roots.len() as u64;
-        let mut order: Vec<usize> = (0..clusters.len()).collect();
-        stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
-        let mut slots: Vec<Option<CnCluster>> = clusters.into_iter().map(Some).collect();
-        order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
+        in_net_order(clusters)
     }
 
     fn propagate_connections(&mut self, board: &mut impl NetTarget) {
@@ -941,4 +964,11 @@ fn check_zone_zone_connection(a: &CnItem, b: &CnItem) -> bool {
         }
     }
     false
+}
+
+fn in_net_order(clusters: Vec<CnCluster>) -> Vec<CnCluster> {
+    let mut order: Vec<usize> = (0..clusters.len()).collect();
+    stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
+    let mut slots: Vec<Option<CnCluster>> = clusters.into_iter().map(Some).collect();
+    order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
 }

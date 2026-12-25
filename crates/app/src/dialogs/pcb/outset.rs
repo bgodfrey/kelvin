@@ -8,7 +8,7 @@ use super::LENGTH;
 use kelvin_engine::core::pcb_draw::line_thickness;
 use kelvin_engine::pcb::layer::PcbLayerId;
 
-use crate::dialogs::{Button, Control, Dialog, Picker, Values, no_close, no_load, title_key, unchanged, on};
+use crate::dialogs::{Button, Control, Dialog, Picker, Values, on};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -34,8 +34,6 @@ static CONTROLS: [Control; 9] = [
 static BUTTONS: [Button; 1] = [Button { label: "Layer Default", press: layer_default }];
 
 pub static OUTSET: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Outset Items",
     command: "board_item.outset",
     controls: &CONTROLS,
@@ -47,16 +45,11 @@ pub static OUTSET: Dialog = Dialog {
         ("delete_source_items", "delete_source"),
     ],
     shown,
-    changed: unchanged,
-    key: title_key,
     check,
     apply: "Outset",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
-    load: no_load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {

@@ -5,10 +5,9 @@ use std::path::Path;
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
 use serde_json::{Value, json};
 
-use super::palette::form::{ExportSpec, Form, JobOption, JobSpec, Runner, Task};
+use super::palette::form::{ExportSpec, JobOption, JobSpec, Runner, Task};
 use super::plot;
 use super::State;
-use crate::shell::feedback::Kind;
 
 const ARGS: [ArgDef; 4] = [
     ArgDef::new("plot_drawing_sheet", ArgKind::Bool, "").default("true"),
@@ -58,12 +57,8 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
 
 impl State {
     pub(super) fn print_schematic(&mut self) {
-        let Some(form) = Form::of_export(self, &SPEC) else {
-            self.say(Kind::Refusal { near: None }, "Print", "The project has no schematic.");
-            return;
-        };
-        self.ui.palette_open = true;
-        self.palette.form = Some(form);
+        let Some(form) = self.export_form(&SPEC, "Print", "The project has no schematic.") else { return };
+        self.show_form(form);
         super::palette::form::check(self);
     }
 }

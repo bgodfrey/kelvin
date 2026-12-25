@@ -26,21 +26,10 @@ pub fn default_bindings() -> Vec<BoundAction<'static>> {
     ACTIONS.iter().map(BoundAction::new).collect()
 }
 
-pub fn find_by_hot_key<'a, 'b>(
-    bindings: &'b [BoundAction<'a>],
-    scope: ActionScope,
-    hot_key: i32,
-) -> impl Iterator<Item = &'b BoundAction<'a>> {
-    bindings.iter().filter(move |bound| {
-        bound.action.scope == scope && hot_key != 0 && (bound.hot_key == hot_key || bound.hot_key_alt == hot_key)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use super::hotkeys_basic::{MD_CTRL, WXK_F3};
     use super::*;
 
     #[test]
@@ -50,16 +39,5 @@ mod tests {
             assert!(seen.insert(action.name), "{} appears twice", action.name);
             action.get_tool_name();
         }
-    }
-
-    #[test]
-    fn lookup_by_key_within_a_scope() {
-        let bindings = default_bindings();
-        let global: Vec<&str> =
-            find_by_hot_key(&bindings, ActionScope::Global, MD_CTRL + 'S' as i32).map(|b| b.action.name).collect();
-        assert!(global.contains(&"common.Control.save"));
-        assert!(find_by_hot_key(&bindings, ActionScope::Active, MD_CTRL + 'S' as i32).next().is_none());
-        assert!(find_by_hot_key(&bindings, ActionScope::Global, WXK_F3).count() >= 1);
-        assert_eq!(find_by_hot_key(&bindings, ActionScope::Global, 0).count(), 0);
     }
 }

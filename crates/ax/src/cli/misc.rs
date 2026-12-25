@@ -118,9 +118,7 @@ pub fn render() -> Command {
             job.base.set_configured_output_path(&args.output);
             job.filename = args.input.clone();
             job.base.var_overrides = args.define_vars.clone();
-            if let Some(variant) = args.variants.first() {
-                job.variant = variant.clone();
-            }
+            job.variant = args.variant();
             job.appearance_preset = args.string("--preset");
             if job.appearance_preset == LEGACY_PRESET_FLAG {
                 return Err(Failure::new(ERR_ARGS, "Invalid preset"));

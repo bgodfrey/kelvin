@@ -6,9 +6,10 @@ use crate::pcb::board::Board;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
 
+use super::sheet_fixture_tests::{FONT, symbols, write_sheet};
 use super::pcb_tests::call;
 use super::sch_back_annotate_swaps::{UnitCandidate, plan_backannotate_unit_swaps};
-use super::sch_back_annotate_tests::{FONT, SHEET, footprint, messages};
+use super::sch_back_annotate_tests::{SHEET, footprint, messages};
 use super::Engine;
 
 fn candidate(pins: &[&str], nets: &[(&str, &str)]) -> UnitCandidate {
@@ -96,11 +97,7 @@ fn open(name: &str, lib: &str, items: &str, footprints: &[String]) -> Engine {
     let dir = crate::test_ref::scratch(&format!("back-annotate-swaps-{name}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let lib = lib.replace("{FONT}", FONT);
-    std::fs::write(
-        dir.join("t.kicad_sch"),
-        format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") (lib_symbols {lib}) {items} (embedded_fonts no))\n"),
-    )
-    .unwrap();
+    write_sheet(&dir.join("t.kicad_sch"), SHEET, &lib, &items);
     let base = crate::pcb::write_board(&Board::default());
     let board = format!("{} {})\n", base.trim_end().strip_suffix(')').expect("a board file ends with a parenthesis"), footprints.join(" "));
     std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
@@ -115,18 +112,6 @@ fn only_nets(extra: serde_json::Value) -> serde_json::Value {
     let mut args = json!({ "footprints": false, "values": false, "references": false, "attributes": false, "other_fields": false });
     args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     args
-}
-
-fn symbols(engine: &Engine) -> Vec<crate::sch::symbol::Symbol> {
-    engine.design().schematic().screens[0]
-        .screen
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn dual_engine(name: &str) -> Engine {

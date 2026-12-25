@@ -305,15 +305,7 @@ impl Line {
         let mut suffix_cutoff = if use_chain_end { last_arc_pt + 1 } else { last_arc_pt };
 
         if (new_end - new_start).euclidean_norm() <= max_stub_iu {
-            let mut rebuilt = ShapeLineChain::new();
-            rebuilt.set_width(self.line.width());
-            if prefix_cutoff >= 0 {
-                rebuilt.append_chain(&self.line.slice(0, prefix_cutoff));
-            }
-            if suffix_cutoff <= self.line.point_count() - 1 {
-                rebuilt.append_chain(&self.line.slice(suffix_cutoff, self.line.point_count() - 1));
-            }
-            self.line = rebuilt;
+            self.replace_middle(prefix_cutoff, None, suffix_cutoff);
             return;
         }
 
@@ -337,12 +329,18 @@ impl Line {
         let new_mid = calc_arc_mid(new_start, new_end, new_center, true);
         let new_arc = ShapeArc::new(new_start, new_mid, new_end, width);
 
+        self.replace_middle(prefix_cutoff, Some(&new_arc), suffix_cutoff);
+    }
+
+    fn replace_middle(&mut self, prefix_cutoff: i32, arc: Option<&ShapeArc>, suffix_cutoff: i32) {
         let mut rebuilt = ShapeLineChain::new();
         rebuilt.set_width(self.line.width());
         if prefix_cutoff >= 0 {
             rebuilt.append_chain(&self.line.slice(0, prefix_cutoff));
         }
-        rebuilt.append_arc(&new_arc);
+        if let Some(arc) = arc {
+            rebuilt.append_arc(arc);
+        }
         if suffix_cutoff <= self.line.point_count() - 1 {
             rebuilt.append_chain(&self.line.slice(suffix_cutoff, self.line.point_count() - 1));
         }

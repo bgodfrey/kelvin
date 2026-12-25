@@ -99,7 +99,7 @@ impl Sheets {
 impl State {
     pub(in super::super) fn sheet_view(&self) -> Option<(PathBuf, ([f64; 2], f64))> {
         let canvas = &self.canvases[SHEET];
-        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let schematic = self.schematic()?;
         let screen = schematic.hierarchy.get(self.sheets.as_ref()?.current)?.screen;
         (canvas.viewport()[0] > 0.0).then(|| (schematic.screens[screen].file.clone(), canvas.destination()))
     }

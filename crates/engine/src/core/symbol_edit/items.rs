@@ -7,7 +7,7 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::geom::util::ki_round;
 use crate::sch::bounding_box::{field_bbox, lib_pin_bbox, shape_bbox, text_bbox, text_box, text_box_bbox};
-use crate::sch::common::{EdaText, HAlign, VAlign, flip_h, flip_v};
+use crate::sch::common::{EdaText, HAlign, VAlign};
 use crate::sch::field::Field;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::screen::SchItem;
@@ -122,11 +122,11 @@ fn device_text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection)
     let horizontal = is_horizontal(text.angle);
     match direction {
         FlipDirection::LeftRight => {
-            if horizontal { text.h_align = flip_h(text.h_align); } else { text.v_align = flip_v(text.v_align); }
+            if horizontal { text.h_align = text.h_align.flipped(); } else { text.v_align = text.v_align.flipped(); }
             text.pos.x = -(text.pos.x - centre) + centre;
         }
         FlipDirection::TopBottom => {
-            if horizontal { text.v_align = flip_v(text.v_align); } else { text.h_align = flip_h(text.h_align); }
+            if horizontal { text.v_align = text.v_align.flipped(); } else { text.h_align = text.h_align.flipped(); }
             text.pos.y = -(text.pos.y - centre) + centre;
         }
     }

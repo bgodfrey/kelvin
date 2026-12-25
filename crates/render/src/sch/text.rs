@@ -8,8 +8,8 @@ use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::trigo::{get_rotated, rotate_point_around};
 use kelvin_engine::geom::{V2, V2D};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::bounding_box::spin_rotate;
-use kelvin_engine::sch::common::{EdaText, HAlign, VAlign};
+use kelvin_engine::sch::bounding_box::{directive_shape, global_label_outline, text_item};
+use kelvin_engine::sch::common::EdaText;
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::format::mils_to_iu;
 use kelvin_engine::sch::label::{spin_style, Label, LabelKind, LabelShape, SpinStyle};
@@ -24,36 +24,6 @@ use super::gal::{Gal, Prim};
 use super::inputs::ItemState;
 use super::painter::{color4d, ColorKey, Painter};
 use super::settings::DANGLING_SYMBOL_SIZE;
-
-pub fn text_item(text: &EdaText, shown: String) -> TextItem {
-    TextItem {
-        shown_text: shown,
-        draw_pos: text.pos,
-        attributes: TextAttributes {
-            font_name: text.font.clone(),
-            halign: match text.h_align {
-                HAlign::Left => font::HAlign::Left,
-                HAlign::Center => font::HAlign::Center,
-                HAlign::Right => font::HAlign::Right,
-            },
-            valign: match text.v_align {
-                VAlign::Top => font::VAlign::Top,
-                VAlign::Center => font::VAlign::Center,
-                VAlign::Bottom => font::VAlign::Bottom,
-            },
-            angle: Angle::from_degrees(text.angle),
-            line_spacing: text.line_spacing,
-            stroke_width: text.thickness,
-            italic: text.italic,
-            bold: text.bold,
-            underlined: false,
-            mirrored: text.mirrored,
-            multiline: text.multiline,
-            size: text.size,
-            keep_upright: false,
-        },
-    }
-}
 
 pub fn geom_box(b: font::Box2I) -> Box2I {
     Box2I::by_corners(b.pos, V2::new(b.right(), b.bottom()))
@@ -140,7 +110,7 @@ impl Painter<'_> {
     }
 
     fn text_pen_width(text: &EdaText) -> i32 {
-        text_item(text, String::new()).effective_pen_width(0)
+        text_item(text, "").effective_pen_width(0)
     }
 
     fn schematic_text_offset(&self, kind: TextKind, text: &EdaText, shape: LabelShape) -> V2 {
@@ -213,7 +183,7 @@ impl Painter<'_> {
             return;
         }
         let face = self.font(t.text);
-        let mut item_text = text_item(t.text, t.shown.clone());
+        let mut item_text = text_item(t.text, &t.shown);
         item_text.attributes.stroke_width = item_text.effective_pen_width(self.settings.default_pen_width);
         let mut attrs = item_text.attributes.clone();
         let mut gal = self.gal(out, view_layer, item);
@@ -418,7 +388,7 @@ impl Painter<'_> {
                 if transparent {
                     return;
                 }
-                let points: Vec<V2D> = self.directive_shape(label).into_iter().map(V2D::from).collect();
+                let points: Vec<V2D> = directive_shape(label).into_iter().map(V2D::from).collect();
                 let mut gal = self.gal(out, layer, item);
                 gal.is_fill = false;
                 gal.fill_color = color.clone();
@@ -451,7 +421,7 @@ impl Painter<'_> {
 
     fn label_pen_width(&self, label: &Label) -> i32 {
         if label.kind == LabelKind::Directive {
-            text_item(&label.text, String::new()).effective_pen_width(self.schematic.default_line_width)
+            text_item(&label.text, "").effective_pen_width(self.schematic.default_line_width)
         } else {
             Self::text_pen_width(&label.text)
         }
@@ -459,70 +429,9 @@ impl Painter<'_> {
 
     fn global_label_shape(&self, label: &Label) -> Vec<V2> {
         let margin = self.label_box_expansion(&label.text);
-        let half_size = label.text.size.y / 2 + margin;
-        let line_width = Self::text_pen_width(&label.text);
         let shown = self.sheet.text_shown(&label.text.text, Owner::Label(label, self.label_vars(label)));
-        let symb_len = text_box(&text_item(&label.text, shown)).width() as i32 + 2 * margin;
-        let x = symb_len + line_width + 3;
-        let y = half_size + line_width + 3;
-        let mut points = vec![V2::new(0, 0), V2::new(0, -y), V2::new(-x, -y), V2::new(-x, 0), V2::new(-x, y), V2::new(0, y)];
-        let mut x_offset = 0;
-        match label.shape {
-            LabelShape::Input => {
-                x_offset = -half_size;
-                points[0].x += half_size;
-            }
-            LabelShape::Output => points[3].x -= half_size,
-            LabelShape::Bidi | LabelShape::TriState => {
-                x_offset = -half_size;
-                points[0].x += half_size;
-                points[3].x -= half_size;
-            }
-            _ => {}
-        }
-        let spin = spin_style(&label.text);
-        for point in &mut points {
-            point.x += x_offset;
-            *point = spin_rotate(*point, spin) + label.text.pos;
-        }
-        points.push(points[0]);
-        points
-    }
-
-    fn directive_shape(&self, label: &Label) -> Vec<V2> {
-        let symbol = mils_to_iu(20.0);
-        let pin = label.pin_length;
-        let points: Vec<V2> = match label.shape {
-            LabelShape::Dot | LabelShape::Round => {
-                let size = if label.shape == LabelShape::Dot { (f64::from(symbol) * 0.7).round() as i32 } else { symbol };
-                vec![V2::new(0, 0), V2::new(0, pin - size), V2::new(0, pin), V2::new(-symbol, pin), V2::new(0, pin), V2::new(symbol, pin + size)]
-            }
-            LabelShape::Diamond => vec![
-                V2::new(0, 0),
-                V2::new(0, pin - symbol),
-                V2::new(-2 * symbol, pin),
-                V2::new(0, pin + symbol),
-                V2::new(2 * symbol, pin),
-                V2::new(0, pin - symbol),
-                V2::new(0, 0),
-            ],
-            LabelShape::Rectangle => {
-                let size = (f64::from(symbol) * 0.8).round() as i32;
-                vec![
-                    V2::new(0, 0),
-                    V2::new(0, pin - size),
-                    V2::new(-2 * size, pin - size),
-                    V2::new(-2 * size, pin + size),
-                    V2::new(2 * size, pin + size),
-                    V2::new(2 * size, pin - size),
-                    V2::new(0, pin - size),
-                    V2::new(0, 0),
-                ]
-            }
-            _ => Vec::new(),
-        };
-        let spin = spin_style(&label.text);
-        points.into_iter().map(|p| spin_rotate(p, spin) + label.text.pos).collect()
+        let text_width = text_box(&text_item(&label.text, &shown)).width() as i32;
+        global_label_outline(label, text_width, margin, Self::text_pen_width(&label.text))
     }
 
     pub fn draw_sheet_pin(&self, out: &mut Vec<Prim>, item: usize, pin: &SheetPin, layer: i32, dimmed: bool) {
@@ -625,7 +534,7 @@ impl Painter<'_> {
         let horizontal = field.text.angle == 0.0 || field.text.angle == 180.0;
         let orient = if rotated_symbol { if horizontal { 90.0 } else { 0.0 } } else { field.text.angle };
         let item_text = {
-            let mut t = text_item(&field.text, shown.clone());
+            let mut t = text_item(&field.text, &shown);
             t.attributes.stroke_width = t.effective_pen_width(self.settings.default_pen_width);
             if let Some(symbol) = symbol {
                 t.draw_pos = field_text_pos(symbol, field.text.pos);

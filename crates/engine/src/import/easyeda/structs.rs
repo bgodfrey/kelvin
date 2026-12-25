@@ -103,10 +103,8 @@ impl Default for Head {
 impl Head {
     pub fn from_json(json: &Value) -> Result<Head, IoError> {
         let mut head = Head::default();
-        if let Some(value) = json.get("docType") {
-            if let Some(doc_type) = DocType::from_json(value) {
-                head.doc_type = doc_type;
-            }
+        if let Some(value) = json.get("docType") && let Some(doc_type) = DocType::from_json(value) {
+            head.doc_type = doc_type;
         }
         if let Some(value) = json.get("editorVersion") {
             head.editor_version = json_string(value)?;

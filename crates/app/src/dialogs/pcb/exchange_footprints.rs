@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::footprint::Footprint;
 use serde_json::json;
 
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged, text as text_of};
+use crate::dialogs::{Button, Control, Dialog, Values, text as text_of};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -103,18 +103,12 @@ pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
     command: "board.exchange_footprints",
     controls: &UPDATE_CONTROLS,
     args: update_args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Update",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
@@ -124,18 +118,12 @@ pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
     command: "board.exchange_footprints",
     controls: &CHANGE_CONTROLS,
     args: change_args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Change",
     buttons: &BUTTONS,
-    default: None,
     modeless: true,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {

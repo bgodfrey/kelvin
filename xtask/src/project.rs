@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::project::drawing_sheet::{DrawingSheet, SEXPR_WORKSHEET_FILE_VERSION};
 use kelvin_engine::project::env_vars::stock_data_dir;
@@ -9,6 +9,8 @@ use kelvin_engine::project::library_table::LibraryTable;
 use kelvin_engine::project::local_settings::LocalSettings;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::project::{LibraryScope, Project};
+
+use crate::fs_util::{corpus_files, kicad_ref};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Kind {
@@ -54,27 +56,10 @@ enum Outcome {
 }
 
 fn roots() -> Vec<PathBuf> {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let reference = kicad_ref();
     let mut roots = vec![reference.join("demos"), reference.join("qa/data")];
     roots.extend(stock_data_dir().map(|stock| stock.join("template")));
     roots
-}
-
-fn files_under(roots: &[PathBuf]) -> Vec<(Kind, PathBuf)> {
-    let mut files = Vec::new();
-    let mut pending: Vec<PathBuf> = roots.to_vec();
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else if let Some(kind) = Kind::of(&path) {
-                files.push((kind, path));
-            }
-        }
-    }
-    files.sort();
-    files
 }
 
 fn first_difference(expected: &str, actual: &str) -> String {
@@ -159,7 +144,8 @@ fn check(kind: Kind, text: &str) -> Outcome {
 const LOCAL_SETTINGS_SCHEMA_VERSION: i64 = 3;
 
 pub fn roundtrip() -> ExitCode {
-    let files = files_under(&roots());
+    let mut files: Vec<(Kind, PathBuf)> = corpus_files(roots()).into_iter().filter_map(|path| Some((Kind::of(&path)?, path))).collect();
+    files.sort();
     let mut tallies: BTreeMap<Kind, [usize; 4]> = BTreeMap::new();
     let mut older_reasons: BTreeMap<(Kind, String), usize> = BTreeMap::new();
     let mut problems = Vec::new();

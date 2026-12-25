@@ -8,48 +8,29 @@ pub mod scenes;
 
 use kelvin_engine::core::{Call, DocId};
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::library::search::search;
-use kelvin_engine::library::{LibraryKind, LibraryManager};
+use kelvin_engine::library::LibraryKind;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::footprint_editor::holder_board;
-use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use kelvin_render::pcb::ViewOptions;
-use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, Key, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
-use rune_kit::glyphs;
+use rune::{FileDialogOptions, El, Key, TextEdit, Tx, edit_access, el};
 use serde_json::json;
 
-use super::chrome::{Cut, face, glide, hovered, icon_button};
+use super::chrome::{hovered, icon_button};
 use super::icons;
 use super::keymap::Action;
 use super::palette::menubar;
 use super::pcb::Pcb;
 use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
+use crate::library_tree::{self, Marks, Parts, Tree, TreeRow};
 use crate::theme::LayerPalette;
-use crate::shell::chrome::{Weight, button};
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::space;
 
 mod card;
 mod libraries;
 
-pub const WIDTH: f32 = 300.0;
 const TREE: &str = "fp-tree";
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum TreeRow {
-    Library { nickname: String, matches: Option<usize> },
-    Footprint { nickname: String, name: String },
-}
-
-impl TreeRow {
-    fn key(&self) -> String {
-        match self {
-            TreeRow::Library { nickname, .. } => format!("fp-lib:{nickname}"),
-            TreeRow::Footprint { nickname, name } => format!("fp:{nickname}:{name}"),
-        }
-    }
-}
 
 #[derive(Default)]
 pub struct FootprintEditor {
@@ -131,23 +112,7 @@ impl State {
         let libraries = engine.libraries();
         let fe = &mut self.footprint_editor;
         fe.pinned = engine.project.as_ref().map(|project| project.file.pinned_footprint_libs()).unwrap_or_default();
-        let filter = fe.filter.text.trim();
-        if !filter.is_empty() {
-            fe.rows = filtered_rows(libraries, filter);
-            return;
-        }
-        let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Footprint).map(|library| &library.nickname).collect();
-        nicknames.sort_by(|a, b| fe.pinned.contains(*b).cmp(&fe.pinned.contains(*a)).then_with(|| str_num_cmp_ignore_case(a, b)));
-        let mut rows = Vec::new();
-        for nickname in nicknames {
-            rows.push(TreeRow::Library { nickname: nickname.clone(), matches: None });
-            if fe.expanded.contains(nickname)
-                && let Ok(loaded) = libraries.footprint_library(nickname)
-            {
-                rows.extend(loaded.infos.iter().map(|info| TreeRow::Footprint { nickname: nickname.clone(), name: info.name.clone() }));
-            }
-        }
-        fe.rows = rows;
+        fe.rows = library_tree::rows(libraries, LibraryKind::Footprint, &fe.filter.text, &fe.expanded, &fe.pinned);
     }
 
     pub(crate) fn footprint_library_file(&self, nickname: &str, footprint: Option<&str>) -> Option<std::path::PathBuf> {
@@ -198,13 +163,13 @@ impl State {
         self.ui.hover = None;
         self.footprint_editor.cursor = row;
         self.footprint_editor.keyed = true;
-        tx.scroll_into_view_in(TREE, self.footprint_editor.rows[row].key());
+        tx.scroll_into_view_in(TREE, self.footprint_editor.rows[row].key("fp"));
     }
 
     pub fn activate_footprint_row(&mut self) {
         match self.footprint_editor.rows.get(self.footprint_row()).cloned() {
             Some(TreeRow::Library { nickname, .. }) => self.toggle_footprint_library(nickname),
-            Some(TreeRow::Footprint { nickname, name }) => self.open_library_footprint(format!("{nickname}:{name}"), false),
+            Some(TreeRow::Part { nickname, name }) => self.open_library_footprint(format!("{nickname}:{name}"), false),
             None => {}
         }
     }
@@ -214,7 +179,7 @@ impl State {
         self.ui.hover = None;
         let fe = &mut self.footprint_editor;
         fe.keyed = !fe.filter.text.trim().is_empty();
-        fe.cursor = if fe.keyed { fe.rows.iter().position(|row| matches!(row, TreeRow::Footprint { .. })).unwrap_or(0) } else { 0 };
+        fe.cursor = if fe.keyed { fe.rows.iter().position(|row| matches!(row, TreeRow::Part { .. })).unwrap_or(0) } else { 0 };
     }
 
     pub fn clear_footprint_filter(&mut self) -> bool {
@@ -272,11 +237,6 @@ impl State {
             let (center, _) = self.canvases[FOOTPRINT].destination();
             self.canvases[FOOTPRINT].jump_to((center, scale));
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_footprint_autozoom_for_test(&mut self, on: bool) {
-        self.ui.pcbnew.footprint_viewer_autozoom = on;
     }
 
     pub fn toggle_footprint_autozoom(&mut self) {
@@ -487,79 +447,29 @@ impl State {
     }
 }
 
-fn filtered_rows(libraries: &LibraryManager, filter: &str) -> Vec<TreeRow> {
-    let found = search(libraries, LibraryKind::Footprint, filter, usize::MAX, None);
-    let mut groups: Vec<(&str, bool, i32, Vec<&str>)> = Vec::new();
-    for hit in &found.hits {
-        match groups.iter_mut().find(|group| group.0 == hit.library) {
-            Some(group) => {
-                group.1 |= hit.exact;
-                group.2 = group.2.max(hit.score);
-                group.3.push(&hit.name);
-            }
-            None => groups.push((&hit.library, hit.exact, hit.score, vec![&hit.name])),
-        }
-    }
-    groups.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then_with(|| str_num_cmp_ignore_case(a.0, b.0)));
-    let mut rows = Vec::new();
-    for (nickname, _, _, names) in groups {
-        rows.push(TreeRow::Library { nickname: nickname.to_owned(), matches: Some(names.len()) });
-        rows.extend(names.into_iter().map(|name| TreeRow::Footprint { nickname: nickname.to_owned(), name: name.to_owned() }));
-    }
-    rows
-}
+static FOOTPRINTS: Tree = Tree {
+    kind: LibraryKind::Footprint,
+    prefix: "fp",
+    noun: "footprint",
+    list: List::Footprints,
+    manage: Action::ManageFootprintLibraries,
+    rows: |s| &s.footprint_editor.rows,
+    line: tree_row,
+    toggle: State::toggle_footprint_library,
+    open: |s, lib_id| s.open_library_footprint(lib_id, false),
+    file: State::footprint_library_file,
+    clear_filter: State::clear_footprint_filter,
+};
 
-fn tree_row(s: &State, i: usize) -> El {
-    let c = &s.theme.c;
+fn tree_row(s: &State, at: usize) -> El {
     let fe = &s.footprint_editor;
-    let Some(entry) = fe.rows.get(i) else { return el() };
-    let base = row().key(entry.key()).h(space::ROW_H).pr(8.0).gap(6.0).items_center().radius(radius::ROW).motion(motion::FAST).cursor(Cursor::Pointer).press(c.pressed);
-    match entry {
-        TreeRow::Library { nickname, matches } => {
-            let open = matches.is_some() || fe.expanded.contains(nickname);
-            let pinned = fe.pinned.contains(nickname);
-            let toggled = nickname.clone();
-            let chevron = icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST);
-            let menu_of = nickname.clone();
-            base.pl(6.0)
-                .help(if open { "Collapse library" } else { "Expand library" })
-                .on_press(move |s: &mut State| s.toggle_footprint_library(toggled.clone()))
-                .on_secondary_press(move |s: &mut State, at, _| {
-                    let file = s.footprint_library_file(&menu_of, None);
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.clone())))
-                })
-                .child(el().size(16.0, 16.0).center().child(chevron))
-                .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(nickname.clone()).font(ty::LABEL).color(c.ink)))
-                .children(pinned.then(|| text("Pinned").font(ty::MICRO).color(c.ink_muted)))
-                .children(matches.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
-        }
-        TreeRow::Footprint { nickname, name } => {
-            let lib_id = format!("{nickname}:{name}");
-            let active = fe.open.as_deref() == Some(lib_id.as_str());
-            let menu_of = (nickname.clone(), name.clone());
-            base.pl(28.0)
-                .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
-                .help(lib_id.clone())
-                .on_press(move |s: &mut State| s.open_library_footprint(lib_id.clone(), false))
-                .on_secondary_press(move |s: &mut State, at, _| {
-                    let file = s.footprint_library_file(&menu_of.0, Some(&menu_of.1));
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Footprint, menu_of.0.clone())))
-                })
-                .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate_middle().help_when_truncated(name.clone())))
-        }
-    }
+    let marks = Marks { expanded: &fe.expanded, pinned: &fe.pinned, open: fe.open.as_deref() };
+    library_tree::line(s, &FOOTPRINTS, at, marks, |_| false)
 }
 
 fn filter_field(s: &State) -> El {
     let c = &s.theme.c;
-    let input = text_input(&s.footprint_editor.filter, ty::BODY).color(c.ink)
-        .key("fp-filter")
-        .label("Filter footprints")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .placeholder("Filter", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+    let input = library_tree::filter_input(&s.footprint_editor.filter, "fp-filter", "Filter footprints", c)
         .on_edit(edit_access(|s: &mut State| &mut s.footprint_editor.filter))
         .on_input_change(|s: &mut State, _| s.footprint_filter_changed())
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
@@ -575,34 +485,7 @@ fn filter_field(s: &State) -> El {
             Key::Escape => s.clear_footprint_filter(),
             _ => false,
         });
-    row().key("fp-filter-box")
-        .h(space::CONTROL)
-        .mx(8.0)
-        .px(8.0)
-        .gap(8.0)
-        .items_center()
-        .radius(radius::ROW)
-        .fill(c.well)
-        .child(icon(&glyphs::SEARCH, 14.0).color(c.ink_muted))
-        .child(input)
-}
-
-fn empty(s: &State) -> El {
-    let c = &s.theme.c;
-    let filter = s.footprint_editor.filter.text.trim();
-    let (title, detail) = if filter.is_empty() {
-        ("No footprint libraries".to_owned(), "The library tables of the project and the user list none.".to_owned())
-    } else {
-        (format!("No footprint matches \u{201c}{filter}\u{201d}"), "The filter reads names, descriptions and keywords.".to_owned())
-    };
-    let recover = if filter.is_empty() {
-        button(&s.theme.kit, "fp-manage-libraries", "Manage footprint libraries", Weight::Secondary).on_press(|s: &mut State| s.run(Action::ManageFootprintLibraries))
-    } else {
-        button(&s.theme.kit, "fp-clear-filter", "Clear filter", Weight::Secondary).on_press(|s: &mut State| {
-            s.clear_footprint_filter();
-        })
-    };
-    col().key("fp-empty").px(12.0).py(8.0).gap(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap()).child(el().h(4.0)).child(row().child(recover))
+    library_tree::filter_box(&FOOTPRINTS, input, c)
 }
 
 fn viewer_controls(s: &State) -> Vec<El> {
@@ -618,34 +501,18 @@ fn viewer_controls(s: &State) -> Vec<El> {
 }
 
 pub fn panel(s: &State, room: f32) -> El {
-    let c = &s.theme.c;
     let fe = &s.footprint_editor;
-    let count = fe.rows.len();
-    let libraries = fe.rows.iter().filter(|r| matches!(r, TreeRow::Library { .. })).count();
-    let header = row()
-        .h(space::CONTROL)
-        .px(12.0)
-        .items_center()
-        .gap(8.0)
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None))
-        .child(text("Footprint libraries").font(ty::LABEL_STRONG).color(c.ink))
-        .child(spacer())
-        .children(viewer_controls(s))
-        .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));
-    let body = if count == 0 {
-        empty(s)
-    } else {
-        let lit = hovered(s, List::Footprints).or(fe.keyed.then_some(fe.cursor));
-        let rows = col().key("fp-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |s: &State, i| s.footprint_editor.rows.get(i).map(TreeRow::key).unwrap_or_default().into(), tree_row);
-        let room = room - 2.0 * space::CONTROL - 16.0 - card::height(s);
-        crate::shell::chrome::scrolled(col().px(4.0).pb(4.0).child(glide(List::Footprints, lit, space::ROW_H, count, [rows], c)).max_h(room.max(space::ROW_H)))
+    let parts = Parts {
+        title: "Footprint libraries",
+        controls: viewer_controls(s),
+        filter_text: &fe.filter.text,
+        filter: filter_field(s),
+        notice: None,
+        card: card::open_card(s),
+        cursor: fe.keyed.then_some(fe.cursor),
+        room: room - 2.0 * space::CONTROL - 16.0 - card::height(s),
     };
-    crate::shell::chrome::panel(c)
-        .key(TREE)
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .child(face(col(), "fp-tree-face").gap(4.0).child(header).child(filter_field(s)).child(body).children(card::open_card(s)))
+    library_tree::panel(s, &FOOTPRINTS, parts)
 }
 
 pub fn stage(s: &State) -> El {

@@ -32,7 +32,13 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String>
         TryLockError::WouldBlock => format!("{}: another Kelvin is writing it, try again", path.display()),
         TryLockError::Error(error) => format!("{}: {error}", lock_path.display()),
     })?;
-    let mut settings = match std::fs::read_to_string(&path) {
+    let written = rewrite(&path, change);
+    let unlocked = lock.unlock().map_err(|error| format!("{}: {error}", lock_path.display()));
+    written.and(unlocked)
+}
+
+fn rewrite(path: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+    let mut settings = match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => json!({}),
         Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{}: not valid JSON; Kelvin left it as it is ({error})", path.display()))?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
@@ -43,8 +49,7 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String>
     }
     change(&mut settings);
     let text = serde_json::to_string_pretty(&settings).expect("a JSON value serializes");
-    kelvin_engine::atomic_file::write(&path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))?;
-    lock.unlock().map_err(|error| format!("{}: {error}", lock_path.display()))
+    kelvin_engine::atomic_file::write(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 #[cfg(test)]

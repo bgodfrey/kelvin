@@ -6,7 +6,7 @@ use crate::sch::symbol::Symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::Item;
 use super::sch_properties::{current_sheet, other_units};
 use super::CommandError;
 use crate::sch::lib_symbol::LibItem;
@@ -33,14 +33,7 @@ fn symbol_pin_alt(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let id = args.id("id");
     let doc = commit.find(id)?;
     let design = commit.design();
-    let found = match doc {
-        DocId::Screen(_) => design.screen(doc).items.iter().find_map(|item| match item {
-            SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.clone()),
-            _ => None,
-        }),
-        DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
-    };
-    let Some(mut symbol) = found else {
+    let Some(mut symbol) = design.sch_symbol(doc, id).cloned() else {
         return Err(CommandError::argument("id", format!("{id} is not a schematic symbol")));
     };
     let Some(lib) = design.screen(doc).lib_symbols.get(&symbol.sch_symbol_library_name()).cloned() else {

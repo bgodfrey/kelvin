@@ -1,8 +1,9 @@
 use std::path::Path;
 
-use kelvin_engine::core::{Call, DocId, Engine};
+use kelvin_engine::core::{Call, DocId};
 use serde_json::{Map, Value};
 
+use crate::board_command;
 use crate::cli::{Outcome, gate};
 
 pub const USAGE: &str = "usage: kelvin pcb update BOARD [--dry-run] [--relink-footprints] [--no-replace-footprints] \
@@ -23,10 +24,6 @@ const FLAGS: [(&str, &str, bool); 8] = [
     ("--transfer-groups", "transfer_groups", true),
 ];
 
-fn failure(code: i32, message: String) -> Outcome {
-    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 pub fn run(args: &[String]) -> Outcome {
     let mut board = None;
     let mut force = false;
@@ -40,24 +37,20 @@ pub fn run(args: &[String]) -> Outcome {
             Some(&(_, option, value)) => {
                 options.insert(option.to_string(), Value::Bool(value));
             }
-            None if arg.starts_with('-') || board.is_some() => return failure(1, format!("unknown argument {arg}\n{USAGE}")),
+            None if arg.starts_with('-') || board.is_some() => return Outcome::failed(1, format!("unknown argument {arg}\n{USAGE}")),
             None => board = Some(arg),
         }
     }
-    let Some(board) = board else { return failure(1, USAGE.to_string()) };
+    let Some(board) = board else { return Outcome::failed(1, USAGE) };
     let dry_run = options.contains_key("dry_run");
-    let _claim = match (!dry_run).then(|| crate::claim::take(Path::new(board))).transpose() {
-        Ok(claim) => claim,
-        Err(message) => return failure(1, message),
-    };
-    let mut engine = match Engine::open(Path::new(board)) {
-        Ok(engine) => engine,
-        Err(error) => return failure(3, format!("{board}: {error}")),
+    let (_claim, mut engine) = match board_command::open(Path::new(board), !dry_run) {
+        Ok(opened) => opened,
+        Err(outcome) => return outcome,
     };
     let call = Call { command: "board.update_from_schematic".to_string(), args: Value::Object(options) };
     let report = match gate::board_edit(&mut engine, call) {
         Ok(report) => report,
-        Err(error) => return failure(1, error),
+        Err(error) => return Outcome::failed(1, error),
     };
     let mut stdout = String::new();
     let mut errors = false;

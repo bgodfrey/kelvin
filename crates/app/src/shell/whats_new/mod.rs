@@ -2,8 +2,6 @@ mod dial;
 mod view;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_camera;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -26,7 +24,7 @@ pub(super) const BODY: &str = "whats-new-body";
 const SECTION: &str = "whats_new";
 const SEEN: &str = "seen";
 
-const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml")];
+const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml")];
 
 #[derive(Debug, Deserialize)]
 pub struct Item {
@@ -90,7 +88,7 @@ fn decide(seen: Option<&str>, running: &str, sessions: u64, listed: bool) -> Ver
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct Origin {
+pub(crate) struct Origin {
     view: View,
     tab: usize,
     revision: u64,

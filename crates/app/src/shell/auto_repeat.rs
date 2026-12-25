@@ -109,18 +109,7 @@ mod tests {
         assert!(on_key(&mut s, &press, &mut tx), "the repeat of the key that is down at the reset and up at the check is swallowed");
     }),
         ];
-        for (label, case) in cases {
-            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
-                let message = if let Some(text) = payload.downcast_ref::<String>() {
-                    text.clone()
-                } else if let Some(text) = payload.downcast_ref::<&str>() {
-                    (*text).to_owned()
-                } else {
-                    String::new()
-                };
-                panic!("{label}: {message}");
-            }
-        }
+        crate::test_cases::run_cases(cases);
     }
 
 

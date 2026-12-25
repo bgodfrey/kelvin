@@ -83,7 +83,7 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
     let schematic = matches!(kind, "symbol" | "symbol-field" | "label" | "sheet" | "note");
     s.set_view(if schematic { View::Schematic } else { View::Board });
     if kind == "dimension" {
-        s.engine_call(kelvin_engine::core::Call { command: "board.add_dimension_aligned".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [112_000_000, 60_000_000], "height": 2_800_000 }) });
+        s.run_command("board.add_dimension_aligned", serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [112_000_000, 60_000_000], "height": 2_800_000 }));
     }
     let ids = match (&s.engine, &s.sheets) {
         (Some(engine), Some(sheets)) if schematic => engine.design().schematic.as_ref().map(|sch| on_screen(sheets.screen(sch), kind)),
@@ -107,13 +107,12 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
 pub fn long_sheet_path(s: &mut State) {
     scene(s, "sheet", false);
     s.item_action(super::super::model::ItemAction::FieldProperties);
-    if let Some(form) = s.palette.form.as_mut() {
+    s.fill_form(|form| {
         form.choose("field", "Sheetname");
         if let Some(dialog) = form.dialog {
             (dialog.changed)(form, "field");
         }
         form.fill("text", "A sheet name that is too long for the column of the inspector");
-    }
-    super::super::palette::form::check(s);
+    });
     super::super::palette::form::apply(s);
 }

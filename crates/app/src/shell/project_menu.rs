@@ -32,7 +32,7 @@ fn memory_note(memory: Memory) -> Option<String> {
 }
 
 fn command(s: &State, label: &str, action: Action) -> Row {
-    Row::Item { label: label.to_owned(), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None }
+    Row::Item { label: label.to_owned(), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), disabled: super::palette::disabled(s, &Target::Command(action)), checked: None }
 }
 
 pub fn rows(s: &State) -> Vec<Row> {

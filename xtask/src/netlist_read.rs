@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use kelvin_engine::pcb::netlist_reader::netlist_reader::read_netlist_file;
+
+use crate::fs_util::{kicad_ref, oracle_root};
 
 struct Counts {
     components: usize,
@@ -125,8 +127,8 @@ impl Tally {
 }
 
 pub(crate) fn compare() -> ExitCode {
-    let reference = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad");
-    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set")).join("netlist").join("kicadsexpr");
+    let reference = kicad_ref();
+    let oracle = oracle_root().join("netlist").join("kicadsexpr");
     let mut written = Vec::new();
     walk(&oracle, &|path| path.extension().is_some_and(|extension| extension == "kicadsexpr"), &mut written);
     let mut qa = Vec::new();

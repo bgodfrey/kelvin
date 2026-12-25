@@ -4,7 +4,7 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use serde_json::{Value, json};
 
 use crate::shell::{State, View};
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values};
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 3] = [
@@ -15,24 +15,14 @@ static CONTROLS: [Control; 3] = [
 ];
 
 pub static PASTE_SPECIAL: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Paste Special",
     command: "clipboard.paste",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Paste",
-    buttons: &[],
-    default: None,
-    modeless: false,
-    selection: false,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn load(s: &State, form: &mut Form) {

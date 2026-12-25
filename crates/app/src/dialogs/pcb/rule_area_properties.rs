@@ -5,7 +5,7 @@ use kelvin_engine::pcb::zone::{HatchStyle, PlacementSource, Zone};
 use serde_json::{Value, json};
 
 use super::LENGTH;
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged, text, layers_word, subject_line};
+use crate::dialogs::{Control, Dialog, Picker, Values, layers_word, source_value, subject_line, text};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -50,24 +50,15 @@ const fn controls() -> [Control; COUNT] {
 static CONTROLS: [Control; COUNT] = controls();
 
 pub static RULE_AREA_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Rule Area Properties",
     command: "board.edit_zone",
     controls: &CONTROLS,
     args,
-    renamed: &[],
     shown,
-    changed: unchanged,
-    key: title_key,
-    check: no_check,
     apply: "Save rule area changes",
-    buttons: &[],
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -129,7 +120,7 @@ fn args(values: &Values, form: &Form) -> Values {
     let layers: Vec<String> = LAYER_NAMES
         .iter()
         .filter(|row| shown(values, row) && values.get(**row) == Some(&Value::Bool(true)))
-        .filter_map(|row| form.fields.iter().find(|field| field.def.name == *row).and_then(|field| field.source.as_ref()).map(|source| source.value.clone()))
+        .filter_map(|row| source_value(form, row).map(str::to_owned))
         .collect();
     args.insert("layers".into(), json!(layers));
     for name in ["name", "locked", "keepout_tracks", "keepout_vias", "keepout_pads", "keepout_footprints", "keepout_zone_fills", "placement", "outline_style", "outline_hatch_pitch"] {

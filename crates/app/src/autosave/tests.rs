@@ -380,18 +380,7 @@ fn autosave_outside_change_cases() {
     let _ = std::fs::remove_dir_all(&directory);
 }),
     ];
-    for (label, case) in cases {
-        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*case)) {
-            let message = if let Some(text) = payload.downcast_ref::<String>() {
-                text.clone()
-            } else if let Some(text) = payload.downcast_ref::<&str>() {
-                (*text).to_owned()
-            } else {
-                String::new()
-            };
-            panic!("{label}: {message}");
-        }
-    }
+    crate::test_cases::run_cases(cases);
 }
 
 const BOARD: &str = "pic_programmer.kicad_pcb";

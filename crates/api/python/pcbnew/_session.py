@@ -12,7 +12,7 @@ from kipy.proto.common.commands import base_commands_pb2, editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
 from kipy.proto.common.types import base_types_pb2
 
-from . import _host, _table_proto  # noqa: E402
+from . import _host, _table_proto, _wire  # noqa: E402
 
 ITEM_MESSAGES = {
     "kiapi.board.types.Track": board_types_pb2.Track,
@@ -72,15 +72,6 @@ atexit.register(_stop_servers)
 def _claim_key(filename):
     project = os.path.splitext(filename)[0] + ".kicad_pro"
     return os.path.normcase(os.path.realpath(project if os.path.isfile(project) else filename))
-
-
-def _header_field(tag, payload):
-    size, prefix = len(payload), bytearray()
-    while size >= 0x80:
-        prefix.append((size & 0x7F) | 0x80)
-        size >>= 7
-    prefix.append(size)
-    return bytes([tag]) + bytes(prefix) + payload
 
 
 def _check_items(results, verb, *tolerated):
@@ -433,11 +424,11 @@ class Session:
         header.document.CopyFrom(self.document)
         header_bytes = header.SerializeToString()
         begin = editor_commands_pb2.BeginCommit()
-        begin.MergeFromString(_header_field(0x0A, header_bytes))
+        begin.MergeFromString(_wire.bytes_field(1, header_bytes))
         opened = self.client.send(begin, editor_commands_pb2.BeginCommitResponse)
         end = editor_commands_pb2.EndCommit()
         end.id.CopyFrom(opened.id)
-        end.MergeFromString(_header_field(0x22, header_bytes))
+        end.MergeFromString(_wire.bytes_field(4, header_bytes))
         try:
             yield
             end.action = editor_commands_pb2.CommitAction.CMA_COMMIT

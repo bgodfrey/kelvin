@@ -28,6 +28,9 @@ mod footprint_assignment;
 mod footprint_viewer;
 mod symbol_viewer;
 mod library_tables;
+mod cells;
+mod library_list;
+mod library_tree;
 mod dialogs;
 mod fields_table;
 mod fp_fields;
@@ -43,6 +46,8 @@ mod setup;
 mod project_manager;
 mod shell;
 mod test_ref;
+#[cfg(test)]
+mod test_cases;
 #[cfg(all(test, windows))]
 mod package_window_tests;
 #[cfg(all(test, windows))]

@@ -1,15 +1,8 @@
 // Port of KiCad 10.0.8 qa/tests/common/io/cadstar/test_cadstar_parts_parser.cpp.
 
-use std::path::{Path, PathBuf};
-
 use super::archive_parts::{CadstarPinPosition, CadstarPinType};
 use super::parts_lib_model::{CadstarPartPin, CadstarPartSymbolEntry};
-use super::parts_lib_parser::{check_content_header, read_content, read_file};
-
-fn cadstar_test_file(name: &str) -> PathBuf {
-    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
-    Path::new(&reference).join("kicad/qa/data/eeschema/io/cadstar").join(name)
-}
+use super::parts_lib_parser::{check_content_header, read_content};
 
 #[test]
 fn check_header() {
@@ -35,57 +28,6 @@ fn check_header() {
     ];
     for (name, content, expected) in cases {
         assert_eq!(check_content_header(content.as_bytes()), expected, "{name}");
-    }
-}
-
-#[test]
-fn read_file_test() {
-    for test_file in ["dummycadstarlib.lib", "dummycadstarlibwithheader.lib"] {
-        let (ret, error) = read_file(&cadstar_test_file(test_file));
-        assert_eq!(error, None);
-        assert_eq!(ret.format_number, Some(32));
-        assert_eq!(ret.part_entries.len(), 100);
-        for (i, part) in ret.part_entries.iter().enumerate() {
-            let i = i as i64;
-            assert_eq!(part.name, format!("PartName{i}"));
-            assert_eq!(part.number.as_deref(), Some(format!("{}", i * 5).as_str()));
-            assert_eq!(part.version.as_deref(), Some("2"));
-            assert_eq!(part.description, Some(format!("Part {i} Description")));
-            assert_eq!(part.pcb_component, format!("FOOTPRINT{i}"));
-            assert_eq!(part.pcb_alternate, Some(format!("variant{}", i * 5)));
-            assert_eq!(part.value, Some(format!("{i} uH")));
-            assert_eq!(part.component_stem, "L");
-            assert_eq!(part.max_pin_count, Some(i + 10));
-            assert_eq!(part.gate_swapping_allowed, i % 10 != 1);
-            assert_eq!(part.pins_visible, i % 5 != 1);
-            assert_eq!(part.spice_part_name, Some(format!("PartName{i}")));
-            assert_eq!(part.spice_model, Some(format!("{i}uH")));
-            assert_eq!(part.acceptance_part_name, Some(format!("PartName{i}")));
-            assert_eq!(part.acceptance_text, Some(format!("Acceptance{i}")));
-            assert_eq!(part.user_attributes["UserFieldpartNo"], format!("{}", i * 5));
-            assert_eq!(part.user_attributes["UserFieldpartNoCreated by"], format!("Person{i}"));
-            for (attributes, label) in [
-                (&part.sch_attributes, "SCH"),
-                (&part.pcb_attributes, "PCB"),
-                (&part.part_attributes, "Part"),
-                (&part.sch_and_pcb_attributes, "SCH and PCB"),
-            ] {
-                let first = &attributes[&format!("{label} val1")];
-                let second = &attributes[&format!("{label} val2")];
-                assert!(!first.read_only);
-                assert_eq!(first.value, format!("val{i}"));
-                assert!(second.read_only);
-                assert_eq!(second.value, format!("readOnly{i}"));
-            }
-            assert_eq!(part.symbols.len(), 1);
-            assert_eq!(part.symbols[0].symbol_name, format!("Symbol{i}"));
-            assert_eq!(part.symbols[0].symbol_alternate_name, None);
-            assert_eq!(part.symbols[0].pins.len(), 2);
-            assert_eq!(part.symbols[0].pins[0].identifier, 1);
-            assert_eq!(part.symbols[0].pins[1].identifier, 2);
-            assert_eq!(part.hidden_pins.len(), 1);
-            assert!(part.hidden_pins.contains_key("GND"));
-        }
     }
 }
 

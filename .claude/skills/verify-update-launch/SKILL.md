@@ -22,7 +22,7 @@ Two flows, two models:
 | --- | --- | --- | --- |
 | `quick` | the small rows of `matrix.txt`: the clean run, each deliberate break, bug 1 and bug A before and after their fixes | any machine with Java 17; TLC jar at `~/kelvin-build/tools/tla2tools.jar` (tla2tools 1.7.4) | 6 min |
 | `code` | `cargo te update::side::crash_tests` (6 tests: the kill at every failpoint, two copies, a process killed mid-delete), `update::side::tests`, `cargo test -p kelvin-launcher` (7 tests on Windows: the scripted-version tests are unix only) | build machine | 5 min |
-| `launcher` | the launcher crate's 28 tests, built with `rustc --edition 2024 --test crates/launcher/src/lib.rs` into the verify folder and run there with output to a file and `< /dev/null` (the test scripts leave children that hold a pipe open) | the Mac or any unix machine; no cargo | 1 min |
+| `launcher` | the launcher crate's 27 tests, built with `rustc --edition 2024 --test crates/launcher/src/lib.rs` into the verify folder and run there with output to a file and `< /dev/null` (the test scripts leave children that hold a pipe open) | the Mac or any unix machine; no cargo | 1 min |
 | `model` | every row of `matrix.txt` against `expected-model.txt` (three copies, two launcher runs, three installed versions) | any machine with Java 17 | about 40 min with `JOBS=3` |
 | `all` | `quick`, `launcher`, then `code` | all | 12 min |
 

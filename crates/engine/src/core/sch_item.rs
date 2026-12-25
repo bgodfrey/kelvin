@@ -9,10 +9,13 @@ use crate::sch::common::{EdaText, KiidPath};
 use crate::sch::field::FieldId;
 use crate::sch::items::LineLayer;
 use crate::sch::label::LabelKind;
-use crate::sch::screen::SchItem;
+use crate::sch::screen::{SchItem, Screen};
 use crate::sch::shape::{Shape, ShapeKind};
+use crate::sch::symbol::Symbol;
 use crate::sch::text::TextBox;
 use crate::sch::{self, LibSymbol, SchError};
+
+use super::design::{Design, DocId};
 
 pub const KINDS: &[&str] = &[
     "symbol",
@@ -256,4 +259,23 @@ pub fn parse_text(text: &str) -> Result<(Vec<SchItem>, BTreeMap<String, LibSymbo
         other => other.to_string(),
     })?;
     Ok((screen.items, screen.lib_symbols))
+}
+
+pub(super) fn placed_symbol(screen: &Screen, id: Kiid) -> Option<&Symbol> {
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
+        _ => None,
+    })
+}
+
+impl Design {
+    pub(super) fn sch_item(&self, doc: DocId, id: Kiid) -> Option<&SchItem> {
+        let DocId::Screen(_) = doc else { return None };
+        self.screen(doc).items.iter().find(|item| item.uuid() == id)
+    }
+
+    pub(super) fn sch_symbol(&self, doc: DocId, id: Kiid) -> Option<&Symbol> {
+        let DocId::Screen(_) = doc else { return None };
+        placed_symbol(self.screen(doc), id)
+    }
 }

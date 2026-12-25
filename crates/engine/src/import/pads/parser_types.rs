@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use super::stream::Iss;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UnitType {
     #[default]
@@ -146,6 +148,31 @@ pub struct Attribute {
     pub right_reading: bool,
     pub font_info: String,
     pub name: String,
+}
+
+impl Attribute {
+    pub(super) fn parse(line: &str, mirrored: &[&str]) -> Attribute {
+        let mut attr = Attribute::default();
+        let mut iss = Iss::new(line);
+        let (mut visible_str, mut mirrored_str, mut right_reading_str) = (String::new(), String::new(), String::new());
+        iss.word(&mut visible_str);
+        iss.f64(&mut attr.x);
+        iss.f64(&mut attr.y);
+        iss.f64(&mut attr.orientation);
+        iss.i32(&mut attr.level);
+        iss.f64(&mut attr.height);
+        iss.f64(&mut attr.width);
+        iss.word(&mut mirrored_str);
+        iss.word(&mut attr.hjust);
+        iss.word(&mut attr.vjust);
+        if !iss.fail() {
+            attr.visible = matches!(visible_str.as_str(), "VALUE" | "FULL_NAME" | "NAME" | "FULL_BOTH" | "BOTH");
+            attr.mirrored = mirrored.contains(&mirrored_str.as_str());
+            iss.word(&mut right_reading_str);
+            attr.right_reading = right_reading_str == "Y" || right_reading_str == "ORTHO";
+        }
+        attr
+    }
 }
 
 impl Default for Attribute {

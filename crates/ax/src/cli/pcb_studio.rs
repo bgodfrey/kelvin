@@ -45,15 +45,11 @@ fn take_preset(argv: &mut Vec<String>) -> Result<Preset, String> {
 
 const CLASSIC_ONLY: [&str; 7] = ["--quality", "--floor", "--light-top", "--light-bottom", "--light-side", "--light-camera", "--light-side-elevation"];
 
-fn failure(code: i32, message: String) -> Outcome {
-    Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
-}
-
 pub fn run(argv: &[String]) -> Outcome {
     let mut argv = argv.to_vec();
     let preset = match take_preset(&mut argv) {
         Ok(preset) => preset,
-        Err(message) => return failure(ERR_ARGS, message),
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
     };
     let missing = match argv.iter().position(|word| word == "--no-synth") {
         Some(at) => {
@@ -67,17 +63,17 @@ pub fn run(argv: &[String]) -> Outcome {
         Ok(None) => None,
         Ok(Some(frames)) => match frames.parse::<u32>() {
             Ok(frames) if (2..=1440).contains(&frames) => Some(frames),
-            _ => return failure(ERR_ARGS, format!("--turntable takes a frame count from 2 to 1440, not '{frames}'")),
+            _ => return Outcome::failed(ERR_ARGS, format!("--turntable takes a frame count from 2 to 1440, not '{frames}'")),
         },
-        Err(message) => return failure(ERR_ARGS, message),
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
     };
     let bench = match take_value(&mut argv, "--bench") {
         Ok(None) => None,
         Ok(Some(frames)) => match frames.parse::<u32>() {
             Ok(frames) if (1..=10_000).contains(&frames) => Some(frames),
-            _ => return failure(ERR_ARGS, format!("--bench takes a frame count from 1 to 10000, not '{frames}'")),
+            _ => return Outcome::failed(ERR_ARGS, format!("--bench takes a frame count from 1 to 10000, not '{frames}'")),
         },
-        Err(message) => return failure(ERR_ARGS, message),
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
     };
     if !argv.iter().any(|word| word == "--preset") {
         argv.extend(["--preset".to_owned(), FOLLOW_PCB.to_owned()]);

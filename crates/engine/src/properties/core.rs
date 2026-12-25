@@ -43,7 +43,6 @@ impl Property {
         read_only: false,
     };
 
-
     pub fn is_hidden_from(&self, flag: u8) -> bool {
         self.hidden & flag != 0
     }
@@ -127,10 +126,8 @@ pub fn group_display_order(class: &'static Class) -> Vec<&'static str> {
 
 pub fn is_available(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemRef) -> bool {
     let prop = listed.prop;
-    if let Some(avail) = prop.avail {
-        if !avail(cx, item) {
-            return false;
-        }
+    if let Some(avail) = prop.avail && !avail(cx, item) {
+        return false;
     }
     let base = if prop.base.is_empty() { listed.owner.name } else { prop.base };
     match class.avail_overrides.iter().find(|(b, n, _)| *b == base && *n == prop.name) {
@@ -144,10 +141,8 @@ pub fn is_writable(class: &'static Class, listed: &Listed, cx: &Cx, item: &ItemR
     if prop.read_only || accessor_of(listed).is_none_or(|a| a.set.is_none()) {
         return false;
     }
-    if let Some(writable) = prop.writable {
-        if !writable(cx, item) {
-            return false;
-        }
+    if let Some(writable) = prop.writable && !writable(cx, item) {
+        return false;
     }
     let base = if prop.base.is_empty() { listed.owner.name } else { prop.base };
     match class.write_overrides.iter().find(|(b, n, _)| *b == base && *n == prop.name) {

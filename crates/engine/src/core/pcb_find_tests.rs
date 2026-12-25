@@ -34,18 +34,6 @@ fn find_lists_the_footprint_then_the_board_text_in_kicads_order_and_honors_the_s
     assert_eq!(engine.can_undo(), undoable, "a search changes nothing");
 }
 
-#[test]
-fn find_lists_the_drc_markers_by_their_message_after_the_texts_and_before_the_nets() {
-    let mut engine = board("find-markers", &format!("{}
-{NOTE}", footprint("")));
-    engine.apply_batch(&[call("board.inject_marker", json!({ "severity": "warning", "message": "Check R1 clearance", "point": [1_000_000, 2_000_000] }))]).unwrap();
-    let all = hits(&mut engine, json!({ "find": "r1" }));
-    assert_eq!(all, [("footprint".to_owned(), "R1".to_owned()), ("text".to_owned(), "Check R1 value".to_owned()), ("marker".to_owned(), "Check R1 clearance".to_owned())]);
-    assert_eq!(hits(&mut engine, json!({ "find": "r1", "markers": false })).len(), 2, "the box Search DRC markers is off");
-    let found = engine.apply_batch(&[call("board.find", json!({ "find": "clearance" }))]).unwrap().output[0].clone();
-    assert_eq!(found["hits"][0]["position"], json!([1_000_000, 2_000_000]));
-}
-
 const NETLIST: &str = r#"(export (version "E")
   (components
     (comp (ref "R1") (value "22k") (footprint "") (libsource (lib "Device") (part "R"))

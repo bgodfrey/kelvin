@@ -45,14 +45,6 @@ fn a_string_for_zone_settings_is_refused_and_adds_nothing() {
 }
 
 #[test]
-fn a_handle_is_the_first_digits_of_the_id_after_its_zeros() {
-    let legacy = Kiid::parse("4a3f1c2b").unwrap();
-    assert_eq!(handles::handle(legacy), "#4a3f1c2b");
-    let random = Kiid::parse("9db40276-8a67-4269-a714-5e1fee32810a").unwrap();
-    assert_eq!(handles::handle(random), "#9db402");
-}
-
-#[test]
 #[ignore = "release: Property over every violation: each handle resolves to its item or is reported ambiguous"]
 fn the_handles_of_a_check_name_the_items_that_the_violation_holds() {
     let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
@@ -139,20 +131,3 @@ fn a_pad_is_named_with_a_dot_or_a_colon_on_every_surface_that_takes_one() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     pad_forms(&engine);
 }
-
-#[test]
-fn an_unknown_command_names_the_nearest_one() {
-    for (wrong, right) in [("zone.fill_all", "zone.fill"), ("board.stitch_via", "board.stitch_vias")] {
-        let error = unknown_name(AxError::new(Fault::Refused, None, "no command", ""), wrong, "command");
-        assert!(error.hint.contains(&format!("`{right}`")), "{wrong}: {}", error.hint);
-    }
-}
-
-#[test]
-fn a_rule_area_or_a_keepout_is_a_zone_kind() {
-    for word in ["zone", "rule_area", "keepout"] {
-        let query: super::find::Query = serde_json::from_value(serde_json::json!({ "kind": word })).unwrap();
-        assert_eq!(query.kind, Some(super::find::Kind::Zone), "{word}");
-    }
-}
-

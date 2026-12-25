@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/altium/sch_io_altium.cpp: ParseSheet, ParseSheetName, ParseFileName,
 // ParseSheetSymbol, ParseSheetEntry, HelperGeneratePowerPortGraphics, ParsePowerPort.
 
-use crate::drawing_sheet::{PageInfo as DrawingPageInfo, PageSizeType};
+use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
@@ -10,7 +10,7 @@ use crate::sch::field::FieldId;
 use crate::sch::format::{mils_to_iu, IU_PER_MILS};
 use crate::sch::label::LabelShape;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinType, PowerKind};
-use crate::sch::screen::{PageInfo, PageType, SchItem, TitleBlock};
+use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::sheet::{Sheet, SheetInstance, SheetSide};
 use crate::sch::symbol::{Symbol, SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
@@ -30,12 +30,12 @@ pub const CONNECTION_GRID_SIZE: i32 = 12700;
 
 fn page_for_sheet(sheet: &AschSheet) -> PageInfo {
     let portrait = sheet.sheet_orientation == workspace_orientation::PORTRAIT;
-    let page = if sheet.use_custom_sheet {
+    if sheet.use_custom_sheet {
         let to_mils = |iu: i32| {
             let mils = f64::from(iu) / IU_PER_MILS;
             f64::from((if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32)
         };
-        DrawingPageInfo::new(PageSizeType::User, portrait, (to_mils(sheet.custom_size.x), to_mils(sheet.custom_size.y)))
+        PageInfo::new(PageSizeType::User, portrait, (to_mils(sheet.custom_size.x), to_mils(sheet.custom_size.y)))
     } else {
         let kind = match sheet.sheet_size {
             sheet_size::A3 | sheet_size::TABLOID => PageSizeType::A3,
@@ -51,10 +51,8 @@ fn page_for_sheet(sheet: &AschSheet) -> PageInfo {
             sheet_size::LEGAL => PageSizeType::UsLegal,
             _ => PageSizeType::A4,
         };
-        DrawingPageInfo::standard(kind, portrait)
-    };
-    let kind = PageType::parse(page.type_as_string()).unwrap_or(PageType::A4);
-    PageInfo { kind, width_mils: page.width_mils, height_mils: page.height_mils, portrait: page.portrait }
+        PageInfo::standard(kind, portrait)
+    }
 }
 
 fn line(points: &[(f64, f64)], width_mils: f64) -> LibItem {

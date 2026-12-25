@@ -89,6 +89,14 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    pub(crate) fn said(stdout: impl Into<String>) -> Outcome {
+        Outcome { stdout: stdout.into(), ..Outcome::default() }
+    }
+
+    pub(crate) fn failed(code: i32, message: impl fmt::Display) -> Outcome {
+        Outcome { code, stderr: format!("{message}\n"), ..Outcome::default() }
+    }
+
     fn out(&mut self, text: &str) {
         self.stdout.push_str(text);
         if !text.ends_with('\n') {

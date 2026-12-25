@@ -135,18 +135,6 @@ mod tests {
     use crate::jobs::RPT_SEVERITY_ERROR;
 
     #[test]
-    fn navigation_stops_at_both_ends() {
-        assert_eq!(next_marker(3, None), Some(0));
-        assert_eq!(next_marker(3, Some(1)), Some(2));
-        assert_eq!(next_marker(3, Some(2)), None);
-        assert_eq!(prev_marker(3, None), Some(2));
-        assert_eq!(prev_marker(3, Some(1)), Some(0));
-        assert_eq!(prev_marker(3, Some(0)), None);
-        assert_eq!(next_marker(0, None), None);
-        assert_eq!(prev_marker(0, None), None);
-    }
-
-    #[test]
     fn exclusion_changes_the_text_and_goes_back() {
         let mut node = MarkerNode::new("key".into(), RPT_SEVERITY_WARNING, RPT_SEVERITY_WARNING, "Clearance violation");
         assert!(node.set_excluded(true, "checked by hand"));

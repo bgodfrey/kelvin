@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::{env, fs};
+use std::fs;
 
 use super::{NON_COPPER_LAYERS, Variant};
+
+use crate::fs_util::{files_under, oracle_root};
 
 fn plotted_layers() -> Vec<String> {
     let mut layers = vec!["F.Cu".to_string(), "B.Cu".to_string()];
@@ -43,10 +45,8 @@ fn expected_gerbers(board: &Path) -> usize {
 }
 
 fn variant_files(directory: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    super::files_under(directory, &mut files);
+    let mut files = files_under(directory);
     files.retain(|path| !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.')));
-    files.sort();
     files
 }
 
@@ -104,7 +104,7 @@ fn problems(directory: &Path, variant: &str, gerbers_expected: usize) -> Vec<Str
 }
 
 pub fn run() -> ExitCode {
-    let root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("fab");
+    let root = oracle_root().join("fab");
     let boards: Vec<PathBuf> = crate::corpus(&["kicad_pcb"]).into_iter().filter(|path| path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/").contains("/demos/")).collect();
     let (mut checked, mut incomplete) = (0, 0);
     for board in &boards {

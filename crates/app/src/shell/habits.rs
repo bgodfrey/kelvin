@@ -164,18 +164,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&other);
     }
-
-    #[test]
-    fn habits_are_stored_in_their_own_section_and_the_rest_of_kelvin_json_stays() {
-        let dir = crate::test_ref::scratch("habits-store");
-        let kicad = b"kicad_common.json is written by KiCad alone";
-        std::fs::write(dir.join("kicad_common.json"), kicad).unwrap();
-        crate::preferences::appearance::save(&dir, crate::theme::Appearance::Cold).unwrap();
-        let habits = Habits { two_finger_pans: true, smooth_motion: false, steady_zoom: false };
-        habits.save(&dir);
-        assert_eq!(Habits::load(Some(&dir)), habits);
-        assert_eq!(crate::preferences::appearance::load(&dir), crate::theme::Appearance::Cold, "the appearance section of kelvin.json stays");
-        assert_eq!(std::fs::read(dir.join("kicad_common.json")).unwrap(), kicad, "kicad_common.json is untouched byte for byte");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

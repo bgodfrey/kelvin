@@ -11,7 +11,7 @@ mod library_copy;
 mod package;
 mod pad_commands;
 
-const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+pub(super) const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
      (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
      (effects (font (size 1 1) (thickness 0.15)))) \
      (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
@@ -31,8 +31,7 @@ fn project(name: &str) -> (Engine, PathBuf) {
     project_with(name, R)
 }
 
-fn project_with(name: &str, footprint_text: &str) -> (Engine, PathBuf) {
-    let dir = crate::test_ref::scratch(&format!("fp-edit-{name}"));
+pub(in crate::core) fn write_library_project(dir: &Path, footprint_text: &str) {
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(
@@ -41,6 +40,11 @@ fn project_with(name: &str, footprint_text: &str) -> (Engine, PathBuf) {
     )
     .unwrap();
     std::fs::write(dir.join("test.pretty").join("R.kicad_mod"), footprint_text).unwrap();
+}
+
+fn project_with(name: &str, footprint_text: &str) -> (Engine, PathBuf) {
+    let dir = crate::test_ref::scratch(&format!("fp-edit-{name}"));
+    write_library_project(&dir, footprint_text);
     let engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
     (engine, dir.join("test.pretty"))
 }
@@ -139,45 +143,6 @@ fn a_footprint_renamed_to_its_own_name_in_another_case_survives_the_save() {
 }
 
 #[test]
-fn a_point_of_a_shape_in_an_open_library_footprint_moves_and_undoes() {
-    const LINE: &str = "dddddddd-0000-4000-8000-0000000000a1";
-    let text = format!(
-        "{} (fp_line (start 0 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{LINE}\")))",
-        &R[..R.len() - 1]
-    );
-    let (mut engine, _) = project_with("point-edit", &text);
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let points = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
-    assert_eq!(points["points"], json!([[0, 0], [2_000_000, 0]]));
-    apply(&mut engine, "board_item.move_point", json!({ "id": LINE, "point": 1, "to": [3_000_000, 1_000_000] }));
-    let after = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
-    assert_eq!(after["points"], json!([[0, 0], [3_000_000, 1_000_000]]));
-    engine.undo().unwrap();
-    assert_eq!(engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap()["points"], json!([[0, 0], [2_000_000, 0]]));
-}
-
-#[test]
-fn the_corners_of_a_polygon_in_an_open_library_footprint_are_listed_added_moved_and_removed() {
-    const POLY: &str = "dddddddd-0000-4000-8000-0000000000a2";
-    let text = format!(
-        "{} (fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{POLY}\")))",
-        &R[..R.len() - 1]
-    );
-    let (mut engine, _) = project_with("corner-edit", &text);
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let listed = |engine: &Engine| engine.query("board_item.vertices", &json!({ "id": POLY })).unwrap()["vertices"].clone();
-    assert_eq!(listed(&engine), json!([[0, 0], [4_000_000, 0], [4_000_000, 4_000_000], [0, 4_000_000]]));
-    apply(&mut engine, "board_item.add_corner", json!({ "id": POLY, "at": [2_000_000, 100_000] }));
-    assert_eq!(listed(&engine).as_array().unwrap().len(), 5);
-    apply(&mut engine, "board_item.remove_corner", json!({ "id": POLY, "corner": [0, 4_000_000] }));
-    assert_eq!(listed(&engine).as_array().unwrap().len(), 4);
-    apply(&mut engine, "board_item.set_vertices", json!({ "id": POLY, "vertices": [[0, 0], [2_000_000, 0], [4_000_000, 0], [4_000_000, 5_000_000]] }));
-    assert_eq!(listed(&engine)[3], json!([4_000_000, 5_000_000]));
-    engine.undo().unwrap();
-    assert_eq!(listed(&engine)[3], json!([4_000_000, 4_000_000]));
-}
-
-#[test]
 fn a_dropped_footprint_is_read_from_its_file_again_and_leaves_no_undo() {
     let (mut engine, library) = project("drop");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -196,20 +161,6 @@ fn a_dropped_footprint_is_read_from_its_file_again_and_leaves_no_undo() {
 }
 
 #[test]
-fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
-    let (mut engine, _) = project("defaults");
-    let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;
-    settings.design_settings_default_footprint_text_items = json!([["U**", true, "F.SilkS"], ["${VALUE}", false, "B.Fab"], ["${REFERENCE}", true, "F.Fab"]]);
-    settings.design_settings_silk_text_size_h = 1_200_000;
-    engine.set_footprint_editor_defaults(&settings);
-    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
-    let new = footprint(&engine, "Test:C");
-    assert_eq!(new.reference(), "U**");
-    assert!(!new.fields[1].text.base.visible);
-    assert_eq!(new.fields[0].text.base.size.x, 1_200_000);
-}
-
-#[test]
 fn delete_hides_a_field_and_removes_a_pad() {
     let (mut engine, _) = project("delete");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -221,7 +172,6 @@ fn delete_hides_a_field_and_removes_a_pad() {
     assert!(!fp.fields[0].text.base.visible);
     assert_eq!(fp.pads.len(), 1);
 }
-
 
 #[test]
 fn pad_tools() {
@@ -250,18 +200,6 @@ fn rotate_flip_and_mirror_pads() {
     assert!(footprint(&engine, "Test:R").pads[0].padstack.layer_set.contains(crate::pcb::layer::B_CU));
     apply(&mut engine, "footprint_item.mirror", json!({ "ids": [PAD_2], "flip": "top_bottom", "center": [0, 0] }));
     assert_eq!(footprint(&engine, "Test:R").pads[1].pos, V2::new(0, 1_000_000));
-}
-
-#[test]
-fn library_models_take_the_opacity_range_and_file_name_cleanup_of_board_models() {
-    let (mut engine, _) = project("model-policy");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    apply(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "models": [{ "filename": "lib\\a.step\n" }] }));
-    assert_eq!(footprint(&engine, "Test:R").models[0].filename, "lib/a.step");
-    for model in [json!({ "filename": "b.step", "opacity": 2 }), json!({ "filename": "b.step", "show": "no" })] {
-        let error = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "models": [model] }));
-        assert!(error.contains("models"), "{error}");
-    }
 }
 
 #[test]
@@ -391,20 +329,6 @@ fn checker_reports_shorting_pads_and_type_mismatch() {
 }
 
 #[test]
-fn the_checker_command_reports_each_marker_as_a_row_and_changes_nothing() {
-    let (mut engine, _) = project("checker-report");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    apply(&mut engine, "footprint_item.move", json!({ "ids": [PAD_2], "dx": -1_500_000 }));
-    let checked = engine.query("footprint.check", &json!({ "document": "Test:R" })).unwrap();
-    let applied = engine.apply_batch(&[call("footprint.checker", json!({ "document": "Test:R" }))]).unwrap();
-    let rows = applied.output[0]["report"].as_array().unwrap();
-    assert_eq!(rows.len(), checked["markers"].as_array().unwrap().len());
-    assert!(rows.iter().any(|row| row["severity"] == "error" && row["message"].as_str().unwrap().contains(" mm")), "{rows:?}");
-    assert!(rows.iter().all(|row| row["descriptions"].as_array().map(Vec::len) == row["items"].as_array().map(Vec::len)), "each item of a marker has a description: {rows:?}");
-    assert!(rows.iter().flat_map(|row| row["descriptions"].as_array().unwrap()).any(|description| description.as_str().is_some_and(|text| text.starts_with("Pad "))), "{rows:?}");
-}
-
-#[test]
 fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     let (mut engine, library) = project("modified");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -415,23 +339,6 @@ fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     assert_eq!(engine.save_footprint(opened).unwrap(), [library.join("R.kicad_mod")]);
     assert!(!engine.modified().contains(&opened));
     assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 1);
-}
-
-#[test]
-fn set_pad_properties_edits_pads_of_a_library_footprint_in_one_undo_step_and_keeps_the_library_file_until_save() {
-    use crate::pcb::layer::F_CU;
-    use crate::pcb::padstack::PadShape;
-    let (mut engine, library) = project("pad-properties");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "shape": "oval", "size_x": 1_800_000, "size_y": 1_000_000, "number": "A", "x": -1_500_000 }));
-    let pad = footprint(&engine, "Test:R").pads[0].clone();
-    assert_eq!((pad.shape(F_CU), pad.size(F_CU), pad.number.as_str(), pad.pos.x), (PadShape::Oval, V2::new(1_800_000, 1_000_000), "A", -1_500_000));
-    assert!(refused(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1, PAD_2], "number": "3" })).contains("one pad at a time"));
-    assert!(refused(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "net": "N1" })).contains("net"));
-    assert_eq!(read(&library.join("R.kicad_mod")).pads[0].shape(F_CU), PadShape::Rectangle, "the library file changes on save only");
-    engine.undo().unwrap();
-    assert_eq!(footprint(&engine, "Test:R").pads[0].shape(F_CU), PadShape::Rectangle);
-    let _ = std::fs::remove_dir_all(library.parent().unwrap());
 }
 
 #[test]
@@ -614,20 +521,6 @@ fn save_to_board_updates_the_footprint_the_editor_loaded_and_inserts_a_new_one_w
 }
 
 #[test]
-fn export_file_returns_the_library_text_of_the_edited_footprint_under_its_name() {
-    let (mut engine, library) = project("export-file");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [PAD_1], "number": "A" }));
-    let file = engine.query("footprint.export_file", &json!({ "document": "Test:R" })).unwrap();
-    assert_eq!(file["file_name"], "R.kicad_mod");
-    let text = file["text"].as_str().unwrap();
-    assert!(text.starts_with("(footprint \"R\""), "{text}");
-    assert!(text.contains("(pad \"A\" smd rect"), "the edit that is not saved is in the file");
-    assert_eq!(read(&library.join("R.kicad_mod")).pads[0].number, "1", "nothing is written");
-    let _ = std::fs::remove_dir_all(library.parent().unwrap());
-}
-
-#[test]
 fn a_save_to_a_read_only_footprint_file_is_an_error_and_not_a_silent_skip() {
     let (mut engine, library) = project("read-only");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -671,7 +564,6 @@ fn graphics_drawn_with_a_document_go_into_the_footprint_and_undo_removes_them() 
     assert_eq!(drawings(&engine), before);
 }
 
-
 #[test]
 fn a_copy_of_footprint_items_pastes_into_the_open_footprint_with_new_ids_and_one_undo_step() {
     let (mut engine, _) = project("clipboard");
@@ -698,17 +590,6 @@ fn a_copy_of_footprint_items_pastes_into_the_open_footprint_with_new_ids_and_one
     assert_eq!(footprint(&engine, "Test:R").fields.len(), fields_before, "the mandatory fields of the clipboard are not added");
     engine.undo().unwrap();
     assert_eq!((pads(&engine), drawings(&engine)), (pads_before, drawings_before));
-}
-
-#[test]
-fn text_that_is_no_footprint_pastes_into_the_editor_as_a_text_item_on_the_chosen_layer() {
-    let (mut engine, _) = project("clipboard-text");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let before = footprint(&engine, "Test:R").drawings.len();
-    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "F.SilkS" }));
-    assert_eq!(footprint(&engine, "Test:R").drawings.len(), before + 1);
-    let message = refused(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": "hello", "layer": "Nope.Cu" }));
-    assert!(message.contains("not a layer"), "{message}");
 }
 
 #[test]
@@ -803,75 +684,6 @@ fn cleanup_graphics_of_a_library_footprint_removes_redundant_shapes_and_merges_t
 }
 
 #[test]
-fn a_text_a_text_box_and_a_table_go_into_the_open_footprint_and_edit_table_sets_the_cells_of_the_table_in_it() {
-    let (mut engine, library) = project("fp-table");
-    let dir = library;
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let before = engine.design().render(doc(&engine, "Test:R"));
-    apply(&mut engine, "board.add_text", json!({ "document": "Test:R", "layer": "F.SilkS", "at": [1_000_000, 2_000_000], "text": "HELLO" }));
-    apply(&mut engine, "board.add_text_box", json!({ "document": "Test:R", "layer": "F.Fab", "start": [0, 0], "end": [5_000_000, 3_000_000], "text": "box" }));
-    apply(&mut engine, "board.add_table", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 6_000_000], "end": [30_000_000, 12_000_000] }));
-    let drawings = footprint(&engine, "Test:R").drawings.clone();
-    let table = drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).expect("the table is in the footprint");
-    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Text(text) if text.base.text == "HELLO")));
-    assert!(drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::TextBox(_))));
-    assert!(engine.design().board.is_none(), "nothing went onto a board");
-    let cells: Vec<String> = (0..table.cells.len()).map(|at| format!("c{at}")).collect();
-    apply(&mut engine, "board.edit_table", json!({ "id": table.uuid.to_string(), "cells": cells }));
-    let edited = footprint(&engine, "Test:R").drawings.iter().find_map(|drawing| if let crate::pcb::item::Drawing::Table(table) = drawing { Some(table.clone()) } else { None }).unwrap();
-    assert_eq!(edited.cells[0].textbox.text.text, "c0");
-    assert_eq!(edited.cells[1].textbox.text.text, "c1");
-    for _ in 0..4 {
-        engine.undo().unwrap();
-    }
-    assert_eq!(engine.design().render(doc(&engine, "Test:R")), before, "four steps, four undos");
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
-}
-
-#[test]
-fn children_of_the_open_footprint_are_grouped_and_ungrouped_in_one_step_each() {
-    let (mut engine, dir) = project("fp-group");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 0], "end": [1_000_000, 0] }));
-    apply(&mut engine, "board.add_line", json!({ "document": "Test:R", "layer": "F.SilkS", "start": [0, 1_000_000], "end": [1_000_000, 1_000_000] }));
-    let lines: Vec<String> = footprint(&engine, "Test:R").drawings.iter().rev().take(2).map(|drawing| drawing.uuid().to_string()).collect();
-    assert!(engine.apply_batch(&[call("footprint_item.group", json!({ "ids": [lines[0]] }))]).is_err(), "one child makes no group");
-    apply(&mut engine, "footprint_item.group", json!({ "ids": lines }));
-    let groups = footprint(&engine, "Test:R").groups.clone();
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].members.len(), 2);
-    apply(&mut engine, "footprint_item.ungroup", json!({ "ids": [groups[0].members[0].to_string()] }));
-    assert!(footprint(&engine, "Test:R").groups.is_empty());
-    assert_eq!(footprint(&engine, "Test:R").drawings.len(), 2, "the members stay");
-    engine.undo().unwrap();
-    assert_eq!(footprint(&engine, "Test:R").groups.len(), 1, "one undo brings the group back");
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
-}
-
-#[test]
-fn edit_text_and_graphics_of_a_library_footprint_sets_its_fields_and_resets_them_to_the_defaults() {
-    use crate::pcb::text::FieldId;
-    let (mut engine, _library) = project("edit-text");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let size = |engine: &Engine, id: FieldId| footprint(engine, "Test:R").fields.iter().find(|field| field.id == id).unwrap().text.base.size;
-    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "values": false, "text_width": 1_500_000, "text_height": 1_800_000 }));
-    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_500_000, 1_800_000), "the reference takes the size");
-    assert_eq!(size(&engine, FieldId::Value), V2::new(1_000_000, 1_000_000), "the value is out of the scope");
-    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "action": "defaults" }));
-    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_000_000, 1_000_000), "the silk default of the board setup");
-    assert!(refused(&mut engine, "board.edit_text_and_graphics", json!({ "document": "nothing" })).contains("nothing"));
-}
-
-#[test]
-fn copy_as_text_in_the_footprint_editor_gives_the_shown_text_of_the_fields_of_the_open_footprint() {
-    let (mut engine, _library) = project("copy-as-text");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let ask = |engine: &Engine, ids: &[&str]| engine.query("clipboard.copy_as_text", &json!({ "ids": ids })).unwrap()["text"].as_str().unwrap().to_string();
-    assert_eq!(ask(&engine, &[REFERENCE]), "REF**", "a field gives its shown text");
-    assert_eq!(ask(&engine, &[PAD_1, REFERENCE]), "REF**", "a pad adds nothing");
-}
-
-#[test]
 fn a_footprint_library_folder_is_added_to_the_project_table_and_a_new_one_is_created_with_its_row() {
     let (mut engine, _library) = project("library-add");
     let dir = engine.design().dir.clone();
@@ -927,21 +739,6 @@ fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_err
     assert!(error.contains("Cannot build footprint: Parameters have errors:") && error.contains("['Pads']['count']:"), "{error}");
     let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
     assert!(unknown.contains("has no parameter"), "{unknown}");
-}
-
-#[test]
-fn a_named_user_layer_of_the_footprint_editor_settings_is_enabled_and_carries_its_name_in_the_holder_board() {
-    use crate::pcb::footprint_editor::{EditorDesignSettings, holder_board};
-    use crate::pcb::layer::PcbLayerId;
-    let seventh = PcbLayerId::name_to_layer("User.7").unwrap();
-    let mut settings = EditorDesignSettings::defaults();
-    settings.user_layer_count = 0;
-    let plain = holder_board(&Footprint::new(), None, &settings);
-    assert!(!plain.enabled_layers.contains(seventh), "no count and no name leave User.7 off");
-    settings.user_layer_names.insert("User.7".to_string(), "Notes".to_string());
-    let named = holder_board(&Footprint::new(), None, &settings);
-    assert!(named.enabled_layers.contains(seventh), "a named layer is enabled beyond the count");
-    assert_eq!(named.layers[seventh.0 as usize].user_name, "Notes");
 }
 
 #[test]

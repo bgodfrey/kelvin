@@ -5,7 +5,6 @@ use super::{Action, Scope};
 pub struct Binding {
     pub action: Action,
     pub id: &'static str,
-    pub command: Option<&'static str>,
     pub name: String,
     pub group: &'static str,
     pub scope: Scope,

@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 use crate::core::sch_import_tests::{call, project};
 use crate::core::Engine;
+use super::super::sheet_fixture_tests::open_sheet;
 
 const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
 const CHILD: &str = "dddddddd-0000-4000-8000-0000000000fe";
@@ -72,7 +73,11 @@ fn a_sheet_used_twice_lists_each_item_once_for_each_sheet_path_with_its_page_and
     let head = |uuid: &str| format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols)");
     let sheet = |name: &str, at: f64, id: u32| {
         format!(
-            "(sheet (at {at} 25.4) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (fields_autoplaced yes) (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0)) (uuid \"dddddddd-0000-4000-8000-0000000003{id:02x}\") (property \"Sheetname\" \"{name}\" (at {at} 24.7 0) (effects (font (size 1.27 1.27)) (justify left bottom))) (property \"Sheetfile\" \"child.kicad_sch\" (at {at} 38.6 0) (effects (font (size 1.27 1.27)) (justify left top))) (instances (project \"t\" (path \"/{ROOT}\" (page \"{}\")))))",
+            "(sheet (at {at} 25.4) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (fields_autoplaced yes) \
+             (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0)) (uuid \"dddddddd-0000-4000-8000-0000000003{id:02x}\") \
+             (property \"Sheetname\" \"{name}\" (at {at} 24.7 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+             (property \"Sheetfile\" \"child.kicad_sch\" (at {at} 38.6 0) (effects (font (size 1.27 1.27)) (justify left top))) \
+             (instances (project \"t\" (path \"/{ROOT}\" (page \"{}\")))))",
             id + 1
         )
     };
@@ -109,8 +114,7 @@ fn a_symbol_whose_library_symbol_is_missing_is_on_the_symbols_tab_even_when_its_
                   (property \"Reference\" \"#PWR01\" (at 50.8 45.72 0) (effects (font (size 1.27 1.27)))) (property \"Value\" \"+5V\" (at 50.8 55.88 0) (effects (font (size 1.27 1.27)))) \
                   (instances (project \"t\" (path \"/dddddddd-0000-4000-8000-0000000000ff\" (reference \"#PWR01\") (unit 1)))))";
     let root = dir.join("t.kicad_sch");
-    std::fs::write(&root, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {symbol} (embedded_fonts no))\n")).unwrap();
-    let engine = Engine::open(&root).unwrap();
+    let engine = open_sheet(&root, ROOT, "", &symbol);
     let symbols = pane(&engine, "symbols", "", json!({}));
     assert_eq!(symbols.len(), 1, "the symbol has no library symbol, so it is not a power symbol");
     assert_eq!(&symbols[0][..2], ["#PWR01", "+5V"]);

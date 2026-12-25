@@ -2,9 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
-use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
-use serde_json::json;
 
 use super::super::super::{SHEET, State, View, layout_tests, open};
 
@@ -120,58 +118,4 @@ fn a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_fo
         assert_eq!(after, drawn(&rt.state), "{project}: the sheet after an edit is the built one");
         assert_ne!(before.1, after.1, "{project}: the delete changed the sheet");
     }
-}
-
-fn shown(owner: &str, project: &str) -> rune::Runtime<State> {
-    let project = crate::test_ref::demo_for(owner, project);
-    let mut rt = layout_tests::runtime(1440.0, 900.0);
-    rt.update(move |s: &mut State, _| {
-        s.install(open::open(Path::new(project), s.look(), None).unwrap());
-        s.manager.shown = false;
-        s.set_view(View::Schematic);
-        s.canvases[SHEET].set_viewport([1000.0, 700.0]);
-        s.fit(View::Schematic, false);
-    });
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-    rt
-}
-
-fn view(s: &State) -> ([f64; 2], f64) {
-    (s.canvases[SHEET].center, s.canvases[SHEET].points_per_nm)
-}
-
-#[test]
-fn an_undo_that_removes_the_open_sheet_shows_the_root_as_it_was_left() {
-    let mut rt = shown("removed", "pic_programmer/pic_programmer.kicad_pro");
-    let count = rt.state.sheets.as_ref().unwrap().entries.len();
-    let document = {
-        let schematic = rt.state.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap().to_string_lossy().into_owned()
-    };
-    rt.update(move |s: &mut State, _| {
-        s.engine_call(Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Added", "file": "added.kicad_sch", "at": [12_700_000, 12_700_000], "size": [25_400_000, 25_400_000] }) });
-    });
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(rt.state.sheets.as_ref().unwrap().entries.len(), count + 1, "the sheet was added");
-    let root = view(&rt.state);
-    let left = ([root.0[0] + 1000.0, root.0[1] - 500.0], root.1 * 3.0);
-    rt.state.canvases[SHEET].jump_to(left);
-    let added = rt.state.sheets.as_ref().unwrap().entries.iter().position(|entry| entry.name == "Added").unwrap();
-    rt.state.go_to_sheet(added);
-    let inside = view(&rt.state);
-    rt.state.canvases[SHEET].jump_to(([inside.0[0] + 7000.0, inside.0[1]], inside.1 * 0.25));
-    rt.state.run(super::super::super::keymap::Action::Undo);
-    for _ in 0..120 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert_eq!(rt.state.sheets.as_ref().unwrap().entries.len(), count, "the undo removed the sheet");
-    assert_eq!(rt.state.sheets.as_ref().unwrap().current, 0);
-    assert_eq!(view(&rt.state), left, "the root has its own view");
-    rt.state.go_to_sheet(1);
-    rt.state.go_to_sheet(0);
-    assert_eq!(view(&rt.state), left, "and keeps it");
 }

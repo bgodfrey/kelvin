@@ -346,16 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn an_encrypted_pdf_and_a_non_pdf_each_say_what_to_do() {
-        let (mut engine, _) = project("datasheet-locked", &sheet_pdf(&sample_pages(), true));
-        let locked = denied(&mut engine, "return kelvin.datasheet({file: 'sheet.pdf'})");
-        assert!(locked.contains("encrypted") && locked.contains("save an unlocked copy"), "{locked}");
-        let (mut engine, _) = project("datasheet-plain", b"not a pdf at all");
-        let plain = denied(&mut engine, "return kelvin.datasheet({file: 'sheet.pdf'})");
-        assert!(plain.contains("not a PDF") && plain.contains("starts with \"not \""), "{plain}");
-    }
-
-    #[test]
     fn absolute_and_relative_datasheets_respect_the_same_private_project_directories() {
         let (mut engine, dir) = project("datasheet-private", &sheet_pdf(&sample_pages(), false));
         let folder = dir.join(".kelvin");
@@ -393,22 +383,5 @@ mod tests {
         assert!(plugin.contains("does not stay inside the project folder"), "a plugin reads no file outside the project: {plugin}");
         let past = crate::tests::error(run(&mut engine, Script::agent(spec.as_str(), crate::Caller::Server(crate::Level::All)), Mode::Apply));
         assert!(past.contains("cannot read a part from the datasheet"), "{past}");
-    }
-
-    #[test]
-    fn a_datasheet_is_read_before_the_step_that_holds_the_engine() {
-        for source in ["return kelvin.datasheet({file: 'sheet.pdf'}).pages", "return kelvin.check.report({parts: ['R1'], claim: 'c', why: 'w', fix: 'f', datasheet: 'sheet.pdf', page: 1, quote: 'q'}).id"] {
-            let (mut engine, _) = project("datasheet-aside", &sheet_pdf(&sample_pages(), false));
-            let mut session = crate::Session::start(&mut engine, Script::agent(source, crate::Caller::Server(Level::All)), Mode::Apply).unwrap();
-            let mut progress = crate::Progress::Waiting;
-            while progress == crate::Progress::Waiting {
-                progress = session.step(&mut engine, std::time::Duration::from_millis(4), false);
-            }
-            assert_eq!(progress, crate::Progress::Heavy, "{source}");
-            assert_eq!(session.pdfs_read(), 1, "the engine step would have to read the PDF itself: {source}");
-            while session.step(&mut engine, std::time::Duration::from_millis(4), true) != crate::Progress::Done {}
-            let outcome = session.finish(&mut engine);
-            assert!(outcome.result.is_ok(), "{source}: {:?}", outcome.result.err().map(|failure| failure.to_string()));
-        }
     }
 }

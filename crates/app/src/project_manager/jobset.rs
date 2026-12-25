@@ -274,15 +274,6 @@ fn commit(editor: &mut Editor, k: usize, value: Value) {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn type_option(s: &mut State, key: &str, value: &str) {
-    let Some(k) = s.manager.editor.as_ref().and_then(|editor| editor.options.iter().position(|field| field.key == key)) else { return };
-    if let Some(editor) = s.manager.editor.as_mut() {
-        editor.options[k].edit = TextEdit::new(value);
-    }
-    change(s, k, false);
-}
-
 fn option_index(s: &State, key: &str) -> Option<usize> {
     s.manager.editor.as_ref()?.options.iter().position(|field| field.key == key)
 }
@@ -422,7 +413,7 @@ fn job_row(i: usize, entry: &JobsetJob, last: bool, selected: bool, c: &Colors) 
         .role("listitem")
         .label(description.clone())
         .on_press(move |s: &mut State| select(s, i))
-        .child(text(format!("{}", i + 1)).font(ty::FIGURE).color(c.ink_muted).w(20.0))
+        .child(text(format!("{}", i + 1)).font(ty::FIGURE).color(c.ink).w(20.0))
         .child(col().shrink().child(Cut::Tail.text(description).font(ty::LABEL_STRONG).color(c.ink)).child(Cut::Tail.text(source_of(&entry.job_type)).font(ty::MICRO).color(c.ink_muted)))
         .child(spacer())
         .child(icon_button(format!("jobset-up-{i}"), &glyphs::CHEVRON_UP, "Move up", i > 0, c).on_press(move |s: &mut State| shift(s, i, -1)))
@@ -450,7 +441,7 @@ fn type_row(job_type: &'static str, c: &Colors) -> El {
 }
 
 fn section(title: &str, count: usize, c: &Colors) -> El {
-    row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(text(count.to_string()).font(ty::FIGURE).color(c.ink_muted))
+    row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(text(count.to_string()).font(ty::FIGURE).color(c.ink))
 }
 
 fn source_of(job_type: &str) -> &'static str {
@@ -500,7 +491,7 @@ fn log_panel(s: &State, editor: &Editor, destination: &kelvin_engine::jobs::jobs
             .label(description.clone())
             .on_press(move |s: &mut State| select_log_job(s, k))
             .child(el().w(16.0).children(glyph.map(|(glyph, color)| icon(glyph, 14.0).color(color))))
-            .child(text(format!("{}", k + 1)).font(ty::FIGURE).color(c.ink_muted).w(20.0))
+            .child(text(format!("{}", k + 1)).font(ty::FIGURE).color(c.ink).w(20.0))
             .child(Cut::Tail.text(description).font(ty::LABEL).color(c.ink))
             .child(spacer())
             .child(text(source_of(&job.job_type)).font(ty::MICRO).color(c.ink_muted))

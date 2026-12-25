@@ -2,7 +2,7 @@ use crate::shell::chrome::Cut;
 use std::path::PathBuf;
 
 use kelvin_engine::project::user_settings_dir;
-use rune::{Chord, Color, Cursor, El, FileDialogOptions, GrowthSpec, Key, KeyPlatform, ScrollSpec, TextEdit, Tx, col, edit_access, el, row, text, text_input};
+use rune::{Chord, Color, Cursor, El, FileDialogOptions, GrowthSpec, Key, KeyPlatform, TextEdit, Tx, col, edit_access, el, row, text, text_input};
 
 use rune_kit::{Menu, MenuItem};
 
@@ -156,15 +156,14 @@ fn presets(s: &State, c: &Colors) -> El {
     row().role("radiogroup").label("Keymap preset").gap(4.0).child(pick(Preset::Kelvin)).child(pick(Preset::KiCad)).child(differs_chip)
 }
 
+fn head(titles: [&str; 3], c: &Colors) -> El {
+    let word = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
+    let widths = [COMMAND_W, KEY_W, KEY_W];
+    row().h(ROW_H).px(24.0).gap(12.0).items_center().children(titles.into_iter().zip(widths).map(|(title, width)| el().w(width).child(word(title))))
+}
+
 fn differs_head(c: &Colors) -> El {
-    let head = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
-    row().h(ROW_H)
-        .px(24.0)
-        .gap(12.0)
-        .items_center()
-        .child(el().w(COMMAND_W).child(head("Command")))
-        .child(el().w(KEY_W).child(head("Your key")))
-        .child(el().w(KEY_W).child(head("KiCad's")))
+    head(["Command", "Your key", "KiCad's"], c)
 }
 
 fn differs_note(s: &State, c: &Colors) -> El {
@@ -272,15 +271,7 @@ fn row_key(at: Option<(usize, usize)>) -> String {
 }
 
 fn columns_head(c: &Colors) -> El {
-    let head = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
-    row().h(ROW_H)
-        .px(24.0)
-        .gap(12.0)
-        .items_center()
-        .child(el().w(COMMAND_W).child(head("Command (double-click to edit)")))
-        .child(el().w(KEY_W).child(head("Hotkey")))
-        .child(el().w(KEY_W).child(head("Alternate")))
-        .child(head("Description"))
+    head(["Command (double-click to edit)", "Hotkey", "Alternate"], c).child(text("Description").font(ty::MICRO).color(c.ink_muted))
 }
 
 fn also_names(s: &State, id: &str) -> Vec<String> {

@@ -8,6 +8,7 @@ use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::trigo::EdaAngle;
 
+use crate::core::pcb_edit::set_given;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
@@ -83,21 +84,15 @@ fn transfer_data_to_barcode(commit: &Commit, args: &Args, barcode: &mut Barcode)
     if let Some(text) = args.opt_text("text") {
         barcode.text = text.to_string();
     }
-    if let Some(locked) = args.opt_bool("locked") {
-        barcode.locked = locked;
-    }
+    set_given(&mut barcode.locked, args.opt_bool("locked"));
     if args.opt_text("layer").is_some() {
         barcode.layer = drawing_layer(commit, args)?;
     }
     if args.opt_point("at").is_some() {
         barcode.pos = point(args, "at")?;
     }
-    if let Some(width) = size(args, "width")? {
-        barcode.width = width;
-    }
-    if let Some(height) = size(args, "height")? {
-        barcode.height = height;
-    }
+    set_given(&mut barcode.width, size(args, "width")?);
+    set_given(&mut barcode.height, size(args, "height")?);
     if let Some(text_size) = size(args, "text_size")? {
         barcode.text_size = text_size.max(1);
     }
@@ -107,18 +102,10 @@ fn transfer_data_to_barcode(commit: &Commit, args: &Args, barcode: &mut Barcode)
             barcode.rotate(barcode.pos, new_angle - barcode.angle);
         }
     }
-    if let Some(knockout) = args.opt_bool("knockout") {
-        barcode.knockout = knockout;
-    }
-    if let Some(x) = size(args, "margin_x")? {
-        barcode.margin.x = x;
-    }
-    if let Some(y) = size(args, "margin_y")? {
-        barcode.margin.y = y;
-    }
-    if let Some(show_text) = args.opt_bool("show_text") {
-        barcode.show_text = show_text;
-    }
+    set_given(&mut barcode.knockout, args.opt_bool("knockout"));
+    set_given(&mut barcode.margin.x, size(args, "margin_x")?);
+    set_given(&mut barcode.margin.y, size(args, "margin_y")?);
+    set_given(&mut barcode.show_text, args.opt_bool("show_text"));
     if let Some(kind) = args.opt_text("kind") {
         barcode.kind = match kind {
             "code_39" => BarcodeKind::Code39,

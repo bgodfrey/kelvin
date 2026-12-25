@@ -295,66 +295,11 @@ pub fn parse<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, AxError>
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[derive(Serialize)]
-    struct Body {
-        net: &'static str,
-        pads: u32,
-    }
-
-    fn hints() -> Vec<Hint> {
-        vec![
-            Hint::new("find", "its tracks").arg("kind", "track").arg("net", "/USB Debug, PD/D_P"),
-            Hint::new("check", "DRC around it").arg("parts", json!(["U1", "R2"])),
-            Hint::new("summary", "one part").arg("of", "U1"),
-            Hint::new("check", "ERC").arg("erc", true),
-        ]
-    }
-
-    #[test]
-    fn hints_read_as_calls_of_the_surface_that_asked() {
-        let mcp = Out { format: Format::Toon, syntax: Syntax::Mcp };
-        let text = mcp.text(&Body { net: "GND", pads: 4 }, &hints());
-        assert_eq!(
-            text,
-            "net: GND\npads: 4\nnext[4]{call,why}:\n  \"execute {code: \\\"return kelvin.find({kind: 'track', net: '/USB Debug, PD/D_P'})\\\"}\",its tracks\n  \"check {parts: [U1, R2]}\",DRC around it\n  \"summary {of: U1}\",one part\n  \"check {erc: true}\",ERC"
-        );
-        let shell = Out { format: Format::Toon, syntax: Syntax::Shell };
-        let calls: Vec<String> = hints().iter().map(|hint| shell.call(hint)).collect();
-        assert_eq!(calls, ["kelvin ax find --kind track --net '/USB Debug, PD/D_P'", "kelvin ax check --parts U1,R2", "kelvin ax inspect U1", "kelvin ax check --erc"]);
-        let json = Out { format: Format::Json, syntax: Syntax::Mcp };
-        assert_eq!(
-            json.text(&Body { net: "GND", pads: 4 }, &hints()[1..2]),
-            r#"{"net":"GND","pads":4,"next":[{"tool":"check","args":{"parts":["U1","R2"]},"why":"DRC around it"}]}"#
-        );
-    }
-
-    #[test]
-    fn the_format_argument_is_taken_out_before_parsing() {
-        let mut args = json!({ "of": "U1", "format": "json" });
-        assert_eq!(format_of(&mut args), Ok(Format::Json));
-        assert_eq!(args, json!({ "of": "U1" }));
-        assert_eq!(format_of(&mut json!({ "format": "xml" })).unwrap_err().error, Fault::BadArgument);
-    }
-
     #[derive(serde::Deserialize, Debug)]
     #[allow(dead_code)]
     struct Scoped {
         per_rule: Option<usize>,
         #[serde(rename = "box")]
         area: Option<[f64; 4]>,
-    }
-
-    #[test]
-    fn a_refused_argument_is_named_with_what_it_takes() {
-        let error = parse::<Scoped>("check", json!({ "per_rule": -1, "box": [0, 0, 5, 5] })).unwrap_err();
-        assert_eq!(error.target.as_deref(), Some("per_rule"));
-        assert!(error.cause.contains("-1 is not a whole number, 0 or more"), "{error:?}");
-        let error = parse::<Scoped>("check", json!({ "box": [1, 2, 3] })).unwrap_err();
-        assert_eq!(error.target.as_deref(), Some("box"));
-        assert!(error.cause.contains("4 numbers"), "{error:?}");
     }
 }

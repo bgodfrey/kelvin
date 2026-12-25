@@ -280,7 +280,7 @@ pub(super) fn text_matches(text: &str, find: &str, match_case: bool, mode: &str)
     Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, net_names: false, replace_references: false }.matches(text)
 }
 
-pub(super) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
+pub(crate) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while t < text.len() {

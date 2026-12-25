@@ -76,30 +76,37 @@ struct Loaded {
     default_line_widths: (Option<i32>, Option<i32>),
 }
 
+impl Loaded {
+    fn of(schematic: Schematic) -> Loaded {
+        Loaded {
+            schematic,
+            sheet_names: vec![String::new()],
+            library: None,
+            text_variables: Vec::new(),
+            bus_aliases: Vec::new(),
+            subpart_id_separator: None,
+            default_line_widths: (None, None),
+        }
+    }
+}
+
 fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, properties: &BTreeMap<String, String>, log: &mut WxLog) -> Result<Loaded, String> {
     match format {
         SchematicFormat::Eagle => {
             let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
             Ok(Loaded {
-                schematic: imported.schematic,
                 sheet_names: imported.sheet_names,
                 library: Some((imported.library_name, imported.library)),
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
+                ..Loaded::of(imported.schematic)
             })
         }
         SchematicFormat::Cadstar => {
             let imported = cadstar_load::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
             Ok(Loaded {
-                sheet_names: vec![String::new()],
-                schematic: imported.schematic,
                 library: Some((imported.library_name, imported.library)),
                 text_variables: imported.text_vars.into_iter().collect(),
                 bus_aliases: imported.bus_aliases.into_iter().collect(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
+                ..Loaded::of(imported.schematic)
             })
         }
         SchematicFormat::Altium => {
@@ -118,36 +125,20 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             };
             Ok(Loaded {
                 sheet_names,
-                schematic: imported.schematic,
-                library: None,
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
                 default_line_widths: (imported.min_wire_width, imported.min_bus_width),
+                ..Loaded::of(imported.schematic)
             })
         }
         SchematicFormat::Easyeda => {
             let imported = easyeda_load::load_schematic_file(input, dir, project_name).map_err(|error| error.to_string())?;
-            Ok(Loaded {
-                sheet_names: vec![String::new()],
-                schematic: imported.schematic,
-                library: None,
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
-            })
+            Ok(Loaded::of(imported.schematic))
         }
         SchematicFormat::Easyedapro => {
             let imported = easyedapro_load::load_schematic_file(input, dir, project_name, sch_id, log).map_err(|error| error.to_string())?;
             Ok(Loaded {
                 sheet_names: vec![imported.root_name],
-                schematic: imported.schematic,
                 library: Some((imported.library_name, imported.library)),
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
+                ..Loaded::of(imported.schematic)
             })
         }
         SchematicFormat::Geda => {
@@ -157,41 +148,20 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             }
             let mut schematic = imported.schematic;
             super::project_import_geda::relocate_pages(&mut schematic, dir, project_name);
-            Ok(Loaded {
-                sheet_names: vec![String::new()],
-                schematic,
-                library: None,
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
-            })
+            Ok(Loaded::of(schematic))
         }
         SchematicFormat::Ltspice => {
             let imported = ltspice::load_schematic_file(input, dir, project_name);
             for report in &imported.reports {
                 log.message(report);
             }
-            Ok(Loaded {
-                sheet_names: vec![String::new()],
-                schematic: imported.schematic,
-                library: None,
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
-                subpart_id_separator: None,
-                default_line_widths: (None, None),
-            })
+            Ok(Loaded::of(imported.schematic))
         }
         SchematicFormat::Pads => {
             let imported = pads_load::load_schematic_file(input, dir, project_name, log)?;
             Ok(Loaded {
-                sheet_names: vec![String::new()],
-                schematic: imported.schematic,
-                library: None,
-                text_variables: Vec::new(),
-                bus_aliases: Vec::new(),
                 subpart_id_separator: imported.subpart_id_separator,
-                default_line_widths: (None, None),
+                ..Loaded::of(imported.schematic)
             })
         }
     }

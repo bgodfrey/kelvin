@@ -484,13 +484,9 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-fn direction(args: &Args, name: &str) -> FlipDirection {
-    if args.text(name) == "left_right" { FlipDirection::LeftRight } else { FlipDirection::TopBottom }
-}
-
 fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = children_document(commit.design(), args.ids("ids"))?;
-    let direction = direction(args, "direction");
+    let direction = pcb_edit::direction(args, "direction");
     let settings = commit.design().footprint_editor.settings.clone();
     let original = commit.design().library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved.clone());
     modify_footprint(commit, doc, |footprint| {
@@ -538,7 +534,7 @@ fn mirror_pad(pad: &mut Pad, centre: V2, direction: FlipDirection) {
 
 fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = children_document(commit.design(), args.ids("ids"))?;
-    let direction = direction(args, "flip");
+    let direction = pcb_edit::direction(args, "flip");
     let settings = commit.design().footprint_editor.settings.clone();
     modify_footprint(commit, doc, |footprint| {
         let context = FlipContext::new(&holder_board(footprint, None, &settings));

@@ -89,14 +89,7 @@ impl SymPinNameLabel {
     pub fn parse(&mut self, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
         self.terminal_id = attr_long(node, 0)?;
         self.name_or_label = attr(node, 1)?;
-        for c in &node.children {
-            if c.name == "ATTRLOC" {
-                self.attr_loc.parse(c, ctx)?;
-                self.has_location = true;
-            } else {
-                ctx.log.warn_unknown_node(&c.name, &node.name);
-            }
-        }
+        self.has_location = parse_only_child(node, "ATTRLOC", ctx, |c, ctx| self.attr_loc.parse(c, ctx))?;
         Ok(())
     }
 }
@@ -177,14 +170,7 @@ impl PinNum {
     pub fn parse(&mut self, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
         self.terminal_id = attr_long(node, 0)?;
         self.pin_num = attr_long(node, 1)?;
-        for c in &node.children {
-            if c.name == "ATTRLOC" {
-                self.attr_loc.parse(c, ctx)?;
-                self.has_location = true;
-            } else {
-                ctx.log.warn_unknown_node(&c.name, &node.name);
-            }
-        }
+        self.has_location = parse_only_child(node, "ATTRLOC", ctx, |c, ctx| self.attr_loc.parse(c, ctx))?;
         Ok(())
     }
 }
@@ -318,10 +304,7 @@ impl Symbol {
                     pin_num.parse(c, ctx)?;
                     insert_first(&mut self.pin_numbers, pin_num.terminal_id, pin_num);
                 }
-                "ATTR" => {
-                    let value = AttributeValue::parse_new(c, ctx)?;
-                    insert_first(&mut self.attribute_values, value.attribute_id.clone(), value);
-                }
+                "ATTR" => insert_attribute(&mut self.attribute_values, c, ctx)?,
                 _ => ctx.log.warn_unknown_node(&c.name, &location),
             }
         }
@@ -330,6 +313,19 @@ impl Symbol {
         }
         Ok(())
     }
+}
+
+fn parse_only_child(node: &XNode, name: &str, ctx: &mut ParserContext, mut parse: impl FnMut(&XNode, &mut ParserContext) -> Result<()>) -> Result<bool> {
+    let mut found = false;
+    for c in &node.children {
+        if c.name == name {
+            parse(c, ctx)?;
+            found = true;
+        } else {
+            ctx.log.warn_unknown_node(&c.name, &node.name);
+        }
+    }
+    Ok(found)
 }
 
 pub fn parse_sig_loc(label: &mut AttributeLocation, node: &XNode, ctx: &mut ParserContext) -> Result<()> {
@@ -434,11 +430,7 @@ impl Block {
                     term.parse(c, ctx)?;
                     insert_first(&mut self.terminals, term.id, term);
                 }
-                "FIGURE" => {
-                    let mut figure = Figure::default();
-                    figure.parse(c, ctx)?;
-                    insert_first(&mut self.figures, figure.id.clone(), figure);
-                }
+                "FIGURE" => insert_figure(&mut self.figures, c, ctx)?,
                 _ => ctx.log.warn_unknown_node(&c.name, &node.name),
             }
         }
@@ -488,14 +480,7 @@ impl SymTerm {
         self.id = attr(node, 0)?;
         self.symbol_id = attr(node, 1)?;
         self.terminal_id = attr_long(node, 2)?;
-        for c in &node.children {
-            if c.name == "SIGLOC" {
-                parse_sig_loc(&mut self.net_label, c, ctx)?;
-                self.has_net_label = true;
-            } else {
-                ctx.log.warn_unknown_node(&c.name, &node.name);
-            }
-        }
+        self.has_net_label = parse_only_child(node, "SIGLOC", ctx, |c, ctx| parse_sig_loc(&mut self.net_label, c, ctx))?;
         Ok(())
     }
 }
@@ -554,14 +539,7 @@ impl BlockTerm {
         self.id = attr(node, 0)?;
         self.block_id = attr(node, 1)?;
         self.terminal_id = attr_long(node, 2)?;
-        for c in &node.children {
-            if c.name == "SIGLOC" {
-                parse_sig_loc(&mut self.net_label, c, ctx)?;
-                self.has_net_label = true;
-            } else {
-                ctx.log.warn_unknown_node(&c.name, &node.name);
-            }
-        }
+        self.has_net_label = parse_only_child(node, "SIGLOC", ctx, |c, ctx| parse_sig_loc(&mut self.net_label, c, ctx))?;
         Ok(())
     }
 }
@@ -710,11 +688,7 @@ impl CadstarSchematic {
                     reuseblock.parse(c, ctx)?;
                     insert_first(&mut self.reuse_blocks, reuseblock.id.clone(), reuseblock);
                 }
-                "FIGURE" => {
-                    let mut figure = Figure::default();
-                    figure.parse(c, ctx)?;
-                    insert_first(&mut self.figures, figure.id.clone(), figure);
-                }
+                "FIGURE" => insert_figure(&mut self.figures, c, ctx)?,
                 "SYMBOL" => {
                     let mut sym = Symbol::default();
                     sym.parse(c, ctx)?;

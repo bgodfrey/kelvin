@@ -5,6 +5,7 @@
 use crate::kicad11::unplaceable;
 use crate::core::Effect;
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 use crate::design_block::DesignBlock;
 use crate::geom::V2;
@@ -19,6 +20,7 @@ use super::super::args::Args;
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::design::{Design, DocId, Item};
+use super::super::pcb_group::{join_group, leave_group};
 use super::super::pcb_item::{self, BoardItem, BoardRef};
 use super::super::{CommandError, pcb_edit, pcb_property, pcb_select};
 use super::{
@@ -53,20 +55,13 @@ fn board_stem(design: &Design) -> String {
     design.file(DocId::Board).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn has_board(design: &Design) -> Result<(), CommandError> {
-    if !design.documents().contains(&DocId::Board) {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    }
-    Ok(())
-}
-
 fn save_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let library = args.text("library");
     if library.is_empty() {
         return Err(CommandError::Refused(NO_LIBRARY.to_string()));
     }
     let design = commit.design();
-    has_board(design)?;
+    design.loaded_board()?;
     let mut block =
         DesignBlock { lib_id: LibId { lib_nickname: library.to_string(), item_name: board_stem(design) }, ..DesignBlock::default() };
     apply_properties(&mut block, args)?;
@@ -89,7 +84,7 @@ fn check_layout_overwrite(block: &DesignBlock, overwrite: bool) -> Result<(), Co
 
 fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = parse_block_id(args, "block")?;
-    has_board(commit.design())?;
+    commit.design().loaded_board()?;
     let block = existing_block(commit, &id)?;
     check_layout_overwrite(&block, args.bool("overwrite"))?;
     let text = commit.design().render(DocId::Board);
@@ -166,17 +161,6 @@ pub(super) fn push_item(board: &mut Board, item: BoardItem) {
 
 fn groupable(item: &BoardItem) -> bool {
     !matches!(item, BoardItem::Drawing(Drawing::Target(_)))
-}
-
-fn leave_group(commit: &mut Commit, id: Kiid) -> Result<(), CommandError> {
-    if let Some(existing) = commit.design().parent_group(DocId::Board, id) {
-        commit.modify(DocId::Board, existing, |item| {
-            if let Some(members) = item.members_mut() {
-                members.retain(|member| *member != id);
-            }
-        })?;
-    }
-    Ok(())
 }
 
 fn group_items(commit: &mut Commit, ids: &[Kiid], id: &LibId) -> Result<(), CommandError> {
@@ -277,11 +261,7 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
             continue;
         }
         leave_group(commit, member)?;
-        commit.modify(DocId::Board, uuid, |item| {
-            if let Some(members) = item.members_mut() {
-                members.push(member);
-            }
-        })?;
+        join_group(commit, uuid, member)?;
     }
     if lib_id.is_none() && matches!(board_item(commit.design(), uuid)?, BoardItem::Group(_)) {
         set_link(commit, uuid, id)?;
@@ -299,17 +279,7 @@ pub(in crate::core) fn appended_items(commit: &mut Commit, block: &Board) -> Res
 
 pub(super) fn parsed_appended(board: &Board, block: &Board) -> Result<(Vec<BoardItem>, Option<Vec<String>>), CommandError> {
     let mut text = String::new();
-    let refs = block
-        .footprints
-        .iter()
-        .map(|footprint| BoardRef::Footprint(footprint))
-        .chain(block.drawings.iter().map(BoardRef::Drawing))
-        .chain(block.tracks.iter().map(BoardRef::Track))
-        .chain(block.zones.iter().map(|zone| BoardRef::Zone(zone)))
-        .chain(block.points.iter().map(BoardRef::Point))
-        .chain(block.groups.iter().map(BoardRef::Group))
-        .chain(block.generators.iter().map(BoardRef::Generator));
-    for item in refs {
+    for item in pcb_select::board_refs(block) {
         text.push_str(&pcb_item::write_item(block, item));
     }
     if text.is_empty() {
@@ -343,24 +313,21 @@ fn reference_position(design: &Design, id: Kiid) -> Option<V2> {
     }
 }
 
+fn layout_file(block: &DesignBlock) -> Result<&Path, CommandError> {
+    let file = block.board_file.as_deref().filter(|file| file.is_file());
+    file.ok_or_else(|| CommandError::Refused("Design block has no layout to place.".to_string()))
+}
+
+fn read_layout(file: &Path) -> Result<Board, CommandError> {
+    let failed = |error: String| CommandError::Refused(format!("The board could not be loaded: {error}."));
+    let text = crate::richio::read_utf8_text(file).map_err(|error| failed(error.to_string()))?;
+    crate::pcb::parse_board(&text).map_err(|error| failed(error.to_string()))
+}
+
 pub(super) fn layout(block: &DesignBlock) -> Result<serde_json::Value, CommandError> {
-    let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
-        return Err(CommandError::Refused("Design block has no layout to place.".to_string()));
-    };
-    let text = crate::richio::read_utf8_text(&file).map_err(|error| CommandError::Refused(format!("The board could not be loaded: {error}.")))?;
-    let loaded = crate::pcb::parse_board(&text)
-        .map_err(|error| CommandError::Refused(format!("The board could not be loaded: {error}.")))?;
-    let all: Vec<BoardRef> = loaded
-        .footprints
-        .iter()
-        .map(|footprint| BoardRef::Footprint(footprint))
-        .chain(loaded.drawings.iter().map(BoardRef::Drawing))
-        .chain(loaded.tracks.iter().map(BoardRef::Track))
-        .chain(loaded.zones.iter().map(|zone| BoardRef::Zone(zone)))
-        .chain(loaded.points.iter().map(BoardRef::Point))
-        .chain(loaded.groups.iter().map(BoardRef::Group))
-        .chain(loaded.generators.iter().map(BoardRef::Generator))
-        .collect();
+    let file = layout_file(block)?;
+    let loaded = read_layout(file)?;
+    let all: Vec<BoardRef> = pcb_select::board_refs(&loaded).collect();
     let lookup = |member: Kiid| all.iter().copied().find(|item| item.uuid() == member);
     let grouped: BTreeSet<Kiid> = loaded.groups.iter().flat_map(|group| group.members.iter().copied()).collect();
     let mut reference: Option<V2> = None;
@@ -384,13 +351,9 @@ pub(super) fn layout(block: &DesignBlock) -> Result<serde_json::Value, CommandEr
 }
 
 pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placement) -> Result<(), CommandError> {
-    let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
-        return Err(CommandError::Refused("Design block has no layout to place.".to_string()));
-    };
-    has_board(commit.design())?;
-    let text = crate::richio::read_utf8_text(&file).map_err(|error| CommandError::Refused(format!("The board could not be loaded: {error}.")))?;
-    let loaded = crate::pcb::parse_board(&text)
-        .map_err(|error| CommandError::Refused(format!("The board could not be loaded: {error}.")))?;
+    let file = layout_file(block)?;
+    commit.design().loaded_board()?;
+    let loaded = read_layout(file)?;
     if let Some(message) = unplaceable(&loaded.unread(), "this design block") {
         return Err(CommandError::Refused(message));
     }

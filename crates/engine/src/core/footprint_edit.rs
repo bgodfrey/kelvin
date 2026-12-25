@@ -27,7 +27,7 @@ mod wizard;
 #[cfg(test)]
 mod orphan_layers_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use std::collections::BTreeMap;
 

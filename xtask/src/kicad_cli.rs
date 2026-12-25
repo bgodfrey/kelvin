@@ -2,6 +2,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+use crate::source_tree::{listed_files, worktree_root};
+
 const SOURCES_THAT_NAME_THE_PROGRAM: [&str; 5] = [
     "xtask/src/kicad_cli.rs",
     "crates/engine/src/project/env_vars.rs",
@@ -141,16 +143,10 @@ fn names_the_program(name: &str, line: &str) -> bool {
 }
 
 pub fn check() -> ExitCode {
-    let top = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");
-    let root = PathBuf::from(String::from_utf8(top.stdout).expect("git prints a UTF-8 path").trim_end());
-    let listed = Command::new("git")
-        .current_dir(&root)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.rs", "*.py", "*.sh", "*.ps1", "*.cmd", "*.bat"])
-        .output()
-        .expect("git lists the source files");
-    let listing = String::from_utf8(listed.stdout).expect("git prints UTF-8 paths");
+    let root = worktree_root();
+    let listing = listed_files(&root, &["*.rs", "*.py", "*.sh", "*.ps1", "*.cmd", "*.bat", ":!vendor/"]);
     let mut found = 0;
-    for name in listing.lines().filter(|name| !name.starts_with("vendor/") && !SOURCES_THAT_NAME_THE_PROGRAM.contains(name)) {
+    for name in listing.iter().filter(|name| !SOURCES_THAT_NAME_THE_PROGRAM.contains(&name.as_str())) {
         let Ok(source) = std::fs::read_to_string(root.join(name)) else { continue };
         for (index, line) in source.lines().enumerate().filter(|(_, line)| names_the_program(name, line)) {
             println!("{name}:{}: {}", index + 1, line.trim());

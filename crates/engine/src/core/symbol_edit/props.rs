@@ -8,17 +8,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::font::strings::{EscapeContext, escape_string};
 use crate::geom::V2;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
-use crate::sch::common::{HAlign, VAlign};
 use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind};
 use crate::sch::symbol_editor::derived_symbol_names;
 use crate::sch::connectivity::design::letter_sub_reference;
 
-use super::super::args::{ArgDef, ArgKind, Args};
+use super::super::args::{ArgDef, ArgKind, Args, set_if_given};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::sch_create::{point_iu, to_iu};
+use super::super::sch_draw::{h_align, v_align};
 use super::super::CommandError;
 use super::{Edit, LIBRARY, SYMBOL};
 
@@ -301,9 +301,7 @@ fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), Com
         ("show_pin_names", &mut symbol.show_pin_names),
         ("duplicate_pins_are_jumpers", &mut symbol.duplicate_pin_numbers_are_jumpers),
     ] {
-        if let Some(value) = args.opt_bool(arg) {
-            *flag = value;
-        }
+        set_if_given(flag, args.opt_bool(arg));
     }
     let inside = args.opt_bool("pin_names_inside").unwrap_or(symbol.pin_name_offset != 0);
     let offset = match args.opt_int("pin_name_offset") {
@@ -327,10 +325,14 @@ fn field_index(symbol: &LibSymbol, name: &str) -> Option<usize> {
     symbol.fields.iter().position(|field| field.display_name() == name)
 }
 
-fn renumber_user_fields(symbol: &mut LibSymbol) {
+fn user_field_order(symbol: &LibSymbol) -> Vec<usize> {
     let mut order: Vec<usize> = (0..symbol.fields.len()).filter(|&index| !symbol.fields[index].id.is_mandatory()).collect();
     order.sort_by_key(|&index| symbol.fields[index].ordinal());
-    for (ordinal, index) in (42..).zip(order) {
+    order
+}
+
+fn renumber_user_fields(symbol: &mut LibSymbol) {
+    for (ordinal, index) in (42..).zip(user_field_order(symbol)) {
         symbol.fields[index].ordinal = ordinal;
     }
 }
@@ -376,33 +378,15 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(text) = args.opt_text("text") {
         field.set_text(text);
     }
-    if let Some(visible) = args.opt_bool("visible") {
-        field.text.visible = visible;
-    }
-    if let Some(show_name) = args.opt_bool("show_name") {
-        field.show_name = show_name;
-    }
+    set_if_given(&mut field.text.visible, args.opt_bool("visible"));
+    set_if_given(&mut field.show_name, args.opt_bool("show_name"));
     if let Some(at) = args.opt_point("at") {
         field.text.pos = point_iu("at", at)?;
     }
-    match args.opt_text("h_align") {
-        Some("left") => field.text.h_align = HAlign::Left,
-        Some("center") => field.text.h_align = HAlign::Center,
-        Some("right") => field.text.h_align = HAlign::Right,
-        _ => {}
-    }
-    match args.opt_text("v_align") {
-        Some("top") => field.text.v_align = VAlign::Top,
-        Some("center") => field.text.v_align = VAlign::Center,
-        Some("bottom") => field.text.v_align = VAlign::Bottom,
-        _ => {}
-    }
-    if let Some(italic) = args.opt_bool("italic") {
-        field.text.italic = italic;
-    }
-    if let Some(bold) = args.opt_bool("bold") {
-        field.text.bold = bold;
-    }
+    set_if_given(&mut field.text.h_align, args.opt_text("h_align").map(h_align));
+    set_if_given(&mut field.text.v_align, args.opt_text("v_align").map(v_align));
+    set_if_given(&mut field.text.italic, args.opt_bool("italic"));
+    set_if_given(&mut field.text.bold, args.opt_bool("bold"));
     if let Some(size) = args.opt_int("size") {
         let size = to_iu("size", size)?;
         if size <= 0 {
@@ -436,8 +420,7 @@ fn lib_field_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let Some(index) = field_index(symbol, name).filter(|&index| !symbol.fields[index].id.is_mandatory()) else {
         return Err(CommandError::argument("field", format!("symbol {} has no user field {name:?} of its own", symbol.name)));
     };
-    let mut order: Vec<usize> = (0..symbol.fields.len()).filter(|&at| !symbol.fields[at].id.is_mandatory()).collect();
-    order.sort_by_key(|&at| symbol.fields[at].ordinal());
+    let order = user_field_order(symbol);
     let at = order.iter().position(|&candidate| candidate == index).expect("the field is a user field");
     let other = match args.text("direction") {
         "up" => at.checked_sub(1),

@@ -1,31 +1,10 @@
 // Port of KiCad 10.0.8 common/embedded_files.cpp (EMBEDDED_FILES_PARSER::ParseEmbedded, WriteEmbeddedFiles).
 
-use std::collections::BTreeMap;
-
 use crate::import::common::embedded_files::{register_font_files, upgrade_legacy_hash};
+use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles, MIME_BASE64_LENGTH};
 use crate::sexpr::{List, Writer};
 
 use super::read::{R, expect_list, parse_err, string_arg, token};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EmbeddedFileType {
-    Datasheet,
-    Font,
-    Model,
-    Worksheet,
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EmbeddedFile {
-    pub name: String,
-    pub kind: EmbeddedFileType,
-    pub compressed_encoded_data: String,
-    pub data_hash: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct EmbeddedFiles(pub BTreeMap<String, EmbeddedFile>);
 
 pub fn parse_embedded(list: &List<'_>, files: &mut EmbeddedFiles) -> R<()> {
     for node in list.args() {
@@ -60,14 +39,14 @@ pub fn parse_embedded(list: &List<'_>, files: &mut EmbeddedFiles) -> R<()> {
                 "name" => {
                     file = Some(EmbeddedFile {
                         name: string_arg(entry, 0)?,
-                        kind: EmbeddedFileType::Other,
+                        file_type: EmbeddedFileType::Other,
                         compressed_encoded_data: String::new(),
                         data_hash: String::new(),
                     });
                 }
                 "type" => {
                     need_file(&file)?;
-                    file.as_mut().expect("checked").kind = match entry.args().first().and_then(token) {
+                    file.as_mut().expect("checked").file_type = match entry.args().first().and_then(token) {
                         Some("datasheet") => EmbeddedFileType::Datasheet,
                         Some("font") => EmbeddedFileType::Font,
                         Some("model") => EmbeddedFileType::Model,
@@ -81,25 +60,24 @@ pub fn parse_embedded(list: &List<'_>, files: &mut EmbeddedFiles) -> R<()> {
         }
         if let Some(mut file) = file {
             upgrade_legacy_hash(&file.compressed_encoded_data, &mut file.data_hash);
-            files.0.insert(file.name.clone(), file);
+            files.insert(file.name.clone(), file);
         }
     }
     register_font_files(
-        files.0.values().filter(|file| file.kind == EmbeddedFileType::Font).map(|file| (file.name.as_str(), file.compressed_encoded_data.as_str(), file.data_hash.as_str())),
+        files.values().filter(|file| file.file_type == EmbeddedFileType::Font).map(|file| (file.name.as_str(), file.compressed_encoded_data.as_str(), file.data_hash.as_str())),
     );
     Ok(())
 }
 
 pub fn write_embedded(w: &mut Writer, files: &EmbeddedFiles, write_data: bool) {
-    const MIME_BASE64_LENGTH: usize = 76;
     w.open("embedded_files");
-    for file in files.0.values() {
+    for file in files.values() {
         if file.compressed_encoded_data.is_empty() {
             continue;
         }
         w.open("file");
         w.open("name").string(&file.name).close();
-        let kind = match file.kind {
+        let kind = match file.file_type {
             EmbeddedFileType::Datasheet => "datasheet",
             EmbeddedFileType::Font => "font",
             EmbeddedFileType::Model => "model",
@@ -128,5 +106,5 @@ pub fn write_embedded(w: &mut Writer, files: &EmbeddedFiles, write_data: bool) {
 }
 
 pub fn clear_embedded_fonts(files: &mut EmbeddedFiles) {
-    files.0.retain(|_, file| file.kind != EmbeddedFileType::Font);
+    files.retain(|_, file| file.file_type != EmbeddedFileType::Font);
 }

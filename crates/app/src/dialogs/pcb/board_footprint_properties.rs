@@ -7,7 +7,7 @@ use kelvin_engine::pcb::layer::B_CU;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, unchanged, subject_line};
+use crate::dialogs::{Button, Control, Dialog, Values, filled, subject_line};
 use crate::shell::State;
 use crate::shell::keymap::Action;
 use crate::shell::palette::form::Form;
@@ -45,24 +45,16 @@ static BUTTONS: [Button; 7] = [
 ];
 
 pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {
-    report: "",
-    idle: "",
     title: "Footprint Properties",
     command: "board.set_footprint_properties",
     controls: &CONTROLS,
     args,
-    renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
     key: key_of,
-    check: no_check,
     apply: "Save footprint changes",
     buttons: &BUTTONS,
-    default: None,
-    modeless: false,
     selection: true,
     load,
-    closed: no_close,
+    ..Dialog::PLAIN
 };
 
 fn key_of(_: &Form) -> String {
@@ -171,11 +163,7 @@ pub(crate) fn jumper_groups_text(footprint: &Footprint) -> String {
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
     args.insert("selection".into(), json!(form.ids));
-    for name in ["x", "y", "orientation", "side", "locked", "type", "board_only", "exclude_from_position_files", "exclude_from_bom", "dnp", "allow_solder_mask_bridges", "zone_connection"] {
-        if let Some(value) = values.get(name).filter(|value| !value.is_null() && value.as_str() != Some("")) {
-            args.insert(name.into(), value.clone());
-        }
-    }
+    args.extend(filled(values, ["x", "y", "orientation", "side", "locked", "type", "board_only", "exclude_from_position_files", "exclude_from_bom", "dnp", "allow_solder_mask_bridges", "zone_connection"]));
     for name in ["clearance", "solder_mask_margin", "solder_paste_margin", "solder_paste_margin_ratio"] {
         args.insert(name.into(), values.get(name).filter(|value| value.as_str() != Some("")).cloned().unwrap_or(Value::Null));
     }

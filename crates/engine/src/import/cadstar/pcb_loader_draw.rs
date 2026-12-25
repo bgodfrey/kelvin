@@ -170,10 +170,8 @@ impl CadstarPcbArchiveLoader {
         if !self.fonts_reported.insert((name.to_string(), bold, italic)) {
             return;
         }
-        if let Some(found) = find_font(name, bold, italic, &[]) {
-            if found.result == FindResult::Substitute {
-                self.message(format!("Font '{name}' not found; substituting '{}'.", found.name));
-            }
+        if let Some(found) = find_font(name, bold, italic, &[]) && found.result == FindResult::Substitute {
+            self.message(format!("Font '{name}' not found; substituting '{}'.", found.name));
         }
     }
 

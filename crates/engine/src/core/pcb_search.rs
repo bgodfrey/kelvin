@@ -16,6 +16,7 @@ use crate::pcb::zone::Zone;
 use crate::properties::units::message_text_from_value;
 use crate::geom::V2;
 
+use super::sch_search::units_of;
 use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_select;
 use crate::pcb::export::board_statistics_report::{DrillLineItem, collect_drill_rows};
@@ -234,15 +235,9 @@ fn texts(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
 
 fn search(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let design = engine.design();
-    if design.board.is_none() {
-        return Err(CommandError::Refused("the design has no board".to_string()));
-    }
+    design.open_board()?;
     let query = args.opt_text("query").unwrap_or_default();
-    let units = match args.opt_text("units").unwrap_or("mm") {
-        "mil" => EdaUnits::Mils,
-        "in" => EdaUnits::Inch,
-        _ => EdaUnits::Mm,
-    };
+    let units = units_of(args);
     let origin = args.opt_v2("origin").unwrap_or(V2::ZERO);
     let pane = Pane { query: query.to_string(), origin, invert: (args.opt_bool("invert_x").unwrap_or(false), args.opt_bool("invert_y").unwrap_or(false)), matcher: (!query.is_empty()).then(|| CombinedMatcher::new(&query.to_uppercase())), units, board: design.pcb() };
     let (hidden, metadata) = (args.opt_bool("search_hidden_fields").unwrap_or(false), args.opt_bool("search_metadata").unwrap_or(false));

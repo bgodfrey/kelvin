@@ -122,29 +122,7 @@ impl Seg {
     }
 
     pub fn nearest_point_seg(&self, seg: &Seg) -> V2 {
-        if let Some(p) = self.intersect(seg, false, false) {
-            return p;
-        }
-        let pts_origin = [
-            seg.nearest_point(self.a),
-            seg.nearest_point(self.b),
-            self.nearest_point(seg.a),
-            self.nearest_point(seg.b),
-        ];
-        let pts_out = [self.a, self.b, pts_origin[2], pts_origin[3]];
-        let pts_dist = [
-            (pts_origin[0] - self.a).squared_euclidean_norm(),
-            (pts_origin[1] - self.b).squared_euclidean_norm(),
-            (pts_origin[2] - seg.a).squared_euclidean_norm(),
-            (pts_origin[3] - seg.b).squared_euclidean_norm(),
-        ];
-        let mut min_i = 0;
-        for i in 0..4 {
-            if pts_dist[i] < pts_dist[min_i] {
-                min_i = i;
-            }
-        }
-        pts_out[min_i]
+        self.nearest_points(seg).0
     }
 
     pub fn nearest_points(&self, seg: &Seg) -> (V2, V2, i64) {
