@@ -16,7 +16,7 @@ the command line and as the tool `order_check` for Backplane's agents.
 | connectors | each pin against the pin of the mating board: supplies on other supplies or on signals, signals on another pin |
 | stock | enough of every part for the boards ordered, and the fab's number stands for the part that is meant. Only with `--stock` |
 
-`FAIL` has to be fixed, `LOOK` needs a person's eye, `OPEN` was not checked, `note` and `ok` are for reading. Without `--files` it takes the
+Messages accepted in KiCad do not count; they are listed with the reason given there. `FAIL` has to be fixed, `LOOK` needs a person's eye, `OPEN` was not checked, `note` and `ok` are for reading. Without `--files` it takes the
 board's newest set in an `mfg` folder. It writes nothing into the project and orders nothing. `--stock` sends the part numbers of the parts list,
 and nothing else, to the parts service.
 

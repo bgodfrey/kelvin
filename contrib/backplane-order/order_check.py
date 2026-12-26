@@ -64,10 +64,19 @@ def messages(violations, each=3):
     return [f"{kind} ({len(lines)}): {line}" for kind, lines in out.items() for line in lines[:each]]
 
 
+def accepted(violations, check):
+    """The violations that count, and a note on those somebody accepted in KiCad."""
+    done = [v for v in violations if v.get("excluded")]
+    why = collections.Counter(f"{v['type']}: {v.get('comment') or 'no reason given'}" for v in done)
+    note = [Finding(check, "note", f"{count(done, 'message')} accepted in KiCad", few(f"{n} x {text}" for text, n in why.items()))] if done else []
+    return [v for v in violations if not v.get("excluded")], note
+
+
 def design_rules(board, tmp):
     kicad("pcb", "drc", "--schematic-parity", "--severity-all", "--format", "json", "-o", tmp / "drc.json", board)
     found = report(tmp / "drc.json")
-    real = [v for v in found["violations"] if v["type"] not in LIBRARY]
+    real, note = accepted([v for v in found["violations"] if v["type"] not in LIBRARY], "design rules")
+    yield from note
     errors, warnings = ([v for v in real if v["severity"] == s] for s in ("error", "warning"))
     if errors:
         yield Finding("design rules", "fail", count(errors, "design rule error"), few(messages(errors)))
@@ -75,12 +84,15 @@ def design_rules(board, tmp):
         yield Finding("design rules", "pass", "No design rule errors")
     if warnings:
         yield Finding("design rules", "note", count(warnings, "design rule warning"), few(messages(warnings, 1)))
-    if found["unconnected_items"]:
-        yield Finding("design rules", "fail", f"{count(found['unconnected_items'], 'connection')} not routed", few(messages(found["unconnected_items"])))
+    loose, note = accepted(found["unconnected_items"], "design rules")
+    yield from note
+    if loose:
+        yield Finding("design rules", "fail", f"{count(loose, 'connection')} not routed", few(messages(loose)))
     if not board.with_suffix(".kicad_sch").exists():
         yield Finding("schematic", "open", "There is no schematic beside the board to compare with")
         return
-    parity = [v for v in found["schematic_parity"] if v["type"] not in LIBRARY]
+    parity, note = accepted([v for v in found["schematic_parity"] if v["type"] not in LIBRARY], "schematic")
+    yield from note
     bad = [v for v in parity if v["severity"] == "error"]
     if bad:
         yield Finding("schematic", "fail", f"Board and schematic differ in {count(bad, 'place')}", few(messages(bad)))
@@ -95,7 +107,8 @@ def electrical_rules(board, tmp):
     if not sheet.exists():
         return
     kicad("sch", "erc", "--severity-all", "--format", "json", "-o", tmp / "erc.json", sheet)
-    found = [v for s in report(tmp / "erc.json")["sheets"] for v in s["violations"] if v["type"] not in LIBRARY]
+    found, note = accepted([v for s in report(tmp / "erc.json")["sheets"] for v in s["violations"] if v["type"] not in LIBRARY], "schematic")
+    yield from note
     for severity, state in (("error", "fail"), ("warning", "note")):
         some = [v for v in found if v["severity"] == severity]
         if some:
@@ -685,8 +698,8 @@ def check(board, files=None, mate=(), system_file=None, boards=None, ask_stock=F
         found.append(Finding("connectors", "open", "No mating board named, so no pins were compared"))
     if not ask_stock:
         found.append(Finding("stock", "open", "Not asked"))
-    failed, left = (sum(f.state == s for f in found) for s in ("fail", "open"))
-    verdict = f"NOT READY: {count(failed, 'check')} failed" if failed else "READY" + (f", apart from {count(left, 'thing')} not checked" if left else "")
+    failed, left, look = (sum(f.state == s for f in found) for s in ("fail", "open", "warn"))
+    verdict = f"NOT READY: {count(failed, 'check')} failed" if failed else "READY, nothing failed" + "".join(f"; {count(n, 'thing')} {what}" for n, what in ((look, "to look at"), (left, "not checked")) if n)
     return {"board": board.name, "files": str(folder) if folder else None, "ready": not failed and not left, "failed": failed, "not_checked": left, "verdict": verdict, "findings": [f._asdict() for f in found]}
 
 
