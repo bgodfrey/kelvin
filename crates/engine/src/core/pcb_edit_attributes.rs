@@ -14,7 +14,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
-use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
+use super::pcb_align::{Children, hierarchy, refuse_locked};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::pcb_property::{get_property, set_property};
 use super::pcb_track::net_class_track_width;
@@ -106,15 +106,12 @@ fn microvia_size(commit: &Commit, net: i32) -> Result<(i32, i32), CommandError> 
 }
 
 fn change_track_width(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let ids: Vec<Kiid> = {
-        let items = top_items(commit.design());
-        args.ids("ids").iter().copied().filter(|id| matches!(items.get(id), Some(BoardRef::Track(_)))).collect()
-    };
+    let ids: Vec<Kiid> = args.ids("ids").iter().copied().filter(|&id| matches!(commit.design().top_item(id), Some(BoardRef::Track(_)))).collect();
     refuse_locked(commit, &ids)?;
     let width = net_class_track_width(commit.design().pcb(), commit.project(), None)?;
     let via_size = current_via_size(commit.project());
     for id in ids {
-        let microvia_net = match top_items(commit.design()).get(&id) {
+        let microvia_net = match commit.design().top_item(id) {
             Some(BoardRef::Track(BoardTrack::Via(via))) if via.via_type == ViaType::Micro => Some(via.net),
             _ => None,
         };
@@ -139,10 +136,7 @@ fn toggle_footprint_attribute(commit: &mut Commit, args: &Args) -> Result<(), Co
         "exclude_from_bom" => "Exclude From Bill of Materials",
         _ => "Exclude From Position Files",
     };
-    let footprints: Vec<Kiid> = {
-        let items = top_items(commit.design());
-        args.ids("ids").iter().copied().filter(|id| matches!(items.get(id), Some(BoardRef::Footprint(_)))).collect()
-    };
+    let footprints: Vec<Kiid> = args.ids("ids").iter().copied().filter(|&id| matches!(commit.design().top_item(id), Some(BoardRef::Footprint(_)))).collect();
     let mut new_state = false;
     for &id in &footprints {
         new_state |= get_property(commit.design(), id, property)? != json!(true);

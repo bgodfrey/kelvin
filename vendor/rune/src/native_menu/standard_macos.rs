@@ -49,8 +49,15 @@ declare_class!(
         fn close(&self, sender: *mut AnyObject) { act("performClose:", sender) }
         #[method(validateMenuItem:)]
         fn validate(&self, item: &NSMenuItem) -> bool {
-            if rune_view().is_some() { return true.into(); }
             let Some(mtm) = MainThreadMarker::new() else { return false.into() };
+            if rune_view().is_some() {
+                // SAFETY: main thread; reading a retained item.
+                let role = unsafe { item.action() }.and_then(|a| standard::by_action(a.name())).map(|s| s.role);
+                let event = NSApplication::sharedApplication(mtm).currentEvent();
+                // SAFETY: main thread; reading a retained event.
+                let by_command_key = event.is_some_and(|e| unsafe { e.r#type() } == NSEventType::KeyDown && key_down(&e).cmd);
+                return role.is_none_or(|role| super::offers(role, by_command_key)).into();
+            }
             // SAFETY: main thread; asks the responder chain who would take the action.
             unsafe {
                 let Some(action) = item.action() else { return false.into() };

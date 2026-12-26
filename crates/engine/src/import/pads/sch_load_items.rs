@@ -175,7 +175,7 @@ impl Loader<'_> {
                         if start == end {
                             continue;
                         }
-                        items.push(SchItem::Line(Line {
+                        items.push(SchItem::Line(Line { endings: Default::default(),
                             layer: LineLayer::Wire,
                             start,
                             end,
@@ -388,7 +388,7 @@ impl Loader<'_> {
                     }
                     items.push(SchItem::Shape(arc));
                 } else {
-                    items.push(SchItem::Line(Line { layer: LineLayer::Notes, start, end, stroke: stroke(), uuid: Kiid::random() }));
+                    items.push(SchItem::Line(Line { endings: Default::default(), layer: LineLayer::Notes, start, end, stroke: stroke(), uuid: Kiid::random() }));
                 }
             }
         }

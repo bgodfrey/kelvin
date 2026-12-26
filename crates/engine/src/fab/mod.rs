@@ -15,6 +15,7 @@ mod preflight;
 pub mod rotations;
 pub mod stackup;
 pub mod stitch;
+pub mod versions;
 
 use std::fmt;
 use std::path::PathBuf;

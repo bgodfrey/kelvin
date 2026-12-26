@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`c79ecbd00` (0.2.5 and usage data, merged 25 December 2026). Rust 1.99.1.
+`981387581` (0.2.6 and later, merged 26 December 2026). Rust 1.99.1.
 
 With the switch on Kelvin sends no usage data (`usage.rs`, `counts`), whatever its settings say: not the counts that upstream shares by
 default, and not the daily count that has no setting. The windows inside Backplane also skip Kelvin's own start-up notices and update check.
@@ -59,6 +59,8 @@ Upstream reads KiCad 11 files in its own way since 23 December 2026 (`crates/eng
 back into the original text, and refuses outputs that an unread item would change. With the switch on that view is not made
 (`kicad11::View::of`), because this branch reads and writes the new format itself; its limits are those listed here. Without the switch
 upstream's way applies unchanged.
+Upstream also refuses to put ellipses, line end shapes, thieving zones and turned images into a KiCad 10 file; with the switch
+on the file is written in the fork's format, which holds them, so nothing is refused. Pin maps are not read with the switch on.
 
 ## Writing the fork's files
 

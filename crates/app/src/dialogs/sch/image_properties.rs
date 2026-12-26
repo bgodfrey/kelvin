@@ -98,7 +98,7 @@ fn load(s: &State, form: &mut Form) {
         .or_else(|| {
             design.pcb().drawings.iter().find_map(|drawing| match drawing {
                 Drawing::ReferenceImage(image) if image.uuid == id => {
-                    Some((image.scale, base64_decode(&image.data).and_then(|data| PngHeader::read(&data)).map_or(300, |header| header.ppi as i32)))
+                    Some((image.scale, base64_decode(&image.data).and_then(|data| PngHeader::read(&data)).map_or(300, |header| image.ppi(&header) as i32)))
                 }
                 _ => None,
             })

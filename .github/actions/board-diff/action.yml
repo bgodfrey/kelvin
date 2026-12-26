@@ -1,0 +1,43 @@
+name: Kelvin board diff
+description: Draw what a pull request changes on KiCad boards and schematics, and keep one comment with the pictures up to date.
+inputs:
+  version:
+    description: Kelvin release to use, such as 0.2.6. "latest" takes the newest release.
+    default: latest
+  token:
+    description: Token for the comment and the picture branch.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Get a software renderer
+      shell: bash
+      run: |
+        if ! ls /usr/share/vulkan/icd.d/*.json > /dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers > /dev/null ||
+            echo "::warning::Could not install mesa-vulkan-drivers. Without a GPU or this package, the comment has no pictures."
+        fi
+    - name: Draw the changes
+      id: draw
+      shell: bash
+      env:
+        KELVIN_VERSION: ${{ inputs.version }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: python3 -I "$GITHUB_ACTION_PATH/board_diff.py" draw
+    - name: Keep the pictures with this run
+      id: keep
+      if: steps.draw.outputs.pictures != '0'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: board-pictures
+        path: ${{ steps.draw.outputs.folder }}/*.png
+        overwrite: true
+    - name: Post the comment
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        ARTIFACT_URL: ${{ steps.keep.outputs.artifact-url }}
+        REPORT: ${{ steps.draw.outputs.folder }}/report.json
+      run: python3 -I "$GITHUB_ACTION_PATH/board_diff.py" post

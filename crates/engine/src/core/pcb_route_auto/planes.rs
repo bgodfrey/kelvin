@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -23,18 +23,29 @@ const CELLS: usize = (SIDE * SIDE) as usize;
 
 #[derive(Default)]
 struct Copper {
-    edges: RTree<(usize, i32, V2, V2), i32>,
+    outlines: Vec<(usize, i32, V2, V2)>,
+    edges: OnceCell<RTree<(usize, i32, V2, V2), i32>>,
     blocks: RefCell<HashMap<(i32, i32), Box<[i32; CELLS]>>>,
 }
 
 impl Copper {
+    fn edges(&self) -> &RTree<(usize, i32, V2, V2), i32> {
+        self.edges.get_or_init(|| {
+            let mut tree = RTree::default();
+            for &(polygon, net, a, b) in &self.outlines {
+                tree.insert([a.x.min(b.x), a.y], [a.x.max(b.x), b.y], (polygon, net, a, b));
+            }
+            tree
+        })
+    }
+
     fn block(&self, bx: i32, by: i32) -> Box<[i32; CELLS]> {
         let x = i64::from(bx) * i64::from(SIDE * CELL) + i64::from(CELL / 2);
         let y = i64::from(by) * i64::from(SIDE * CELL) + i64::from(CELL / 2);
         let mut cells = Box::new([0; CELLS]);
         let mut spans = BTreeMap::<(usize, i32), [u16; 16]>::new();
         let bound = |n: i64| n.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
-        self.edges.search([bound(x), bound(y)], [i32::MAX, bound(y + i64::from((SIDE - 1) * CELL))], |(polygon, net, a, b)| {
+        self.edges().search([bound(x), bound(y)], [i32::MAX, bound(y + i64::from((SIDE - 1) * CELL))], |(polygon, net, a, b)| {
             let mask = spans.entry((polygon, net)).or_default();
             for row in 0..SIDE {
                 let cy = y + i64::from(row * CELL);
@@ -118,7 +129,7 @@ impl PlaneMap {
                             continue;
                         }
                         let (a, b) = if a.y < b.y { (a, b) } else { (b, a) };
-                        copper.edges.insert([a.x.min(b.x), a.y], [a.x.max(b.x), b.y], (polygon, net, a, b));
+                        copper.outlines.push((polygon, net, a, b));
                     }
                 }
             }

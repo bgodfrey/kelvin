@@ -2,11 +2,12 @@
 // generateComponents) with pcbnew/footprint.cpp (GetBoundingHull, FindPadByNumber).
 
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::core::pcb_item::move_footprint;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::pcb::footprint_bbox::{footprint_bbox, pcb_text_bbox, BoardVisibility};
 use crate::pcb::connectivity::pad_flash_layer;
@@ -49,6 +50,15 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
     fp
 }
 
+fn package_hull(board: &crate::pcb::board::Board, footprint: &Footprint) -> Option<ShapePolySet> {
+    let fp = normalized_clone(board, footprint);
+    let layer = if footprint.is_flipped() { B_CRTYD } else { F_CRTYD };
+    if courtyard(&fp, layer).outline_count() > 0 {
+        return None;
+    }
+    bounding_hull(board, &fp)
+}
+
 pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Footprint) -> Footprint {
     let mut fp = Footprint {
         kicad11: None,
@@ -86,6 +96,7 @@ pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Foo
         stackup_mode: footprint.stackup_mode,
         stackup_layers: footprint.stackup_layers,
         pads: footprint.pads.clone(),
+        extruded: None,
         models: footprint.models.clone(),
         embedded_fonts: footprint.embedded_fonts,
         embedded_files: footprint.embedded_files.clone(),
@@ -175,7 +186,7 @@ impl Ipc2581Writer<'_> {
             let width = courtyard_primary.coutline(0).width();
             self.add_outline_node(package, &courtyard_primary, width, LineStyle::Solid);
         } else {
-            if let Some(hull) = bounding_hull(board, &fp) {
+            if let Some(hull) = self.package_hulls.remove(&index) {
                 self.add_outline_node(package, &hull, 0, LineStyle::Solid);
             }
         }
@@ -327,6 +338,9 @@ impl Ipc2581Writer<'_> {
         let generate_unique = self.oem_ref.is_empty();
         let board = self.board;
         self.package_digests = board.footprints.par_iter().map(|fp| package_digest(board, fp)).collect();
+        let mut seen = HashSet::new();
+        let unique: Vec<usize> = (0..board.footprints.len()).filter(|&index| seen.insert(self.package_digests[index])).collect();
+        self.package_hulls = unique.into_par_iter().filter_map(|index| Some((index, package_hull(board, &board.footprints[index])?))).collect();
         for (index, fp) in board.footprints.iter().enumerate() {
             let component = self.doc.new_node("Component");
             let refdes = self.component_name(index);

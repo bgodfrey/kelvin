@@ -604,7 +604,7 @@ impl SchParser<'_> {
 
     fn create_kicad_sch_items(&mut self, asc: &mut LtAsc, screen: &mut Screen, is_root: bool) {
         for line in &asc.lines {
-            let mut item = SchItem::Line(Line {
+            let mut item = SchItem::Line(Line { endings: Default::default(),
                 layer: LineLayer::Notes,
                 start: to_kicad_point(line.start),
                 end: to_kicad_point(line.end),
@@ -718,7 +718,7 @@ impl SchParser<'_> {
     }
 
     fn add_asc_wire(&self, wire: &Wire, screen: &mut Screen, layer: LineLayer) {
-        screen.items.push(SchItem::Line(Line {
+        screen.items.push(SchItem::Line(Line { endings: Default::default(),
             layer,
             start: to_kicad_point(wire.start) + self.origin_offset,
             end: to_kicad_point(wire.end) + self.origin_offset,

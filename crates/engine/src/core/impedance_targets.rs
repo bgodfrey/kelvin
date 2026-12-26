@@ -178,7 +178,7 @@ fn named_planes(board: &Board, args: &Args) -> Result<Vec<PcbLayerId>, CommandEr
         .collect()
 }
 
-fn profile_name(ohms: f64, differential: bool) -> String {
+pub(super) fn profile_name(ohms: f64, differential: bool) -> String {
     let ohms = if ohms.fract() == 0.0 { format!("{}", ohms as i64) } else { format!("{ohms}") };
     if differential { format!("{ohms} ohm differential") } else { format!("{ohms} ohm") }
 }

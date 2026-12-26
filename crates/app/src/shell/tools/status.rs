@@ -1,5 +1,19 @@
 use super::*;
 
+pub fn undo_ends_gesture(s: &State) -> bool {
+    if s.ds.is_some() {
+        return crate::shell::drawing_sheet_editor::tools::undo_ends_gesture(s);
+    }
+    s.tools.rotate.is_some()
+        || match &s.tools.active {
+            Some(Active::Move(_)) => true,
+            Some(Active::Route(r)) => r.gesturing(),
+            Some(Active::Draw(d)) => d.started(),
+            Some(Active::SheetDraw(d)) => d.undo_steps_back(),
+            _ => false,
+        }
+}
+
 pub fn status(s: &State) -> Option<String> {
     if let Some(Active::Draw(d)) = &s.tools.active {
         return Some(draw::status(s, d));

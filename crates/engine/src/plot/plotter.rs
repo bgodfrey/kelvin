@@ -435,6 +435,7 @@ pub struct PlotImage {
     pub mask: Option<[u8; 3]>,
     pub palette: bool,
     pub resolution: Option<ImageResolution>,
+    pub opacity: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

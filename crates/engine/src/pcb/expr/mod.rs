@@ -119,6 +119,7 @@ pub struct FootprintLayers {
 
 pub struct ExprState {
     net_classes: Vec<Arc<NetClass>>,
+    default_net_class: Arc<NetClass>,
     component_classes: Vec<Arc<ComponentClass>>,
     layer_choices: Arc<LayerChoices>,
     courtyards: Vec<Arc<Courtyard>>,
@@ -211,6 +212,7 @@ impl<'a> ExprBoard<'a> {
     pub fn into_state(self) -> ExprState {
         ExprState {
             net_classes: self.net_classes,
+            default_net_class: self.default_net_class,
             component_classes: self.component_classes,
             layer_choices: self.layer_choices,
             courtyards: self.courtyards,
@@ -242,7 +244,7 @@ impl<'a> ExprBoard<'a> {
             net_settings,
             connectivity,
             net_classes: state.net_classes,
-            default_net_class: Arc::new(net_settings.default_net_class.clone()),
+            default_net_class: state.default_net_class,
             component_classes: state.component_classes,
             layer_choices: state.layer_choices,
             courtyards: state.courtyards,

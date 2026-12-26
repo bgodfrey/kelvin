@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,10 +10,12 @@ use crate::project::Project;
 use crate::project::project_file::ProjectFile;
 use crate::sch::LibSymbol;
 use crate::sch::screen::SchItem;
+use crate::drawing_sheet::PngHeader;
 use crate::sch::variants::SchematicVariants;
 
 use crate::pcb::footprint::Footprint;
 
+mod plan;
 mod range;
 pub(super) use range::{Extremes, board_item_extremes, check_extremes};
 
@@ -23,7 +25,9 @@ use super::pcb_item::{BoardItem, BoardRef};
 use crate::pcb::item::Drawing;
 use super::{CommandError, Diff, ItemChange};
 
+mod bulk;
 mod teardrops;
+pub(super) use bulk::Latest;
 pub(super) use teardrops::TeardropBase;
 
 #[derive(Debug)]
@@ -151,6 +155,7 @@ pub struct Commit<'a> {
     project: Option<&'a Project>,
     edited: Option<ProjectFile>,
     pickers: Vec<Picker>,
+    latest: Latest,
     outputs: Vec<serde_json::Value>,
     files: Vec<FileOp>,
     typed: Option<super::typed_items::Typed>,
@@ -182,7 +187,7 @@ pub(super) struct Finished {
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
         let skip_teardrops = design.keep_nets_on_commit;
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_base: None, skip_teardrops, teardrop_settings_changed: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false, pending_fill: None, pending_autoroute: None, route_stamp: None, resume_at: None, route_resumes: Default::default(), route_tool: None, run_job: Arc::new(Job::default()), interrupt: None, current_call: 0 }
+        Commit { design, project, edited: None, pickers: Vec::new(), latest: Default::default(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_base: None, skip_teardrops, teardrop_settings_changed: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false, pending_fill: None, pending_autoroute: None, route_stamp: None, resume_at: None, route_resumes: Default::default(), route_tool: None, run_job: Arc::new(Job::default()), interrupt: None, current_call: 0 }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
@@ -347,13 +352,14 @@ impl<'a> Commit<'a> {
 
     pub fn expand_groups(&self, ids: &[Kiid]) -> Result<Vec<(DocId, Kiid)>, CommandError> {
         let mut out: Vec<(DocId, Kiid)> = Vec::new();
+        let mut seen = HashSet::new();
         let mut pending: Vec<(Option<DocId>, Kiid)> = ids.iter().rev().map(|&id| (None, id)).collect();
         while let Some((doc, id)) = pending.pop() {
             let doc = match doc {
                 Some(doc) => doc,
                 None => self.find(id)?,
             };
-            if out.contains(&(doc, id)) {
+            if !seen.insert((doc, id)) {
                 continue;
             }
             out.push((doc, id));
@@ -377,7 +383,34 @@ impl<'a> Commit<'a> {
         if !self.design.find(id).is_empty() {
             return Err(CommandError::DuplicateItem(id));
         }
+        let mut item = item;
+        self.fit_format(doc, &mut item)?;
         self.append(doc, item)
+    }
+
+    fn fit_format(&self, doc: DocId, item: &mut Item) -> Result<(), CommandError> {
+        let message = match item {
+            Item::Board(board_item) => {
+                let kicad11 = || match doc {
+                    DocId::Footprint(_) => self.design.footprint(doc).kicad11.is_some(),
+                    _ => self.design.pcb().kicad11.is_some(),
+                };
+                if let BoardItem::Drawing(Drawing::ReferenceImage(image)) = board_item {
+                    image.exact_ppi = kicad11();
+                }
+                crate::kicad11::refuse_in_kicad10(board_item, kicad11)
+            }
+            Item::Sch(sch_item) => {
+                let kicad11 = || self.design.schematic_is_kicad11(doc);
+                if let SchItem::Bitmap(bitmap) = sch_item
+                    && kicad11()
+                {
+                    bitmap.ppi = PngHeader::read(&bitmap.data).map_or(bitmap.ppi, |header| header.exact_ppi as i32);
+                }
+                crate::kicad11::refuse_in_kicad10_schematic(&[sch_item], None, kicad11)
+            }
+        };
+        message.map_or(Ok(()), |message| Err(CommandError::Refused(message.to_owned())))
     }
 
     pub(super) fn append(&mut self, doc: DocId, item: Item) -> Result<(), CommandError> {
@@ -395,15 +428,18 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    fn leave_group(&mut self, doc: DocId, id: Kiid) -> Result<(), CommandError> {
+        let Some(group) = self.design.parent_group(doc, id) else { return Ok(()) };
+        self.modify(doc, group, |item| {
+            if let Some(members) = item.members_mut() {
+                members.retain(|member| *member != id);
+            }
+        })
+    }
+
     pub fn remove(&mut self, doc: DocId, id: Kiid) -> Result<(), CommandError> {
         self.watch_board(doc);
-        if let Some(group) = self.design.parent_group(doc, id) {
-            self.modify(doc, group, |item| {
-                if let Some(members) = item.members_mut() {
-                    members.retain(|member| *member != id);
-                }
-            })?;
-        }
+        self.leave_group(doc, id)?;
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         self.remove_slot(doc, slot)
     }
@@ -470,6 +506,8 @@ impl<'a> Commit<'a> {
         if item.uuid() != id || (item.kind() != kind && !both_shapes) {
             return Err(CommandError::Refused(format!("The change does not match the item {kind} {id}.")));
         }
+        let mut item = item;
+        self.fit_format(doc, &mut item)?;
         let new_ids = item.ids();
         if new_ids != old_ids {
             let taken = self.design.reader_ids(doc);
@@ -485,7 +523,7 @@ impl<'a> Commit<'a> {
         }
         let old = self.design.swap(doc, slot, Held::Item(item));
         self.design.update_pins(doc, slot.index);
-        let captured = self.pickers.iter().rev().find(|picker| picker.target() == Some((doc, id)));
+        let captured = self.latest.picker(&self.pickers, doc, id);
         if !matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) {
             self.pickers.push(Picker::Changed { doc, slot, item: old });
         }
@@ -504,11 +542,7 @@ impl<'a> Commit<'a> {
         match self.design.lib_symbol(doc, name) {
             Some(existing) if *existing == symbol => Ok(()),
             Some(_) => Err(CommandError::Refused(format!("the document already has a different library symbol {name}"))),
-            None => {
-                self.design.swap_lib_symbol(doc, name, Some(symbol));
-                self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other: None });
-                Ok(())
-            }
+            None => self.set_lib_symbol(doc, name, Some(symbol)),
         }
     }
 
@@ -585,11 +619,6 @@ impl<'a> Commit<'a> {
         let other = self.design.swap_board_markers(markers);
         self.pickers.push(Picker::BoardMarkers { other });
         Ok(())
-    }
-
-    pub(super) fn set_board_plan(&mut self, plan: std::sync::Arc<crate::pcb::plan::BoardPlan>) {
-        let other = self.design.swap_board_plan(plan);
-        self.pickers.push(Picker::BoardPlan { other });
     }
 
     pub fn edit_board_embedded_files(&mut self, change: impl FnOnce(&mut EmbeddedFiles, &mut bool)) {
@@ -765,7 +794,7 @@ impl<'a> Commit<'a> {
     }
 
     pub(super) fn revert(self) {
-        put_data_in_previous_state(self.design, None, self.pickers, |_, picker| Some(picker));
+        put_data_in_previous_state(self.design, None, self.pickers, None);
     }
 }
 
@@ -813,8 +842,26 @@ fn lib_name(item: &Item) -> Option<String> {
     }
 }
 
-pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>, place: fn(&Design, Picker) -> Option<Picker>) -> Vec<Picker> {
-    let inverted: Vec<Picker> = pickers.into_iter().rev().filter_map(|picker| place(design, picker).map(|picker| picker.invert(design, project.as_deref_mut()))).collect();
+pub(super) type Place = fn(&Design, Picker) -> Option<Picker>;
+
+pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>, place: Option<Place>) -> Vec<Picker> {
+    let mut inverted = Vec::with_capacity(pickers.len());
+    let mut left = pickers.into_iter().rev().peekable();
+    while let Some(picker) = left.next() {
+        if let Some(place) = place {
+            inverted.extend(place(design, picker).map(|picker| picker.invert(design, project.as_deref_mut())));
+            continue;
+        }
+        let mut run = vec![picker];
+        while let Some(next) = left.next_if(|next| run[0].is_undone_with(next)) {
+            run.push(next);
+        }
+        if run.len() < bulk::MANY {
+            inverted.extend(run.into_iter().map(|picker| picker.invert(design, project.as_deref_mut())));
+        } else {
+            inverted.extend(bulk::invert(design, run));
+        }
+    }
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }
@@ -938,10 +985,15 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
 }
 
 impl Commit<'_> {
-    pub fn set_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) {
+    pub fn set_lib_symbol(&mut self, doc: DocId, name: &str, symbol: Option<LibSymbol>) -> Result<(), CommandError> {
         if self.design.lib_symbol(doc, name) != symbol.as_ref() {
+            let lost = symbol.as_ref().and_then(|symbol| crate::kicad11::refuse_lost_pad_maps(symbol, self.design.lib_symbol(doc, name)));
+            if let Some(message) = lost.or_else(|| crate::kicad11::refuse_in_kicad10_schematic(&[], symbol.as_ref(), || self.design.schematic_is_kicad11(doc))) {
+                return Err(CommandError::Refused(message.to_owned()));
+            }
             let other = self.design.swap_lib_symbol(doc, name, symbol);
             self.pickers.push(Picker::LibSymbol { doc, name: name.to_string(), other });
         }
+        Ok(())
     }
 }

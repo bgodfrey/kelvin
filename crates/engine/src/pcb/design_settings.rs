@@ -82,6 +82,8 @@ impl BoardDesignSettings {
             (SilkEdgeClearance, Severity::Warning),
             (TextHeight, Severity::Warning),
             (TextThickness, Severity::Warning),
+            (LineWidth, Severity::Warning),
+            (CopperOutsideBoard, Severity::Warning),
             (FootprintTypeMismatch, Severity::Ignore),
             (LibFootprintIssues, Severity::Warning),
             (LibFootprintMismatch, Severity::Warning),
@@ -91,7 +93,6 @@ impl BoardDesignSettings {
             (MissingTuningProfile, Severity::Warning),
             (TuningProfileImplicitRules, Severity::Ignore),
             (TrackNotCenteredOnVia, Severity::Ignore),
-            (CopperOutsideBoard, Severity::Warning),
             (MicroviaStackNotFilled, Severity::Warning),
             (MicroviaCrossesCore, Severity::Warning),
             (MicroviaSpansDielectrics, Severity::Warning),
@@ -233,6 +234,7 @@ impl BoardDesignSettings {
         self.min_silk_text_thickness = scaled(thickness_key, self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
         self.copper_edge_clearance = scaled("min_copper_edge_clearance", self.copper_edge_clearance, mm_to_iu(0.5), -0.01, 25.0);
         self.max_error = scaled("max_error", self.max_error, ARC_HIGH_DEF, 0.0001, 1.0);
+        self.min_silk_text_thickness = scaled("min_silk_line_width", self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
         if let Some(value) = json.get("defaults").and_then(|d| d.get("silk_line_width")).and_then(Value::as_f64) {
             let value = ki_round(value * IU_PER_MM);
             self.silk_line_width = if (1..=mm_to_iu(100.0)).contains(&value) { value } else { mm_to_iu(0.1) };
@@ -252,6 +254,18 @@ impl BoardDesignSettings {
                 if let Some(value) = severities.get(code.settings_key()) {
                     self.drc_severities.insert(code, severity_from_string(value));
                 }
+            }
+            if let Some(value) = severities.get(DrcCode::LineWidth.settings_key()) {
+                self.drc_severities.insert(DrcCode::TextThickness, severity_from_string(value));
+            }
+            if let Some(value) = severities.get(DrcCode::LineWidth.settings_key()).or_else(|| severities.get(DrcCode::TextThickness.settings_key())) {
+                self.drc_severities.insert(DrcCode::LineWidth, severity_from_string(value));
+            }
+            if let Some(value) = severities.get(DrcCode::FootprintScaledWithPads.settings_key()) {
+                self.drc_severities.insert(DrcCode::FootprintScaledWithPads, severity_from_string(value));
+            }
+            if let Some(value) = severities.get(DrcCode::CopperOutsideBoard.settings_key()) {
+                self.drc_severities.insert(DrcCode::CopperOutsideBoard, severity_from_string(value));
             }
         }
         self.read_teardrop_settings(json);
@@ -317,7 +331,10 @@ impl BoardDesignSettings {
     }
 
     pub fn severity(&self, code: DrcCode) -> Severity {
-        self.drc_severities.get(&code).copied().unwrap_or(Severity::Error)
+        self.drc_severities.get(&code).copied().unwrap_or(match code {
+            DrcCode::FootprintScaledWithPads => Severity::Warning,
+            _ => Severity::Error,
+        })
     }
 
     pub fn ignore(&self, code: DrcCode) -> bool {

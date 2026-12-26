@@ -70,10 +70,14 @@ impl State {
         }
     }
 
-    pub fn support_visit(&mut self, page: &'static str) {
+    pub fn open_page(&mut self, page: &str) {
         if !crate::remote_symbols::open_in_browser(page) {
             self.say(Kind::Refusal { near: None }, "Kelvin", format!("The page could not be opened: {page}"));
         }
+    }
+
+    pub fn support_visit(&mut self, page: &'static str) {
+        self.open_page(page);
         self.support_never();
     }
 }

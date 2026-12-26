@@ -338,7 +338,12 @@ fn zone(name: &str) -> Option<Accessor> {
         "Fill Mode" => read_write(
             |_, i| Ok(Value::Enum(zone_of(i).fill_mode as i32)),
             |_, i, v| {
-                zone_mut(i).fill_mode = if int(v) == 0 { ZoneFillMode::Polygons } else { ZoneFillMode::HatchPattern };
+                let zone = zone_mut(i);
+                match int(v) {
+                    0 => zone.fill_mode = ZoneFillMode::Polygons,
+                    1 => zone.fill_mode = ZoneFillMode::HatchPattern,
+                    _ => zone.make_thieving(),
+                }
                 Ok(())
             },
         ),

@@ -119,7 +119,7 @@ fn a_net_has_one_name_on_every_sheet_after_a_rename() {
 }
 
 #[test]
-fn a_rename_onto_an_existing_net_is_refused_and_merge_joins_them() {
+fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     let mut engine = project("collision");
     let refused = rename(&mut engine, json!({ "from": "+3V3", "to": "SDA" })).unwrap_err();
     assert!(refused.contains("rename would join it with +3V3 (2 pads)"), "power symbol and flag pins do not count: {refused}");
@@ -134,6 +134,19 @@ fn a_rename_onto_an_existing_net_is_refused_and_merge_joins_them() {
     assert!(!after.contains("(name \"SDA\")"), "SDA is gone:\n{after}");
     assert!(after.contains("(name \"SCL\")") && after.contains("R5"), "R5 is on the joined net:\n{after}");
     assert!(after.contains("R3"), "the child node joined too:\n{after}");
+    let connect = |pins: Value| Call { command: "pin.connect".to_string(), args: json!({ "pins": pins }) };
+    engine.apply_batch(&[connect(json!({ "R4.2": "UART0/TX", "U1.1": "UART1/TX" })), connect(json!({ "R4.1": "/S/UART0/TX", "R3.1": "S/UART0/TX" }))]).unwrap();
+    let after = netlist(&engine);
+    assert!(after.contains("(name \"/S/UART1{slash}TX\")"), "UART1/TX is a net of its own:\n{after}");
+    let joined = after.split("(net\n").find(|net| net.contains("(name \"/S/UART0{slash}TX\")")).unwrap();
+    assert!(joined.matches("(ref \"R4\")").count() == 2 && joined.contains("(ref \"R3\")"), "/S/UART0/TX and S/UART0/TX name the net of the sheet:\n{after}");
+    let dir = project("two-roots").design().dir.clone();
+    let roots = json!([{ "filename": "t.kicad_sch", "name": "Main", "uuid": ROOT }, { "filename": "s.kicad_sch", "name": "Aux", "uuid": CHILD }]);
+    std::fs::write(dir.join("t.kicad_pro"), json!({ "meta": { "version": 3 }, "schematic": { "top_level_sheets": roots } }).to_string()).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
+    engine.apply_batch(&[connect(json!({ "R5.2": "/Main/UART0/TX" }))]).unwrap();
+    let after = netlist(&engine);
+    assert!(after.contains("(name \"/Main/UART0{slash}TX\")"), "the name of a root sheet is a sheet path too:\n{after}");
 }
 
 #[test]

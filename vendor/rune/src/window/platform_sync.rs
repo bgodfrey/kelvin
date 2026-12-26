@@ -9,6 +9,7 @@ pub(super) fn sync_platform<S: 'static>(l: &mut Win, rt: &mut Runtime<S>, secure
     ime: &mut bool, clipboard: &crate::clipboard::Client) {
     let focused = l.window.has_focus();
     secure_input.set(rt.has_secure_focus() && focused);
+    if focused { crate::native_menu::note_typing(rt.ime_area.is_some() || rt.has_secure_focus()); }
     let ime_allowed = rt.ime_area.is_some() && !rt.has_secure_focus() && focused;
     let reset = std::mem::take(&mut rt.ime_reset);
     // Rune ended a composition itself (a blur, a click, a finished field): the input method

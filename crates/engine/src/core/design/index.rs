@@ -112,19 +112,33 @@ pub(crate) fn board_connectivity(board: &mut Arc<Board>) -> (ConnectivityData, c
 
 pub(super) type UuidSlots = std::collections::HashMap<Kiid, Vec<Slot>>;
 
-pub(crate) fn board_child_counts(board: &Board) -> rustc_hash::FxHashMap<Kiid, u32> {
-    let mut children = rustc_hash::FxHashMap::default();
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Holders {
+    pub(super) count: u32,
+    pub(super) only: Option<Kiid>,
+}
+
+pub(crate) type BoardChildren = rustc_hash::FxHashMap<Kiid, Holders>;
+
+pub(crate) fn board_children(board: &Board) -> BoardChildren {
+    let mut children = BoardChildren::default();
     let parents = board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint)).chain(board.drawings.iter().map(BoardRef::Drawing));
     for parent in parents {
-        pcb_item::each_child_id(parent, |child| *children.entry(child).or_default() += 1);
+        pcb_item::each_child_id(parent, |child| hold_child(&mut children, child, parent.uuid()));
     }
     children
 }
 
-pub(super) fn forget_child(children: &mut rustc_hash::FxHashMap<Kiid, u32>, child: Kiid) {
-    let count = children.get_mut(&child).expect("an indexed child id is counted");
-    *count -= 1;
-    if *count == 0 {
+pub(super) fn hold_child(children: &mut BoardChildren, child: Kiid, parent: Kiid) {
+    let holders = children.entry(child).or_default();
+    holders.count += 1;
+    holders.only = (holders.count == 1).then_some(parent);
+}
+
+pub(super) fn forget_child(children: &mut BoardChildren, child: Kiid) {
+    let holders = children.get_mut(&child).expect("an indexed child id is counted");
+    holders.count -= 1;
+    if holders.count == 0 {
         children.remove(&child);
     }
 }
@@ -132,14 +146,20 @@ pub(super) fn forget_child(children: &mut rustc_hash::FxHashMap<Kiid, u32>, chil
 #[derive(Debug, Default)]
 pub(super) struct UuidIndex {
     pub(super) board: Option<BoardSlots>,
-    pub(super) board_children: Option<rustc_hash::FxHashMap<Kiid, u32>>,
+    pub(super) board_children: Option<BoardChildren>,
     pub(super) screens: std::collections::HashMap<usize, UuidSlots>,
+    pub(super) screen_children: std::collections::HashMap<usize, rustc_hash::FxHashMap<Kiid, Kiid>>,
 }
 
 impl UuidIndex {
     pub(super) fn drop_board(&mut self) {
         self.board = None;
         self.board_children = None;
+    }
+
+    pub(super) fn drop_screens(&mut self) {
+        self.screens.clear();
+        self.screen_children.clear();
     }
 }
 

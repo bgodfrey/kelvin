@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/files.cpp (PCB_EDIT_FRAME::SavePcbFile and SavePcbCopy: the board file under another name, and the project files that go with it) and of common/settings/settings_manager.cpp (SaveProjectCopy).
+// Port of KiCad 10.0.8 pcbnew/files.cpp (PCB_EDIT_FRAME::SavePcbFile and SavePcbCopy: the board file under another name, and the project files that go with it), of common/settings/settings_manager.cpp (SaveProjectCopy) and of common/project/project_file.cpp (PROJECT_FILE::SaveAs: the sheet list).
 
 use std::path::{Path, PathBuf};
 
@@ -92,7 +92,7 @@ impl Engine {
         written.extend(self.design.save_plan(&target)?);
         let project_file = target.with_extension("kicad_pro");
         if create_project && !project_file.exists() {
-            written.extend(self.write_project_copy(&project_file)?);
+            written.extend(self.write_project_copy(&project_file, None)?);
         }
         let rules = target.with_extension("kicad_dru");
         if let (true, Some(current)) = (create_project && !rules.exists(), self.design.drc_rules_file().filter(|file| file.exists())) {
@@ -102,11 +102,25 @@ impl Engine {
         Ok(written)
     }
 
-    pub(super) fn write_project_copy(&self, project_file: &Path) -> Result<Vec<PathBuf>, SaveError> {
+    pub(super) fn write_project_copy(&self, project_file: &Path, renamed_root: Option<(&Path, &Path)>) -> Result<Vec<PathBuf>, SaveError> {
         let Some(project) = &self.project else { return Ok(Vec::new()) };
         let file_name = |path: &Path| json!(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         let mut file = project.file.clone();
         file.set("meta.filename", file_name(project_file));
+        if let (Some((old, new)), Some(mut sheets)) = (renamed_root, file.get("schematic.top_level_sheets").cloned()) {
+            let stem = |path: &Path| json!(path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+            for sheet in sheets.as_array_mut().into_iter().flatten() {
+                let Some(listed) = sheet["filename"].as_str().map(|name| project.path.with_file_name(name)) else { continue };
+                let stale = !listed.exists() && project.path.with_extension("kicad_sch") == old;
+                if stale || crate::same_file::same_file_on_disk(&listed, old) {
+                    sheet["filename"] = file_name(new);
+                    if stale || sheet["name"] == stem(old) {
+                        sheet["name"] = stem(new);
+                    }
+                }
+            }
+            file.set("schematic.top_level_sheets", sheets);
+        }
         file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
         crate::atomic_file::write(project_file, file.write().as_bytes()).map_err(|error| SaveError { path: project_file.to_path_buf(), error })?;
         let mut written = vec![project_file.to_path_buf()];

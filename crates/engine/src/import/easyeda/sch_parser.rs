@@ -596,7 +596,7 @@ impl SchParser {
                     }
                     for seg_id in 0..chain.segment_count() {
                         let seg = chain.csegment(seg_id);
-                        created.push(Created::Item(SchItem::Line(Line {
+                        created.push(Created::Item(SchItem::Line(Line { endings: Default::default(),
                             layer: LineLayer::Wire,
                             start: seg.a,
                             end: seg.b,

@@ -1,5 +1,4 @@
 [build]
-target-dir = "C:/kelvin-build/SET-CARGO_TARGET_DIR-lanes-rule-6/target"
 jobs = 8
 
 [env]

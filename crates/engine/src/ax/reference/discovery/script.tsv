@@ -78,6 +78,7 @@ kelvin.shape.setPoints	move the corners of a drawn polygon or line shape to new 
 kelvin.blender.open	render a 3d model with studio lighting in Blender|write a Blender scene script for product shots
 kelvin.parts.search	look up LCSC stock price and manufacturer number online|source a component to buy
 kelvin.parts.import	download symbol footprint and 3d model of an LCSC number into the project library
+kelvin.parts.importZip	add a part from a SnapEDA Ultra Librarian Samacsys or EasyEDA zip download to the project library
 kelvin.parts.specFromDatasheet	extract the pin table and land pattern from a datasheet PDF into a part spec
 kelvin.parts.create	draw a part spec into the project library as symbol and footprint
 kelvin.check.design	list every part value pin and net to compare with datasheets

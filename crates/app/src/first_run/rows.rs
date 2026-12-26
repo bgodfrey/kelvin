@@ -211,5 +211,5 @@ pub fn view(s: &State, open: &FirstRun) -> El {
         .child(ledger(s, open, found))
         .child(row().ml(-step::S2).gap(step::S1).items_center().flex_wrap().children(choose).child(spacer()).child(other))
         .children(error)
-        .child(note("Kelvin sends no usage data. It checks GitHub once a day for a new version; turn that off in Preferences.".to_owned()))
+        .child(note("Kelvin sends anonymous usage counts, never your designs or file names, and checks GitHub once a day for a new version. Preferences has the settings for both.".to_owned()))
 }

@@ -24,7 +24,7 @@ use std::path::Path;
 use crate::io_error::IoError;
 
 pub use archive::{ZipEntry, zip_entries};
-pub use circuit::{Circuit, DrillHole, FabFile, Land, LandShape, Net, Pad, Side, is_fabrication_set, read_circuit};
+pub use circuit::{Circuit, DrillHole, FabFile, Land, LandShape, Net, Pad, Side, is_drill_text, is_fabrication_set, read_circuit, read_circuit_with};
 pub use to_board::board_text;
 pub use drill::{Hole, HoleShape};
 pub use excellon::ExcellonDefaults;

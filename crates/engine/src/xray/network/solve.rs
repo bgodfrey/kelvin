@@ -1,4 +1,3 @@
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -6,6 +5,7 @@ use std::sync::Arc;
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
 use faer::sparse::{Argsort, Pair, SparseColMat, SymbolicSparseColMat, Triplet};
+use rayon::prelude::*;
 
 use super::{Celsius, Element, Joined, LinkSegment, Network, PerUnknown, Segment, Stamp, SupplyNodes, Unknown, resistor};
 use crate::xray::{Stop, XrayError};
@@ -46,26 +46,31 @@ struct Shape {
 }
 
 #[derive(Default)]
-pub(in crate::xray) struct Shapes(HashMap<u64, Shape>);
+pub(in crate::xray) struct Shapes(HashMap<u64, Arc<Shape>>);
+
+type NewShape = Option<(u64, Arc<Shape>)>;
 
 impl Shapes {
-    fn factor(&mut self, size: usize, entries: &[Triplet<usize, usize, f64>]) -> Result<Llt<usize, f64>, XrayError> {
+    fn factor(&self, size: usize, entries: &[Triplet<usize, usize, f64>]) -> Result<(Llt<usize, f64>, NewShape), XrayError> {
         let unsolved = |error: &dyn std::fmt::Debug| XrayError::Solve(format!("{error:?}"));
         let mut hasher = DefaultHasher::new();
         size.hash(&mut hasher);
         entries.iter().for_each(|entry| (entry.row, entry.col).hash(&mut hasher));
-        let shape = match self.0.entry(hasher.finish()) {
-            Entry::Occupied(found) => found.into_mut(),
-            Entry::Vacant(slot) => {
+        let pattern = hasher.finish();
+        let (shape, new) = match self.0.get(&pattern) {
+            Some(shape) => (Arc::clone(shape), None),
+            None => {
                 let pairs: Vec<Pair<usize, usize>> = entries.iter().map(|entry| Pair { row: entry.row, col: entry.col }).collect();
                 let (symbolic, argsort) = SymbolicSparseColMat::try_new_from_indices(size, size, &pairs).map_err(|error| unsolved(&error))?;
                 let cholesky = SymbolicLlt::try_new(symbolic.as_ref(), faer::Side::Lower).map_err(|error| unsolved(&error))?;
-                slot.insert(Shape { symbolic, argsort, cholesky })
+                let shape = Arc::new(Shape { symbolic, argsort, cholesky });
+                (Arc::clone(&shape), Some((pattern, shape)))
             }
         };
         let values: Vec<f64> = entries.iter().map(|entry| entry.val).collect();
         let matrix = SparseColMat::new_from_argsort(shape.symbolic.clone(), &shape.argsort, &values).map_err(|error| unsolved(&error))?;
-        Llt::try_new_with_symbolic(shape.cholesky.clone(), matrix.as_ref(), faer::Side::Lower).map_err(|error| unsolved(&error))
+        let factor = Llt::try_new_with_symbolic(shape.cholesky.clone(), matrix.as_ref(), faer::Side::Lower).map_err(|error| unsolved(&error))?;
+        Ok((factor, new))
     }
 }
 
@@ -164,15 +169,6 @@ impl Network {
             }
         }
         let component = PerUnknown::of(count, |unknown| connected.root(unknown));
-        let mut members: PerUnknown<Vec<Unknown>> = PerUnknown::filled(count, Vec::new());
-        for (unknown, &root) in component.iter() {
-            members[root].push(unknown);
-        }
-        let mut found: PerUnknown<Vec<Stamp>> = PerUnknown::filled(count, Vec::new());
-        for &stamp in &stamps {
-            found[component[stamp.0]].push(stamp);
-        }
-        let mut row_of = PerUnknown::filled(count, None);
         let mut supplied: BTreeMap<Unknown, Vec<usize>> = BTreeMap::new();
         for (number, entry) in self.supplies.iter().enumerate() {
             if let Some(&first) = entry.pins.first() {
@@ -180,9 +176,9 @@ impl Network {
             }
         }
         let mut waiting: Vec<Unknown> = supplied.keys().copied().collect();
+        let mut place = PerUnknown::filled(count, None);
         let mut parts = Vec::new();
         while !waiting.is_empty() {
-            stop.check()?;
             let ready = |root: &Unknown| supplied[root].iter().flat_map(|&number| &self.supplies[number].returns).all(|&back| !waiting.contains(&component[self.unknown_of(back)]));
             let root = match waiting.iter().position(ready) {
                 Some(index) => waiting.remove(index),
@@ -191,32 +187,51 @@ impl Network {
             let mut held: Vec<Unknown> = supplied[&root].iter().flat_map(|&number| &self.supplies[number].pins).map(|&pin| self.unknown_of(pin)).collect();
             held.sort_unstable();
             held.dedup();
-            let nodes = std::mem::take(&mut members[root]);
-            let free: Vec<Unknown> = nodes.iter().copied().filter(|node| held.binary_search(node).is_err()).collect();
-            for (row, &node) in free.iter().enumerate() {
-                row_of[node] = Some(row);
+            place[root] = Some(parts.len());
+            parts.push(Part { root, nodes: Vec::new(), free: Vec::new(), held, supplies: supplied[&root].clone(), boundary: Vec::new(), factor: None });
+        }
+        let mut row_of = PerUnknown::filled(count, None);
+        for (node, &root) in component.iter() {
+            let Some(index) = place[root] else { continue };
+            let part = &mut parts[index];
+            part.nodes.push(node);
+            if part.held.binary_search(&node).is_err() {
+                row_of[node] = Some(part.free.len());
+                part.free.push(node);
             }
-            let mut entries = Vec::new();
-            let mut boundary = Vec::new();
-            for (i, j, value) in std::mem::take(&mut found[root]) {
-                match (row_of[i], row_of[j]) {
-                    (Some(row), Some(column)) => entries.push(Triplet::new(row.max(column), row.min(column), value)),
-                    (Some(row), None) => boundary.push((row, j, value)),
-                    (None, Some(column)) => boundary.push((column, i, value)),
-                    (None, None) => {}
+        }
+        let mut entries: Vec<Vec<Triplet<usize, usize, f64>>> = parts.iter().map(|_| Vec::new()).collect();
+        for &(i, j, value) in &stamps {
+            let Some(index) = place[component[i]] else { continue };
+            match (row_of[i], row_of[j]) {
+                (Some(row), Some(column)) => entries[index].push(Triplet::new(row.max(column), row.min(column), value)),
+                (Some(row), None) => parts[index].boundary.push((row, j, value)),
+                (None, Some(column)) => parts[index].boundary.push((column, i, value)),
+                (None, None) => {}
+            }
+        }
+        let made: Vec<Result<NewShape, XrayError>> = parts
+            .par_iter_mut()
+            .zip(entries)
+            .map(|(part, entries)| {
+                stop.check()?;
+                if part.free.is_empty() {
+                    return Ok(None);
                 }
-            }
-            let factor = if free.is_empty() {
-                None
-            } else {
-                let key = matrix_key(free.len(), &entries);
-                let factor = match kept.get(&key) {
-                    Some(&factor) => Arc::clone(factor),
-                    None => Arc::new(shapes.factor(free.len(), &entries)?),
+                let key = matrix_key(part.free.len(), &entries);
+                let (factor, new) = match kept.get(&key) {
+                    Some(&factor) => (Arc::clone(factor), None),
+                    None => {
+                        let (factor, new) = shapes.factor(part.free.len(), &entries)?;
+                        (Arc::new(factor), new)
+                    }
                 };
-                Some((key, factor))
-            };
-            parts.push(Part { root, nodes, free, held, supplies: supplied[&root].clone(), boundary, factor });
+                part.factor = Some((key, factor));
+                Ok(new)
+            })
+            .collect();
+        for new in made {
+            shapes.0.extend(new?);
         }
         Ok(Factored { stamps, segments, link_segments, triangles, component, parts })
     }

@@ -201,6 +201,9 @@ impl<'a> Judge<'a> {
         let joined: Vec<bool> = connections.iter().map(|connection| now.met(guard.joins(), poured, connection)).collect();
         let open = (0..joined.len()).filter(|&index| !joined[index] && meshed.contains(&connections[index].net)).count();
         let mut log = lay::entries(mesh, laid, connections);
+        for (entry, laid) in log.iter_mut().zip(laid) {
+            entry.narrowed = lay::narrowed(mesh, self.base, laid, entry.of.first().map(|&index| &connections[index]));
+        }
         log.extend(couples::entries(couples, connections));
         credit(&mut log, &joined, |index| connections[index].net);
         let tried = mesh.nets.iter().filter(|net| net.tries > 0).map(|net| net.code).collect();

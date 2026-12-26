@@ -154,6 +154,7 @@ fn lib_symbol_save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
             new_symbol.parent_name = new_parent.clone();
         }
         renew_ids(&mut new_symbol);
+        super::files::fits_library(commit.design().lib(target_doc), &new_symbol)?;
         commit.set_library_symbol(target_doc, &name, Some(new_symbol));
         new_names.push(name);
     }

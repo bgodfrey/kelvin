@@ -1525,6 +1525,15 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: no file format, number or order differs. `kelvin.json` gains `{"whats_new": {"seen": "<version>"}}`.
 - Decided: owner, 2026-12-19 (the lane's brief).
 
+### Help names Kelvin in the About entry, in every language
+
+- Reason class: cannot exist outside KiCad's own program (the entry opens Kelvin's About dialog)
+- KiCad source: `common/tool/actions.cpp`, `ACTIONS::about`; the `kicad.mo` catalogs.
+- KiCad does: the entry reads "About KiCad", translated by the catalog of the language.
+- Kelvin does: the entry, its Search command and its row in the Hotkeys list read "About Kelvin" (action id `common.SuiteControl.about` unchanged). KiCad's catalogs do not have that message, so `Translations::set_language` adds Kelvin's own translation of it (`crates/engine/src/i18n/kelvin_messages.rs`) to the catalog that it loads. The dialog links to Kelvin's website, its GitHub repository and the release notes of the running version; its header, its Version tab and Copy Version Info give Kelvin's own version, with KiCad's compatibility version under Build Info. On macOS the About item of the app menu opens the same dialog.
+- Outputs: no file format, number or order differs.
+- Decided: orchestrator, 2026-12-25 (review of pull request 132); 2026-12-26 for the links, the version and the macOS menu item (review of pull request 144).
+
 ### Report Bug becomes Report a problem, with local facts, an agent draft and a filing through gh
 
 - Lane: 021-bugreport
@@ -1899,3 +1908,96 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Code: `crates/engine/src/usage.rs`, `crates/app/src/usage.rs`, `site/functions/usage.js`.
 - Outputs: none. No design file changes.
 - Decided: the owner, 2026-12-25.
+
+## Lane 026-merge (0.2.6)
+
+### A pull joins two people's changes to a board or schematic
+
+- KiCad does: a pull whose merge conflicts is aborted, and the person resolves it outside KiCad. Plain git can also join a design file into one that does not open.
+- Kelvin does: a board, schematic, symbol or footprint file that both sides changed is joined item by item. Only items that both changed in the same place are asked. Zone fills of a joined board are made again. A pull is refused while another merge is not finished, because KiCad's hard reset after a failed merge would throw its staged files away.
+- Code: `crates/engine/src/vcs/three_way/`.
+- Outputs: the joined file holds no new tokens and KiCad 10 reads it.
+- Decided: the owner, 2026-12-25 (feature approval).
+
+### A zone fill without area does not stop the STEP export
+
+- Lane: orchestrator, 0.2.6
+- Reason class: crashes
+- KiCad source: `libs/kimath/src/geometry/shape_poly_set.cpp`, `SHAPE_POLY_SET::Unfracture` and `splitCollinearOutlines`.
+- KiCad does: a fill whose outline runs back over itself leaves a polygon with no outline, and `splitCollinearOutlines` then reads the first outline of that empty polygon. On Windows `kicad-cli pcb export step --include-zones` ends without a file on `qa/data/pcbnew/issue24643`. On Linux the edges hash into other buckets and the export succeeds.
+- Kelvin does: `unfracture` (`crates/engine/src/geom/shape_poly_set/unfracture.rs`) drops a polygon that has no outline left.
+- Why: Kelvin stopped with a panic and wrote no STEP file.
+- Test: none. `kelvin pcb export step --include-zones` on `issue24643` stopped before the change and writes the file after it.
+- Outputs: no other output differs. A polygon without an outline has nothing to write.
+- Decided: orchestrator, 2026-12-25.
+
+### The VRML export of a board with many undrilled plated pads
+
+- Lane: orchestrator, 0.2.6
+- Reason class: crashes
+- KiCad source: `pcbnew/exporters/exporter_vrml.cpp`, `ExportVrmlPadHole`; `pcb_io_kicad_sexpr_parser.cpp`, the 1 nm drill of a plated pad that names none.
+- KiCad does: each such pad gets a hole whose plating ring has 80,008 corners. With 1,676 of them (`qa/data/pcbnew/plugins/allegro/boards/VCU118_REV2-0`) `kicad-cli pcb export vrml` ends with `std::bad_alloc` at 27 GB and writes no file.
+- Kelvin does: `export_layers` (`crates/engine/src/pcb/export/vrml/exporter_vrml.rs`) leaves the 1 nm holes out when a board has more than 100 of them.
+- Why: the export used all memory and wrote no file.
+- Test: none. The export of that board ran out of memory before the change and writes the file after it.
+- Outputs: no other output differs. A board with 100 or fewer such pads gets KiCad's holes.
+- Decided: orchestrator, 2026-12-25.
+
+## Lane 026-import (0.2.6)
+
+### An Eagle hole without plating gets no copper ring
+
+- KiCad does: the Eagle importer widens every drilled round pad to the drill plus twice the smallest ring of the design rules, also a `<hole>`, which is unplated. A 3.0 mm hole arrives with a 3.3 mm copper disc that the old factory files do not have.
+- Kelvin does: an unplated hole keeps the size of its drill.
+- Code: `crates/engine/src/import/eagle/pcb_io_eagle_elements.rs`.
+- Outputs: an imported Eagle board has no copper ring around unplated holes, so its Gerbers differ from KiCad's.
+- Decided: the owner, 2026-12-25 (imports only, where old factory files prove it).
+
+### An Eagle board keeps its pours away from the board edge
+
+- KiCad does: the Eagle importer does not read `mdCopperDimension`, so a pour refills closer to the board edge and to holes than Eagle filled it.
+- Kelvin does: the imported project's copper to edge clearance is Eagle's `mdCopperDimension`.
+- Code: `crates/engine/src/import/eagle/pcb_io_eagle.rs`.
+- Outputs: the `.kicad_pro` holds another clearance, and refilled pours differ from KiCad's import.
+- Decided: the owner, 2026-12-25 (imports only, where old factory files prove it).
+
+### An Eagle pour keeps its distance from unplated holes
+
+- KiCad does: a pour refills up to its own gap from an unplated hole, closer than Eagle's `mdCopperDimension`.
+- Kelvin does: each unplated hole of an imported part carries that distance as its clearance.
+- Code: `crates/engine/src/import/eagle/pcb_io_eagle_elements.rs`.
+- Outputs: the board holds a pad clearance that KiCad's import does not write.
+- Decided: the owner, 2026-12-25 (imports only, where old factory files prove it).
+
+## Lane 026-kicad11 (0.2.6)
+
+### The design check rounds the corners of a scaled pad as the Gerber files do
+
+- KiCad source: 11.0.0-rc1 `pcbnew/padstack.cpp` (`PADSTACK::RoundRectRadius`)
+- KiCad does: in a scaled footprint, the design check takes the corner radius of a rounded pad from the size before the scale. Its Gerber files take it from the scaled size.
+- Kelvin does: takes the scaled size in both, so the check sees the copper that is made. A track 0.014 mm from such a pad is a clearance error in Kelvin and a short in KiCad 11.
+- Why: a check of other copper than the factory makes can miss a fault or report a false one.
+- Code: `crates/engine/src/kicad11/scaled.rs`.
+- Outputs: none. Only design check results of KiCad 11 boards with scaled rounded pads.
+- Decided: 2026-12-25, by the orchestrator.
+
+### A scaled footprint with a part that cannot be scaled back saves at its real size
+
+- KiCad does: keeps the scale of every scaled footprint.
+- Kelvin does: when an edit adds a part to a scaled footprint that Kelvin cannot write at that scale (a custom-shaped pad, a dimension, a table, a barcode), the save writes the footprint with scale 1 and every part at the size it has on the board.
+- Why: the save must not fail or change the size of the copper.
+- Code: `crates/engine/src/kicad11/untouched.rs`.
+- Outputs: the same copper; the file holds scale 1 for that footprint.
+- Decided: 2026-12-25, by the orchestrator.
+
+### Schematic Save As: the new project lists the new root sheet
+
+- Lane: outside contribution
+- Reason class: loses or corrupts work
+- KiCad source: `common/settings/settings_manager.cpp`, `SaveProjectAs` and `SaveProjectCopy` (only the project file's own name changes); `eeschema/files-io.cpp`, `SCH_EDIT_FRAME::SaveProject`; `eeschema/eeschema_config.cpp`, `saveProjectSettings`; `common/project/project_file.cpp`, `PROJECT_FILE::SaveAs`.
+- KiCad does: the project file of a schematic Save As or a saved copy still names the old root sheet in `schematic.top_level_sheets`. After Save As the editor goes on with the new sheet in memory, and the next save writes the new name into the list.
+- Kelvin does: `save_schematic_copy` (`crates/engine/src/core/sch_save_as.rs`) writes the new root sheet into the list at once, and its display name when that was the old file name, as `PROJECT_FILE::SaveAs` does.
+- Why: Kelvin opens the new project from disk after Save As. Beside the old sheet it opened the old sheet, and the next save changed that file instead of the new one.
+- Test: `save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_leaves_it_and_its_project_opens_the_new_sheet` (`crates/engine/src/core/incomplete_sheet_tests.rs`).
+- Outputs: only that list entry of the new `.kicad_pro` differs. The sheets, the `.kicad_prl` and the files of the board's Save As are the same.
+- Decided: orchestrator, 2026-12-25.

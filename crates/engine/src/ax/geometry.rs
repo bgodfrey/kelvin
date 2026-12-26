@@ -61,6 +61,7 @@ pub fn drawing_meets(board: &Board, footprint: Option<&Footprint>, drawing: &Dra
     let line = match shape.base.shape {
         ShapeType::Segment => vec![shape.base.start, shape.base.end],
         ShapeType::Arc => arc_points(shape.base.start, shape.base.arc_mid(), shape.base.end),
+        ShapeType::EllipseArc => shape.base.ellipse_points(board.design.max_error),
         _ => return Some(bbox),
     };
     (line_box_distance(&line, area) <= half).then_some(bbox)

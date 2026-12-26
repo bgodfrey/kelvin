@@ -47,7 +47,7 @@ pub(super) fn set_pin_display(commit: &mut Commit, id: Kiid, numbers: Option<boo
     if shared {
         append_lib_symbol(commit, doc, &mut symbol, lib)?;
     } else {
-        commit.set_lib_symbol(doc, &name, Some(lib));
+        commit.set_lib_symbol(doc, &name, Some(lib))?;
     }
     commit.modify(doc, id, |slot| *slot = Item::Sch(SchItem::Symbol(symbol)))?;
     Ok(())

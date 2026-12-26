@@ -18,6 +18,9 @@ pub struct IndexEntry {
     pub description: String,
     pub keywords: String,
     pub pins: usize,
+    pub pads: usize,
+    pub units: i32,
+    pub power: bool,
     pub terms: Vec<SearchTerm>,
 }
 
@@ -33,24 +36,46 @@ pub(super) enum Listing {
     Indexed(Arc<Vec<IndexEntry>>),
 }
 
+pub(super) struct Entry<'a> {
+    pub(super) name: &'a str,
+    pub(super) description: &'a str,
+    pub(super) keywords: &'a str,
+    pub(super) terms: &'a [SearchTerm],
+    pub(super) pins: usize,
+    pub(super) pads: usize,
+    pub(super) units: i32,
+    pub(super) power: bool,
+}
+
 impl Listing {
-    pub(super) fn each(&self, mut keep: impl FnMut(&str, &str, &str, &[SearchTerm], usize)) {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Listing::Symbols(library) => library.infos.len(),
+            Listing::Footprints(library) => library.infos.len(),
+            Listing::Indexed(entries) => entries.len(),
+        }
+    }
+
+    pub(super) fn entry(&self, at: usize) -> Entry<'_> {
         match self {
             Listing::Symbols(library) => {
-                for (info, terms) in library.infos.iter().zip(&library.terms) {
-                    keep(&info.name, &info.description, &info.keywords, terms, info.pins);
-                }
+                let info = &library.infos[at];
+                Entry { name: &info.name, description: &info.description, keywords: &info.keywords, terms: &library.terms[at], pins: info.pins, pads: 0, units: info.units, power: info.power }
             }
             Listing::Footprints(library) => {
-                for (info, terms) in library.infos.iter().zip(&library.terms) {
-                    keep(&info.name, &info.description, &info.keywords, terms, info.unique_pad_count);
-                }
+                let info = &library.infos[at];
+                Entry { name: &info.name, description: &info.description, keywords: &info.keywords, terms: &library.terms[at], pins: info.unique_pad_count, pads: info.pad_count, units: 0, power: false }
             }
             Listing::Indexed(entries) => {
-                for entry in entries.iter() {
-                    keep(&entry.name, &entry.description, &entry.keywords, &entry.terms, entry.pins);
-                }
+                let entry = &entries[at];
+                Entry { name: &entry.name, description: &entry.description, keywords: &entry.keywords, terms: &entry.terms, pins: entry.pins, pads: entry.pads, units: entry.units, power: entry.power }
             }
+        }
+    }
+
+    pub(super) fn each(&self, mut keep: impl FnMut(&str, &str, &str, &[SearchTerm], usize)) {
+        for entry in (0..self.len()).map(|at| self.entry(at)) {
+            keep(entry.name, entry.description, entry.keywords, entry.terms, entry.pins);
         }
     }
 
@@ -63,11 +88,12 @@ impl Listing {
     }
 
     fn entries(&self) -> Vec<IndexEntry> {
-        let mut entries = Vec::new();
-        self.each(|name, description, keywords, terms, pins| {
-            entries.push(IndexEntry { name: name.to_string(), description: description.to_string(), keywords: keywords.to_string(), pins, terms: terms.to_vec() });
-        });
-        entries
+        (0..self.len())
+            .map(|at| {
+                let Entry { name, description, keywords, terms, pins, pads, units, power } = self.entry(at);
+                IndexEntry { name: name.to_string(), description: description.to_string(), keywords: keywords.to_string(), pins, pads, units, power, terms: terms.to_vec() }
+            })
+            .collect()
     }
 }
 

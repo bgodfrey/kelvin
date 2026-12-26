@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::catalog::MsgCatalog;
+use super::kelvin_messages::{ABOUT_KELVIN, about_kelvin};
 use super::languages::{DEFAULT_LABEL, LANGUAGES_LIST, catalog_folders, language_by_label};
 use crate::project::env_vars::stock_data_dir;
 
@@ -92,6 +93,11 @@ impl Translations {
         };
         self.language_label = description.map_or(DEFAULT_LABEL, |description| description.label).to_string();
         self.catalog = canonical_name.as_deref().and_then(|name| load_catalog(locale_roots, name));
+        if let Some(catalog) = &mut self.catalog
+            && let Some(translation) = canonical_name.as_deref().and_then(about_kelvin)
+        {
+            catalog.insert(ABOUT_KELVIN, translation);
+        }
         if self.catalog.is_none() && canonical_name.as_deref().is_some_and(|name| name != ENGLISH_CANONICAL_NAME) {
             return Err(SetLanguageError::NotInstalled);
         }

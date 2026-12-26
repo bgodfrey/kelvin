@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::ax::Scope;
 use kelvin_engine::ax::review::ReviewArgs;
-use kelvin_engine::core::{Engine, import_any, import_stays_inside};
+use kelvin_engine::core::{Engine, import_any, import_folder, import_stays_inside};
+use kelvin_engine::gerber::is_fabrication_set;
+use kelvin_engine::import::check::{check_import, check_import_within};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -22,6 +24,8 @@ pub(crate) struct ImportArgs {
     sch_id: Option<String>,
     #[serde(default)]
     overwrite: bool,
+    #[serde(default)]
+    old: Option<PathBuf>,
 }
 
 pub(crate) fn run(engine: &Engine, permissions: &Permissions, folder: Option<&Path>, outputs: &mut Outputs, args: ImportArgs) -> Result<Value, Failure> {
@@ -34,7 +38,13 @@ pub(crate) fn run(engine: &Engine, permissions: &Permissions, folder: Option<&Pa
     let base = if open.as_os_str().is_empty() { folder.unwrap_or(Path::new("")) } else { open.as_path() };
     let anchored = |path: &Path| if base.as_os_str().is_empty() { path.to_path_buf() } else { base.join(path) };
     let file = anchored(&args.file);
-    let to = anchored(&args.to.unwrap_or_else(|| PathBuf::from(args.file.file_stem().unwrap_or_default()).with_extension("kicad_pro")));
+    let to = anchored(&args.to.clone().unwrap_or_else(|| PathBuf::from(args.file.file_stem().unwrap_or_default()).with_extension("kicad_pro")));
+    if file.is_dir() && !is_fabrication_set(&file) {
+        level.require(Level::All, "kelvin.import of a folder")?;
+        let into = anchored(&args.to.unwrap_or_else(|| PathBuf::from(format!("{}-kicad", args.file.file_name().unwrap_or_default().to_string_lossy()))));
+        let done = import_folder(&file, &into, |_| {}).map_err(|error| Failure::new("import failed", "kelvin.import", error.to_string(), "kelvin.import({file: folder, to: newFolder})"))?;
+        return Ok(json!(done));
+    }
     if level < Level::All {
         let limit = boundary(base).ok_or_else(|| Failure::new("needs level all", "kelvin.import", "no design is open and this session was not started in a project folder", "start kelvin in the folder of the files, or ask the user to run it with `kelvin mcp --level all`"))?;
         import_stays_inside(&file, &to, &limit).map_err(|cause| Failure::new("needs level all", "kelvin.import", cause, "copy the files into the project folder, or ask the user to run `kelvin mcp --level all`"))?;
@@ -53,6 +63,19 @@ pub(crate) fn run(engine: &Engine, permissions: &Permissions, folder: Option<&Pa
         if !corrected.is_empty() {
             report["corrected"] = json!(corrected);
         }
+    }
+    let old = args.old.map(|old| anchored(&old));
+    if old.as_ref().is_some_and(|old| level < Level::All && boundary(base).is_none_or(|limit| !old.canonicalize().is_ok_and(|real| limit.canonicalize().is_ok_and(|limit| real.starts_with(limit))))) {
+        return Err(Failure::new("needs level all", "kelvin.import", "`old` is outside the project folder", "copy the old files into the project folder"));
+    }
+    if imported.design().board.is_some() {
+        let search = if level < Level::All && old.is_none() { file.parent() } else { old.as_deref() };
+        let board = project.with_extension("kicad_pcb");
+        let check = match (boundary(base).filter(|_| level < Level::All), search) {
+            (Some(limit), Some(search)) => check_import_within(&file, &board, search, &limit),
+            _ => check_import(&file, &board, search),
+        };
+        report["check"] = json!(check);
     }
     report["design"] = serde_json::to_value(imported.ax().summary()).unwrap_or(Value::Null);
     if imported.design().board.is_some() {

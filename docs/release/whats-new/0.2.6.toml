@@ -6,3 +6,54 @@ title = "Anonymous usage data"
 sentence = "Kelvin now shares anonymous counts of its use, its speed and what fails. Never your designs, file names or prompts. Choose what to share under Packages and Updates."
 button = "Open Preferences"
 action = "common.SuiteControl.openPreferences"
+
+[[item]]
+id = "edit-in-place"
+title = "Edit right where it is"
+sentence = "Change a value, a label, a track or a pad on the canvas. No window opens."
+button = "Edit selection"
+action = "pcbnew.InteractiveEdit.properties"
+view = "board"
+
+[[item]]
+id = "find-similar"
+title = "Change every similar one"
+sentence = "Select one part, track or symbol, find everything like it, and change them all in one step."
+button = "Find similar"
+action = "kelvin.Select.similar"
+
+[[item]]
+id = "part-zip"
+title = "Drop in a downloaded part"
+sentence = "Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on Kelvin, or paste an LCSC number in the command palette. The part is ready to place."
+button = "Open command palette"
+action = "kelvin.Shell.palette"
+
+[[item]]
+id = "signal-types"
+title = "Tracks that fit the signal"
+sentence = "Say that a net is USB, HDMI, Ethernet, PCIe or an antenna. Kelvin sets the track width and gap for your board, and Checks marks the copper that differs."
+button = "Open Checks"
+action = "kelvin.Shell.checks"
+view = "board"
+
+[[item]]
+id = "compare-versions"
+title = "Compare two versions"
+sentence = "See which parts differ between two versions of one design, marked on the schematic and the layout. KiCad calls these versions variants."
+button = "Compare versions"
+action = "kelvin.View.compareVersions"
+
+[[item]]
+id = "old-projects"
+title = "Bring in your old projects"
+sentence = "Convert a whole folder of old projects at once. Kelvin checks an imported board against its old Gerber and drill files, and shows what differs."
+button = "Convert old projects"
+action = "kelvin.Shell.convertOldProjects"
+
+[[item]]
+id = "shortcut-sets"
+title = "Altium and Eagle shortcuts"
+sentence = "Pick the set you know in Preferences. Two-key shortcuts work too, such as P then T to route a track."
+button = "Choose shortcuts"
+action = "common.SuiteControl.listHotKeys"

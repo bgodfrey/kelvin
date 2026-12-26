@@ -16,7 +16,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::pcb_edit::modify_zone;
 use super::design::{Design, DocId, Item};
-use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
+use super::pcb_align::{Children, hierarchy, refuse_locked};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::pcb_table_paste::table_of_cell;
 use super::CommandError;
@@ -50,7 +50,11 @@ enum Deletion {
 }
 
 fn footprint_of(design: &Design, id: Kiid) -> Option<&Footprint> {
-    design.pcb().footprints.iter().find(|footprint| {
+    let mut footprints = design.holders_of(id).filter_map(|item| match item {
+        BoardRef::Footprint(footprint) => Some(footprint),
+        _ => None,
+    });
+    footprints.find(|footprint| {
         footprint.uuid != id
             && (footprint.fields.iter().any(|field| field.text.uuid == id)
                 || footprint.pads.iter().any(|pad| pad.uuid == id)
@@ -59,7 +63,6 @@ fn footprint_of(design: &Design, id: Kiid) -> Option<&Footprint> {
                 || footprint.points.iter().any(|point| point.uuid == id)
                 || footprint.groups.iter().any(|group| group.uuid == id))
     })
-    .map(|footprint| &**footprint)
 }
 
 pub(super) fn child_and_members(footprint: &Footprint, id: Kiid) -> BTreeSet<Kiid> {
@@ -126,13 +129,12 @@ fn delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(&pad) = selection.iter().find(|&&id| footprint_of(design, id).is_some_and(|footprint| footprint.pads.iter().any(|pad| pad.uuid == id))) {
         return Err(CommandError::Refused(format!("{pad} is a pad. A pad is not deleted by itself: delete its footprint, or open the footprint editor.")));
     }
-    let items = top_items(design);
-    let only_generators = selection.iter().all(|id| matches!(items.get(id), Some(BoardRef::Generator(_))));
+    let only_generators = selection.iter().all(|&id| matches!(design.top_item(id), Some(BoardRef::Generator(_))));
     if only_generators {
         return super::pcb_generators::remove_generators(commit, &selection);
     }
     let single_zone = match (selection.as_slice(), args.opt_point("cursor")) {
-        ([id], Some([x, y])) => match items.get(id) {
+        ([id], Some([x, y])) => match design.top_item(*id) {
             Some(BoardRef::Zone(zone)) => {
                 let point = V2::new(i32::try_from(x).unwrap_or(i32::MAX), i32::try_from(y).unwrap_or(i32::MAX));
                 hit_cutout(zone, point).map(|hole| (*id, hole))

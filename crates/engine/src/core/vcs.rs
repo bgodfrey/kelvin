@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::import::common::wx_log::WxLog;
+use crate::vcs::three_way::{Clash, Side, Take, Version};
 use crate::vcs::{self, InitResult, LocalHistory, Repo, VcsError};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -37,6 +38,7 @@ const PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Paths from the root 
 const COMMIT_PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Files to stage first, from the root of the repository, such as [\"demo/demo.kicad_pcb\"]. Left out or [], the index is committed as it is.");
 const AMEND_PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Files from the root of the repository; the new commit is the parent's files plus these. Left out or [], the commit keeps its files and staged changes leave the index; files on disk stay.");
 const REVERT_PATHS: ArgDef = ArgDef::new("paths", ArgKind::Texts, "Files to restore from HEAD, from the root of the repository. Left out or [], every tracked file in the project folder; a path named here is restored wherever it is in the repository. Uncommitted changes to restored files are lost; Undo does not bring them back.");
+const TAKE: ArgDef = ArgDef::new("take", ArgKind::Json, "For clashes from a pull: \"ours\" or \"theirs\" for all of them, or an object from clash id to \"ours\" or \"theirs\". Left out, a pull with clashes changes nothing and lists them.");
 const TIMEOUT: ArgDef = ArgDef::new("timeout", ArgKind::Integer, "Seconds to wait for the remote before the command stops.").default("120");
 const MESSAGE: ArgDef = ArgDef::new("message", ArgKind::Text, "The commit message, stored as given.").required();
 const AUTHOR_NAME: ArgDef = ArgDef::new("author_name", ArgKind::Text, "The author and committer name. Default: user.name of the Git configuration.");
@@ -268,9 +270,11 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         name: "vcs.pull",
         title: "Pull",
         description: "Fetches, then fast-forwards, merges, or (with pull.rebase) rebases the upstream branch into the current \
-                      one. Returns the result: up_to_date, fast_forward, success, conflict (nothing changed), dirty_workdir, \
-                      merge_failed, or error. A fast-forward lists the commits of the branch.",
-        args: &[TIMEOUT],
+                      one. A board or schematic that both sides changed is joined item by item. Returns the result: \
+                      up_to_date, fast_forward, success, conflict (nothing changed), dirty_workdir, merge_failed, or error. \
+                      A conflict lists clashes, the items both changed in the same place: pull again with take. \
+                      new_errors lists check errors that neither side had. A fast-forward lists the commits of the branch.",
+        args: &[TIMEOUT, TAKE],
         run: pull,
     },
     VcsCommandDef {
@@ -551,7 +555,34 @@ fn outcome(repo: &Repo, outcome: vcs::PullOutcome) -> Value {
             json!({ "branch": branch, "total": commits.len(), "commits": shown })
         })
         .collect();
-    json!({ "result": outcome.result.name(), "success": outcome.result.is_success(), "message": outcome.message, "fetched": fetched, "head": repo.current_hash(false) })
+    let mut value = json!({ "result": outcome.result.name(), "success": outcome.result.is_success(), "message": outcome.message, "fetched": fetched, "head": repo.current_hash(false) });
+    if !outcome.clashes.is_empty() {
+        value["clashes"] = outcome.clashes.iter().map(|(file, clash)| clash_json(file, clash)).collect();
+        value["theirs_rev"] = json!(outcome.theirs);
+    }
+    if !outcome.new_errors.is_empty() {
+        value["new_errors"] = json!(outcome.new_errors);
+    }
+    value
+}
+
+pub fn clash_json(file: &str, clash: &Clash) -> Value {
+    let at = |version: &Version| version.at.map(|(x, y)| json!([x, y]));
+    let [ours, theirs] = clash.excerpts();
+    json!({ "id": format!("{file}:{}", clash.id), "file": file, "name": clash.name, "summary": clash.summary(), "ours": ours, "theirs": theirs, "ours_at": at(&clash.ours), "theirs_at": at(&clash.theirs) })
+}
+
+pub fn take_of(value: Option<&Value>) -> Result<Take, CommandError> {
+    let side = |value: &Value| match value.as_str() {
+        Some("ours") => Ok(Side::Ours),
+        Some("theirs") => Ok(Side::Theirs),
+        _ => Err(refused(format!("{value} is not a side: give \"ours\" or \"theirs\""))),
+    };
+    match value {
+        None | Some(Value::Null) => Ok(Take::default()),
+        Some(Value::Object(each)) => Ok(Take { all: None, each: each.iter().map(|(id, value)| Ok((id.clone(), side(value)?))).collect::<Result<_, CommandError>>()? }),
+        Some(all) => Ok(Take::all(side(all)?)),
+    }
 }
 
 struct WrittenSecret {
@@ -636,7 +667,7 @@ fn fetch(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandErro
 
 fn pull(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let repo = repo(project_of(project)?)?;
-    Ok(outcome(&repo, repo.pull(limit(args))))
+    Ok(outcome(&repo, repo.pull_taking(limit(args), &take_of(args.opt_json("take"))?)))
 }
 
 fn push(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {

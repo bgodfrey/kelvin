@@ -1,6 +1,6 @@
 // Port of Backplane_KiCad pcbnew/api/api_pcb_optimize_tracks.cpp (handleOptimizeTracks, PR 50) as a command of the core.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::json;
 
@@ -69,17 +69,6 @@ fn targets(board: &Board, items: Option<&[Kiid]>, nets: Option<&[String]>) -> Re
     }
 }
 
-fn length_of(board: &Board, uuid: Kiid) -> f64 {
-    board
-        .tracks
-        .iter()
-        .find_map(|track| match track {
-            BoardTrack::Track(track) if track.uuid == uuid => Some(track_length(track)),
-            _ => None,
-        })
-        .unwrap_or(0.0)
-}
-
 fn optimize_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let tracks = targets(board, args.opt_ids("items"), args.opt_texts("nets"))?;
@@ -93,11 +82,17 @@ fn optimize_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let changes = tool.take_changes();
 
     let board = commit.design().pcb();
+    let mut lengths: HashMap<Kiid, f64> = HashMap::new();
+    for track in &board.tracks {
+        if let BoardTrack::Track(track) = track {
+            lengths.entry(track.uuid).or_insert_with(|| track_length(track));
+        }
+    }
     let (mut removed, mut added, mut before, mut after) = (Vec::new(), Vec::new(), 0.0, 0.0);
     for change in &changes {
         match change {
             BoardChange::Remove(uuid) => {
-                before += length_of(board, *uuid);
+                before += lengths.get(uuid).copied().unwrap_or(0.0);
                 removed.push(*uuid);
             }
             BoardChange::Add { item: BoardTrack::Track(track), .. } => {

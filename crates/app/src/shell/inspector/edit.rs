@@ -115,7 +115,7 @@ impl State {
         if self.inspected(name).is_some_and(|p| p.value == PropValue::Text(text.to_owned())) {
             return Ok(());
         }
-        let escaped = escape_string(text, EscapeContext::QuotedStr);
+        let escaped = if self.ui.view == View::Board { text.to_owned() } else { escape_string(text, EscapeContext::QuotedStr) };
         let calls = ids.iter().map(|id| Call { command: "field.set".into(), args: json!({ "id": id.to_string(), "field": name, "text": escaped }) }).collect();
         self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })?;
         if name == "Footprint" {

@@ -277,6 +277,9 @@ impl PdfPlotter {
             encode_double(paper.x),
             encode_double(paper.y)
         );
+        if let Some(handle) = self.alpha_dict_handle {
+            s = s.replacen(" 0 R >>\n/MediaBox", &format!(" 0 R\n    /ExtGState {handle} 0 R >>\n/MediaBox"), 1);
+        }
         if self.page_stream_handle != -1 {
             s.push_str(&format!("/Contents {} 0 R\n", self.page_stream_handle));
         }
@@ -717,6 +720,19 @@ impl PdfPlotter {
         s.push_str(">>\n");
         self.out(&s);
         self.close_pdf_object();
+        if let Some(dict) = self.alpha_dict_handle {
+            let states = self.alpha_states.clone();
+            for (&bits, &handle) in &states {
+                let alpha = encode_double(f64::from_bits(bits));
+                self.start_pdf_object(handle);
+                self.out(&format!("<< /Type /ExtGState /ca {alpha} /CA {alpha} >>\n"));
+                self.close_pdf_object();
+            }
+            self.start_pdf_object(dict);
+            let refs: String = states.values().map(|handle| format!("    /GS{handle} {handle} 0 R\n")).collect();
+            self.out(&format!("<<\n{refs}>>\n"));
+            self.close_pdf_object();
+        }
         self.emit_images();
         self.emit_links();
     }

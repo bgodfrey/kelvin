@@ -165,7 +165,7 @@ fn rows(item: &SchItem, path: &KiidPath, lib: Option<&LibSymbol>) -> Vec<Value> 
     }
 }
 
-fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
+pub(crate) fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_ref()) else { return Vec::new() };
     let Some(schematic) = engine.design().schematic.as_ref() else { return Vec::new() };
     let path = &schematic.hierarchy[sheets.current].path;

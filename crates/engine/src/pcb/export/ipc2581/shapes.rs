@@ -406,6 +406,36 @@ impl Ipc2581Writer<'_> {
                 self.add_step_run_of(polyline, points[1..].iter().copied());
                 self.add_line_desc(polyline, stroke_width, dash, true);
             }
+            ShapeType::Ellipse | ShapeType::EllipseArc => {
+                let points = base.ellipse_points(self.board.design.max_error);
+                let closed = base.shape == ShapeType::Ellipse;
+                if inline {
+                    if points.len() >= 2 {
+                        let polyline = self.append_node(node, "Polyline");
+                        let begin = self.append_node(polyline, "PolyBegin");
+                        self.add_xy(begin, points[0], None);
+                        let closing = (closed && points.len() > 2 && points[0] != points[points.len() - 1]).then_some(points[0]);
+                        self.add_step_run_of(polyline, points[1..].iter().copied().chain(closing));
+                        self.add_line_desc(polyline, stroke_width, dash, true);
+                    }
+                } else {
+                    let id = format!("UPOLY_{}", self.user_shape_dict.len() + 1);
+                    self.user_shape_dict.insert(key, id.clone());
+                    let entry = self.append_node(self.shape_user_node, "EntryUser");
+                    self.add_attribute(entry, "id", &id);
+                    let special = self.append_node(entry, "UserSpecial");
+                    let mut poly_set = ShapePolySet::new();
+                    poly_set.new_outline();
+                    for &point in &points {
+                        poly_set.append(point, -1, -1);
+                    }
+                    if base.fill != FillType::NoFill && closed {
+                        self.add_contour_node(special, &poly_set, 0, FillType::FilledShape, 0, LineStyle::Solid);
+                    }
+                    self.add_contour_node(special, &poly_set, 0, FillType::NoFill, stroke_width, dash);
+                    name = Some(id);
+                }
+            }
             ShapeType::Segment => {
                 let line = self.append_node(node, "Line");
                 self.add_xy(line, base.start, Some(("startX", "startY")));
@@ -474,6 +504,7 @@ impl Ipc2581Writer<'_> {
                 (base.start.x + (width / 2.0) as i32, base.start.y + (height / 2.0) as i32)
             }
             ShapeType::Circle => (base.start.x, base.start.y),
+            ShapeType::Ellipse | ShapeType::EllipseArc => (base.ellipse.center.x, base.ellipse.center.y),
             ShapeType::Poly | ShapeType::Bezier | ShapeType::Segment | ShapeType::Arc => (0, 0),
         };
         self.add_location_node(node, f64::from(x), f64::from(y));

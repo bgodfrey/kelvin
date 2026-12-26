@@ -221,6 +221,7 @@ shell/search_pane.rs	whole design	1
 shell/settings_load.rs	settings	1
 shell/sheet_pin.rs	whole design	1
 shell/sheet_sync.rs	whole design	1
+shell/similar.rs	whole design	1
 shell/sheets.rs	wait	1
 shell/stage.rs	file	1
 shell/stage.rs	whole design	1
@@ -234,6 +235,7 @@ shell/tools/edit.rs	whole design	3
 shell/tools/edit/carry.rs	whole design	1
 shell/tools/edit_keys.rs	whole design	1
 shell/tools/grid.rs	whole design	2
+shell/tools/inplace.rs	whole design	1
 shell/tools/meander.rs	whole design	1
 shell/tools/mod.rs	file	1
 shell/tools/pick.rs	whole design	1
@@ -282,8 +284,7 @@ test_ref.rs	wait	1
 vcs/compare/load.rs	wait	1
 vcs/compare/mod.rs	file	2
 vcs/mod.rs	file	1
-vcs/scenes.rs	file	7
-vcs/tests_dialogs.rs	file	5
+vcs/scenes.rs	file	12
 viewer3d/appearance.rs	settings	2
 viewer3d/export.rs	file	1
 viewer3d/mod.rs	wait	4

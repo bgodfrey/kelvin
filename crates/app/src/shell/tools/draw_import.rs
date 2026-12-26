@@ -102,6 +102,8 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
                 let (points, closed) = match base.shape {
                     ShapeType::Poly => (base.poly.iter().flatten().flat_map(|chain| chain.points.iter().copied()).collect::<Vec<_>>(), true),
                     ShapeType::Bezier => (base.bezier_points(max_error), false),
+                    ShapeType::Ellipse => (base.ellipse_points(max_error), true),
+                    ShapeType::EllipseArc => (base.ellipse_points(max_error), false),
                     _ => (vec![base.start, base.end], false),
                 };
                 let points: Vec<[f32; 2]> = points.into_iter().map(to_screen).collect();

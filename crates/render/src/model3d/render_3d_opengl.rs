@@ -3,6 +3,7 @@
 // navigator), the draws of layer_triangles.cpp, MODEL_3D::Draw of 3d_model.cpp and 3d-viewer/common_ogl/ogl_utils.cpp
 // (OglSetMaterial, OglSetDiffuseMaterial, OglDrawBackground) as draw commands for wgpu.
 
+use super::extruded::extruded_key;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -444,12 +445,18 @@ fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a
         let opacity = if render_transparent_only { model.opacity as f32 } else { 1.0 };
         dst.push(ModelToRender { model_world_mat: glm::mul(&fp_matrix, &mtx), model: list, opacity, is_transparent: render_transparent_only, is_selected });
     }
+    if footprint.extruded.is_some()
+        && let Some(list) = lists.models.get(&extruded_key(footprint))
+        && (if render_transparent_only { list.have_transparent_meshes } else { list.have_opaque_meshes })
+    {
+        dst.push(ModelToRender { model_world_mat: glm::translation([0.0; 3]), model: list, opacity: 1.0, is_transparent: render_transparent_only, is_selected });
+    }
 }
 
 fn get_3d_models<'a>(lists: &'a SceneLists, adapter: &BoardAdapter, render_transparent_only: bool, highlighted: &[usize]) -> Vec<ModelToRender<'a>> {
     let mut list = Vec::new();
     for (index, footprint) in adapter.board.footprints.iter().enumerate() {
-        if !footprint.models.is_empty() && adapter.is_footprint_shown(footprint) {
+        if (!footprint.models.is_empty() || footprint.extruded.is_some()) && adapter.is_footprint_shown(footprint) {
             get_3d_models_from_footprint(&mut list, lists, adapter, footprint, render_transparent_only, adapter.is_board_view && highlighted.contains(&index));
         }
     }

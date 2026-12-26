@@ -6,6 +6,7 @@ pub struct PngHeader {
     pub height: u32,
     pub ppi: u32,
     pub legacy_ppi: u32,
+    pub exact_ppi: u32,
 }
 
 const DEFAULT_PPI: u32 = 300;
@@ -19,22 +20,8 @@ impl PngHeader {
         } else {
             DEFAULT_PPI
         };
-        let ppi = pixels_per_metre(data).filter(|&x| crate::backplane::compatible() && x > 100).map_or(legacy_ppi, |x| (f64::from(x) / 100.0 * 2.54).round() as u32);
-        Some(PngHeader { width: header.width, height: header.height, ppi, legacy_ppi })
-    }
-}
-
-// Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/bitmap_base.cpp (updatePPI): the resolution keeps
-// its fraction of a pixel per centimetre.
-fn pixels_per_metre(data: &[u8]) -> Option<u32> {
-    let mut rest = data.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
-    loop {
-        let length = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
-        let body = rest.get(8..8 + length)?;
-        match &rest[4..8] {
-            b"pHYs" if body.len() == 9 && body[8] == 1 => return Some(u32::from_be_bytes(body[..4].try_into().ok()?)),
-            b"IDAT" => return None,
-            _ => rest = rest.get(length + 12..)?,
-        }
+        let exact_ppi = header.per_metre.map_or(legacy_ppi, |per_metre| (f64::from(per_metre) / 100.0 * 2.54).round() as u32);
+        let ppi = if crate::backplane::compatible() && header.per_metre.is_some_and(|per_metre| per_metre > 100) { exact_ppi } else { legacy_ppi };
+        Some(PngHeader { width: header.width, height: header.height, ppi, legacy_ppi, exact_ppi })
     }
 }

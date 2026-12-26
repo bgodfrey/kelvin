@@ -1,20 +1,19 @@
 # Build and test Kelvin
 
-Use a Rust toolchain with the 2024 edition. Set `CARGO_TARGET_DIR` before you run Cargo. The workspace expects an explicit build directory.
+Use a Rust toolchain with the 2024 edition. Cargo builds into `target/` in the repository. Set `CARGO_TARGET_DIR` to build somewhere else.
 
 ## Build from source
 
 Run these commands from the repository root in a POSIX shell.
 
 ```sh
-export CARGO_TARGET_DIR="$HOME/kelvin-build/target"
 cargo build --locked --bin kelvin-app --bin kelvin
 ```
 
 A source build uses the stock libraries from a KiCad 10 installation. Set `KICAD_STOCK_DATA_HOME` to its `share/kicad` directory. For the following examples, set `PROJECT` to the absolute path of a copy of a `.kicad_pro` file.
 
 ```sh
-"$CARGO_TARGET_DIR/debug/kelvin-app" "$PROJECT"
+"${CARGO_TARGET_DIR:-target}/debug/kelvin-app" "$PROJECT"
 ```
 
 ## Run a design rule check
@@ -50,7 +49,7 @@ Kelvin keeps its settings apart from KiCad's: `~/Library/Preferences/kelvin/10.0
 ## Capture a window without opening it
 
 ```sh
-"$CARGO_TARGET_DIR/debug/kelvin-app" --scene default --size 1440x900 --scale 2 --at 1 \
+"${CARGO_TARGET_DIR:-target}/debug/kelvin-app" --scene default --size 1440x900 --scale 2 --at 1 \
   --snap board.png "$PROJECT"
 ```
 

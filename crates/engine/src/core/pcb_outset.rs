@@ -319,6 +319,7 @@ impl Routine<'_> {
                 output.add_chain(&mut self.added, &chain);
                 self.successes += 1;
             }
+            ShapeType::Ellipse | ShapeType::EllipseArc => self.failures += 1,
             _ => {}
         }
     }

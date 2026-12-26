@@ -87,6 +87,7 @@ pub mod size {
     pub const STATUS_DOT: f32 = 8.0;
     pub const PANE_MARK: f32 = 2.0;
     pub const POPOVER_W: f32 = 460.0;
+    pub const ABOUT_PAGE_H: f32 = 240.0;
     pub const DRAWER_H: f32 = 264.0;
     pub const DRAWER_W: f32 = 820.0;
     pub const TRANSCRIPT_H: f32 = 360.0;

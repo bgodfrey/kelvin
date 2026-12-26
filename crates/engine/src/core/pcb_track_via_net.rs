@@ -22,7 +22,9 @@ type PadAt = (usize, usize);
 
 pub(super) fn connected_tracks(commit: &Commit, selection: &[Kiid]) -> Vec<Kiid> {
     let board = commit.design().pcb();
-    let data = commit.design().connectivity();
+    let live = commit.design().connectivity();
+    let rebuilt = live.filter(|data| data.algo.list.is_dirty()).map(|_| ConnectivityData::build_keeping_nets(&mut board.clone()));
+    let data = rebuilt.as_ref().or(live);
     let mut found: Vec<Kiid> = Vec::new();
     for id in selection {
         let Some(index) = board.tracks.iter().position(|track| track.uuid() == *id) else { continue };

@@ -94,25 +94,37 @@ fn title_bar(s: &State, c: &Colors) -> El {
 }
 
 fn segments(s: &State, k: &Kit) -> El {
+    let mut names = vec!["DRC", "ERC", "Parity", "Signal"];
+    names.extend(crate::ai_switch::on(s).then_some("Chips"));
+    let place = |name: &str| names.iter().position(|tab| *tab == name).unwrap_or(0);
     let selected = match (s.checks.shown, s.checks.page()) {
-        _ if s.checks.datasheets.open => 3,
+        _ if s.checks.old_files.open => usize::MAX,
+        _ if s.checks.signals.open => 3,
+        _ if s.checks.datasheets.open => place("Chips"),
         (Checker::Design, Section::Parity) => 2,
         (Checker::Design, _) => 0,
         (Checker::Electrical, _) => 1,
     };
-    let names: &[&str] = if crate::ai_switch::on(s) { &["DRC", "ERC", "Parity", "Chips"] } else { &["DRC", "ERC", "Parity"] };
-    SegmentedControl::new(names, Some(selected))
+    let tabs = names.clone();
+    let main = SegmentedControl::new(&names, Some(selected).filter(|tab| *tab < names.len()))
         .fit()
         .label("Checker")
-        .on_pick(|s: &mut State, i, tx| {
+        .on_pick(move |s: &mut State, i, tx| {
             if tx.by_keys() {
                 tx.instant();
             }
-            if i == 3 {
+            super::old_files::close(s);
+            if tabs[i] == "Chips" {
+                super::signals::close(s);
                 super::datasheets::open(s);
                 return;
             }
+            if i == 3 {
+                super::signals::open(s);
+                return;
+            }
             super::datasheets::close(s);
+            super::signals::close(s);
             match i {
                 0 => {
                     s.show_checker(Checker::Design);
@@ -130,7 +142,16 @@ fn segments(s: &State, k: &Kit) -> El {
         })
         .build(k)
         .key("checks-checker")
-        .w_full()
+        .w_full();
+    let old = s.checks.old_files.found.as_ref().map(|_| {
+        SegmentedControl::new(&["Old files"], s.checks.old_files.open.then_some(0))
+            .width(None)
+            .label("Old factory files")
+            .on_pick(|s: &mut State, _, _tx| super::old_files::open(s))
+            .build(k)
+            .key("checks-old-files")
+    });
+    col().gap(step::S2).child(main).children(old)
 }
 
 fn count_text(count: usize, overflowed: bool, one: &str, many: &str) -> String {
@@ -452,8 +473,14 @@ pub fn overlay(s: &State) -> Option<El> {
 }
 
 fn finding_page(s: &State, k: &Kit, c: &Colors, width: f32, height: f32) -> El {
+    if s.checks.old_files.open {
+        return super::old_files::page(s, c, Some(segments(s, k)));
+    }
     if s.checks.datasheets.open && crate::ai_switch::on(s) {
         return super::datasheets::page(s, c, Some(segments(s, k)));
+    }
+    if s.checks.signals.open {
+        return super::signals::page(s, c, Some(segments(s, k)));
     }
     let shown = s.checks.shown;
     let problem = s.checks.problem.as_ref().filter(|problem| problem.checker == shown);

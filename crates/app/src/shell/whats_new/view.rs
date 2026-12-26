@@ -171,6 +171,14 @@ fn item_row(s: &State, item: &'static Item, width: f32) -> El {
         "crosstalk" => &icons::BEZIER,
         "footprint-3d" => &icons::PART,
         "net-navigator" => &icons::ROUTE,
+        "usage-data" => &icons::INSPECT,
+        "edit-in-place" => &icons::TEXT_BOX,
+        "find-similar" => &icons::SELECT,
+        "part-zip" => &icons::PACKAGE,
+        "signal-types" => &icons::ROUTE_PAIR,
+        "compare-versions" => &icons::COLUMNS,
+        "old-projects" => &icons::UNARCHIVE,
+        "shortcut-sets" => &icons::COMMAND,
         _ => &icons::MARK,
     };
     let title = row().gap(step::S2).items_center().flex_wrap()

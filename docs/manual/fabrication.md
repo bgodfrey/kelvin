@@ -41,6 +41,20 @@ Common flags:
 
 See [Command line](command-line.md#fabrication-files) for the full list of export commands.
 
+## Board versions
+
+One design can have several versions (design variants), for example one without the wifi chip. Add them in the symbol fields table.
+
+**Inspect > Compare versions** lists the parts that differ between any two versions, and marks them on the schematic and the board. Choosing a version in the symbol fields table does the same. Click a row to zoom to the part. The marks are only on screen: they are not saved, printed or exported.
+
+**File > Fabrication Outputs > Factory files for all versions** writes a folder (or a ZIP) for the main version and each other version, with the parts list, the position file and the front and back assembly drawings. The Gerber and drill files are written once in `gerbers` when every version gives the same ones. `versions.txt` says which is which. Parts that a version does not fit are left out of its parts list and position file, and crossed out in its drawings.
+
+```text
+kelvin pcb fab board.kicad_pcb --all-versions -o out --zip
+```
+
+Agents use `kelvin.fab({all_versions: true})`. Save and update the board from the schematic first; Kelvin says when a version differs between the two.
+
 ## The fab bundle
 
 The **Fab Bundle** plugin writes every file a board house asks for into one folder and checks the board against that house's limits. It supports JLCPCB, PCBWay, and OSH Park.

@@ -191,7 +191,7 @@ fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing
             }
         }
         for &(_, start, end) in &drawing.wires {
-            let line = Line { layer: LineLayer::Wire, start: point(start), end: point(end), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+            let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(start), end: point(end), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
             commit.add(doc, Item::Sch(SchItem::Line(line)))?;
             wires += 1;
         }
@@ -206,7 +206,7 @@ fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing
             let mut previous = mark.at;
             for offset in &drawn.path {
                 let next = world::add(mark.at, *offset);
-                let line = Line { layer: LineLayer::Wire, start: point(previous), end: point(next), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+                let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(previous), end: point(next), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
                 commit.add(doc, Item::Sch(SchItem::Line(line)))?;
                 wires += 1;
                 previous = next;

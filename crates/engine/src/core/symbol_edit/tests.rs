@@ -296,6 +296,20 @@ fn save_as_export_and_import_write_and_read_library_files() {
     let exported = std::fs::read_to_string(dir.join("out.kicad_sym")).unwrap();
     assert!(exported.contains("(symbol \"Child\"") && exported.contains("(symbol \"Other\"") && !exported.contains("extends"), "{exported}");
 
+    let eleven = r#"(kicad_symbol_lib (version 20261130) (generator "kicad_symbol_editor") (generator_version "11.0")
+(symbol "E" (property "Reference" "U") (property "Value" "E") (symbol "E_0_1" (ellipse (center 0 0) (major_radius 2) (minor_radius 1) (rotation_angle 0) (stroke (width 0.1) (type default)) (fill (type none))))))
+"#;
+    std::fs::write(dir.join("Eleven.kicad_sym"), eleven).unwrap();
+    apply(&mut engine, "symbol_library.add", json!({ "path": "Eleven.kicad_sym" }));
+    for (command, args) in [
+        ("lib_symbol.export", json!({ "library": "Eleven", "symbol": "E", "path": "ten.kicad_sym" })),
+        ("symbol_library.save_as", json!({ "library": "Eleven", "path": "ten.kicad_sym" })),
+        ("lib_symbol.save_as", json!({ "library": "Eleven", "symbol": "E", "new_library": "Lib", "new_name": "E" })),
+    ] {
+        let refused = engine.apply_batch(&[crate::core::Call { command: command.into(), args }]).map(|_| ()).expect_err("KiCad 10 could not open the file");
+        assert!(format!("{refused:?}").contains("cannot hold ellipses") && !dir.join("ten.kicad_sym").exists(), "{refused:?}");
+    }
+    apply(&mut engine, "lib_symbol.export_svg", json!({ "library": "Eleven", "symbol": "E", "directory": "svg" }));
     apply(&mut engine, "lib_symbol.export_svg", json!({ "library": "Lib", "symbol": "Child", "directory": "svg" }));
     let svg = std::fs::read_to_string(dir.join("svg").join("Child_unit1.svg")).unwrap();
     assert!(svg.contains("<svg"), "{svg}");

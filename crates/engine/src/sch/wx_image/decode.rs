@@ -221,10 +221,11 @@ pub struct Header {
     pub width: u32,
     pub height: u32,
     pub resolution: Resolution,
+    pub per_metre: Option<u32>,
 }
 
 fn png_header(data: &[u8]) -> Option<Header> {
-    let (mut size, mut resolution) = (None, Resolution::default());
+    let (mut size, mut resolution, mut per_metre) = (None, Resolution::default(), None);
     let mut rest = data.get(PNG_SIGNATURE.len()..)?;
     while let Some((&[l0, l1, l2, l3, ref kind @ ..], after)) = rest.split_first_chunk::<8>()
         && after.len() >= 4
@@ -235,6 +236,7 @@ fn png_header(data: &[u8]) -> Option<Header> {
             (b"IHDR", Some(_)) => size = pair,
             (b"pHYs", Some((x, y))) if body.len() == 9 => {
                 let per_cm = body.ends_with(&[1]);
+                per_metre = per_cm.then_some(x);
                 resolution = if per_cm { Resolution { x: (x / 100) as i32, y: (y / 100) as i32, unit: RESOLUTION_CM } } else { Resolution { x: x as i32, y: y as i32, unit: 0 } };
             }
             (b"IDAT", _) => break,
@@ -242,7 +244,7 @@ fn png_header(data: &[u8]) -> Option<Header> {
         }
         rest = after.get(4..)?;
     }
-    size.map(|(width, height)| Header { width, height, resolution })
+    size.map(|(width, height)| Header { width, height, resolution, per_metre })
 }
 
 fn jpeg_header(data: &[u8]) -> Option<Header> {
@@ -253,7 +255,7 @@ fn jpeg_header(data: &[u8]) -> Option<Header> {
         }
         if let (0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf, _, &[_, h0, h1, w0, w1, ..]) = segment {
             let [width, height] = [[w0, w1], [h0, h1]].map(|pair| u32::from(u16::from_be_bytes(pair)));
-            return Some(Header { width, height, resolution });
+            return Some(Header { width, height, resolution, per_metre: None });
         }
     }
     None
@@ -261,7 +263,7 @@ fn jpeg_header(data: &[u8]) -> Option<Header> {
 
 fn bmp_header(data: &[u8]) -> Option<Header> {
     let desc = bmp::header(data)?;
-    Some(Header { width: desc.width as u32, height: desc.height.unsigned_abs(), resolution: desc.resolution() })
+    Some(Header { width: desc.width as u32, height: desc.height.unsigned_abs(), resolution: desc.resolution(), per_metre: None })
 }
 
 pub fn header(data: &[u8]) -> Option<Header> {
@@ -270,7 +272,7 @@ pub fn header(data: &[u8]) -> Option<Header> {
     } else if data.starts_with(&JPEG_SIGNATURE) {
         jpeg_header(data)
     } else if data.starts_with(b"GIF") {
-        gif::frame_size(data).map(|(width, height)| Header { width, height, resolution: Resolution::default() })
+        gif::frame_size(data).map(|(width, height)| Header { width, height, resolution: Resolution::default(), per_metre: None })
     } else if data.starts_with(b"BM") {
         bmp_header(data)
     } else {

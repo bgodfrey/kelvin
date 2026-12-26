@@ -304,14 +304,15 @@ struct Field<'t> {
     store: &'t mut TileStore,
     clearance: i32,
     reuse: bool,
+    counted: bool,
     reads: Vec<Read>,
     asked: Vec<(i32, i32, usize)>,
     work: Work,
 }
 
 impl<'t> Field<'t> {
-    fn new(tool: &'t mut RouterTool, request: &'t Request<'t>, closed: &'t [Closed], store: &'t mut TileStore, (pitch, window, reuse, clearance): (i32, Window, bool, i32)) -> Field<'t> {
-        Field { clearance, tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, reads: Vec::new(), asked: Vec::new(), work: Work::default() }
+    fn new(tool: &'t mut RouterTool, request: &'t Request<'t>, closed: &'t [Closed], store: &'t mut TileStore, (pitch, window, (reuse, counted), clearance): (i32, Window, (bool, bool), i32)) -> Field<'t> {
+        Field { clearance, tool, request, pitch, tiles: Vec::new(), track_grid: Grid::new(window, request.layers.len()), via_grid: Grid::new(window, 1), via_tiles: Vec::new(), allowed_grid: Grid::new(window, 1), allowed_tiles: Vec::new(), closed, store, reuse, counted, reads: Vec::new(), asked: Vec::new(), work: Work::default() }
     }
 
     fn corner(&self, tx: i32, ty: i32) -> V2 {
@@ -356,12 +357,12 @@ impl<'t> Field<'t> {
         let key = Key { net: self.request.net, partner: self.request.partner, probe, corner, ends: self.request.own.as_ref().map(|own| own.ends) };
         if let Some(kept) = self.store.get(&key) {
             self.work.tiles += 1;
-            self.work.tile_hits += 1;
+            self.work.tile_hits += usize::from(self.counted);
             self.work.obstacles += kept.obstacles;
             self.work.stamped += kept.stamped;
             return kept.cells();
         }
-        self.work.tile_misses += 1;
+        self.work.tile_misses += usize::from(self.counted);
         let Work { obstacles, stamped, .. } = self.work;
         let cells = self.raster(probe, corner, self.pitch, reach);
         let side = TILE * self.pitch;
@@ -711,9 +712,10 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let biased = |layer: u8, x: i32, y: i32| request.bias.map_or(0, |bias| bias.track(request.layers[layer as usize], place(x, y), request.width, request.diameter));
     let biased_via = |x: i32, y: i32| request.bias.map_or(0, |bias| bias.via(place(x, y), request.width, request.diameter));
     let window = Window { min_x, max_x, min_y, max_y };
-    let reuse = pitch == PITCH && tool.clearances_read_only_item_classes();
+    let reuse = pitch == PITCH;
+    let counted = reuse && tool.clearances_read_only_item_classes();
     let clearance = tool.max_clearance().max(tool.hole_to_hole_min()).max(request.own.as_ref().map_or(0, |own| own.ends.gap));
-    let shape = (pitch, window, reuse, clearance);
+    let shape = (pitch, window, (reuse, counted), clearance);
     let key = memo::Key::of(request, strict, closed, (greed, budget), reach_nm);
     let proof = if key.as_ref().is_none_or(|key| !store.paths.holds(key)) {
         let mut probe = Field::new(tool, request, closed, store, shape);

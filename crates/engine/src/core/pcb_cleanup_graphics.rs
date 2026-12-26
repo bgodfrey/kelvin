@@ -63,6 +63,7 @@ fn is_null_shape(shape: &EdaShape, max_error: i32) -> bool {
             2 => equivalent(shape.start, shape.end),
             count => count < 2,
         },
+        ShapeType::Ellipse | ShapeType::EllipseArc => shape.ellipse.major == 0 || shape.ellipse.minor == 0,
     }
 }
 
@@ -76,6 +77,10 @@ fn are_equivalent(a: &Shape, b: &Shape) -> bool {
         ShapeType::Arc => equivalent(x.arc_center, y.arc_center) && equivalent(x.start, y.start) && equivalent(x.end, y.end),
         ShapeType::Poly => false,
         ShapeType::Bezier => equivalent(x.start, y.start) && equivalent(x.end, y.end) && equivalent(x.bezier_c1, y.bezier_c1) && equivalent(x.bezier_c2, y.bezier_c2),
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            let (a, b) = (x.ellipse, y.ellipse);
+            equivalent(a.center, b.center) && equivalent(x.start, y.start) && equivalent(x.end, y.end) && a.major == b.major && a.minor == b.minor && a.rotation == b.rotation
+        }
     }
 }
 
@@ -235,9 +240,7 @@ fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError
                 }
             })?;
         }
-        for id in &cleaned.removed {
-            commit.remove(DocId::Board, *id)?;
-        }
+        commit.remove_many(DocId::Board, &cleaned.removed)?;
         for shape in cleaned.added {
             commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::Shape(shape))))?;
         }

@@ -770,6 +770,8 @@ impl Filler<'_> {
                 caches.pre_hatch_solid_fill = Some(solid);
             }
             self.add_hatch_fill_type_on_zone(zone, layer, &mut fill, &rings_to_protect);
+        } else if z.fill_mode == ZoneFillMode::CopperThieving {
+            self.add_copper_thieving_pattern(zone, layer, &mut fill);
         } else {
             fill.fracture(true);
             connect_nearby_polys(&mut fill, z.min_thickness);
@@ -893,6 +895,8 @@ impl Filler<'_> {
         fill.deflate(half_min_width - epsilon, CornerStrategy::ChamferAllCorners, self.max_error);
         if z.fill_mode == ZoneFillMode::HatchPattern {
             self.add_hatch_fill_type_on_zone(zone, layer, &mut fill, &ShapePolySet::new());
+        } else if z.fill_mode == ZoneFillMode::CopperThieving {
+            self.add_copper_thieving_pattern(zone, layer, &mut fill);
         }
         if half_min_width - epsilon > epsilon {
             fill.inflate(half_min_width - epsilon, CornerStrategy::RoundAllCorners, self.max_error, false);

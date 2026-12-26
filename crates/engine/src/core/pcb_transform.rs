@@ -250,6 +250,10 @@ pub(super) fn flip_eda_shape(shape: &mut EdaShape, centre: V2, direction: FlipDi
             mirror(&mut shape.bezier_c1, centre, direction);
             mirror(&mut shape.bezier_c2, centre, direction);
         }
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            shape.ellipse.mirror(centre, direction == FlipDirection::LeftRight);
+            shape.update_ellipse_ends();
+        }
     }
 }
 

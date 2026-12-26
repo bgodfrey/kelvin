@@ -6,7 +6,10 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 use crate::geom::eda_angle::FULL_CIRCLE;
+use crate::geom::V2;
 use crate::geom::geometry_utils::get_arc_to_segment_count;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::board::Board;
@@ -30,11 +33,13 @@ use crate::settings::color4d::Color4d;
 
 use super::super::{ExportError, Reporter, Severity};
 use super::layer_contours::convert_brd_layer_to_polygonal_contours;
-use super::vrml_layer::VrmlLayer;
+use super::vrml_layer::{Triangles3d, VrmlLayer};
 
 const ERR_APPROX_MAX_MM: f64 = 0.005;
 const ART_OFFSET: f64 = 0.025;
 const PLATE_OFFSET: f64 = 0.005;
+const UNDRILLED: V2 = V2 { x: 1, y: 1 };
+const MAX_UNDRILLED_HOLES: usize = 100;
 const MM_PER_IU: f64 = 1.0 / 1e6;
 const PRECISION: usize = 6;
 
@@ -240,6 +245,43 @@ pub fn vrml_colors(board: &Board) -> [VrmlColor; 7] {
         to_vrml_color(&top_silk, 0.1, 0.7, 0.02),
         to_vrml_color(&bot_silk, 0.1, 0.7, 0.02),
     ]
+}
+
+#[derive(Clone, Copy)]
+enum Faces {
+    Plane { z: f64, top: bool },
+    Shell { top_z: f64, bottom_z: f64 },
+}
+
+enum Drawn {
+    Text(String),
+    Plane(Option<(Vec<f64>, Vec<i32>)>, bool),
+    Shell(Option<Triangles3d>),
+}
+
+fn triangle_bag(color: &VrmlColor, layer: &VrmlLayer, holes: Option<&VrmlLayer>, faces: Faces) -> String {
+    let mut out = String::new();
+    let f = |value: f32| general(f64::from(value), 3);
+    out.push_str("Transform {\n  children [\n    Group {\n      children [\n        Shape {\n          appearance Appearance {\n            material Material {\n");
+    for (name, colour) in [("diffuseColor", color.diffuse), ("specularColor", color.spec), ("emissiveColor", color.emit)] {
+        let [red, green, blue] = colour.map(f);
+        let _ = writeln!(out, "              {name} {red} {green} {blue}");
+    }
+    let _ = writeln!(out, "              ambientIntensity {}", f(color.ambient));
+    let _ = writeln!(out, "              transparency {}", f(color.transp));
+    let _ = writeln!(out, "              shininess {}", f(color.shiny));
+    out.push_str("            }\n          }\n          geometry IndexedFaceSet {\n            solid TRUE\n            coord Coordinate {\n              point [\n");
+    match faces {
+        Faces::Plane { z, .. } => layer.write_vertices(holes, z, &mut out, PRECISION),
+        Faces::Shell { top_z, bottom_z } => layer.write_3d_vertices(holes, top_z, bottom_z, &mut out, PRECISION),
+    }
+    out.push_str("\n              ]\n            }\n            coordIndex [\n");
+    match faces {
+        Faces::Plane { top, .. } => layer.write_indices(top, &mut out),
+        Faces::Shell { .. } => layer.write_3d_indices(holes, &mut out),
+    }
+    out.push_str("\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}\n");
+    out
 }
 
 pub struct ExporterPcbVrml<'a> {
@@ -507,8 +549,8 @@ impl<'a> ExporterPcbVrml<'a> {
         self.plated_holes.reset_arc_params();
     }
 
-    fn export_vrml_footprint(&mut self, footprint: &Footprint) {
-        for pad in &footprint.pads {
+    fn export_vrml_footprint(&mut self, footprint: &Footprint, undrilled_holes: bool) {
+        for pad in footprint.pads.iter().filter(|p| undrilled_holes || p.padstack.drill.size != UNDRILLED) {
             self.export_vrml_pad_hole(pad);
         }
         let Some(models) = self.models else { return };
@@ -642,10 +684,7 @@ impl<'a> ExporterPcbVrml<'a> {
         scene.transforms[tx0].shapes.push(Link::Child(shape));
     }
 
-    fn create_vrml_plane(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, top_z: f64, top_plane: bool) {
-        let holes = std::mem::take(&mut self.holes);
-        let triangles = which(self).get_2d_triangles(Some(&holes), top_z, top_plane);
-        self.holes = holes;
+    fn create_vrml_plane(&mut self, layer: SceneLayer, color: VrmlColorIndex, triangles: Option<(Vec<f64>, Vec<i32>)>, top_plane: bool) {
         let Some((vertices, idx_plane)) = triangles else { return };
         assert!(idx_plane.len() % 3 == 0, "index lists are a multiple of 3");
         let vlist: Vec<[f64; 3]> = vertices.as_chunks().0.to_vec();
@@ -656,19 +695,7 @@ impl<'a> ExporterPcbVrml<'a> {
         self.new_shape(tx0, appearance, vlist, idx_plane, normals);
     }
 
-    fn create_vrml_shell(
-        &mut self,
-        layer: SceneLayer,
-        color: VrmlColorIndex,
-        which: fn(&mut Self) -> &mut VrmlLayer,
-        with_holes: bool,
-        top_z: f64,
-        bottom_z: f64,
-    ) {
-        let (top_z, bottom_z) = if top_z < bottom_z { (bottom_z, top_z) } else { (top_z, bottom_z) };
-        let holes = std::mem::take(&mut self.holes);
-        let triangles = which(self).get_3d_triangles(with_holes.then_some(&holes), top_z, bottom_z);
-        self.holes = holes;
+    fn create_vrml_shell(&mut self, layer: SceneLayer, color: VrmlColorIndex, triangles: Option<Triangles3d>) {
         let Some(triangles) = triangles else { return };
         if triangles.plane.is_empty() || triangles.side.is_empty() {
             return;
@@ -694,97 +721,53 @@ impl<'a> ExporterPcbVrml<'a> {
         self.new_shape(tx0, model_color, side_coords, side_index, side_normals);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn write_triangle_bag(
-        &mut self,
-        color: VrmlColorIndex,
-        which: fn(&mut Self) -> &mut VrmlLayer,
-        with_holes: bool,
-        plane: bool,
-        top: bool,
-        top_z: f64,
-        bottom_z: f64,
-    ) {
-        let mut out = self.inline.take().expect("the inline output");
-        let holes = std::mem::take(&mut self.holes);
-        let c = self.colors[color as usize];
-        let f = |value: f32| general(f64::from(value), 3);
-        out.push_str("Transform {\n  children [\n    Group {\n      children [\n        Shape {\n          appearance Appearance {\n            material Material {\n");
-        for (name, colour) in [("diffuseColor", c.diffuse), ("specularColor", c.spec), ("emissiveColor", c.emit)] {
-            let [red, green, blue] = colour.map(f);
-            let _ = writeln!(out, "              {name} {red} {green} {blue}");
-        }
-        let _ = writeln!(out, "              ambientIntensity {}", f(c.ambient));
-        let _ = writeln!(out, "              transparency {}", f(c.transp));
-        let _ = writeln!(out, "              shininess {}", f(c.shiny));
-        out.push_str("            }\n          }\n          geometry IndexedFaceSet {\n            solid TRUE\n            coord Coordinate {\n              point [\n");
-        let layer = which(self);
-        let holes_ref = with_holes.then_some(&holes);
-        if plane {
-            layer.write_vertices(holes_ref, top_z, &mut out, PRECISION);
-        } else {
-            layer.write_3d_vertices(holes_ref, top_z, bottom_z, &mut out, PRECISION);
-        }
-        out.push_str("\n              ]\n            }\n            coordIndex [\n");
-        if plane {
-            layer.write_indices(top, &mut out);
-        } else {
-            layer.write_3d_indices(holes_ref, &mut out);
-        }
-        out.push_str("\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}\n");
-        self.holes = holes;
-        self.inline = Some(out);
-    }
-
-    fn plane(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, z: f64, top: bool) {
-        if self.inline.is_some() {
-            self.write_triangle_bag(color, which, true, true, top, z, 0.0);
-        } else {
-            self.create_vrml_plane(layer, color, which, z, top);
-        }
-    }
-
-    fn shell(&mut self, layer: SceneLayer, color: VrmlColorIndex, which: fn(&mut Self) -> &mut VrmlLayer, with_holes: bool, top_z: f64, bottom_z: f64) {
-        if self.inline.is_some() {
-            self.write_triangle_bag(color, which, with_holes, false, false, top_z, bottom_z);
-        } else {
-            self.create_vrml_shell(layer, color, which, with_holes, top_z, bottom_z);
-        }
-    }
-
     fn write_layers(&mut self) {
         let art = f64::from(mm_to_iu(ART_OFFSET / 2.0)) * self.board_to_vrml_scale;
-        self.tesselate(|e| &mut e.board_3d);
         let brdz = self.brd_thickness / 2.0 - art;
-        self.shell(SceneLayer::Board, VrmlColorIndex::Pcb, |e| &mut e.board_3d, true, brdz, -brdz);
-        let f_cu = self.layer_z(F_CU);
-        let b_cu = self.layer_z(B_CU);
-        self.tesselate(|e| &mut e.top_copper);
-        self.plane(SceneLayer::TopCopper, VrmlColorIndex::Copper, |e| &mut e.top_copper, f_cu, true);
-        self.tesselate(|e| &mut e.top_paste);
-        self.plane(SceneLayer::TopPaste, VrmlColorIndex::Paste, |e| &mut e.top_paste, f_cu + art, true);
-        self.tesselate(|e| &mut e.top_soldermask);
-        self.plane(SceneLayer::TopSolderMask, VrmlColorIndex::TopSoldmask, |e| &mut e.top_soldermask, f_cu + art, true);
-        self.tesselate(|e| &mut e.bot_copper);
-        self.plane(SceneLayer::BottomCopper, VrmlColorIndex::Copper, |e| &mut e.bot_copper, b_cu, false);
-        self.tesselate(|e| &mut e.bot_paste);
-        self.plane(SceneLayer::BottomPaste, VrmlColorIndex::Paste, |e| &mut e.bot_paste, b_cu - art, false);
-        self.tesselate(|e| &mut e.bot_soldermask);
-        self.plane(SceneLayer::BottomSolderMask, VrmlColorIndex::BotSoldmask, |e| &mut e.bot_soldermask, b_cu - art, false);
-        self.plated_holes.tesselate(None, true);
-        self.shell(SceneLayer::PlatedHoles, VrmlColorIndex::Paste, |e| &mut e.plated_holes, false, f_cu + art, b_cu - art);
-        let f_silk = self.layer_z(F_SILKS);
-        let b_silk = self.layer_z(B_SILKS);
-        self.tesselate(|e| &mut e.top_silk);
-        self.plane(SceneLayer::TopSilk, VrmlColorIndex::TopSilk, |e| &mut e.top_silk, f_silk, true);
-        self.tesselate(|e| &mut e.bot_silk);
-        self.plane(SceneLayer::BottomSilk, VrmlColorIndex::BotSilk, |e| &mut e.bot_silk, b_silk, false);
-    }
-
-    fn tesselate(&mut self, which: fn(&mut Self) -> &mut VrmlLayer) {
-        let mut holes = std::mem::take(&mut self.holes);
-        which(self).tesselate(Some(&mut holes), false);
-        self.holes = holes;
+        let (f_cu, b_cu) = (self.layer_z(F_CU), self.layer_z(B_CU));
+        let (f_silk, b_silk) = (self.layer_z(F_SILKS), self.layer_z(B_SILKS));
+        let top = |z: f64| Faces::Plane { z, top: true };
+        let bottom = |z: f64| Faces::Plane { z, top: false };
+        let mut take = |which: fn(&mut Self) -> &mut VrmlLayer| std::mem::take(which(self));
+        let parts = [
+            (SceneLayer::Board, VrmlColorIndex::Pcb, take(|e| &mut e.board_3d), Faces::Shell { top_z: brdz, bottom_z: -brdz }),
+            (SceneLayer::TopCopper, VrmlColorIndex::Copper, take(|e| &mut e.top_copper), top(f_cu)),
+            (SceneLayer::TopPaste, VrmlColorIndex::Paste, take(|e| &mut e.top_paste), top(f_cu + art)),
+            (SceneLayer::TopSolderMask, VrmlColorIndex::TopSoldmask, take(|e| &mut e.top_soldermask), top(f_cu + art)),
+            (SceneLayer::BottomCopper, VrmlColorIndex::Copper, take(|e| &mut e.bot_copper), bottom(b_cu)),
+            (SceneLayer::BottomPaste, VrmlColorIndex::Paste, take(|e| &mut e.bot_paste), bottom(b_cu - art)),
+            (SceneLayer::BottomSolderMask, VrmlColorIndex::BotSoldmask, take(|e| &mut e.bot_soldermask), bottom(b_cu - art)),
+            (SceneLayer::PlatedHoles, VrmlColorIndex::Paste, take(|e| &mut e.plated_holes), Faces::Shell { top_z: f_cu + art, bottom_z: b_cu - art }),
+            (SceneLayer::TopSilk, VrmlColorIndex::TopSilk, take(|e| &mut e.top_silk), top(f_silk)),
+            (SceneLayer::BottomSilk, VrmlColorIndex::BotSilk, take(|e| &mut e.bot_silk), bottom(b_silk)),
+        ];
+        let holes = std::mem::take(&mut self.holes);
+        let (colors, inline) = (&self.colors, self.inline.is_some());
+        let drawn: Vec<(SceneLayer, VrmlColorIndex, Drawn)> = parts
+            .into_par_iter()
+            .map(|(layer, color, mut contours, faces)| {
+                let holes_only = layer == SceneLayer::PlatedHoles;
+                let mut holes = (!holes_only).then(|| holes.clone());
+                contours.tesselate(holes.as_mut(), holes_only);
+                let holes = holes.as_ref();
+                let drawn = if inline {
+                    Drawn::Text(triangle_bag(&colors[color as usize], &contours, holes, faces))
+                } else {
+                    match faces {
+                        Faces::Plane { z, top } => Drawn::Plane(contours.get_2d_triangles(holes, z, top), top),
+                        Faces::Shell { top_z, bottom_z } => Drawn::Shell(contours.get_3d_triangles(holes, top_z, bottom_z)),
+                    }
+                };
+                (layer, color, drawn)
+            })
+            .collect();
+        for (layer, color, drawn) in drawn {
+            match drawn {
+                Drawn::Text(text) => self.inline.as_mut().expect("the inline output").push_str(&text),
+                Drawn::Plane(triangles, top) => self.create_vrml_plane(layer, color, triangles, top),
+                Drawn::Shell(triangles) => self.create_vrml_shell(layer, color, triangles),
+            }
+        }
     }
 
     fn export_layers(&mut self, options: &VrmlOptions, unit_mm: f64, reporter: &mut Reporter) -> Result<(), ExportError> {
@@ -798,8 +781,9 @@ impl<'a> ExporterPcbVrml<'a> {
         self.export_vrml_solder_mask()?;
         self.export_vrml_via_holes();
         self.export_standard_layers()?;
+        let undrilled = self.board.footprints.iter().flat_map(|f| &f.pads).filter(|p| p.padstack.drill.size == UNDRILLED).count();
         for footprint in &self.board.footprints {
-            self.export_vrml_footprint(footprint);
+            self.export_vrml_footprint(footprint, undrilled <= MAX_UNDRILLED_HOLES);
         }
         self.write_layers();
         Ok(())

@@ -174,6 +174,12 @@ pub(super) fn label(label: &Label) -> Any {
     }
 }
 
+fn polygon(points: &[V2], closed: bool) -> ct::graphic_shape::Geometry {
+    let nodes = points.iter().map(|point| ct::PolyLineNode { geometry: vector(*point).map(ct::poly_line_node::Geometry::Point) }).collect();
+    let outline = Some(ct::PolyLine { nodes, closed });
+    ct::graphic_shape::Geometry::Polygon(ct::PolySet { polygons: vec![ct::PolygonWithHoles { outline, holes: Vec::new() }] })
+}
+
 pub(super) fn shape(shape: &Shape) -> Any {
     use ct::graphic_shape::Geometry;
     let geometry = match shape.kind {
@@ -184,11 +190,8 @@ pub(super) fn shape(shape: &Shape) -> Any {
         }),
         ShapeKind::Arc => Geometry::Arc(ct::GraphicArcAttributes { start: vector(shape.start), mid: vector(shape.arc_mid()), end: vector(shape.end) }),
         ShapeKind::Circle => Geometry::Circle(ct::GraphicCircleAttributes { center: vector(shape.start), radius_point: vector(shape.end) }),
-        ShapeKind::Poly => {
-            let nodes = shape.points.iter().map(|point| ct::PolyLineNode { geometry: vector(*point).map(ct::poly_line_node::Geometry::Point) }).collect();
-            let outline = Some(ct::PolyLine { nodes, closed: false });
-            Geometry::Polygon(ct::PolySet { polygons: vec![ct::PolygonWithHoles { outline, holes: Vec::new() }] })
-        }
+        ShapeKind::Poly => polygon(&shape.points, false),
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => polygon(&shape.ellipse_points(), shape.kind == ShapeKind::Ellipse),
         ShapeKind::Bezier => Geometry::Bezier(ct::GraphicBezierAttributes {
             start: vector(shape.start),
             control1: vector(shape.bezier_c1),

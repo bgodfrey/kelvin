@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/stroke_params.cpp (STROKE_PARAMS::Stroke).
 
+use crate::geom::ellipse_shape::EllipseShape;
 use std::collections::BTreeSet;
 
 use crate::geom::box2::Box2I;
@@ -14,36 +15,7 @@ use crate::plot::render_settings::RenderSettings;
 use crate::pcb::shape::LineStyle;
 
 pub fn stroke(shape: &Shape, line_style: LineStyle, width: i32, settings: &RenderSettings, stroker: &mut dyn FnMut(V2, V2)) {
-    let mut strokes = [f64::from(width); 6];
-    let wrap_around = match line_style {
-        LineStyle::Dash => {
-            strokes[0] = settings.dash_length(width);
-            strokes[1] = settings.gap_length(width);
-            2
-        }
-        LineStyle::Dot => {
-            strokes[0] = settings.dot_length(width);
-            strokes[1] = settings.gap_length(width);
-            2
-        }
-        LineStyle::DashDot => {
-            strokes[0] = settings.dash_length(width);
-            strokes[1] = settings.gap_length(width);
-            strokes[2] = settings.dot_length(width);
-            strokes[3] = settings.gap_length(width);
-            4
-        }
-        LineStyle::DashDotDot => {
-            strokes[0] = settings.dash_length(width);
-            strokes[1] = settings.gap_length(width);
-            strokes[2] = settings.dot_length(width);
-            strokes[3] = settings.gap_length(width);
-            strokes[4] = settings.dot_length(width);
-            strokes[5] = settings.gap_length(width);
-            6
-        }
-        _ => panic!("Stroke is called only for patterned line styles"),
-    };
+    let (strokes, wrap_around) = pattern(line_style, width, settings);
     match shape {
         Shape::Rect(rect) => {
             let outline = rect.outline();
@@ -74,6 +46,107 @@ pub fn stroke(shape: &Shape, line_style: LineStyle, width: i32, settings: &Rende
         Shape::Segment(line) => stroke_segment(line.get_seg().a, line.get_seg().b, &strokes, wrap_around, stroker),
         Shape::Arc(arc) => stroke_arc(arc, line_style, &strokes, wrap_around, stroker),
         _ => panic!("Stroke has no case for this shape"),
+    }
+}
+
+fn pattern(line_style: LineStyle, width: i32, settings: &RenderSettings) -> ([f64; 6], usize) {
+    let mut strokes = [f64::from(width); 6];
+    let wrap_around = match line_style {
+        LineStyle::Dash => {
+            strokes[0] = settings.dash_length(width);
+            strokes[1] = settings.gap_length(width);
+            2
+        }
+        LineStyle::Dot => {
+            strokes[0] = settings.dot_length(width);
+            strokes[1] = settings.gap_length(width);
+            2
+        }
+        LineStyle::DashDot => {
+            strokes[0] = settings.dash_length(width);
+            strokes[1] = settings.gap_length(width);
+            strokes[2] = settings.dot_length(width);
+            strokes[3] = settings.gap_length(width);
+            4
+        }
+        LineStyle::DashDotDot => {
+            strokes[0] = settings.dash_length(width);
+            strokes[1] = settings.gap_length(width);
+            strokes[2] = settings.dot_length(width);
+            strokes[3] = settings.gap_length(width);
+            strokes[4] = settings.dot_length(width);
+            strokes[5] = settings.gap_length(width);
+            6
+        }
+        _ => panic!("Stroke is called only for patterned line styles"),
+    };
+    (strokes, wrap_around)
+}
+
+pub fn stroke_ellipse(ellipse: &EllipseShape, arc: bool, line_style: LineStyle, width: i32, settings: &RenderSettings, stroker: &mut dyn FnMut(V2, V2)) {
+    const LUT_SIZE: usize = 1024;
+    let (strokes, wrap_around) = pattern(line_style, width, settings);
+    let ellipse = ellipse.normalized(arc);
+    let (mut start, mut end) = if arc { (ellipse.start, ellipse.end) } else { (0.0, 360.0) };
+    if end == start {
+        end = start + 360.0;
+    }
+    if start > end {
+        if end < 0.0 {
+            end = end.rem_euclid(360.0);
+        } else {
+            start = start.rem_euclid(360.0) - 360.0;
+        }
+    }
+    let (start_rad, end_rad) = (start.to_radians(), end.to_radians());
+    let (sin, cos) = ellipse.rotation.to_radians().sin_cos();
+    let (a, b) = (f64::from(ellipse.major), f64::from(ellipse.minor));
+    let (cx, cy) = (f64::from(ellipse.center.x), f64::from(ellipse.center.y));
+    let angle_at = |index: usize| start_rad + (end_rad - start_rad) * index as f64 / LUT_SIZE as f64;
+    let at = |t: f64| {
+        let (x, y) = (a * t.cos(), b * t.sin());
+        V2D::new(cx + x * cos - y * sin, cy + x * sin + y * cos)
+    };
+    let mut lengths = vec![0.0; LUT_SIZE + 1];
+    let mut previous = at(start_rad);
+    for index in 1..=LUT_SIZE {
+        let current = at(angle_at(index));
+        lengths[index] = lengths[index - 1] + (current - previous).euclidean_norm();
+        previous = current;
+    }
+    let total = lengths[LUT_SIZE];
+    let angle_at_length = |length: f64| {
+        if length >= total {
+            return end_rad;
+        }
+        if length <= 0.0 {
+            return start_rad;
+        }
+        let index = lengths.partition_point(|&l| l <= length) - 1;
+        let segment = lengths[index + 1] - lengths[index];
+        let fraction = if segment > 0.0 { (length - lengths[index]) / segment } else { 0.0 };
+        angle_at(index) + fraction * (angle_at(index + 1) - angle_at(index))
+    };
+    let point = |degrees: f64| {
+        let t = degrees.to_radians();
+        let (x, y) = (a * t.cos(), b * t.sin());
+        V2::new(ellipse.center.x + ki_round(x * cos - y * sin), ellipse.center.y + ki_round(x * sin + y * cos))
+    };
+    let mut current = 0.0;
+    for index in 0..10000 {
+        if current >= total {
+            break;
+        }
+        let target = f64::min(current + strokes[index % wrap_around], total);
+        if index % 2 == 0 {
+            let (mut from, to) = (angle_at_length(current).to_degrees(), angle_at_length(target).to_degrees());
+            while from < to {
+                let next = f64::min(from + 0.5, to);
+                stroker(point(from), point(next));
+                from += 0.5;
+            }
+        }
+        current = target;
     }
 }
 

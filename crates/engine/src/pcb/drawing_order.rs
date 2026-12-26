@@ -40,6 +40,20 @@ pub(crate) fn cmp_drawings(a: &Drawing, b: &Drawing, frame: &FpFrame) -> bool {
                         return r;
                     }
                 }
+                ShapeType::Ellipse | ShapeType::EllipseArc => {
+                    let (a, b) = (ea.ellipse, eb.ellipse);
+                    if let Some(r) = pt(a.center, b.center) {
+                        return r;
+                    }
+                    let tenths = |degrees: f64| (degrees * 10.0).round() as i32;
+                    let mut keys = vec![(a.major, b.major), (a.minor, b.minor), (tenths(a.rotation), tenths(b.rotation))];
+                    if ea.shape == ShapeType::EllipseArc {
+                        keys.extend([(tenths(a.start), tenths(b.start)), (tenths(a.end), tenths(b.end))]);
+                    }
+                    if let Some(&(x, y)) = keys.iter().find(|(x, y)| x != y) {
+                        return x < y;
+                    }
+                }
                 ShapeType::Poly => {
                     let (na, nb) = (poly_set_total_vertices(&ea.poly), poly_set_total_vertices(&eb.poly));
                     if na != nb {

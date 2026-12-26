@@ -587,13 +587,14 @@ impl DrcEngine {
             let class_clearance = |item: Option<ItemId>| {
                 item.and_then(|item| self.netclass_clearances.get(board.effective_net_class(item).shared_name().as_ref()).copied())
             };
-            let mut clearance = class_clearance(ac).unwrap_or(0);
-            if let Some(b_clearance) = class_clearance(bc) {
-                clearance = clearance.max(b_clearance);
+            let mut worst = class_clearance(ac).unwrap_or((0, None));
+            if let Some(b_class) = class_clearance(bc).filter(|b_class| b_class.0 > worst.0) {
+                worst = b_class;
             }
-            if clearance > 0 {
-                eval.constraint.value.set_min(clearance);
+            if worst.0 > 0 {
+                eval.constraint.value.set_min(worst.0);
                 eval.constraint.implicit_min = true;
+                eval.constraint.parent_rule = worst.1;
             }
         } else {
             let asked = self.conditions_on_items(ty).filter(|_| eval.report.is_none() && proxy.is_none() && eval.constraint == Constraint::new(ty));

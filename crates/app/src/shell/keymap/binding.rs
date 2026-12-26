@@ -1,4 +1,4 @@
-use rune::Keybind;
+use rune::{Chord, Keybind};
 
 use super::{Action, Scope};
 
@@ -9,4 +9,5 @@ pub struct Binding {
     pub group: &'static str,
     pub scope: Scope,
     pub keys: Keybind,
+    pub seq: Vec<[Chord; 2]>,
 }

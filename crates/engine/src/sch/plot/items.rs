@@ -15,7 +15,7 @@ use crate::sch::shape::{Shape, ShapeKind};
 use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::*;
 
-use super::shape::{plot_shape, Frame};
+use super::shape::{plot_endings, plot_shape, Frame};
 use super::{Connectivity, PlotContext, color4d, effective_pen_width};
 
 const DEFAULT_NOCONNECT_SIZE_MILS: i32 = 48;
@@ -107,9 +107,12 @@ pub fn plot_line(plotter: &mut dyn Plotter, line: &Line, background: bool, ctx: 
     plotter.set_color(&color);
     plotter.set_current_line_width(pen_width, None);
     plotter.set_dash(pen_width, line_style(line, ctx));
-    plotter.move_to(line.start);
-    plotter.finish_to(line.end);
+    if let Some((start, end)) = line.ending_body(pen_width) {
+        plotter.move_to(start);
+        plotter.finish_to(end);
+    }
     plotter.set_dash(pen_width, LineStyle::Solid);
+    plot_endings(plotter, &line.placed_endings(pen_width), pen_width);
     if !ctx.opts.pdf_property_popups {
         return;
     }
@@ -192,7 +195,8 @@ pub fn plot_bitmap(plotter: &mut dyn Plotter, bitmap: &Bitmap, background: bool,
     if !background {
         return;
     }
-    let Some(image) = crate::sch::wx_image::load_for_plot(&bitmap.data) else { return };
+    let Some(mut image) = crate::sch::wx_image::load_for_plot(&bitmap.data).map(|image| crate::sch::wx_image::turned(&image, bitmap.rotation)) else { return };
+    image.opacity = bitmap.opacity;
     plotter.set_color(&ctx.render.layer_color(LAYER_NOTES));
     plotter.set_current_line_width(ctx.render.default_pen_width(), None);
     let pixel_size_iu = f64::from(1000 * super::MILS) / f64::from(bitmap.ppi);

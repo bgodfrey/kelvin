@@ -815,7 +815,7 @@ static FIRST_RUN: [Row; 6] = [
     Row::Button("Bring in KiCad settings again", Maintenance::Again),
     Row::Button("Remove what was brought over", Maintenance::RemoveImport),
     Row::Button("Save my setup report…", Maintenance::SaveReport),
-    Row::Note("Kelvin sends no usage data. This page and the report stay on this computer."),
+    Row::Note("The report is saved on this computer. Kelvin does not send it."),
 ];
 
 pub static PAGES: [Page; 52] = [

@@ -416,6 +416,7 @@ fn footer(s: &State, c: &Colors, width: f32, centred: bool) -> El {
         .items_center()
         .children(centred.then(spacer))
         .children(s.manager.welcome.demos_installed.then(|| link(c, Action::OpenDemoProject, "Demo projects")))
+        .child(link(c, Action::ConvertOldProjects, "Convert old projects"))
         .child(link(c, Action::UnarchiveProject, "Unarchive"))
         .child(link(c, Action::OpenJobset, "Jobsets"))
         .child(link(c, Action::ManagerCalculator, "Calculator"))

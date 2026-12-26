@@ -44,8 +44,8 @@ const KEYWORD_BONUS: i32 = 20;
 const SUGGESTED: [Action; 8] = [
     Action::ZoomFit,
     Action::ZoomSelection,
-    Action::ViewBoard,
     Action::ViewSchematic,
+    Action::ViewBoard,
     Action::SheetBack,
     Action::CycleLayerColors,
     Action::ToggleUnits,
@@ -64,6 +64,7 @@ pub enum Target {
     Violation(u32),
     Net(i32),
     Layout(super::layouts::Choose),
+    Lcsc(String),
 }
 
 #[derive(Clone, Debug)]
@@ -429,7 +430,7 @@ pub fn search(s: &State) -> Vec<Group> {
     let schematic = s.ui.view == View::Schematic;
     let area = s.area();
     let in_view = |scope: Scope| scope.applies(area);
-    let mut groups = Vec::new();
+    let mut groups: Vec<Group> = super::chooser_online::palette_group(s, prefix, q).into_iter().collect();
     let pq = prepared(q);
     let all = if q.is_empty() || wants('>') { runnables(s, in_view) } else { Vec::new() };
     if wants('>') && !s.ui.ai && s.tour.is_none() && (q.eq_ignore_ascii_case("agent") || q.eq_ignore_ascii_case("ai")) {
@@ -550,7 +551,7 @@ pub(super) fn verb(s: &State, hit: &Hit) -> String {
         Target::Language(_) => "Set the language".into(),
         Target::Plugin(_) => "Run the plugin".into(),
         Target::Native(_) => "Open the plugin".into(),
-        Target::Layout(_) => "Run".into(),
+        Target::Layout(_) | Target::Lcsc(_) => "Run".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
             Some(Place::Board { .. }) => "Show on the board".into(),
@@ -573,7 +574,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) | Target::Native(_) | Target::Layout(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) | Target::Native(_) | Target::Layout(_) | Target::Lcsc(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -699,6 +700,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
         }
         Target::Engine(_) | Target::Menu(_) => {}
         Target::Layout(ref choice) => super::layouts::choose(s, choice),
+        Target::Lcsc(ref number) => super::chooser_online::from_palette(s, number),
         Target::Part(index) if s.tour.is_some() => s.tour_inspect_part(index),
         Target::Net(code) if s.tour.is_some() => s.tour_inspect_net(code),
         Target::Part(index) => s.travel_to_component(index, true),

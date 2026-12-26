@@ -98,6 +98,20 @@ impl State {
         self.say(feedback::Kind::Info, "Keymap", format!("{}. Every tooltip and hint follows it.", preset.name()));
     }
 
+    pub(super) fn previous_keymap(&mut self) {
+        let Some(preset) = self.keymap.previous else { return };
+        self.use_keymap(preset);
+        self.say(feedback::Kind::Info, "Shortcuts", format!("{} again.", preset.name()));
+    }
+
+    pub(crate) fn choose_keymap(&mut self, preset: Preset) {
+        if self.keymap.preset == preset {
+            return;
+        }
+        self.use_keymap(preset);
+        self.say_with_action("Shortcuts", format!("{}. Menus and tooltips follow them.", preset.name()), ("Undo", Action::PreviousKeymap));
+    }
+
     pub(crate) fn work_like(&mut self, kicad: bool, quiet: bool) {
         let (preset, habits) = if kicad { (Preset::KiCad, Habits::KICAD) } else { (Preset::Kelvin, Habits::KELVIN) };
         if !quiet && let Some(p) = self.preferences.as_mut() {

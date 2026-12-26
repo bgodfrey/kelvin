@@ -17,6 +17,8 @@ pub(super) fn is_piece_item(key: &str) -> bool {
         key,
         "gr_arc"
             | "gr_curve"
+            | "gr_ellipse"
+            | "gr_ellipse_arc"
             | "gr_line"
             | "gr_poly"
             | "gr_circle"

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use crate::sch::connectivity::graph::wx_less;
 use crate::sch::connectivity::items::{ItemType, expand_stacked_pin_notation, symbol_pins};
-use crate::sch::field::FieldId;
+use crate::sch::field::{Field, FieldId};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind, str_num_cmp_ignore_case};
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
@@ -47,14 +47,30 @@ impl<'a> Netlist<'a> {
         self.design.symbol_ref(screen, symbol, sheet, false)
     }
 
-    pub fn footprint(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
-        self.design.symbol_text(screen, symbol, field_text(symbol, FieldId::Footprint), sheet, 0)
+    pub fn text_in_variant(&self, symbol: &'a Symbol, field: &'a Field, sheet: usize) -> &'a str {
+        let schematic = self.design.schematic;
+        let current = schematic.variants.get_current_variant();
+        let kicad11 = schematic.screens.iter().any(|loaded| loaded.screen.kicad11.is_some());
+        let variant = (kicad11 && !current.is_empty()).then(|| symbol.instance(&self.design.sheets[sheet].path)?.variants.get(current)).flatten();
+        variant.and_then(|variant| variant.field(&field.display_name())).unwrap_or(&field.text.text)
     }
 
-    pub fn pad_numbers(&self, s: SymbolRef<'a>, sheet: usize, pin_number: &str) -> Vec<String> {
+    pub fn field_in_variant(&self, symbol: &'a Symbol, id: FieldId, sheet: usize) -> &'a str {
+        symbol.fields.iter().find(|field| field.id == id).map_or("", |field| self.text_in_variant(symbol, field, sheet))
+    }
+
+    pub fn footprint(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
+        self.design.symbol_text(screen, symbol, self.field_in_variant(symbol, FieldId::Footprint, sheet), sheet, 0)
+    }
+
+    pub fn value(&self, (screen, _, symbol): SymbolRef<'a>, sheet: usize) -> String {
+        self.design.symbol_text(screen, symbol, self.field_in_variant(symbol, FieldId::Value, sheet), sheet, 0)
+    }
+
+    pub fn pad_numbers(&self, s: SymbolRef<'a>, sheet: usize, pin_number: &str, board: bool) -> Vec<String> {
         match &self.footprint_pads {
             Some(pads) => pads.resolve(&self.footprint(s, sheet), pin_number),
-            None => expand_stacked_pin_notation(pin_number).0,
+            None => expand_stacked_pin_notation(&self.pad_name(s.0, s.2, sheet, pin_number.to_owned(), board)).0,
         }
     }
 
@@ -94,7 +110,7 @@ impl<'a> Netlist<'a> {
         pins
     }
 
-    pub fn sorted_net_pins(&self, net_name: impl Fn(&str) -> String, keep: impl Fn(&Symbol) -> bool) -> Vec<(String, Vec<(String, String)>)> {
+    pub fn sorted_net_pins(&self, net_name: impl Fn(&str) -> String, keep: impl Fn(&Symbol) -> bool, pads: bool) -> Vec<(String, Vec<(String, String)>)> {
         let graph = &self.graph;
         let d = self.design;
         let mut all_nets = Vec::new();
@@ -110,6 +126,7 @@ impl<'a> Netlist<'a> {
                     let symbol = d.symbol(g.screen, g.index);
                     if keep(symbol) {
                         let number = g.pin.as_ref().expect("a pin item has pin data").number.clone();
+                        let number = if pads { self.pad_name(g.screen, symbol, sheet, number, false) } else { number };
                         sorted_items.push((d.symbol_ref(g.screen, symbol, sheet, false), number));
                     }
                 }
@@ -122,12 +139,21 @@ impl<'a> Netlist<'a> {
         all_nets
     }
 
+    pub fn pad_name(&self, screen: usize, symbol: &'a Symbol, sheet: usize, number: String, board: bool) -> String {
+        if self.pin_maps.is_empty() {
+            return number;
+        }
+        let field = if board { field_text(symbol, FieldId::Footprint) } else { self.field_in_variant(symbol, FieldId::Footprint, sheet) };
+        let footprint = self.design.symbol_text(screen, symbol, field, sheet, 0);
+        self.pin_maps.get(screen, &symbol.sch_symbol_library_name(), &footprint).and_then(|map| map.get(&number)).cloned().unwrap_or(number)
+    }
+
     fn push_pins(&self, pins: &mut Vec<PinInfo>, (screen, index, symbol): SymbolRef<'a>, sheet: usize) {
         let graph = &self.graph;
         for id in symbol_pins(&graph.table, self.design, screen, index, symbol, sheet) {
             let Some(conn) = graph.connection(id, sheet) else { continue };
             let net_name = graph.conns.name(conn, false);
-            for num in self.pad_numbers((screen, index, symbol), sheet, &graph.item(id).pin.as_ref().expect("a pin item has pin data").number) {
+            for num in self.pad_numbers((screen, index, symbol), sheet, &graph.item(id).pin.as_ref().expect("a pin item has pin data").number, false) {
                 pins.push(PinInfo { num, net_name: net_name.to_string() });
             }
         }

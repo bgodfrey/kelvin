@@ -14,6 +14,8 @@ macro_rules! erc_codes {
         }
 
         impl ErcCode {
+    pub const KICAD11: [ErcCode; 3] = [ErcCode::EmptyLabelName, ErcCode::EmptyPowerValue, ErcCode::WiredImplicitPower];
+
             pub const ALL: &'static [ErcCode] = &[$(ErcCode::$code,)*];
 
             pub fn title(self) -> &'static str {
@@ -83,6 +85,9 @@ erc_codes! {
     PinToPinError = 49, "Conflict problem between pins", "pin_to_pin";
     GenericWarning = 51, "Warning", "generic-warning";
     GenericError = 52, "Error", "generic-error";
+    EmptyLabelName = 53, "Label has an empty name", "empty_label_name";
+    EmptyPowerValue = 54, "Power symbol has an empty value", "empty_power_value";
+    WiredImplicitPower = 55, "Wired hidden power input pin also connects globally by name", "wired_implicit_power";
 }
 
 impl ErcCode {
@@ -142,7 +147,7 @@ impl ErcCode {
             EndpointOffGrid | PinToPinWarning | SimilarLabels | SimilarPower | SimilarLabelAndPower | SameLocalGlobalLabel
             | SameLocalGlobalPower | GroundPinNotGround | LabelSinglePin | DriverConflict | BusEntryConflict | LibSymbolIssues
             | LibSymbolMismatch | FootprintLinkIssues | NoconnectConnected | NoconnectNotConnected | MissingUnit | MissingInputPin
-            | MissingBidiPin | LabelMultipleWires | UnconnectedWireEndpoint | StackedPinSyntax | FieldNameWhitespace => {
+            | MissingBidiPin | LabelMultipleWires | UnconnectedWireEndpoint | StackedPinSyntax | FieldNameWhitespace | WiredImplicitPower => {
                 RPT_SEVERITY_WARNING
             }
             SingleGlobalLabel | FootprintFilters | SimulationModel | FourWayJunction => RPT_SEVERITY_IGNORE,

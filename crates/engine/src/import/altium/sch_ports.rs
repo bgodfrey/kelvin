@@ -28,7 +28,7 @@ use super::sch_helpers::set_text_positioning;
 use super::sch_loader::{HarnessPort, SchLoader, Sev};
 
 fn wire_line(layer: LineLayer, start: V2, end: V2, width: i32) -> SchItem {
-    SchItem::Line(Line { layer, start, end, stroke: Stroke::new(width, LineStyle::Default), uuid: Kiid::random() })
+    SchItem::Line(Line { endings: Default::default(), layer, start, end, stroke: Stroke::new(width, LineStyle::Default), uuid: Kiid::random() })
 }
 
 fn horizontal_style(style: i32) -> bool {
@@ -254,7 +254,7 @@ impl SchLoader<'_> {
         let scale_x = (f64::from(expected.x) / (f64::from(width) * pixel_size)).abs();
         let scale_y = (f64::from(expected.y) / (f64::from(height) * pixel_size)).abs();
         let mut bitmap =
-            Bitmap { position: center, scale: 1.0, uuid: Kiid::random(), ppi: png_ppi(&data), data, transform_origin_offset: V2::ZERO };
+            Bitmap { position: center, scale: 1.0, uuid: Kiid::random(), ppi: png_ppi(&data), data, transform_origin_offset: V2::ZERO, rotation: 0.0, opacity: 1.0 };
         bitmap.set_image_scale(scale_x.min(scale_y));
         self.append(SchItem::Bitmap(bitmap));
     }

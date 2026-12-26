@@ -8,6 +8,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
+            appearance: self.theme.c.appearance,
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(self.theme.c.appearance),
             theme: self.board_theme(),
@@ -44,6 +45,22 @@ impl State {
         let layers = visible_layers(&self.doc.layers);
         pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(self.theme.c.appearance), theme);
         self.read_layer_alphas();
+    }
+
+    pub(super) fn repaint_if_opened_in(&mut self, appearance: crate::theme::Appearance) {
+        if appearance == self.theme.c.appearance {
+            return;
+        }
+        self.canvases[BOARD].prepared = None;
+        self.canvases[SHEET].prepared = None;
+        self.show_layers();
+        let colors = self.look();
+        if let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut())
+            && engine.design().schematic.is_some()
+        {
+            self.canvases[SHEET].scene = sheets.build(engine.design(), colors.sheet_colors, &colors.eeschema);
+            self.emphasize();
+        }
     }
 
     pub(super) fn view_in_background(&self) -> bool {

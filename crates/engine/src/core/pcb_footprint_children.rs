@@ -3,6 +3,8 @@
 // (pcbnew/tools/pcb_selection_tool.cpp), with PCB_TEXT::Rotate, PCB_TEXT::Flip (pcbnew/pcb_text.cpp), PAD::Rotate and
 // PAD::Flip (pcbnew/pad.cpp).
 
+use std::collections::HashSet;
+
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
@@ -18,14 +20,14 @@ use super::design::{DocId, Item};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::pcb_transform::{self, FlipContext};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Field,
     Text,
     Pad,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Child {
     pub footprint: Kiid,
     pub id: Kiid,
@@ -53,6 +55,7 @@ fn footprint_of<'c>(commit: &'c Commit, id: Kiid) -> Option<&'c Footprint> {
 pub(super) fn split(commit: &Commit, ids: &[Kiid], pads_stand_for_footprint: bool) -> Result<(Vec<Kiid>, Vec<Child>), CommandError> {
     let mut top: Vec<Kiid> = Vec::new();
     let mut children: Vec<Child> = Vec::new();
+    let (mut tops, mut inside) = (HashSet::new(), HashSet::new());
     for &id in ids {
         let item = match commit.find(id) {
             Ok(_) => id,
@@ -65,7 +68,7 @@ pub(super) fn split(commit: &Commit, ids: &[Kiid], pads_stand_for_footprint: boo
                     parent
                 } else {
                     let child = Child { footprint: parent, id, kind };
-                    if !children.contains(&child) {
+                    if inside.insert(child) {
                         children.push(child);
                     }
                     continue;
@@ -73,29 +76,32 @@ pub(super) fn split(commit: &Commit, ids: &[Kiid], pads_stand_for_footprint: boo
             }
             Err(error) => return Err(error),
         };
-        if !top.contains(&item) {
+        if tops.insert(item) {
             top.push(item);
         }
     }
-    children.retain(|child| !top.contains(&child.footprint));
+    children.retain(|child| !tops.contains(&child.footprint));
     Ok((top, children))
 }
 
 pub(super) fn split_texts(commit: &Commit, ids: &[Kiid]) -> (Vec<Kiid>, Vec<Child>) {
     let mut others = Vec::new();
     let mut texts: Vec<Child> = Vec::new();
+    let mut named = HashSet::new();
     for &id in ids {
         let child = match commit.find(id) {
             Err(CommandError::InsideItem { id, parent }) => footprint_of(commit, parent).and_then(|footprint| kind_in(footprint, id)).filter(|&kind| kind != Kind::Pad).map(|kind| Child { footprint: parent, id, kind }),
             _ => None,
         };
         match child {
-            Some(child) if !texts.contains(&child) => texts.push(child),
-            Some(_) => {}
+            Some(child) => texts.extend(named.insert(child).then_some(child)),
             None => others.push(id),
         }
     }
-    texts.retain(|child| !others.contains(&child.footprint));
+    if !texts.is_empty() {
+        let whole: HashSet<Kiid> = others.iter().copied().collect();
+        texts.retain(|child| !whole.contains(&child.footprint));
+    }
     (others, texts)
 }
 

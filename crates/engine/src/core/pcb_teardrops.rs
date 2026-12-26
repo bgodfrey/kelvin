@@ -155,9 +155,7 @@ fn merge_teardrops(commit: &mut Commit, rebuilt: &Board) -> Result<(), CommandEr
     let removed: Vec<Kiid> = old.keys().filter(|id| !new.contains_key(id)).copied().collect();
     let changed: Vec<Zone> = new.iter().filter(|(id, zone)| old.get(id).is_some_and(|before| before != *zone)).map(|(_, zone)| (*zone).clone()).collect();
     let added: Vec<Zone> = rebuilt.zones.iter().filter(|zone| zone.is_teardrop_area() && !old.contains_key(&zone.uuid)).map(|zone| (**zone).clone()).collect();
-    for id in removed {
-        commit.remove(DocId::Board, id)?;
-    }
+    commit.remove_many(DocId::Board, &removed)?;
     for zone in changed {
         commit.replace(DocId::Board, zone.uuid, Item::Board(BoardItem::Zone(zone)))?;
     }

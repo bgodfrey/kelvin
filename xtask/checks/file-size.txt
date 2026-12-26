@@ -6,11 +6,10 @@ crates/app/src/shell/palette/menubar.rs	1040
 crates/app/src/shell/scene_table.rs	2090
 crates/app/src/shell/tools/draw.rs	1028
 crates/app/src/shell/tools/mod.rs	1290
-crates/app/src/shell/tools/sheet_draw.rs	1332
+crates/app/src/shell/tools/sheet_draw.rs	1327
 crates/engine/src/core/pcb_select_point.rs	1049
 crates/engine/src/core/pcb_tests.rs	1716
 crates/engine/src/geom/shape_line_chain/mod.rs	1044
-crates/engine/src/import/eagle/pcb_io_eagle.rs	1027
 crates/engine/src/sim/ngspice_data/b3soi.rs	1388
 crates/engine/src/sim/ngspice_data/b4soi.rs	1005
 crates/engine/src/sim/ngspice_data/hsim.rs	2073

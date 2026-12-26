@@ -5,24 +5,28 @@ use serde_json::json;
 
 use kelvin_engine::parts::import::ImportOptions;
 use kelvin_engine::parts::check::Verification;
+use kelvin_engine::parts::archive::Pick;
 use kelvin_engine::parts::{CreateReport, Fetcher, ImportReport, PartError, PartLibrary, PartNumber, Supply, create_part, import_part, parse_spec, search, spec_help};
 
 use crate::cli::Outcome;
 use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN};
 
+mod archive;
 mod check;
 
 pub const USAGE: &str = "usage: kelvin parts import <C-number>... [--project DIR] [--replace] [--refresh] [--json]
+       kelvin parts import <file.zip> [--part NAME] [--footprint NAME] [--name NEW] [--project DIR] [--replace] [--json]
        kelvin parts search <part number or keywords> [--limit N] [--refresh] [--json]
        kelvin parts create-part --spec part.json [--project DIR] [--replace] [--json]
        kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod] [--symbol NAME] [--json]
-Check local files, create a part from dimensions or search and import LCSC parts. With --json, import prints {imported, failed}.";
+Check local files, create a part from dimensions, import a part ZIP (SnapMagic, Ultra Librarian, Component Search Engine, EasyEDA) or search and import LCSC parts. With --json, an LCSC import prints {imported, failed}.";
 
 pub const CHECK_HELP: &str = "Read one or both local files. For a library with multiple symbols give --symbol NAME. Checks the symbol and footprint with the editor checks, and compares pin and pad numbers when both files are given. Does not check a datasheet or load project library tables.
 Exit 0 for clean checks, 5 for findings, 3 for unreadable or invalid input, 1 for usage.";
 
 struct Args {
     words: Vec<String>,
+    pick: Pick,
     project: PathBuf,
     spec: Option<PathBuf>,
     limit: usize,
@@ -34,13 +38,14 @@ struct Args {
 fn exit_code(error: &PartError) -> i32 {
     match error {
         PartError::BadNumber(_) | PartError::EmptyQuery => ERR_ARGS,
-        PartError::NoProject(_) | PartError::Library { .. } | PartError::Spec(_) => ERR_INVALID_INPUT_FILE,
+        PartError::NoProject(_) | PartError::Library { .. } | PartError::Spec(_) | PartError::Archive(_) | PartError::Taken(_) => ERR_INVALID_INPUT_FILE,
+        PartError::Choose(_) => ERR_ARGS,
         _ => ERR_UNKNOWN,
     }
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
-    let mut parsed = Args { words: Vec::new(), project: PathBuf::from("."), spec: None, limit: 10, replace: false, refresh: false, json: false };
+    let mut parsed = Args { words: Vec::new(), pick: Pick::default(), project: PathBuf::from("."), spec: None, limit: 10, replace: false, refresh: false, json: false };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = || rest.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
@@ -49,6 +54,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--spec" => parsed.spec = Some(PathBuf::from(value()?)),
             "--limit" => parsed.limit = value()?.parse().map_err(|_| "--limit needs a number".to_owned())?,
             "--replace" => parsed.replace = true,
+            "--part" => parsed.pick.part = Some(value()?),
+            "--footprint" => parsed.pick.footprint = Some(value()?),
+            "--name" => parsed.pick.name = Some(value()?),
             "--refresh" => parsed.refresh = true,
             "--json" => parsed.json = true,
             flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
@@ -73,6 +81,7 @@ pub fn run(args: &[String]) -> Outcome {
     let mut fetcher = Fetcher::for_user();
     fetcher.refresh = parsed.refresh;
     match command.as_str() {
+        "import" if parsed.words.iter().any(|word| archive::is_zip(word)) => archive::run(&parsed),
         "import" => run_import(&fetcher, &parsed),
         "search" => run_search(&fetcher, &parsed),
         "create-part" => run_create(&parsed),
@@ -120,7 +129,7 @@ fn stock_line(supply: &Supply, old: bool) -> String {
     let price = supply.price.map(|price| format!(", ${price}")).unwrap_or_default();
     let class = if supply.basic { "basic part" } else { "extended part" };
     let age = if old { ", from an old cache entry" } else { "" };
-    format!("{} in stock{price}, {class}{age}", supply.stock)
+    format!("{} in stock{price}, {class}, read on {}{age}", supply.stock, supply.read_on)
 }
 
 fn describe(report: &ImportReport, project: &Path) -> String {

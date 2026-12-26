@@ -89,7 +89,7 @@ pub fn format(primitives: &[Primitive], units: Units) -> String {
                     let corners: Vec<String> = base.poly.first()?.first()?.points.iter().map(|corner| pair(*corner, units)).collect();
                     format!("poly {width} {filled} {}", corners.join(" "))
                 }
-                ShapeType::Bezier => return None,
+                ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => return None,
             })
         })
         .collect::<Vec<_>>()

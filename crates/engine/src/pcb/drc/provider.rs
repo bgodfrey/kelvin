@@ -95,6 +95,10 @@ fn changed_codes(limits: &ErrorLimits, start: &ErrorLimits) -> u128 {
     changed
 }
 
+fn same_used_codes(limits: &ErrorLimits, start: &ErrorLimits, used: u128) -> bool {
+    limits.iter().zip(start).enumerate().all(|(code, (&limit, &first))| used >> code & 1 == 0 || limit == first)
+}
+
 pub type Provider = fn(&mut DrcRun) -> bool;
 
 pub fn format_s(format: &str, args: &[&str]) -> String {
@@ -274,6 +278,15 @@ impl<'a> DrcRun<'a> {
                 if changed_codes(&self.error_limits(), &start) & unit_used == 0 {
                     self.mark_used(unit_used);
                     self.violations.append(&mut kept);
+                    continue;
+                }
+                if same_used_codes(&before, &start, unit_used) {
+                    self.mark_used(unit_used);
+                    self.violations.append(&mut kept);
+                    let changed = changed_codes(&self.error_limits(), &start);
+                    if used[index + 1..].iter().any(|&later| later & changed != 0) {
+                        return &units[index + 1..];
+                    }
                     continue;
                 }
                 self.set_error_limits(before);

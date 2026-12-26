@@ -78,6 +78,8 @@ fn reach(shape: &Shape, max_error: i32, bbox: &Box2I, target: &Box2I) -> i64 {
         ShapeType::Segment => segment_box_distance(base.start, base.end, target),
         ShapeType::Arc => trail(&arc_points(base.start, base.arc_mid(), base.end), false, target),
         ShapeType::Bezier => trail(&base.bezier_points(max_error), false, target),
+        ShapeType::Ellipse if !base.is_any_fill() => trail(&base.ellipse_points(max_error), true, target),
+        ShapeType::EllipseArc => trail(&base.ellipse_points(max_error), false, target),
         ShapeType::Rectangle if !base.is_any_fill() => trail(&base.rect_corners(), true, target),
         ShapeType::Poly if !base.is_any_fill() => base.poly.iter().flatten().map(|chain| trail(&chain.points, chain.closed, target)).min().unwrap_or(i64::MAX),
         ShapeType::Circle if !base.is_any_fill() => ring(base.start, i64::from(base.radius()), target),
@@ -107,9 +109,9 @@ fn ring(centre: V2, radius: i64, target: &Box2I) -> i64 {
 fn path_ends(shape: &Shape) -> Option<[V2; 2]> {
     let base = &shape.base;
     match base.shape {
-        ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier => Some([base.start, base.end]),
+        ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier | ShapeType::EllipseArc => Some([base.start, base.end]),
         ShapeType::Poly => base.poly.first().and_then(|chains| chains.first()).filter(|chain| !chain.closed && chain.points.len() > 1).map(|chain| [chain.points[0], chain.points[chain.points.len() - 1]]),
-        ShapeType::Rectangle | ShapeType::Circle => None,
+        ShapeType::Rectangle | ShapeType::Circle | ShapeType::Ellipse => None,
     }
 }
 
@@ -150,12 +152,14 @@ fn shape_kind(shape: ShapeType) -> &'static str {
         ShapeType::Circle => "circle",
         ShapeType::Poly => "poly",
         ShapeType::Bezier => "bezier",
+        ShapeType::Ellipse => "ellipse",
+        ShapeType::EllipseArc => "ellipse_arc",
     }
 }
 
 fn shape_closed(shape: &Shape) -> bool {
     match shape.base.shape {
-        ShapeType::Rectangle | ShapeType::Circle => true,
+        ShapeType::Rectangle | ShapeType::Circle | ShapeType::Ellipse => true,
         ShapeType::Poly => shape.base.poly.first().and_then(|chains| chains.first()).is_some_and(|chain| chain.closed),
         _ => false,
     }
@@ -172,6 +176,8 @@ fn shape_numbers(shape: &Shape) -> (Vec<f64>, usize) {
         ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => flat(&[base.start, base.end]),
         ShapeType::Arc => flat(&[base.start, base.arc_mid(), base.end]),
         ShapeType::Bezier => flat(&[base.start, base.bezier_c1, base.bezier_c2, base.end]),
+        ShapeType::Ellipse => flat(&[base.ellipse.center, base.end]),
+        ShapeType::EllipseArc => flat(&[base.ellipse.center, base.start, base.end]),
     };
     let more = all.len().saturating_sub(200);
     all.truncate(200);

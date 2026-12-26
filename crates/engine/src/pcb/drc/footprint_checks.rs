@@ -321,6 +321,9 @@ pub fn run(run: &mut DrcRun) -> bool {
                 report(run, fp_item, DrcCode::FootprintTypeMismatch, &msg, fp.pos, fp.layer);
             }
         }
+        if !run.is_error_limit_exceeded(DrcCode::FootprintScaledWithPads) && !fp.pads.is_empty() && board.kicad11.as_deref().is_some_and(|origin| origin.is_scaled(&fp.uuid.to_string())) {
+            report(run, fp_item, DrcCode::FootprintScaledWithPads, "", fp.pos, fp.layer);
+        }
         if !run.is_error_limit_exceeded(DrcCode::PadThWithNoHole) || !run.is_error_limit_exceeded(DrcCode::Padstack) {
             for index in indices(&fp.pads) {
                 let item = ItemId::Pad { footprint, pad: index };

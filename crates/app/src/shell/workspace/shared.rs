@@ -140,12 +140,21 @@ pub(crate) fn external(s: &mut State, files: &[PathBuf]) -> bool {
 }
 
 pub(super) fn ask_when_due(s: &mut State) {
-    if !s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| tab.quiet) {
+    if !s.vcs_working() && !s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| tab.quiet) {
         ask(s);
     }
 }
 
-fn forget(s: &mut State) -> Vec<ChangedElsewhere> {
+pub(crate) fn reloading_after_git(s: &mut State) {
+    let files = s.engine.as_ref().map(|engine| engine.disk_changes()).unwrap_or_default();
+    external(s, &files);
+    let active = s.workspace.active;
+    if let Some(tab) = s.workspace.tabs.get_mut(active) {
+        tab.quiet = true;
+    }
+}
+
+pub(crate) fn forget(s: &mut State) -> Vec<ChangedElsewhere> {
     let active = s.workspace.active;
     s.workspace.tabs.get_mut(active).map(|tab| {
         tab.quiet = false;

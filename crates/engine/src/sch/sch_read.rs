@@ -22,7 +22,7 @@ use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::plot::{inverse_transform, transform_coordinate};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
 use super::{SchError, write_schematic};
-use crate::kicad11::{Kind, View, header_version};
+use crate::kicad11::{Kind, View, exact_image_ppi, header_version};
 use std::sync::Arc;
 
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
@@ -49,8 +49,17 @@ fn view_of(source: &str) -> Result<Option<View>, SchError> {
 
 fn keep_origin(screen: &mut Screen, view: View, source: &str) {
     screen.version = header_version(source).unwrap_or(screen.version);
+    if exact_image_ppi(source) {
+        for item in &mut screen.items {
+            if let SchItem::Bitmap(bitmap) = item {
+                bitmap.ppi = crate::drawing_sheet::PngHeader::read(&bitmap.data).map_or(bitmap.ppi, |header| header.exact_ppi as i32);
+            }
+        }
+    }
     let base = write_schematic(screen);
     screen.kicad11 = Some(Arc::new(view.origin(source, base)));
+    crate::kicad11::mark_pad_maps(source, screen.lib_symbols.values_mut());
+    crate::sch::variant_override::apply(screen, source);
 }
 
 pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
@@ -134,7 +143,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
             "bus_entry" => screen.items.push(SchItem::BusEntry(s.parse_bus_entry(item)?)),
             "polyline" => screen.items.push(s.parse_polyline_item(item)?),
             "bus" | "wire" => screen.items.push(SchItem::Line(s.parse_line(item)?)),
-            "arc" | "circle" | "rectangle" | "bezier" => screen.items.push(SchItem::Shape(s.parse_sch_shape(item)?)),
+            "arc" | "circle" | "rectangle" | "bezier" | "ellipse" | "ellipse_arc" => screen.items.push(SchItem::Shape(s.parse_sch_shape(item)?)),
             "rule_area" => screen.items.push(SchItem::RuleArea(s.parse_rule_area(item)?)),
             "netclass_flag" | "text" | "label" | "global_label" | "hierarchical_label" | "directive_label" => {
                 screen.items.push(s.parse_sch_text(item)?);
@@ -489,7 +498,7 @@ impl SchReader {
                                 excluded_from_bom: symbol.excluded_from_bom,
                                 excluded_from_board: symbol.excluded_from_board,
                                 excluded_from_pos_files: symbol.excluded_from_pos_files,
-                                fields: Default::default(),
+                                ..Variant::default()
                             };
                             parse_variant(&self.r, entry, variant, &mut instance.variants)?;
                         }
@@ -616,7 +625,7 @@ impl SchReader {
                                 excluded_from_bom: sheet.excluded_from_bom,
                                 excluded_from_board: sheet.excluded_from_board,
                                 excluded_from_pos_files: false,
-                                fields: Default::default(),
+                                ..Variant::default()
                             };
                             parse_variant(&self.r, entry, variant, &mut instance.variants)?;
                         }

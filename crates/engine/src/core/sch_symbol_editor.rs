@@ -142,7 +142,7 @@ fn symbol_update_from_editor(commit: &mut Commit, args: &Args) -> Result<(), Com
         let removed: std::collections::BTreeSet<String> = symbols.iter().filter(|symbol| ids.contains(&symbol.uuid)).map(|symbol| symbol.sch_symbol_library_name()).collect();
         let kept: std::collections::BTreeSet<String> = symbols.iter().filter(|symbol| !ids.contains(&symbol.uuid)).map(|symbol| symbol.sch_symbol_library_name()).collect();
         for name in removed.difference(&kept) {
-            commit.set_lib_symbol(doc, name, None);
+            commit.set_lib_symbol(doc, name, None)?;
         }
     }
     for &(doc, unit) in &units {

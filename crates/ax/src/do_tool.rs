@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use kelvin_engine::ax::toon;
 use serde_json::{Map, Value, json};
@@ -120,16 +121,16 @@ fn facts_of<S>(state: &mut S, inner: Inner<S>) -> Result<Facts, String> {
     })
 }
 
-fn check_args(erc: bool, every: bool) -> Value {
-    let mut args = json!({ "erc": erc, "per_rule": if every { EVERY_LISTED } else { LISTED }, "identities": true });
-    if every {
-        args["every"] = json!(true);
+fn check_args(erc: bool) -> Value {
+    if erc {
+        json!({ "erc": true, "per_rule": LISTED, "identities": true })
+    } else {
+        json!({ "erc": false, "per_rule": EVERY_LISTED, "identities": true, "every": true })
     }
-    args
 }
 
-fn check<S>(state: &mut S, inner: Inner<S>, erc: bool, saved: bool, every: bool) -> Result<Value, String> {
-    let mut args = check_args(erc, every);
+fn check<S>(state: &mut S, inner: Inner<S>, erc: bool, saved: bool) -> Result<Value, String> {
+    let mut args = check_args(erc);
     if saved {
         args["saved"] = json!(true);
     }
@@ -140,28 +141,13 @@ fn check_ahead<S>(state: &mut S, inner: Inner<S>, wanted: Vec<Value>) -> bool {
     inner(state, "check", with_json(json!({ "ahead": wanted }))).is_ok_and(|answer| answer.text == AHEAD)
 }
 
-fn capped(report: &Value) -> bool {
-    report["rules"].as_array().into_iter().flatten().any(|group| group["capped"] == true)
-}
-
-fn checked_pair<S>(state: &mut S, inner: Inner<S>, erc: bool, mut ahead: bool) -> Result<(Value, Result<Value, String>), String> {
-    let mut every = false;
-    loop {
-        let early = ahead.then(|| check(state, inner, erc, false, every));
-        let outgrown = !erc && !every && early.as_ref().is_some_and(|after| after.as_ref().is_ok_and(capped));
-        if !outgrown {
-            let before = check(state, inner, erc, true, every)?;
-            if let Some(why) = before["unread"].as_str() {
-                return Err(format!("the saved files could not be read: {why}"));
-            }
-            let after = early.unwrap_or_else(|| check(state, inner, erc, false, every));
-            if erc || every || !(capped(&before) || after.as_ref().is_ok_and(capped)) {
-                return Ok((before, after));
-            }
-        }
-        every = true;
-        ahead = check_ahead(state, inner, vec![check_args(erc, every)]);
+fn checked_pair<S>(state: &mut S, inner: Inner<S>, erc: bool, ahead: bool) -> Result<(Value, Result<Value, String>), String> {
+    let early = ahead.then(|| check(state, inner, erc, false));
+    let before = check(state, inner, erc, true)?;
+    if let Some(why) = before["unread"].as_str() {
+        return Err(format!("the saved files could not be read: {why}"));
     }
+    Ok((before, early.unwrap_or_else(|| check(state, inner, erc, false))))
 }
 
 fn breaks_parity(verdict: &Value, unsaved: &[String]) -> bool {
@@ -221,17 +207,41 @@ impl<'a> Spot<'a> {
     fn renamed(&self, other: &Spot) -> bool {
         self.ids.is_empty() && other.ids.is_empty() && self.at.is_some() && self.at == other.at && self.detail == other.detail
     }
+
+    fn place(&self) -> Option<(u64, u64)> {
+        self.at.map(|(x, y)| ((x + 0.0).to_bits(), (y + 0.0).to_bits()))
+    }
 }
+
+type Same = (fn(&Spot, &Spot) -> bool, fn(&Spot) -> u64);
+
+fn hashed(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+const SAMENESS: [Same; 4] = [
+    (|old, new| old.same_items(new), |spot| hashed(&spot.ids)),
+    (|old, new| old.same_names_here(new), |spot| hashed(&spot.names)),
+    (|old, new| old.renamed(new), |spot| hashed((spot.place(), spot.detail))),
+    (|old, new| old.same_open_net(new), |spot| hashed(spot.open_net)),
+];
 
 fn unmatched<'a>(before: &[Value], after: &'a [Value]) -> (Vec<&'a Value>, usize) {
     let old: Vec<Spot> = before.iter().map(Spot::of).collect();
     let mut taken = vec![false; old.len()];
     let mut open: Vec<(&Value, Spot)> = after.iter().map(|value| (value, Spot::of(value))).collect();
-    for same in [Spot::same_items, Spot::same_names_here, Spot::renamed, Spot::same_open_net] {
+    for (same, key) in SAMENESS {
+        let mut alike: HashMap<u64, Vec<usize>> = HashMap::new();
+        for at in (0..old.len()).filter(|&at| !taken[at]) {
+            alike.entry(key(&old[at])).or_default().push(at);
+        }
         open.retain(|(_, spot)| {
-            let found = (0..old.len()).find(|&at| !taken[at] && old[at].sheet == spot.sheet && same(&old[at], spot));
-            if let Some(at) = found {
-                taken[at] = true;
+            let Some(alike) = alike.get_mut(&key(spot)) else { return true };
+            let found = alike.iter().position(|&at| old[at].sheet == spot.sheet && same(&old[at], spot));
+            if let Some(found) = found {
+                taken[alike.remove(found)] = true;
             }
             found.is_none()
         });
@@ -341,6 +351,9 @@ fn run_request<S>(state: &mut S, keys: &mut Keys, inner: Inner<S>, args: Value, 
         let code = format!("kelvin.checkpoint({})", Value::from(name.as_str()));
         inner(state, "execute", with_why(with_json(json!({ "code": code, "preview": false })), &why))?;
     }
+    if save && !preview && keys.local && action.is_some() {
+        inner(state, "check", with_json(json!({ "hold_saved": true }))).ok();
+    }
     let mut plan_stopped: Option<String> = None;
     let output = match &action {
         None => None,
@@ -416,7 +429,7 @@ fn run_request<S>(state: &mut S, keys: &mut Keys, inner: Inner<S>, args: Value, 
                 .into_iter()
                 .filter(|&(_, erc, present, asked)| save && present || (verify == asked || (verify == Verify::All && present)) && !(erc && verify == Verify::All && only_the_board_is_unsaved(&facts.unsaved)))
                 .collect();
-            let ahead = check_ahead(state, inner, wanted.iter().map(|&(_, erc, ..)| check_args(erc, false)).collect());
+            let ahead = check_ahead(state, inner, wanted.iter().map(|&(_, erc, ..)| check_args(erc)).collect());
             for (name, erc, ..) in wanted {
                 let verdict = match checked_pair(state, inner, erc, ahead) {
                     Ok((before, Ok(after))) => {

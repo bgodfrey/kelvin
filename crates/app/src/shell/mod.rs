@@ -74,7 +74,7 @@ pub(crate) mod explain;
 pub(crate) mod workspace; pub(crate) mod tour;
 pub use engine_away::{holds, holds_input};
 mod history;
-mod hud; pub(crate) mod plan; mod rail; mod whats_new;
+mod hud; pub(crate) mod plan; mod rail; mod sequence; mod whats_new;
 pub(crate) mod dock;
 pub(crate) mod frame;
 pub(crate) mod titlebar;
@@ -118,7 +118,7 @@ pub mod model;
 mod first_picture;
 pub(crate) mod launch;
 pub mod open;
-pub(crate) mod palette; mod lens; mod xray; mod crosstalk;
+pub(crate) mod palette; mod lens; mod xray; mod crosstalk; mod signals; mod versions; mod factory_versions; mod similar;
 mod pcb;
 mod ratsnest;
 mod probe;
@@ -234,7 +234,7 @@ mod save_beside_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;
-mod confirm_html;
+mod confirm_html; pub(crate) mod old_files;
 #[cfg(test)]
 pub(crate) mod gap_list;
 pub(crate) mod sheets;
@@ -515,7 +515,7 @@ pub struct State {
     Tab pub sheet_pin: Option<sheet_pin::Prompt>,
     Tab pub confirm: confirm::Confirm,
     Tab panic_reported: bool,
-    Tab pub focus_items: Vec<Kiid>, Tab pub lens: lens::LensState, Tab pub xray: Box<xray::XrayState>, Tab pub crosstalk: Box<crosstalk::CrosstalkState>,
+    Tab pub focus_items: Vec<Kiid>, Tab pub lens: lens::LensState, Tab pub xray: Box<xray::XrayState>, Tab pub crosstalk: Box<crosstalk::CrosstalkState>, Tab pub signal: Box<signals::SignalPick>, Tab pub versions: Box<versions::VersionsState>, Tab pub similar: Option<Box<similar::Similar>>,
     Tab pub sheet_sync: Option<sheet_sync::Dialog>,
     Tab pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     Tab pub viewer3d: Box<viewer3d::Viewer3d>,
@@ -840,7 +840,7 @@ impl State {
             sheet_pin: None,
             confirm: confirm::Confirm::default(),
             panic_reported: false,
-            focus_items: Vec::new(), lens: Default::default(), xray: Default::default(), crosstalk: Default::default(),
+            focus_items: Vec::new(), lens: Default::default(), xray: Default::default(), crosstalk: Default::default(), signal: Default::default(), versions: Default::default(), similar: None,
             sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
@@ -1024,7 +1024,7 @@ impl State {
         self.start_first_save_backup();
         workspace::sync::baseline(self);
         workspace::split_memory::restore(self);
-        self.clear_checks_for_a_new_document(); self.remember_what_was_opened();
+        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance);
         kelvin_engine::trace::mark("install: done");
     }
 
@@ -1407,7 +1407,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !key_beside_rebuild(s, ev, tx) {
         s.finish_board_rebuild();
     }
-    if confirm::on_key(s, ev, tx) || crate::footprint_assignment::view::on_key(s, ev, tx) {
+    if confirm::on_key(s, ev, tx) || crate::footprint_assignment::view::on_key(s, ev, tx) || sequence::on_key(s, ev, tx) {
         return true;
     }
     if s.first_run.is_some() {
@@ -1453,7 +1453,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let mut candidates = s.keymap.actions(ev, tx, s.area());
     candidates.retain(|action| crate::ai_switch::visible(s, *action));
-    let Some(a) = candidates.iter().copied().find(|a| palette::disabled(s, &palette::Target::Command(*a)).is_none()).or_else(|| candidates.first().copied()) else { return false };
+    let Some(a) = candidates.iter().copied().find(|a| palette::disabled(s, &palette::Target::Command(*a)).is_none()).or_else(|| candidates.first().copied()) else { return sequence::start(s, ev, tx) };
     if candidates.contains(&Action::Undo) && crate::dialogs::pcb::footprint_checker::restore_deleted(s) { return true; }
     if (palette::blocks_canvas_keys(s, tx) && a != Action::Palette) || modal { return false; }
     tx.instant();
@@ -1472,8 +1472,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let compared = s.compare_tick(now, tx);
-    poll_shell(s, now, tx) || compared
+    let polled = s.compare_tick(now, tx) | poll_shell(s, now, tx);
+    native_menu::offer_history(s); polled
 }
 
 pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll {
@@ -1517,7 +1517,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | workspace::poll(s, now) | tour::poll(s, now, tx);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.multi_board_poll() | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -1643,7 +1643,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
         .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::crash::card(s).or_else(|| crate::support::card(s))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
         .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
-        .children(tools::layer(s))
+        .children(tools::layer(s)).children(sequence::view(s, &frame))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h))).children(tour::leave_over(s))
         .children(chooser::view(s, window_h))

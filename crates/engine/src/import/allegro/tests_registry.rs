@@ -511,6 +511,8 @@ fn shape_name(shape: ShapeType) -> &'static str {
         ShapeType::Circle => "Circle",
         ShapeType::Poly => "Polygon",
         ShapeType::Bezier => "Bezier",
+        ShapeType::Ellipse => "Ellipse",
+        ShapeType::EllipseArc => "EllipseArc",
     }
 }
 

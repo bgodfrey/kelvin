@@ -92,8 +92,10 @@ pub fn target_bbox(target: &Target) -> Box2I {
 fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
     let header = crate::sch::items::base64_decode(&image.data).and_then(|bytes| crate::drawing_sheet::PngHeader::read(&bytes)).filter(|header| header.ppi > 0);
     let Some(header) = header else { return Box2I::by_center(image.pos, V2L::new(0, 0)) };
-    let half = |pixels: u32| (f64::from(pixels) * 25_400_000.0 / f64::from(header.ppi) * image.scale / 2.0).round() as i32;
-    Box2I::by_center(image.pos, V2L::new(i64::from(half(header.width)) * 2, i64::from(half(header.height)) * 2))
+    let size = |pixels: u32| f64::from(pixels) * 25_400_000.0 / f64::from(image.ppi(&header)) * image.scale;
+    let (width, height) = crate::pcb::image::bounding_size(size(header.width), size(header.height), image.rotation);
+    let half = |side: f64| (side / 2.0).round() as i32;
+    Box2I::by_center(image.pos, V2L::new(i64::from(half(width)) * 2, i64::from(half(height)) * 2))
 }
 
 pub fn drawing_bbox(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> Option<Box2I> {

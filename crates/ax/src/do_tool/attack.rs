@@ -106,7 +106,7 @@ fn gate2_every_flag_of_do_refuses_other_types_and_unknown_fields_reach_no_tool()
             assert!(answer.is_err() && log.is_empty(), "{args} was taken: {answer:?} {log:?}");
         }
     }
-    for args in [json!({ "code": "x", "Save": true }), json!({ "code": "x", "verify_": "none" }), json!([1]), json!("save"), json!(null), json!({ "save": null })] {
+    for args in [json!({ "code": "x", "Save": true }), json!({ "code": "x", "verify_": "none" }), json!({ "dsl": "# ripup all; route all" }), json!([1]), json!("save"), json!(null), json!({ "save": null })] {
         let mut log = Log::new();
         assert!(run(&mut log, &mut Keys::default(), clean, args.clone()).is_err() && log.is_empty(), "{args}");
     }

@@ -7,6 +7,7 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::{flip_footprint, flip_layer};
 use crate::pcb::item::Drawing;
+use crate::pcb::pad::PadAttrib;
 use crate::pcb::layer::*;
 use crate::pcb::shape::ARC_HIGH_DEF;
 use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
@@ -205,7 +206,10 @@ impl PcbIoEagle {
         let rules = &self.rules;
         for pad in &mut footprint.pads {
             let has_drilled_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
-            if !has_drilled_hole || pad.shape(F_CU) != crate::pcb::padstack::PadShape::Circle {
+            if pad.attribute == PadAttrib::Npth && rules.md_copper_dimension != 0.0 {
+                pad.padstack.copper_layer_mut(F_CU).clearance = Some(rules.md_copper_dimension as i32);
+            }
+            if !has_drilled_hole || pad.attribute == PadAttrib::Npth || pad.shape(F_CU) != crate::pcb::padstack::PadShape::Circle {
                 continue;
             }
             let padstack = &mut pad.padstack;

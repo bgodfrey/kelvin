@@ -44,7 +44,7 @@ pub struct HalfEdge {
     pub onext: EId,
     pub lnext: EId,
     pub org: VId,
-    pub lface: FId,
+    pub ring: u32,
     pub active_region: RId,
     pub winding: i32,
 }
@@ -54,6 +54,7 @@ pub struct Mesh {
     pub v: Vec<Vertex>,
     pub f: Vec<Face>,
     pub e: Vec<HalfEdge>,
+    ring_faces: Vec<FId>,
 }
 
 pub const fn sym(e: EId) -> EId {
@@ -69,7 +70,7 @@ fn blank_face() -> Face {
 }
 
 fn blank_edge() -> HalfEdge {
-    HalfEdge { next: NONE, onext: NONE, lnext: NONE, org: NONE, lface: NONE, active_region: NONE, winding: 0 }
+    HalfEdge { next: NONE, onext: NONE, lnext: NONE, org: NONE, ring: NONE, active_region: NONE, winding: 0 }
 }
 
 impl Mesh {
@@ -84,7 +85,7 @@ impl Mesh {
         e.next = E_HEAD;
         let mut e_sym = blank_edge();
         e_sym.next = sym(E_HEAD);
-        Mesh { v: vec![head_v], f: vec![head_f], e: vec![e, e_sym] }
+        Mesh { v: vec![head_v], f: vec![head_f], e: vec![e, e_sym], ring_faces: Vec::new() }
     }
 
     pub fn ed(&self, e: EId) -> &HalfEdge {
@@ -128,11 +129,11 @@ impl Mesh {
     }
 
     pub fn lface(&self, e: EId) -> FId {
-        self.ed(e).lface
+        self.ring_faces[self.ed(e).ring as usize]
     }
 
     pub fn rface(&self, e: EId) -> FId {
-        self.ed(sym(e)).lface
+        self.lface(sym(e))
     }
 
     pub fn oprev(&self, e: EId) -> EId {
@@ -157,10 +158,6 @@ impl Mesh {
 
     pub fn set_dst(&mut self, e: EId, v: VId) {
         self.ed_mut(sym(e)).org = v;
-    }
-
-    pub fn set_rface(&mut self, e: EId, f: FId) {
-        self.ed_mut(sym(e)).lface = f;
     }
 
     fn alloc_vertex(&mut self) -> VId {
@@ -222,7 +219,7 @@ impl Mesh {
         }
     }
 
-    fn make_face(&mut self, f_new: FId, e_orig: EId, f_next: FId) {
+    fn link_face(&mut self, f_new: FId, e_orig: EId, f_next: FId) {
         let f_prev = self.fc(f_next).prev;
         let inside = self.fc(f_next).inside;
         let face = self.fc_mut(f_new);
@@ -234,13 +231,44 @@ impl Mesh {
         face.inside = inside;
         self.fc_mut(f_prev).next = f_new;
         self.fc_mut(f_next).prev = f_new;
-        let mut e = e_orig;
+    }
+
+    fn set_ring(&mut self, e_start: EId, ring: u32) {
+        let mut e = e_start;
         loop {
-            self.ed_mut(e).lface = f_new;
+            self.ed_mut(e).ring = ring;
             e = self.lnext(e);
-            if e == e_orig {
+            if e == e_start {
                 break;
             }
+        }
+    }
+
+    fn is_shorter(&self, a: EId, b: EId) -> bool {
+        let (mut x, mut y) = (a, b);
+        loop {
+            x = self.lnext(x);
+            if x == a {
+                return true;
+            }
+            y = self.lnext(y);
+            if y == b {
+                return false;
+            }
+        }
+    }
+
+    fn make_face(&mut self, f_new: FId, e_orig: EId, f_next: FId) {
+        self.link_face(f_new, e_orig, f_next);
+        let rest = self.fc(f_next).an_edge;
+        let (ring, added) = (self.ed(e_orig).ring, self.ring_faces.len() as u32);
+        if self.is_shorter(e_orig, rest) {
+            self.ring_faces.push(f_new);
+            self.set_ring(e_orig, added);
+        } else {
+            self.ring_faces[ring as usize] = f_new;
+            self.ring_faces.push(f_next);
+            self.set_ring(rest, added);
         }
     }
 
@@ -272,12 +300,17 @@ impl Mesh {
 
     fn kill_face(&mut self, f_del: FId, new_lface: FId) {
         let e_start = self.fc(f_del).an_edge;
-        let mut e = e_start;
-        loop {
-            self.ed_mut(e).lface = new_lface;
-            e = self.lnext(e);
-            if e == e_start {
-                break;
+        let ring = self.ed(e_start).ring;
+        if new_lface == NONE {
+            self.ring_faces[ring as usize] = NONE;
+        } else {
+            let kept = self.fc(new_lface).an_edge;
+            let kept_ring = self.ed(kept).ring;
+            if self.is_shorter(e_start, kept) {
+                self.set_ring(e_start, kept_ring);
+            } else {
+                self.ring_faces[ring as usize] = new_lface;
+                self.set_ring(kept, ring);
             }
         }
         let f_prev = self.fc(f_del).prev;
@@ -293,7 +326,9 @@ impl Mesh {
         let e = self.make_edge(E_HEAD);
         self.make_vertex(v1, e, V_HEAD);
         self.make_vertex(v2, sym(e), V_HEAD);
-        self.make_face(f, e, F_HEAD);
+        self.link_face(f, e, F_HEAD);
+        self.ring_faces.push(f);
+        self.set_ring(e, self.ring_faces.len() as u32 - 1);
         e
     }
 
@@ -320,9 +355,9 @@ impl Mesh {
         }
         if !joining_loops {
             let f = self.alloc_face();
-            self.make_face(f, e_dst, self.lface(e_org));
             let lface = self.lface(e_org);
             self.fc_mut(lface).an_edge = e_org;
+            self.make_face(f, e_dst, lface);
         }
     }
 
@@ -366,9 +401,9 @@ impl Mesh {
         self.ed_mut(e_new).org = self.dst(e_org);
         let v = self.alloc_vertex();
         self.make_vertex(v, e_new_sym, self.org(e_new));
-        let lface = self.lface(e_org);
-        self.ed_mut(e_new).lface = lface;
-        self.ed_mut(e_new_sym).lface = lface;
+        let ring = self.ed(e_org).ring;
+        self.ed_mut(e_new).ring = ring;
+        self.ed_mut(e_new_sym).ring = ring;
         e_new
     }
 
@@ -380,7 +415,7 @@ impl Mesh {
         self.set_dst(e_org, self.org(e_new));
         let new_dst = self.dst(e_new);
         self.vx_mut(new_dst).an_edge = sym(e_new);
-        self.set_rface(e_new, self.rface(e_org));
+        self.ed_mut(sym(e_new)).ring = self.ed(sym(e_org)).ring;
         self.ed_mut(e_new).winding = self.ed(e_org).winding;
         self.ed_mut(sym(e_new)).winding = self.ed(sym(e_org)).winding;
         e_new
@@ -398,9 +433,10 @@ impl Mesh {
         self.splice(e_new_sym, e_dst);
         self.ed_mut(e_new).org = self.dst(e_org);
         self.ed_mut(e_new_sym).org = self.org(e_dst);
+        let ring = self.ed(e_org).ring;
+        self.ed_mut(e_new).ring = ring;
+        self.ed_mut(e_new_sym).ring = ring;
         let lface = self.lface(e_org);
-        self.ed_mut(e_new).lface = lface;
-        self.ed_mut(e_new_sym).lface = lface;
         self.fc_mut(lface).an_edge = e_new_sym;
         if !joining_loops {
             let f = self.alloc_face();

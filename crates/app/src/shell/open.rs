@@ -21,6 +21,7 @@ use super::pcb::{Connected, Pcb, board_page_sheet, board_page_source, spawn_conn
 use super::sheets::Sheets;
 
 pub struct Opened {
+    pub appearance: crate::theme::Appearance,
     pub engine: Engine,
     pub requested_schematic: bool,
     pub as_opened: crate::autosave::AsOpened,
@@ -85,6 +86,7 @@ impl super::State {
     }
 
     fn reload_file(&mut self, file: PathBuf) {
+        super::workspace::shared::forget(self);
         match self.waker.clone() {
             Some(waker) if !rune::is_headless() => self.opening = spawn(file, self.look(), waker, self.ui.now),
             _ => match open(&file, self.look(), None) {
@@ -101,6 +103,7 @@ enum BoardScene {
 }
 
 pub struct Look {
+    pub appearance: crate::theme::Appearance,
     pub sheet_colors: Vec<(i32, Color4d)>,
     pub palette: Palette,
     pub theme: Option<super::layers_panel::colors::Theme>,
@@ -149,7 +152,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
         None => (None, None),
     };
     let file = project_file(path)?;
-    let Look { sheet_colors, palette, theme, viewport, eeschema, display, hi_contrast_factor, ratsnest_global, ratsnest_curved } = look;
+    let Look { appearance, sheet_colors, palette, theme, viewport, eeschema, display, hi_contrast_factor, ratsnest_global, ratsnest_curved } = look;
     let base = ViewOptions { palette, theme, display, hi_contrast_factor, ..ViewOptions::default() };
     let board_view = |(layers, active_layer): (Vec<LayerRow>, LayerId), drawing_sheet, file_name| ViewOptions {
         visibility: Visibility { layers: visible_layers(&layers), ..Visibility::all() },
@@ -252,7 +255,7 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     as_opened.wait_until_read();
     kelvin_engine::trace::mark("open_on: done");
     let requested_schematic = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_sch"));
-    Ok(Opened { engine, requested_schematic, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
+    Ok(Opened { appearance, engine, requested_schematic, as_opened, sheets, sheet_scene, pcb, connecting, connected, doc, doc_board, net_classes, board_ready, sheet_ready, parse_ms, scene_ms, board_ms })
 }
 
 pub fn spawn(path: PathBuf, look: Look, waker: Waker, since: f64) -> Opening {

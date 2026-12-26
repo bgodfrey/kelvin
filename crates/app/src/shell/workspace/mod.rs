@@ -257,7 +257,7 @@ pub(in crate::shell) fn why_busy(s: &State) -> Option<&'static str> {
         Some("A check still runs in this tab. Try again when it ends.")
     } else if s.autoplace_run.is_some() {
         Some("The autoplacer still runs in this tab. Try again when it ends.")
-    } else if s.library_load.is_some() {
+    } else if s.library_load.as_ref().is_some_and(super::library_load::LibraryLoad::reported) {
         Some("A library is still loading in this tab. Try again when it ends.")
     } else if matches!(s.opening, Opening::Loading { .. }) {
         Some("This tab is still opening its project. Try again when it ends.")

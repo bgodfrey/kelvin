@@ -426,6 +426,10 @@ impl Physical<'_, '_> {
                         }
                         self.test_shape_line_chain(&as_poly, width, layer, item, &constraint);
                     }
+                    ShapeType::Ellipse | ShapeType::EllipseArc => {
+                        let chain = ShapeLineChain::from_points(&shape.ellipse_points(max_error), shape.shape == ShapeType::Ellipse);
+                        self.test_shape_line_chain(&chain, width, layer, item, &constraint);
+                    }
                     ShapeType::Arc => {
                         let mut as_poly = ShapeLineChain::new();
                         let center = shape.arc_center;

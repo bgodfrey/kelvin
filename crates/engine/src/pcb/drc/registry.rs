@@ -68,7 +68,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry {
         name: "footprint_checks",
         run: Some(footprint_checks::run),
-        codes: &[FootprintTypeMismatch, PadThWithNoHole, Padstack, PadstackInvalid, ShortingItems, Footprint],
+        codes: &[FootprintTypeMismatch, PadThWithNoHole, Padstack, PadstackInvalid, ShortingItems, Footprint, FootprintScaledWithPads],
         phase: Some("Checking footprints..."),
     },
     ProviderEntry {
@@ -102,7 +102,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         codes: &[AssertionFailure, DisabledLayerItem, GenericError, GenericWarning, InvalidOutline, MissingTuningProfile, UnresolvedVariable],
         phase: Some("Checking board outline..."),
     },
-    ProviderEntry { name: "text_dims", run: Some(text_dims::run), codes: &[TextHeight, TextThickness], phase: Some("Checking text dimensions...") },
+    ProviderEntry { name: "text_dims", run: Some(text_dims::run), codes: &[TextHeight, TextThickness, LineWidth], phase: Some("Checking text dimensions...") },
     ProviderEntry { name: "track_angle", run: Some(track_angle::run), codes: &[TrackAngle], phase: Some("Checking track angles...") },
     ProviderEntry { name: "track_width", run: Some(track_width::run), codes: &[TrackWidth], phase: Some("Checking track widths...") },
     ProviderEntry {

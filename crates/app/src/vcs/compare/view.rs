@@ -51,7 +51,7 @@ fn name_tag(c: &Colors, compare: &Compare, side: usize, detail: &str) -> El {
         .h(space::ROW_H)
         .px(10.0)
         .gap(8.0)
-        .child(text(["Before", "After"][side]).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(if compare.clash.is_some() { ["Yours", "Theirs"] } else { ["Before", "After"] }[side]).font(ty::LABEL_STRONG).color(c.ink))
         .child(Cut::Tail.text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).max_w(220.0))
         .children(front.map(|layer| text(format!("{layer} in front")).font(ty::LABEL_STRONG).color(c.ink)))
 }
@@ -411,11 +411,11 @@ fn menu(s: &State, compare: &Compare, left: f32, room: f32) -> Option<El> {
 
 fn documents(compare: &Compare, k: &Kit) -> Option<El> {
     (compare.kinds.len() > 1).then(|| {
-        let selected = usize::from(compare.kind == DocKind::Schematic);
-        SegmentedControl::new(&["Board", "Schematic"], Some(selected))
+        let selected = usize::from(compare.kind == DocKind::Board);
+        SegmentedControl::new(&["Schematic", "Board"], Some(selected))
             .label("Document")
             .fit()
-            .on_pick(|s: &mut State, index, _| s.compare_kind(if index == 0 { DocKind::Board } else { DocKind::Schematic }))
+            .on_pick(|s: &mut State, index, _| s.compare_kind(if index == 0 { DocKind::Schematic } else { DocKind::Board }))
             .build(k)
             .key("compare-kind")
     })
@@ -698,9 +698,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .child(stage(s, compare, size))
         .children(focus_frame(s, compare))
         .children(compare.loaded.is_some().then(|| pins_on_canvas(s, compare)).into_iter().flatten())
-        .child(panel(s, compare, &k, height, size[0]))
+        .children(compare.clash.as_deref().map(|clashes| super::super::clash::card(s, clashes, &k, size[0])))
+        .children(compare.clash.is_none().then(|| panel(s, compare, &k, height, size[0])))
         .child(el().key("compare-drag").pin(Some(0.0), Some(0.0), Some(0.0), None).h(crate::shell::frame::BAR_H).window_drag())
-        .child(header(s, compare, &k, lead, size[0]))
+        .child(match compare.clash {
+            Some(_) => super::super::clash::header(s, compare.mode, &k, lead),
+            None => header(s, compare, &k, lead, size[0]),
+        })
+        .children(super::super::clash::ring(s, compare))
         .children(pin_card(s, compare, &k, size))
         .children(draft_card(s, compare, &k, size));
     if let Some(left) = compare.menu.map(|end| lead + if end == End::From { 0.0 } else { 170.0 }) {

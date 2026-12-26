@@ -50,7 +50,7 @@ pub fn open(s: &mut State) {
     s.palette.form = None;
     let mut editor = Editor::new();
     editor.translations = s.translations.clone();
-    editor.update_shown_items();
+    editor.show_set(s.keymap.preset);
     s.palette.more = false;
     s.palette.hotkeys = Some(editor);
 }
@@ -138,22 +138,28 @@ pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
         .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 
-fn presets(s: &State, c: &Colors) -> El {
-    let preset = s.keymap.preset;
-    let pick = |p: Preset| {
-        chip(&format!("preset-{p:?}"), p.name(), preset == p, c).on_press(move |s: &mut State| {
-            if s.keymap.preset != p {
-                s.use_keymap(p);
+fn sets(current: Preset, c: &Colors) -> El {
+    let chips = Preset::ALL.map(|p| {
+        let label = p.name().trim_end_matches(" keys");
+        chip(&format!("preset-{p:?}"), label, current == p, c).on_press(move |s: &mut State| {
+            if !on_page(s) {
+                s.choose_keymap(p);
+            }
+            if let Some(e) = editor(s) {
+                e.show_set(p);
             }
         })
-    };
+    });
+    row().role("radiogroup").label("Shortcut set").gap(4.0).children(chips)
+}
+
+fn differs_chip(s: &State, c: &Colors) -> El {
     let differs = current(s).is_some_and(|e| e.differs);
-    let differs_chip = chip("preset-differs", "Differs from KiCad", differs, c).on_press(|s: &mut State| {
+    chip("preset-differs", "Differs from KiCad", differs, c).on_press(|s: &mut State| {
         if let Some(e) = editor(s) {
             e.differs = !e.differs;
         }
-    });
-    row().role("radiogroup").label("Keymap preset").gap(4.0).child(pick(Preset::Kelvin)).child(pick(Preset::KiCad)).child(differs_chip)
+    })
 }
 
 fn head(titles: [&str; 3], c: &Colors) -> El {
@@ -171,6 +177,7 @@ fn differs_note(s: &State, c: &Colors) -> El {
     let note = match s.keymap.preset {
         Preset::Kelvin => format!("Kelvin keeps KiCad's names. {keys} switches to KiCad's keys."),
         Preset::KiCad => "You use KiCad's keys. These are the ones Kelvin had to change.".to_owned(),
+        Preset::Altium | Preset::Eagle => format!("Where {} differ from KiCad's.", s.keymap.preset.name()),
     };
     row().px(space::DIALOG_PAD)
         .py(crate::theme::step::S1H)
@@ -545,6 +552,7 @@ pub fn page(s: &State, e: &Editor, layer: &mut Vec<El>) -> El {
         .w_full()
         .gap(crate::theme::step::S1H)
         .on_key(escape)
+        .child(row().px(space::DIALOG_PAD).gap(8.0).items_center().child(text("Shortcut set").font(ty::LABEL).color(t.c.ink_muted).grow(1.0)).child(sets(e.set.as_ref().map_or(s.keymap.preset, |set| set.preset), &t.c)))
         .child(filter(s, e, layer))
         .child(columns_head(&t.c))
         .child(col().h(PAGE_LIST_H).child(list(e, &t.c)))
@@ -556,13 +564,14 @@ pub fn view(s: &State, e: &Editor, window: [f32; 2]) -> El {
     let preset_note = match s.keymap.preset {
         Preset::KiCad => "KiCad's hotkeys, kept in KiCad's user.hotkeys. The KiCad keys preset uses them.",
         Preset::Kelvin => "KiCad's hotkeys, kept in KiCad's user.hotkeys. They apply when the KiCad keys preset is on.",
+        Preset::Altium | Preset::Eagle => "Your own changes stay on top. A comma means one key, then the next.",
     };
     let mut layer = Vec::new();
     let middle = e.capture.is_some().then(|| prompt(e, &s.theme)).or_else(|| conflict(e, &s.theme));
     let content = col().key("hotkeys")
         .w_full()
         .h_full()
-        .child(row().px(space::DIALOG_PAD).py(8.0).gap(8.0).items_center().child(text(preset_note).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0)).child(presets(s, c)))
+        .child(row().px(space::DIALOG_PAD).py(8.0).gap(8.0).items_center().child(text(preset_note).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0)).child(sets(s.keymap.preset, c)).child(differs_chip(s, c)))
         .child(filter(s, e, &mut layer))
         .children(e.differs.then_some(differs_note(s, c)))
         .child(if e.differs { differs_head(c) } else { columns_head(c) }.mt(crate::theme::step::S1H))

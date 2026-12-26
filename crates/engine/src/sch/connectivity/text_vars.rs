@@ -114,7 +114,7 @@ impl Design<'_> {
             if same_no_case(token, &name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(screen, symbol, sheet, true)
-                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(name.as_ref())) {
+                } else if let Some(value) = field_variant.and_then(|variant| variant.field(name.as_ref())) {
                     value.clone()
                 } else {
                     self.symbol_text(screen, symbol, &field.text.text, sheet, depth + 1)

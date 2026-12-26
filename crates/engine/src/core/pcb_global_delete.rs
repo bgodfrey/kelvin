@@ -120,10 +120,5 @@ fn delete_items(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
 
-    for id in doomed {
-        if commit.design().locate(DocId::Board, id).is_some() {
-            commit.remove(DocId::Board, id)?;
-        }
-    }
-    Ok(())
+    commit.remove_present(DocId::Board, &doomed)
 }

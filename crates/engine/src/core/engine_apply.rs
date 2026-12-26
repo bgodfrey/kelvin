@@ -371,10 +371,10 @@ impl Engine {
     }
 
     pub(super) fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
-        self.put_back_by(pickers, |_, picker| Some(picker))
+        self.put_back_by(pickers, None)
     }
 
-    fn put_back_by(&mut self, pickers: Vec<Picker>, place: fn(&Design, Picker) -> Option<Picker>) -> Vec<Picker> {
+    fn put_back_by(&mut self, pickers: Vec<Picker>, place: Option<Place>) -> Vec<Picker> {
         self.drop_route_tool();
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers, place);
         self.follow_project(pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })), embedded_files_changed(&pickers));
@@ -389,7 +389,7 @@ impl Engine {
 
     pub(super) fn restore(&mut self, mut entry: Entry, verb: &str, redo: bool) -> Applied {
         let current = self.dirty_zones.clone();
-        let place = if self.mingled { coedit::placed } else { |_: &Design, picker| Some(picker) };
+        let place = self.mingled.then_some(coedit::placed as Place);
         let pickers = self.put_back_by(std::mem::take(&mut entry.pickers), place);
         if entry.dirty.expect.as_ref() == Some(&current) {
             self.dirty_zones = std::mem::take(&mut entry.dirty.restore);

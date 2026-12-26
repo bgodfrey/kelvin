@@ -3,7 +3,7 @@
 // pcbnew/tools/pcb_selection_tool.cpp (FilterCollectorForHierarchy, FilterCollectorForLockedItems,
 // HasLockedDescendant) and getNestedGroup of pcbnew/pcb_group.cpp.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -87,21 +87,20 @@ struct Entry {
     bbox: Box2I,
 }
 
-pub(super) fn top_items(design: &Design) -> HashMap<Kiid, BoardRef<'_>> {
-    design.board_items().map(|(_, item)| (item.uuid(), item)).collect()
-}
-
-fn bounding_box<'a>(design: &'a Design, items: &HashMap<Kiid, BoardRef<'a>>, item: BoardRef<'a>) -> Result<Box2I, CommandError> {
+fn bounding_box(design: &Design, item: BoardRef) -> Result<Box2I, CommandError> {
     let board = design.pcb();
     let bbox = match item {
         BoardRef::Footprint(footprint) => footprint_bbox(board, footprint, false),
-        _ => item_bbox(board, &|id| items.get(&id).copied(), item),
+        _ => item_bbox(board, &|id| design.top_item(id), item),
     };
     bbox.ok_or_else(|| CommandError::Refused(format!("the box of {} {} is not ported", item.kind(), item.uuid())))
 }
 
 pub(super) fn parent_footprint(design: &Design, id: Kiid) -> Option<&Footprint> {
-    design.pcb().footprints.iter().find(|footprint| footprint.uuid != id && pcb_item::ids(BoardRef::Footprint(footprint)).contains(&id)).map(|footprint| &**footprint)
+    design.holders_of(id).find_map(|item| match item {
+        BoardRef::Footprint(footprint) if footprint.uuid != id => Some(footprint),
+        _ => None,
+    })
 }
 
 fn is_table_cell(design: &Design, id: Kiid) -> bool {
@@ -113,11 +112,11 @@ fn child_refused(id: Kiid, footprint: &Footprint) -> CommandError {
 }
 
 fn selections(design: &Design, ids: &[Kiid], free_pads: bool) -> Result<(Vec<Entry>, Vec<Entry>), CommandError> {
-    let items = top_items(design);
     let (mut free, mut locked) = (Vec::new(), Vec::new());
+    let mut listed = HashSet::new();
     for &id in ids {
-        let (entry, held) = if let Some(&item) = items.get(&id) {
-            (Entry { id, bbox: bounding_box(design, &items, item)? }, is_locked(design, id)?)
+        let (entry, held) = if let Some(item) = design.top_item(id) {
+            (Entry { id, bbox: bounding_box(design, item)? }, is_locked(design, id)?)
         } else if let Some(footprint) = parent_footprint(design, id) {
             let Some(pad) = footprint.pads.iter().find(|pad| pad.uuid == id) else {
                 return Err(child_refused(id, footprint));
@@ -130,7 +129,7 @@ fn selections(design: &Design, ids: &[Kiid], free_pads: bool) -> Result<(Vec<Ent
             return Err(CommandError::UnknownItem(id));
         };
         let list = if held { &mut locked } else { &mut free };
-        if !list.iter().any(|listed: &Entry| listed.id == entry.id) {
+        if listed.insert((held, entry.id)) {
             list.push(entry);
         }
     }
@@ -220,13 +219,8 @@ pub(super) fn hierarchy(design: &Design, ids: &[Kiid], children: Children) -> Re
             None => kept.push(id),
         }
     }
-    let mut selection = Vec::new();
-    for id in kept.into_iter().chain(groups).chain(footprints) {
-        if !selection.contains(&id) {
-            selection.push(id);
-        }
-    }
-    Ok(selection)
+    let mut seen = HashSet::new();
+    Ok(kept.into_iter().chain(groups).chain(footprints).filter(|&id| seen.insert(id)).collect())
 }
 
 pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid]) -> Result<(), CommandError> {
@@ -254,11 +248,10 @@ fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let horizontal = args.text("axis") == "horizontal";
     let moves: Vec<(Kiid, i32)> = {
         let design = commit.design();
-        let items = top_items(design);
         let mut entries = Vec::new();
         for id in ids {
-            let bbox = match items.get(&id).copied() {
-                Some(item) => bounding_box(design, &items, item)?,
+            let bbox = match design.top_item(id) {
+                Some(item) => bounding_box(design, item)?,
                 None => {
                     let pad = parent_footprint(design, id).and_then(|footprint| footprint.pads.iter().find(|pad| pad.uuid == id));
                     pad_bbox(pad.ok_or(CommandError::UnknownItem(id))?, design.pcb().design.max_error)

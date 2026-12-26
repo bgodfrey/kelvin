@@ -1,14 +1,18 @@
 // Port of KiCad 10.0.8 common/dialog_about/dialog_about.cpp.
 
-use rune::{El, Key, Tx, col, el, row, text};
+use kelvin_engine::update_check::RUNNING;
+use rune::{Cursor, El, Key, Tx, col, el, row, text};
 
 use super::super::State;
 use super::super::dialog_shell::{Action, Body, Footer, Primary, Spec, Width, dialog};
 use super::hotkeys::chip;
-use crate::theme::{Colors, radius, space, text as ty};
+use crate::support::REPOSITORY;
+use crate::theme::{Colors, motion, radius, size, space, step, stroke, text as ty};
 
 const WIDTH: f32 = 640.0;
 const TITLE: &str = "Kelvin";
+const WEBSITE: &str = "https://trykelvin.app/";
+const RELEASE_NOTES: &str = "Release notes";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -38,10 +42,6 @@ const DESCRIPTION: &str = "Kelvin is an agent-native PCB design tool in Rust. It
 
 const LICENSE: &str = "Kelvin is free software: you can redistribute it and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nKelvin is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.\n\nSPDX-License-Identifier: GPL-3.0-or-later";
 
-pub fn build_version() -> String {
-    format!("Version: {}", kelvin_engine::pcb::export::BUILD_VERSION)
-}
-
 fn lib_version() -> String {
     format!("kelvin-engine {0}, kelvin-render {0}, kelvin-app {0}", env!("CARGO_PKG_VERSION"))
 }
@@ -57,11 +57,11 @@ pub fn version_info_data(title: &str) -> String {
     format!(
         "Application: {title} {arch}\n\nVersion: {version}, {profile} build\nLibraries:\n\t{libs}\n\nPlatform: {os}, {bitness}, {endianness}\n\nBuild Info:\n\tKiCad: {kicad}\n\tKelvin: {kelvin}",
         arch = std::env::consts::ARCH,
-        version = kelvin_engine::pcb::export::BUILD_VERSION,
+        version = RUNNING,
         libs = lib_version(),
         os = os,
         kicad = kelvin_engine::pcb::export::MAJOR_MINOR_PATCH_VERSION,
-        kelvin = env!("CARGO_PKG_VERSION"),
+        kelvin = RUNNING,
     )
 }
 
@@ -104,7 +104,7 @@ pub fn view(s: &State, about: &About, window: [f32; 2]) -> El {
         content: "about-dialog",
         role: "dialog",
         title: format!("About {TITLE}"),
-        subject: Some(build_version()),
+        subject: Some(format!("Version: {RUNNING}")),
         width: Width::Fixed(WIDTH),
         height_hint: None,
         top: None,
@@ -120,15 +120,69 @@ pub fn view(s: &State, about: &About, window: [f32; 2]) -> El {
     })
 }
 
+fn link(key: &str, label: String, c: &Colors, follow: fn(&mut State)) -> El {
+    row().key(key)
+        .h(space::FIELD_H)
+        .px(step::S1H)
+        .gap(step::S2)
+        .items_center()
+        .self_start()
+        .radius(radius::ROW)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .motion(motion::FAST)
+        .role("link")
+        .label(label)
+        .focus_ring(stroke::RING, step::HAIR, c.focus_ring)
+        .on_press(follow)
+        .on_key(move |s: &mut State, ev, tx| {
+            let enter = ev.key == Key::Enter;
+            if enter && !tx.key_repeat() {
+                follow(s);
+            }
+            enter
+        })
+}
+
+fn fact(key: &str, name: &'static str, value: &str, c: &Colors, follow: fn(&mut State)) -> El {
+    link(key, format!("{name}: {value}"), c, follow)
+        .child(text(name).font(ty::LABEL).color(c.ink_muted).w(size::COLUMN_S))
+        .child(text(value).font(ty::LABEL_STRONG).color(c.ink))
+}
+
+fn facts(tab: Tab, c: &Colors) -> Option<El> {
+    let shown = |address: &str| address.trim_start_matches("https://").trim_end_matches('/').to_owned();
+    let rows = col().mx(-step::S1H);
+    match tab {
+        Tab::About => Some(
+            rows.child(fact("about-website", "Website", &shown(WEBSITE), c, |s| s.open_page(WEBSITE)))
+                .child(fact("about-github", "GitHub", &shown(REPOSITORY), c, |s| s.open_page(REPOSITORY))),
+        ),
+        Tab::Version => Some(
+            rows.child(
+                link("about-release", RELEASE_NOTES.to_owned(), c, |s| s.open_page(&format!("{REPOSITORY}/releases/tag/v{RUNNING}")))
+                    .child(text(RELEASE_NOTES).font(ty::LABEL_STRONG).color(c.ink)),
+            ),
+        ),
+        Tab::License => None,
+    }
+}
+
 fn body(tab: Tab, c: &Colors) -> El {
     el().key("about-page")
         .mx(space::DIALOG_PAD)
         .padding(12.0)
-        .h(220.0)
+        .h(size::ABOUT_PAGE_H)
         .radius(radius::ROW)
         .fill(c.well)
         .border(0.5, c.rule)
-        .child(text(page(tab)).font(ty::LABEL).color(c.ink).wrap().w_full())
+        .child(
+            col().w_full()
+                .gap(step::S3)
+                .child(text(page(tab)).font(ty::LABEL).color(c.ink).wrap().w_full())
+                .children(facts(tab, c)),
+        )
 }
 
 fn footer(about: &About) -> Footer {

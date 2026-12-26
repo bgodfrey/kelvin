@@ -86,7 +86,7 @@ pub(super) const UPDATE_FROM_SCHEMATIC: CommandDef = CommandDef {
     run: update_from_schematic,
 };
 
-fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) -> Vec<String> {
+pub(super) fn top_names(design: &Design, project: Option<&Project>, schematic: &Schematic) -> Vec<String> {
     let dir = &design.dir;
     let root = &schematic.screens[schematic.top_levels[0].screen].file;
     let sheets = project

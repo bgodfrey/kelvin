@@ -19,7 +19,7 @@ impl Netlist<'_> {
                 }
                 let mut footprint = wx_trim(&self.footprint(s, sheet)).replace(' ', "_");
                 if footprint.is_empty() {
-                    footprint = wx_trim(&self.design.symbol_value(s.0, s.2, sheet).replace(' ', "_")).to_string();
+                    footprint = wx_trim(&self.value(s, sheet).replace(' ', "_")).to_string();
                 }
                 out.push_str(&format!("{:<16} {footprint}\n", self.reference(s, sheet)));
             }
@@ -31,7 +31,7 @@ impl Netlist<'_> {
 
     fn write_list_of_nets_pads(&self, out: &mut String) {
         out.push_str("*NET*\n");
-        for (net_name, pins) in self.sorted_net_pins(str::to_string, |_| true) {
+        for (net_name, pins) in self.sorted_net_pins(str::to_string, |_| true, false) {
             let net_conns: Vec<String> =
                 pins.iter().filter(|(reference, _)| !reference.starts_with('#')).map(|(reference, pin)| format!("{reference}.{pin}")).collect();
             if net_conns.len() > 1 {

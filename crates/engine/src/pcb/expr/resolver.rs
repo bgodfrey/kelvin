@@ -263,6 +263,9 @@ impl PcbVarRef {
         }
         let Some((_, listed)) = found else { return Value::undefined() };
         let view = item.view(board.board);
+        if board.board.kicad11.is_some() && view.kind() == Kind::Zone && listed.prop.name == "Layer" {
+            return Value::undefined();
+        }
         let cx = item.property_cx(board.board);
         let Some(value) = properties::core::accessor_of(listed).and_then(|a| (a.get)(&cx, &view).ok()) else {
             return Value::undefined();

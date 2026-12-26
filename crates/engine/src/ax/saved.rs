@@ -6,6 +6,7 @@ use std::time::Instant;
 use serde::Deserialize;
 
 use crate::core::rule_state::RuleState;
+use crate::core::disk_stamps::DiskStamps;
 use crate::core::{DocId, Editor, Engine};
 use crate::library::manager::LibraryManager;
 use crate::parts::check::{footprint_messages, symbol_messages};
@@ -35,6 +36,23 @@ pub(super) struct SavedCheck {
     live: Live,
     args: CheckArgs,
     slots: Arc<Slots>,
+}
+
+#[derive(Debug)]
+pub(super) struct Held {
+    path: PathBuf,
+    engine: Engine,
+    disk: DiskStamps,
+}
+
+impl Held {
+    pub(super) fn of(engine: &Engine) -> Option<Held> {
+        let path = engine.project.as_ref()?.path.clone();
+        let pristine = engine.revision() == 0 && engine.modified().is_empty() && !engine.project_modified() && !engine.drc_rules_modified()
+            && !engine.drafting() && !engine.holds_unwritten_project() && engine.load_errors().is_empty();
+        (pristine && path.is_file() && engine.disk.changed(&engine.stamped_files()).is_empty())
+            .then(|| Held { path, engine: engine.aside(), disk: engine.disk.clone() })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,7 +94,8 @@ pub(super) fn reports(checks: Vec<SavedCheck>) -> Vec<Report> {
         .collect();
     let fresh: BTreeSet<&PathBuf> = checks.iter().zip(&reused).filter(|(_, reused)| reused.is_none()).flat_map(|(check, _)| &check.files.files).collect();
     let mut read = digests(fresh);
-    let mut opened: Vec<(PathBuf, Arc<Engine>)> = Vec::new();
+    let held = checks.iter().find_map(|check| check.slots.held.lock().unwrap_or_else(PoisonError::into_inner).take());
+    let mut opened: Vec<(PathBuf, Arc<Engine>)> = held.filter(|held| held.disk.changed(&held.engine.stamped_files()).is_empty()).map(|held| (held.path, Arc::new(held.engine))).into_iter().collect();
     let begun: Vec<Result<(CheckJob, Arc<Engine>), Read>> = checks
         .iter()
         .zip(reused)

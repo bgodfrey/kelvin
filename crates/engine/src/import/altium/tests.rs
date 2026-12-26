@@ -7,8 +7,9 @@ use super::pcb::AltiumPcb;
 use super::props_utils::Props;
 use crate::geom::V2;
 use crate::pcb::board::Board;
-use crate::pcb::layer::F_CU;
+use crate::pcb::layer::{F_CU, Lset};
 use crate::pcb::track::BoardTrack;
+use crate::pcb::zone::Zone;
 
 #[test]
 fn net_code_rejects_id_past_end() {
@@ -70,6 +71,39 @@ fn connected_full_circle_arc_preserves_ring_geometry() {
     assert_eq!(arcs[0].start, arcs[1].end);
     assert_eq!(arcs[0].end, arcs[1].start);
     assert!(board.drawings.is_empty());
+}
+
+#[test]
+fn a_poured_arc_fills_its_polygon_with_no_region_before_it() {
+    let mut content = vec![record::ARC as u8];
+    content.extend(57u32.to_le_bytes());
+    content.extend([layer::TOP_LAYER as u8, 0, 0]);
+    content.extend(ALTIUM_NET_UNCONNECTED.to_le_bytes());
+    content.extend(0u16.to_le_bytes());
+    content.extend(ALTIUM_COMPONENT_NONE.to_le_bytes());
+    content.extend(0u32.to_le_bytes());
+    content.extend(0i32.to_le_bytes());
+    content.extend(0i32.to_le_bytes());
+    content.extend(100_000u32.to_le_bytes());
+    content.extend(0f64.to_le_bytes());
+    content.extend(360f64.to_le_bytes());
+    content.extend(10_000u32.to_le_bytes());
+    content.extend(0u16.to_le_bytes());
+    content.push(0);
+    content.extend(0u32.to_le_bytes());
+    content.extend(layer::UNKNOWN.to_le_bytes());
+    content.push(0);
+
+    let mut board = Board::default();
+    let mut zone = Zone::new();
+    zone.layers = Lset::of(&[F_CU]);
+    board.zones.push(zone.into());
+    let mut importer = AltiumPcb::new(&mut board, true, "", "");
+    importer.polygons = vec![Some(0)];
+    importer.parse_arcs6_data(&mut AltiumBinaryParser::new(content)).expect("the record parses");
+
+    assert!(importer.polygon_fills[&(0, F_CU)].outline_count() > 0);
+    assert!(board.zones[0].is_filled);
 }
 
 #[test]

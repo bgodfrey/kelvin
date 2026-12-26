@@ -50,6 +50,8 @@ fn shape_type(shape: &kelvin_engine::pcb::shape::Shape) -> Type {
         ShapeType::Circle => Circle,
         ShapeType::Poly => Polygon,
         ShapeType::Bezier => Bezier,
+        ShapeType::Ellipse => Circle,
+        ShapeType::EllipseArc => Arc,
     }
 }
 

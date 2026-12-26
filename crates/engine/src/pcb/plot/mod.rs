@@ -18,5 +18,6 @@ pub mod pcb_plotter;
 pub mod pcbplot;
 pub mod start;
 pub mod stroke;
+mod line_ending;
 
 pub use params::{DxfOutlineMode, PlotParams, FULL_DRILL_SHAPE, NO_DRILL_SHAPE, SMALL_DRILL_SHAPE};

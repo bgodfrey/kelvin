@@ -374,6 +374,10 @@ impl Draw {
         points
     }
 
+    pub fn undo_steps_back(&self) -> bool {
+        self.segments.len() > 2 || (self.kind == Kind::RuleArea && self.drawing())
+    }
+
     fn undo_last_segment(&mut self) -> bool {
         if self.segments.len() <= 2 {
             return false;
@@ -697,7 +701,7 @@ fn recalled(s: &State, kind: Kind) -> serde_json::Map<String, serde_json::Value>
     values.into_iter().map(|(name, value)| (name.strip_prefix("box_").map_or(name.clone(), str::to_owned), value)).collect()
 }
 
-fn preset_recalled(form: &mut crate::shell::palette::form::Form, values: &serde_json::Map<String, serde_json::Value>) {
+pub(super) fn preset_recalled(form: &mut crate::shell::palette::form::Form, values: &serde_json::Map<String, serde_json::Value>) {
     for (name, value) in values {
         match value {
             serde_json::Value::Bool(on) => form.toggle(name, *on),
@@ -787,12 +791,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
             stage(s, Call { command: "label.add".into(), args: serde_json::Value::Object(last) });
             return;
         }
-        s.open_symbol_form("label.add", tx);
-        if let Some(form) = s.palette.form.as_mut() {
-            preset_recalled(form, &last);
-            form.preset_choice("kind", label);
-            form.preset_point("at", nm(at));
-        }
+        super::inplace::new_label(s, kind == Kind::ClassLabel, last, [label.to_owned(), document], at, tx);
         return;
     }
     let command = if kind == Kind::Junction { "junction.add" } else { "no_connect.add" };
@@ -1206,14 +1205,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
     }
     match a {
-        Action::SheetUndoSegment | Action::Delete if d.drawing() => {
-            if !d.undo_last_segment() {
-                d.segments.clear();
-            }
-        }
-        Action::Undo if d.segments.len() > 2 => {
-            d.undo_last_segment();
-        }
+        Action::SheetUndoSegment | Action::Delete if d.drawing() => if !d.undo_last_segment() {
+            d.segments.clear();
+        },
+        Action::Undo if d.undo_last_segment() => {}
         Action::SheetPosture if d.drawing() => d.switch_posture(),
         _ => return false,
     }

@@ -6,8 +6,9 @@ use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::core::checks::DrcInput;
 use kelvin_engine::fab::bundle::{Options, build};
 use kelvin_engine::fab::checks::{Check as HouseCheck, Level, outline as board_outline};
-use kelvin_engine::fab::house::{House, layer_list, safe_name};
-use kelvin_engine::jobs::{DrillFormat, DrillOrigin, DrillUnits, ExportPcbDrill, ExportPcbGerbers, ExportPcbPos, Job, PosFormat, PosSide, PosUnits, ZerosFormat};
+use kelvin_engine::fab::house::{House, safe_name};
+use kelvin_engine::fab::versions::{self, Request, default_layers, drill_job, gerber_job};
+use kelvin_engine::jobs::{ExportPcbPos, Job, PosFormat, PosSide, PosUnits};
 use kelvin_engine::libeval::drc_rule::Severity as DrcSeverity;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
@@ -16,7 +17,7 @@ use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::report::MarkerType;
 use kelvin_engine::pcb::export::Severity;
 use kelvin_engine::pcb::export::jobs::JobOutcome;
-use kelvin_engine::pcb::layer::{B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_MASK, F_PASTE, F_SILKS, PcbLayerId};
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::progress_reporter::ProgressReporter;
 use kelvin_render::export::Shot;
 use serde::Deserialize;
@@ -52,6 +53,10 @@ pub(crate) struct FabArgs {
     folder: String,
     #[serde(default)]
     layers: Vec<String>,
+    #[serde(default)]
+    all_versions: bool,
+    #[serde(default)]
+    zip: bool,
     #[serde(skip)]
     pub(super) bom_fields: Vec<String>,
 }
@@ -100,10 +105,6 @@ fn row(check: &str, status: &str, detail: impl Into<String>) -> Value {
     json!({ "check": check, "status": status, "detail": short_detail(&detail.into()) })
 }
 
-fn with_slash(path: &Path) -> String {
-    path.join("").display().to_string()
-}
-
 fn outcome_error(outcome: Option<JobOutcome>, what: &str) -> Result<(), Failure> {
     let outcome = outcome.ok_or_else(|| Failure::new("the fab export failed", OP, format!("no runner for the {what} job"), "this is a fault in Kelvin; report it with the export options"))?;
     if outcome.code != 0 {
@@ -143,14 +144,7 @@ fn plain_layers(board: &Board, names: &[String]) -> Result<Vec<PcbLayerId>, Fail
         }
         return Ok(layers);
     }
-    let enabled = board.enabled_layers;
-    let mut layers = enabled.cu_stack();
-    for layer in [F_PASTE, B_PASTE, F_SILKS, B_SILKS, F_MASK, B_MASK, EDGE_CUTS] {
-        if enabled.contains(layer) {
-            layers.push(layer);
-        }
-    }
-    Ok(layers)
+    Ok(default_layers(board))
 }
 
 fn csv_field(text: &str) -> String {
@@ -459,43 +453,9 @@ fn plain_exports(args: &FabArgs, snapshot: &Snapshot, staging: &Path, variant: &
     for sub in ["gerbers", "drill", "pos", "bom"] {
         std::fs::create_dir_all(staging.join(sub)).map_err(|error| Failure::new("the fab export failed", OP, format!("{}: {error}", staging.join(sub).display()), "free space in the project folder, then run the export again"))?;
     }
-    let mut gerbers = ExportPcbGerbers::default();
-    gerbers.plot.filename = board_path.to_string_lossy().into_owned();
-    gerbers.base.set_configured_output_path(&with_slash(&staging.join("gerbers")));
-    gerbers.plot.arg_layers = Some(layer_list(&layers));
-    gerbers.plot.arg_common_layers = Some(String::new());
-    gerbers.plot.plot_footprint_values = true;
-    gerbers.plot.plot_ref_des = true;
-    gerbers.plot.plot_drawing_sheet = false;
-    gerbers.plot.sketch_pads_on_fab_layers = false;
-    gerbers.plot.hide_dnp_fps_on_fab_layers = false;
-    gerbers.plot.sketch_dnp_fps_on_fab_layers = false;
-    gerbers.plot.crossout_dnp_fps_on_fab_layers = false;
-    gerbers.plot.subtract_solder_mask_from_silk = false;
-    gerbers.plot.use_drill_origin = false;
-    gerbers.plot.check_zones_before_plot = args.refill;
-    gerbers.gerber.disable_aperture_macros = false;
-    gerbers.gerber.include_netlist_attributes = true;
-    gerbers.gerber.use_x2_format = true;
-    gerbers.gerber.use_protel_file_extension = true;
-    gerbers.gerber.precision = 6;
+    let gerbers = gerber_job(board_path, &staging.join("gerbers"), &layers, args.refill, "");
     outcome_error(kelvin_engine::pcb::plot::jobs::run(&Job::ExportPcbGerbers(gerbers)), "Gerber")?;
-    let mut drill = ExportPcbDrill::default();
-    drill.filename = board_path.to_string_lossy().into_owned();
-    drill.base.set_configured_output_path(&with_slash(&staging.join("drill")));
-    drill.format = DrillFormat::Excellon;
-    drill.drill_units = DrillUnits::Mm;
-    drill.zero_format = ZerosFormat::Decimal;
-    drill.drill_origin = DrillOrigin::Abs;
-    drill.excellon_oval_drill_route = false;
-    drill.excellon_mirror_y = false;
-    drill.excellon_minimal_header = false;
-    drill.excellon_combine_pth_npth = false;
-    drill.generate_map = false;
-    drill.generate_report = false;
-    drill.generate_tenting = false;
-    drill.gerber_precision = 6;
-    outcome_error(kelvin_engine::pcb::export::jobs::run(&Job::ExportPcbDrill(drill)), "drill")?;
+    outcome_error(kelvin_engine::pcb::export::jobs::run(&Job::ExportPcbDrill(drill_job(board_path, &staging.join("drill")))), "drill")?;
     let mut pos = ExportPcbPos::default();
     pos.filename = board_path.to_string_lossy().into_owned();
     pos.base.set_configured_output_path(&staging.join("pos").join("cpl.csv").display().to_string());
@@ -626,7 +586,40 @@ fn finished(mut reply: Value, mut files: Vec<Value>, preflight: Vec<Value>) -> V
     reply
 }
 
+fn all_versions(engine: &Engine, reach: &Reach, written: &mut Outputs, args: &FabArgs) -> Result<Value, Failure> {
+    if house_of(args)?.is_some() || !args.layers.is_empty() || args.smd_only {
+        return Err(Failure::new("bad arguments", OP, "all versions are written as KiCad's plain files", "omit house, layers and smd_only"));
+    }
+    let folder = if args.folder.is_empty() { "fab/versions".to_owned() } else { args.folder.clone() };
+    let out = outputs::inside(engine, OP, &folder)?;
+    if reach.dry {
+        return Ok(json!({ "would_write": folder }));
+    }
+    let snapshot = snapshot(engine)?;
+    let request = Request::of(engine.design(), snapshot.board.clone(), snapshot.schematic.clone(), args.refill, args.zip);
+    let produced = versions::produce(&request).map_err(|error| Failure::new("the fab export failed", OP, error.to_string(), "fix what is named, then run the export again"))?;
+    let mut paths = Vec::new();
+    for (name, bytes) in &produced.files {
+        let parent = out.join(name).parent().map(Path::to_path_buf).unwrap_or_else(|| out.clone());
+        outputs::confined(engine, OP, &parent)?;
+        std::fs::create_dir_all(&parent).map_err(|error| Failure::new("the fab export failed", OP, format!("{}: {error}", parent.display()), "free space in the project folder, then run the export again"))?;
+        put_file(engine, written, &out, name, bytes, &mut paths)?;
+    }
+    let versions: Vec<Value> = produced.versions.iter().map(|(name, folder)| json!({ "version": name, "folder": folder })).collect();
+    let mut files = file_rows(&out, &paths);
+    let mut reply = json!({ "folder": folder, "versions": versions, "shared_gerbers": produced.shared_gerbers, "warnings": versions::warnings(engine.design()) });
+    if files.len() > FILES_SHOWN {
+        reply["files_more"] = json!(files.len() - FILES_SHOWN);
+        files.truncate(FILES_SHOWN);
+    }
+    reply["files"] = Value::Array(files);
+    Ok(reply)
+}
+
 pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: FabArgs) -> Result<Value, Failure> {
+    if args.all_versions {
+        return all_versions(engine, reach, written, &args);
+    }
     let house = house_of(&args)?;
     if !args.layers.is_empty() {
         if house.is_some() {

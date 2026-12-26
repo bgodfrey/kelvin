@@ -20,6 +20,12 @@ struct SegExtent {
     seg_idx: i32,
 }
 
+struct ShapeSpan {
+    start: i32,
+    arc: isize,
+    bbox: Box2IMinMax,
+}
+
 impl LineChainBase for ShapeLineChain {
     fn get_point(&self, index: i32) -> V2 {
         self.cpoint(index)
@@ -563,7 +569,10 @@ impl ShapeLineChain {
         None
     }
 
-    pub fn self_intersecting_with_arcs(&self) -> Option<Intersection> {
+    fn intersect_shapes(&self, k1: &ShapeSpan, k2: &ShapeSpan) -> Option<Intersection> {
+        if !k1.bbox.intersects(&k2.bbox) {
+            return None;
+        }
         let points_close = |p1: V2, p2: V2| (p1.to_v2d() - p2.to_v2d()).squared_euclidean_norm() <= 2.0;
         let collide_arc_seg = |arc: &ShapeArc, seg: &Seg, location: &mut V2| {
             let circle = Circle::new(arc.center(), arc.radius() as i32);
@@ -595,7 +604,7 @@ impl ShapeLineChain {
             }
             false
         };
-        let collide_seg_seg = |s1: i32, s2: i32, is: &mut Intersection| {
+        let collide_seg_seg = |s1: i32, s2: i32, location: &mut V2| {
             let seg1 = self.csegment(s1);
             let seg2 = self.csegment(s2);
             let (s2a, s2b) = (seg2.a, seg2.b);
@@ -607,54 +616,66 @@ impl ShapeLineChain {
                 seg1.intersect(&seg2, true, false)
             };
             if let Some(p) = hit {
-                is.index_our = s1;
-                is.index_their = s2;
-                is.p = p;
-                return true;
+                *location = p;
             }
-            false
+            hit.is_some()
         };
-        let mut is = Intersection::default();
-        let mut shape_cache: Vec<(i32, isize, Box2IMinMax)> = Vec::new();
+        let mut loc = V2::ZERO;
+        let hit = match (k1.arc == -1, k2.arc == -1) {
+            (true, true) => collide_seg_seg(k1.start, k2.start, &mut loc),
+            (false, true) => collide_arc_seg(self.arc(k1.arc as usize), &self.csegment(k2.start), &mut loc),
+            (true, false) => collide_arc_seg(self.arc(k2.arc as usize), &self.csegment(k1.start), &mut loc),
+            (false, false) => collide_arc_arc(self.arc(k1.arc as usize), self.arc(k2.arc as usize), &mut loc),
+        };
+        hit.then(|| Intersection { index_our: k1.start, index_their: k2.start, p: loc, ..Intersection::default() })
+    }
+
+    fn shape_spans(&self) -> Vec<ShapeSpan> {
+        let mut spans = Vec::new();
         let mut si = 0;
         while si != -1 {
-            let arci = self.arc_index(si as usize);
-            let bbox = if arci == -1 {
+            let arc = self.arc_index(si as usize);
+            let bbox = if arc == -1 {
                 Box2IMinMax::from_seg(&self.csegment(si))
             } else {
-                Box2IMinMax::from_arc(self.arc(arci as usize))
+                Box2IMinMax::from_arc(self.arc(arc as usize))
             };
-            shape_cache.push((si, arci, bbox));
+            spans.push(ShapeSpan { start: si, arc, bbox });
             si = self.next_shape(si);
         }
-        for sk1 in 0..shape_cache.len() {
-            for sk2 in sk1 + 1..shape_cache.len() {
-                let mut loc = V2::ZERO;
-                let k1 = shape_cache[sk1];
-                let k2 = shape_cache[sk2];
-                if !k1.2.intersects(&k2.2) {
-                    continue;
+        spans
+    }
+
+    pub fn self_intersecting_with_arcs(&self) -> Option<Intersection> {
+        const RUN: usize = 32;
+        let spans = self.shape_spans();
+        let runs: Vec<Box2IMinMax> = spans
+            .chunks(RUN)
+            .map(|run| {
+                let mut bbox = run[0].bbox;
+                for span in run {
+                    bbox.merge(V2::new(span.bbox.left, span.bbox.top));
+                    bbox.merge(V2::new(span.bbox.right, span.bbox.bottom));
                 }
-                let hit = match (k1.1 == -1, k2.1 == -1) {
-                    (true, true) => {
-                        if collide_seg_seg(k1.0, k2.0, &mut is) {
-                            return Some(is);
-                        }
-                        false
-                    }
-                    (false, true) => collide_arc_seg(self.arc(k1.1 as usize), &self.csegment(k2.0), &mut loc),
-                    (true, false) => collide_arc_seg(self.arc(k2.1 as usize), &self.csegment(k1.0), &mut loc),
-                    (false, false) => collide_arc_arc(self.arc(k1.1 as usize), self.arc(k2.1 as usize), &mut loc),
-                };
-                if hit {
-                    is.index_our = k1.0;
-                    is.index_their = k2.0;
-                    is.p = loc;
-                    return Some(is);
-                }
-            }
-        }
-        None
+                bbox
+            })
+            .collect();
+        spans.iter().enumerate().find_map(|(index, k1)| {
+            let near = |k2: &ShapeSpan| self.intersect_shapes(k1, k2);
+            let next_run = (index + 1).next_multiple_of(RUN).min(spans.len());
+            spans[index + 1..next_run].iter().find_map(near).or_else(|| {
+                (next_run / RUN..runs.len())
+                    .filter(|&run| next_run < spans.len() && k1.bbox.intersects(&runs[run]))
+                    .find_map(|run| spans[run * RUN..((run + 1) * RUN).min(spans.len())].iter().find_map(near))
+            })
+        })
+    }
+
+    pub fn arc_intersects_rest(&self, arc: usize) -> bool {
+        let spans = self.shape_spans();
+        let Some(own) = spans.iter().position(|span| span.arc == arc as isize) else { return self.self_intersecting_with_arcs().is_some() };
+        spans[..own].iter().any(|span| self.intersect_shapes(span, &spans[own]).is_some())
+            || spans[own + 1..].iter().any(|span| self.intersect_shapes(&spans[own], span).is_some())
     }
 
     pub fn nearest_point(&self, p: V2, allow_internal_shape_points: bool) -> V2 {

@@ -290,6 +290,10 @@ impl State {
 
     fn next_frame(&mut self, step: impl FnOnce(&mut State) + 'static) {
         self.next_step = Some(Box::new(step));
+        self.wake_next_frame();
+    }
+
+    pub(super) fn wake_next_frame(&self) {
         if let Some(wake) = &self.waker {
             wake();
         }

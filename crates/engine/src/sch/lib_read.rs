@@ -7,6 +7,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sexpr::{self, List, Node};
 
+use super::line_ending::parse_line_ending;
 use super::common::{EdaText, LibId, Stroke, unescape_string};
 use super::embedded::parse_embedded;
 use super::field::{Field, FieldId, MANDATORY_FIELDS};
@@ -25,6 +26,7 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
     let Some(view) = View::of(source, Kind::SymbolLib).map_err(|error| parse_err(0, error.to_string()))? else { return parse_lib_text(source) };
     let mut lib = parse_lib_text(&view.text)?;
     lib.version = header_version(source).unwrap_or(lib.version);
+    crate::kicad11::mark_pad_maps(source, lib.symbols.iter_mut());
     let base = write_symbol_lib(&lib);
     lib.kicad11 = Some(Arc::new(view.origin(source, base)));
     Ok(lib)
@@ -149,7 +151,7 @@ pub fn parse_lib_symbol(r: &mut Reader, list: &List<'_>) -> R<LibSymbol> {
             "property" => parse_lib_property(r, item, &mut symbol)?,
             "extends" => symbol.parent_name = string_arg(item, 0)?.replace("{slash}", "/"),
             "symbol" => parse_unit(r, item, &mut symbol, &symbol_name)?,
-            "arc" | "bezier" | "circle" | "pin" | "polyline" | "rectangle" | "text" | "text_box" => {
+            "arc" | "bezier" | "circle" | "ellipse" | "ellipse_arc" | "pin" | "polyline" | "rectangle" | "text" | "text_box" => {
                 let draw_item = parse_symbol_draw_item(r, item, 1, 1)?;
                 add_draw_item(&mut symbol, draw_item);
             }
@@ -331,7 +333,7 @@ fn parse_unit(r: &mut Reader, list: &List<'_>, symbol: &mut LibSymbol, symbol_na
                 let Some(atom) = item.atom(0) else { return Err(parse_err(item.span.start, "Expecting )")) };
                 symbol.unit_display_names.insert(unit, atom.text().into_owned());
             }
-            "arc" | "bezier" | "circle" | "pin" | "polyline" | "rectangle" | "text" | "text_box" => {
+            "arc" | "bezier" | "circle" | "ellipse" | "ellipse_arc" | "pin" | "polyline" | "rectangle" | "text" | "text_box" => {
                 let draw_item = parse_symbol_draw_item(r, item, unit, body_style)?;
                 add_draw_item(symbol, draw_item);
             }
@@ -346,6 +348,8 @@ fn parse_symbol_draw_item(r: &Reader, list: &List<'_>, unit: i32, body_style: i3
         "arc" => LibItem::Shape(parse_symbol_arc(r, list)?),
         "bezier" => LibItem::Shape(parse_symbol_bezier(list)?),
         "circle" => LibItem::Shape(parse_symbol_circle(list)?),
+        "ellipse" => LibItem::Shape(parse_symbol_ellipse(list, ShapeKind::Ellipse)?),
+        "ellipse_arc" => LibItem::Shape(parse_symbol_ellipse(list, ShapeKind::EllipseArc)?),
         "pin" => LibItem::Pin(parse_symbol_pin(r, list)?),
         "polyline" => LibItem::Shape(parse_symbol_poly_line(list)?),
         "rectangle" => LibItem::Shape(parse_symbol_rectangle(list)?),
@@ -378,6 +382,9 @@ fn parse_shape_style(child: &List<'_>, shape: &mut Shape, stroke: &mut Stroke) -
             shape.stroke = *stroke;
         }
         "fill" => shape.fill = parse_fill(child)?,
+        "start_shape" | "end_shape" if matches!(shape.kind, ShapeKind::Arc | ShapeKind::Bezier | ShapeKind::Poly | ShapeKind::EllipseArc) => {
+            return parse_line_ending(child, &mut shape.endings);
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -447,6 +454,30 @@ fn parse_symbol_arc(r: &Reader, list: &List<'_>) -> R<Shape> {
         }
     }
     Ok(arc)
+}
+
+fn parse_symbol_ellipse(list: &List<'_>, kind: ShapeKind) -> R<Shape> {
+    let mut shape = Shape::new(kind, Kiid::NIL);
+    let mut stroke = Stroke::default_line();
+    shape.ellipse.end = 360.0;
+    for node in private_prefix(list.args(), &mut shape.private) {
+        let child = expect_list(node)?;
+        match child.name() {
+            "center" => shape.ellipse.center = xy_inv(child, 0)?,
+            "major_radius" => shape.ellipse.major = iu_arg(child, 0)?,
+            "minor_radius" => shape.ellipse.minor = iu_arg(child, 0)?,
+            "rotation_angle" => shape.ellipse.rotation = f64_arg(child, 0)?,
+            "start_angle" if kind == ShapeKind::EllipseArc => shape.ellipse.start = f64_arg(child, 0)?,
+            "end_angle" if kind == ShapeKind::EllipseArc => shape.ellipse.end = f64_arg(child, 0)?,
+            _ => {
+                if !parse_shape_style(child, &mut shape, &mut stroke)? {
+                    return Err(parse_err(child.span.start, "Expecting center, major_radius, minor_radius, rotation_angle, start_angle, end_angle, stroke, or fill"));
+                }
+            }
+        }
+    }
+    shape.update_ellipse_ends();
+    Ok(shape)
 }
 
 fn parse_symbol_bezier(list: &List<'_>) -> R<Shape> {

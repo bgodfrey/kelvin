@@ -104,6 +104,7 @@ fn test_zone_layer(run: &mut DrcRun, zone: ItemId, layer: PcbLayerId) {
             }
             let gap = run.engine.eval_rules(board, DrcConstraintType::ThermalReliefGap, Some(pad_item), Some(zone), layer);
             let mid_gap = gap.value.min() / 2;
+            let named = if pcb.kicad11.is_some() { &constraint } else { &gap };
             let mut pad_poly = ShapePolySet::new();
             board.transform_shape_to_polygon(pad_item, &mut pad_poly, layer, mid_gap, ARC_LOW_DEF, ErrorLoc::Outside);
             let pad_outline = pad_poly.coutline(0);
@@ -148,12 +149,12 @@ fn test_zone_layer(run: &mut DrcRun, zone: ItemId, layer: PcbLayerId) {
                     let (detail, pos) = if ignored_spokes != 0 {
                         (island_detail(ignored_spokes), ignored_spoke_pos)
                     } else {
-                        let name = gap.name(run.engine);
+                        let name = named.name(run.engine);
                         (format!("(layer {layer_name}; {name} custom spoke count {custom_spokes}; actual {spokes})"), pad.pos)
                     };
                     let mut violation = run.item(DrcCode::StarvedThermal, &[zone, pad_item], pos, layer);
                     violation.set_error_detail(&detail);
-                    violation.rule = run.violating_rule(&gap);
+                    violation.rule = run.violating_rule(named);
                     run.report_violation(violation);
                 }
                 continue;
@@ -192,12 +193,12 @@ fn test_zone_layer(run: &mut DrcRun, zone: ItemId, layer: PcbLayerId) {
                 let (detail, pos) = if ignored_spokes != 0 {
                     (island_detail(ignored_spokes), ignored_spoke_pos)
                 } else {
-                    let name = gap.name(run.engine);
+                    let name = named.name(run.engine);
                     (format!("(layer {layer_name}; {name} min spoke count {min_count}; actual {spokes})"), pad.pos)
                 };
                 let mut violation = run.item(DrcCode::StarvedThermal, &[zone, pad_item], pos, layer);
                 violation.set_error_detail(&detail);
-                violation.rule = run.violating_rule(&gap);
+                violation.rule = run.violating_rule(named);
                 run.report_violation(violation);
             }
         }

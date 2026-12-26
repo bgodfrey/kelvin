@@ -102,7 +102,7 @@ pub fn lines(board: &Board, board_path: &Path) -> Vec<Line> {
 }
 
 fn data(board: &Board, path: &Path, tracks: bool) -> Result<(Value, usize, usize), FabError> {
-    let all = parts(board, path);
+    let (all, layers) = rayon::join(|| parts(board, path), || geometry::plotted(board, path));
     let shown = shown(&all);
     let (members, group_of) = grouped(&shown);
     let groups: Vec<Value> = members
@@ -125,7 +125,7 @@ fn data(board: &Board, path: &Path, tracks: bool) -> Result<(Value, usize, usize
             })
         })
         .collect();
-    let layers = geometry::plotted(board, path)?;
+    let layers = layers?;
     let bounds = layers.bounds.unwrap_or_else(|| geometry::footprint_bounds(board));
     let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let title = &board.title_block;

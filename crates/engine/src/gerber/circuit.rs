@@ -142,6 +142,72 @@ impl Circuit {
         self.layers[layer].island_at(point).map_or(0, |island| self.island_net[layer][island as usize])
     }
 
+    pub fn holes_on_lands(&self) -> usize {
+        const CELL: i32 = 100_000;
+        let cell = |at: V2| (at.x.div_euclid(CELL), at.y.div_euclid(CELL));
+        let lands: BTreeSet<(i32, i32)> = self.lands.iter().map(|land| cell(land.at)).collect();
+        self.holes
+            .iter()
+            .filter(|hole| {
+                let (x, y) = cell(hole.centre());
+                (-1..=1).any(|dx| (-1..=1).any(|dy| lands.contains(&(x + dx, y + dy))))
+            })
+            .count()
+    }
+
+    pub fn copper_set(&self, layer: usize) -> ShapePolySet {
+        let mut set = ShapePolySet::new();
+        for island in &self.layers[layer].islands {
+            let outline = set.new_outline();
+            for point in &island.outer {
+                set.append(*point, outline, -1);
+            }
+            for points in &island.holes {
+                let hole = set.new_hole(outline);
+                for point in points {
+                    set.append(*point, outline, hole);
+                }
+            }
+        }
+        set
+    }
+
+    pub fn region_set(&self, layer: usize) -> ShapePolySet {
+        let mut set = ShapePolySet::new();
+        let image = &self.copper[layer].image;
+        for item in image.items.iter().filter(|item| !item.clear && matches!(item.shape, Shape::Region { .. })) {
+            if let Some(Geo::Polygon(points)) = image.prepare(item) {
+                let outline = set.new_outline();
+                for point in points {
+                    set.append(nm(point), outline, -1);
+                }
+            }
+        }
+        set
+    }
+
+    pub fn outline_points(&self, spacing: i32) -> Vec<V2> {
+        let Some(file) = self.graphics.iter().find(|file| file.layer == EDGE_CUTS) else { return Vec::new() };
+        let mut points = Vec::new();
+        for item in &file.image.items {
+            let line: Vec<V2> = match file.image.prepare(item) {
+                Some(Geo::Capsule { a, b, .. }) => vec![nm(a), nm(b)],
+                Some(Geo::Arc { c, r, start, sweep, .. }) => arc_points(c, r, start, sweep, 10.0).into_iter().map(nm).collect(),
+                Some(Geo::Polygon(outline)) => outline.into_iter().map(nm).collect(),
+                _ => continue,
+            };
+            for pair in line.windows(2) {
+                let length = (pair[1] - pair[0]).euclidean_norm();
+                let steps = (length / spacing).clamp(1, 4000);
+                for step in 0..=steps {
+                    let at = |from: i32, to: i32| (i64::from(from) + (i64::from(to) - i64::from(from)) * i64::from(step) / i64::from(steps)) as i32;
+                    points.push(V2::new(at(pair[0].x, pair[1].x), at(pair[0].y, pair[1].y)));
+                }
+            }
+        }
+        points
+    }
+
     pub fn net_of(&self, layer: usize, point: V2, shape: &ShapePolySet) -> u32 {
         let copper = &self.layers[layer];
         copper.island_at(point).or_else(|| copper.island_overlapping(shape)).map_or(0, |island| self.island_net[layer][island as usize])
@@ -178,7 +244,7 @@ fn has(bytes: &[u8], text: &[u8]) -> bool {
     bytes.windows(text.len()).any(|window| window == text)
 }
 
-fn is_drill_text(name: &str, bytes: &[u8]) -> bool {
+pub fn is_drill_text(name: &str, bytes: &[u8]) -> bool {
     let extension = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
     !has(bytes, b"%FS") && (has(bytes, b"M48") && (has(bytes, b"M30") || has(bytes, b"M00")) || super::is_excellon(bytes) || matches!(extension.as_str(), "drl" | "xln" | "exc") && has(bytes, b"T"))
 }
@@ -201,9 +267,9 @@ fn guessed_layer(name: &str) -> Option<PcbLayerId> {
     if says(&["mask", "silk", "paste", "legend", "stencil", "drill"]) {
         return None;
     }
-    if says(&["top_copper", "topcopper", "copper_top", "top.gbr", "front_copper"]) {
+    if says(&["top_copper", "topcopper", "copper_top", "top.gbr", "front_copper"]) || lower.ends_with(".cmp") {
         Some(F_CU)
-    } else if says(&["bottom_copper", "bottomcopper", "copper_bottom", "bottom.gbr", "back_copper"]) {
+    } else if says(&["bottom_copper", "bottomcopper", "copper_bottom", "bottom.gbr", "back_copper"]) || lower.ends_with(".sol") {
         Some(B_CU)
     } else {
         None
@@ -239,6 +305,8 @@ struct DrillSource {
     image: GerberImage,
     functions: BTreeMap<i32, String>,
 }
+
+const FARTHEST_HOLE: u32 = 2_000_000_000;
 
 fn drill_holes(source: &DrillSource, copper_count: usize, holes: &mut Vec<(DrillHole, Option<bool>)>) {
     let image = &source.image;
@@ -280,7 +348,12 @@ fn drill_holes(source: &DrillSource, copper_count: usize, holes: &mut Vec<(Drill
         };
         let drill = length_nm(f64::from(item.size.x));
         let for_via = function.contains("ViaDrill");
-        holes.push((DrillHole { start: place(start), end: place(end), drill, plated: false, from, to, for_via, function }, plated));
+        let (start, end) = (place(start), place(end));
+        let far = |value: i32| value.unsigned_abs() > FARTHEST_HOLE;
+        if [start.x, start.y, end.x, end.y, drill].into_iter().any(far) {
+            continue;
+        }
+        holes.push((DrillHole { start, end, drill, plated: false, from, to, for_via, function }, plated));
     }
 }
 
@@ -383,7 +456,7 @@ struct Read {
     warnings: Vec<String>,
 }
 
-fn sort_files(path: &Path) -> Result<Read, GerberError> {
+fn sort_files(path: &Path, defaults: ExcellonDefaults) -> Result<Read, GerberError> {
     let mut gerbers: Vec<(String, GerberImage)> = Vec::new();
     let (files, warnings) = entries(path)?;
     let mut read = Read { copper: Vec::new(), graphics: Vec::new(), drills: Vec::new(), unknown: Vec::new(), warnings };
@@ -392,7 +465,7 @@ fn sort_files(path: &Path) -> Result<Read, GerberError> {
             continue;
         }
         if is_drill_text(&name, &bytes) {
-            let image = read_excellon(&bytes, ExcellonDefaults::default())?;
+            let image = read_excellon(&bytes, defaults)?;
             read.drills.push(DrillSource { functions: tool_functions(&bytes), name, image });
         } else if is_gerber_text(&bytes) {
             let image = read_gerber(&bytes)?;
@@ -546,7 +619,11 @@ fn is_via(hole: &DrillHole, lands: &[&Land], opened: bool, any_mask: bool) -> bo
 }
 
 pub fn read_circuit(path: &Path) -> Result<Circuit, GerberError> {
-    let Read { copper, graphics, drills, mut unknown, warnings } = sort_files(path)?;
+    read_circuit_with(path, ExcellonDefaults::default())
+}
+
+pub fn read_circuit_with(path: &Path, defaults: ExcellonDefaults) -> Result<Circuit, GerberError> {
+    let Read { copper, graphics, drills, mut unknown, warnings } = sort_files(path, defaults)?;
     if copper.is_empty() && drills.is_empty() && graphics.is_empty() {
         return Err(GerberError::Archive(format!("{} holds no Gerber or drill file that Kelvin reads", path.display())));
     }

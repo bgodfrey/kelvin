@@ -74,6 +74,10 @@ fn source_of(input: &Path) -> Option<Source> {
     board_source(input).or_else(|| schematic_source(input)).or_else(gerbers)
 }
 
+pub(super) fn importable(input: &Path) -> bool {
+    !input.is_dir() && !matches!(source_of(input), None | Some(Source::Gerbers))
+}
+
 fn follows_references(source: Source, input: &Path) -> bool {
     matches!(source, Source::Ltspice | Source::Project(SchematicFormat::Geda | SchematicFormat::Altium)) || extension(input) == "prjpcb"
 }

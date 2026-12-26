@@ -1,7 +1,7 @@
 use super::super::habits::Habits;
 use super::super::keymap::{Action, Preset};
 use super::super::open::Opening;
-use super::super::{State, View};
+use super::super::{State, View, tools};
 use super::Target;
 
 fn has_carry_over_ledger() -> bool {
@@ -40,6 +40,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     match action {
         Action::EditAdvancedConfig if !crate::advanced_config_dialog::enabled() => Some("Set the environment variable KICAD_EDIT_ADVANCED_CFG to 1 to turn this command on."),
         Action::KicadImport if !has_carry_over_ledger() => Some("Nothing was brought over."),
+        Action::Undo if tools::undo_ends_gesture(s) => None,
+        Action::Undo if s.ui.view == View::Gerber && s.ds.is_none() => (!s.gerbview.can_undo_clear()).then_some("Nothing to undo."),
         Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc | Action::RunDrc if !open => Some("Open a project first."),
         Action::WorkLikeKicad if s.keymap.preset == Preset::KiCad && s.ui.habits == Habits::KICAD => Some("Already on."),
         Action::WorkLikeKelvin if s.keymap.preset == Preset::Kelvin && s.ui.habits == Habits::KELVIN => Some("Already on."),

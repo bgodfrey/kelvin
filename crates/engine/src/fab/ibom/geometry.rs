@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use crate::gerber::{read_gerber, Geo, GerberImage};
@@ -263,7 +264,8 @@ pub struct Layers {
 pub fn plotted(board: &Board, path: &Path) -> Result<Layers, FabError> {
     let staging = Staging::create(std::env::temp_dir().join(format!("kelvin-ibom-{}", Kiid::random())))?;
     let wanted: Vec<PcbLayerId> = [EDGE_CUTS, F_SILKS, B_SILKS, F_FAB, B_FAB].into_iter().filter(|&layer| board.enabled_layers.contains(layer)).collect();
-    let job = super::super::house::plain_gerber_job(path, &wanted, staging.path(), false);
+    let mut job = super::super::house::plain_gerber_job(path, &wanted, staging.path(), false);
+    job.create_jobs_file = false;
     let outcome = crate::pcb::plot::jobs::run(&Job::ExportPcbGerbers(job)).filter(|outcome| outcome.code == 0);
     if outcome.is_none() {
         return Err(FabError::Export("plotting the silkscreen and outline layers failed".to_string()));
@@ -271,14 +273,18 @@ pub fn plotted(board: &Board, path: &Path) -> Result<Layers, FabError> {
     let empty = Layer::default().value();
     let mut layers = Layers { bounds: None, edges: empty.clone(), front_silk: empty.clone(), back_silk: empty.clone(), front_fab: empty.clone(), back_fab: empty };
     let unreadable = |error| FabError::Io(staging.path().to_path_buf(), error);
-    for entry in fs::read_dir(staging.path()).map_err(unreadable)? {
-        let file = entry.map_err(unreadable)?.path();
-        if file.extension().is_some_and(|extension| extension == "gbrjob") {
-            continue;
-        }
-        let bytes = fs::read(&file).map_err(|error| FabError::Io(file.clone(), error))?;
-        let function = file_function(&String::from_utf8_lossy(&bytes)).to_string();
-        let image = read_gerber(&bytes).map_err(|error| FabError::Io(file.clone(), std::io::Error::other(error)))?;
+    let files = fs::read_dir(staging.path()).map_err(unreadable)?.map(|entry| entry.map(|entry| entry.path())).collect::<Result<Vec<_>, _>>().map_err(unreadable)?;
+    let read: Vec<Result<(String, GerberImage), FabError>> = files
+        .par_iter()
+        .map(|file| {
+            let bytes = fs::read(file).map_err(|error| FabError::Io(file.clone(), error))?;
+            let function = file_function(&String::from_utf8_lossy(&bytes)).to_string();
+            let image = read_gerber(&bytes).map_err(|error| FabError::Io(file.clone(), std::io::Error::other(error)))?;
+            Ok((function, image))
+        })
+        .collect();
+    for file in read {
+        let (function, image) = file?;
         let slot = match function.as_str() {
             "Profile,NP" => {
                 let bounds = image.scene().bounds();

@@ -388,7 +388,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         document.focus_layer(&[], diff);
         y += tall + GAP;
     }
-    if clusters.len() > shown {
+    if options.crops > 0 && clusters.len() > shown {
         let more = format!("{} more changed areas are not pictured; --crops {} pictures all of them", clusters.len() - shown, clusters.len());
         sheet.page.text(LEFT, y as f32 + 32.0, 23.0, Face::Medium, sheet.look.muted, &more);
     }

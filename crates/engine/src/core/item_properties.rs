@@ -45,7 +45,7 @@ fn surroundings(design: &Design, doc: DocId, item: &Item) -> Surroundings {
             let board = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
             Surroundings::of_board(&board, Vec::new(), item.uuid())
         }
-        (_, item) => Surroundings::of_board(design.pcb(), design.net_class_names(), item.uuid()),
+        (_, item) => Surroundings::of_board(design.pcb(), Vec::new(), item.uuid()),
     }
 }
 

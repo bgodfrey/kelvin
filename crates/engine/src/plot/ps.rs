@@ -309,7 +309,11 @@ impl Plotter for PsPlotter {
                 let index = ((yy * pix_size.x + xx) * 4) as usize;
                 let pixel = &image.rgba[index..index + 4];
                 let (mut red, mut green, mut blue) = (i32::from(pixel[0]), i32::from(pixel[1]), i32::from(pixel[2]));
-                if image.has_alpha && pixel[3] < 0xFF {
+                if image.opacity < 1.0 {
+                    let alpha = image.opacity * if image.has_alpha { f64::from(pixel[3]) / 255.0 } else { 1.0 };
+                    let over_white = |value: i32| ki_round(f64::from(value) * alpha + 255.0 * (1.0 - alpha)) as i32;
+                    (red, green, blue) = (over_white(red), over_white(green), over_white(blue));
+                } else if image.has_alpha && pixel[3] < 0xFF {
                     let a = (1.0 - (f64::from(pixel[3]) / 255.0)) as f32;
                     red = ((red as f32 + a * 255.0) as i32) & 0xFF;
                     green = ((green as f32 + a * 255.0) as i32) & 0xFF;

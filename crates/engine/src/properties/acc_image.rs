@@ -41,7 +41,7 @@ impl Image {
     fn of_reference_image(image: &ReferenceImage) -> Image {
         let header = base64_decode(&image.data).and_then(|data| PngHeader::read(&data));
         let (width_px, height_px, ppi) =
-            header.map_or((0.0, 0.0, DEFAULT_PPI), |h| (f64::from(h.width), f64::from(h.height), f64::from(h.ppi)));
+            header.map_or((0.0, 0.0, DEFAULT_PPI), |h| (f64::from(h.width), f64::from(h.height), f64::from(image.ppi(&h))));
         Image { pos: image.pos, offset: image.transform_origin_offset, scale: image.scale, width_px, height_px, pixel_size_iu: PCB_MILS_1000 / ppi }
     }
 

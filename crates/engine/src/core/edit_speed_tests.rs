@@ -6,6 +6,7 @@ use serde_json::json;
 use super::design::{DocId, Item};
 use super::{Call, Engine};
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 
 const JETSON: &str = "jetson-agx-thor-baseboard";
@@ -67,6 +68,9 @@ fn edits(engine: &Engine) -> Vec<Step> {
         Step::Apply(call("item.delete", json!({ "ids": some_track }))),
         Step::Undo,
     ];
+    let third = |ids: Vec<Kiid>| ids.into_iter().rev().step_by(3).map(|id| id.to_string()).collect::<Vec<_>>();
+    let many = [third(pcb.tracks.iter().map(|t| t.uuid()).collect()), third(pcb.footprints.iter().map(|f| f.uuid).collect()), third(pcb.drawings.iter().map(|d| d.uuid()).collect())].concat();
+    steps.extend([Step::Apply(call("item.delete", json!({ "ids": many }))), Step::Undo, Step::Redo, Step::Undo, Step::Apply(call("board.delete_items", json!({ "all": true }))), Step::Undo]);
     if let Some(symbol) = symbol {
         steps.push(Step::Apply(call("item.move", json!({ "ids": [symbol], "dx": 1_270_000, "dy": 0 }))));
         steps.push(Step::Undo);

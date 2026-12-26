@@ -422,7 +422,7 @@ impl Parser<'_> {
             "variants" => self.parse_variants()?,
             "net" => self.parse_netinfo_item()?,
             "net_class" => self.parse_net_class(net_classes)?,
-            "gr_arc" | "gr_curve" | "gr_line" | "gr_poly" | "gr_circle" | "gr_rect" => {
+            "gr_arc" | "gr_curve" | "gr_ellipse" | "gr_ellipse_arc" | "gr_line" | "gr_poly" | "gr_circle" | "gr_rect" => {
                 let shape = self.parse_pcb_shape(None)?;
                 self.board_mut().drawings.push(Drawing::Shape(shape));
             }

@@ -11,6 +11,7 @@ use rune::{Cursor, El, col, el, icon, row, text};
 use rune_kit::glyphs;
 
 use super::chooser::{self, Chooser};
+use super::palette::{Group, Hit, Target};
 use super::{State, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -266,10 +267,12 @@ fn show_imported(s: &mut State, report: &ImportReport) {
     }
     let mut summary = format!("Imported {} as {} into the project library kelvin-parts.", report.number, report.mpn);
     if let Some(found) = &report.supply {
-        summary.push_str(&format!(" {}.", supply(found.stock, found.price)));
+        summary.push_str(&format!(" {} on {}.", supply(found.stock, found.price), found.read_on));
     }
-    if !report.verification.clean() {
-        summary.push_str(" The checkers report messages; open it in the editors before use.");
+    if report.verification.clean() {
+        summary.push_str(&format!(" Part check passed: {} pins, {} pads.", report.verification.pins, report.verification.pads));
+    } else {
+        summary.push_str(" The part check reports problems; open it in the editors before use.");
     }
     for note in &report.notes {
         summary.push_str(&format!(" {}", sentence(note)));
@@ -386,7 +389,7 @@ pub fn preview(s: &State, chooser: &Chooser, width: f32, height: f32) -> Option<
         _ => None,
     };
     let note = match stage {
-        Stage::Found(_) if part.is_some() => "Import the part to see its symbol, footprint and 3D model.",
+        Stage::Found(_) if part.is_some() => "Not checked yet. Import the part to check its pads and see its symbol, footprint and 3D model.",
         Stage::Failed(..) => "Nothing was written to the project.",
         _ => "An import adds the symbol, footprint and 3D model to the project library kelvin-parts.",
     };
@@ -403,6 +406,37 @@ pub fn preview(s: &State, chooser: &Chooser, width: f32, height: f32) -> Option<
         details = details.child(fact("Supply", format!("{}, {} part", supply(part.stock, part.price), if part.basic { "basic" } else { "extended" })));
     }
     Some(details)
+}
+
+pub fn palette_group(s: &State, prefix: Option<char>, query: &str) -> Option<Group> {
+    if s.doc.components.iter().any(|component| component.reference.eq_ignore_ascii_case(query)) {
+        return None;
+    }
+    let number = PartNumber::parse(query).ok().filter(|_| prefix.is_none() && query.len() > 2 && s.tour.is_none() && s.engine.is_some())?;
+    let label = format!("Add {number} from LCSC");
+    let hit = Hit { target: Target::Lcsc(number.to_string()), label, matched: Vec::new(), meta: String::new(), score: 0, disabled: None };
+    Some(Group { title: "Parts".to_owned(), hits: vec![hit] })
+}
+
+pub fn from_palette(s: &mut State, number: &str) {
+    if s.ui.view == super::View::Board {
+        chooser::open_footprints(s);
+    } else {
+        s.set_view(super::View::Schematic);
+        chooser::open(s, false);
+    }
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.filter = rune::TextEdit::new(number);
+    }
+    chooser::search_again(s);
+    if matches!(s.chooser.as_ref().and_then(|chooser| chooser.online.stage()), Some(Stage::Offered(Request::Import(_)))) {
+        activate(s, 0);
+    }
+}
+
+pub fn palette_scene(s: &mut State) {
+    s.ui.palette_open = true;
+    s.ui.query = rune::TextEdit::new("C900001");
 }
 
 pub fn waiting_scene(s: &mut State) {

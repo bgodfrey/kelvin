@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/create_scene.cpp (createItemsFromContainer, Reload,
 // insertHole, addPadsAndVias, load3DModels, getModelMaterial and addModels).
 
+use super::super::extruded::raytrace_triangles;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -784,10 +785,9 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         })
         .collect();
     builder.objects.objects.reserve(footprint_triangles.iter().map(Vec::len).sum());
-    for triangles in footprint_triangles {
-        for triangle in triangles {
-            builder.objects.add(triangle);
-        }
+    let extruded = (0..adapter.board.footprints.len()).flat_map(|index| raytrace_triangles(adapter, builder.materials, index));
+    for triangle in footprint_triangles.into_iter().flatten().chain(extruded) {
+        builder.objects.add(triangle);
     }
 }
 

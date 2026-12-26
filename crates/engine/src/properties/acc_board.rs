@@ -63,7 +63,7 @@ pub fn position(item: &ItemRef) -> Option<V2> {
 fn shape_position(shape: &crate::pcb::shape::EdaShape) -> V2 {
     use crate::pcb::shape::ShapeType;
     match shape.shape {
-        ShapeType::Arc => shape.arc_center,
+        ShapeType::Arc | ShapeType::EllipseArc => shape.arc_center,
         ShapeType::Poly => crate::pcb::shape::poly_set_vertices(&shape.poly).next().unwrap_or_default(),
         _ => shape.start,
     }

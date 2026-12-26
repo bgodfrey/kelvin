@@ -2,12 +2,14 @@
 // overrides of pcbnew/pad.cpp, pcbnew/pcb_track.cpp, pcbnew/pcb_shape.cpp, pcbnew/pcb_text.cpp, pcbnew/zone.cpp,
 // pcbnew/pcb_point.cpp and pcbnew/footprint.cpp, with FOOTPRINT::BuildCourtyardCaches.
 
+use std::borrow::Cow;
+
 use crate::pcb::board::indices;
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::corner_strategy::CornerStrategy;
-use crate::geom::shape::{ErrorLoc, Shape};
+use crate::geom::shape::{ErrorLoc, Shape, ShapeRef};
 use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::{ShapePolySet, Threads};
 use crate::geom::shape_segment::ShapeSegment;
@@ -455,19 +457,22 @@ impl ExprBoard<'_> {
 
     pub fn zone_fill_collides(&self, item: ItemId, layer: PcbLayerId, area_bbox: &Box2I, area_outline: &ShapePolySet) -> bool {
         let fill = self.zone_fill(item, layer);
-        for index in 0..fill.triangulated_poly_count() {
-            for tri in fill.triangulated_polygon(index as i32).tri_refs() {
-                let tri = crate::geom::shape::ShapeRef::Tri(tri);
-                if !tri.bbox(0).intersects(area_bbox) {
-                    continue;
-                }
-                let mut actual = 0;
-                if area_outline.collide_shape(tri, 0, Some(&mut actual), None) {
-                    return true;
-                }
-            }
+        let mut area = Cow::Borrowed(area_outline);
+        if !area.is_triangulation_up_to_date() {
+            area.to_mut().cache_triangulation_with(false, false, Threads::Caller);
         }
-        false
+        let area_triangles: Vec<(Box2I, ShapeRef)> = (0..area.triangulated_poly_count())
+            .flat_map(|index| area.triangulated_polygon(index as i32).tri_refs())
+            .map(|tri| (tri.bbox(1), ShapeRef::Tri(tri)))
+            .collect();
+        (0..fill.triangulated_poly_count()).flat_map(|index| fill.triangulated_polygon(index as i32).tri_refs()).any(|tri| {
+            let bbox = tri.bbox(0);
+            let tri = ShapeRef::Tri(tri);
+            bbox.intersects(area_bbox)
+                && area_triangles.iter().any(|(area_box, area_tri)| {
+                    area_box.intersects(&bbox) && tri.collide(area_tri, 0, Some(&mut 0), Some(&mut V2::default()))
+                })
+        })
     }
 
     pub fn zones_named(&self, pattern: &str) -> Vec<ItemId> {

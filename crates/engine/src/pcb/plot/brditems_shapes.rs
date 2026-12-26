@@ -22,7 +22,7 @@ use crate::plot::{FillT, PlotTextMode};
 
 use super::brditems::{metadata, BrdItemsPlotter};
 use super::brditems_text::poly_set;
-use super::stroke::stroke;
+use super::stroke::{stroke, stroke_ellipse};
 
 pub(crate) fn shape_solder_mask_expansion(shape: &Shape, board: &Board) -> i32 {
     let mut margin = shape.local_solder_mask_margin.unwrap_or(board.design.solder_mask_expansion);
@@ -207,6 +207,9 @@ impl BrdItemsPlotter<'_> {
         let md = metadata(format, &gbr_metadata);
         if matches!(line_style, LineStyle::Default | LineStyle::Solid) {
             match eda.shape {
+                _ if eda.shape != ShapeType::EllipseArc && (eda.has_line_endings() || board.kicad11.is_some()) && eda.open_body(thickness, board.design.max_error).is_some() => {
+                    self.plot_open_body(eda, thickness, md)
+                }
                 ShapeType::Segment => self.out.p().thick_segment(eda.start, eda.end, thickness, md),
                 ShapeType::Circle => {
                     if is_solid_fill {
@@ -229,6 +232,15 @@ impl BrdItemsPlotter<'_> {
                     }
                 }
                 ShapeType::Bezier => self.out.p().bezier_curve(eda.start, eda.bezier_c1, eda.bezier_c2, eda.end, 0, thickness),
+                ShapeType::Ellipse | ShapeType::EllipseArc => {
+                    let closed = eda.shape == ShapeType::Ellipse;
+                    let chain = ShapeLineChain::from_points(&eda.ellipse_points(board.design.max_error), closed);
+                    let fill_mode = if closed && is_solid_fill { FillT::FilledShape } else { FillT::NoFill };
+                    match self.out.gerber().filter(|_| closed) {
+                        Some(gerber) => gerber.plot_poly_as_region(&chain, fill_mode, thickness, Some(&gbr_metadata)),
+                        None => self.out.p().plot_poly_chain(&chain, fill_mode, thickness, md),
+                    }
+                }
                 ShapeType::Poly => {
                     if eda.is_poly_shape_valid() {
                         let orig_poly = poly_set(&eda.poly);
@@ -284,11 +296,15 @@ impl BrdItemsPlotter<'_> {
                     }
                 }
             }
+        } else if eda.is_ellipse() && !(eda.shape == ShapeType::EllipseArc && eda.has_line_endings()) {
+            let settings = self.out.p().render_settings().clone();
+            let out = &mut *self.out;
+            stroke_ellipse(&eda.ellipse, eda.shape == ShapeType::EllipseArc, line_style, eda.width(), &settings, &mut |a, b| out.p().thick_segment(a, b, thickness, md));
         } else {
             let shapes = if eda.shape == ShapeType::Bezier {
                 vec![GeomShape::LineChain(Box::new(ShapeLineChain::from_points(&eda.bezier_points(board.design.max_error), false)))]
             } else {
-                eda.make_effective_shapes(true, false, board.design.max_error)
+                eda.make_stroking_shapes(true, false, board.design.max_error)
             };
             let settings = self.out.p().render_settings().clone();
             let width = eda.width();
@@ -297,6 +313,7 @@ impl BrdItemsPlotter<'_> {
                 stroke(geom, line_style, width, &settings, &mut |a, b| out.p().thick_segment(a, b, thickness, md));
             }
         }
+        self.plot_line_endings(eda, thickness, md);
         if is_hatched_fill {
             let hatching = shape_hatching(board, shape, parent_fp);
             for index in 0..hatching.outline_count() {

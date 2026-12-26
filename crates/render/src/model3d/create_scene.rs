@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp.
 
+use super::extruded::{extruded_key, extruded_model};
 use crate::model3d::glm::at_height;
 use std::collections::BTreeMap;
 
@@ -381,6 +382,11 @@ pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMa
     }
     let material_mode = MaterialMode::from_setting(render.render_material_mode);
     for footprint in &adapter.board.footprints {
+        if adapter.is_footprint_shown(footprint)
+            && let Some(extruded) = extruded_model(adapter, footprint)
+        {
+            models.insert(extruded_key(footprint), Model3d::new(&extruded, material_mode));
+        }
         let origin = cache.origin(&adapter.board, footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
             let key = model_key(&adapter.board, footprint, &model.filename);

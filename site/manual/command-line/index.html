@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Kelvin CLI reference | PCB checks, exports and automation</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/command-line.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/command-line/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Look up Kelvin commands and flags for KiCad projects. Run DRC and ERC, export Gerbers, compare designs and script PCB workflows from a terminal." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -38,6 +38,31 @@
 kelvin pcb diff main board.kicad_pcb --format markdown
 kelvin sch diff v1.0 v1.1 schematic.kicad_sch -o changes.png</code></pre></div>
 <p>Pass <code>FILE</code> alone to compare <code>HEAD</code> with the saved file, <code>REV FILE</code> to compare a commit, branch, or tag with the saved file, or <code>REV1 REV2 FILE</code> to compare two revisions. Pass <code>-o OUT.png</code> to draw the document along with before-and-after crops of each changed area. Set <code>--format</code> to <code>text</code>, <code>markdown</code> (for pull request comments), or <code>json</code>. Pass <code>--exit-code</code> to exit with <code>1</code> when the versions differ.</p>
+<h3 id="pictures-on-pull-requests">Pictures on pull requests</h3>
+<p>This GitHub Action draws what a pull request changes on boards and schematics and keeps one comment up to date. Save it as <code>.github/workflows/board-diff.yml</code>:</p>
+<div class="term" data-name="YAML" data-copy><div class="term-head"><span>YAML</span></div><pre><code>name: Board pictures
+on: pull_request
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: board-pictures-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hridaya423/kelvin/.github/actions/board-diff@board-diff-v1</code></pre></div>
+<ul class="dots">
+<li><code>pull-requests: write</code> posts the comment.</li>
+<li><code>contents: write</code> shows the pictures inside the comment: they go to a branch of their own, <code>kelvin-board-pictures</code>, never to your other branches. You can delete that branch at any time; old comments then lose their pictures. With <code>contents: read</code>, the comment links to the pictures in the run instead.</li>
+<li>A pull request from a fork gets a read-only token, so the result goes to the job summary and the pictures stay with the run. Do not switch to <code>pull_request_target</code> to change that.</li>
+<li>It runs on Linux x86_64 runners, installs a software renderer (<code>mesa-vulkan-drivers</code>) if there is none, and downloads the latest Kelvin release, checked against the release&#39;s checksum. Set <code>with: version: 0.2.6</code> to stay on one release.</li>
+</ul>
 <h3 id="simulate">Simulate</h3>
 <div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin sch sim schematic.kicad_sch --signal 'V(/out)' --brief
 kelvin sim netlist filter.cir --signal 'V(out)' --analysis '.ac dec 100 10 1Meg' --brief</code></pre></div>
@@ -86,6 +111,7 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2</code></pre
 <ul class="dots">
 <li><code>kelvin parts search KEYWORDS</code> searches LCSC parts.</li>
 <li><code>kelvin parts import C12345</code> imports a part into the project library <code>kelvin-parts</code>. Adjust behavior with <code>--project DIR</code>, <code>--replace</code>, and <code>--refresh</code>.</li>
+<li><code>kelvin parts import part.zip</code> adds the symbol, footprint and 3D model of a part ZIP to the same library. Choose with <code>--part NAME</code> and <code>--footprint NAME</code>, rename with <code>--name NEW</code>, overwrite with <code>--replace</code>. In scripts: <code>kelvin.parts.importZip({file: &quot;part.zip&quot;})</code>.</li>
 <li><code>kelvin parts create-part --spec part.json</code> builds a part from dimensions.</li>
 <li><code>kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod]</code> checks local files and compares pin and pad numbers. It exits with <code>0</code> for clean checks, <code>5</code> for findings, <code>3</code> for unreadable input, and <code>1</code> for bad usage.</li>
 <li><code>kelvin lib</code> is a deprecated alias for <code>kelvin parts</code>.</li>
@@ -105,6 +131,8 @@ kelvin plugin run via-stitch --board board.kicad_pcb --param net=GND --param spa
 <tr><th scope="row"><code>kelvin ax</code></th><td>Prints project state for the project in the current folder</td></tr>
 <tr><th scope="row"><code>kelvin ax setup --print</code></th><td>Prints a <code>SKILL.md</code> and the MCP registration</td></tr>
 <tr><th scope="row"><code>kelvin ax setup --install CLIENT</code></th><td>Writes the MCP registration into an agent&#39;s configuration file</td></tr>
+<tr><th scope="row"><code>kelvin merge BASE OURS THEIRS -o OUT</code></th><td>Joins two people&#39;s changes to a board, schematic, symbol or footprint file. Exits <code>0</code> when joined and <code>1</code> when both changed the same items; <code>OUT</code> then holds your version of those. <code>--take ours</code> or <code>--take theirs</code> settles them</td></tr>
+<tr><th scope="row"><code>kelvin merge --install</code></th><td>Shows how it would make git use this in one repository, and does it with <code>--yes</code></td></tr>
 <tr><th scope="row"><code>kelvin api serve FILE</code></th><td>Serves KiCad&#39;s IPC API for one project</td></tr>
 </tbody></table></div>
 <p><code>kelvin mcp</code> accepts <code>--level read|design|project|all</code> and <code>--full-tools</code>. The stricter of <code>--level</code> and the <code>KELVIN_LEVEL</code> environment variable wins, and a <code>.kelvin/agent-level</code> file in the project can only lower the level. See <a href="/manual/ai/#an-outside-agent-over-mcp">An outside agent over MCP</a> for setup steps.</p>

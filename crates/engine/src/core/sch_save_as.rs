@@ -45,7 +45,7 @@ impl Engine {
             crate::atomic_file::write_text(&destination, &self.design.render(DocId::Screen(index))).map_err(|error| io(&destination, error))?;
             written.push(destination);
         }
-        written.extend(self.write_project_copy(&target.with_extension("kicad_pro"))?);
+        written.extend(self.write_project_copy(&target.with_extension("kicad_pro"), Some((&schematic.screens[root].file, &target)))?);
         Ok((written, kept))
     }
 }

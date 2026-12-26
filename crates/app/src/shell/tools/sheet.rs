@@ -109,6 +109,10 @@ fn description(s: &State, item: &SchItem) -> String {
             }
             ShapeKind::Poly => format!("Polyline, {} points", shape.points.len()),
             ShapeKind::Bezier => "Bezier Curve".to_string(),
+            ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+                let name = if shape.kind == ShapeKind::Ellipse { "Ellipse" } else { "Elliptical Arc" };
+                format!("{name}, {} x {}", units.message_text(f64::from(shape.ellipse.major)), units.message_text(f64::from(shape.ellipse.minor)))
+            }
         },
         SchItem::BusEntry(_) => "Bus to wire entry".to_string(),
         SchItem::Junction(_) => "Junction".to_string(),

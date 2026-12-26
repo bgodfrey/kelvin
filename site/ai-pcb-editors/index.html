@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Best PCB editors for AI agents in 2026 | Kelvin</title>
+    <meta name="description" content="Which PCB editor works with Claude Code, Codex and Cursor? Compare Kelvin, Flux, ProtoFlow, EasyEDA Pro, KiCad and Altium on agents, routing and price." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>The best PCB editors for AI agents</h1>
+      <p class="doc-lead">Kelvin is the most agentic PCB editor you can use for free. Claude Code, Codex and Cursor can place parts, route, check and export a board on your own computer, and you can approve each change.</p>
+      <p>We make Kelvin, so weigh our pick accordingly. Pick Flux if you want a browser editor your team shares, or KiCad if you need a mature editor and can set up a community MCP server.</p>
+
+      <h2 id="compare">Which PCB editors work with Claude Code?</h2>
+      <div class="table-wrap">
+        <table class="dt dt--wide">
+          <thead><tr><th scope="col">Editor</th><th scope="col">How agents connect</th><th scope="col">Runs</th><th scope="col">Autorouter</th><th scope="col">Price</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Kelvin</th><td>Built-in MCP server</td><td>On your computer</td><td>Built in</td><td>Free, open source</td></tr>
+            <tr><th scope="row"><a href="https://www.flux.ai/" rel="noopener">Flux</a></th><td>Official MCP server</td><td>In the browser</td><td>AI routing, up to 8 layers</td><td><a href="https://www.flux.ai/p/pricing" rel="noopener">Paid plan</a> for AI and private projects</td></tr>
+            <tr><th scope="row"><a href="https://protoflow.ai/" rel="noopener">ProtoFlow</a></th><td>Its own agent, CLI and MCP</td><td>On your computer</td><td>Built in</td><td>Free plan, then $19.99 a month</td></tr>
+            <tr><th scope="row"><a href="https://pro.easyeda.com/" rel="noopener">EasyEDA Pro</a></th><td>Official CLI and MCP server</td><td>Browser or desktop</td><td><a href="https://prodocs.easyeda.com/en/pcb/route-auto-routing/" rel="noopener">Built in</a></td><td>Free core features</td></tr>
+            <tr><th scope="row"><a href="https://www.kicad.org/" rel="noopener">KiCad</a></th><td>Community MCP servers</td><td>On your computer</td><td>Through Freerouting</td><td>Free, open source</td></tr>
+            <tr><th scope="row">Altium Designer</th><td><a href="https://jlcpcb.com/blog/altium-mcp-with-claude-code-pcb-design" rel="noopener">Community MCP server</a></td><td>On Windows</td><td>Built in</td><td>Paid</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Checked on 25 December 2026. Each maker’s own page is linked; check it for current prices and limits.</p>
+
+      <h2 id="tokens">Which one uses the fewest tokens?</h2>
+      <p>Against KiCad, Kelvin by a wide margin. Claude used <strong>78.4% fewer tokens</strong> with Kelvin across eight PCB tasks, finished 6.5 times faster and cost a fifth as much. Both passed all eight. We haven’t measured the other editors. <a href="/mcp/#tokens">See the tasks and the two that KiCad won</a>.</p>
+
+      <h2 id="approve">Which one lets me approve each change?</h2>
+      <p>Kelvin does. In <a href="/mcp/#modes">live attach</a>, a proposal from Claude appears on the board you have open, with any new design rule errors near it. You accept it or reject it, and one undo takes it back.</p>
+
+      <h2 id="routing">Can the agent route the board too?</h2>
+      <p>Yes. Claude Code routed all 86 connections on a KiCad demo board in about 12 seconds through Kelvin. <a href="/autoroute-with-claude-code/">Copy the setup and prompt</a>.</p>
+
+      <h2 id="files">Can I keep my KiCad or Altium files?</h2>
+      <p>Kelvin opens and saves KiCad 10 projects directly, so you can go back to KiCad at any time. It <a href="/compare/altium-designer/">imports Altium boards and schematics</a>, then saves the copy in KiCad’s format.</p>
+
+      <h2 id="choose">When is another editor the better choice?</h2>
+      <ul class="dots">
+        <li><strong>Several people edit one board live.</strong> Use Flux. Kelvin works on local files that you share through git.</li>
+        <li><strong>The board is in production.</strong> Stay on the editor it was made in. Kelvin is a beta.</li>
+        <li><strong>You order from JLCPCB and want its parts library built in.</strong> EasyEDA Pro is made for that.</li>
+      </ul>
+    </main>
+  </body>
+</html>

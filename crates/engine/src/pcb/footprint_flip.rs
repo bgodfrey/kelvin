@@ -5,6 +5,7 @@
 use crate::geom::V2;
 use crate::settings::layer_id;
 
+use super::extruded::ExtrusionLayer;
 use super::board::Board;
 use super::footprint::Footprint;
 use super::item::Drawing;
@@ -47,6 +48,9 @@ pub fn flip_eda_shape(shape: &mut EdaShape, centre: V2) {
             shape.end = mirror_y(shape.end, centre.y);
             shape.arc_center = mirror_y(shape.arc_center, centre.y);
             std::mem::swap(&mut shape.start, &mut shape.end);
+            if shape.has_line_endings() {
+                shape.endings.swap(0, 1);
+            }
         }
         ShapeType::Poly => {
             for chain in shape.poly.iter_mut().flatten() {
@@ -60,6 +64,10 @@ pub fn flip_eda_shape(shape: &mut EdaShape, centre: V2) {
             shape.end = mirror_y(shape.end, centre.y);
             shape.bezier_c1 = mirror_y(shape.bezier_c1, centre.y);
             shape.bezier_c2 = mirror_y(shape.bezier_c2, centre.y);
+        }
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            shape.ellipse.mirror(centre, false);
+            shape.update_ellipse_ends();
         }
     }
 }
@@ -208,6 +216,11 @@ pub fn flip_footprint(board: &Board, footprint: &mut Footprint) {
             }
             _ => {}
         }
+    }
+    if let Some(body) = &mut footprint.extruded
+        && let ExtrusionLayer::Layer(layer) = body.layer
+    {
+        body.layer = ExtrusionLayer::Layer(flip_layer(board, layer));
     }
     for point in &mut footprint.points {
         point.pos = mirror_y(point.pos, centre.y);

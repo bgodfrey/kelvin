@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (a single-track route of ROUTER_TOOL::MainLoop and
 // performRouting, as one call) on the board adapter of pcbnew/router/pns_kicad_iface.cpp.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -295,7 +296,21 @@ pub(super) fn added_copper(changes: &[BoardChange]) -> (f64, usize) {
     })
 }
 
-pub(super) fn apply(commit: &mut Commit, changes: Vec<BoardChange>) -> Result<(), CommandError> {
+pub(super) fn apply(commit: &mut Commit, mut changes: Vec<BoardChange>) -> Result<(), CommandError> {
+    let mut named = HashSet::new();
+    let mut removed = Vec::new();
+    changes.retain(|change| match change {
+        BoardChange::Add { item, .. } | BoardChange::Modify(item) => {
+            named.insert(item.uuid());
+            true
+        }
+        BoardChange::Remove(uuid) if !named.contains(uuid) => {
+            removed.push(*uuid);
+            false
+        }
+        BoardChange::Remove(_) | BoardChange::MoveFootprint { .. } => true,
+    });
+    commit.remove_many(DocId::Board, &removed)?;
     for change in changes {
         match change {
             BoardChange::Add { item, group } => {

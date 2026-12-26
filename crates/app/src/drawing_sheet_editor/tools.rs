@@ -578,10 +578,12 @@ pub fn cancel(s: &mut State) -> bool {
     true
 }
 
+pub fn undo_ends_gesture(s: &State) -> bool {
+    s.ds.as_ref().is_some_and(|ed| ed.tools.drag.is_some() || matches!(ed.tools.tool, Some(Tool::Draw { start: Some(_), .. } | Tool::Move { .. })))
+}
+
 pub fn undo_pending(s: &mut State) -> bool {
-    let tools = &editor(s).tools;
-    let pending = tools.drag.is_some() || matches!(tools.tool, Some(Tool::Draw { start: Some(_), .. } | Tool::Move { .. }));
-    pending && cancel(s)
+    undo_ends_gesture(s) && cancel(s)
 }
 
 fn selection_contains(s: &State, point: [f32; 2]) -> bool {

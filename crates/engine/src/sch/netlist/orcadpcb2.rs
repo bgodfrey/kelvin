@@ -23,7 +23,7 @@ impl Netlist<'_> {
                 }
                 out.push_str(&format!(" ( {}{} {footprint}", d.path_as_string(sheet), s.2.uuid));
                 out.push_str(&format!("  {}", self.reference(s, sheet)));
-                out.push_str(&format!(" {}\n", d.symbol_value(s.0, s.2, sheet).replace(' ', "_")));
+                out.push_str(&format!(" {}\n", self.value(s, sheet).replace(' ', "_")));
                 for pin in pins.iter().filter(|pin| !pin.num.is_empty()) {
                     out.push_str(&format!("  ( {:>4} {} )\n", pin.num, pin.net_name.replace(' ', "_")));
                 }

@@ -214,14 +214,12 @@ impl AltiumPcb<'_> {
             return Ok(None);
         };
         let klayer = self.get_kicad_layer(altium_layer);
-        Ok(zone.map(|zone| (zone, klayer)).filter(|target| klayer != UNDEFINED_LAYER && self.polygon_fills.contains_key(target)))
+        Ok(zone.map(|zone| (zone, klayer)).filter(|&(zone, klayer)| klayer != UNDEFINED_LAYER && self.board.zones[zone].layers.contains(klayer)))
     }
 
     fn add_to_polygon_fill(&mut self, target: (usize, PcbLayerId), shape: &Shape) {
-        if let Some(fill) = self.polygon_fills.get_mut(&target) {
-            shape.base.transform_shape_to_polygon(fill, 0, ARC_HIGH_DEF, ErrorLoc::Inside, false);
-            self.board.zones[target.0].is_filled = true;
-        }
+        shape.base.transform_shape_to_polygon(self.polygon_fills.entry(target).or_default(), 0, ARC_HIGH_DEF, ErrorLoc::Inside, false);
+        self.board.zones[target.0].is_filled = true;
     }
 
     pub(super) fn parse_arcs6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {

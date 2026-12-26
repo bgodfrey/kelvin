@@ -15,7 +15,7 @@ pub static PCB_SHAPE: Class = Class {
     ],
     replaced: &[("BOARD_CONNECTED_ITEM", "Layer")],
     masked: &[("EDA_SHAPE", "Fill Color"), ("EDA_SHAPE", "Line Color")],
-    avail_overrides: &[("BOARD_CONNECTED_ITEM", "Net", is_copper), ("BOARD_ITEM", "Position X", is_polygon), ("BOARD_ITEM", "Position Y", is_polygon), ("EDA_SHAPE", "Center X", is_circle), ("EDA_SHAPE", "Center Y", is_circle), ("EDA_SHAPE", "End X", is_not_circle), ("EDA_SHAPE", "End Y", is_not_circle), ("EDA_SHAPE", "Fill", is_not_bezier), ("EDA_SHAPE", "Radius", is_circle), ("EDA_SHAPE", "Start X", is_not_circle), ("EDA_SHAPE", "Start Y", is_not_circle)],
+    avail_overrides: &[("BOARD_CONNECTED_ITEM", "Net", is_copper), ("BOARD_ITEM", "Position X", is_polygon_or_ellipse), ("BOARD_ITEM", "Position Y", is_polygon_or_ellipse), ("EDA_SHAPE", "Center X", is_circle), ("EDA_SHAPE", "Center Y", is_circle), ("EDA_SHAPE", "End X", is_not_circle_or_ellipse), ("EDA_SHAPE", "End Y", is_not_circle_or_ellipse), ("EDA_SHAPE", "Fill", is_not_bezier_or_ellipse_arc), ("EDA_SHAPE", "Radius", is_circle), ("EDA_SHAPE", "Start X", is_not_circle_or_ellipse), ("EDA_SHAPE", "Start Y", is_not_circle_or_ellipse)],
     write_overrides: &[],
 };
 

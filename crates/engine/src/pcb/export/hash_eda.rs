@@ -70,6 +70,11 @@ fn write_shape_key(key: &mut String, shape: &Shape, footprint: Option<&Footprint
             ShapeType::Arc => push(relative(base.arc_mid())),
             ShapeType::Poly => poly_set_vertices(&base.poly).into_iter().map(relative).for_each(push),
             ShapeType::Bezier => [base.bezier_c1, base.bezier_c2].map(relative).into_iter().for_each(push),
+            ShapeType::Ellipse | ShapeType::EllipseArc => {
+                let e = base.ellipse;
+                push(relative(e.center));
+                let _ = write!(key, " {} {} {} {} {}", e.major, e.minor, e.rotation, e.start, e.end);
+            }
             _ => {}
         }
     }

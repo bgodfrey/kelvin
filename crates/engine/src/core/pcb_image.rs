@@ -56,5 +56,8 @@ pub(super) fn reference_image(bytes: &[u8], pos: V2, layer: PcbLayerId) -> Optio
         data: base64_encode(bytes),
         uuid: Kiid::random(),
         transform_origin_offset: Default::default(),
+        rotation: 0.0,
+        opacity: 1.0,
+        exact_ppi: false,
     })
 }

@@ -58,9 +58,9 @@ fn run_schematic(s: &mut State, edit: Edit) {
             let args = json!({ "ids": ids, "allow_rejustify": settings.autoplace_fields_allow_rejustify, "align_to_grid": settings.autoplace_fields_align_to_grid });
             s.run_command("item.autoplace_fields", args);
         }
-        Edit::EditReference => crate::dialogs::sch::field_properties::open_field(s, "Reference"),
-        Edit::EditValue => crate::dialogs::sch::field_properties::open_field(s, "Value"),
-        Edit::EditFootprint => crate::dialogs::sch::field_properties::open_field(s, "Footprint"),
+        Edit::EditReference => super::inplace::field(s, "Reference"),
+        Edit::EditValue => super::inplace::field(s, "Value"),
+        Edit::EditFootprint => super::inplace::field(s, "Footprint"),
         _ => {}
     }
 }

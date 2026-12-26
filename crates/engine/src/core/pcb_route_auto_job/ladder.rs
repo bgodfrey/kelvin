@@ -211,6 +211,9 @@ fn safer(plan: &Plan, base: &Board, inputs: &RouterInputs, first: &[BoardChange]
     if disturbs(plan, base, second) {
         return Err("the second attempt changes protected copper".into());
     }
+    if second.is_empty() {
+        return Err(Refusal::NoGain.words("second", "first one"));
+    }
     let mut kept = base.clone();
     apply_to_board(&mut kept, first);
     let mut tried = kept.clone();

@@ -186,6 +186,7 @@ fn shape_points(shape: &EdaShape, max_error: i32) -> Option<Vec<V2>> {
             Some(pts)
         }
         ShapeType::Bezier => Some(bezier_points(shape, max_error)),
+        ShapeType::EllipseArc => Some(shape.ellipse_points(max_error)),
         _ => None,
     }
 }
@@ -209,6 +210,7 @@ fn closed_loop(shape: &EdaShape, max_error: i32) -> Option<Vec<V2>> {
         }
         ShapeType::Rectangle if shape.corner_radius > 0 => Some(rounded_rect_outline(shape, max_error)),
         ShapeType::Rectangle => Some(rect_corners(shape).to_vec()),
+        ShapeType::Ellipse => Some(shape.ellipse_points(max_error)),
         _ => None,
     }
 }

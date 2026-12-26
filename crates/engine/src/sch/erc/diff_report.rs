@@ -22,6 +22,8 @@ fn shape_description(shape: &Shape) -> String {
         ShapeKind::Circle => format!("Circle, radius {}", mm(shape.radius())),
         ShapeKind::Rectangle => format!("Rectangle, width {} height {}", mm((shape.start.x - shape.end.x).abs()), mm((shape.start.y - shape.end.y).abs())),
         ShapeKind::Poly => format!("Polyline, {} points", shape.points.len()),
+        ShapeKind::Ellipse => format!("Ellipse, {} x {}", mm(shape.ellipse.major), mm(shape.ellipse.minor)),
+        ShapeKind::EllipseArc => format!("Elliptical Arc, {} x {}", mm(shape.ellipse.major), mm(shape.ellipse.minor)),
         ShapeKind::Bezier => {
             let points = bezier::cubic_points([shape.start, shape.bezier_c1, shape.bezier_c2, shape.end], ARC_LOW_DEF_IU);
             format!("Bezier Curve, {} points", points.len())

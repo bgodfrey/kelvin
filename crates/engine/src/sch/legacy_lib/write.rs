@@ -117,6 +117,7 @@ pub(super) fn save_symbol(out: &mut String, symbol: &LibSymbol, alias_names: &[&
                     ShapeKind::Circle => save_circle(out, shape),
                     ShapeKind::Poly => save_poly_line(out, shape),
                     ShapeKind::Rectangle => save_rectangle(out, shape),
+                    ShapeKind::Ellipse | ShapeKind::EllipseArc => {}
                 },
                 LibItem::TextBox(_) => {}
             }

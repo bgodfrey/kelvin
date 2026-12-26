@@ -17,7 +17,7 @@ impl Netlist<'_> {
                 if footprint.is_empty() {
                     footprint = "$noname".to_string();
                 }
-                let value = self.design.symbol_value(s.0, s.2, sheet).replace(' ', "_");
+                let value = self.value(s, sheet).replace(' ', "_");
                 out.push_str(&format!(".ADD_COM     {}     \"{value}\"     \"{footprint}\"\n", self.reference(s, sheet)));
             }
         }
@@ -29,7 +29,7 @@ impl Netlist<'_> {
 
     fn write_list_of_nets_cadstar(&self, out: &mut String) {
         let mut init_net_desc_line = String::new();
-        for (net_name, pins) in self.sorted_net_pins(|name| format!("\"{name}\""), |_| true) {
+        for (net_name, pins) in self.sorted_net_pins(|name| format!("\"{name}\""), |_| true, false) {
             let mut print_ter = 0;
             for (reference, pin) in pins.iter().filter(|(reference, _)| !reference.starts_with('#')) {
                 match print_ter {

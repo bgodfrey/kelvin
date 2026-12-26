@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Schematic editor | Symbols, wires and labels in Kelvin</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/schematic.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/schematic/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Build a schematic in Kelvin. Place symbols, connect wires and buses, label nets, annotate parts and run electrical rule checks." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -39,9 +39,12 @@
 <h2 id="edit">Edit</h2>
 <ul class="dots">
 <li><strong>Move and orient items:</strong> Press <code>M</code> to move the selection, or <code>G</code> to drag while keeping connections. Press <code>R</code> to rotate counterclockwise and <code>Shift+R</code> to rotate clockwise. Press <code>X</code> to mirror horizontally, <code>Y</code> to mirror vertically, and <code>Alt+S</code> to swap two symbols. Wires follow a symbol you move.</li>
-<li><strong>Edit fields and properties:</strong> Press <code>E</code> to open the selected item&#39;s properties dialog, or the <strong>Properties</strong> panel (<code>Alt+I</code>) for items that have no dialog. Press <code>U</code>, <code>V</code>, or <code>F</code> to edit the reference, value, or footprint directly, and press <code>O</code> to autoplace a symbol&#39;s fields.</li>
+<li><strong>Edit a reference, value or footprint:</strong> press <code>U</code>, <code>V</code> or <code>F</code>, or double-click the text. A small box opens on the drawing. <code>Enter</code> saves, <code>Escape</code> takes it back, <code>Tab</code> saves and moves to the next of the three. <strong>All properties</strong> (<code>Cmd+Enter</code>, <code>Ctrl+Enter</code> outside macOS) opens the full window, and <strong>Choose…</strong> picks a footprint.</li>
+<li><strong>Name a label:</strong> place a net, global or hierarchical label, type its name in the box and press <code>Enter</code>. It uses your last shape and style; <strong>All properties</strong> changes them.</li>
+<li><strong>Edit other properties:</strong> press <code>E</code> for the <strong>Properties</strong> panel (<code>Alt+I</code>), and press <code>O</code> to autoplace a symbol&#39;s fields.</li>
 <li><strong>Bulk edits and annotation:</strong> Open <strong>Tools &gt; Bulk Edit Symbol Fields...</strong> to edit every symbol&#39;s fields in one table, and open <strong>Tools &gt; Annotate Schematic...</strong> to number references.</li>
 <li><strong>Duplicate, select, and replace:</strong> Press <code>Ctrl+D</code> to duplicate the selection and <code>Insert</code> to repeat the last placed item. Press <code>Ctrl+4</code> to select the connection under the cursor, and press <code>Ctrl+Alt+F</code> for find and replace. Open the <strong>Selection Filter</strong> (<code>Alt+F</code>) to limit which item types a click selects.</li>
+<li><strong>Find similar symbols:</strong> Select one symbol, label or text, then press <code>Ctrl+Shift+I</code> (<code>Shift+Cmd+I</code> on macOS) or right-click and choose <strong>Find similar…</strong>. Choose what must match (value, footprint, library symbol, text) and press <strong>Select</strong>. It selects matches on the sheet in view and tells you how many are on other sheets; <strong>Edit Symbol Fields</strong> covers the whole project.</li>
 </ul>
 <h2 id="sheets">Sheets</h2>
 <p>The <strong>Sheets</strong> tree in the left sidebar lists the root sheet and its sub-sheets along with the number of items on each. Click any sheet in the tree to open it.</p>
@@ -59,6 +62,8 @@
 <li>To open the library entry for a symbol already on the sheet, select it and run <strong>Edit Library Symbol...</strong> (<code>Ctrl+Shift+E</code>).</li>
 <li>To change which symbol libraries are loaded, open <strong>Preferences &gt; Manage Symbol Libraries...</strong>.</li>
 <li>To import a part by LCSC number or from a datasheet, run <strong>Part Import</strong> from the command palette.</li>
+<li>Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library <code>kelvin-parts</code> and starts placing it. It asks before it replaces a different part.</li>
+<li>Type an LCSC number such as <code>C6186</code> in the command palette to add that part and place it. Stock and price show with the date they were read.</li>
 </ul>
 <h2 id="check-the-schematic">Check the schematic</h2>
 <p>Before moving to layout, run <strong>Inspect &gt; Electrical Rules Checker</strong> or click <strong>Run ERC</strong> in the <strong>Checks</strong> panel. Use <strong>Next Marker</strong> and <strong>Previous Marker</strong> in the <strong>Inspect</strong> menu to step through findings. See <a href="/manual/checks/">Checks</a>.</p>

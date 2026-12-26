@@ -97,6 +97,7 @@ fn geometry_differs(a: &EdaShape, b: &EdaShape) -> bool {
         }
         ShapeType::Bezier => differs_pt(a.start, b.start) || differs_pt(a.end, b.end) || differs_pt(a.bezier_c1, b.bezier_c1) || differs_pt(a.bezier_c2, b.bezier_c2),
         ShapeType::Poly => polygons_differ(a, b),
+        ShapeType::Ellipse | ShapeType::EllipseArc => a.ellipse != b.ellipse,
     }
 }
 

@@ -407,7 +407,8 @@ pub fn item_bbox(item: &SchItem, linked: bool, ctx: &PlotContext) -> Box2I {
         SchItem::Bitmap(bitmap) => {
             let size = crate::drawing_sheet::PngHeader::read(&bitmap.data).map_or(V2L::new(0, 0), |header| {
                 let factor = f64::from(1000 * MILS) / f64::from(bitmap.ppi) * bitmap.scale;
-                V2L::new(ki_round(f64::from(header.width) * factor) as i64, ki_round(f64::from(header.height) * factor) as i64)
+                let (width, height) = crate::pcb::image::bounding_size(f64::from(header.width) * factor, f64::from(header.height) * factor, bitmap.rotation);
+                V2L::new(ki_round(width) as i64, ki_round(height) as i64)
             });
             Box2I::by_center(bitmap.position, size)
         }

@@ -166,7 +166,7 @@ fn a_sub_sheet_that_is_missing_is_created_and_saved_as_usual() {
 }
 
 #[test]
-fn save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_leaves_it() {
+fn save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_leaves_it_and_its_project_opens_the_new_sheet() {
     let project = Project::new("save-as", bad_sheet().as_bytes());
     let engine = project.open();
     let before = project.read("sub.kicad_sch");
@@ -177,11 +177,15 @@ fn save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_le
     let copied = String::from_utf8(project.read("copy/sub.kicad_sch")).unwrap();
     assert!(copied.contains("\"KEEP\"") && !copied.contains("\"LOST\""), "{copied}");
 
+    fs::write(project.dir.join("t.kicad_pro"), r#"{"meta": {"version": 3}, "schematic": {"top_level_sheets": [{"uuid": "00000000-0000-0000-0000-000000000000", "filename": "copy/../t.kicad_sch", "name": "t"}]}}"#).unwrap();
+    let engine = Engine::open(&project.dir.join("t.kicad_pro")).unwrap();
     let (written, kept) = engine.save_schematic_copy(&project.dir.join("renamed")).unwrap();
     assert!(kept.len() == 1 && kept[0].contains("sub.kicad_sch"), "{kept:?}");
     assert!(!written.iter().any(|path| path.ends_with("sub.kicad_sch")), "{written:?}");
     assert!(written.iter().any(|path| path.ends_with("renamed.kicad_sch")), "{written:?}");
     assert_eq!(project.read("sub.kicad_sch"), before);
+    let renamed = Engine::open(&project.dir.join("renamed.kicad_pro")).unwrap();
+    assert_eq!(renamed.design().file(DocId::Screen(0)), project.dir.join("renamed.kicad_sch"), "the project beside the file opens the new sheet");
 
     let (written, kept) = engine.save_schematic_copy(&project.dir.join("sub")).unwrap();
     assert!(!kept.is_empty());

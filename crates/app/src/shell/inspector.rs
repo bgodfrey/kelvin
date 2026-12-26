@@ -35,7 +35,8 @@ pub const WIDTH: f32 = 272.0;
 const NAME_WIDTH: f32 = 76.0;
 const SWATCH: f32 = 12.0;
 const SWITCH_W: f32 = 26.0;
-const FIELD: &str = "inspector-field";
+pub(crate) const FIELD: &str = "inspector-field";
+pub(in crate::shell) const LIST: &str = "inspector-list";
 
 pub fn row_key(name: &str) -> String {
     format!("prop-{name}")
@@ -45,8 +46,12 @@ pub fn cell_key(name: &str) -> String {
     format!("prop-cell-{name}")
 }
 
+fn one_line(t: &str) -> String {
+    t.replace('\n', " ")
+}
+
 fn plain(t: &str, ink: Color) -> El {
-    text(t).font(ty::LABEL).color(ink).truncate().help_when_truncated(t)
+    text(one_line(t)).font(ty::LABEL).color(ink).truncate().help_when_truncated(t)
 }
 
 fn quiet(t: &str, help: &str, c: &Colors) -> El {
@@ -113,6 +118,9 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
 }
 
 fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if matches!(&ev.key, Key::Text(t) if t == "e") && s.ui.inspect.field.text == s.ui.inspect.original && super::tools::inplace::pressed_again(s, tx) {
+        return true;
+    }
     match ev.key {
         Key::Enter => {
             if s.commit_edit(tx) {
@@ -317,12 +325,20 @@ fn entry_row(s: &State, i: usize) -> El {
     }
 }
 
+impl State {
+    pub(in crate::shell) fn show_inspector(&mut self) {
+        self.ui.panels = true;
+        self.ui.inspector_open = true;
+        self.vcs.open = false;
+    }
+}
+
 fn title(s: &State, sel: &Selection, c: &Colors) -> El {
     super::parts::header_bar(
         c,
         col().min_w(0.0)
             .shrink()
-            .child(row().gap(8.0).items_center().child(Cut::Middle.text(super::net_name::display_net(&sel.reference)).font(ty::BODY_STRONG).color(c.ink)).child(text(&sel.kind).font(ty::LABEL).color(c.ink_muted)))
+            .child(row().gap(8.0).items_center().child(Cut::Middle.text(one_line(&super::net_name::display_net(&sel.reference))).font(ty::BODY_STRONG).color(c.ink)).child(text(&sel.kind).font(ty::LABEL).color(c.ink_muted)))
             .children((!sel.value.is_empty()).then(|| Cut::Middle.text(&sel.value).font(ty::LABEL).color(c.ink_muted))),
         icon_button(c, "inspector-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
             .label("Hide Inspector")
@@ -479,9 +495,9 @@ fn list_scroll(s: &State, sel: &Selection, tail: Vec<El>) -> El {
     let count = entries(s, sel).count();
     let rows = col().key("inspector-rows").growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, entry_key, entry_row);
     let hidden = sel.groups.iter().flat_map(|group| &group.props).any(optional_empty);
-    col().key("inspector-list").px(space::ROW_PAD).pb(space::ROW_PAD).grow(1.0).min_h(0.0)
+    col().key(LIST).px(space::ROW_PAD).pb(space::ROW_PAD).grow(1.0).min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(space::FIELD_H)
-        .children(super::crosstalk::section(s)).children(members::list(s, sel)).children(hidden.then(|| empty_fields(s))).children((count > 0).then_some(rows)).children(tail)
+        .children(super::similar::section(s)).children(super::signals::section(s)).children(super::crosstalk::section(s)).children(members::list(s, sel)).children(hidden.then(|| empty_fields(s))).children((count > 0).then_some(rows)).children(tail)
 }
 
 fn actions_block(s: &State, sel: &Selection, c: &Colors) -> Option<El> {

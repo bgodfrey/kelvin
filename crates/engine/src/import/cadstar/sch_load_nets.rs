@@ -62,7 +62,7 @@ impl SchLoad<'_> {
                     }
                     continue;
                 };
-                let line = Line {
+                let line = Line { endings: Default::default(),
                     layer: LineLayer::Bus,
                     start: self.l.get_kicad_point(prev.end.v2()),
                     end: self.l.get_kicad_point(cur.end.v2()),
@@ -273,7 +273,7 @@ impl SchLoad<'_> {
             }
             let screen = self.sheet_map.get(&conn.layer_id).ok_or_else(missing_key)?.screen;
             let width = if conn.connection_line_code.is_empty() { 0 } else { self.l.get_line_thickness(&conn.connection_line_code) };
-            let wire = Line { layer: LineLayer::Wire, start: last, end: pt, stroke: Stroke::new(width, LineStyle::Default), uuid: Kiid::random() };
+            let wire = Line { endings: Default::default(), layer: LineLayer::Wire, start: last, end: pt, stroke: Stroke::new(width, LineStyle::Default), uuid: Kiid::random() };
             self.push_item(screen, SchItem::Line(wire));
             last_wire = Some((last, pt));
         }

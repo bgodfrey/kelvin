@@ -3,7 +3,9 @@
 use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::eda_angle::{EdaAngle, ANGLE_45};
 use crate::geom::roundrect::RoundRect;
+use crate::font::bezier::cubic_points;
 use crate::geom::shape::{ErrorLoc, ARC_LOW_DEF};
+use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
@@ -26,9 +28,11 @@ impl EdaShape {
     }
 
     pub fn hatching(&self, knockouts: &ShapePolySet, max_error: i32) -> ShapePolySet {
+        self.hatching_sized(self.width(), self.hatch_line_spacing(), false, knockouts, max_error)
+    }
+
+    pub fn hatching_sized(&self, line_width: i32, mut spacing: i32, curves: bool, knockouts: &ShapePolySet, max_error: i32) -> ShapePolySet {
         let mut hatching = ShapePolySet::new();
-        let line_width = self.width();
-        let mut spacing = self.hatch_line_spacing();
         let slopes: &[f64] = match self.fill {
             FillType::CrossHatch => &[1.0, -1.0],
             FillType::Hatch => &[-1.0],
@@ -40,7 +44,31 @@ impl EdaShape {
         }
         let mut shape_buffer = ShapePolySet::new();
         match self.shape {
-            ShapeType::Arc | ShapeType::Segment | ShapeType::Bezier => return hatching,
+            ShapeType::Segment => return hatching,
+            ShapeType::Arc | ShapeType::Bezier | ShapeType::EllipseArc if !curves => return hatching,
+            ShapeType::Arc => {
+                let mut chain = ShapeArc::new(self.start, self.arc_mid(), self.end, 0).convert_to_polyline(max_error, None);
+                chain.append(self.center(), false);
+                chain.set_closed(true);
+                shape_buffer.add_outline(&chain);
+            }
+            ShapeType::Bezier | ShapeType::EllipseArc => {
+                let points = if self.shape == ShapeType::Bezier {
+                    cubic_points([self.start, self.bezier_c1, self.bezier_c2, self.end], max_error)
+                } else {
+                    self.ellipse_points(max_error)
+                };
+                if points.len() < 3 {
+                    return hatching;
+                }
+                shape_buffer.add_outline(&ShapeLineChain::from_points(&points, true));
+            }
+            ShapeType::Ellipse => {
+                shape_buffer.new_outline();
+                for point in self.ellipse_points(max_error) {
+                    shape_buffer.append(point, -1, -1);
+                }
+            }
             ShapeType::Rectangle => {
                 let (w, h) = (self.end.x - self.start.x, self.end.y - self.start.y);
                 RoundRect::new(ShapeRect::from_pos_size(self.start, w, h), self.corner_radius, false).transform_to_polygon(&mut shape_buffer, max_error);

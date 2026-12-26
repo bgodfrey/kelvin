@@ -87,6 +87,8 @@ pub struct PdfPlotter {
     pub(super) hyperlink_menu_handles: BTreeMap<i32, (UserBox, Vec<String>)>,
     pub(super) bookmarks_in_page: BTreeMap<Vec<u16>, (String, Vec<(Box2I, String)>)>,
     pub(super) image_handles: BTreeMap<i32, PlotImage>,
+    pub(super) alpha_states: BTreeMap<u64, i32>,
+    pub(super) alpha_dict_handle: Option<i32>,
     pub(super) outline_nodes: Vec<OutlineNode>,
     pub(super) total_outline_nodes: i32,
     pub(super) stroke_fonts: PdfStrokeFontManager,
@@ -233,6 +235,8 @@ impl PdfPlotter {
             hyperlink_menu_handles: BTreeMap::new(),
             bookmarks_in_page: BTreeMap::new(),
             image_handles: BTreeMap::new(),
+            alpha_states: BTreeMap::new(),
+            alpha_dict_handle: None,
             recording: None,
             outline_nodes: Vec::new(),
             total_outline_nodes: 0,
@@ -584,8 +588,24 @@ impl Plotter for PdfPlotter {
                 handle
             }
         };
+        let mut state = String::new();
+        if image.opacity < 1.0 {
+            if self.alpha_dict_handle.is_none() {
+                self.alpha_dict_handle = Some(self.alloc_pdf_object());
+            }
+            let bits = image.opacity.to_bits();
+            let handle = match self.alpha_states.get(&bits) {
+                Some(&handle) => handle,
+                None => {
+                    let handle = self.alloc_pdf_object();
+                    self.alpha_states.insert(bits, handle);
+                    handle
+                }
+            };
+            state = format!("/GS{handle} gs\n");
+        }
         let line = format!(
-            "q {} 0 0 {} {} {} cm\n/Im{} Do\nQ\n",
+            "q {} 0 0 {} {} {} cm\n{state}/Im{} Do\nQ\n",
             encode_double(self.base.user_to_device_size(draw_size.x)),
             encode_double(self.base.user_to_device_size(draw_size.y)),
             encode_double(dev_start.x),

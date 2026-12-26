@@ -49,18 +49,18 @@ pub struct Xray {
 
 impl Xray {
     pub fn build(board: &Board, setup: &Setup, stop: &Stop) -> Result<Xray, XrayError> {
-        Xray::make(board, setup, stop, None)
+        Xray::make(board, setup, stop, None, &mut Shapes::default())
     }
 
     pub fn rebuild(&self, board: &Board, setup: &Setup, stop: &Stop) -> Result<Xray, XrayError> {
-        Xray::make(board, setup, stop, Some(self))
+        Xray::make(board, setup, stop, Some(self), &mut Shapes::default())
     }
 
-    fn make(board: &Board, setup: &Setup, stop: &Stop, earlier: Option<&Xray>) -> Result<Xray, XrayError> {
+    fn make(board: &Board, setup: &Setup, stop: &Stop, earlier: Option<&Xray>, shapes: &mut Shapes) -> Result<Xray, XrayError> {
         let network = Network::build(board, setup, stop, earlier.map(|xray| &xray.network))?;
         let started = Instant::now();
         let celsius = setup.copper.temperature_c;
-        let factored = network.factor(&|_, _| celsius, stop, earlier.map(|xray| &xray.factored), &mut Shapes::default())?;
+        let factored = network.factor(&|_, _| celsius, stop, earlier.map(|xray| &xray.factored), shapes)?;
         let probed = earlier.filter(|xray| xray.network.setup == *setup).map(|xray| xray.probed().clone()).unwrap_or_default();
         Ok(Xray { board: board.clone(), network, factored, factor_seconds: started.elapsed().as_secs_f64(), stop: stop.clone(), probed: Mutex::new(probed) })
     }
@@ -132,17 +132,27 @@ impl Xray {
     }
 
     pub fn heat(&self, options: &ThermalOptions) -> Result<ThermalResult, XrayError> {
-        heat_on(&self.network, &self.board, options, &self.stop)
+        let cold = self.solved_at(options.ambient_c).then(|| self.solve()).transpose()?;
+        self.heat_from(options, cold, &mut Shapes::default())
+    }
+
+    pub(super) fn solved_at(&self, celsius: f64) -> bool {
+        celsius.to_bits() == self.network.setup.copper.temperature_c.to_bits()
+    }
+
+    pub(super) fn heat_from(&self, options: &ThermalOptions, cold: Option<DcResult>, shapes: &mut Shapes) -> Result<ThermalResult, XrayError> {
+        heat_on(&self.network, &self.board, options, &self.stop, cold, shapes)
     }
 
     pub fn report(&self, heat: Option<&ThermalOptions>) -> Result<Report, XrayError> {
-        report_on(self, heat)
+        report_on(self, heat, &mut Shapes::default())
     }
 }
 
 pub fn analyze(board: &Board, setup: &Setup, heat: Option<&ThermalOptions>) -> Result<Report, XrayError> {
-    let mut report = match Xray::build(board, setup, &Stop::default()) {
-        Ok(xray) => xray.report(heat)?,
+    let mut shapes = Shapes::default();
+    let mut report = match Xray::make(board, setup, &Stop::default(), None, &mut shapes) {
+        Ok(xray) => report_on(&xray, heat, &mut shapes)?,
         Err(XrayError::NoSupply) => Report { missing: setup.questions.iter().map(|question| question.text.clone()).collect(), ..Report::default() },
         Err(error) => return Err(error),
     };

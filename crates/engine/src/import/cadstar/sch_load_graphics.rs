@@ -106,7 +106,7 @@ impl SchLoad<'_> {
             let transformed_start_point = point_transform(prev.end.v2());
             let transformed_end_point = point_transform(cur.end.v2());
             let item = if cur.type_ == VertexType::Point {
-                SchItem::Line(Line {
+                SchItem::Line(Line { endings: Default::default(),
                     layer: LineLayer::Notes,
                     start: transformed_start_point,
                     end: transformed_end_point,

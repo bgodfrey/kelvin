@@ -437,13 +437,13 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     if let [id] = shown.as_slice()
         && let Some((_, name)) = lone_field(s, *id)
     {
-        crate::dialogs::sch::field_properties::open_field(s, &name);
+        super::inplace::field(s, &name);
         return;
     }
     if let [id] = shown.as_slice()
         && let Some(name) = field_at(s, *id, world(s, point))
     {
-        crate::dialogs::sch::field_properties::open_field(s, &name);
+        super::inplace::field(s, &name);
         return;
     }
     let sheet = match (shown.as_slice(), &s.sheets, s.schematic()) {

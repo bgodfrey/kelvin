@@ -33,6 +33,7 @@ pub fn approximate_line_chain_with_arcs(src: &ShapeLineChain) -> ShapeLineChain 
     let count = src.point_count();
     let mut dst = ShapeLineChain::new();
     let mut j_end_idx = count - 3;
+    let mut checked = false;
     let mut i = 0;
     while i < count {
         let first = i - 3;
@@ -104,7 +105,14 @@ pub fn approximate_line_chain_with_arcs(src: &ShapeLineChain) -> ShapeLineChain 
                 test_chain.append_arc(&arc);
                 test_chain.append_chain(&src.slice(last, last.max(count - 3)));
                 test_chain.set_closed(src.is_closed());
-                if test_chain.self_intersecting_with_arcs().is_none() {
+                let added = dst.arc_count();
+                let intersects = if checked && last <= count - 3 && test_chain.arc_count() > added {
+                    test_chain.arc_intersects_rest(added)
+                } else {
+                    test_chain.self_intersecting_with_arcs().is_some()
+                };
+                if !intersects {
+                    checked = true;
                     dst.append_arc(&arc);
                     i = last + 3;
                 } else {

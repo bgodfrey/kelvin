@@ -3,10 +3,9 @@ mod chord;
 mod dispatch;
 mod import;
 mod lookup;
-mod scope;
+mod scope; pub(super) mod sets;
 pub(super) mod differs;
-mod platform;
-pub mod editor;
+mod platform; pub mod editor;
 use std::collections::HashMap;
 use kelvin_engine::action::{BoundAction, find_action};
 use rune::{KeyPlatform, Keybind};
@@ -155,7 +154,7 @@ pub enum Action {
     StopAgent,
     KeepAgentRun,
     UndoAgentRun,
-    SwitchKeymap,
+    SwitchKeymap, PreviousKeymap,
     RunDrc,
     InspectClearance,
     InspectConstraints,
@@ -192,7 +191,7 @@ pub enum Action {
     SelectOnSchematic,
     SelectOnPcb,
     BoardEdit(Edit),
-    SelectSameSheet,
+    SelectSameSheet, FindSimilar,
     DeselectNet,
     SelectUnconnected,
     GrabUnconnected,
@@ -374,7 +373,7 @@ pub enum Action {
     ExportVrml,
     GenerateGerbers,
     GenerateDrill,
-    GeneratePosition,
+    GeneratePosition, ExportAllVersions,
     GenerateD356,
     GenerateReport,
     GeneratePcbBom,
@@ -387,8 +386,7 @@ pub enum Action {
     Plot,
     Print,
     ImportNonKicadSchematic,
-    OpenNonKicadBoard,
-    GenerateBom,
+    OpenNonKicadBoard, ConvertOldProjects, CheckOldFactoryFiles, GenerateBom,
     ExportNetlist,
     GenerateBomLegacy,
     SchShowHiddenPins,
@@ -659,7 +657,7 @@ pub enum Action {
     WorkLikeKicad,
     WorkLikeKelvin,
     Command(&'static str),
-    Focus(super::lens::Lens), ToggleXray, Crosstalk,
+    Focus(super::lens::Lens), ToggleXray, Crosstalk, CompareVersions,
 }
 
 struct Row(Action, &'static str, &'static str, &'static str, Scope, &'static str);
@@ -675,7 +673,7 @@ const ROWS: &[Row] = &[
     Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Board, "mod+g"),
     Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Sheet, "mod+g"),
     Row(Action::ShowAllBoardLayers, "kelvin.Shell.showAllBoardLayers", "Show all layers", "View", Scope::Board, ""),
-    Row(Action::ToggleXray, "kelvin.View.xray", "X-ray: where the board loses voltage", "View", Scope::Board, ""), Row(Action::Crosstalk, "kelvin.Inspect.crosstalk", "Crosstalk between two selected traces", "Inspect", Scope::Board, ""), Row(Action::Focus(super::lens::Lens::PowerRails), "kelvin.Focus.powerRails", "Focus power rails", "View", Scope::Board, ""),
+    Row(Action::CompareVersions, "kelvin.View.compareVersions", "Compare versions", "View", Scope::Everywhere, ""), Row(Action::ToggleXray, "kelvin.View.xray", "X-ray: where the board loses voltage", "View", Scope::Board, ""), Row(Action::Crosstalk, "kelvin.Inspect.crosstalk", "Crosstalk between two selected traces", "Inspect", Scope::Board, ""), Row(Action::Focus(super::lens::Lens::PowerRails), "kelvin.Focus.powerRails", "Focus power rails", "View", Scope::Board, ""),
     Row(Action::Focus(super::lens::Lens::HighSpeedPairs), "kelvin.Focus.highSpeedPairs", "Focus high-speed pairs", "View", Scope::Board, ""),
     Row(Action::Focus(super::lens::Lens::UnroutedNets), "kelvin.Focus.unroutedNets", "Focus unrouted nets", "View", Scope::Board, ""),
     Row(Action::Focus(super::lens::Lens::Missing3dModels), "kelvin.Focus.missing3dModels", "Focus missing 3D models", "View", Scope::Board, ""),
@@ -960,7 +958,7 @@ const ROWS: &[Row] = &[
     Row(Action::StopAgent, "kelvin.Agent.stop", "Stop the agent", "Agent", Scope::Everywhere, "mod+period"),
     Row(Action::KeepAgentRun, "kelvin.Agent.keepRun", "Keep the agent's run", "Agent", Scope::Everywhere, "mod+shift+enter"),
     Row(Action::UndoAgentRun, "kelvin.Agent.undoRun", "Undo the agent's run", "Agent", Scope::Everywhere, "mod+shift+backspace"),
-    Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
+    Row(Action::PreviousKeymap, "kelvin.Shell.previousKeymap", "Go back to the previous shortcut set", "General", Scope::Everywhere, ""), Row(Action::SwitchKeymap, "kelvin.Shell.keymap", "Switch between Kelvin and KiCad keys", "General", Scope::Everywhere, "alt+k"),
     Row(Action::RunDrc, "pcbnew.DRCTool.runDRC", "", "Inspect", Scope::Everywhere, ""),
     Row(Action::InspectClearance, "pcbnew.InspectionTool.InspectClearance", "", "Inspect", Scope::Board, ""),
     Row(Action::InspectConstraints, "pcbnew.InspectionTool.InspectConstraints", "", "Inspect", Scope::Board, ""),
@@ -1000,7 +998,7 @@ const ROWS: &[Row] = &[
     Row(Action::SelectNode, "eeschema.InteractiveSelection.SelectNode", "", "Select", Scope::Schematic, "alt+3"),
     Row(Action::RepeatItem, "eeschema.InteractiveEdit.repeatDrawItem", "", "Edit", Scope::Schematic, "insert"),
     Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
-    Row(Action::SelectSameSheet, "pcbnew.InteractiveSelection.SelectSameSheet", "", "Select", Scope::Board, ""),
+    Row(Action::SelectSameSheet, "pcbnew.InteractiveSelection.SelectSameSheet", "", "Select", Scope::Board, ""), Row(Action::FindSimilar, "kelvin.Select.similar", "Find similar", "Select", Scope::Board, "mod+shift+i"), Row(Action::FindSimilar, "kelvin.Select.similar", "Find similar", "Select", Scope::Schematic, "mod+shift+i"),
     Row(Action::DeselectNet, "pcbnew.InteractiveSelection.DeselectNet", "", "Select", Scope::Board, ""),
     Row(Action::SelectUnconnected, "pcbnew.InteractiveSelection.SelectUnconnected", "", "Select", Scope::Board, "o"),
     Row(Action::GrabUnconnected, "pcbnew.InteractiveSelection.GrabUnconnected", "", "Select", Scope::Board, "shift+o"),
@@ -1242,7 +1240,7 @@ const ROWS: &[Row] = &[
     Row(Action::GeneratePcbBom, "pcbnew.EditorControl.generateBOM", "", "Export", Scope::Board, ""),
     Row(Action::ExportGencad, "pcbnew.EditorControl.exportGenCAD", "", "Export", Scope::Board, ""),
     Row(Action::ExportCmp, "pcbnew.EditorControl.exportFootprintAssociations", "", "Export", Scope::Board, ""),
-    Row(Action::GeneratePosition, "pcbnew.EditorControl.generatePosFile", "", "Export", Scope::Board, ""),
+    Row(Action::GeneratePosition, "pcbnew.EditorControl.generatePosFile", "", "Export", Scope::Board, ""), Row(Action::ExportAllVersions, "kelvin.Export.allVersions", "Factory files for all versions", "Export", Scope::Board, ""),
     Row(Action::ExportIpc2581, "pcbnew.EditorControl.generateIPC2581File", "", "Export", Scope::Board, ""),
     Row(Action::ExportOdb, "pcbnew.EditorControl.generateODBPPFile", "", "Export", Scope::Board, ""),
     Row(Action::ExportStep, "pcbnew.EditorControl.exportSTEP", "", "Export", Scope::Board, ""),
@@ -1254,6 +1252,7 @@ const ROWS: &[Row] = &[
     Row(Action::GenerateBomLegacy, "eeschema.EditorControl.generateBOMLegacy", "", "Tools", Scope::Schematic, ""),
     Row(Action::ImportNonKicadSchematic, "eeschema.EditorControl.importNonKicadSchematic", "", "File", Scope::Schematic, ""),
     Row(Action::OpenNonKicadBoard, "pcbnew.EditorControl.openNonKicadBoard", "", "File", Scope::Board, ""),
+    Row(Action::ConvertOldProjects, "kelvin.Shell.convertOldProjects", "Convert Old Projects\u{2026}", "File", Scope::Everywhere, ""), Row(Action::CheckOldFactoryFiles, "kelvin.Shell.checkOldFactoryFiles", "Check Against Old Factory Files\u{2026}", "File", Scope::Board, ""),
     Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
@@ -1437,6 +1436,7 @@ pub struct Keymap {
     pub binds: Vec<Binding>,
     user: Vec<BoundAction<'static>>,
     by_chord: HashMap<String, Vec<KeyHit>>,
+    pub pending: Option<rune::Chord>, pub previous: Option<Preset>,
 }
 #[cfg(test)]
 mod tests;

@@ -324,7 +324,7 @@ impl<'a> SchReader<'a> {
 
     fn load_bitmap(&mut self) -> R<Bitmap> {
         let mut bitmap =
-            Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO };
+            Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO, rotation: 0.0, opacity: 1.0 };
         while let Some(line) = self.reader.read_line() {
             if let Some(rest) = str_compare("Pos", line) {
                 let (x, rest) = parse_int(&self.reader, rest)?;
@@ -441,7 +441,7 @@ impl<'a> SchReader<'a> {
             }
         }
         let (start, end) = self.read_points()?;
-        Ok(Line { layer, start, end, stroke, uuid: Kiid::random() })
+        Ok(Line { endings: Default::default(), layer, start, end, stroke, uuid: Kiid::random() })
     }
 
     fn load_bus_entry(&mut self, line: &'a [u8]) -> R<BusEntry> {

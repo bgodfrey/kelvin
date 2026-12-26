@@ -146,7 +146,7 @@ impl Loader<'_> {
             return Ok((SchItem::Shape(arc), endpoints));
         }
         let stroke = Stroke::new(wire.width.to_sch_units(), LineStyle::Solid);
-        Ok((SchItem::Line(Line { layer, start, end, stroke, uuid: Kiid::random() }), endpoints))
+        Ok((SchItem::Line(Line { endings: Default::default(), layer, start, end, stroke, uuid: Kiid::random() }), endpoints))
     }
 
     pub(super) fn load_circle(&self, circle: &Ecircle) -> Shape {

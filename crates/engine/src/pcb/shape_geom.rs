@@ -23,6 +23,7 @@ use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
 
+use super::line_ending::Body;
 use super::polyline::LineChain;
 use super::shape::{EdaShape, FillType, Shape, ShapeType};
 use super::trigo::{EdaAngle, ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
@@ -66,6 +67,7 @@ impl EdaShape {
             ShapeType::Circle => self.start,
             ShapeType::Segment => (self.start + self.end) / 2.0,
             ShapeType::Poly | ShapeType::Rectangle | ShapeType::Bezier => self.bounding_box(max_error).centre(),
+            ShapeType::Ellipse | ShapeType::EllipseArc => self.ellipse.center,
         }
     }
 
@@ -76,6 +78,18 @@ impl EdaShape {
 
     pub fn bezier_points(&self, max_error: i32) -> Vec<V2> {
         bezier::cubic_points([self.start, self.bezier_c1, self.bezier_c2, self.end], max_error)
+    }
+
+    pub fn ellipse_points(&self, max_error: i32) -> Vec<V2> {
+        self.ellipse.polyline(self.shape == ShapeType::EllipseArc, max_error)
+    }
+
+    fn ellipse_outline(&self, max_error: i32) -> Vec<V2> {
+        let mut points = self.ellipse_points(max_error);
+        if self.shape == ShapeType::Ellipse {
+            points.extend(points.first().copied());
+        }
+        points
     }
 
     pub fn bounding_box(&self, max_error: i32) -> Box2I {
@@ -106,8 +120,13 @@ impl EdaShape {
                     bbox.merge_point(pt);
                 }
             }
+            ShapeType::Ellipse | ShapeType::EllipseArc => bbox = self.ellipse.bounding_box(self.shape == ShapeType::EllipseArc),
         }
         bbox.inflate_by(self.width().max(0) / 2);
+        if let Some(endings) = self.endings_bounding_box(self.width(), max_error) {
+            bbox.merge_point(endings.origin());
+            bbox.merge_point(endings.end());
+        }
         bbox.normalize();
         bbox
     }
@@ -157,6 +176,22 @@ impl EdaShape {
     }
 
     pub fn make_effective_shapes(&self, edge_only: bool, proxy: bool, max_error: i32) -> Vec<GeomShape> {
+        if !self.has_line_endings() {
+            return self.make_body_shapes(edge_only, proxy, max_error);
+        }
+        let mut shapes = self.make_stroking_shapes(edge_only, proxy, max_error);
+        shapes.extend(self.ending_shapes(self.width(), max_error));
+        shapes
+    }
+
+    pub fn make_stroking_shapes(&self, edge_only: bool, proxy: bool, max_error: i32) -> Vec<GeomShape> {
+        match self.open_body(self.width(), max_error).filter(|_| self.has_line_endings()) {
+            Some(body) => self.body_shapes(&body, self.width(), max_error),
+            None => self.make_body_shapes(edge_only, proxy, max_error),
+        }
+    }
+
+    fn make_body_shapes(&self, edge_only: bool, proxy: bool, max_error: i32) -> Vec<GeomShape> {
         let mut shapes = Vec::new();
         let width = self.width();
         let solid_fill = !edge_only && (self.is_solid_fill() || self.is_hatched_fill() || proxy);
@@ -219,6 +254,18 @@ impl EdaShape {
                     shapes.push(GeomShape::Segment(ShapeSegment::new(pair[0], pair[1], width)));
                 }
             }
+            ShapeType::Ellipse | ShapeType::EllipseArc => {
+                let filled = solid_fill && self.shape == ShapeType::Ellipse;
+                if filled {
+                    let outline = ShapeLineChain::from_points(&self.ellipse_points(max_error), true);
+                    shapes.push(GeomShape::Simple(Box::new(ShapeSimple::from_line_chain(&outline))));
+                }
+                if width > 0 || !filled {
+                    for pair in self.ellipse_outline(max_error).windows(2) {
+                        shapes.push(GeomShape::Segment(ShapeSegment::new(pair[0], pair[1], width)));
+                    }
+                }
+            }
             ShapeType::Poly => {
                 for polygon in &self.poly {
                     let Some(outline) = polygon.first() else { continue };
@@ -242,6 +289,27 @@ impl EdaShape {
     }
 
     pub fn transform_shape_to_polygon_with_fill(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool, include_fill: bool) {
+        if !self.has_line_endings() {
+            return self.body_to_polygon(buffer, clearance, error, error_loc, proxy, include_fill);
+        }
+        let width = self.width() + 2 * clearance;
+        match self.open_body(self.width(), error) {
+            None => self.body_to_polygon(buffer, clearance, error, error_loc, proxy, include_fill),
+            Some(Body::Segment(start, end)) => transform_oval_to_polygon(buffer, start, end, width, error, error_loc, 0),
+            Some(body) => {
+                for shape in self.body_shapes(&body, width, error) {
+                    match shape {
+                        GeomShape::Arc(arc) => transform_arc_to_polygon(buffer, arc.p0(), arc.arc_mid(), arc.p1(), width, error, error_loc),
+                        GeomShape::Segment(segment) => transform_oval_to_polygon(buffer, segment.get_seg().a, segment.get_seg().b, width, error, error_loc, 0),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        self.endings_to_polygon(buffer, clearance, error, error_loc, self.width());
+    }
+
+    fn body_to_polygon(&self, buffer: &mut ShapePolySet, clearance: i32, error: i32, error_loc: ErrorLoc, proxy: bool, include_fill: bool) {
         let solid_fill = self.is_solid_fill() || (self.is_hatched_fill() && !include_fill) || proxy;
         let width = self.width() + 2 * clearance;
         match self.shape {
@@ -339,6 +407,26 @@ impl EdaShape {
                     transform_oval_to_polygon(buffer, pair[0], pair[1], width, error, error_loc, 0);
                 }
             }
+            ShapeType::Ellipse if solid_fill => {
+                let mut tmp = ShapePolySet::new();
+                tmp.new_outline();
+                for pt in self.ellipse_points(error) {
+                    tmp.append(pt, -1, -1);
+                }
+                if width > 0 {
+                    let mut inflate = width / 2;
+                    if error_loc == ErrorLoc::Outside {
+                        inflate += error;
+                    }
+                    tmp.inflate(inflate, CornerStrategy::RoundAllCorners, error, false);
+                }
+                buffer.append_set(&tmp);
+            }
+            ShapeType::Ellipse | ShapeType::EllipseArc => {
+                for pair in self.ellipse_outline(error).windows(2) {
+                    transform_oval_to_polygon(buffer, pair[0], pair[1], width, error, error_loc, 0);
+                }
+            }
         }
     }
 
@@ -370,6 +458,21 @@ impl Shape {
             return vec![s.shape_center(max_error)];
         }
         match s.shape {
+            ShapeType::Ellipse => {
+                let e = s.ellipse;
+                let (sin, cos) = e.rotation.to_radians().sin_cos();
+                let at = |x: f64, y: f64| V2::new(e.center.x + ki_round(x), e.center.y + ki_round(y));
+                let (a, b) = (f64::from(e.major), f64::from(e.minor));
+                vec![at(a * cos, a * sin), at(-a * cos, -a * sin), at(-b * sin, b * cos), at(b * sin, -b * cos)]
+            }
+            ShapeType::EllipseArc => {
+                let e = s.ellipse;
+                let (start, mut end) = (e.start, e.end);
+                if end < start {
+                    end += 360.0;
+                }
+                vec![e.point_at(start), e.point_at(end), e.point_at(0.5 * (start + end))]
+            }
             ShapeType::Circle => {
                 let (c, r) = (s.shape_center(max_error), s.radius());
                 vec![V2::new(c.x, c.y + r), V2::new(c.x + r, c.y), V2::new(c.x, c.y - r), V2::new(c.x - r, c.y)]

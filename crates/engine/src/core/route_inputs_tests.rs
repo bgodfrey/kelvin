@@ -84,6 +84,12 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
     assert!(narrowed.len() == 1 && (250_000..400_000).contains(&width), "{output}");
     assert!(laid(&engine).0.iter().all(|&(_, track)| i64::from(track) == width), "{output}");
 
+    let (mut whole, _) = on_disk("inputs-narrow-whole", &format!("{items}{}", rule_area("gate", "not_allowed", (103.0, 95.0), (105.0, 111.02))), "", &project(0.5, 0.25, 0.25));
+    let output = run(&mut whole, json!({}));
+    let row = &output["narrowed"][0];
+    let least = laid(&whole).0.iter().map(|&(_, track)| i64::from(track)).min();
+    assert!(least < Some(500_000) && row["width_nm"].as_i64() == least && row["class_width_nm"] == 500_000 && row["net"] == "A", "a run of the whole board names its narrower tracks too: {output}");
+
     let first = [smd(3, (100.0, 104.0), (1.5, 1.5), "A"), smd(4, (97.5, 104.0), (1.0, 1.0), "A")].concat();
     let narrow = [smd(1, (108.0, 104.0), (0.3, 0.3), "A"), smd(2, (108.95, 104.0), (1.0, 1.0), "B")].concat();
     let (mut tracked, _) = on_disk("inputs-narrow-tracked", &format!("{}{first}{narrow}", outline((96.0, 96.0), (120.0, 112.0))), "", &project(0.5, 0.25, 0.25));

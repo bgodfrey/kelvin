@@ -1,10 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_creepage.cpp.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use rayon::prelude::*;
 
 use crate::geom::box2::Box2I;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 
 use super::super::board_outline::build_board_polygon_outlines;
@@ -42,13 +46,29 @@ fn edge_shape(shape: ShapeType) -> EdaShape {
     edge
 }
 
+fn push_edge(edges: &mut Vec<BoardEdge>, shape: &EdaShape, item: ItemId, max_error: i32) {
+    if !shape.is_ellipse() {
+        edges.push(BoardEdge { shape: shape.clone(), item: Some(item) });
+        return;
+    }
+    let mut points = shape.ellipse_points(max_error);
+    if shape.shape == ShapeType::Ellipse {
+        points.extend(points.first().copied());
+    }
+    for pair in points.windows(2) {
+        let mut segment = edge_shape(ShapeType::Segment);
+        (segment.start, segment.end) = (pair[0], pair[1]);
+        edges.push(BoardEdge { shape: segment, item: Some(item) });
+    }
+}
+
 fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
     let pcb = run.board.board;
     let mut edges = Vec::new();
     for (index, drawing) in (0..).zip(pcb.drawings.iter()) {
         if let Drawing::Shape(shape) = drawing {
             if shape.layer == EDGE_CUTS {
-                edges.push(BoardEdge { shape: shape.base.clone(), item: Some(ItemId::Drawing(index)) });
+                push_edge(&mut edges, &shape.base, ItemId::Drawing(index), run.board.design.max_error);
             }
         }
     }
@@ -57,7 +77,7 @@ fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
             if let Drawing::Shape(shape) = drawing {
                 if shape.layer == EDGE_CUTS {
                     let item = ItemId::FpDrawing { footprint: f, drawing: index };
-                    edges.push(BoardEdge { shape: shape.base.clone(), item: Some(item) });
+                    push_edge(&mut edges, &shape.base, item, run.board.design.max_error);
                 }
             }
         }
@@ -74,7 +94,7 @@ fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
             if pt_a == pt_b {
                 let mut circle = edge_shape(ShapeType::Circle);
                 circle.start = pt_a;
-                circle.end = pt_a + crate::geom::vector2d::V2::new(radius, 0);
+                circle.end = pt_a + V2::new(radius, 0);
                 edges.push(BoardEdge { shape: circle, item: None });
                 continue;
             }
@@ -128,29 +148,15 @@ fn net_bbox(run: &DrcRun, net: i32) -> Box2I {
     bbox
 }
 
-struct PairTest<'t, 'g> {
-    graph: &'t mut CreepageGraph<'g>,
-    net_bboxes: &'t [Box2I],
-    max_creepage: f64,
-    has_conditional: bool,
-    reported_pairs: &'t mut BTreeSet<(Owner, Owner)>,
+struct PairPath {
+    owners: Option<(Owner, Owner)>,
+    items: [Option<ItemId>; 2],
+    distance: f64,
+    position: V2,
 }
 
-fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i32, layer: PcbLayerId) -> bool {
-    let net_constraint = (!t.has_conditional).then(|| placeholder_constraint(run, layer));
-    let target = match &net_constraint {
-        Some(constraint) => f64::from(constraint.value.min()),
-        None => t.max_creepage,
-    };
-    let graph = &mut *t.graph;
+fn shortest_pair_path(graph: &mut CreepageGraph, target: f64, net_code_a: i32, net_code_b: i32, layer: PcbLayerId) -> Option<PairPath> {
     graph.set_target(target);
-    if target <= 0.0 {
-        return false;
-    }
-    let (bbox_a, bbox_b) = (&t.net_bboxes[net_code_a as usize], &t.net_bboxes[net_code_b as usize]);
-    if bbox_a.distance_box(bbox_b) as f64 > target {
-        return false;
-    }
     let net_a = graph.add_net_elements(net_code_a, layer);
     let net_b = graph.add_net_elements(net_code_b, layer);
     graph.generate_paths(target, layer);
@@ -174,7 +180,7 @@ fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i3
 
     let (distance, shortest_path) = graph.solve(net_a, net_b);
     if shortest_path.len() < 4 {
-        return true;
+        return None;
     }
     let gc1 = graph.connections[shortest_path[1]];
     let gc2 = graph.connections[shortest_path[shortest_path.len() - 2]];
@@ -184,31 +190,38 @@ fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i3
         Owner::Item(item) => Some(item),
         Owner::Edge(index) => graph.board_edge[index].item,
     };
-    let (item1, item2) = (item_of_owner(owner1), item_of_owner(owner2));
+    Some(PairPath {
+        owners: owner1.zip(owner2),
+        items: [item_of_owner(owner1), item_of_owner(owner2)],
+        distance,
+        position: gc1.path.a2.to_v2(),
+    })
+}
 
-    let constraint = match (net_constraint, item1, item2) {
-        (Some(constraint), _, _) => constraint,
-        (None, Some(item1), Some(item2)) => run.engine.eval_rules(run.board, DrcConstraintType::Creepage, Some(item1), Some(item2), layer),
-        (None, _, _) => placeholder_constraint(run, layer),
+fn report_pair(run: &mut DrcRun, path: PairPath, net_constraint: Option<&Constraint>, layer: PcbLayerId, reported_pairs: &mut BTreeSet<(Owner, Owner)>) {
+    let PairPath { owners, items, distance, position } = path;
+    let constraint = match (net_constraint, items) {
+        (Some(constraint), _) => constraint.clone(),
+        (None, [Some(item1), Some(item2)]) => run.engine.eval_rules(run.board, DrcConstraintType::Creepage, Some(item1), Some(item2), layer),
+        (None, _) => placeholder_constraint(run, layer),
     };
     let creepage_value = f64::from(constraint.value.min());
     if creepage_value <= 0.0 || distance - creepage_value >= 0.0 {
-        return true;
+        return;
     }
 
-    let mut items = Vec::new();
-    if let (Some(owner1), Some(owner2)) = (owner1, owner2) {
-        if !t.reported_pairs.insert((owner1, owner2)) {
-            return true;
+    let mut reported = Vec::new();
+    if let Some(owners) = owners {
+        if !reported_pairs.insert(owners) {
+            return;
         }
-        items.extend(item1.into_iter().chain(item2));
+        reported.extend(items.into_iter().flatten());
     }
     let detail = run.format_msg("(%s creepage %s; actual %s)", &constraint.name(run.engine), creepage_value, distance);
-    let mut violation = run.item(DrcCode::Creepage, &items, gc1.path.a2.to_v2(), layer);
+    let mut violation = run.item(DrcCode::Creepage, &reported, position, layer);
     violation.set_error_detail(&detail);
     violation.rule = run.violating_rule(&constraint);
     run.report_violation(violation);
-    true
 }
 
 fn test_creepage(run: &mut DrcRun) {
@@ -234,27 +247,44 @@ fn test_creepage(run: &mut DrcRun) {
     let be_shape_size = graph.shape_collection.len();
     let net_bboxes: Vec<Box2I> = net_codes.iter().map(|&net| net_bbox(run, net)).collect();
     let layers = board.board.enabled_layers.cu_stack();
-    let mut reported_pairs = BTreeSet::new();
-    let mut test = PairTest {
-        graph: &mut graph,
-        net_bboxes: &net_bboxes,
-        max_creepage: max_constraint,
-        has_conditional,
-        reported_pairs: &mut reported_pairs,
-    };
-    let mut prev_test_changed_graph = false;
-    let mut current = 0;
-    let total = net_codes.len() * net_codes.len().saturating_sub(1) / 2 * layers.len();
+    let targets: Vec<(Option<Constraint>, f64)> = layers
+        .iter()
+        .map(|&layer| {
+            let constraint = (!has_conditional).then(|| placeholder_constraint(run, layer));
+            let target = constraint.as_ref().map_or(max_constraint, |constraint| f64::from(constraint.value.min()));
+            (constraint, target)
+        })
+        .collect();
+    let mut pairs = Vec::new();
     for i in 0..net_codes.len() {
         for j in i + 1..net_codes.len() {
-            for &layer in &layers {
-                run.report_progress_every(current, total, 1);
-                current += 1;
-                if prev_test_changed_graph {
-                    test.graph.truncate(be_node_size, be_connections_size, be_shape_size);
-                }
-                prev_test_changed_graph = test_pair(run, &mut test, net_codes[i], net_codes[j], layer);
-            }
+            let distance = net_bboxes[i].distance_box(&net_bboxes[j]) as f64;
+            pairs.extend((0..layers.len()).filter(|&k| targets[k].1 > 0.0 && distance <= targets[k].1).map(|k| (net_codes[i], net_codes[j], k)));
         }
+    }
+    let progress = run.progress;
+    let done = AtomicUsize::new(0);
+    let paths: Vec<(PairPath, usize)> = pairs
+        .par_iter()
+        .map_init(
+            || graph.clone(),
+            |graph, &(net_a, net_b, k)| {
+                if let Some(progress) = progress {
+                    progress.set_current_progress(done.fetch_add(1, Ordering::Relaxed) as f64 / pairs.len() as f64);
+                    if !progress.keep_refreshing() {
+                        return None;
+                    }
+                }
+                let path = shortest_pair_path(graph, targets[k].1, net_a, net_b, layers[k]);
+                graph.truncate(be_node_size, be_connections_size, be_shape_size);
+                path.map(|path| (path, k))
+            },
+        )
+        .flatten()
+        .collect();
+    run.report_progress(pairs.len(), pairs.len());
+    let mut reported_pairs = BTreeSet::new();
+    for (path, k) in paths {
+        report_pair(run, path, targets[k].0.as_ref(), layers[k], &mut reported_pairs);
     }
 }

@@ -73,3 +73,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 685ffa839279294a5239771abc4e97abdb94a7abcb06b49745cd2db6abae17fb puts the script API with its columns into the `code` argument of `do`, so that an agent writes one whole script without searching first; the instructions ask for the job in one call and list the folder at the start. The tool list grows from 3,447 to 11,575 bytes and the instructions to 1,254. On fifteen task sets at their first look the builds with this text used 30 % fewer tokens than 0.2.3 in all (`docs/progress/024-orchestrator.md`), so the ceilings move to 11,600 and 12,900 bytes.
 
 - 76324435a7e66f371a1f7d58e1e64138f885233812db3311c54502c38b919767 has the same words as the pin above. The check now leaves out the line that lists the files of the start folder with their sizes, because any change to a file in the repository root moved the hash.
+
+- 8c998208c2c665a7c9e235c2ef9a46dc9a2a4e3853997cf609e0496fbaaf566c says in the IMPORT line that `kelvin.import` takes a folder of projects and returns `reply.check`, the comparison with the old Gerber and drill files. The tool list grows from 11,575 to 11,586 bytes.

@@ -5,7 +5,7 @@ use kelvin_engine::action::find_action;
 use rune::{Chord, KeyPlatform};
 
 use crate::shell::keymap::differs::lacks_kicad_key;
-use crate::shell::keymap::{Keymap, Preset, Scope, kicad_chord};
+use crate::shell::keymap::{Keymap, Preset, Scope, kicad_chord, sets};
 
 const START: &str = "<!-- shortcuts:start -->";
 const END: &str = "<!-- shortcuts:end -->";
@@ -72,7 +72,33 @@ fn tables() -> String {
         })
         .collect();
     let _ = write!(out, "## Where Kelvin keys differ from KiCad 10 keys\n\n| Action | KiCad 10 | Kelvin |\n| --- | --- | --- |\n{}", differing.concat());
+    for (preset, title) in [(Preset::Altium, "Altium keys"), (Preset::Eagle, "Eagle keys")] {
+        let _ = write!(out, "\n## {title}\n\nOnly the keys that differ from the Kelvin keys are listed. A comma means one key, then the next.\n\n| Action | Windows and Linux | macOS |\n| --- | --- | --- |\n{}", set_rows(preset));
+    }
     out
+}
+
+fn set_rows(preset: Preset) -> String {
+    let keymap = Keymap::with_hotkeys(preset, None);
+    let mut seen = std::collections::HashSet::new();
+    let mut rows: Vec<String> = keymap
+        .set_ids()
+        .into_iter()
+        .filter(|id| seen.insert(*id))
+        .map(|id| {
+            let bind = keymap.binds.iter().rev().find(|bind| bind.id == id).expect("a set names a command Kelvin has");
+            let of = |platform| {
+                let single = bind.keys.chords_on(platform).iter().map(|chord| code_span(&chord.label_on(platform)));
+                let double = bind.seq.iter().map(|&two| code_span(&sets::label(two, platform)));
+                single.chain(double).collect::<Vec<_>>().join(" or ")
+            };
+            let name = if bind.name.is_empty() { id } else { bind.name.as_str() };
+            format!("| {} | {} | {} |\n", name.replace('|', "\\|"), of(KeyPlatform::Windows), of(KeyPlatform::Mac))
+        })
+        .collect();
+    let mut listed = std::collections::HashSet::new();
+    rows.retain(|row| listed.insert(row.clone()));
+    rows.concat()
 }
 
 fn manual_file() -> PathBuf {

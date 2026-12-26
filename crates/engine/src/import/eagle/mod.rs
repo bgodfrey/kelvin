@@ -1,3 +1,4 @@
+mod erules;
 pub mod parser;
 pub mod pcb_io_eagle;
 mod pcb_io_eagle_elements;

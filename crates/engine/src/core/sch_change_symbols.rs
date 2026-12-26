@@ -315,7 +315,7 @@ pub(super) fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Sy
     let name = symbol.sch_symbol_library_name();
     let cache = &commit.design().screen(doc).lib_symbols;
     let Some(found) = cache.get(&name) else {
-        commit.set_lib_symbol(doc, &name, Some(lib.clone()));
+        commit.set_lib_symbol(doc, &name, Some(lib.clone()))?;
         return Ok(lib);
     };
     if *found == lib {
@@ -343,7 +343,7 @@ pub(super) fn append_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Sy
     entry.name = new_name.clone();
     let entry = read_back(&new_name, entry)?;
     symbol.lib_name = new_name.clone();
-    commit.set_lib_symbol(doc, &new_name, Some(entry.clone()));
+    commit.set_lib_symbol(doc, &new_name, Some(entry.clone()))?;
     Ok(entry)
 }
 
@@ -459,7 +459,7 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let removed: BTreeSet<String> = symbols.iter().filter(|symbol| ids.contains(&symbol.uuid)).map(|symbol| symbol.sch_symbol_library_name()).collect();
         let kept: BTreeSet<String> = symbols.iter().filter(|symbol| !ids.contains(&symbol.uuid)).map(|symbol| symbol.sch_symbol_library_name()).collect();
         for name in removed.difference(&kept) {
-            commit.set_lib_symbol(doc, name, None);
+            commit.set_lib_symbol(doc, name, None)?;
         }
     }
     for (target, lib) in matched.iter().zip(libs) {

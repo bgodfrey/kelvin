@@ -90,6 +90,10 @@ impl MsgCatalog {
         self.messages.is_empty()
     }
 
+    pub(super) fn insert(&mut self, message: &str, translation: &str) {
+        self.messages.insert(message.to_owned(), translation.to_owned());
+    }
+
     pub fn get(&self, message: &str) -> Option<&str> {
         self.messages.get(message).map(String::as_str)
     }

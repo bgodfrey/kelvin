@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 
+use super::index::Listing;
 use super::pattern::{CombinedMatcher, PatternMatch, SearchTerm};
 use super::tables::LibraryRow;
 use super::{LibraryError, LibraryKind, LibraryManager};
@@ -130,7 +131,7 @@ pub(crate) fn search_in(
                     return;
                 }
                 if let Some((score, exact)) = score_item(&matchers, terms) {
-                    scored.push(Scored { hit: SearchHit { score, exact, ..hit(row, name, description, keywords, pad_count) }, library_order });
+                    scored.push(Scored { hit: SearchHit { score, exact, ..hit(&row.nickname, name, description, keywords, pad_count) }, library_order });
                 }
             }),
             Err(error) => problems.push(format!("{}: {error}", row.nickname)),
@@ -189,38 +190,26 @@ pub fn chooser_search(manager: &LibraryManager, kind: LibraryKind, text: &str, l
     let words: Vec<String> = text.split_whitespace().take(MAX_TERMS).map(str::to_lowercase).collect();
     let matchers: Vec<CombinedMatcher> = words.iter().map(|word| CombinedMatcher::new(word)).collect();
     let rows: Vec<&LibraryRow> = manager.chooser_rows(kind).collect();
-    let symbols: Vec<Option<std::sync::Arc<super::symbol::SymbolLibrary>>> =
-        if kind == LibraryKind::Symbol { rows.iter().map(|row| manager.loaded_symbol_library(&row.nickname)).collect() } else { Vec::new() };
-    let footprints: Vec<Option<std::sync::Arc<super::footprint::FootprintLibrary>>> =
-        if kind == LibraryKind::Footprint { rows.iter().map(|row| manager.loaded_footprint_library(&row.nickname)).collect() } else { Vec::new() };
+    let listings: Vec<Option<Listing>> = rows.iter().map(|row| manager.listed(kind, &row.nickname)).collect();
     let mut found: Vec<Ranked> = Vec::new();
-    let mut rank = |library_order: usize, item: usize, name: &str, keywords: &str, terms: &[SearchTerm]| {
-        if let Some((score, exact)) = score_item(&matchers, terms) {
-            let level = level(&words, terms, keywords.split_whitespace().count());
-            found.push(Ranked { level, name_len: name.chars().count(), score, exact, library_order, item });
-        }
-    };
-    for (library_order, library) in symbols.iter().enumerate() {
-        for (item, (info, terms)) in library.iter().flat_map(|library| library.infos.iter().zip(&library.terms)).enumerate() {
-            rank(library_order, item, &info.name, &info.keywords, terms);
-        }
-    }
-    for (library_order, library) in footprints.iter().enumerate() {
-        for (item, (info, terms)) in library.iter().flat_map(|library| library.infos.iter().zip(&library.terms)).enumerate() {
-            rank(library_order, item, &info.name, &info.keywords, terms);
+    for (library_order, listing) in listings.iter().enumerate() {
+        let Some(listing) = listing else { continue };
+        for item in 0..listing.len() {
+            let entry = listing.entry(item);
+            if let Some((score, exact)) = score_item(&matchers, entry.terms) {
+                let level = level(&words, entry.terms, entry.keywords.split_whitespace().count());
+                found.push(Ranked { level, name_len: entry.name.chars().count(), score, exact, library_order, item });
+            }
         }
     }
-    let name_of = |ranked: &Ranked| match kind {
-        LibraryKind::Symbol => symbols[ranked.library_order].as_ref().map_or("", |library| library.infos[ranked.item].name.as_str()),
-        LibraryKind::Footprint => footprints[ranked.library_order].as_ref().map_or("", |library| library.infos[ranked.item].name.as_str()),
-    };
+    let entry_of = |ranked: &Ranked| listings[ranked.library_order].as_ref().expect("a ranked item is listed").entry(ranked.item);
     let order = |a: &Ranked, b: &Ranked| {
         a.level
             .cmp(&b.level)
             .then(a.name_len.cmp(&b.name_len))
             .then(b.exact.cmp(&a.exact))
             .then(b.score.cmp(&a.score))
-            .then_with(|| str_num_cmp_ignore_case(name_of(a), name_of(b)))
+            .then_with(|| str_num_cmp_ignore_case(entry_of(a).name, entry_of(b).name))
             .then(a.library_order.cmp(&b.library_order))
             .then(a.item.cmp(&b.item))
     };
@@ -233,28 +222,17 @@ pub fn chooser_search(manager: &LibraryManager, kind: LibraryKind, text: &str, l
     let hits = found
         .iter()
         .map(|ranked| {
-            let row = rows[ranked.library_order];
-            let made = match kind {
-                LibraryKind::Symbol => symbols[ranked.library_order].as_ref().map(|library| {
-                    let info = &library.infos[ranked.item];
-                    hit(row, &info.name, &info.description, &info.keywords, info.pins)
-                }),
-                LibraryKind::Footprint => footprints[ranked.library_order].as_ref().map(|library| {
-                    let info = &library.infos[ranked.item];
-                    hit(row, &info.name, &info.description, &info.keywords, info.unique_pad_count)
-                }),
-            };
-            made.map(|made| SearchHit { score: ranked.score, exact: ranked.exact, ..made })
+            let entry = entry_of(ranked);
+            SearchHit { score: ranked.score, exact: ranked.exact, ..hit(&rows[ranked.library_order].nickname, entry.name, entry.description, entry.keywords, entry.pins) }
         })
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default();
+        .collect();
     SearchResult { total, hits, problems: Vec::new() }
 }
 
-fn hit(row: &LibraryRow, name: &str, description: &str, keywords: &str, pins: usize) -> SearchHit {
+pub(super) fn hit(nickname: &str, name: &str, description: &str, keywords: &str, pins: usize) -> SearchHit {
     SearchHit {
-        lib_id: format!("{}:{name}", row.nickname),
-        library: row.nickname.clone(),
+        lib_id: format!("{nickname}:{name}"),
+        library: nickname.to_string(),
         name: name.to_string(),
         description: description.to_string(),
         keywords: keywords.to_string(),

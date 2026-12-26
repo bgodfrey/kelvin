@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Import Altium, EAGLE and EasyEDA files | Kelvin PCB</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/from-kicad-and-altium.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/from-kicad-and-altium/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Check the exact board and schematic extensions Kelvin can import from 14 tools, how to save in KiCad format and which files open directly." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -22,7 +22,7 @@
 <tr><th scope="row">Schematic Editor, PCB Editor, Footprint Editor, Symbol Editor, Gerber Viewer, 3D Viewer</th><td>The <strong>Schematic</strong>, <strong>Board</strong>, <strong>Footprint</strong>, <strong>Symbol</strong>, <strong>Gerber</strong>, and <strong>3D</strong> views inside one window. Open two side by side with <a href="/manual/window/#split-view">split view</a></td></tr>
 <tr><th scope="row">Toolbars at the left, right, and top</th><td>The tool strip at the bottom of the canvas. Each editor&#39;s <strong>Toolbars</strong> page in <strong>Preferences</strong> customizes it</td></tr>
 <tr><th scope="row">Appearance panel (layers, objects, nets)</th><td>The left sidebar of the <strong>Board</strong> view (<code>Alt+L</code> shows or hides it)</td></tr>
-<tr><th scope="row">Properties panel</th><td><strong>Properties</strong> (<code>Alt+I</code>), or press <code>E</code> on a selection for its properties dialog</td></tr>
+<tr><th scope="row">Properties panel</th><td><strong>Properties</strong> (<code>Alt+I</code>), or press <code>E</code> on a selection. On a track, via, pad or footprint a second <code>E</code> opens the full window</td></tr>
 <tr><th scope="row">DRC and ERC dialogs</th><td>The <strong>Checks</strong> panel on the right (<code>Alt+C</code>). See <a href="/manual/checks/">Checks</a></td></tr>
 <tr><th scope="row">Python scripting console</th><td><strong>Console</strong> in the bottom panel of the <strong>Board</strong> view, and <strong>Tools &gt; Scripting Console</strong></td></tr>
 <tr><th scope="row">Plugin and Content Manager</th><td>Run <strong>Plugin and Content Manager</strong> from the command palette. Built-in plugins in the palette include Part Import, Fab Bundle, Interactive Assembly BOM, Panelizer, Via Stitching, and Open in Blender</td></tr>
@@ -31,7 +31,7 @@
 </tbody></table></div>
 <p>All of KiCad&#39;s menus are present: <strong>File</strong>, <strong>Edit</strong>, <strong>View</strong>, <strong>Place</strong>, <strong>Route</strong>, <strong>Inspect</strong>, <strong>Tools</strong>, <strong>Preferences</strong>, and <strong>Help</strong>. Every command is also in the command palette (<code>Ctrl+K</code>), where typing <code>/</code> searches menu paths.</p>
 <h3 id="use-kicads-shortcuts">Use KiCad&#39;s shortcuts</h3>
-<p>Kelvin ships two key sets. <strong>Kelvin keys</strong> is the default and matches KiCad 10 for almost everything. See <a href="/manual/keyboard-shortcuts/#where-kelvin-keys-differ-from-kicad-10-keys">Keyboard shortcuts</a> or open <strong>Help &gt; Coming from KiCad</strong> for the exact differences on your platform.</p>
+<p>Kelvin ships four key sets: Kelvin, KiCad, Altium and Eagle. <strong>Kelvin keys</strong> is the default and matches KiCad 10 for almost everything. See <a href="/manual/keyboard-shortcuts/#where-kelvin-keys-differ-from-kicad-10-keys">Keyboard shortcuts</a> or open <strong>Help &gt; Coming from KiCad</strong> for the exact differences on your platform.</p>
 <ul class="dots">
 <li>Press <code>Alt+K</code> (<strong>Switch between Kelvin and KiCad keys</strong>) to switch key sets.</li>
 <li>Run <strong>Work like KiCad</strong> from the command palette to change three behaviors at once: the key set, scroll-wheel and trackpad navigation, and smooth canvas motion. Run <strong>Work like Kelvin</strong> to revert them.</li>
@@ -44,7 +44,18 @@
 <h3 id="files-and-going-back">Files and going back</h3>
 <p>Kelvin preserves KiCad&#39;s formatting, field order, and rounding. KiCad 10 files from the test corpus re-save byte-identical, so git diffs contain only your edits.</p>
 <p>A project from an older KiCad version opens in Kelvin and saves in the KiCad 10 format, which older KiCad versions cannot open. With backups enabled, Kelvin saves a copy before the first write.</p>
-<p>KiCad 11 files (up to 11.0 RC1) open, edit and save in the KiCad 11 format. Kelvin works on them as it does on KiCad 10 files: items that are new in KiCad 11, such as ellipses, line endings and geometric constraints, are not drawn or checked, but they stay in the file. A footprint scaled to another size cannot be opened yet.</p>
+<p>KiCad 11 files (up to 11.0 RC1) open, edit and save in the KiCad 11 format. Kelvin works on them as it does on KiCad 10 files. Items that are new in KiCad 11 and that Kelvin does not read, such as geometric constraints, are not drawn or checked, but they stay in the file.</p>
+<ul class="dots">
+<li><strong>Ellipses and elliptical arcs</strong> on boards, footprints, schematics and symbols are drawn, checked, edited and plotted. The properties panel changes their radii, rotation and arc angles. A KiCad 10 file cannot hold an ellipse.</li>
+<li><strong>Line end shapes</strong> (arrows, circles, squares) on board, schematic and symbol graphics are drawn and exported. On boards they are also checked, and you can change or remove them in the properties panel. A KiCad 10 file cannot hold them.</li>
+<li><strong>Extruded 3D bodies</strong> on footprints are shown in the 3D view and renders and exported to STEP and the mesh formats. Their settings cannot be edited yet. A KiCad 10 file cannot hold them.</li>
+<li><strong>Copper thieving zones</strong> refill with the pattern KiCad 11 makes. The zone dialog shows the fill type, turns a zone into solid or hatched fill, and edits the pattern.</li>
+<li><strong>Knockout table cells</strong> are drawn and plotted.</li>
+<li><strong>Reference images</strong> that are turned or see-through show and plot that way. Kelvin has no control to set the angle or the see-through level.</li>
+<li><strong>Pin-to-pad maps and variants that replace a symbol</strong> are followed by netlists, the bill of materials and board updates. A SPICE netlist of a schematic with pin maps is refused.</li>
+<li><strong>The design rules check and the electrical rules check</strong> follow KiCad 11 for the rules it changed, such as line width, copper outside the board and wired hidden power pins. KiCad 11 can still report different items.</li>
+<li><strong>Scaled footprints</strong> show at their scaled size, and a save keeps the scale. A file does not open when a scaled footprint has a custom-shaped pad, a dimension, a table or a barcode, or, with a different scale on each axis, a rounded rectangle or a polygon with arcs.</li>
+</ul>
 <p>To go back to KiCad 10, open the same project files in KiCad 10. Every intentional difference from KiCad 10.0.8 is listed in <a href="https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md" rel="noopener">deviations.md</a>. Because Kelvin and KiCad can flag different items on the same design, run checks in both before fabricating an important board.</p>
 <h2 id="import-a-board-or-schematic">Import a board or schematic</h2>
 <p>Start with an empty project. <strong>Importing replaces the current board or schematic.</strong> For KiCad files, use <strong>Open</strong> instead.</p>
@@ -53,6 +64,10 @@
 <li>In the <strong>schematic editor</strong>, choose <strong>File</strong>, then <strong>Import</strong>, then <strong>Non-KiCad Schematic...</strong>.</li>
 </ul>
 <p>Kelvin saves the imported design in KiCad format. Check the nets, layers and design rules before sending a board to fabrication. If a file is damaged, Kelvin reports an error instead of closing. Agents and scripts can also import a folder or zip of Gerber and drill files as a board.</p>
+<h3 id="check-against-the-old-factory-files">Check against the old factory files</h3>
+<p>If you still have the Gerber and drill files of the old board, Kelvin compares the imported board with them. It looks beside the file you import. The result is in <strong>Checks</strong>, under <strong>Old files</strong>: connections, holes, board edge and missing or added copper first, then copper areas with another shape. Click a row to go to the place. For a board that is already open, run <strong>Check Against Old Factory Files</strong>. With no such files it says &quot;Not checked&quot;.</p>
+<h3 id="convert-a-folder-of-old-projects">Convert a folder of old projects</h3>
+<p>Drop a folder on Kelvin, or run <strong>Convert Old Projects</strong>. Every project in it goes into a new folder, with one line each. The old files are not changed. From a shell: <code>kelvin import old-projects --to new-folder</code>, or <code>kelvin import board.PcbDoc --check</code>. Altium files saved as text are not read.</p>
 <h3 id="files-by-editor">Files by editor</h3>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Source</th><th scope="col">Board</th><th scope="col">Schematic</th></tr></thead><tbody>
 <tr><th scope="row">Allegro</th><td><code>.brd</code></td><td>–</td></tr>
@@ -93,24 +108,18 @@
 <tr><th scope="row">Cross probe</th><td>Select in one view and it is selected in the other when selection is linked</td></tr>
 </tbody></table></div>
 <h3 id="shortcuts">Shortcuts</h3>
-<p>Altium&#39;s multi-key sequences such as <code>P</code> then <code>T</code> have no equivalent in Kelvin. Press a single shortcut key or run the command from the command palette.</p>
-<div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">In Altium</th><th scope="col">In Kelvin</th></tr></thead><tbody>
-<tr><th scope="row"><code>Space</code> rotate while placing</th><td><code>R</code> rotates counterclockwise and <code>Shift+R</code> clockwise</td></tr>
-<tr><th scope="row"><code>X</code>, <code>Y</code> mirror in the schematic</th><td><code>X</code>, <code>Y</code> mirror horizontally and vertically in the schematic</td></tr>
-<tr><th scope="row"><code>L</code> flip a component to the other side</th><td><code>F</code> (<strong>Change Side / Flip</strong>)</td></tr>
-<tr><th scope="row">Route a track (<code>P</code> then <code>T</code>)</th><td><code>X</code> (<strong>Route Single Track</strong>), or <strong>Route</strong> in the tool strip</td></tr>
-<tr><th scope="row">Place a via</th><td><code>V</code> while routing, or <code>Ctrl+Shift+X</code> for the <strong>Place Vias</strong> tool</td></tr>
-<tr><th scope="row">Cycle the router mode</th><td><code>Shift+R</code> while routing (<strong>Cycle Router Mode</strong>)</td></tr>
-<tr><th scope="row">Measure (<code>Ctrl+M</code>)</th><td><code>Ctrl+Shift+M</code></td></tr>
-<tr><th scope="row">Toggle units (<code>Q</code>)</th><td><code>Ctrl+U</code></td></tr>
-<tr><th scope="row">Zoom to fit</th><td><code>Ctrl+0</code> or <code>Shift+1</code></td></tr>
-<tr><th scope="row">Next and previous layer (<code>+</code>, <code>-</code>)</th><td><code>+</code>, <code>-</code></td></tr>
-<tr><th scope="row">Single layer mode (<code>Shift+S</code>)</th><td><code>H</code> cycles how inactive layers show: normal, dimmed, hidden</td></tr>
-<tr><th scope="row">Properties while placing (<code>Tab</code>)</th><td><code>E</code> on a selection</td></tr>
-<tr><th scope="row">Repour all polygons</th><td><code>B</code> (<strong>Fill All Zones</strong>)</td></tr>
-<tr><th scope="row">Highlight a net (<code>Ctrl</code> and click)</th><td><code>`</code> (backquote) over a pad or track</td></tr>
+<p>Open <strong>Preferences &gt; Common &gt; Hotkeys</strong> and pick the <strong>Altium</strong> set. It takes Altium Designer&#39;s documented keys for the commands Kelvin has, including two-key shortcuts: press the first key, then the second. A small list at the bottom shows what each second key does. Escape, a click or another key ends it.</p>
+<div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">In Altium</th><th scope="col">In the Altium set</th></tr></thead><tbody>
+<tr><th scope="row">Route a track (<code>P</code>, <code>T</code>)</th><td><code>P</code>, <code>T</code> or <code>Ctrl+W</code></td></tr>
+<tr><th scope="row">Place a via (<code>P</code>, <code>V</code>)</th><td><code>P</code>, <code>V</code> or <code>2</code></td></tr>
+<tr><th scope="row">Place a part (<code>P</code>, <code>P</code>) and draw a wire (<code>P</code>, <code>W</code>)</th><td><code>P</code>, <code>P</code> and <code>P</code>, <code>W</code></td></tr>
+<tr><th scope="row">Move (<code>M</code>, <code>M</code>)</th><td><code>M</code>, <code>M</code></td></tr>
+<tr><th scope="row">Rotate while placing (<code>Space</code>)</th><td><code>Space</code> and <code>Shift+Space</code></td></tr>
+<tr><th scope="row">Measure (<code>Ctrl+M</code>)</th><td><code>Ctrl+M</code></td></tr>
+<tr><th scope="row">Toggle units (<code>Q</code>)</th><td><code>Q</code></td></tr>
+<tr><th scope="row">Fit document and board (<code>V</code>, <code>D</code> and <code>V</code>, <code>F</code>)</th><td><code>V</code>, <code>D</code> and <code>V</code>, <code>F</code></td></tr>
 </tbody></table></div>
-<p>Altium shortcuts reflect Altium&#39;s default setup, and Kelvin shortcuts come from the <a href="/manual/keyboard-shortcuts/">shortcut list</a>. Open <strong>Preferences &gt; Common &gt; Hotkeys</strong> to rebind any Kelvin command.</p>
+<p>The full list is under <a href="/manual/keyboard-shortcuts/#altium-keys">Altium keys</a>. The <strong>Eagle</strong> set adds Eagle&#39;s function keys and Alt keys, and the command palette finds Eagle&#39;s command names such as <code>ROUTE</code>, <code>RIPUP</code> and <code>RATSNEST</code>. See <a href="/manual/keyboard-shortcuts/#eagle-keys">Eagle keys</a>.</p>
     </main>
   </body>
 </html>

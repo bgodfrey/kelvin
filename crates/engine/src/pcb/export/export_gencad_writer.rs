@@ -441,7 +441,7 @@ impl GencadExporter<'_> {
                         scaled(-center.y)
                     );
                 }
-                ShapeType::Poly | ShapeType::Bezier => {}
+                ShapeType::Poly | ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => {}
             }
         }
     }

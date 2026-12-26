@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/widgets/widget_hotkey_list.cpp and common/dialogs/panel_hotkeys_editor.cpp.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::{HotkeyStore, get_section_name};
@@ -9,7 +9,7 @@ use kelvin_engine::action::{BoundAction, default_bindings};
 use kelvin_engine::project::user_settings_dir;
 use rune::{Chord, Key, KeyEvent, KeyPlatform, TextEdit};
 
-use super::kicad_chord;
+use super::{Keymap, Preset, kicad_chord, lookup::shown_name, sets};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Line {
@@ -36,6 +36,35 @@ pub struct Editor {
     pub differs: bool,
     pub notice: Option<String>,
     pub translations: kelvin_engine::i18n::Translations,
+    pub set: Option<SetKeys>,
+}
+
+pub struct SetKeys {
+    pub preset: Preset,
+    keys: HashMap<&'static str, [String; 2]>,
+    starts: Vec<(Chord, String)>,
+}
+
+impl SetKeys {
+    fn new(preset: Preset, translations: &kelvin_engine::i18n::Translations) -> SetKeys {
+        let keymap = Keymap::with_hotkeys(preset, None);
+        let platform = KeyPlatform::current();
+        let mut keys: HashMap<&'static str, [String; 2]> = HashMap::new();
+        let mut starts: Vec<(Chord, String)> = Vec::new();
+        for binding in &keymap.binds {
+            let mut labels = binding.keys.chords_on(platform).iter().map(|chord| chord.label_on(platform)).chain(binding.seq.iter().map(|&two| sets::label(two, platform)));
+            let found = [labels.next().unwrap_or_default(), labels.next().unwrap_or_default()];
+            let held = keys.entry(binding.id).or_default();
+            if held[0].is_empty() {
+                *held = found;
+            }
+            for &two in &binding.seq {
+                let name = translations.gettext(&binding.name);
+                starts.push((two[0], format!("{}, like {} ({name})", two[0].label_on(platform), sets::label(two, platform))));
+            }
+        }
+        SetKeys { preset, keys, starts }
+    }
 }
 
 const RESERVED: [&str; 2] = ["Ctrl+Tab", "Ctrl+Shift+Tab"];
@@ -123,9 +152,25 @@ impl Editor {
             differs: false,
             notice: None,
             translations: kelvin_engine::i18n::Translations::english(),
+            set: None,
         };
         editor.update_shown_items();
         editor
+    }
+
+    pub fn show_set(&mut self, preset: Preset) {
+        self.set = Some(SetKeys::new(preset, &self.translations));
+        self.notice = None;
+        self.update_shown_items();
+    }
+
+    fn set_labels(&self, at: (usize, usize)) -> Option<&[String; 2]> {
+        let set = self.set.as_ref().filter(|set| matches!(set.preset, Preset::Altium | Preset::Eagle))?;
+        if self.modified(at) {
+            return None;
+        }
+        let name = self.store.actions[self.action_index(at)].action.name;
+        Some(set.keys.get(name).unwrap_or(const { &[String::new(), String::new()] }))
     }
 
     fn modified(&self, (i, j): (usize, usize)) -> bool {
@@ -144,7 +189,9 @@ impl Editor {
             let mut first = true;
             for (j, hotkey) in section.hot_keys.iter().enumerate() {
                 let action = self.store.actions[hotkey.actions[0]].action;
-                if (!modified || self.modified((i, j))) && filter_matches(filter, self.translations.gettext(action.get_friendly_name()), hotkey.edit_keycode) {
+                let label = self.translations.gettext(shown_name(action));
+                let in_set = self.set_labels((i, j)).is_some_and(|keys| !filter.is_empty() && keys.iter().any(|key| key.to_uppercase().contains(&filter.to_uppercase())));
+                if (!modified || self.modified((i, j))) && (filter_matches(filter, label, hotkey.edit_keycode) || in_set) {
                     if first {
                         self.shown.push(Line::Section(i));
                         first = false;
@@ -185,7 +232,7 @@ impl Editor {
         let hotkey = &self.store.get_sections()[i].hot_keys[j];
         let bound = &self.store.actions[hotkey.actions[0]];
         let action = bound.action;
-        let mut label = self.translations.gettext(action.get_friendly_name()).to_owned();
+        let mut label = self.translations.gettext(shown_name(action)).to_owned();
         if label.is_empty() {
             label = action.name.to_owned();
         }
@@ -201,7 +248,8 @@ impl Editor {
             other => other,
         }.replace(['\n', '\r'], " ");
         let platform = KeyPlatform::current();
-        [label, caps_of(hotkey.edit_keycode, platform), caps_of(hotkey.edit_keycode_alt, platform), description]
+        let [key, alternate] = self.set_labels((i, j)).cloned().unwrap_or_else(|| [caps_of(hotkey.edit_keycode, platform), caps_of(hotkey.edit_keycode_alt, platform)]);
+        [label, key, alternate, description]
     }
 
     fn action_index(&self, (i, j): (usize, usize)) -> usize {
@@ -211,6 +259,14 @@ impl Editor {
     pub fn edit_item(&mut self, at: (usize, usize), key: i32, alternate: bool) {
         if RESERVED.iter().any(|name| key != 0 && key_code_from_key_name(name) == key) {
             self.notice = Some(format!("'{}' is a reserved hotkey in KiCad and cannot be assigned.", caps_of(key, KeyPlatform::current())));
+            return;
+        }
+        let platform = KeyPlatform::current();
+        let chord = kicad_chord(key).and_then(|spec| spec.parse::<Chord>().ok());
+        if let (Some(chord), Some(set)) = (chord, &self.set)
+            && let Some((_, example)) = set.starts.iter().find(|(first, _)| first.same_keys(&chord, platform))
+        {
+            self.notice = Some(format!("In {}, {example} starts two-key shortcuts. Pick another key.", set.preset.name()));
             return;
         }
         self.change_hotkey(at, key, alternate);
@@ -230,7 +286,7 @@ impl Editor {
             let message = format!(
                 "'{}' is already assigned to '{}' in section '{}'. Both bindings are kept, but only one runs per key press. Continue?",
                 caps_of(key, KeyPlatform::current()),
-                action.get_friendly_name(),
+                self.translations.gettext(shown_name(action)),
                 get_section_name(action)
             );
             self.conflict = Some(Conflict { at, alternate, key, message });
@@ -337,6 +393,7 @@ mod tests {
             differs: false,
             notice: None,
             translations: kelvin_engine::i18n::Translations::english(),
+            set: None,
         };
         editor.update_shown_items();
         editor

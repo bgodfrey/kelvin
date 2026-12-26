@@ -133,6 +133,8 @@ fn friendly_name(shape: &EdaShape) -> &'static str {
         ShapeType::Circle => "Circle",
         ShapeType::Arc => "Arc",
         ShapeType::Bezier => "Curve",
+        ShapeType::Ellipse => "Ellipse",
+        ShapeType::EllipseArc => "Elliptical Arc",
         ShapeType::Poly => "Polygon",
         ShapeType::Rectangle => "Rectangle",
         ShapeType::Segment => "Segment",

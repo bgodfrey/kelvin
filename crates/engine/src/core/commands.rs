@@ -442,6 +442,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::fab_apply::COPY_SETUP,
     super::footprint_defaults::SET_DEFAULTS,
     super::impedance_targets::SET,
+    super::signal_type::SET,
     pcb_draw::ADD_LINE,
     pcb_draw::ADD_RECTANGLE,
     pcb_draw::ADD_CIRCLE,
@@ -831,10 +832,9 @@ fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for child in inside {
         super::pcb_footprint_children::delete(commit, child)?;
     }
-    for (doc, id) in commit.expand_groups(&board_ids)? {
-        if commit.design().locate(doc, id).is_some() {
-            commit.remove(doc, id)?;
-        }
+    for run in commit.expand_groups(&board_ids)?.chunk_by(|a, b| a.0 == b.0) {
+        let ids: Vec<Kiid> = run.iter().map(|(_, id)| *id).collect();
+        commit.remove_present(run[0].0, &ids)?;
     }
     Ok(())
 }

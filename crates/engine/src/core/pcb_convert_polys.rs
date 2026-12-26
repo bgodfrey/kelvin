@@ -224,8 +224,8 @@ fn parse_strategy(args: &Args) -> Result<Strategy, CommandError> {
 
 fn shape_is_closed(shape: &Shape, max_error: i32) -> bool {
     match shape.base.shape {
-        ShapeType::Circle | ShapeType::Rectangle => true,
-        ShapeType::Arc | ShapeType::Segment => false,
+        ShapeType::Circle | ShapeType::Rectangle | ShapeType::Ellipse => true,
+        ShapeType::Arc | ShapeType::Segment | ShapeType::EllipseArc => false,
         ShapeType::Poly => shape.base.poly.first().and_then(|polygon| polygon.first()).is_some_and(|chain| chain.closed),
         ShapeType::Bezier => {
             let points = shape.base.bezier_points(max_error);
@@ -514,7 +514,7 @@ fn make_polys(board: &Board, items: &[Selected], parents: &Parents, strategy: St
 
 fn position(shape: &Shape) -> V2 {
     match shape.base.shape {
-        ShapeType::Arc => shape.base.arc_center,
+        ShapeType::Arc | ShapeType::EllipseArc => shape.base.arc_center,
         ShapeType::Poly => shape.base.poly.first().and_then(|polygon| polygon.first()).and_then(|chain| chain.points.first().copied()).unwrap_or_default(),
         _ => shape.base.start,
     }

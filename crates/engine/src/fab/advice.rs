@@ -1,4 +1,5 @@
 use crate::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
+use rayon::prelude::*;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::pcb::board::Board;
@@ -14,17 +15,8 @@ use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use super::checks::{Check, Level};
 
 pub fn advice_checks(board: &Board) -> Vec<Check> {
-    let mut checks = Vec::new();
-    if let Some(check) = reference_text(board) {
-        checks.push(check);
-    }
-    if let Some(check) = vias_in_pads(board) {
-        checks.push(check);
-    }
-    if let Some(check) = copper_balance(board) {
-        checks.push(check);
-    }
-    checks
+    let ((reference, vias), balance) = rayon::join(|| rayon::join(|| reference_text(board), || vias_in_pads(board)), || copper_balance(board));
+    [reference, vias, balance].into_iter().flatten().collect()
 }
 
 fn reference_text(board: &Board) -> Option<Check> {
@@ -142,8 +134,7 @@ fn copper_balance(board: &Board) -> Option<Check> {
         return None;
     }
     let layers = copper_layers(board);
-    let mut percents: Vec<(PcbLayerId, i64)> = Vec::new();
-    for &layer in &layers {
+    let percents: Vec<(PcbLayerId, i64)> = layers.par_iter().map(|&layer| {
         let mut buffer = ShapePolySet::new();
         for zone in &board.zones {
             add_zone(zone, layer, &mut buffer);
@@ -184,8 +175,8 @@ fn copper_balance(board: &Board) -> Option<Check> {
         buffer.simplify();
         buffer.boolean_intersection(&outline_set);
         let percent = (buffer.area() * 100.0 / board_area).round() as i64;
-        percents.push((layer, percent.clamp(0, 100)));
-    }
+        (layer, percent.clamp(0, 100))
+    }).collect();
     let mut detail = percents.iter().map(|(layer, percent)| format!("{} {} %", layer.name(), percent)).collect::<Vec<_>>().join(", ");
     let level = if layers.len() > 1 {
         let front = percents.iter().find(|(layer, _)| *layer == F_CU).map_or(0, |(_, percent)| *percent);

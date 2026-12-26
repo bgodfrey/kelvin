@@ -3,6 +3,7 @@
 // Kelvin's version control panel and the Git calls behind it.
 
 pub mod compare;
+mod clash;
 mod panel;
 pub mod scenes;
 #[cfg(test)]
@@ -102,6 +103,7 @@ pub struct Info {
 pub enum Offer {
     Pull,
     Replace(String),
+    Choose(clash::Clashes),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -447,7 +449,7 @@ fn report(name: &str, result: &Value) -> Outcome {
     let text = match name {
         "vcs.push" => format!("Pushed to {}.", text(result, "upstream")),
         "vcs.pull" if result["result"] == "up_to_date" => "Already up to date.".to_owned(),
-        "vcs.pull" => "Pulled.".to_owned(),
+        "vcs.pull" => clash::pulled(result),
         "vcs.init" if result["result"] == "already_exists" => "The project is already in a Git repository.".to_owned(),
         "vcs.init" => result["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).fold("The project is now in a Git repository.".to_owned(), |text, error| format!("{text}\n{error}")),
         "vcs.commit" | "vcs.amend" => format!("Committed to {}.", text(result, "branch")),
@@ -503,6 +505,10 @@ impl State {
             .expect("the version control thread starts");
     }
 
+    pub fn vcs_working(&self) -> bool {
+        self.vcs.busy.is_some()
+    }
+
     pub fn vcs_refresh(&mut self) {
         if self.vcs.job.is_none() {
             self.vcs_spawn(None, |_| (None, After::Nothing));
@@ -517,6 +523,7 @@ impl State {
         self.vcs_spawn(Some(busy.into()), move |project| match call(project, name, args) {
             Ok(result) => {
                 let outcome = match name {
+                    "vcs.pull" if result["clashes"].is_array() => clash::found(&result),
                     "vcs.push" if result["result"] == "non_fast_forward" => diverged(&text(&result, "upstream"), result["replaceable"].as_str()),
                     _ => report(name, &result),
                 };
@@ -573,7 +580,11 @@ impl State {
             self.vcs_prepare_remote();
         }
         if done.after == After::Reload {
+            crate::shell::workspace::shared::reloading_after_git(self);
             self.reopen();
+        }
+        if let Some(Offer::Choose(clashes)) = self.vcs.outcome.as_ref().and_then(|outcome| outcome.offer.clone()) {
+            self.clash_open(clashes);
         }
         true
     }

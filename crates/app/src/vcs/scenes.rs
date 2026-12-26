@@ -7,6 +7,7 @@ use rune::TextEdit;
 use serde_json::{Value, json};
 
 use super::Section;
+use super::clash::Keep;
 use super::compare::{Draft, End, Mode, Tab};
 use crate::shell::{State, View};
 use kelvin_engine::vcs::diff::Status;
@@ -127,6 +128,49 @@ pub fn pull_first(s: &mut State) {
 
 pub fn force_push(s: &mut State) {
     refused_push(s, true);
+}
+
+fn moved(folder: &Path, by_mm: [f64; 2]) {
+    let board = std::fs::read_dir(folder).ok().into_iter().flatten().flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|extension| extension == "kicad_pcb"));
+    let Some((board, text)) = board.and_then(|board| Some((board.clone(), std::fs::read_to_string(board).ok()?))) else { return };
+    let Ok(root) = kelvin_engine::sexpr::parse(&text) else { return };
+    let places: Vec<_> = root.children().filter(|child| child.name() == "footprint").filter_map(|footprint| footprint.child("at")).take(2).collect();
+    let mut out = text.clone();
+    for at in places.into_iter().rev() {
+        let moved = |index: usize, by: f64| at.atom(index).and_then(|atom| Some((atom.start..atom.start + atom.raw.len(), format!("{}", atom.raw.parse::<f64>().ok()? + by))));
+        for (span, value) in [moved(1, by_mm[1]), moved(0, by_mm[0])].into_iter().flatten() {
+            out.replace_range(span, &value);
+        }
+    }
+    if let Err(error) = std::fs::write(&board, out) {
+        eprintln!("kelvin: scene set-up: {error}");
+    }
+}
+
+pub fn pull_clash(s: &mut State) {
+    clean(s);
+    let Some(work) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+    let root = std::env::temp_dir().join(format!("kelvin-scene-clash-{}", std::process::id()));
+    let (bare, other) = (root.join("board.git"), root.join("other"));
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::create_dir_all(&bare);
+    let branch = git(&work, &["symbolic-ref", "--short", "HEAD"]);
+    git(&bare, &["init", "-q", "--bare", "-b", branch.trim()]);
+    prepare(s, "vcs.remote", json!({ "url": bare.to_string_lossy().replace('\\', "/"), "type": "local" }));
+    prepare(s, "vcs.push", json!({}));
+    git(&root, &["clone", "-q", "board.git", "other"]);
+    moved(&other, [3.0, 0.0]);
+    git(&other, &["commit", "-q", "-am", "Move the connectors right"]);
+    git(&other, &["push", "-q", "origin", "HEAD"]);
+    moved(&work, [0.0, 3.0]);
+    git(&work, &["commit", "-q", "-am", "Move the connectors down"]);
+    s.vcs_run("vcs.pull", json!({}), "Pulling");
+}
+
+pub fn pull_joined(s: &mut State) {
+    pull_clash(s);
+    s.clash_keep_all(Keep::Theirs);
+    s.clash_join();
 }
 
 pub fn dirty(s: &mut State) {

@@ -287,6 +287,9 @@ class Parts:
     def import_(self, **options):
         return self._call("part_import", options)
 
+    def import_zip(self, **options):
+        return self._call("part_zip", options)
+
     def spec_from_datasheet(self, **options):
         return self._call("datasheet", options)
 

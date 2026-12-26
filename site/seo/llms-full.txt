@@ -112,6 +112,8 @@ On the Jetson AGX Thor baseboard:
 
 **Can I use Kelvin without any AI?** Yes. Kelvin is a complete PCB editor and command line without AI. Agents connect only when you press Cmd+J (Ctrl+J on Windows and Linux) or run `kelvin mcp`. Designing, checking and exporting a board need no account and no internet connection.
 
+**Can Claude Code autoroute a board?** Yes, through Kelvin's MCP server. Claude Sonnet 5.6 with Kelvin 0.2.5 routed all 86 connections of KiCad's two-layer PIC programmer demo in about 12 seconds in each of three runs on 25 Dec 2026, for $0.04 to $0.06. KiCad 10.0.7 found no open connections and no new errors. Setup and prompt: {{SITE_URL}}/autoroute-with-claude-code/
+
 **Does Kelvin have a built-in autorouter?** Yes. It routes the whole board, a selection or a list of nets in the background, with per-net Keep/Discard and one undo. The industry-leading PCB autorouter: 100% of an 8-layer board (146 connections) and 99.9% of a 10-layer board (2,347 connections) routed with no new DRC errors; Freerouting 2.6.0 routed 92.4% and 11.7%. It plans BGA and QFN exits and differential pairs. On 41 test boards Kelvin 0.2.4 finished 31 with no new errors in KiCad's check; Freerouting 2.6.0 finished 7. Very dense boards can keep open connections, and it places through vias only. [Results and limits]({{SITE_URL}}/autorouter/).
 
 **Can Kelvin review a design with AI?** Yes. The Chips tab of Checks asks your connected agent to compare the parts with their datasheets. Each finding names the datasheet page. In tests it found about 6 in 10 of the mistakes board makers later had to fix, and about one warning in 40 was wrong. It does not check the layout, prices or stock. [Design review]({{SITE_URL}}/design-review/).

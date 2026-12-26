@@ -14,6 +14,7 @@ pub mod dsn_file;
 pub mod exporters;
 pub mod fab;
 pub mod ibom;
+pub mod merge;
 pub mod parts;
 pub mod plot;
 pub mod plugin;

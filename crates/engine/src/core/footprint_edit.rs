@@ -76,7 +76,7 @@ pub enum Child<'a> {
     Group(&'a Group),
 }
 
-pub const CHILD_KINDS: &[&str] = &["property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box"];
+pub const CHILD_KINDS: &[&str] = &["property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_ellipse", "fp_ellipse_arc", "fp_text", "fp_text_box"];
 
 pub fn child_kind(child: Child) -> &'static str {
     match child {
@@ -89,6 +89,8 @@ pub fn child_kind(child: Child) -> &'static str {
             "gr_circle" => "fp_circle",
             "gr_poly" => "fp_poly",
             "gr_curve" => "fp_curve",
+            "gr_ellipse" => "fp_ellipse",
+            "gr_ellipse_arc" => "fp_ellipse_arc",
             "gr_text" => "fp_text",
             "gr_text_box" => "fp_text_box",
             other => other,

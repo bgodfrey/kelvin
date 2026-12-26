@@ -10,6 +10,7 @@ mod hatch;
 mod memo;
 mod report;
 mod teardrops;
+mod thieving;
 pub(crate) mod items;
 pub(crate) mod spokes;
 #[cfg(test)]
@@ -592,7 +593,9 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
         }
         for layer in zone.layers.seq() {
             to_fill.push((z as usize, layer));
-            islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
+            if zone.fill_mode != ZoneFillMode::CopperThieving {
+                islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
+            }
             if zone.fill_mode == ZoneFillMode::HatchPattern {
                 board.design.zone_layer_properties.entry(layer).or_default();
             }

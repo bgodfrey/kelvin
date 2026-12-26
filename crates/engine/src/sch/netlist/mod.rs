@@ -7,6 +7,7 @@ mod cadstar;
 mod footprint_pads;
 mod orcadpcb2;
 mod pads;
+mod pin_map;
 pub mod spice;
 pub mod spice_run;
 pub mod xml;
@@ -44,6 +45,8 @@ use xnode::Syntax;
 
 pub const EESCHEMA_TOOL: &str = "Eeschema 10.0.8";
 
+const SPICE_PIN_MAPS: &str = "Kelvin cannot make a SPICE netlist of a schematic with pin-to-pad maps. Nothing was written. Make this netlist in KiCad 11.";
+
 pub const DEFAULT_WIRE_WIDTH: i32 = 6 * 254;
 pub const DEFAULT_BUS_WIDTH: i32 = 12 * 254;
 
@@ -60,6 +63,7 @@ pub struct Netlist<'a> {
     pub item_orders: Vec<Vec<usize>>,
     trees: Vec<RTree<usize, i32, 3>>,
     load_exclusions: Vec<String>,
+    pin_maps: pin_map::PinMaps,
 }
 
 pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, IoError> {
@@ -96,7 +100,10 @@ pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Resu
 }
 
 pub fn refuse_unread_netlist(loaded: &LoadedSchematic) -> Result<(), IoError> {
-    refusal(&loaded.schematic.kicad11_unseen(), Output::Netlist).map_or(Ok(()), |why| Err(why.into()))
+    refusal(&loaded.schematic.kicad11_unseen(), Output::Netlist)
+        .or_else(|| pin_map::PinMaps::read(&loaded.schematic).partial(&loaded.schematic))
+        .or_else(|| crate::sch::variant_override::missing(&loaded.schematic))
+        .map_or(Ok(()), |why| Err(why.into()))
 }
 
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, IoError>) -> Result<T, IoError> {
@@ -167,7 +174,7 @@ impl<'a> Netlist<'a> {
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
         crate::trace::mark("netlist: pin_nets");
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, configured_symbols, footprint_pads, net_classes, rule_areas, item_orders: Vec::new(), trees, load_exclusions }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, configured_symbols, footprint_pads, net_classes, rule_areas, item_orders: Vec::new(), trees, load_exclusions, pin_maps: pin_map::PinMaps::read(&loaded.schematic) }
     }
 
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
@@ -186,6 +193,7 @@ impl<'a> Netlist<'a> {
             SchNetlistFormat::Cadstar => Ok(self.write_cadstar()),
             SchNetlistFormat::Pads => Ok(self.write_pads()),
             SchNetlistFormat::Allegro => Ok(self.write_allegro()),
+            SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel if !self.pin_maps.is_empty() => Err(SPICE_PIN_MAPS.into()),
             SchNetlistFormat::Spice | SchNetlistFormat::SpiceModel => {
                 let mut exporter = spice::SpiceExporter::new(self, format == SchNetlistFormat::SpiceModel);
                 let options = if format == SchNetlistFormat::Spice { spice::OPTION_SIM_COMMAND } else { 0 };

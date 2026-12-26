@@ -15,7 +15,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
-use super::pcb_align::{Children, hierarchy, parent_footprint, top_items};
+use super::pcb_align::{Children, hierarchy, parent_footprint};
 use super::pcb_edit::{board_item, deep_duplicate, expanded, modify_board};
 use super::pcb_item::{BoardItem, BoardRef};
 use super::pcb_array_options::ArrayOptions;
@@ -87,14 +87,14 @@ fn ref_des_number(reference: &str) -> i32 {
 }
 
 fn footprints_in(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandError> {
-    let items = top_items(commit.design());
+    let design = commit.design();
     let mut footprints = Vec::new();
     for &id in ids {
-        match items.get(&id) {
+        match design.top_item(id) {
             Some(BoardRef::Footprint(_)) => footprints.push(id),
             Some(BoardRef::Group(_)) => {
                 for (_, member) in commit.expand_groups(&[id])?.into_iter().skip(1) {
-                    if matches!(items.get(&member), Some(BoardRef::Footprint(_))) {
+                    if matches!(design.top_item(member), Some(BoardRef::Footprint(_))) {
                         footprints.push(member);
                     }
                 }
@@ -106,7 +106,8 @@ fn footprints_in(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, CommandErro
 }
 
 fn reference_and_position(commit: &Commit, id: Kiid) -> (String, V2) {
-    let footprint = commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).expect("a footprint of the array");
+    let design = commit.design();
+    let Some(BoardRef::Footprint(footprint)) = design.locate(DocId::Board, id).map(|slot| design.board_ref(slot)) else { unreachable!("a footprint of the array") };
     (footprint.reference().to_string(), footprint.pos)
 }
 

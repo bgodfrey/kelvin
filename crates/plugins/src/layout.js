@@ -266,7 +266,7 @@
     const items = zones.map((zone) => k.query("item", { document: "board", id: zone.id }));
     if (zones.length) k.apply("item.delete", { ids: zones.map((zone) => zone.id) });
     const value = body();
-    for (const { document, text } of items) k.apply("item.add", { document, text });
+    if (items.length) k.apply(items.map(({ document, text }) => ({ command: "item.add", args: { document, text } })));
     if (zones.length) k.apply("zone.fill", {});
     return { value, again: [...new Set(zones.map((zone) => zone.net))] };
   };

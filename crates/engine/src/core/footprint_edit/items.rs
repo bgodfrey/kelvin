@@ -221,7 +221,7 @@ pub(super) fn expand(footprint: &Footprint, ids: &[Kiid]) -> Result<Vec<Kiid>, C
 
 pub(super) fn parse_children(text: &str) -> Result<Footprint, CommandError> {
     const TOKENS: &[&str] = &[
-        "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box", "property", "zone", "group",
+        "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_ellipse", "fp_ellipse_arc", "fp_text", "fp_text_box", "property", "zone", "group",
         "point", "dimension", "table", "barcode", "image",
     ];
     let wrapped = format!("(items\n{text}\n)");

@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::history::CommitDetails;
+use super::three_way::{Clash, Take};
 use super::{Git, Repo, VcsError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,20 +43,23 @@ impl PullResult {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PullOutcome {
     pub result: PullResult,
     pub message: String,
     pub fetched: Vec<(String, Vec<CommitDetails>)>,
+    pub clashes: Vec<(String, Clash)>,
+    pub new_errors: Vec<String>,
+    pub theirs: Option<String>,
 }
 
 impl PullOutcome {
-    fn new(result: PullResult) -> PullOutcome {
-        PullOutcome { result, message: String::new(), fetched: Vec::new() }
+    pub(super) fn new(result: PullResult) -> PullOutcome {
+        PullOutcome { result, message: String::new(), fetched: Vec::new(), clashes: Vec::new(), new_errors: Vec::new(), theirs: None }
     }
 
-    fn failed(result: PullResult, message: impl Into<String>) -> PullOutcome {
-        PullOutcome { result, message: message.into(), fetched: Vec::new() }
+    pub(super) fn failed(result: PullResult, message: impl Into<String>) -> PullOutcome {
+        PullOutcome { message: message.into(), ..PullOutcome::new(result) }
     }
 }
 
@@ -327,6 +331,10 @@ impl Repo {
     }
 
     pub fn pull(&self, limit: Duration) -> PullOutcome {
+        self.pull_taking(limit, &Take::default())
+    }
+
+    pub fn pull_taking(&self, limit: Duration, take: &Take) -> PullOutcome {
         if let Err(message) = self.fetch(limit) {
             return PullOutcome::failed(PullResult::Error, message);
         }
@@ -354,7 +362,7 @@ impl Repo {
             return self.fast_forward();
         }
         let rebase = self.git().try_run(&["config", "--type=bool", "--get", "pull.rebase"]).is_some_and(|value| value.trim() == "true");
-        if rebase { self.handle_rebase(&target) } else { self.handle_merge(&target) }
+        if rebase { self.handle_rebase(&target) } else { self.handle_merge(&target, take) }
     }
 
     fn fast_forward(&self) -> PullOutcome {
@@ -371,10 +379,13 @@ impl Repo {
             return PullOutcome::failed(PullResult::Error, "Failed to perform checkout operation.");
         }
         let commits = self.log(&branch, 1_000_000).unwrap_or_default();
-        PullOutcome { result: PullResult::FastForward, message: String::new(), fetched: vec![(branch, commits)] }
+        PullOutcome { fetched: vec![(branch, commits)], ..PullOutcome::new(PullResult::FastForward) }
     }
 
-    fn handle_merge(&self, target: &str) -> PullOutcome {
+    fn handle_merge(&self, target: &str, take: &Take) -> PullOutcome {
+        if self.git().succeeds(&["rev-parse", "--verify", "-q", "MERGE_HEAD"]) {
+            return PullOutcome::failed(PullResult::DirtyWorkdir, "Cannot merge: another merge is not finished. Commit or cancel it before pulling.");
+        }
         if self.is_dirty() {
             return PullOutcome::failed(PullResult::DirtyWorkdir, "Cannot merge: you have unstaged changes. Please commit or stash them before pulling.");
         }
@@ -383,6 +394,9 @@ impl Repo {
         }
         let branch = self.current_branch_name();
         let message = format!("Merge remote-tracking branch into {branch}");
+        if let Some(outcome) = self.merge_with_designs(target, &message, take) {
+            return outcome;
+        }
         let merged = self.git().run(&["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "merge", "--no-ff", "--no-edit", "-m", &message, target]);
         match merged {
             Ok(_) => PullOutcome::new(PullResult::Success),

@@ -61,6 +61,7 @@ pub(in crate::core) struct TileStore {
     near: FxHashMap<(i32, i32), FxHashSet<Key>>,
     seen: FxHashMap<Kiid, Option<Copper>>,
     moved: bool,
+    laid: Vec<BoardChange>,
     pub(super) paths: super::Memo,
 }
 
@@ -88,7 +89,11 @@ fn size(cells: &Option<Box<[i32]>>, area: &Box2I) -> usize {
 }
 
 impl TileStore {
-    pub(in crate::core) fn sync(&mut self, board: &Board, laid: &[BoardChange]) {
+    pub(in crate::core) fn sync(&mut self, board: &Board, laid: &[BoardChange], class_only: bool) {
+        if !class_only && self.laid != laid {
+            self.clear();
+            self.laid = laid.to_vec();
+        }
         let mut now: FxHashMap<Kiid, Option<&BoardTrack>> = FxHashMap::default();
         let mut moves = false;
         for change in laid {

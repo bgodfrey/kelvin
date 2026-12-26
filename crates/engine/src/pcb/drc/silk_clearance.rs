@@ -29,6 +29,7 @@ use super::code::DrcCode;
 use super::edge_clearance::ALL_BASIC_ITEMS;
 use super::engine::{Constraint, DrcEngine};
 use super::item_props::{has_hole, zone_of};
+use super::off_board::Outline;
 use super::provider::DrcRun;
 use super::rtree::{boxes_overlap, entry_shape, DrcRtree, Inserted, ItemWithShape, LayerPair, LayerTrees, ParentShape};
 
@@ -93,6 +94,7 @@ struct PairContext<'c, 'a> {
     run: &'c DrcRun<'a>,
     tree: &'c DrcRtree,
     outline: Option<&'c ShapePolySet>,
+    off_board: Option<&'c HashSet<ItemId>>,
     outline_bbox: Option<Box2I>,
     meets_outline_bbox: OnceMap<ItemId, bool>,
     entry_meets_outline_bbox: Vec<OnceLock<bool>>,
@@ -110,6 +112,10 @@ impl PairContext<'_, '_> {
         let mut ref_item = ref_entry.parent;
         let mut test_item = test_entry.parent;
         if run.is_invisible_text(ref_item) || run.is_invisible_text(test_item) {
+            return PairTest::Skip;
+        }
+        let silk = |layer| layer == F_SILKS || layer == B_SILKS;
+        if self.off_board.is_some_and(|off| off.contains(&ref_item) && (!silk(pair.1) || off.contains(&test_item))) {
             return PairTest::Skip;
         }
         let hole;
@@ -233,8 +239,9 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     let base_tree = run.engine.silk_carry().map(|carry| &carry.hits.tree);
     let rects = tree.insert_shapes(board, entries, 0, true, base_tree);
+    let off_board: Option<HashSet<ItemId>> = Outline::of_kicad11(board).map(|outline| items.iter().copied().filter(|&item| outline.excludes(board, item)).collect());
     let outline = update_board_outline(pcb);
-    let outline = (!outline.is_empty()).then_some(outline);
+    let outline = (!outline.is_empty() && off_board.is_none()).then_some(outline);
     let layout = (run.engine.keeps_silk_hits() || run.engine.silk_carry().is_some()).then(|| Layout::of(run, &tree, indexed));
     let carried = run.engine.silk_carry().filter(|carry| carry.hits.largest == largest && carry.hits.check_individual_mask_items == check_individual_mask_items && carry.hits.judged == judged);
     let carried_pairs = match (carried, &layout) {
@@ -253,6 +260,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             entry_meets_outline_bbox: (0..tree.size()).map(|_| OnceLock::new()).collect(),
             outline_collisions: (0..tree.size()).map(|_| OnceLock::new()).collect(),
             check_individual_mask_items,
+            off_board: off_board.as_ref(),
         };
         pairs.par_iter().map(|pair| context.test(pair)).collect()
     };

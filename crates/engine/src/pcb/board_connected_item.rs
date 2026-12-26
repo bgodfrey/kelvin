@@ -160,7 +160,7 @@ impl Board {
             Item::Via(via) => via.pos,
             Item::Zone(zone) => zone.outline.first().and_then(|c| c.points.first()).copied().unwrap_or_default(),
             Item::Shape(shape) => match shape.base.shape {
-                super::shape::ShapeType::Arc => shape.base.arc_center,
+                super::shape::ShapeType::Arc | super::shape::ShapeType::EllipseArc => shape.base.arc_center,
                 super::shape::ShapeType::Poly => {
                     shape.base.poly.first().and_then(|p| p.first()).and_then(|c| c.points.first()).copied().unwrap_or_default()
                 }

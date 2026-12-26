@@ -68,6 +68,20 @@ fn each_tab_keeps_its_own_engine_undo_and_dirty_state() {
     assert_eq!(footprint_count(&s), ecc83);
     assert!(activate(&mut s, 0));
     assert_eq!(footprint_count(&s), pic);
+
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().0.clone();
+    for (asked_for, shown) in [(board.with_file_name("another.kicad_pcb"), false), (board, true)] {
+        let (send, done) = std::sync::mpsc::channel();
+        s.manager.old_files = Some(done);
+        assert!(activate(&mut s, 1));
+        let check = kelvin_engine::import::check::FactoryCheck { verdict: kelvin_engine::import::check::Verdict::Fine, summary: String::new(), old_files: None, matched_share: 1.0, areas_only: false, result: Default::default() };
+        send.send(crate::shell::old_files::Done::Compared(asked_for, Box::new(check))).unwrap();
+        assert!(!crate::shell::old_files::take(&mut s), "the other tab does not take the result");
+        assert!(s.checks.old_files.found.is_none());
+        assert!(activate(&mut s, 0));
+        assert!(crate::shell::old_files::take(&mut s));
+        assert_eq!(s.checks.old_files.found.is_some(), shown);
+    }
 }
 
 #[test]

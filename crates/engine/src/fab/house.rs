@@ -423,7 +423,7 @@ impl House {
     }
 }
 
-pub(super) fn plain_gerber_job(board: &Path, layers: &[PcbLayerId], output: &Path, check_zones: bool) -> ExportPcbGerbers {
+pub(crate) fn plain_gerber_job(board: &Path, layers: &[PcbLayerId], output: &Path, check_zones: bool) -> ExportPcbGerbers {
     let mut job = ExportPcbGerbers::default();
     job.plot.filename = board.to_string_lossy().into_owned();
     job.base.set_configured_output_path(&directory(output));

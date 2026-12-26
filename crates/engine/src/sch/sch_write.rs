@@ -13,6 +13,7 @@ use crate::pcb::embedded::EmbeddedFiles;
 use super::embedded::{clear_embedded_fonts, write_embedded};
 use super::field::{Field, FieldId, FieldParent};
 use super::format::{format_angle, format_double, format_g};
+use super::line_ending::write_line_endings;
 use super::items::{Bitmap, BusEntry, Group, Junction, Line, LineLayer, NoConnect, RuleArea, Table, base64_encode};
 use super::label::{Label, LabelKind, LabelShape, SpinStyle, spin_style};
 use super::lib_symbol::LibSymbol;
@@ -382,8 +383,14 @@ fn save_field(w: &mut Writer, field: &Field, parent: FieldParent) {
 fn save_bitmap(w: &mut Writer, bitmap: &Bitmap) {
     w.open("image");
     at(w, bitmap.position, None);
+    if bitmap.rotation != 0.0 {
+        w.open("rotate").sym(&format_g(bitmap.rotation, 10)).close();
+    }
     if bitmap.scale != 1.0 {
         w.open("scale").sym(&format_g(bitmap.scale, 6)).close();
+    }
+    if bitmap.opacity < 1.0 {
+        w.open("opacity").sym(&format_g(bitmap.opacity, 6)).close();
     }
     uuid(w, bitmap.uuid);
     w.open("data");
@@ -548,6 +555,9 @@ fn save_line(w: &mut Writer, line: &Line) {
     }
     w.close();
     write_stroke(w, &line.stroke);
+    if line.layer == LineLayer::Notes {
+        write_line_endings(w, &line.endings);
+    }
     uuid(w, line.uuid);
     w.close();
 }

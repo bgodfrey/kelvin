@@ -5,6 +5,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sexpr::Writer;
 
+use super::line_ending::write_line_endings;
 use super::common::{Color, EdaText, Fill, FillType, HAlign, Stroke, VAlign};
 use super::format::{format_double, format_iu, ki_round};
 use super::shape::{Shape, ShapeKind};
@@ -126,6 +127,7 @@ pub fn write_effects(w: &mut Writer, text: &EdaText) {
 
 fn finish_shape(w: &mut Writer, shape: &Shape) {
     write_stroke(w, &shape.stroke);
+    write_line_endings(w, &shape.endings);
     write_fill(w, &shape.fill);
     if shape.uuid != Kiid::NIL {
         w.open("uuid").string(&shape.uuid.to_string()).close();
@@ -177,6 +179,23 @@ pub fn write_shape(w: &mut Writer, shape: &Shape, invert_y: bool) {
                 point(w, "xy", pt, invert_y);
             }
             w.close();
+        }
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+            let arc = shape.kind == ShapeKind::EllipseArc;
+            let e = shape.ellipse;
+            open(w, if arc { "ellipse_arc" } else { "ellipse" });
+            point(w, "center", e.center, invert_y);
+            for (name, radius) in [("major_radius", e.major), ("minor_radius", e.minor)] {
+                w.open(name);
+                iu(w, radius);
+                w.close();
+            }
+            let angles = [("rotation_angle", e.rotation), ("start_angle", e.start), ("end_angle", e.end)];
+            for (name, degrees) in angles.into_iter().take(if arc { 3 } else { 1 }) {
+                w.open(name);
+                w.sym(&super::format::format_angle(degrees));
+                w.close();
+            }
         }
         ShapeKind::Poly => {
             open(w, "polyline");

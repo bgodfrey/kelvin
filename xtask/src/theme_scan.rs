@@ -68,7 +68,7 @@ struct Source {
 impl Source {
     fn is_checked(&self) -> bool {
         let (folder, file) = self.name.rsplit_once('/').unwrap_or(("", &self.name));
-        !folder.split('/').any(|part| matches!(part, "theme" | "tests" | "bin")) && file != "tests.rs" && !file.ends_with("_tests.rs")
+        !folder.split('/').any(|part| matches!(part, "theme" | "tests" | "bin")) && file != "tests.rs" && !file.starts_with("tests_") && !file.ends_with("_tests.rs")
     }
 
     fn place(&self, at: usize) -> String {

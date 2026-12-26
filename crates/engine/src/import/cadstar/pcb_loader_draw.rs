@@ -84,6 +84,10 @@ pub(super) fn flip_eda_shape_left_right(shape: &mut EdaShape, centre: V2) {
             shape.bezier_c1 = mirror_x(shape.bezier_c1, centre.x);
             shape.bezier_c2 = mirror_x(shape.bezier_c2, centre.x);
         }
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            shape.ellipse.mirror(centre, true);
+            shape.update_ellipse_ends();
+        }
     }
 }
 

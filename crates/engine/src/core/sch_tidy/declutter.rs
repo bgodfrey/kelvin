@@ -292,7 +292,7 @@ fn move_label(commit: &mut Commit, doc: DocId, scene: &Scene, id: Kiid) -> Resul
     let branches = scene.wires.iter().filter(|&&(a, b)| a == from || b == from).count() + 2 * scene.wires.iter().filter(|&&(a, b)| a != from && b != from && is_point_on_segment(a, b, from)).count() + usize::from(scene.pins.contains(&from));
     commit.replace(doc, id, Item::Sch(SchItem::Label(next)))?;
     for leg in path.windows(2) {
-        let line = Line { layer: LineLayer::Wire, start: leg[0], end: leg[1], stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+        let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: leg[0], end: leg[1], stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
         commit.add(doc, Item::Sch(SchItem::Line(line)))?;
     }
     if branches >= 2 {

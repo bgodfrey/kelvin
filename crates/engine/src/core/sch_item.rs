@@ -63,6 +63,8 @@ pub fn kind(item: &SchItem) -> &'static str {
             ShapeKind::Circle => "circle",
             ShapeKind::Poly => "polyline",
             ShapeKind::Bezier => "bezier",
+            ShapeKind::Ellipse => "ellipse",
+            ShapeKind::EllipseArc => "ellipse_arc",
         },
         SchItem::RuleArea(_) => "rule_area",
         SchItem::Text(_) => "text",
@@ -132,6 +134,10 @@ pub(crate) fn move_text_box(text_box: &mut TextBox, delta: V2) {
 
 fn move_shape(shape: &mut Shape, delta: V2) {
     match shape.kind {
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+            shape.ellipse.center += delta;
+            shape.update_ellipse_ends();
+        }
         ShapeKind::Arc => {
             shape.arc_center += delta;
             if let Some(cache) = &mut shape.arc_mid {

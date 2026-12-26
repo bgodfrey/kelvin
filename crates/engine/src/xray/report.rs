@@ -8,7 +8,7 @@ use crate::pcb::board::Board;
 
 use super::XrayError;
 use super::guess::is_ground;
-use super::network::{DcResult, Narrow, Network, Piece, PieceKind, PinResult, PinRole, Probe, ViaResult};
+use super::network::{DcResult, Narrow, Network, Piece, PieceKind, PinResult, PinRole, Probe, Shapes, ViaResult};
 use super::setup::{Question, PinRef, Setup, is_connector};
 use super::session::Xray;
 use super::thermal::{HotSpot, ThermalOptions, ThermalResult};
@@ -295,7 +295,7 @@ fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
     (f64::from(a[0]) - f64::from(b[0])).hypot(f64::from(a[1]) - f64::from(b[1]))
 }
 
-pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Report, XrayError> {
+pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>, shapes: &mut Shapes) -> Result<Report, XrayError> {
     let (network, factored) = (&xray.network, &xray.factored);
     let setup = &network.setup;
     let celsius = setup.copper.temperature_c;
@@ -308,12 +308,15 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Re
     let paths = ranked(found.iter().zip(&probes).filter_map(|(chip, probe)| path_of(chip, probe, setup)).collect());
 
     let started = Instant::now();
-    let mut thermal = match heat {
-        Some(options) => Some(xray.heat(options)?),
-        None => None,
+    let (thermal, dc) = match heat {
+        Some(options) => {
+            let mut thermal = xray.heat_from(options, xray.solved_at(options.ambient_c).then_some(dc), shapes)?;
+            let dc = std::mem::take(&mut thermal.dc);
+            (Some(thermal), dc)
+        }
+        None => (None, dc),
     };
     let heat_seconds = started.elapsed().as_secs_f64();
-    let dc = thermal.as_mut().map_or(dc, |thermal| std::mem::take(&mut thermal.dc));
 
     let worst = worst_of(&dc).cloned();
     let guesses = worst

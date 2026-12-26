@@ -5,6 +5,7 @@ use std::fmt;
 use crate::sexpr;
 
 pub mod annotate;
+pub(crate) mod variant_override;
 pub mod autoplace_fields;
 pub mod bitmap_base;
 pub mod wx_image;
@@ -24,6 +25,7 @@ pub mod hop_over;
 pub mod items;
 pub mod bbox;
 pub mod label;
+pub mod line_ending;
 pub mod legacy_lib;
 mod lib_read;
 pub mod lib_symbol;

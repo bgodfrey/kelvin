@@ -5,6 +5,7 @@ use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::model3d::resolver::model_key;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
+use super::super::extruded::extruded_key;
 use super::super::glm::{self, Mat4};
 use super::super::render_3d_opengl::radians;
 use super::scene::StudioScene;
@@ -73,7 +74,7 @@ pub fn model_bounds(adapter: &BoardAdapter, scene: &StudioScene) -> Option<([f32
     let mut max = [f32::NEG_INFINITY; 3];
     let mut any = false;
     for footprint in &adapter.board.footprints {
-        if footprint.models.is_empty() || !adapter.is_footprint_shown(footprint) {
+        if (footprint.models.is_empty() && footprint.extruded.is_none()) || !adapter.is_footprint_shown(footprint) {
             continue;
         }
         let fp_matrix = footprint_matrix(adapter, footprint);
@@ -88,6 +89,11 @@ pub fn model_bounds(adapter: &BoardAdapter, scene: &StudioScene) -> Option<([f32
                 grow(&mut min, &mut max, &model_world(&fp_matrix, model), info.bbox_min, info.bbox_max);
             }
         }
+        if let Some(&mesh) = scene.mesh_of.get(&extruded_key(footprint)) {
+            let info = &scene.meshes[mesh];
+            any = true;
+            grow(&mut min, &mut max, &glm::translation([0.0; 3]), info.bbox_min, info.bbox_max);
+        }
     }
     any.then_some((min, max))
 }
@@ -97,7 +103,7 @@ pub fn instances(adapter: &BoardAdapter, scene: &StudioScene, highlighted: &[usi
     let mut bounds_min = scene.bounds_min;
     let mut bounds_max = scene.bounds_max;
     for (index, footprint) in adapter.board.footprints.iter().enumerate() {
-        if footprint.models.is_empty() || !adapter.is_footprint_shown(footprint) {
+        if (footprint.models.is_empty() && footprint.extruded.is_none()) || !adapter.is_footprint_shown(footprint) {
             continue;
         }
         let fp_matrix = footprint_matrix(adapter, footprint);
@@ -115,6 +121,14 @@ pub fn instances(adapter: &BoardAdapter, scene: &StudioScene, highlighted: &[usi
             let opacity = model.opacity.min(1.0) as f32;
             let instance = Instance { world, normal: glm::inverse_transpose3(&world), params: [if selected { 1.0 } else { 0.0 }, opacity, index as f32, 0.0] };
             per_mesh[mesh][usize::from(opacity < 1.0)].push(instance);
+        }
+        if let Some(&mesh) = scene.mesh_of.get(&extruded_key(footprint)) {
+            let world = glm::translation([0.0; 3]);
+            let info = &scene.meshes[mesh];
+            grow(&mut bounds_min, &mut bounds_max, &world, info.bbox_min, info.bbox_max);
+            let see_through = footprint.extruded.as_ref().is_some_and(|body| body.rgba()[3] < 1.0);
+            let instance = Instance { world, normal: glm::inverse_transpose3(&world), params: [if selected { 1.0 } else { 0.0 }, 1.0, index as f32, 0.0] };
+            per_mesh[mesh][usize::from(see_through)].push(instance);
         }
     }
     let mut result = Instances { bounds_min, bounds_max, ..Instances::default() };

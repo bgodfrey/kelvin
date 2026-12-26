@@ -2,6 +2,8 @@ use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::{State, View, tools};
+
+pub(super) mod part_zip;
 use crate::shell::feedback::Kind;
 
 impl State {
@@ -28,6 +30,9 @@ impl State {
             crate::project_manager::open(self, &project, false);
             return;
         }
+        if file.is_dir() && super::old_files::offer_folder(self, file) {
+            return;
+        }
         let Some(extension) = file.extension().and_then(|extension| extension.to_str()) else {
             if file.is_dir() {
                 super::os_open::toast_no_project(self, file);
@@ -36,6 +41,9 @@ impl State {
             }
             return;
         };
+        if extension.eq_ignore_ascii_case("zip") {
+            return part_zip::dropped(self, file);
+        }
         match (self.ui.view, extension) {
             _ if crate::multiboard::is_document(file) => self.multi_board_open_file(file),
             (_, "kicad_pro") => crate::project_manager::open(self, file, false),

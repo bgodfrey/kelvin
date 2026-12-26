@@ -18,6 +18,8 @@ Each project opens in its own tab. Click the project name in the title bar to op
 
 If the remote has commits that you do not have, Kelvin offers **Pull first**. It brings them in and keeps yours, and you push again. If the remote only has the old version of commits you rewrote, Kelvin offers **Force push**. It replaces only those old versions, so it cannot delete someone else's commits.
 
+When you and someone else changed the same board or schematic, a pull joins the two item by item. Kelvin asks only about items you both changed in the same way, for example the same part's value. It shows yours and theirs on the canvas: **Keep yours**, **Keep theirs**, **All yours** or **All theirs**, then **Join**. Nothing changes until you join. After joining, Kelvin fills the zones again and lists design problems that neither version had.
+
 - To open another project in a new tab, run **Open Another Project** (`Ctrl+Alt+T`).
 - To switch to the next or previous project tab, press `Ctrl+Shift+]` or `Ctrl+Shift+[`.
 - To return to the start screen, run **Switch to Project Manager** (`Alt+M`).
@@ -144,7 +146,7 @@ Kelvin never sends file names, folder names, designs, prompts, error messages or
 
 After an update, choose **See what's new** above the canvas. The notice appears once and goes away when you start working. You can reopen it from **Help > What's new** or [Search](#search-and-the-command-palette).
 
-The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.5, for example, **Crosstalk** needs an open board. Press `Esc` or click the close button to dismiss the panel.
+The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.6, for example, **Edit selection** needs a selected item on a board. Press `Esc` or click the close button to dismiss the panel.
 
 ## View controls
 

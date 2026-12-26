@@ -123,7 +123,7 @@ impl SchParser {
                         let seg = chain.csegment(seg_id);
                         let mut stroke = Stroke::new(0, LineStyle::Default);
                         SchParser::apply_line_style(&line_styles, &mut stroke, &style)?;
-                        created.push(Created::Item(SchItem::Line(Line {
+                        created.push(Created::Item(SchItem::Line(Line { endings: Default::default(),
                             layer: LineLayer::Notes,
                             start: seg.a,
                             end: seg.b,
@@ -199,7 +199,7 @@ impl SchParser {
                     }
                     for seg_id in 0..chain.segment_count() {
                         let seg = chain.csegment(seg_id);
-                        created.push(Created::Item(SchItem::Line(Line {
+                        created.push(Created::Item(SchItem::Line(Line { endings: Default::default(),
                             layer: LineLayer::Wire,
                             start: seg.a,
                             end: seg.b,
@@ -335,7 +335,7 @@ impl SchParser {
         let kcenter = V2D::new(kstart.x + ksize.x / 2.0, kstart.y + ksize.y / 2.0).to_v2();
         let pixel_size = 254000.0 / f64::from(ppi);
         let scale_factor = scale_size(size.x) / (f64::from(pixels.x) * pixel_size);
-        let mut bitmap = Bitmap { position: kcenter, scale: 1.0, uuid: Kiid::random(), ppi, data, transform_origin_offset: V2::ZERO };
+        let mut bitmap = Bitmap { position: kcenter, scale: 1.0, uuid: Kiid::random(), ppi, data, transform_origin_offset: V2::ZERO, rotation: 0.0, opacity: 1.0 };
         bitmap.set_image_scale(scale_factor);
         let origin = to_v2(kstart);
         let mut left = angle;

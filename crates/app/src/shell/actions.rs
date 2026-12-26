@@ -6,6 +6,7 @@ impl State {
             return;
         }
         crate::usage::in_use(self);
+        self.wake_next_frame();
         let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
         self.ui.feedback.command = keymap::action_id(a); self.run_unflashed(a);
         if let Some(before) = before {
@@ -68,14 +69,16 @@ impl State {
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
-                    self.item_action(action);
+                    if !tools::inplace::properties(self, action) {
+                        self.item_action(action);
+                    }
                 } else if !self.shown_selection().is_empty() {
                     dock::set_open(self, dock::Side::Right, true, dock::Via::Key);
                     self.ui.focus_properties = true;
                 }
             }
             Action::ToggleChecks => {
-                if self.xray_yields_to_checks() { return; } let opened = dock::toggle_checks(self);
+                if self.versions_yield_to_checks() || self.xray_yields_to_checks() { return; } let opened = dock::toggle_checks(self);
                 if opened && self.checks.running.is_none() {
                     match self.ui.view {
                         View::Board => self.show_checker(checks::Checker::Design),
@@ -95,7 +98,7 @@ impl State {
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(),
+            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(), Action::CompareVersions => self.toggle_versions(), Action::ExportAllVersions => self.export_all_versions(),
             Action::HighlightNetSelection => self.highlight_net_selection(),
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
@@ -227,6 +230,7 @@ impl State {
             Action::SelectOnSchematic => self.set_view(View::Schematic),
             Action::SelectOnPcb => self.set_view(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
+            Action::FindSimilar => self.find_similar(),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
             Action::GrabUnconnected => tools::grab_unconnected(self),
@@ -588,6 +592,8 @@ impl State {
             | Action::CloseProject
             | Action::OpenDemoProject
             | Action::ArchiveProject
+            | Action::ConvertOldProjects
+            | Action::CheckOldFactoryFiles
             | Action::UnarchiveProject
             | Action::BrowseProject
             | Action::NewJobset
@@ -624,6 +630,7 @@ impl State {
             Action::WorkLikeKicad => self.work_like(true, false),
             Action::WorkLikeKelvin => self.work_like(false, false),
             Action::SwitchKeymap => self.switch_keymap(),
+            Action::PreviousKeymap => self.previous_keymap(),
             Action::RunDrc => self.run_drc(),
             Action::InspectClearance => self.inspect_clearance(),
             Action::InspectConstraints => self.inspect_constraints(),

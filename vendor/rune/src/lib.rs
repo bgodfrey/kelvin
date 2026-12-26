@@ -203,6 +203,7 @@ pub use memo::{memo, region, region_with};
 pub use tracked::{Reads, Tracked, tracked_reads};
 pub use native_menu::MenuError;
 pub use native_menu::MenuItem;
+pub use native_menu::set_undo_menu;
 pub use native_surface::NativeSurface;
 pub use native_surface::SurfaceFit;
 pub use open_url::OpenUrlError;

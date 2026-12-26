@@ -139,7 +139,7 @@ impl State {
             self.say(Kind::Info, "Select one track on each of two nets", "Click the trace that switches, then Shift-click the quiet one.");
             return;
         }
-        self.ui.inspector_open = true;
+        self.show_inspector();
         self.crosstalk.open = true;
         self.crosstalk_refresh();
         self.crosstalk_estimate(None);

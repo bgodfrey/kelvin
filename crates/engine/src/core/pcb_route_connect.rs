@@ -558,7 +558,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     let on_target = |at: V2| target_pad.is_some_and(|hit| hit(at, 0));
     let by_the_end = |at: V2| on_target(at) || i64::from(at.x - connection.to.x).abs().max(i64::from(at.y - connection.to.y).abs()) < END_TRIM;
     let at_end = |at: V2| on_source(at) || by_the_end(at);
-    stats.tiles.sync(board, &worlds.kept);
+    stats.tiles.sync(board, &worlds.kept, worlds.tool.clearances_read_only_item_classes());
     let job = worlds.job;
     let gap = worlds.tool.min_clearance();
     let rules = worlds.rules;
@@ -901,7 +901,7 @@ pub(super) fn field_leg(worlds: &mut Worlds, board: &Board, plan: &Plan, leg: &s
     let pair_via = 2 * via + via_gap;
     let ban = ViaBan::of(board, &worlds.kept, pair_via, via + via_gap + drill, worlds.tool.hole_to_hole_min());
     let no_via = |at: V2| !ban.clear(at) || ends.iter().any(|hit| hit(at, pair_via / 2));
-    stats.tiles.sync(board, &worlds.kept);
+    stats.tiles.sync(board, &worlds.kept, worlds.tool.clearances_read_only_item_classes());
     let sized = worlds.rules.filter(|rules| rules.borrow().sizes_vary()).map(|rules| (rules, rules.borrow_mut().reference(p.net, first, from)));
     let area = |layer: PcbLayerId, at: V2| {
         let (single, spacing) = sized.map_or(((width, via, drill), gap), |(rules, reference)| {

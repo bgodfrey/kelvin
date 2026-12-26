@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use crate::project::env_vars::Environment;
 
-use super::search::{FootprintFilter, search};
+use super::search::{FootprintFilter, chooser_search, search};
 use super::{LibraryKind, LibraryManager};
 
 const SYMBOLS: &str = r#"(kicad_symbol_lib (version 20251024) (generator "test") (generator_version "10.0")
@@ -129,6 +129,18 @@ fn search_ranks_by_name_then_score_and_filters_footprints_by_symbol() {
     };
     assert_eq!(stored(LibraryKind::Symbol, "res"), ["R", "R_Small"]);
     assert_eq!(stored(LibraryKind::Footprint, "0603"), ["R_0603"]);
+    for (kind, text) in [(LibraryKind::Symbol, "res"), (LibraryKind::Footprint, "resistor")] {
+        let mut listed = project.manager();
+        listed.index_dir = Some(project.dir.join("search"));
+        listed.list_all_reporting(kind, &|_| {});
+        let loaded = project.manager();
+        loaded.load_all(kind);
+        assert!(listed.all_listed(kind) && listed.unread(LibraryKind::Symbol, "Device") && listed.loaded_symbol_library("Device").is_none());
+        let found = chooser_search(&listed, kind, text, 10);
+        assert_eq!(found.total, 2);
+        assert_eq!(found, chooser_search(&loaded, kind, text, 10), "a chooser finds the same in the index as in the libraries");
+        assert_eq!(listed.symbol_units("Device", "R"), 1);
+    }
     std::fs::write(project.dir.join("Device.kicad_sym"), SYMBOLS.replace("R_Small", "R_Tiny")).unwrap();
     std::fs::rename(project.dir.join("Resistor_SMD.pretty/R_0603.kicad_mod"), project.dir.join("Resistor_SMD.pretty/R_0604.kicad_mod")).unwrap();
     assert_eq!(stored(LibraryKind::Symbol, "res"), ["R", "R_Tiny"]);

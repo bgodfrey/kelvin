@@ -9,7 +9,7 @@ use crate::core::{Applied, ArgDef, ArgKind, Author, BatchError, BoardItems, Call
 use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::expr::item::{ItemId, all_items, each_item};
+use crate::pcb::expr::item::{ItemId, each_item};
 use crate::sch::screen::SchItem;
 
 use super::error::{AxError, Fault};
@@ -487,7 +487,7 @@ fn touched(before: &Before, engine: &Engine, diff: &Diff) -> Option<Box2I> {
 
 pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
     let (_, board) = engine.design().board.as_ref()?;
-    let items = engine.board_items();
+    let items = named_items(board, diff.modified.iter().chain(&diff.added));
     let names = engine.ax().names;
     let gone: HashSet<Kiid> = diff.modified.iter().chain(&diff.removed).filter_map(|change| Kiid::parse(&change.id)).collect();
     let mut boxes = Vec::new();
@@ -498,7 +498,7 @@ pub fn touched_box(old: &Board, engine: &Engine, diff: &Diff) -> Option<Box2I> {
             }
         });
     }
-    boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| item_box(board, &names, &items, &change.id)));
+    boxes.extend(diff.modified.iter().chain(&diff.added).filter_map(|change| names.item_box(board, *items.get(&Kiid::parse(&change.id)?)?)));
     Some(hull(boxes.into_iter())?.inflated_by(TOUCHED_MARGIN_NM))
 }
 
@@ -580,8 +580,8 @@ fn applied(engine: &mut Engine, before: Before, resolved: Vec<Call>, label: Stri
 
 pub fn net_warnings(old: &Board, engine: &Engine, diff: &Diff, calls: &[Call]) -> Vec<String> {
     let Some((_, board)) = &engine.design().board else { return Vec::new() };
-    let (was, items) = (modified_items(old, diff), engine.board_items());
-    renet_lines(old, |uuid| was.get(uuid).copied(), board, |uuid| items.get(uuid).copied(), diff, &Expected::of(Named::of(calls)))
+    let (was, now) = (modified_items(old, diff), modified_items(board, diff));
+    renet_lines(old, |uuid| was.get(uuid).copied(), board, |uuid| now.get(uuid).copied(), diff, &Expected::of(Named::of(calls)))
 }
 
 struct Expected {
@@ -608,10 +608,19 @@ fn renetted(before: &Before, engine: &Engine, diff: &Diff, named: &Expected) -> 
 }
 
 fn modified_items(board: &Board, diff: &Diff) -> HashMap<Kiid, ItemId> {
-    let modified: HashSet<Kiid> = diff.modified.iter().filter_map(|change| Kiid::parse(&change.id)).collect();
+    named_items(board, diff.modified.iter())
+}
+
+fn named_items<'a>(board: &Board, changes: impl Iterator<Item = &'a ItemChange>) -> HashMap<Kiid, ItemId> {
+    let wanted: HashSet<Kiid> = changes.filter_map(|change| Kiid::parse(&change.id)).collect();
     let mut items = HashMap::new();
-    for item in all_items(board).into_iter().filter(|item| modified.contains(&item.uuid(board))) {
-        items.entry(item.uuid(board)).or_insert(item);
+    if !wanted.is_empty() {
+        each_item(board, &mut |item| {
+            let uuid = item.uuid(board);
+            if wanted.contains(&uuid) {
+                items.entry(uuid).or_insert(item);
+            }
+        });
     }
     items
 }

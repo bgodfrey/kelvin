@@ -5,7 +5,7 @@ use crate::geom::util::ki_round;
 use crate::geom::seg::Seg;
 use crate::pcb::point_editor::{ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, pin_edited_corner, update_shape};
 use crate::pcb::polyline::LineChain;
-use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
+use crate::pcb::shape::{ArcMidData, EdaShape};
 
 use super::bounding_box::{DrawingSettings, bitmap_size, sheet_pin_bbox};
 use super::items::{Bitmap, Line};
@@ -32,7 +32,7 @@ pub fn edit_points(shape: &Shape) -> EditPoints {
     match shape.kind {
         ShapeKind::Rectangle => rectangle_points(&normalized(shape)),
         ShapeKind::Poly => polygon_points(&shape.points),
-        _ => make_shape_points(&to_eda(shape), MAX_ERROR),
+        _ => make_shape_points(&shape.to_eda(), MAX_ERROR),
     }
 }
 
@@ -53,7 +53,7 @@ pub fn move_point(shape: &mut Shape, edited: Edited, to: V2, mode: ArcEditMode) 
         }
         ShapeKind::Poly => shape.points.clone_from(&points.points),
         _ => {
-            let mut eda = to_eda(shape);
+            let mut eda = shape.to_eda();
             update_shape(&mut eda, edited, &mut points, to, mode, MAX_ERROR, MIL);
             from_eda(shape, &eda);
         }
@@ -403,33 +403,13 @@ pub fn move_bitmap_point(bitmap: &mut Bitmap, edited: Edited, to: V2) -> bool {
     true
 }
 
-fn to_eda(shape: &Shape) -> EdaShape {
-    let kind = match shape.kind {
-        ShapeKind::Rectangle => ShapeType::Rectangle,
-        ShapeKind::Arc => ShapeType::Arc,
-        ShapeKind::Circle => ShapeType::Circle,
-        ShapeKind::Poly => ShapeType::Poly,
-        ShapeKind::Bezier => ShapeType::Bezier,
-    };
-    let mut eda = EdaShape::new(kind);
-    eda.start = shape.start;
-    eda.end = shape.end;
-    eda.arc_center = shape.arc_center;
-    eda.bezier_c1 = shape.bezier_c1;
-    eda.bezier_c2 = shape.bezier_c2;
-    eda.corner_radius = shape.corner_radius;
-    if let Some(cache) = shape.arc_mid {
-        eda.arc_mid_data = ArcMidData { start: cache.start, end: cache.end, center: cache.center, mid: cache.mid };
-    }
-    eda
-}
-
 fn from_eda(shape: &mut Shape, eda: &EdaShape) {
     shape.start = eda.start;
     shape.end = eda.end;
     shape.arc_center = eda.arc_center;
     shape.bezier_c1 = eda.bezier_c1;
     shape.bezier_c2 = eda.bezier_c2;
+    shape.ellipse = eda.ellipse;
     let data = eda.arc_mid_data;
     shape.arc_mid = (data != ArcMidData::default()).then_some(ArcMidCache { start: data.start, end: data.end, center: data.center, mid: data.mid });
 }

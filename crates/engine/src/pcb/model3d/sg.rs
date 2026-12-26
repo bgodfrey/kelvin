@@ -4,6 +4,7 @@
 
 use std::fmt::Write;
 
+use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::geom::xyz::{cross, dot, sub};
@@ -204,6 +205,7 @@ fn to_vrml_units(p: [f64; 3]) -> [f64; 3] {
     p.map(|value| value / 2.54)
 }
 
+const FORMAT_RUN: usize = 1024;
 const TXFM: usize = 0;
 const SHAPE: usize = 1;
 const APP: usize = 2;
@@ -362,17 +364,17 @@ impl Writer<'_> {
             return;
         }
         let _ = writeln!(self.out, " geometry DEF {name} IndexedFaceSet {{");
-        let points: Vec<String> = self.scene.coords[coords.index()].iter().map(|&p| format_triplet(to_vrml_units(p))).collect();
+        let points: Vec<String> = self.scene.coords[coords.index()].par_iter().with_min_len(FORMAT_RUN).map(|&p| format_triplet(to_vrml_units(p))).collect();
         self.write_list(COORD, coords.index(), &points, "  coord", "Coordinate { point");
         self.write_coord_index(coord_index);
         if let Some(normals) = face_set.normals {
             self.out.push_str("  normalPerVertex TRUE\n");
-            let vectors: Vec<String> = self.scene.normals[normals.index()].iter().map(|&n| format_triplet(n)).collect();
+            let vectors: Vec<String> = self.scene.normals[normals.index()].par_iter().with_min_len(FORMAT_RUN).map(|&n| format_triplet(n)).collect();
             self.write_list(NORM, normals.index(), &vectors, "  normal", "Normal { vector");
         }
         if let Some(colors) = face_set.colors {
             let color = |c: &[f32; 3]| format_triplet(c.map(f64::from));
-            let values: Vec<String> = self.scene.colors[colors.index()].iter().map(color).collect();
+            let values: Vec<String> = self.scene.colors[colors.index()].par_iter().with_min_len(FORMAT_RUN).map(color).collect();
             self.write_list(COL, colors.index(), &values, "color", "Color { color");
         }
         self.out.push_str("}\n");

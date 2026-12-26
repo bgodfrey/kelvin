@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -304,18 +304,18 @@ impl Engine {
 
     pub fn draft_diff(&self, draft: &Draft) -> Diff {
         let mut diff = self.diff(&draft.pickers);
-        let mut first: Vec<(DocId, &Held)> = Vec::new();
+        let mut first: HashMap<String, Vec<(DocId, &Held)>> = HashMap::new();
         for picker in &draft.pickers {
-            if let Picker::Changed { doc, item, .. } = picker
-                && !first.iter().any(|(seen, held)| *seen == *doc && held.uuid() == item.uuid())
-            {
-                first.push((*doc, item));
+            if let Picker::Changed { doc, item, .. } = picker {
+                let held = first.entry(item.uuid().to_string()).or_default();
+                if !held.iter().any(|(seen, _)| seen == doc) {
+                    held.push((*doc, item));
+                }
             }
         }
         let unchanged = |change: &super::ItemChange| {
-            first.iter().any(|(doc, held)| {
-                held.uuid().to_string() == change.id
-                    && self.design.name(*doc) == change.document
+            first.get(&change.id).into_iter().flatten().any(|(doc, held)| {
+                self.design.name(*doc) == change.document
                     && self.design.locate(*doc, held.uuid()).is_some_and(|slot| same(held, &self.design.get(*doc, slot)))
             })
         };

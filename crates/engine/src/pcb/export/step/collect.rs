@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use rayon::prelude::*;
+
 use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::shape::Shape as GeomShape;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -38,8 +40,8 @@ use crate::pcb::export::{ExportError, Severity};
 use crate::pcb::model3d::cache::ModelCache;
 
 use super::component::{add_components, prefetch_models, ComponentSettings};
-use super::cuts::is_layer_in_backdrill_span;
-use super::model::{Body, StepModel};
+use super::cuts::{is_layer_in_backdrill_span, Holes};
+use super::model::{Body, LayerSolids, StepModel};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::pcb::padstack::{Padstack, PostMachiningMode};
 
@@ -145,30 +147,44 @@ impl Collector<'_> {
     }
 
     fn add_layer_polygons(&mut self, outlines_no_arcs: &ShapePolySet) {
-        for layer in self.layers.seq() {
-            let mut holes = self.poly_holes.get(&layer).cloned().unwrap_or_default();
-            holes.simplify();
-            let nets = self.poly_shapes.remove(&layer).unwrap_or_default();
-            if layer == F_MASK || layer == B_MASK {
-                let mut mask = outlines_no_arcs.clone();
-                for (_, mut poly) in nets {
+        let layers: Vec<(PcbLayerId, ShapePolySet, Vec<(String, ShapePolySet)>)> = self
+            .layers
+            .seq()
+            .map(|layer| {
+                let holes = self.poly_holes.get(&layer).cloned().unwrap_or_default();
+                (layer, holes, self.poly_shapes.remove(&layer).unwrap_or_default().into_iter().collect())
+            })
+            .collect();
+        let model = &self.model;
+        let built: Vec<LayerSolids> = layers
+            .into_par_iter()
+            .flat_map(|(layer, mut holes, mut nets)| {
+                holes.simplify();
+                nets.par_iter_mut().for_each(|(_, poly)| {
                     poly.simplify();
                     poly.simplify_outlines(OUTLINE_SIMPLIFY);
                     poly.simplify();
-                    mask.boolean_subtract(&poly);
+                });
+                if layer == F_MASK || layer == B_MASK {
+                    let mut mask = outlines_no_arcs.clone();
+                    for (_, poly) in &nets {
+                        mask.boolean_subtract(poly);
+                    }
+                    mask.boolean_subtract(&holes);
+                    return vec![model.polygon_shapes(&mask, layer, String::new())];
                 }
-                mask.boolean_subtract(&holes);
-                self.model.add_polygon_shapes(&mask, layer, "");
-            } else {
-                for (net, mut poly) in nets {
-                    poly.simplify();
-                    poly.simplify_outlines(OUTLINE_SIMPLIFY);
-                    poly.simplify();
-                    poly.boolean_subtract(&holes);
-                    poly.boolean_intersection(outlines_no_arcs);
-                    self.model.add_polygon_shapes(&poly, layer, &net);
-                }
-            }
+                let holes = Holes::new(&holes);
+                nets.into_par_iter()
+                    .map(|(net, mut poly)| {
+                        holes.subtract_from(&mut poly);
+                        poly.boolean_intersection(outlines_no_arcs);
+                        model.polygon_shapes(&poly, layer, net)
+                    })
+                    .collect()
+            })
+            .collect();
+        for solids in built {
+            self.model.add_polygon_shapes(solids);
         }
     }
 

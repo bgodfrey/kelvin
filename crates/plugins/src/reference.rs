@@ -168,6 +168,7 @@ pub(crate) fn kelvin_name(op: &str) -> &'static str {
         "datasheet" => "kelvin.parts.specFromDatasheet",
         "datasheet_read" => "kelvin.datasheet",
         "part_import" => "kelvin.parts.import",
+        "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
         "sim_run" => "kelvin.sim.run",

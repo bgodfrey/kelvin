@@ -14,7 +14,7 @@ mod marker;
 pub(crate) use self::marker::marker_at;
 pub mod hover;
 mod cursors;
-pub mod edit_keys;
+pub mod edit_keys; pub mod inplace;
 mod block;
 pub(crate) mod board;
 mod clarify;
@@ -159,7 +159,7 @@ pub struct Tools {
     pair_picker: Option<pair_card::Side>,
     pair_names: Vec<rune::TextEdit>,
     break_ask: Option<break_card::BreakAsk>,
-    via_card: Option<&'static str>,
+    via_card: Option<&'static str>, inplace: inplace::InPlace,
     via_nets: Option<via_net_card::ViaNets>,
     autoroute_card: Option<autoroute_card::AutorouteCard>,
     autoroute_run: Option<route::AutorouteRun>,
@@ -418,7 +418,7 @@ fn on_cancel(s: &mut State) {
     }
     let clears_net_highlight = s.esc_clears_net_highlight();
     let in_group = s.entered_group().is_some();
-    let lens_on = s.lens_active(); let xray_on = s.xray_open();
+    let lens_on = s.lens_active(); let xray_on = s.xray_open(); let similar_on = s.close_similar();
     match &mut s.tools.active {
         Some(_) => cancel_variant(s),
         None if s.tools.autoroute_run.is_some() => {
@@ -428,7 +428,7 @@ fn on_cancel(s: &mut State) {
             autoroute_panel::close(s);
         }
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
-        None if !s.selected.is_empty() => s.set_selection(Default::default()),
+        None if similar_on => {}, None if !s.selected.is_empty() => s.set_selection(Default::default()),
         None if in_group => s.leave_group(false),
         None if lens_on => s.clear_lens(), None if xray_on => s.close_xray(),
         None if clears_net_highlight && s.sheets.as_ref().is_some_and(|x| !x.highlighted.is_empty()) => super::sch_highlight::clear(s),
@@ -479,7 +479,7 @@ pub fn moving(s: &State) -> bool {
 }
 
 fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if rotate_card::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
+    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
@@ -1120,7 +1120,7 @@ pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
 
 pub use filter::toggle_filter;
 
-pub use select::select_net;
+pub use select::{select_net, select_point};
 
 pub use select::select_node;
 
@@ -1159,8 +1159,8 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    size_card::poll(s, tx);
-    rotate_card::poll(s, tx);
+    size_card::poll(s, tx); rotate_card::poll(s, tx); super::similar::poll(s, tx);
+    let edited = inplace::poll(s, tx);
     let routed = route::take_moved(s);
     route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
@@ -1179,7 +1179,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let camera = shown.then_some((index, c.center, c.points_per_nm));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
-    routed | expired | moved | flash_ended | hint::watch(s)
+    edited | routed | expired | moved | flash_ended | hint::watch(s)
 }
 
 pub use grid_view::view as grid;
@@ -1251,7 +1251,7 @@ pub fn layer(s: &State) -> Vec<El> {
     out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));
     out.extend(via_card::view(s));
-    out.extend(via_net_card::view(s));
+    out.extend(via_net_card::view(s).into_iter().chain(inplace::view(s)));
     out
 }
 
@@ -1260,7 +1260,7 @@ pub use smart_guides::{alignment_scene as guides_scene, gap_scene as gap_guides_
 mod stage;
 pub use stage::{group_properties_scene, sheet_scene_at, table_properties_scene};
 
-pub use {break_card::scene as break_scene, pair_card::scene as pair_scene, rotate_card::scene as rotate_scene, size_card::scene as sizes_scene, via_net_card::scene as via_nets_scene};
+pub use {inplace::scene as inplace_scene, break_card::scene as break_scene, pair_card::scene as pair_scene, rotate_card::scene as rotate_scene, size_card::scene as sizes_scene, via_net_card::scene as via_nets_scene};
 pub(crate) use rotate_card::{cancel as cancel_rotate, swallows as rotate_swallows};
 
 pub fn via_scene(s: &mut State) {
@@ -1269,7 +1269,7 @@ pub fn via_scene(s: &mut State) {
 }
 
 mod status;
-pub use status::status;
+pub use status::{status, undo_ends_gesture};
 
 pub fn image_properties_scene(s: &mut State) {
     let directory = std::env::temp_dir().join("kelvin-image-properties-scene");

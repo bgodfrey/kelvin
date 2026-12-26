@@ -7,7 +7,7 @@ mod pcb_route_auto_job;
 pub use self::{item_properties::Positions, pcb_route_auto::RoutedNet, pcb_route_auto_job::{AutorouteInput, Autorouted}};
 mod stamp;
 pub use stamp::Stamp;
-mod disk_stamps;
+pub(crate) mod disk_stamps;
 use disk_stamps::{ChangedOnDisk, DiskStamps};
 mod file_errors;
 pub use file_errors::{OpenError, SaveError};
@@ -71,6 +71,7 @@ mod pcb_pad_properties;
 mod pcb_property;
 pub use pcb_property::layer_by_name;
 mod pcb_filter_selection;
+mod similar;
 mod board_required;
 mod schematic_only;
 mod pcb_select;
@@ -179,6 +180,8 @@ mod pcb_fanout;
 mod stitch_vias;
 mod impedance_targets;
 mod stackup_preset;
+mod signal_type;
+pub use signal_type::{signal_widths, SignalType, SIGNAL_TYPES};
 mod fab_apply;
 pub mod footprint_defaults;
 mod sch_power_flag;
@@ -297,6 +300,8 @@ pub use save::{Editor, LaterWrites, TextKind};
 pub mod pcb_transform;
 pub mod project;
 mod import_any;
+mod import_folder;
+pub use import_folder::{FolderImport, FolderRow, free_folder, import_folder, projects_in};
 pub use import_any::{import_any, import_stays_inside};
 mod project_import;
 mod project_import_board;
@@ -385,6 +390,7 @@ mod sim_model_editor_tests;
 mod sim_tuner;
 pub mod symbol_edit;
 pub mod sync;
+pub mod variant_compare;
 pub mod variants;
 mod compare;
 mod vcs;
@@ -569,9 +575,9 @@ pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
 pub use queries::{QUERIES, QueryDef, find_query, instead_of};
 pub use route_steps::{ROUTE_STEPS, RouteLoan, RouteStep, StepDef, find_route_step};
-pub use vcs::{REWRITES, VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command};
+pub use vcs::{REWRITES, VCS_COMMANDS, VCS_QUERIES, VcsCommandDef, VcsProject, find_vcs_command, vcs_call, vcs_command, clash_json, take_of};
 
-use commit::{Finished, Picker, diff, put_data_in_previous_state};
+use commit::{Finished, Picker, Place, diff, put_data_in_previous_state};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Call {
@@ -670,7 +676,7 @@ pub struct Engine {
     board_items: std::sync::Arc<revision_cache::RevisionCache<BoardItems>>,
     board_lineage: lookup_carry::Lineage,
     edits: edit_log::EditLog,
-    board_children: Arc<revision_cache::RevisionCache<rustc_hash::FxHashMap<Kiid, u32>>>,
+    board_children: Arc<revision_cache::RevisionCache<design::BoardChildren>>,
     sch_connections: Arc<revision_cache::RevisionCache<sch_net_navigator::SchConnections>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,

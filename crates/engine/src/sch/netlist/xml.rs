@@ -13,10 +13,11 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, str_num_cmp, str_num_cmp_i
 use crate::sch::lib_write::pin_type_token;
 use crate::sch::screen::SchItem;
 use crate::sch::std_sort;
+use crate::sch::symbol::Variant;
 use crate::sch::symbol::Symbol;
 
 use super::{EESCHEMA_TOOL, Netlist};
-use super::base::{SymbolRef, field_text};
+use super::base::SymbolRef;
 use super::xnode::{Syntax, XNode};
 
 pub const GNL_LIBRARIES: u32 = 1 << 0;
@@ -35,6 +36,7 @@ pub struct XmlExporter<'n, 'a> {
     sheet_classes: Vec<(Vec<Kiid>, Vec<String>)>,
     symbols_by_reference: HashMap<String, Vec<(usize, SymbolRef<'a>)>>,
     syntax: Syntax,
+    board: bool,
 }
 
 impl<'n, 'a> XmlExporter<'n, 'a> {
@@ -46,7 +48,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             }
         }
         let mut exporter =
-            XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new(), symbols_by_reference, syntax: Syntax::Sexpr };
+            XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new(), symbols_by_reference, syntax: Syntax::Sexpr, board: false };
         exporter.sheet_classes = exporter.sheet_component_classes();
         exporter
     }
@@ -60,6 +62,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
     }
 
     pub fn make_root(&mut self, ctl: u32, syntax: Syntax) -> XNode {
+        self.board = ctl & GNL_OPT_KICAD != 0;
         self.syntax = syntax;
         let mut root = XNode::new("export", "");
         root.attr("version", "E");
@@ -104,6 +107,18 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         self.n.design.symbol_text(screen, symbol, text, sheet, 0)
     }
 
+    fn kicad11(&self) -> bool {
+        self.n.design.schematic.screens.iter().any(|loaded| loaded.screen.kicad11.is_some())
+    }
+
+    fn text_in_variant(&self, symbol: &'a Symbol, field: &'a Field, sheet: usize) -> &'a str {
+        if self.board { &field.text.text } else { self.n.text_in_variant(symbol, field, sheet) }
+    }
+
+    fn field_in_variant(&self, symbol: &'a Symbol, id: FieldId, sheet: usize) -> &'a str {
+        if self.board { super::base::field_text(symbol, id) } else { self.n.field_in_variant(symbol, id, sheet) }
+    }
+
     fn add_symbol_fields(&self, node: &mut XNode, s: SymbolRef<'a>, sheet: usize) {
         let d = self.n.design;
         let (mut value, mut footprint, mut datasheet, mut description) = (String::new(), String::new(), String::new(), String::new());
@@ -119,19 +134,19 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             for (other_sheet, s2) in self.same_reference(&reference) {
                 let unit = d.unit_selection(s2.2, sheet);
                 let better = |current: &String| unit < min_unit || current.is_empty();
-                let candidate = d.symbol_value(s2.0, s2.2, other_sheet);
+                let candidate = self.shown(s2, self.field_in_variant(s2.2, FieldId::Value, other_sheet), other_sheet);
                 if !candidate.is_empty() && better(&value) {
                     value = candidate;
                 }
-                let candidate = self.shown(s2, field_text(s2.2, FieldId::Footprint), other_sheet);
+                let candidate = self.shown(s2, self.field_in_variant(s2.2, FieldId::Footprint, other_sheet), other_sheet);
                 if !candidate.is_empty() && better(&footprint) {
                     footprint = candidate;
                 }
-                let candidate = self.shown(s2, field_text(s2.2, FieldId::Datasheet), other_sheet);
+                let candidate = self.shown(s2, self.field_in_variant(s2.2, FieldId::Datasheet, other_sheet), other_sheet);
                 if !candidate.is_empty() && better(&datasheet) {
                     datasheet = candidate;
                 }
-                let candidate = self.shown(s2, field_text(s2.2, FieldId::Description), other_sheet);
+                let candidate = self.shown(s2, self.field_in_variant(s2.2, FieldId::Description, other_sheet), other_sheet);
                 if !candidate.is_empty() && better(&description) {
                     description = candidate;
                 }
@@ -139,19 +154,19 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     let name = field.display_name();
                     let present = fields.iter().any(|(n, _)| *n == name);
                     if unit < min_unit || !present {
-                        set_field(&mut fields, &name, self.shown(s2, &field.text.text, sheet));
+                        set_field(&mut fields, &name, self.shown(s2, self.text_in_variant(s2.2, field, other_sheet), sheet));
                     }
                 }
                 min_unit = min_unit.min(unit);
             }
         } else {
             let symbol = s.2;
-            value = d.symbol_value(s.0, symbol, sheet);
-            footprint = self.shown(s, field_text(symbol, FieldId::Footprint), sheet);
-            datasheet = self.shown(s, field_text(symbol, FieldId::Datasheet), sheet);
-            description = self.shown(s, field_text(symbol, FieldId::Description), sheet);
+            value = self.shown(s, self.field_in_variant(symbol, FieldId::Value, sheet), sheet);
+            footprint = self.shown(s, self.field_in_variant(symbol, FieldId::Footprint, sheet), sheet);
+            datasheet = self.shown(s, self.field_in_variant(symbol, FieldId::Datasheet, sheet), sheet);
+            description = self.shown(s, self.field_in_variant(symbol, FieldId::Description, sheet), sheet);
             for field in user_fields(symbol) {
-                set_field(&mut fields, &field.display_name(), self.shown(s, &field.text.text, sheet));
+                set_field(&mut fields, &field.display_name(), self.shown(s, self.text_in_variant(symbol, field, sheet), sheet));
             }
         }
         set_field(&mut fields, FieldId::Footprint.canonical_name(), footprint.clone());
@@ -219,7 +234,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 for field in symbol.fields.iter().filter(|f| !f.id.is_mandatory() && !f.private) {
                     comp.add(XNode::new("property", ""))
                         .attr("name", field.canonical_name(FieldParent::Symbol))
-                        .attr("value", &self.shown(s, &field.text.text, sheet));
+                        .attr("value", &self.shown(s, self.text_in_variant(s.2, field, sheet), sheet));
                 }
                 for (name, value) in self.n.sheet_fields(sheet) {
                     comp.add(XNode::new("property", "")).attr("name", &name).attr("value", &d.field_shown_text(&value, sheet));
@@ -235,7 +250,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                         comp.add(XNode::new("property", "")).attr("name", name);
                     }
                 }
-                if !variant_names.is_empty() {
+                if !variant_names.is_empty() && (ctl & GNL_OPT_KICAD != 0 || !self.kicad11()) {
                     self.add_symbol_variants(comp, s, sheet, variant_names);
                 }
                 if let Some(lib) = lib {
@@ -355,9 +370,13 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     has_data = true;
                 }
             }
-            if let Some(variant) = variant.filter(|v| !v.fields.is_empty()) {
+            if let Some(replacement) = variant.and_then(|v| v.symbol_override.as_ref()) {
+                xvariant.add(XNode::new("property", "")).attr("name", "symbol_override").attr("value", replacement);
+                has_data = true;
+            }
+            if let Some(variant) = variant.filter(|v| !v.fields.is_empty() || !v.inherited.is_empty()) {
                 let mut xfields: Option<XNode> = None;
-                for (field_name, field_value) in &variant.fields {
+                for (field_name, field_value) in variant_fields(variant, symbol) {
                     let base = symbol
                         .fields
                         .iter()
@@ -682,7 +701,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 }
                 let g = graph.item(node.0);
                 let pin = g.pin.as_ref().expect("a pin item has pin data");
-                let numbers = self.n.pad_numbers((g.screen, g.index, d.symbol(g.screen, g.index)), node.1, &pin.number);
+                let numbers = self.n.pad_numbers((g.screen, g.index, d.symbol(g.screen, g.index)), node.1, &pin.number, self.board);
                 if numbers.is_empty() {
                     continue;
                 }
@@ -711,6 +730,13 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         }
         xnets
     }
+}
+
+fn variant_fields<'v>(variant: &'v Variant, symbol: &Symbol) -> Vec<(&'v String, &'v String)> {
+    let inherited = |name: &str| variant.inherited.get_key_value(name).filter(|(name, _)| !variant.fields.contains_key(*name));
+    let of_symbol: Vec<_> = symbol.fields.iter().filter_map(|field| inherited(&field.display_name())).collect();
+    let others: Vec<_> = variant.inherited.iter().filter(|(name, _)| !variant.fields.contains_key(*name) && !of_symbol.iter().any(|(own, _)| own == name)).collect();
+    variant.fields.iter().chain(of_symbol).chain(others).collect()
 }
 
 fn insert_multi<'a>(list: &mut Vec<(String, SymbolRef<'a>)>, entry: (String, SymbolRef<'a>)) {

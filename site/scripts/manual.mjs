@@ -119,7 +119,7 @@ export function render(page) {
   const source = readFileSync(join(SOURCE, page.file), 'utf8');
   const [title, description] = searchCopy[page.slug];
   return renderDocument(source, title, description, `docs/manual/${page.file}`,
-    `https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/${page.file}`);
+    `${hrefOf(page.slug)}index.md`);
 }
 
 export function renderDocument(source, title, description, file, alternate) {
@@ -157,7 +157,7 @@ export function build() {
   const ids = new Map(PAGES.map((p) => [hrefOf(p.slug), new Set([...files.get(join('manual', p.slug, 'index.html')).matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]));
   for (const page of PAGES) {
     const html = files.get(join('manual', page.slug, 'index.html'));
-    for (const [, target, anchor] of html.matchAll(/href="(\/manual\/[^"#]*|)(?:#([^"]*))?"/g)) {
+    for (const [, target, anchor] of html.matchAll(/<a href="(\/manual\/[^"#]*|)(?:#([^"]*))?"/g)) {
       const at = target || hrefOf(page.slug);
       if (!ids.has(at)) throw new Error(`manual: ${page.file} links to ${at}, which is no page`);
       if (anchor && !ids.get(at).has(anchor)) throw new Error(`manual: ${page.file} links to ${at}#${anchor}, which is no heading`);

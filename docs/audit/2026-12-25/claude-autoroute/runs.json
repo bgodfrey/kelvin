@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-25",
+  "board": "pic_programmer (KiCad demo) with every segment, via and filled_polygon removed",
+  "kelvin": "0.2.5",
+  "model": "claude-sonnet-5-6, effort medium",
+  "claude_code": "2.1.354",
+  "checked_with": "kicad-cli 10.0.7 pcb drc --refill-zones",
+  "before": {
+    "open": 86,
+    "kicad_warnings": 41
+  },
+  "prompt": "Autoroute this board with Kelvin. Open pic_programmer.kicad_pro, route every open connection, run the design rule check, and save. Then report how many connections are routed, how many are still open, the via count and any new DRC errors.",
+  "runs": [
+    {
+      "run": 1,
+      "duration_ms": 12415,
+      "cost_usd": 0.0366635,
+      "kelvin_calls": 2,
+      "routed": 86,
+      "open": 0,
+      "vias": 0,
+      "kicad_warnings": 41
+    },
+    {
+      "run": 2,
+      "duration_ms": 12198,
+      "cost_usd": 0.0377464,
+      "kelvin_calls": 2,
+      "routed": 86,
+      "open": 0,
+      "vias": 0,
+      "kicad_warnings": 41
+    },
+    {
+      "run": 3,
+      "duration_ms": 11987,
+      "cost_usd": 0.0637226,
+      "kelvin_calls": 2,
+      "routed": 86,
+      "open": 0,
+      "vias": 0,
+      "kicad_warnings": 41
+    }
+  ]
+}

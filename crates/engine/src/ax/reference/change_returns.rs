@@ -36,7 +36,7 @@ macro_rules! git_read {
 
 macro_rules! git_outcome {
     () => {
-        git!("{result,success,message,fetched:[{branch,total,commits:[{hash,first_line,author,date_text}]}],head,reloaded?:true}")
+        git!("{result,success,message,fetched:[{branch,total,commits:[{hash,first_line,author,date_text}]}],head,clashes?:[{id,file,name,summary,ours,theirs,ours_at,theirs_at}],theirs_rev?,new_errors?:string[],reloaded?:true}")
     };
 }
 
@@ -138,6 +138,7 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board_stackup.impedance_targets" => applied!(
             "output:[{planes:string[],planes_without_zone:string[],pours_on_signal_layers:string[],targets:[{netclass,profile,layers:[{signal_layer,top_reference_layer,bottom_reference_layer,width,diff_pair_gap,delay}],skipped:[{layer,reason}],kept_own_width_mm}]}]"
         ),
+        "board.set_signal_type" => applied!("output:[{signal,netclass,profile,layers:[{signal_layer,width,diff_pair_gap}],skipped:[{layer,reason}],warnings:string[]}]"),
         "fab.apply_house" => applied!("output:[[{setting,now,house,action}]]"),
         "project.copy_setup" => planned!("output:[[{part,result}]]"),
         "design_block.apply_layout" => applied!("output:[{applied,groups,skipped,failures:[{group,reason}],netless_copper,message}]"),

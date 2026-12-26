@@ -79,8 +79,8 @@ fn widening_reports_a_second_fault_on_a_track_that_already_has_one() {
 
 #[test]
 fn a_kicad_11_board_with_copper_kelvin_cannot_read_is_reported_incomplete_and_not_widened() {
-    let ellipse = "(gr_ellipse (center 115 110) (radius_x 1) (radius_y 1) (rotation_angle 0) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Cu\") (uuid \"77777777-7777-7777-7777-777777777777\"))";
-    let mut engine = project_of("xray-widen-unread", 105.0, 20261031, ellipse);
+    let table = "(stackup_table (layer \"F.Cu\") (uuid \"77777777-7777-7777-7777-777777777777\"))";
+    let mut engine = project_of("xray-widen-unread", 105.0, 20261031, table);
     let board = engine.design().pcb();
     let report = crate::xray::analyze(board, &crate::xray::guess_setup(board), None).unwrap();
     assert!(report.text().starts_with("This result is incomplete"), "{}", report.text());

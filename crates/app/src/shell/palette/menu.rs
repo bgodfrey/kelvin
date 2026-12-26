@@ -731,7 +731,7 @@ pub fn rows(s: &State) -> Vec<Row> {
         View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
-    crate::embed::with_comment(s, view_menus::with_pad_route(s, evaluate(s, &entries)))
+    crate::embed::with_comment(s, view_menus::with_pad_route(s, crate::shell::similar::with_menu_row(s, evaluate(s, &entries))))
 }
 
 pub const SELECTION_MENU: &str = "Selection";
@@ -914,7 +914,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.symbol_editor.actions_open = false;
     match choice {
         Pick::Layout(choice) => super::super::layouts::choose(s, choice),
-        Pick::Run(Target::Command(a)) => super::super::dock::run_by_key(s, tx.by_keys(), *a),
+        Pick::Run(Target::Command(a)) => super::super::tools::inplace::menu_pick(s, tx.by_keys(), *a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {
             let ids: Vec<String> = sch_tools::same_symbol_multi_unit_selection(s).iter().map(ToString::to_string).collect();

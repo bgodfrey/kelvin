@@ -364,10 +364,10 @@ fn end_points(item: &SchItem) -> Vec<V2> {
     match item {
         SchItem::Line(line) => vec![line.start, line.end],
         SchItem::Shape(shape) => match shape.kind {
-            ShapeKind::Arc | ShapeKind::Bezier => vec![shape.start, shape.end],
+            ShapeKind::Arc | ShapeKind::Bezier | ShapeKind::EllipseArc => vec![shape.start, shape.end],
             ShapeKind::Rectangle => rect_corners(shape.start, shape.end),
             ShapeKind::Poly => shape.points.clone(),
-            ShapeKind::Circle => Vec::new(),
+            ShapeKind::Circle | ShapeKind::Ellipse => Vec::new(),
         },
         _ => Vec::new(),
     }

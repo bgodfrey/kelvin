@@ -2,6 +2,7 @@
 // MirrorHorizontally, MirrorVertically) and common/eda_shape.cpp (getBoundingBox, computeArcBBox, rotate, flip, move,
 // MakeEffectiveShapesForStroking).
 
+use kelvin_engine::geom::shape_arc::ShapeArc;
 use kelvin_engine::font;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
@@ -18,6 +19,8 @@ use kelvin_engine::sch::common::{FillType, LineStyle};
 use kelvin_engine::sch::shape::{Shape, ShapeKind};
 use kelvin_engine::settings::layer_ids::*;
 
+use kelvin_engine::pcb::line_ending::{EndingStyle, PlacedEnding};
+use kelvin_engine::settings::color4d::Color4d;
 use super::gal::{Gal, Prim};
 use super::painter::{color4d, ColorKey, Painter};
 use super::stroke::{stroke, StrokeShape};
@@ -40,6 +43,14 @@ pub fn shape_view_layers(shape: &Shape, base_layer: i32) -> Vec<i32> {
 
 fn bezier_points(shape: &Shape, max_error: i32) -> Vec<V2> {
     font::bezier::cubic_points([shape.start, shape.bezier_c1, shape.bezier_c2, shape.end], max_error)
+}
+
+fn ellipse_points(shape: &Shape) -> Vec<V2> {
+    let mut points = shape.ellipse.polyline(shape.kind == ShapeKind::EllipseArc, SCH_MAX_ERROR);
+    if shape.kind == ShapeKind::Ellipse {
+        points.extend(points.first().copied());
+    }
+    points
 }
 
 fn rect_corners(shape: &Shape) -> [V2; 4] {
@@ -87,6 +98,7 @@ pub fn shape_bounding_box(shape: &Shape) -> Box2I {
                 bbox.merge_point(p);
             }
         }
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => bbox = shape.ellipse.bounding_box(shape.kind == ShapeKind::EllipseArc),
     }
     bbox.inflate_by(shape.stroke.width.max(0) / 2);
     bbox.normalize();
@@ -118,6 +130,11 @@ pub fn rotate_shape_ccw(shape: &mut Shape, center: V2) {
             rotate(&mut shape.bezier_c1);
             rotate(&mut shape.bezier_c2);
         }
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+            rotate(&mut shape.ellipse.center);
+            shape.ellipse.rotation -= 90.0;
+            shape.update_ellipse_ends();
+        }
     }
 }
 
@@ -139,6 +156,7 @@ pub fn mirror_shape(shape: &mut Shape, left_right: bool) {
             mirror(&mut shape.end);
             mirror(&mut shape.arc_center);
             std::mem::swap(&mut shape.start, &mut shape.end);
+            shape.endings.swap(0, 1);
         }
         ShapeKind::Poly => shape.points.iter_mut().for_each(mirror),
         ShapeKind::Bezier => {
@@ -146,6 +164,10 @@ pub fn mirror_shape(shape: &mut Shape, left_right: bool) {
             mirror(&mut shape.end);
             mirror(&mut shape.bezier_c1);
             mirror(&mut shape.bezier_c2);
+        }
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+            shape.ellipse.mirror(V2::ZERO, left_right);
+            shape.update_ellipse_ends();
         }
     }
 }
@@ -174,6 +196,10 @@ pub fn move_shape(shape: &mut Shape, offset: V2) {
             shape.bezier_c1 = shape.bezier_c1 + offset;
             shape.bezier_c2 = shape.bezier_c2 + offset;
         }
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => {
+            shape.ellipse.center = shape.ellipse.center + offset;
+            shape.update_ellipse_ends();
+        }
     }
 }
 
@@ -182,6 +208,26 @@ fn round_rect_polygon(shape: &Shape) -> ShapePolySet {
     let mut poly = ShapePolySet::new();
     RoundRect::new(rect, shape.corner_radius, true).transform_to_polygon(&mut poly, SCH_MAX_ERROR);
     poly
+}
+
+pub fn draw_endings(gal: &mut Gal, endings: &[PlacedEnding], width: f64, color: &Color4d) {
+    let line_width = width.round() as i32;
+    for placed in endings {
+        let polygon: Vec<V2D> = placed.ending.polygon(placed.point, placed.tangent, line_width).into_iter().map(V2D::from).collect();
+        let stroke = f64::from(placed.ending.stroke_width);
+        if placed.ending.style == EndingStyle::ArrowOpen {
+            (gal.is_fill, gal.is_stroke) = (false, true);
+            gal.stroke_color = color.clone();
+            gal.line_width = if stroke > 0.0 { stroke } else { width };
+            gal.draw_polyline(&polygon);
+        } else {
+            (gal.is_fill, gal.is_stroke) = (true, stroke > 0.0);
+            gal.fill_color = color.clone();
+            gal.stroke_color = color.clone();
+            gal.line_width = stroke;
+            gal.draw_polygon(&polygon);
+        }
+    }
 }
 
 pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
@@ -214,10 +260,12 @@ pub fn draw_shape_geometry(gal: &mut Gal, shape: &Shape) {
             }
         }
         ShapeKind::Bezier => gal.draw_curve(V2D::from(shape.start), V2D::from(shape.bezier_c1), V2D::from(shape.bezier_c2), V2D::from(shape.end), 0.0),
+        ShapeKind::Ellipse => gal.draw_polygon(&ellipse_points(shape).into_iter().map(V2D::from).collect::<Vec<_>>()),
+        ShapeKind::EllipseArc => gal.draw_polyline(&ellipse_points(shape).into_iter().map(V2D::from).collect::<Vec<_>>()),
     }
 }
 
-pub fn hatch_lines(shape: &Shape, effective_width: i32) -> Vec<(V2, V2)> {
+pub fn hatch_lines(shape: &Shape, effective_width: i32, curves: bool) -> Vec<(V2, V2)> {
     let slopes: &[f64] = match shape.fill.kind {
         FillType::CrossHatch => &[1.0, -1.0],
         FillType::Hatch => &[-1.0],
@@ -230,7 +278,22 @@ pub fn hatch_lines(shape: &Shape, effective_width: i32) -> Vec<(V2, V2)> {
     }
     let mut buffer = ShapePolySet::new();
     match shape.kind {
-        ShapeKind::Arc | ShapeKind::Bezier => return Vec::new(),
+        ShapeKind::Arc | ShapeKind::Bezier | ShapeKind::EllipseArc if !curves => return Vec::new(),
+        ShapeKind::Arc => {
+            let mut chain = ShapeArc::new(shape.start, shape.arc_mid(), shape.end, 0).convert_to_polyline(SCH_MAX_ERROR, None);
+            chain.append(shape.arc_center, false);
+            chain.set_closed(true);
+            buffer.add_outline(&chain);
+        }
+        ShapeKind::Bezier => {
+            buffer.add_outline(&ShapeLineChain::from_points(&bezier_points(shape, SCH_MAX_ERROR), true));
+        }
+        ShapeKind::EllipseArc => {
+            buffer.add_outline(&ShapeLineChain::from_points(&ellipse_points(shape), true));
+        }
+        ShapeKind::Ellipse => {
+            buffer.add_outline(&ShapeLineChain::from_points(&shape.ellipse.polyline(false, SCH_MAX_ERROR), true));
+        }
         ShapeKind::Rectangle => {
             let rect = ShapeRect::from_pos_size(shape.start, shape.end.x - shape.start.x, shape.end.y - shape.start.y);
             RoundRect::new(rect, shape.corner_radius, false).transform_to_polygon(&mut buffer, SCH_MAX_ERROR);
@@ -270,6 +333,7 @@ pub fn stroking_shapes(shape: &Shape) -> Vec<StrokeShape> {
         }
         ShapeKind::Poly => shape.points.array_windows().map(|&[a, b]| StrokeShape::Segment(a, b)).collect(),
         ShapeKind::Bezier => vec![StrokeShape::Chain(bezier_points(shape, SCH_MAX_ERROR))],
+        ShapeKind::Ellipse | ShapeKind::EllipseArc => vec![StrokeShape::Chain(ellipse_points(shape))],
     }
 }
 
@@ -322,7 +386,7 @@ impl Painter<'_> {
                     _ => self.schematic.default_line_width,
                 };
                 gal.line_width = f64::from(effective_width / 2);
-                for (a, b) in hatch_lines(shape, effective_width) {
+                for (a, b) in hatch_lines(shape, effective_width, self.sheet.screen.kicad11.is_some()) {
                     gal.draw_line(V2D::from(a), V2D::from(b));
                 }
             }
@@ -344,12 +408,15 @@ impl Painter<'_> {
                 gal.is_fill = false;
                 gal.is_stroke = true;
                 gal.line_width = line_width;
-                gal.stroke_color = color;
+                gal.stroke_color = color.clone();
+                let body = shape.ending_body(line_width.round() as i32);
                 if line_style == LineStyle::Solid {
-                    draw_shape_geometry(&mut gal, shape);
+                    if let Some(body) = &body {
+                        draw_shape_geometry(&mut gal, body);
+                    }
                 } else {
                     let ratios = self.settings.dash_ratios();
-                    for part in stroking_shapes(shape) {
+                    for part in body.iter().flat_map(stroking_shapes) {
                         stroke(&part, line_style, line_width.round() as i32, &ratios, &mut |a, b| {
                             if a == b {
                                 gal.draw_line(V2D::from(a + V2::new(1, 1)), V2D::from(b));
@@ -359,6 +426,7 @@ impl Painter<'_> {
                         });
                     }
                 }
+                draw_endings(&mut gal, &shape.placed_endings(line_width.round() as i32), line_width, &color);
             }
         }
     }

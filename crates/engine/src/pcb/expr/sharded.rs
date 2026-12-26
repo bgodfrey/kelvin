@@ -1,6 +1,7 @@
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use rustc_hash::{FxHashMap as HashMap, FxHasher};
 
 const SHARDS: usize = 64;
 
@@ -12,13 +13,13 @@ pub type OnceMap<K, V> = ShardedMap<K, Arc<OnceLock<V>>>;
 
 impl<K, V> Default for ShardedMap<K, V> {
     fn default() -> ShardedMap<K, V> {
-        ShardedMap { shards: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect() }
+        ShardedMap { shards: (0..SHARDS).map(|_| Mutex::default()).collect() }
     }
 }
 
 impl<K: Hash + Eq, V: Clone> ShardedMap<K, V> {
     fn shard(&self, key: &K) -> MutexGuard<'_, HashMap<K, V>> {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FxHasher::default();
         key.hash(&mut hasher);
         self.shards[hasher.finish() as usize % SHARDS].lock().expect("the lock is not poisoned")
     }

@@ -265,7 +265,10 @@ pub fn run_sym_export_svg(job: &SymExportSvg) -> Result<Vec<PathBuf>, SymExportE
     if !job.output_directory.is_empty() && !output_dir.is_dir() {
         std::fs::create_dir(&output_dir).map_err(|error| SymExportError::CreateDir { dir: output_dir.clone(), error })?;
     }
-    let plot = SymPlot::new(job);
+    let mut plot = SymPlot::new(job);
+    if let Some(screen) = plot.schematic.screens.first_mut() {
+        screen.screen.kicad11 = lib.kicad11.clone();
+    }
     let mut written = Vec::new();
     match selected {
         Some(symbol) => plot.export_symbol(&lib, symbol, &output_dir, &mut written)?,

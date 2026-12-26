@@ -446,6 +446,8 @@ fn shape_name(shape: crate::pcb::shape::ShapeType) -> &'static str {
         ShapeType::Circle => "circle",
         ShapeType::Poly => "polygon",
         ShapeType::Bezier => "curve",
+        ShapeType::Ellipse => "ellipse",
+        ShapeType::EllipseArc => "elliptical arc",
     }
 }
 

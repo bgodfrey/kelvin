@@ -6,6 +6,7 @@ use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::parse_footprint;
 use kelvin_engine::sch::{SymbolLib, parse_symbol_lib};
+use kelvin_engine::parts::archive::{Pick, plan_archive, read_archive};
 use kelvin_engine::parts::datasheet::text::Page;
 use kelvin_engine::parts::datasheet::{Hint, interpret};
 use kelvin_engine::parts::{Fetcher, FileWrite, ImportOptions, PartError, PartLibrary, PartNumber, parse_spec, plan_import, plan_part, prepare_import, write_all};
@@ -15,7 +16,7 @@ use kelvin_render::render_rgba;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::datasheet::load;
+use crate::datasheet::{load, resolve};
 use crate::error::Failure;
 use crate::outputs::{self, Outputs, Reach};
 use crate::picture::{self, Image};
@@ -45,6 +46,17 @@ pub(crate) fn datasheet(engine: &Engine, reach: &Reach, cache: &mut HashMap<Path
 #[serde(deny_unknown_fields)]
 pub(crate) struct ImportArgs {
     number: String,
+    #[serde(default)]
+    replace: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ZipArgs {
+    file: String,
+    part: Option<String>,
+    footprint: Option<String>,
+    name: Option<String>,
     #[serde(default)]
     replace: bool,
 }
@@ -95,6 +107,25 @@ pub(crate) fn import(engine: &mut Engine, written: &mut Outputs, args: ImportArg
     let prepared = prepare_import(&Fetcher::for_user(), &number).map_err(|error| refused(OP, error))?;
     let planned = plan_import(&library, prepared, ImportOptions { replace: args.replace }).map_err(|error| refused(OP, error))?;
     confined(engine, OP, &planned.writes)?;
+    for write in &planned.writes {
+        written.provisional(OP, &write.path)?;
+    }
+    let files = write_all(&planned.writes).map_err(|error| refused(OP, error))?;
+    let mut report = planned.report;
+    report.written = files.clone();
+    Ok(added(engine, written, &report, &files, true))
+}
+
+pub(crate) fn import_zip(engine: &mut Engine, reach: &Reach, written: &mut Outputs, permissions: &Permissions, args: ZipArgs) -> Result<Value, Failure> {
+    const OP: &str = "kelvin.parts.importZip";
+    let library = library(engine, OP)?;
+    let archive = read_archive(&resolve(OP, &args.file, engine, reach, permissions)?).map_err(|error| refused(OP, error))?;
+    let pick = Pick { part: args.part, footprint: args.footprint, name: args.name, replace: args.replace };
+    let planned = plan_archive(&library, &archive, &pick).map_err(|error| refused(OP, error))?;
+    confined(engine, OP, &planned.writes)?;
+    if reach.dry {
+        return Ok(serde_json::to_value(planned.report).expect("a part report serializes"));
+    }
     for write in &planned.writes {
         written.provisional(OP, &write.path)?;
     }

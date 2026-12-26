@@ -90,3 +90,39 @@ fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_th
     assert_eq!(s.vcs.message.text, "", "the message clears after the commit");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn files_that_kelvins_own_git_job_writes_are_reloaded_and_never_blamed_on_another_program() {
+    let (directory, s) = started("own-write");
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&directory).args(["-c", "user.name=a", "-c", "user.email=a@b"]).args(args).output().unwrap().status.success(), "{args:?}");
+    let board = directory.join("pic_programmer.kicad_pcb");
+    let titled = |path: &Path| std::fs::read_to_string(path).unwrap().contains("(title \"theirs\")");
+    git(&["add", "--", "*.kicad_*"]);
+    git(&["commit", "-qm", "ours"]);
+    git(&["branch", "-M", "ours"]);
+    git(&["checkout", "-qb", "theirs"]);
+    let mut theirs = kelvin_engine::core::Engine::open(&directory.join("pic_programmer.kicad_pro")).unwrap();
+    theirs.apply_batch(&[kelvin_engine::core::Call { command: "board.set_page_settings".into(), args: json!({ "title": "theirs" }) }]).unwrap();
+    theirs.save().unwrap();
+    git(&["commit", "-qam", "theirs"]);
+    git(&["checkout", "-q", "ours"]);
+    drop(s);
+    let mut s = opened(&directory);
+    settle(&mut s);
+
+    s.vcs_run("vcs.switch", json!({ "name": "theirs" }), "Switching");
+    for _ in 0..600 {
+        if titled(&board) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(titled(&board) && s.vcs.job.is_some());
+    crate::shell::workspace::poll(&mut s, 10.0);
+    assert!(!s.confirm.is_open(), "asked while the git job still ran");
+    settle(&mut s);
+    crate::shell::workspace::poll(&mut s, 20.0);
+    assert!(!s.confirm.is_open(), "asked after the reload");
+    assert!(s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board).contains("(title \"theirs\")"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

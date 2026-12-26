@@ -48,6 +48,7 @@ pub enum DrcCode {
     LibFootprintMismatch,
     PadThWithNoHole,
     Footprint,
+    FootprintScaledWithPads,
     UnresolvedVariable,
     AssertionFailure,
     GenericWarning,
@@ -71,6 +72,7 @@ pub enum DrcCode {
     TrackOnPostMachinedLayer,
     TrackNotCenteredOnVia,
     SchematicFieldsParity,
+    LineWidth,
     CopperOutsideBoard,
     MicroviaStackNotFilled,
     MicroviaCrossesCore,
@@ -83,7 +85,7 @@ use DrcCode::*;
 
 const BACKPLANE: [DrcCode; 6] = [CopperOutsideBoard, MicroviaStackNotFilled, MicroviaStackDepth, HoleAspectRatio, MicroviaCrossesCore, MicroviaSpansDielectrics];
 
-static BACKPLANE_ALL: LazyLock<Vec<DrcCode>> = LazyLock::new(|| [&DrcCode::ALL[..], &BACKPLANE].concat());
+static BACKPLANE_ALL: LazyLock<Vec<DrcCode>> = LazyLock::new(|| DrcCode::ALL.into_iter().filter(|code| !matches!(code, LineWidth | CopperOutsideBoard)).chain(BACKPLANE).collect());
 
 static BACKPLANE_WITH_SEVERITIES: LazyLock<Vec<DrcCode>> = LazyLock::new(|| {
     DrcCode::WITH_SEVERITIES
@@ -97,7 +99,7 @@ static BACKPLANE_WITH_SEVERITIES: LazyLock<Vec<DrcCode>> = LazyLock::new(|| {
 });
 
 impl DrcCode {
-    pub const ALL: [DrcCode; 67] = [
+    pub const ALL: [DrcCode; 70] = [
         UnconnectedItems,
         ShortingItems,
         AllowedItems,
@@ -142,6 +144,7 @@ impl DrcCode {
         LibFootprintMismatch,
         PadThWithNoHole,
         Footprint,
+        FootprintScaledWithPads,
         UnresolvedVariable,
         AssertionFailure,
         GenericWarning,
@@ -165,6 +168,8 @@ impl DrcCode {
         TrackOnPostMachinedLayer,
         TrackNotCenteredOnVia,
         SchematicFieldsParity,
+        LineWidth,
+        CopperOutsideBoard,
     ];
 
     pub const WITH_SEVERITIES: [DrcCode; 62] = [
@@ -300,6 +305,7 @@ impl DrcCode {
             LibFootprintMismatch => ("Footprint doesn't match copy in library", "lib_footprint_mismatch"),
             PadThWithNoHole => ("Through hole pad has no hole", "through_hole_pad_without_hole"),
             Footprint => ("Footprint is not valid", "footprint"),
+            FootprintScaledWithPads => ("Footprint with pads is scaled (physical part size unchanged)", "footprint_scaled_with_pads"),
             UnresolvedVariable => ("Unresolved text variable", "unresolved_variable"),
             AssertionFailure => ("Assertion failure", "assertion_failure"),
             GenericWarning => ("Warning", "generic_warning"),
@@ -312,6 +318,8 @@ impl DrcCode {
             TextHeight => ("Text height out of range", "text_height"),
             TextThickness if crate::backplane::compatible() => ("Line width out of range", "line_width"),
             TextThickness => ("Text thickness out of range", "text_thickness"),
+            LineWidth => ("Line width out of range", "line_width"),
+            CopperOutsideBoard => ("Copper outside board outline", "copper_outside_board"),
             LengthOutOfRange => ("Track length out of range", "length_out_of_range"),
             SkewOutOfRange => ("Skew between tracks out of range", "skew_out_of_range"),
             ViaCountOutOfRange => ("Too many or too few vias on a connection", "too_many_vias"),
@@ -328,7 +336,6 @@ impl DrcCode {
             }
             TrackNotCenteredOnVia => ("Track endpoint not centered on via", "track_not_centered_on_via"),
             SchematicFieldsParity => ("Footprint field does not match symbol field", "footprint_symbol_field_mismatch"),
-            CopperOutsideBoard => ("Copper outside board outline", "copper_outside_board"),
             MicroviaStackNotFilled => ("Microvia under microvia not filled", "microvia_stack_not_filled"),
             MicroviaStackDepth => ("Microvia stack too deep", "microvia_stack_depth"),
             HoleAspectRatio => ("Hole too deep for its diameter", "hole_aspect_ratio"),

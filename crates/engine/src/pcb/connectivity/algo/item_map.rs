@@ -50,6 +50,15 @@ fn closed<T>(list: &mut Vec<T>, at: usize) {
     }
 }
 
+fn rearranged<T: Default>(list: &mut Vec<T>, places: &[Option<u32>]) {
+    let moved = std::mem::take(list);
+    for (entry, place) in moved.into_iter().zip(places) {
+        if let Some(place) = *place {
+            *grown(list, place) = entry;
+        }
+    }
+}
+
 impl ItemMap {
     fn entry(&self, item: ItemRef) -> Option<&Entry> {
         match item {
@@ -111,6 +120,15 @@ impl ItemMap {
             Holders::Tracks => closed(&mut self.tracks, at),
             Holders::Zones => closed(&mut self.zones, at),
             Holders::Shapes => closed(&mut self.shapes, at),
+        }
+    }
+
+    pub fn rearrange(&mut self, holders: Holders, places: &[Option<u32>]) {
+        match holders {
+            Holders::Footprints => rearranged(&mut self.pads, places),
+            Holders::Tracks => rearranged(&mut self.tracks, places),
+            Holders::Zones => rearranged(&mut self.zones, places),
+            Holders::Shapes => rearranged(&mut self.shapes, places),
         }
     }
 }

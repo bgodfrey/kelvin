@@ -729,7 +729,7 @@ impl State {
         if preferences.hotkeys.is_none() && PAGES[page].rows.iter().any(|row| matches!(row, Row::Hotkeys)) {
             let mut editor = crate::shell::keymap::editor::Editor::new();
             editor.translations = self.translations.clone();
-            editor.update_shown_items();
+            editor.show_set(self.keymap.preset);
             self.preferences.as_mut().expect("Preferences is open").hotkeys = Some(editor);
         }
     }
@@ -928,10 +928,14 @@ impl State {
             self.preferences = Some(preferences);
             return;
         }
+        let chosen = preferences.hotkeys.as_ref().and_then(|editor| editor.set.as_ref()).map(|set| set.preset).filter(|&preset| preset != preferences.preset_before);
         if let Some(preset) = preferences.work_like {
             self.work_like_in(preset, preferences.habits, false, dir);
         } else if hotkeys_written {
             self.keymap = crate::shell::keymap::Keymap::new(self.keymap.preset);
+        }
+        if let Some(preset) = chosen {
+            self.choose_keymap(preset);
         }
         if interpreter_changed {
             self.plugins.interpreter_changed(std::path::Path::new(&interpreter));

@@ -2,6 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use kelvin_engine::action::find_action;
+use kelvin_engine::i18n::ABOUT_KELVIN;
 use rune::{AppHandle, KeyPlatform, MenuItem, Shortcut};
 
 use super::keymap::{Action, MAC_RESERVED, Preset, kicad_chord};
@@ -82,6 +83,13 @@ fn settings_item(s: &State) -> MenuItem<State> {
     item.with_action(|s: &mut State, _| s.run_soon(Action::OpenPreferences))
 }
 
+fn about_item(s: &State) -> MenuItem<State> {
+    MenuItem::new(s.tr(ABOUT_KELVIN), noop)
+        .id("about")
+        .instead_of("orderFrontStandardAboutPanel:")
+        .with_action(|s: &mut State, tx| super::palette::menu::pick(s, &Pick::Run(Target::Command(Action::About)), tx))
+}
+
 fn a_standard_edit_row(pick: &Pick) -> bool {
     matches!(pick, Pick::Run(Target::Command(Action::Undo | Action::Redo | Action::Cut | Action::Copy | Action::Paste | Action::SelectAll)))
 }
@@ -100,14 +108,18 @@ fn walk(s: &State, rows: &[Row], path: &mut Vec<String>, out: &mut Vec<MenuItem<
                 walk(s, rows, path, out, next);
                 path.pop();
             }
-            Row::Item { label, pick, disabled, checked, .. } => {
+            Row::Item { label, keys, pick, disabled, checked } => {
                 if path.len() == 1 && path[0] == s.tr("Edit") && a_standard_edit_row(pick) {
                     continue;
                 }
                 let leaves_its_key_to_window_close = disabled.is_some() && matches!(pick, Pick::Run(Target::Command(Action::CloseProject)));
                 let shortcut = equivalent(s, pick).filter(|_| !leaves_its_key_to_window_close);
                 let pick = pick.clone();
-                let mut item = MenuItem::new(label.clone(), noop)
+                let title = match keys.as_slice() {
+                    [keys] if keys.contains(", ") => format!("{label}    {keys}"),
+                    _ => label.clone(),
+                };
+                let mut item = MenuItem::new(title, noop)
                     .id(format!("m{next}"))
                     .path(path.iter().cloned())
                     .enabled(disabled.is_none())
@@ -125,7 +137,7 @@ fn walk(s: &State, rows: &[Row], path: &mut Vec<String>, out: &mut Vec<MenuItem<
 }
 
 pub(crate) fn items(s: &State) -> Vec<MenuItem<State>> {
-    let mut out = vec![settings_item(s)];
+    let mut out = vec![settings_item(s), about_item(s)];
     walk(s, &rows(s), &mut Vec::new(), &mut out, &mut 0);
     out
 }
@@ -163,6 +175,15 @@ fn signature(s: &State, rows: &[Row]) -> u64 {
     }
     hash_rows(rows, &mut hasher);
     hasher.finish()
+}
+
+pub(crate) fn offer_history(s: &State) {
+    if s.away.is_some() {
+        return;
+    }
+    let elsewhere = s.ui.palette_open || super::modal_open(s);
+    let offered = |action| elsewhere || super::palette::reason_for_action(s, action).is_none();
+    rune::set_undo_menu(offered(Action::Undo), offered(Action::Redo));
 }
 
 pub(crate) fn refresh(s: &mut State) {

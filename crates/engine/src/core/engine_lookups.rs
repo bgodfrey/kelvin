@@ -59,7 +59,7 @@ impl Engine {
             .name("kelvin-board-lookups".into())
             .spawn(move || {
                 if let Some(children) = children {
-                    children.prepare(revision, || design::board_child_counts(&board));
+                    children.prepare(revision, || design::board_children(&board));
                 }
                 crate::trace::mark("board lookups: start");
                 items.prepare_from(revision, |previous| lineage.items(previous, &board, revision));

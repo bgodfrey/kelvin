@@ -10,7 +10,8 @@ use crate::properties::ItemRef;
 
 use super::super::board::Board;
 use super::super::expr::item::ItemId;
-use super::super::item::{PCB_DIMENSION_T, PCB_FIELD_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_TEXT_T};
+use super::super::item::{PCB_DIMENSION_T, PCB_FIELD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_TEXT_T};
+use super::super::shape::FillType;
 use super::super::layer::Lset;
 use super::super::text::{EdaText, Text};
 use super::super::text_polygons::{attributes, draw_rotation};
@@ -18,6 +19,7 @@ use super::super::text_vars::shown_text;
 use super::code::DrcCode;
 use super::describe::item_position;
 use super::engine::Constraint;
+use super::off_board::Outline;
 use super::provider::DrcRun;
 
 pub const ITEM_TYPES: [i32; 5] = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLECELL_T, PCB_DIMENSION_T];
@@ -120,6 +122,7 @@ fn report_out_of_range(run: &mut DrcRun, item: ItemId, constraint: &Constraint, 
 fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
     let board = run.board.board;
     let layer = item.layer(board);
+    let code = width_code(run);
     let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TextThickness, Some(item), None, layer);
     if constraint.severity(run.engine) == Severity::Ignore {
         return;
@@ -132,7 +135,7 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
         let footprint = item.parent_footprint().map(|fp| &*board.footprints[fp]);
         let shown = shown_text(board, footprint, text, 0);
         if outline_glyphs_too_thin(&outline_glyphs(base, &shown, footprint.is_some()), constraint.value.min()) {
-            let mut violation = run.item(DrcCode::TextThickness, &[item], item_position(run.board, item), layer);
+            let mut violation = run.item(code, &[item], item_position(run.board, item), layer);
             violation.set_error_detail("(TrueType font characters with insufficient stroke weight)");
             violation.rule = run.violating_rule(&constraint);
             run.report_violation(violation);
@@ -140,7 +143,40 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
         return;
     }
     let actual = base.effective_pen_width();
-    report_out_of_range(run, item, &constraint, DrcCode::TextThickness, "thickness", actual);
+    report_out_of_range(run, item, &constraint, code, "thickness", actual);
+}
+
+fn width_code(run: &DrcRun) -> DrcCode {
+    if run.engine.kicad11 { DrcCode::LineWidth } else { DrcCode::TextThickness }
+}
+
+fn check_line_widths(run: &mut DrcRun) {
+    if !run.engine.kicad11 || run.is_error_limit_exceeded(DrcCode::LineWidth) {
+        return;
+    }
+    let mut items = Vec::new();
+    run.for_each_geometry_item(&[PCB_SHAPE_T, PCB_TEXTBOX_T], Lset(u128::MAX), |item| {
+        items.push(item);
+        true
+    });
+    for item in items {
+        if run.is_error_limit_exceeded(DrcCode::LineWidth) {
+            return;
+        }
+        if !run.engine.examines_item(item.uuid(run.board.board)) {
+            continue;
+        }
+        let width = match item.view(run.board.board) {
+            ItemRef::PcbShape(shape) if shape.base.fill != FillType::FilledShape => shape.base.stroke.width,
+            ItemRef::PcbTextBox(textbox) if textbox.border_enabled => textbox.shape.stroke.width,
+            _ => continue,
+        };
+        let layer = item.layer(run.board.board);
+        let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TextThickness, Some(item), None, layer);
+        if constraint.severity(run.engine) != Severity::Ignore {
+            report_out_of_range(run, item, &constraint, DrcCode::LineWidth, "width", width);
+        }
+    }
 }
 
 fn check_text_height(run: &mut DrcRun, item: ItemId, text: &Text) {
@@ -154,7 +190,9 @@ fn check_text_height(run: &mut DrcRun, item: ItemId, text: &Text) {
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
-    if run.is_error_limit_exceeded(DrcCode::TextHeight) && run.is_error_limit_exceeded(DrcCode::TextThickness) {
+    let code = width_code(run);
+    check_line_widths(run);
+    if run.is_error_limit_exceeded(DrcCode::TextHeight) && run.is_error_limit_exceeded(code) {
         return true;
     }
     if !run.engine.has_rules_for_constraint_type(DrcConstraintType::TextHeight)
@@ -167,6 +205,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
+    let outline = Outline::of_kicad11(run.board);
     for (index, &item) in items.iter().enumerate() {
         if !run.report_progress_every(index, items.len(), 250) {
             break;
@@ -175,8 +214,14 @@ pub fn run(run: &mut DrcRun) -> bool {
         if !text.base.visible || !run.engine.examines_item(item.uuid(run.board.board)) {
             continue;
         }
+        if run.engine.kicad11 && !run.board.board.is_layer_enabled(item.layer(run.board.board)) {
+            continue;
+        }
+        if outline.as_ref().is_some_and(|outline| outline.excludes(run.board, item)) {
+            continue;
+        }
         let mut strikes = 0;
-        if run.is_error_limit_exceeded(DrcCode::TextThickness) {
+        if run.is_error_limit_exceeded(code) {
             strikes += 1;
         } else {
             check_text_thickness(run, item, &text);

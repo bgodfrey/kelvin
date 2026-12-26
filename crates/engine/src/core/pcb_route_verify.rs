@@ -803,12 +803,8 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
             .map_or_else(|| (board_with(base_board, log), Vec::new()), |poured| (poured.filled, poured.zones)),
     };
     let check = |board| violations(file, project, rules, board, None, &zones, job);
-    let mut check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
-    let (prior, current) = if plan.repair.is_some() {
-        rayon::join(check_before, || check(after))
-    } else {
-        (check_before(), check(after))
-    };
+    let check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
+    let (prior, current) = rayon::join(check_before, || check(after));
     let mut excess: BTreeMap<Identity, usize> = BTreeMap::new();
     for violation in prior {
         *excess.entry(identity(&violation)).or_insert(0) += 1;

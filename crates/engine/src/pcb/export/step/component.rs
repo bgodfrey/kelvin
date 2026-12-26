@@ -6,6 +6,7 @@ use crate::geom::V2;
 use crate::jobs::{Export3dFormat, ExportPcb3d};
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::board::Board;
+use crate::pcb::extruded::{extrusion_outline, extrusion_pin_outlines, ExtrudedBody};
 use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::{B_CU, F_CU};
 use crate::pcb::model3d::cache::ModelCache;
@@ -16,12 +17,14 @@ use super::mesh::{Point, Triangle};
 use std::rc::Rc;
 
 use super::exact::read_exact;
-use super::model::{Body, Instance, Material, Part};
+use super::model::{Body, Instance, Material, Part, StepModel};
 use crate::pcb::export::Severity;
 use super::zplace::ZPlacement;
 
 const BOARD_OFFSET: f64 = 0.05;
 
+const PIN_MATERIAL: Material = Material { name: "extruded_pin", color: [0.75, 0.75, 0.75, 1.0], metallic: 0.6, roughness: 0.3 };
+const PIN_PROTRUSION_MM: f64 = 1.0;
 const COMPONENT_MATERIAL: Material = Material { name: "component", color: [0.6, 0.6, 0.6, 1.0], metallic: 0.0, roughness: 0.0 };
 
 const SUBSTITUTE_EXTENSIONS: &[&str] = &["stp", "step", "STP", "STEP", "Stp", "Step", "stpz", "stpZ", "STPZ", "step.gz", "stp.gz", "iges", "IGES", "igs", "IGS"];
@@ -217,6 +220,41 @@ pub fn prefetch_models(settings: &ComponentSettings<'_>, cache: &mut ModelCache)
     cache.preload(&requests);
 }
 
+fn add_extruded(settings: &ComponentSettings<'_>, footprint: &Footprint, body: &ExtrudedBody, bodies: &mut Vec<Body>) {
+    let Some(outline) = extrusion_outline(settings.board, footprint, body) else { return };
+    let (front, front_thickness) = settings.z.layer(F_CU);
+    let (back, back_thickness) = settings.z.layer(B_CU);
+    let board_top = front.max(front + front_thickness);
+    let board_bottom = back.min(back + back_thickness);
+    let flipped = footprint.layer == B_CU;
+    let (standoff, height) = body.z_range();
+    let z = if flipped { board_bottom - height } else { board_top + standoff };
+    let mut shell = Vec::new();
+    StepModel::make_shapes(&mut shell, &outline, height - standoff, z);
+    let mut pins = Vec::new();
+    if standoff > 0.0 {
+        let (pin_outlines, peg_outlines) = extrusion_pin_outlines(footprint, body);
+        let (pin_z, pin_height) = if flipped {
+            let top = board_top + PIN_PROTRUSION_MM - body.offset[2];
+            (board_bottom - standoff, top - (board_bottom - standoff))
+        } else {
+            let bottom = board_bottom - PIN_PROTRUSION_MM + body.offset[2];
+            (bottom, board_top + standoff - bottom)
+        };
+        StepModel::make_shapes(&mut pins, &pin_outlines, pin_height, pin_z);
+        StepModel::make_shapes(&mut shell, &peg_outlines, pin_height, pin_z);
+    }
+    let [red, green, blue, alpha] = body.rgba().map(|channel| channel as f32);
+    let (metallic, roughness) = body.material.surface();
+    let material = Material { name: "extruded_body", color: [red, green, blue, alpha], metallic, roughness };
+    let name = format!("{} (extruded)", footprint.reference());
+    for (solids, material, suffix) in [(shell, material, "_body"), (pins, PIN_MATERIAL, "_pin")] {
+        if !solids.is_empty() {
+            bodies.push(Body { name: name.clone(), product: format!("{}{suffix}", footprint.reference()), label: "Component", material, solids, parts: Vec::new(), instance: None });
+        }
+    }
+}
+
 pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, footprint: &Footprint, bodies: &mut Vec<Body>, messages: &mut Vec<(Severity, String)>) {
     let params = settings.params;
     if footprint.attributes & (FP_THROUGH_HOLE | FP_SMD) == 0 && !params.include_unspecified {
@@ -236,6 +274,9 @@ pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, 
     }
     let origin = cache.origin(settings.board, footprint);
     let reference = footprint.reference().to_string();
+    if let Some(extruded) = footprint.extruded.as_deref().filter(|body| body.show) {
+        add_extruded(settings, footprint, extruded, bodies);
+    }
     let position = [f64::from(footprint.pos.x.wrapping_sub(settings.origin.x)) / 1e6, f64::from(footprint.pos.y.wrapping_sub(settings.origin.y)) / 1e6];
     for model in footprint.models.iter().filter(|model: &&Model3d| model.show && !model.filename.is_empty()) {
         let (file, scale) = match model_source(cache, settings, model, &origin) {

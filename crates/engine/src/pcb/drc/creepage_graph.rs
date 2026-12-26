@@ -7,6 +7,8 @@ use crate::pcb::board::indices;
 use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::PI;
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::{EdaAngle, ANGLE_360};
 use crate::geom::seg::Seg;
@@ -71,6 +73,7 @@ pub struct BoardEdge {
     pub item: Option<ItemId>,
 }
 
+#[derive(Clone)]
 pub struct CreepageGraph<'g> {
     pub board: &'g ExprBoard<'g>,
     pub board_edge: Vec<BoardEdge>,
@@ -149,7 +152,7 @@ fn segment_intersects_board(p1: V2, p2: V2, edges: &[BoardEdge], max_error: i32)
                 let (a, b) = d.calc_arc_angles();
                 segment_intersects_arc(p1, p2, d.shape_center(max_error), f64::from(d.radius()), geom_angle(a), geom_angle(b))
             }
-            ShapeType::Bezier => false,
+            ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => false,
         };
         if intersects {
             return false;
@@ -310,7 +313,7 @@ impl<'g> CreepageGraph<'g> {
                         end_point: d.end,
                     }));
                 }
-                ShapeType::Bezier => {}
+                ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => {}
             }
         }
         self.shape_collection.extend(shapes);
@@ -384,15 +387,10 @@ impl<'g> CreepageGraph<'g> {
             self.nodes[n2].node_conns.remove(&index);
         }
         self.connections.truncate(connection_count);
-        self.nodes.truncate(node_count);
+        for node in self.nodes.drain(node_count..) {
+            self.nodeset.remove(&(node.ty, node.parent, node.pos));
+        }
         self.shape_collection.truncate(shape_count);
-        self.nodeset = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| node.ty != NodeType::Virtual)
-            .map(|(index, node)| ((node.ty, node.parent, node.pos), index))
-            .collect();
     }
 
     pub fn add_shape(&mut self, shape: &Shape, connect_to: usize, parent: Owner) {
@@ -601,10 +599,24 @@ impl<'g> CreepageGraph<'g> {
             let threshold = max_weight + f64::from(s1.radius()) + f64::from(s2.radius());
             center_dist_sq as f64 <= threshold * threshold
         };
+        let conductive_net: Vec<Option<i32>> = groups
+            .iter()
+            .map(|(_, nets)| match nets.as_slice() {
+                [(net, nodes)] if nodes.iter().all(|&n| shape_of(self, n).is_conductive()) => Some(*net),
+                _ => None,
+            })
+            .collect();
         let mut work_items: Vec<(usize, usize)> = Vec::new();
+        let mut same_net_end = 0;
         for i in 0..groups.len() {
             let bbox1 = &bboxes[i];
-            for j in i + 1..groups.len() {
+            if same_net_end <= i {
+                same_net_end = i + 1;
+                while conductive_net[i].is_some() && conductive_net.get(same_net_end) == Some(&conductive_net[i]) {
+                    same_net_end += 1;
+                }
+            }
+            for j in same_net_end..groups.len() {
                 let bbox2 = &bboxes[j];
                 let dist_x = if bbox2.left() > bbox1.right() {
                     i64::from(bbox2.left()) - i64::from(bbox1.right())
@@ -639,7 +651,7 @@ impl<'g> CreepageGraph<'g> {
                 }
             }
         }
-        for (_, nets) in &groups {
+        for ((_, nets), _) in groups.iter().zip(&conductive_net).filter(|(_, net)| net.is_none()) {
             let same_parent: Vec<usize> = nets.iter().flat_map(|(_, list)| list.iter().copied()).collect();
             for i in 0..same_parent.len() {
                 for j in i + 1..same_parent.len() {
@@ -657,13 +669,18 @@ impl<'g> CreepageGraph<'g> {
             }
         }
 
-        for (gn1, gn2) in work_items {
+        let valid_paths: Vec<Vec<PathConnection>> = work_items
+            .par_iter()
+            .map(|&(gn1, gn2)| {
+                let mut paths = get_paths(&shape_of(self, gn1), &shape_of(self, gn2), max_weight);
+                paths.retain(|pc| self.is_valid(pc, layer, &tracks));
+                paths
+            })
+            .collect();
+        for ((gn1, gn2), paths) in work_items.into_iter().zip(valid_paths) {
             let shape1 = shape_of(self, gn1);
             let shape2 = shape_of(self, gn2);
-            for pc in get_paths(&shape1, &shape2, max_weight) {
-                if !self.is_valid(&pc, layer, &tracks) {
-                    continue;
-                }
+            for pc in paths {
                 let mut connect1 = gn1;
                 let mut connect2 = gn2;
                 if shape1.ty() != CreepType::Point {

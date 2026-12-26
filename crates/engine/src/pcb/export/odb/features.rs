@@ -264,6 +264,28 @@ impl FeaturesManager {
                 }
             }
             ShapeType::Segment => self.add_feature_line(shape.start, shape.end, i64::from(stroke_width)),
+            ShapeType::Ellipse | ShapeType::EllipseArc => {
+                let mut points = shape.ellipse_points(board.design.max_error);
+                if shape.shape == ShapeType::Ellipse {
+                    points.extend(points.first().copied());
+                    if shape.is_solid_fill() {
+                        let mut poly_set = ShapePolySet::new();
+                        poly_set.new_outline();
+                        for &point in &points[..points.len() - 1] {
+                            poly_set.append(point, -1, -1);
+                        }
+                        poly_set.fracture(true);
+                        for index in 0..poly_set.outline_count() {
+                            self.add_contour(&poly_set, index, FillType::FilledShape);
+                        }
+                    }
+                }
+                if stroke_width > 0 {
+                    for pair in points.windows(2) {
+                        self.add_feature_line(pair[0], pair[1], i64::from(stroke_width));
+                    }
+                }
+            }
         }
     }
 

@@ -457,8 +457,12 @@ fn meant<'a>(verb: &str, key: &'a str) -> &'a str {
     }
 }
 
+fn pieces(line: &str) -> impl Iterator<Item = &str> {
+    line.split(';').map(str::trim).take_while(|piece| !piece.starts_with('#'))
+}
+
 pub fn declared_classes(text: &str) -> Option<String> {
-    let verbs: Vec<&str> = text.lines().flat_map(|line| line.split(';')).filter_map(|piece| piece.split_whitespace().next()).collect();
+    let verbs: Vec<&str> = text.lines().flat_map(pieces).filter_map(|piece| piece.split_whitespace().next()).collect();
     let declares = verbs.contains(&"class") || verbs.iter().position(|verb| *verb == "width").is_some_and(|at| verbs[at..].iter().any(|verb| routes(verb)));
     declares.then(|| compile(text).ok()).flatten()
 }
@@ -470,14 +474,13 @@ fn routes(piece: &str) -> bool {
 pub fn compile(text: &str) -> Result<String, String> {
     let mut body = String::from(HEADER);
     let mut statements = 0;
-    let last_route = text.lines().flat_map(|line| line.split(';')).enumerate().filter(|(_, piece)| routes(piece)).map(|(at, _)| at).last();
+    let last_route = text.lines().flat_map(pieces).enumerate().filter(|(_, piece)| routes(piece)).map(|(at, _)| at).last();
     let mut at = 0;
     for (index, line) in text.lines().enumerate() {
-        for piece in line.split(';') {
+        for piece in pieces(line) {
             let routed_later = last_route.is_some_and(|last| last > at);
             at += 1;
-            let piece = piece.trim();
-            if piece.is_empty() || piece.starts_with('#') {
+            if piece.is_empty() {
                 continue;
             }
             let mut words = Vec::new();

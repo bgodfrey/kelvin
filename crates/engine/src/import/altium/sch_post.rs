@@ -64,7 +64,7 @@ fn walk_bus_line(items: &[SchItem], map: &HashMap<(i32, i32), Vec<usize>>, start
 fn bus_segment(start: V2, end: V2, template: &Line) -> SchItem {
     let mut stroke = Stroke::new(template.stroke.width, LineStyle::Default);
     stroke.color = template.stroke.color;
-    SchItem::Line(Line { layer: LineLayer::Bus, start, end, stroke, uuid: Kiid::random() })
+    SchItem::Line(Line { endings: Default::default(), layer: LineLayer::Bus, start, end, stroke, uuid: Kiid::random() })
 }
 
 pub fn altium_wrap_bus_label(text: &str) -> String {
@@ -183,7 +183,7 @@ impl SchLoader<'_> {
                     let center = harness_box.center();
                     let (delta_x, delta_y) = (center.x - pos.x, center.y - pos.y);
                     let end = if delta_x.abs() > delta_y.abs() { V2::new(center.x, pos.y) } else { V2::new(pos.x, center.y) };
-                    let template = Line { layer: LineLayer::Bus, start: pos, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+                    let template = Line { endings: Default::default(), layer: LineLayer::Bus, start: pos, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
                     screen.items.push(SchItem::Line(template));
                     bus_line = Some(screen.items.len() - 1);
                 }

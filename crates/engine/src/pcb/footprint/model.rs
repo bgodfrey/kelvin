@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr footprint model parsing and formatting.
 
+use crate::pcb::lexer::Lexer;
+
 use super::{Out, Parser, Result, Tok, format_double2str, quote};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,7 +16,9 @@ pub struct Model3d {
 
 impl Parser<'_> {
     pub(super) fn parse_3d_model(&mut self) -> Result<Model3d> {
-        self.lx.need_symbol_or_number()?;
+        if !Lexer::is_symbol(self.lx.cur_tok()) && self.lx.cur_tok() != Tok::Number {
+            return Err(self.lx.expecting("a symbol or number"));
+        }
         let mut model = Model3d {
             filename: self.text(),
             offset: [0.0; 3],

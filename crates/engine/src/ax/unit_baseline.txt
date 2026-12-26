@@ -38,7 +38,7 @@ Nm board.edit_table border_width separators_width
 Nm board.edit_teardrops max_length max_width
 Nm board.edit_text_and_graphics line_width text_height text_width thickness
 Nm board.edit_tracks_and_vias filter_track_width filter_via_diameter track_width via_diameter via_drill
-Nm board.edit_zone clearance corner_radius hatch_gap hatch_width min_width outline_hatch_pitch spoke_width thermal_gap
+Nm board.edit_zone clearance corner_radius hatch_gap hatch_width min_width outline_hatch_pitch spoke_width thermal_gap thieving_gap thieving_line_width thieving_size
 Nm board.export_idf reference_point
 Nm board.export_vrml origin
 Mm board.import_graphics line_width
@@ -61,9 +61,11 @@ Nm board.select_lasso points
 Nm board.select_point point viewport
 Nm board.set_footprint_properties x y
 Nm board.set_origin point
+Nm board.set_signal_type gap
 Nm text.extents position size thickness
 Nm board.set_pad_properties bottom_backdrill_size bottom_post_machining_depth bottom_post_machining_size hole_x hole_y offset_x offset_y pad_to_die_length size_x size_y teardrop_max_length teardrop_max_width top_backdrill_size top_post_machining_depth top_post_machining_size trapezoid_delta x y
 Mm board.set_page_settings height width
+Nm board.signal_widths gap
 Nm board.snap aux_axis grid grid_origin held point
 Nm board.stitch_vias diameter drill offset spacing
 Nm board_defaults.set board_outline_line_width copper_line_width copper_text_size_h copper_text_size_v copper_text_thickness courtyard_line_width dimension_arrow_length dimension_extension_offset fab_line_width fab_text_size_h fab_text_size_v fab_text_thickness other_line_width other_text_size_h other_text_size_v other_text_thickness silk_line_width silk_text_size_h silk_text_size_v silk_text_thickness zone_border_hatch_pitch zone_corner_radius zone_hatch_gap zone_hatch_thickness zone_min_clearance zone_min_thickness zone_thermal_relief_gap zone_thermal_relief_spoke_width

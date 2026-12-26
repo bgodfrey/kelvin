@@ -73,7 +73,10 @@ pub fn shape_hatch_lines(shape: &EdaShape, max_error: i32) -> Vec<(V2, V2)> {
     }
     let mut buffer = ShapePolySet::new();
     match shape.shape {
-        ShapeType::Arc | ShapeType::Segment | ShapeType::Bezier => return Vec::new(),
+        ShapeType::Arc | ShapeType::Segment | ShapeType::Bezier | ShapeType::EllipseArc => return Vec::new(),
+        ShapeType::Ellipse => {
+            buffer.add_outline(&ShapeLineChain::from_points(&shape.ellipse_points(max_error), true));
+        }
         ShapeType::Rectangle => {
             let pts = rounded_rect_outline(shape, max_error);
             buffer.add_outline(&ShapeLineChain::from_points(&pts, true));

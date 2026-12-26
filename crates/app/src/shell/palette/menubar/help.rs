@@ -1,3 +1,5 @@
+use kelvin_engine::i18n::ABOUT_KELVIN;
+
 use super::Item::*;
 use super::Menu;
 
@@ -14,6 +16,6 @@ pub(super) const HELP: Menu = Menu(
         L("kelvin.Shell.takeTour", "Take the tour"),
         L("kelvin.Shell.comingFromKicad", "Coming from KiCad"),
         L("kelvin.Shell.whatsNew", "What's new"),
-        A("common.SuiteControl.about"),
+        L("common.SuiteControl.about", ABOUT_KELVIN),
     ],
 );

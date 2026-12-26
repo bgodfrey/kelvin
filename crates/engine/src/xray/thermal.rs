@@ -1,6 +1,7 @@
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::{SparseColMat, Triplet};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::vector2d::{V2, V2D};
@@ -137,7 +138,7 @@ fn merged(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 fn plate(board: &Board, setup: &Setup, options: &ThermalOptions, dc: &DcResult) -> Plate {
     let error = 20_000;
     let layers = board.enabled_layers.cu_stack();
-    let copper: Vec<_> = layers.iter().map(|&layer| all_copper(board, layer, error)).collect();
+    let copper: Vec<_> = layers.par_iter().with_min_len(layers.len().div_ceil(4)).map(|&layer| all_copper(board, layer, error)).collect();
     let (_, outline) = board_polygon_outlines(board, true);
     let bounds = if outline.outline_count() > 0 {
         outline.bbox(0)
@@ -380,7 +381,7 @@ impl Plate {
 
 pub fn solve_thermal(board: &Board, setup: &Setup, options: &ThermalOptions) -> Result<ThermalResult, XrayError> {
     let stop = Stop::default();
-    heat_on(&Network::build(board, setup, &stop, None)?, board, options, &stop)
+    heat_on(&Network::build(board, setup, &stop, None)?, board, options, &stop, None, &mut Shapes::default())
 }
 
 struct Cooling {
@@ -431,15 +432,18 @@ fn refined(factor: &Llt<usize, f64>, entries: &[Triplet<usize, usize, f64>], rig
     None
 }
 
-pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions, stop: &Stop) -> Result<ThermalResult, XrayError> {
+pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions, stop: &Stop, cold: Option<DcResult>, shapes: &mut Shapes) -> Result<ThermalResult, XrayError> {
     let setup = &network.setup;
-    let mut shapes = Shapes::default();
-    let cold = network.solve(&|_, _| options.ambient_c, stop, &mut shapes)?;
+    let cold = match cold {
+        Some(cold) => cold,
+        None => network.solve(&|_, _| options.ambient_c, stop, shapes)?,
+    };
     let plate = plate(board, setup, options, &cold);
     let cells = plate.grid.cells();
     let mut rise = vec![0.0; plate.planes * cells];
     let mut rounds = 0;
     let mut first = None;
+    let mut cold = Some(cold);
     loop {
         stop.check()?;
         rounds += 1;
@@ -447,7 +451,10 @@ pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions
             let depth = plate.layers.iter().position(|&other| other == layer).unwrap_or(0);
             options.ambient_c + rise[plate.node(depth, plate.grid.cell_at(at))]
         };
-        let dc = network.solve(&at, stop, &mut shapes)?;
+        let dc = match cold.take() {
+            Some(cold) => cold,
+            None => network.solve(&at, stop, shapes)?,
+        };
         let parts = if options.part_heat { network.part_heat(&dc) } else { Vec::new() };
         let heat = plate.deposit(network, &dc, &parts);
         let (next, cooled) = plate.settle(&heat, &rise, options.ambient_c, &mut first)?;

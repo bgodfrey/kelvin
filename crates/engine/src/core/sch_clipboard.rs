@@ -758,7 +758,8 @@ fn reference_point(design: &Design, doc: DocId, selection: &[Kiid], anchor: Anch
                             ]),
                             ShapeKind::Circle => points.push(shape.start),
                             ShapeKind::Poly => points.extend(shape.points.iter().copied()),
-                            ShapeKind::Arc | ShapeKind::Bezier => points.extend([shape.start, shape.end]),
+                            ShapeKind::Arc | ShapeKind::Bezier | ShapeKind::EllipseArc => points.extend([shape.start, shape.end]),
+                            ShapeKind::Ellipse => points.push(shape.start),
                         },
                         other => points.push(position(other)),
                     }

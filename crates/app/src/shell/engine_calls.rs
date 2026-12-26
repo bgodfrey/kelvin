@@ -136,7 +136,8 @@ impl State {
     }
 
     pub(super) fn history(&mut self, redo: bool) {
-        if (!redo && self.restore_marker()) || self.send_history_away(redo) {
+        let nothing = self.engine.as_ref().is_some_and(|engine| if redo { !engine.can_redo() } else { !engine.can_undo() });
+        if (!redo && self.restore_marker()) || nothing || self.send_history_away(redo) {
             return;
         }
         let applied = self.history_apply(redo);

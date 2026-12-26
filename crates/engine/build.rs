@@ -7,9 +7,14 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-env-changed=KELVIN_BUILD_GUARD");
+    println!("cargo:rerun-if-env-changed=CARGO_TARGET_DIR");
     println!("cargo:rustc-env=KELVIN_ENGINE_SOURCE_HASH={:016x}", source_hash(Path::new("src")));
     let Some(guard) = std::env::var_os("KELVIN_BUILD_GUARD") else { return };
     if !Path::new(&guard).exists() {
+        return;
+    }
+    if std::env::var_os("CARGO_TARGET_DIR").is_none() {
+        println!("cargo::error=set CARGO_TARGET_DIR to the build directory of your lane (rule 6 of docs/briefs/lanes.md)");
         return;
     }
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));

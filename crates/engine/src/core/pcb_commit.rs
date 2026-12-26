@@ -9,7 +9,7 @@ use crate::pcb::connectivity::algo::Holders;
 use crate::pcb::item::Drawing;
 use crate::pcb::track::BoardTrack;
 
-use super::commit::Picker;
+use super::commit::{Latest, Picker};
 use super::design::{Design, DocId, Held, Item, List, Slot};
 use super::pcb_item::BoardItem;
 
@@ -24,16 +24,28 @@ fn connected(board: &Board, slot: Slot) -> Vec<ItemRef> {
     }
 }
 
+fn holders(list: List) -> Option<Holders> {
+    match list {
+        List::Footprints => Some(Holders::Footprints),
+        List::Tracks => Some(Holders::Tracks),
+        List::Zones => Some(Holders::Zones),
+        List::Drawings => Some(Holders::Shapes),
+        _ => None,
+    }
+}
+
 fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
-    let holders = match list {
-        List::Footprints => Holders::Footprints,
-        List::Tracks => Holders::Tracks,
-        List::Zones => Holders::Zones,
-        List::Drawings => Holders::Shapes,
-        _ => return,
-    };
+    let Some(holders) = holders(list) else { return };
     let from = from as u32;
-    let step = |index: u32| if index >= from { index.wrapping_add_signed(delta) } else { index };
+    rename(data, list, |index| if index >= from { index.wrapping_add_signed(delta) } else { index });
+    match delta {
+        1 => data.algo.item_map.open(holders, from as usize),
+        -1 => data.algo.item_map.close(holders, from as usize - 1),
+        _ => unreachable!("a list grows or shrinks by one item"),
+    }
+}
+
+fn rename(data: &mut ConnectivityData, list: List, step: impl Fn(u32) -> u32) {
     let moved = |item: ItemRef| match (list, item) {
         (List::Footprints, ItemRef::Pad { footprint, pad }) => ItemRef::Pad { footprint: step(footprint), pad },
         (List::Tracks, ItemRef::Track(index)) => ItemRef::Track(step(index)),
@@ -44,10 +56,12 @@ fn shift(data: &mut ConnectivityData, list: List, from: usize, delta: i32) {
     for item in &mut data.algo.list.items {
         item.parent = moved(item.parent);
     }
-    match delta {
-        1 => data.algo.item_map.open(holders, from as usize),
-        -1 => data.algo.item_map.close(holders, from as usize - 1),
-        _ => unreachable!("a list grows or shrinks by one item"),
+}
+
+pub(super) fn rearranged(data: &mut ConnectivityData, list: List, places: &[Option<u32>]) {
+    rename(data, list, |index| places.get(index as usize).copied().flatten().unwrap_or(index));
+    if let Some(holders) = holders(list) {
+        data.algo.item_map.rearrange(holders, places);
     }
 }
 
@@ -112,12 +126,13 @@ pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
     if !pickers.iter().any(|picker| picker.doc() == Some(DocId::Board)) {
         return;
     }
-    let Some(changes) = design.recalculate_board() else { return };
+    let Some(changes) = design.recalculate_board().filter(|changes| !changes.is_empty()) else { return };
+    let mut latest = Latest::default();
     for (at, net) in changes {
         let slot = holder(at);
         let Item::Board(mut item) = design.get(DocId::Board, slot) else { unreachable!("a board slot holds a board item") };
         let id = item.as_ref().uuid();
-        let captured = pickers.iter().rev().find(|picker| picker.target() == Some((DocId::Board, id)));
+        let captured = latest.picker(pickers, DocId::Board, id);
         if matches!(captured, Some(Picker::New { .. } | Picker::Changed { .. })) && design.find(id).len() == 1 {
             continue;
         }

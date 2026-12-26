@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::{LIBRARY_NICKNAME, PartError, suffixed_name};
 use crate::atomic_file::write as atomic_write;
+use crate::core::pcb_item::BoardItem;
 use crate::project::backup::sha256_hex;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::pcb::footprint::{Footprint, LibId};
@@ -162,10 +163,16 @@ impl PartLibrary {
         (suffixed_name(&wanted, &format!("{suffix}_new")), Written::Added)
     }
 
-    pub fn footprint_write(&self, footprint: &Footprint, name: &str) -> FileWrite {
+    pub fn footprint_write(&self, footprint: &Footprint, name: &str) -> Result<FileWrite, PartError> {
         let mut named = footprint.clone();
         named.fpid = LibId { library: String::new(), item: name.to_string() };
-        FileWrite { path: self.footprint_dir().join(format!("{name}.kicad_mod")), bytes: write_footprint(&named).into_bytes() }
+        let path = self.footprint_dir().join(format!("{name}.kicad_mod"));
+        let item = BoardItem::Footprint(named);
+        if let Some(why) = crate::kicad11::refuse_in_kicad10(&item, || footprint.kicad11.is_some()) {
+            return Err(failed(&path, why));
+        }
+        let BoardItem::Footprint(named) = item else { unreachable!("the item was built as a footprint") };
+        Ok(FileWrite { path, bytes: write_footprint(&named).into_bytes() })
     }
 
     pub fn free_symbol_name(&self, symbol: &LibSymbol) -> Result<(String, Option<LibSymbol>), PartError> {
@@ -191,6 +198,9 @@ impl PartLibrary {
     pub fn symbol_write(&self, symbol: LibSymbol) -> Result<FileWrite, PartError> {
         let path = self.symbol_file();
         let mut library = self.symbols()?;
+        if let Some(why) = crate::kicad11::refuse_in_kicad10_library(&library, &symbol) {
+            return Err(failed(&path, why));
+        }
         match library.symbols.iter_mut().find(|existing| existing.name == symbol.name) {
             Some(existing) => *existing = symbol,
             None => library.symbols.push(symbol),

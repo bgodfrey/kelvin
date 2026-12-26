@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/api/api_utils.cpp and common/api/api_text_attributes.cpp, with the protobuf
 // Serialize and Deserialize methods of common/eda_text.cpp and common/eda_shape.cpp.
 
+use kelvin_engine::pcb::shape::ARC_HIGH_DEF;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::polyline::{LineChain, ShapeArc};
@@ -304,6 +305,13 @@ pub fn pack_shape(shape: &EdaShape) -> ct::GraphicShape {
             control2: pack_vector2(shape.bezier_c2),
             end: pack_vector2(shape.end),
         }),
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            let mut chain = LineChain { closed: shape.shape == ShapeType::Ellipse, ..LineChain::default() };
+            for point in shape.ellipse_points(ARC_HIGH_DEF) {
+                chain.append(point);
+            }
+            Geometry::Polygon(pack_poly_set(&vec![vec![chain]]))
+        }
     };
     ct::GraphicShape { attributes: Some(attributes), geometry: Some(geometry) }
 }

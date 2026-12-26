@@ -170,15 +170,6 @@ fn removal_order(scope: &Scope, selection: &Selection, mut to_delete: Vec<Kiid>)
     removed
 }
 
-fn remove_all(commit: &mut Commit, doomed: Vec<Kiid>) -> Result<(), CommandError> {
-    for id in doomed {
-        if commit.design().locate(DocId::Board, id).is_some() {
-            commit.remove(DocId::Board, id)?;
-        }
-    }
-    Ok(())
-}
-
 fn unroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doomed = {
         let mut filter = SelectionFilter::from_args(args)?;
@@ -190,7 +181,7 @@ fn unroute_selected(commit: &mut Commit, args: &Args) -> Result<(), CommandError
         select_all_connected_tracks(&scope, &mut selection, &start_items, StopCondition::StopAtPad)?;
         removal_order(&scope, &selection, to_delete)
     };
-    remove_all(commit, doomed)
+    commit.remove_present(DocId::Board, &doomed)
 }
 
 fn segment_plan(scope: &Scope, ids: &[Kiid]) -> Result<(Vec<ItemRef>, Vec<Kiid>), CommandError> {
@@ -236,7 +227,7 @@ fn unroute_segment(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         let scope = Scope::with_design(commit.design(), SelectionFilter::from_args(args)?, None)?;
         segment_outcome(&scope, args.ids("ids"))?.0
     };
-    remove_all(commit, doomed)
+    commit.remove_present(DocId::Board, &doomed)
 }
 
 fn unroute_segment_remainder(engine: &Engine, args: &Args) -> Result<Json, CommandError> {

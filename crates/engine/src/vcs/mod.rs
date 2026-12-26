@@ -19,6 +19,7 @@ mod secrets;
 pub mod sha256;
 mod ssh;
 mod status;
+pub mod three_way;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -149,7 +150,11 @@ impl Git {
         let stderr = reader(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
         let deadline = limit.map(|limit| Instant::now() + limit);
         let status = loop {
-            match child.try_wait().map_err(VcsError::Launch)? {
+            let exited = match deadline {
+                Some(_) => child.try_wait(),
+                None => child.wait().map(Some),
+            };
+            match exited.map_err(VcsError::Launch)? {
                 Some(status) => break status,
                 None if deadline.is_some_and(|deadline| Instant::now() >= deadline) => {
                     let _ = child.kill();

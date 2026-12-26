@@ -158,6 +158,7 @@ impl ShapePolySet {
         for path in &mut self.polys {
             unfracture_single(path);
         }
+        self.polys.retain(|path| !path.is_empty());
         self.simplify();
     }
 }

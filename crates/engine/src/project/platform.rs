@@ -17,7 +17,11 @@ pub struct LocalTime {
 
 impl LocalTime {
     pub fn now() -> LocalTime {
-        local_time(SystemTime::now())
+        LocalTime::at(SystemTime::now())
+    }
+
+    pub fn at(time: SystemTime) -> LocalTime {
+        local_time(time)
     }
 
     pub fn backup_stamp(&self) -> String {

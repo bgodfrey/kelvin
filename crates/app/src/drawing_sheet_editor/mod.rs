@@ -219,7 +219,7 @@ fn history(s: &mut State, redo: bool) {
             s.say_history(redo, Ok(applied.description));
             rebuild(s);
         }
-        None => s.say_history(redo, Err("The history has no step in that direction.")),
+        None => {}
     }
 }
 

@@ -642,8 +642,8 @@ fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64, ex
     let approximate = || match hit.item.view(board) {
         ItemRef::Track(track) => f64::from(track.width).powi(2),
         ItemRef::PcbShape(shape) => match shape.base.shape {
-            ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier => f64::from(shape.base.stroke.width).powi(2),
-            ShapeType::Rectangle | ShapeType::Circle | ShapeType::Poly if !shape.base.is_any_fill() => f64::from(shape.base.stroke.width).powi(2),
+            ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier | ShapeType::EllipseArc => f64::from(shape.base.stroke.width).powi(2),
+            ShapeType::Rectangle | ShapeType::Circle | ShapeType::Poly | ShapeType::Ellipse if !shape.base.is_any_fill() => f64::from(shape.base.stroke.width).powi(2),
             _ => box_area(hit.bounds),
         },
         _ => box_area(hit.bounds),

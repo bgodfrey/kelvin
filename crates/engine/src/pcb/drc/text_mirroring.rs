@@ -5,6 +5,7 @@ use super::super::layer::{Lset, B_CU, B_FAB, B_MASK, B_SILKS, F_CU, F_FAB, F_MAS
 use super::super::text::Text;
 use super::code::DrcCode;
 use super::describe::item_position;
+use super::off_board::Outline;
 use super::provider::DrcRun;
 use super::text_dims::{text_of, ITEM_TYPES};
 
@@ -33,6 +34,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         true
     });
     let board = run.board.board;
+    let outline = Outline::of_kicad11(run.board);
     for (index, &item) in items.iter().enumerate() {
         if !run.report_progress_every(index, items.len(), 500) {
             break;
@@ -42,7 +44,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             continue;
         }
         let layer = item.layer(board);
-        if !text.base.visible || !board.is_layer_enabled(layer) {
+        if !text.base.visible || !board.is_layer_enabled(layer) || outline.as_ref().is_some_and(|outline| outline.excludes(run.board, item)) {
             continue;
         }
         check_text_mirroring(run, item, &text, true, DrcCode::MirroredTextOnFrontLayer);

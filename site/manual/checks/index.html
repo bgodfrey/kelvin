@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>PCB design and electrical rule checks | Kelvin DRC and ERC</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/checks.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/checks/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Run DRC on a board or ERC on a schematic. Find violations on the canvas and compare results with KiCad before you send a design to fabrication." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -67,6 +67,8 @@
 </ul>
 <h2 id="checks-and-agents">Checks and agents</h2>
 <p>When an agent saves through the MCP server or <code>kelvin do --save</code>, Kelvin refuses the save if the checks find new errors, changed rules, or unchecked files. See <a href="/manual/ai/">Working with AI</a>.</p>
+<h2 id="signal-checks">Signal checks</h2>
+<p>The <strong>Signal</strong> tab lists where the board differs from the signal types you set (see <a href="/manual/board/#signal-type">Signal type</a>): a track of the wrong width, a pair with the wrong gap, or no solid plane below it. Click a line to zoom to the spot. These are Kelvin&#39;s own checks. DRC and its reports do not include them.</p>
     </main>
   </body>
 </html>

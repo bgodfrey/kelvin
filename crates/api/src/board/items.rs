@@ -266,6 +266,9 @@ pub fn unpack_reference_image(msg: &bt::ReferenceImage) -> Result<ReferenceImage
         data: base64_encode(&msg.image_data),
         uuid: kiid_or_random(msg.id.as_ref()),
         transform_origin_offset: unpack_vector2(msg.transform_origin_offset.as_ref(), "transform_origin_offset")?,
+        rotation: 0.0,
+        opacity: 1.0,
+        exact_ppi: false,
     })
 }
 

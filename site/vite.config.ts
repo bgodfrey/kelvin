@@ -5,6 +5,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { DOCS, docsChrome } from './docs-chrome.ts';
 import { staticContent } from './static-content.ts';
 import { benchmarkCsv } from './benchmarks.ts';
+import { pageMarkdown } from './scripts/markdown.mjs';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -71,6 +72,12 @@ function crawlFiles(): Plugin {
         const source = readFileSync(`${href.slice(1, -1)}.md`, 'utf8');
         this.emitFile({ type: 'asset', fileName: `${href.slice(1)}index.md`, source });
       }
+      for (const { href, group } of DOCS) {
+        if (group === 'Comparisons') continue;
+        const page = bundle[`${href.slice(1)}index.html`];
+        if (page?.type !== 'asset') throw new Error(`Missing page: ${href}`);
+        this.emitFile({ type: 'asset', fileName: `${href.slice(1)}index.md`, source: pageMarkdown(String(page.source), env.VITE_SITE_URL, href) });
+      }
       const pages = Object.entries(modified).map(([path, date]) => {
         const page = bundle[path.slice(1) + 'index.html'];
         if (page?.type !== 'asset') throw new Error(`Missing sitemap page: ${path}`);
@@ -90,8 +97,8 @@ function crawlFiles(): Plugin {
       });
       for (const fileName of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
         const source = readFileSync(`seo/${fileName}`, 'utf8')
-          .replaceAll('{{MANUAL_LINKS}}', DOCS.filter((d) => d.group === 'Manual').map((d) => `- [${d.label}]({{SITE_URL}}${d.href}): ${d.sub}`).join('\n'))
-          .replaceAll('{{COMPARISONS}}', comparisons.map((d) => `- [${d.label}]({{SITE_URL}}${d.href}index.md) for ${d.sub}`).join('\n'))
+          .replaceAll('{{MANUAL_LINKS}}', DOCS.filter((d) => d.group === 'Manual').map((d) => `- [${d.label}]({{SITE_URL}}${d.href}index.md): ${d.sub}`).join('\n'))
+          .replaceAll('{{COMPARISONS}}', comparisons.map((d) => `- [${d.label}]({{SITE_URL}}${d.href}index.md): for ${d.sub}`).join('\n'))
           .replaceAll('{{PAGES}}', pages.join('\n'))
           .replaceAll('{{SITE_URL}}', env.VITE_SITE_URL)
           .replaceAll('{{VERSION}}', env.VITE_KELVIN_VERSION)

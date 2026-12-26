@@ -50,6 +50,10 @@ pub(super) fn geometry(shape: &Shape, frame: Frame) -> (u8, Vec<(i32, i32)>) {
         }
         ShapeType::Arc => vec![at(base.start), at(base.end), at(base.arc_center)],
         ShapeType::Poly => base.poly.iter().flatten().flat_map(|chain| chain.points.iter().map(|&p| at(p))).collect(),
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            let e = base.ellipse;
+            vec![at(e.center), at(base.start), at(base.end), (e.major / GRID, e.minor / GRID)]
+        }
         _ => vec![at(base.start), at(base.end)],
     };
     if matches!(base.shape, ShapeType::Rectangle | ShapeType::Segment) {

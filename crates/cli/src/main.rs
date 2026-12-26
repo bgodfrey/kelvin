@@ -126,6 +126,7 @@ fn main() {
         }
         ["parts", ..] => kelvin_ax::parts::run(&argv[2..]),
         ["check", ..] => kelvin_ax::check::run(&argv[2..]),
+        ["merge", ..] => kelvin_ax::merge::run(&argv[2..]),
         ["plugin", ..] => kelvin_ax::plugin::run(&argv[2..]),
         _ if kelvin_ax::cli::pcb_studio::wanted(&argv) => kelvin_ax::cli::pcb_studio::run(&argv),
         ["render", ..] => kelvin_ax::preview::run(&argv[2..]),

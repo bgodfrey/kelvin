@@ -12,6 +12,7 @@ variant.set_description	describe what an assembly option is for
 variant.set_current	switch which build configuration is active|view the lite or full version
 variant.set_attribute	do not fit a component in one build|leave a part out of the BOM for one assembly option
 variant.set_field	different resistance value only in one build|per assembly option override of a part number
+variant.compare	what differs between two assembly options|compare the lite version with the full one
 zone.fill	repour all copper|recalculate every ground plane after edits
 zone.merge_filled	commit fills computed in the background
 symbol.place	drop a component from the library onto the sheet|insert a ground or supply symbol
@@ -562,6 +563,7 @@ board.select_point	what is under this coordinate on the PCB
 board_item.edit_points	handles available for reshaping a board shape
 sch_item.edit_points	handles available for reshaping a schematic shape
 board_item.vertices	read the corner coordinates of a zone outline
+select.similar	everything like this part, track or symbol|pick all parts with the same value or footprint to change them together
 board.select_net	all copper belonging to one signal|connected tracks and pads by net
 board.generators	list tuned serpentines and their lengths
 board.select_sheet	components and copper belonging to one schematic block
@@ -699,3 +701,6 @@ board.origin	where is the grid zero point now|read the drill and place file refe
 item.bounding_box	how big is this footprint|width and height of the rectangle around selected parts
 pad.polygon	corner points of a copper pad|exact shape of a soldering land
 text.extents	how wide will this label be before I place it|room a string needs on the silkscreen
+board.set_signal_type	these nets are USB, make the traces the right width|set the trace width for HDMI, Ethernet or a 50 ohm antenna
+board.signal_widths	how wide must a USB pair be on this board|trace width and gap for 90 ohm on my stackup
+board.signal_marks	where is a fast trace the wrong width or over a gap in the ground plane

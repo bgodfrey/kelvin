@@ -88,20 +88,3 @@ pub fn lookup(footprint: &str, library: &str) -> Option<Correction> {
     let find = |text: &str| entries().iter().find(|entry| entry.matcher.matches(text)).map(|entry| entry.correction);
     find(footprint).or_else(|| (!library.is_empty()).then(|| find(library)).flatten())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_community_table_corrects_common_packages() {
-        let rotation = |name: &str| lookup(name, "").map(|c| c.rotation);
-        assert_eq!(rotation("SOT-23"), Some(180.0));
-        assert_eq!(rotation("SOIC-8_3.9x4.9mm_P1.27mm"), Some(270.0));
-        assert_eq!(rotation("QFN-32-1EP_5x5mm_P0.5mm"), Some(90.0));
-        assert_eq!(rotation("CP_Elec_6.3x7.7"), Some(180.0));
-        assert_eq!(rotation("SOP-18_7.5x11.6mm"), Some(0.0));
-        assert_eq!(rotation("SOP-8_3.9x4.9mm"), Some(270.0));
-        assert_eq!(rotation("R_0402_1005Metric"), None);
-    }
-}

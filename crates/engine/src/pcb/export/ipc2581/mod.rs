@@ -13,6 +13,7 @@ pub(crate) use shapes::shape_poly_set;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 use crate::jobs::{Ipc2581Units, Ipc2581Version};
 use crate::pcb::board::Board;
@@ -84,6 +85,7 @@ struct Ipc2581Writer<'a> {
     cad_header_node: Option<NodeId>,
     footprint_dict: HashMap<u128, String>,
     package_digests: Vec<u128>,
+    package_hulls: HashMap<usize, ShapePolySet>,
     footprint_refdes_dict: HashMap<String, usize>,
     footprint_refdes_reverse_dict: HashMap<usize, String>,
     oem_ref_dict: BTreeMap<usize, String>,
@@ -379,6 +381,7 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         cad_header_node: None,
         footprint_dict: HashMap::new(),
         package_digests: Vec::new(),
+        package_hulls: HashMap::new(),
         footprint_refdes_dict: HashMap::new(),
         footprint_refdes_reverse_dict: HashMap::new(),
         oem_ref_dict: BTreeMap::new(),

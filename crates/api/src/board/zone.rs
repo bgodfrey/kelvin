@@ -164,7 +164,7 @@ pub fn pack_zone(ctx: &BoardCtx, zone: &Zone, footprint: Option<Kiid>) -> bt::Zo
             island_mode: island_mode_to_proto(zone.island_removal_mode) as i32,
             min_island_area: zone.min_island_area as u64,
             fill_mode: match zone.fill_mode {
-                ZoneFillMode::Polygons => bt::ZoneFillMode::ZfmSolid,
+                ZoneFillMode::Polygons | ZoneFillMode::CopperThieving => bt::ZoneFillMode::ZfmSolid,
                 ZoneFillMode::HatchPattern => bt::ZoneFillMode::ZfmHatched,
             } as i32,
             hatch_settings: Some(bt::HatchFillSettings {
@@ -259,7 +259,11 @@ pub fn unpack_zone(msg: bt::Zone, in_footprint: bool, nets: &mut Nets) -> Result
         zone.min_thickness = unpack_distance(copper.min_thickness.as_ref(), "min_thickness")?;
         zone.island_removal_mode = island_mode_from_proto(copper.island_mode());
         zone.min_island_area = copper.min_island_area as i64;
-        zone.fill_mode = if copper.fill_mode() == bt::ZoneFillMode::ZfmHatched { ZoneFillMode::HatchPattern } else { ZoneFillMode::Polygons };
+        zone.fill_mode = match copper.fill_mode() {
+            bt::ZoneFillMode::ZfmHatched => ZoneFillMode::HatchPattern,
+            _ if zone.fill_mode == ZoneFillMode::CopperThieving => ZoneFillMode::CopperThieving,
+            _ => ZoneFillMode::Polygons,
+        };
         zone.corner_smoothing = corner_smoothing_from_proto(copper.corner_smoothing());
         zone.corner_radius = copper.corner_radius.as_ref().map(|radius| unpack_distance(Some(radius), "corner_radius")).transpose()?.unwrap_or_default();
         let hatch = copper.hatch_settings.unwrap_or_default();

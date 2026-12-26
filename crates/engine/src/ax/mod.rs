@@ -73,6 +73,7 @@ struct Slots {
     scenes: scene::Scenes,
     ahead: Mutex<Vec<check::Ahead>>,
     saved: Mutex<Option<Arc<saved::Kept>>>,
+    held: Mutex<Option<saved::Held>>,
     live: check::LiveBase,
 }
 

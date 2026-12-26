@@ -88,7 +88,7 @@ impl Design {
     }
 
     pub(crate) fn swap_schematic(&mut self, schematic: Option<Box<crate::sch::Schematic>>) -> Option<Box<crate::sch::Schematic>> {
-        self.uuid_index_mut().screens.clear();
+        self.uuid_index_mut().drop_screens();
         std::mem::replace(&mut self.schematic, schematic.map(|schematic| *schematic)).map(Box::new)
     }
 

@@ -167,6 +167,11 @@ impl State {
             Ok(_) => {
                 self.fields_table_load_variants();
                 self.fields_table_load();
+                if name.is_empty() {
+                    self.close_versions();
+                } else {
+                    self.show_versions(name.to_owned());
+                }
                 table(self).say(format!("The table shows the variant {}.", if name.is_empty() { DEFAULT } else { name }), false);
             }
             Err(error) => table(self).refuse(error),

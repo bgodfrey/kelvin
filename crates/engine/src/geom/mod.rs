@@ -19,6 +19,7 @@ pub mod direction45;
 pub mod distribute;
 pub mod eda_angle;
 pub mod ellipse;
+pub mod ellipse_shape;
 pub mod geometry_utils;
 pub mod half_line;
 pub mod intersection;

@@ -184,6 +184,8 @@ next[2]{call,why}:
         <figcaption><code>render</code> on the same board: the whole board saved at 2000 pixels, and a crop around U1. The inline image an agent receives is 640 by 396.</figcaption>
       </figure>
 
+      <p>Agents can route too. <a href="/autoroute-with-claude-code/">Autoroute a board with Claude Code</a>, or <a href="/ai-pcb-editors/">compare the PCB editors that work with AI agents</a>.</p>
+
       <h2 id="wire">Protocol and attach wire</h2>
       <p><code>kelvin mcp</code> speaks MCP 2025-06-18 over stdio: one JSON-RPC 2.0 message per line on stdin, answers on stdout. One call runs at a time and up to 16 wait in order. <code>ping</code>, <code>tools/list</code> and cancellation are answered at once.</p>
       <p>Start <code>kelvin mcp</code> in a project folder and <code>do {path:"."}</code> opens that project.</p>

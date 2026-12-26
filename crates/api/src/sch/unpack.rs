@@ -7,6 +7,7 @@ use kelvin_engine::sch::common::{Color, EdaText, Fill, FillType, LibId, Stroke};
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::items::{BusEntry, Junction, Line, LineLayer, NoConnect};
 use kelvin_engine::sch::label::{set_spin_style, Label, LabelKind};
+use kelvin_engine::sch::line_ending::NO_ENDINGS;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::shape::{Shape, ShapeKind};
 use kelvin_engine::sch::sheet::{Sheet, SheetPin};
@@ -108,7 +109,7 @@ fn line(input: &st::SchematicLine) -> Line {
         _ => LineLayer::Notes,
     };
     let (start, end) = (vector(input.start.as_ref()), vector(input.end.as_ref()));
-    Line { layer, start, end, stroke: stroke(input.stroke.as_ref()), uuid: kiid_or_random(input.id.as_ref()) }
+    Line { layer, start, end, stroke: stroke(input.stroke.as_ref()), uuid: kiid_or_random(input.id.as_ref()), endings: NO_ENDINGS }
 }
 
 fn bus_entry(input: &st::BusEntry) -> Option<BusEntry> {

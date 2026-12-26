@@ -244,6 +244,7 @@ pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
             points.add_point(shape.end);
         }
         ShapeType::Poly => return build_for_poly_outline(shape.poly.iter().flatten()),
+        ShapeType::Ellipse | ShapeType::EllipseArc => points.add_point(shape.ellipse.center),
         ShapeType::Bezier => {
             points.add_point(shape.start);
             points.add_point(shape.bezier_c1);
@@ -308,6 +309,10 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
             Edited::Point(BEZIER_END) => shape.end = p(BEZIER_END),
             _ => {}
         },
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            shape.ellipse.center = p(0);
+            shape.update_ellipse_ends();
+        }
     }
 }
 

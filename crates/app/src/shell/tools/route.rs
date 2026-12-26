@@ -38,7 +38,7 @@ mod action_tests;
 mod worker_tests;
 
 pub use autoroute::{AutorouteRun, finish_by_hand, finished, forget as forget_autoroute, hand_over, stop as stop_autoroute, take as take_autoroute};
-pub use inspector::inspector;
+pub use inspector::{inspector, routed_nets};
 use tour::off_tour_pad;
 pub use tour::{tour_fix_at, tour_head_at, tour_move_to};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};

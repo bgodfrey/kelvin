@@ -307,7 +307,7 @@ pub fn plan_part(library: &PartLibrary, spec: &PartSpec, replace: bool) -> Resul
     symbol.name = symbol_name.clone();
     symbol.lib_id.item_name = symbol_name.clone();
 
-    let mut writes = vec![library.footprint_write(&land, &footprint_name), library.symbol_write(symbol.clone())?];
+    let mut writes = vec![library.footprint_write(&land, &footprint_name)?, library.symbol_write(symbol.clone())?];
     writes.extend(library.table_writes()?);
     let report = CreateReport {
         name: symbol_name.clone(),

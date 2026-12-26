@@ -3,7 +3,7 @@
 //! holds the key window's items and they act in it. Default AppKit/winit items are preserved.
 //! Other native platforms return Unsupported; headless scripts use the same item lookup and
 //! action dispatch on every platform.
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering::Relaxed}};
 use crate::machine::{Attempt, Seq};
 use crate::{App, AppHandle, Shortcut, Tx, app::Shared};
 
@@ -26,6 +26,27 @@ pub(crate) use standard_macos::install as install_standard_menus;
 #[cfg(target_os = "macos")]
 pub(crate) use key_equivalent::set_key_equivalent;
 
+static UNDO: AtomicBool = AtomicBool::new(true);
+static REDO: AtomicBool = AtomicBool::new(true);
+static TYPING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the macOS menu bar's standard Undo and Redo are enabled, for the whole process; both
+/// are until an app says otherwise. AppKit asks when a menu opens. While a text field has the
+/// keyboard both stay enabled, and ⌘Z and ⇧⌘Z reach the window's handlers either way. Nothing
+/// on other platforms.
+pub fn set_undo_menu(undo: bool, redo: bool) {
+    UNDO.store(undo, Relaxed);
+    REDO.store(redo, Relaxed);
+}
+
+/// The window host, each frame of the window with the keyboard: whether a text field has it.
+pub(crate) fn note_typing(typing: bool) { TYPING.store(typing, Relaxed); }
+
+#[cfg(target_os = "macos")]
+fn offers(role: standard::Role, by_command_key: bool) -> bool {
+    standard::offered(role, UNDO.load(Relaxed), REDO.load(Relaxed), TYPING.load(Relaxed), by_command_key)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Location { App, Path(Vec<String>), Dock }
 
@@ -35,6 +56,7 @@ struct Description {
     title: String,
     location: Location,
     after: Option<String>,
+    replaces: bool,
     equivalent: Option<Shortcut>,
     keys_first: bool,
     enabled: bool,
@@ -82,6 +104,13 @@ impl<S> MenuItem<S> {
     /// items name the item they follow. Items after the same anchor keep the order given. A
     /// menu without the anchor takes the item at its end, as without one.
     pub fn after(mut self, anchor: impl Into<String>) -> Self { self.description.after = Some(anchor.into()); self }
+    /// Put this item in the place of a native item of its menu, named by its AppKit action
+    /// (`"orderFrontStandardAboutPanel:"`): the native item is hidden while this one is there.
+    pub fn instead_of(self, action: impl Into<String>) -> Self {
+        let mut item = self.after(action);
+        item.description.replaces = true;
+        item
+    }
     pub fn key_equivalent(mut self, shortcut: Shortcut) -> Self { self.description.equivalent = Some(shortcut); self }
     /// Let the window's own key handling see this item's key equivalent first. AppKit gives a
     /// menu equivalent to the menu before any view, so by default the item takes the chord
@@ -95,7 +124,7 @@ impl<S> MenuItem<S> {
 impl<S: 'static> MenuItem<S> {
     pub fn new(title: impl Into<String>, action: fn(&mut S, &mut Tx)) -> Self {
         let title = title.into();
-        Self { description: Description { id: title.clone(), title, location: Location::App, after: None,
+        Self { description: Description { id: title.clone(), title, location: Location::App, after: None, replaces: false,
             equivalent: None, keys_first: false, enabled: true, checked: false, separator: false }, action: Arc::new(action) }
     }
     /// Replace the item's action with one that captures state, where a plain `fn` cannot know

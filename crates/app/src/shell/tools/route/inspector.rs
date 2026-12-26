@@ -8,6 +8,11 @@ use crate::theme::{radius, text as ty};
 
 const ROW: f32 = 18.0;
 
+pub fn routed_nets(s: &State) -> Vec<i32> {
+    let Some(Active::Route(route)) = &s.tools.active else { return Vec::new() };
+    route.hud.meter().map(|meter| meter.nets.iter().map(|net| net.code).collect()).unwrap_or_default()
+}
+
 fn corner_label(mode: &str) -> &'static str {
     match mode {
         "mitered_90" => "90\u{b0} mitered",
@@ -36,6 +41,7 @@ pub fn inspector(s: &State) -> Option<El> {
     }
     rows.push(line("Corner", value(corner_label(super::corner_mode(s).as_deref().unwrap_or("mitered_45")).to_owned())));
     rows.push(line("Mode", value(s.tools.router_mode.label().to_owned())));
+    rows.push(crate::shell::signals::while_routing(s));
     if let Some(lines) = docked {
         rows.push(line("Length", value(lines.length.clone())));
         if let Some(ohms) = &lines.impedance {

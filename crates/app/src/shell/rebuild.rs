@@ -88,10 +88,15 @@ impl State {
         let canvas = &mut self.canvases[BOARD].scene;
         scene.inherit_upload(std::mem::replace(canvas, Scene::new([0.0; 3])));
         *canvas = scene;
+        let awaited = self.board_awaits_rebuild();
         drop_later(self.pcb.replace(Box::new(pcb)));
         self.read_layer_alphas();
         self.mark_board();
         self.emphasize();
+        if awaited && !self.selected.is_empty() {
+            self.doc.selection = self.describe_selection();
+            self.sync_inspector_drafts();
+        }
         let codes = self.hidden_net_codes();
         if let Some(pcb) = self.pcb.as_mut() {
             pcb.hide_nets(&mut self.canvases[BOARD].scene, codes);
@@ -197,6 +202,7 @@ impl State {
         doc.cursor = self.doc.cursor;
         doc.agent = std::mem::take(&mut self.doc.agent);
         doc.violations = std::mem::take(&mut self.doc.violations);
+        doc.selection = self.doc.selection.take();
         self.doc = doc;
     }
 
@@ -286,7 +292,7 @@ impl State {
             engine.prepare_board_lookups_later();
         }
         self.read_layer_alphas();
-        self.mark_board(); self.xray_paint(); self.crosstalk_refresh();
+        self.mark_board(); self.xray_paint(); self.crosstalk_refresh(); super::signals::follow(self);
         None
     }
 

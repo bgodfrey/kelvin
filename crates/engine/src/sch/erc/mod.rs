@@ -9,6 +9,7 @@ pub mod item;
 mod label_text;
 
 pub use label_text::is_operating_point;
+mod kicad11;
 mod labels;
 pub mod marker_list;
 pub(crate) mod library;
@@ -207,6 +208,9 @@ impl Erc<'_, '_> {
         }
         advance("Checking conflicts...")?;
         self.run_graph_erc();
+        if self.netlist.loaded.schematic.kicad11_rules_note().is_some() {
+            self.test_kicad11();
+        }
         advance("Checking units...")?;
         if starts(self, &[DifferentUnitFp], "Checking footprints...")? {
             self.test_multiunit_footprints();

@@ -12,7 +12,7 @@ pub static SCH_SHAPE: Class = Class {
     ],
     replaced: &[],
     masked: &[],
-    avail_overrides: &[("EDA_SHAPE", "Filled", is_schematic_item), ("SCH_ITEM", "Position X", is_polygon), ("SCH_ITEM", "Position Y", is_polygon)],
+    avail_overrides: &[("EDA_SHAPE", "Start X", has_start_end), ("EDA_SHAPE", "Start Y", has_start_end), ("EDA_SHAPE", "End X", has_start_end), ("EDA_SHAPE", "End Y", has_start_end), ("EDA_SHAPE", "Filled", is_schematic_item), ("SCH_ITEM", "Position X", is_polygon), ("SCH_ITEM", "Position Y", is_polygon)],
     write_overrides: &[("EDA_SHAPE", "Fill Color", is_fill_color_editable)],
 };
 
@@ -25,7 +25,11 @@ fn is_fill_color_editable(cx: &Cx, item: &ItemRef) -> bool {
 }
 
 fn is_polygon(_: &Cx, item: &ItemRef) -> bool {
-    matches!(item, ItemRef::SchShape(s) if s.kind == ShapeKind::Poly)
+    matches!(item, ItemRef::SchShape(s) if s.kind == ShapeKind::Poly || s.is_ellipse())
+}
+
+fn has_start_end(_: &Cx, item: &ItemRef) -> bool {
+    !matches!(item, ItemRef::SchShape(s) if matches!(s.kind, ShapeKind::Poly | ShapeKind::Circle) || s.is_ellipse())
 }
 
 fn is_schematic_item(cx: &Cx, item: &ItemRef) -> bool {

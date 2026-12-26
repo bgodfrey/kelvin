@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{ArgDef, Engine, project_op};
+use kelvin_engine::import::check::check_import;
 use serde_json::{Value, json};
 
 use super::palette::form::{ExportSpec, JobSpec, Runner};
@@ -43,7 +44,8 @@ fn run(engine: &Engine, values: &Value, source: &Path) -> Result<(Vec<String>, V
         }
     }
     let result = project_op("project.import_board", &args).map_err(|error| error.to_string())?;
-    let log = result["log"].as_array().into_iter().flatten().filter_map(|line| line.as_str().map(str::to_owned)).collect();
+    let mut log: Vec<String> = result["log"].as_array().into_iter().flatten().filter_map(|line| line.as_str().map(str::to_owned)).collect();
+    log.extend(super::old_files::summary_lines(&check_import(&source, &project.with_extension("kicad_pcb"), None), &source));
     Ok((vec![project.to_string_lossy().into_owned()], log))
 }
 

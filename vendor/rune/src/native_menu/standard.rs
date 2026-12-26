@@ -118,6 +118,17 @@ pub(crate) fn route(item: &Standard, button: bool, current: Option<&KeyDown>) ->
     }
 }
 
+/// Whether the menu offers a standard item. Undo and Redo follow what the app said
+/// (`set_undo_menu`), except while a text field has the keyboard, which has its own history, and
+/// for a ⌘ key press: AppKit swallows the key of a disabled item, so the window would never see it.
+pub(crate) fn offered(role: Role, undo: bool, redo: bool, typing: bool, by_command_key: bool) -> bool {
+    match role {
+        Role::Undo => undo || typing || by_command_key,
+        Role::Redo => redo || typing || by_command_key,
+        _ => true,
+    }
+}
+
 /// Whether a menu bar with these top-level menus, the first holding these actions, is the one
 /// winit installs for a regular app: a lone app menu ending in Quit. A regular app whose
 /// menu bar is still that gets the standard items; one that set its own is left alone.

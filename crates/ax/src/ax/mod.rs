@@ -290,6 +290,10 @@ fn check(engine: &Engine, mut args: Value, out: Out) -> Result<Started, AxError>
         engine.ax().check_ahead(&parse::<Vec<CheckArgs>>("check", wanted)?);
         return Ok(Started::Away(Box::new(|_| Ok(Reply::text(AHEAD.to_owned())))));
     }
+    if args.get("hold_saved").is_some() {
+        engine.ax().hold_saved();
+        return Ok(Started::Away(Box::new(|_| Ok(Reply::text(AHEAD.to_owned())))));
+    }
     let args: CheckArgs = parse("check", facade::facade_lengths(args)?)?;
     let run: Box<dyn FnOnce() -> Report + Send> = match engine.ax().started(&args) {
         Some(started) => Box::new(move || started.wait()),

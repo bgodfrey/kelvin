@@ -1631,11 +1631,11 @@ fn track_net_change_follows_the_touching_tracks_and_asks_about_pads_and_shorts()
     let shorted = run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change" })).unwrap_err().to_string();
     assert!(shorted.contains("short net N4 with N3"), "{shorted}");
     run(&mut engine, json!({ "selection": [TRACK], "width": 800_000, "net": "N4", "connected_pads": "change", "shorting_nets": "apply" })).unwrap();
-    let after = nets(&engine);
-    assert_eq!([&after[0], &after[1], &after[2], &after[4], &after[5]], ["N4", "N4", "N2", "N4", "N4"], "the touching track and the pad follow, the far track keeps its net");
+    assert_eq!([0, 1, 2, 4, 5].map(|at| nets(&engine)[at].clone()), ["N4", "N4", "N2", "N4", "N4"], "the touching track and the pad follow, the far track keeps its net");
     let equal = engine.preview_batch_output(&[call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N4" }))]).unwrap().0;
-    let ids: Vec<&str> = equal.modified.iter().map(|change| change.id.as_str()).collect();
-    assert!(ids.iter().all(|id| *id == TRACK), "{ids:?}: the net that the track has already changes nothing beyond the selection");
+    assert!(equal.modified.iter().all(|change| change.id == TRACK), "{:?}: the net that the track has already changes nothing beyond the selection", equal.modified);
+    engine.apply_batch(&[call("item.move", json!({ "ids": ["cccccccc-0000-4000-8000-000000000101"], "dx": 0, "dy": 90_000_000 })), call("board_item.set_track_via_properties", json!({ "selection": [TRACK], "net": "N1", "connected_pads": "change", "shorting_nets": "apply" }))]).unwrap();
+    assert_eq!([0, 1, 5].map(|at| nets(&engine)[at].clone()), ["N1", "N4", "N1"], "a track that the same batch moved away before no longer follows");
 }
 
 #[test]

@@ -381,6 +381,10 @@ impl Ax<'_> {
         ahead.extend(started);
     }
 
+    pub fn hold_saved(&self) {
+        *self.engine.ax_cache.0.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = super::saved::Held::of(self.engine);
+    }
+
     pub fn started(&self, args: &CheckArgs) -> Option<Started> {
         let mut ahead = self.engine.ax_cache.0.ahead.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let found = ahead.iter().position(|ahead| ahead.args == *args && ahead.revision == self.engine.revision() && ahead.drafted == self.engine.drafting())?;

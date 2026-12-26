@@ -6,6 +6,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sexpr::List;
 
+use super::line_ending::parse_line_ending;
 use super::common::{FillType, LibId, LineStyle, Stroke, default_line_width};
 use super::field::{FieldId, FieldParent};
 use super::items::{Bitmap, BusAlias, BusEntry, Group, Junction, Line, LineLayer, NoConnect, RuleArea, Table, base64_decode, png_ppi};
@@ -42,7 +43,7 @@ const IMAGE_DATA_ERROR: &str = "Failed to read image data.";
 
 impl SchReader {
     pub(super) fn parse_image(&mut self, list: &List<'_>) -> R<Bitmap> {
-        let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO };
+        let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data: Vec::new(), ppi: 300, transform_origin_offset: V2::ZERO, rotation: 0.0, opacity: 1.0 };
         for child in child_lists(list) {
             let child = child?;
             match child.name() {
@@ -51,6 +52,8 @@ impl SchReader {
                     let scale = f64_arg(child, 0)?;
                     bitmap.set_image_scale(if scale.is_normal() { scale } else { 1.0 });
                 }
+                "rotate" => bitmap.rotation = f64_arg(child, 0)?.rem_euclid(360.0),
+                "opacity" => bitmap.opacity = f64_arg(child, 0)?.clamp(0.0, 1.0),
                 "uuid" => bitmap.uuid = self.r.kiid(child, 0)?,
                 "data" => {
                     let mut text = String::new();
@@ -61,7 +64,7 @@ impl SchReader {
                     bitmap.data = base64_decode(&text).filter(|data| crate::sch::bitmap_base::loads_in_kicad(data)).ok_or_else(|| parse_err(child.span.start, IMAGE_DATA_ERROR))?;
                     bitmap.ppi = png_ppi(&bitmap.data);
                 }
-                _ => return Err(parse_err(child.span.start, "Expecting at, scale, uuid or data")),
+                _ => return Err(parse_err(child.span.start, "Expecting at, rotate, opacity, scale, uuid or data")),
             }
         }
         if self.r.version <= 20230121 {
@@ -144,6 +147,7 @@ impl SchReader {
                     fixup_sch_fill_mode(&mut polyline.fill, &polyline.stroke);
                 }
                 "uuid" => polyline.uuid = self.r.kiid(child, 0)?,
+                _ if parse_line_ending(child, &mut polyline.endings)? => {}
                 _ => return Err(parse_err(child.span.start, "Expecting pts, uuid, stroke, or fill")),
             }
         }
@@ -160,6 +164,7 @@ impl SchReader {
                 end: poly.points[1],
                 stroke: poly.stroke,
                 uuid: poly.uuid,
+                endings: poly.endings,
             })),
             _ => Ok(SchItem::Shape(poly)),
         }
@@ -168,7 +173,7 @@ impl SchReader {
     pub(super) fn parse_line(&mut self, list: &List<'_>) -> R<Line> {
         let layer = if list.name() == "bus" { LineLayer::Bus } else { LineLayer::Wire };
         let mut stroke = default_stroke();
-        let mut line = Line { layer, start: V2::ZERO, end: V2::ZERO, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+        let mut line = Line { endings: Default::default(), layer, start: V2::ZERO, end: V2::ZERO, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
         for child in child_lists(list) {
             let child = child?;
             match child.name() {
@@ -196,15 +201,24 @@ impl SchReader {
             "arc" => ShapeKind::Arc,
             "circle" => ShapeKind::Circle,
             "rectangle" => ShapeKind::Rectangle,
+            "ellipse" => ShapeKind::Ellipse,
+            "ellipse_arc" => ShapeKind::EllipseArc,
             _ => ShapeKind::Bezier,
         };
         let mut shape = Shape::new(kind, Kiid::random());
         let mut stroke = default_stroke();
         let (mut start, mut mid, mut end, mut center) = (V2::ZERO, V2::ZERO, V2::ZERO, V2::ZERO);
         let mut radius = 0;
+        shape.ellipse.end = 360.0;
         for child in child_lists(list) {
             let child = child?;
             match (kind, child.name()) {
+                (ShapeKind::Ellipse | ShapeKind::EllipseArc, "center") => shape.ellipse.center = xy_arg(child, 0)?,
+                (ShapeKind::Ellipse | ShapeKind::EllipseArc, "major_radius") => shape.ellipse.major = iu_arg(child, 0)?,
+                (ShapeKind::Ellipse | ShapeKind::EllipseArc, "minor_radius") => shape.ellipse.minor = iu_arg(child, 0)?,
+                (ShapeKind::Ellipse | ShapeKind::EllipseArc, "rotation_angle") => shape.ellipse.rotation = f64_arg(child, 0)?,
+                (ShapeKind::EllipseArc, "start_angle") => shape.ellipse.start = f64_arg(child, 0)?,
+                (ShapeKind::EllipseArc, "end_angle") => shape.ellipse.end = f64_arg(child, 0)?,
                 (ShapeKind::Arc, "start") => start = xy_arg(child, 0)?,
                 (ShapeKind::Arc, "mid") => mid = xy_arg(child, 0)?,
                 (ShapeKind::Arc, "end") => end = xy_arg(child, 0)?,
@@ -238,6 +252,7 @@ impl SchReader {
                     fixup_sch_fill_mode(&mut shape.fill, &shape.stroke);
                 }
                 (_, "uuid") => shape.uuid = self.r.plain_kiid(child, 0)?,
+                (ShapeKind::Arc | ShapeKind::Bezier | ShapeKind::EllipseArc, _) if parse_line_ending(child, &mut shape.endings)? => {}
                 _ => return Err(parse_err(child.span.start, format!("Unexpected {} in {}", child.name(), list.name()))),
             }
         }
@@ -247,6 +262,7 @@ impl SchReader {
                 shape.start = center;
                 shape.end = V2::new(center.x + radius, center.y);
             }
+            ShapeKind::Ellipse | ShapeKind::EllipseArc => shape.update_ellipse_ends(),
             _ => {}
         }
         Ok(shape)

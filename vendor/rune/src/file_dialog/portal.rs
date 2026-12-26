@@ -48,7 +48,9 @@ fn request_options<'a>(kind: FileDialogKind, options: &'a FileDialogOptions, tok
     let mut map = HashMap::from([("handle_token", Variant::from(token)), ("modal", Variant::from(true))]);
     let filters = filters(options);
     if !filters.is_empty() && kind != FileDialogKind::Folder { map.insert("filters", Variant::from(filters)); }
-    if let Some(bytes) = options.directory.as_deref().and_then(path_bytes) {
+    // Nautilus shows an error over the dialog for a start folder that does not exist.
+    let start = options.directory.as_deref().and_then(|dir| dir.ancestors().find(|dir| dir.is_dir()));
+    if let Some(bytes) = start.and_then(path_bytes) {
         map.insert("current_folder", Variant::from(bytes));
     }
     if kind == FileDialogKind::Folder { map.insert("directory", Variant::from(true)); }
@@ -140,18 +142,20 @@ mod tests {
     }
     #[test]
     fn options_carry_token_filters_folder_and_save_name() {
-        let options = FileDialogOptions { title: "Import".into(), directory: Some("/home/a/Downloads".into()),
+        let here: PathBuf = std::env::temp_dir().components().collect();
+        let folder_bytes = path_bytes(&here).unwrap();
+        let options = FileDialogOptions { title: "Import".into(), directory: Some(here.join(format!("rune-missing-{}/projects", std::process::id()))),
             file_name: Some("export.csv".into()), filters: vec![] }.filter("Exports", &["csv"]);
         let open = request_options(FileDialogKind::Open, &options, "t1");
         assert_eq!(open.get("handle_token"), Some(&Variant::from("t1")));
         assert_eq!(open.get("filters"), Some(&Variant::from(vec![("Exports".to_string(), vec![(0u32, "*.csv".to_string())])])));
-        assert_eq!(open.get("current_folder"), Some(&Variant::from(b"/home/a/Downloads\0".to_vec())));
+        assert_eq!(open.get("current_folder"), Some(&Variant::from(folder_bytes.clone())));
         assert!(!open.contains_key("current_name"));
         assert!(!open.contains_key("directory"));
         let folder = request_options(FileDialogKind::Folder, &options, "t4");
         assert_eq!(folder.get("directory"), Some(&Variant::from(true)));
         assert!(!folder.contains_key("filters"));
-        assert_eq!(folder.get("current_folder"), Some(&Variant::from(b"/home/a/Downloads\0".to_vec())));
+        assert_eq!(folder.get("current_folder"), Some(&Variant::from(folder_bytes.clone())));
         let save = request_options(FileDialogKind::Save, &options, "t2");
         assert_eq!(save.get("current_name"), Some(&Variant::from("export.csv")));
         let empty = FileDialogOptions { directory: Some(PathBuf::new()), file_name: Some(String::new()), ..Default::default() }

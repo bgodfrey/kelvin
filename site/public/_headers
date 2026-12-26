@@ -4,3 +4,11 @@
 /compare/:editor/index.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://trykelvin.app/compare/:editor/>; rel="canonical"
+
+/manual/:chapter/index.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://trykelvin.app/manual/:chapter/>; rel="canonical"
+
+/:page/index.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://trykelvin.app/:page/>; rel="canonical"

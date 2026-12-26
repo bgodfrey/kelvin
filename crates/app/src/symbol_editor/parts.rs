@@ -63,6 +63,8 @@ fn item_part(item: &LibItem) -> (String, Vec<Anchor>) {
             ShapeKind::Arc => ("Arc".to_owned(), vec![anchor(shape.start, PT_END), anchor(shape.end, PT_END), anchor(shape.arc_center, PT_CENTER)]),
             ShapeKind::Poly => (format!("Polyline, {} points", shape.points.len()), shape.points.iter().map(|&p| anchor(p, PT_CORNER)).collect()),
             ShapeKind::Bezier => ("Bezier curve".to_owned(), vec![anchor(shape.start, PT_END), anchor(shape.end, PT_END)]),
+            ShapeKind::Ellipse => ("Ellipse".to_owned(), vec![anchor(shape.ellipse.center, PT_CENTER)]),
+            ShapeKind::EllipseArc => ("Elliptical arc".to_owned(), vec![anchor(shape.start, PT_END), anchor(shape.end, PT_END), anchor(shape.ellipse.center, PT_CENTER)]),
         },
         LibItem::Text(text) => (format!("Text {}", quoted(&text.text.text)), vec![anchor(text.text.pos, PT_END)]),
         LibItem::TextBox(text) => (format!("Text box {}", quoted(&text.text.text)), vec![anchor(text.start, PT_CORNER), anchor(text.end, PT_CORNER)]),

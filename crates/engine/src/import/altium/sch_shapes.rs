@@ -30,7 +30,7 @@ fn solid(width: i32) -> Stroke {
 const BEZIER_MAX_ERROR: f64 = 10.0;
 
 fn note_line(start: V2, end: V2, stroke: Stroke) -> SchItem {
-    SchItem::Line(Line { layer: LineLayer::Notes, start, end, stroke, uuid: Kiid::random() })
+    SchItem::Line(Line { endings: Default::default(), layer: LineLayer::Notes, start, end, stroke, uuid: Kiid::random() })
 }
 
 fn poly(points: Vec<V2>) -> Shape {
@@ -438,7 +438,7 @@ impl SchLoader<'_> {
         let offset = self.sheet_offset;
         for pair in elem.points.windows(2) {
             let stroke = Stroke { width: elem.line_width, style: LineStyle::Solid, color: color_of(get_color_from_int(elem.color)) };
-            self.append(SchItem::Line(Line {
+            self.append(SchItem::Line(Line { endings: Default::default(),
                 layer: LineLayer::Bus,
                 start: pair[0] + offset,
                 end: pair[1] + offset,

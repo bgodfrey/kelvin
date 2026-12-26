@@ -709,6 +709,7 @@ impl Out<'_> {
                     xy(s.bezier_c2),
                     xy(s.end)
                 )),
+                ShapeType::Ellipse | ShapeType::EllipseArc => continue,
                 ShapeType::Poly => {
                     if s.is_poly_shape_valid() {
                         self.print("(gr_poly");

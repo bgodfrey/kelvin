@@ -29,6 +29,8 @@ const ARC: i32 = 2;
 const CIRCLE: i32 = 3;
 const POLY: i32 = 4;
 const BEZIER: i32 = 5;
+const ELLIPSE: i32 = 6;
+const ELLIPSE_ARC: i32 = 7;
 
 pub mod board_item {
     use super::*;
@@ -77,8 +79,20 @@ pub mod eda_shape {
         shape_type(item) == Some(CIRCLE)
     }
 
+    pub fn is_ellipse(_: &Cx, item: &ItemRef) -> bool {
+        matches!(shape_type(item), Some(ELLIPSE | ELLIPSE_ARC))
+    }
+
+    pub fn is_ellipse_arc(_: &Cx, item: &ItemRef) -> bool {
+        shape_type(item) == Some(ELLIPSE_ARC)
+    }
+
     pub fn is_rectangle(_: &Cx, item: &ItemRef) -> bool {
         shape_type(item) == Some(RECTANGLE)
+    }
+
+    pub fn has_line_ends(_: &Cx, item: &ItemRef) -> bool {
+        matches!(item, ItemRef::PcbShape(shape) if shape.base.has_line_endings())
     }
 
     pub fn eda_shape_angle_avail(_: &Cx, item: &ItemRef) -> bool {
@@ -89,7 +103,7 @@ pub mod eda_shape {
         if matches!(item, ItemRef::PcbTableCell(_) | ItemRef::PcbTextBox(_)) {
             return false;
         }
-        matches!(shape_type(item), Some(POLY | RECTANGLE | CIRCLE | BEZIER))
+        matches!(shape_type(item), Some(POLY | RECTANGLE | CIRCLE | BEZIER | ELLIPSE))
     }
 }
 
@@ -104,16 +118,20 @@ pub mod pcb_shape {
         pcb_shape_type(item) == Some(POLY)
     }
 
-    pub fn is_not_bezier(_: &Cx, item: &ItemRef) -> bool {
-        pcb_shape_type(item).is_none_or(|t| t != BEZIER)
+    pub fn is_not_bezier_or_ellipse_arc(_: &Cx, item: &ItemRef) -> bool {
+        pcb_shape_type(item).is_none_or(|t| t != BEZIER && t != ELLIPSE_ARC)
+    }
+
+    pub fn is_polygon_or_ellipse(_: &Cx, item: &ItemRef) -> bool {
+        matches!(pcb_shape_type(item), Some(POLY | ELLIPSE | ELLIPSE_ARC))
+    }
+
+    pub fn is_not_circle_or_ellipse(_: &Cx, item: &ItemRef) -> bool {
+        pcb_shape_type(item).is_none_or(|t| !matches!(t, CIRCLE | ELLIPSE | ELLIPSE_ARC))
     }
 
     pub fn is_circle(_: &Cx, item: &ItemRef) -> bool {
         pcb_shape_type(item) == Some(CIRCLE)
-    }
-
-    pub fn is_not_circle(_: &Cx, item: &ItemRef) -> bool {
-        pcb_shape_type(item).is_none_or(|t| t != CIRCLE)
     }
 
     pub fn is_copper(_: &Cx, item: &ItemRef) -> bool {

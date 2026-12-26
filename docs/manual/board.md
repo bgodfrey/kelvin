@@ -57,6 +57,14 @@ Items snap to the active grid. Press `N` and `Shift+N` to switch to the next and
 - **Flip sides:** Press `F` (**Change Side / Flip**) to move the selection to the opposite side of the board.
 - **Constrain angles:** Turn on **Preferences > PCB Editor > Editing Options > Constrain actions to H, V, 45 degrees** to constrain moves. While drawing, press `Shift+Space` to cycle the line mode.
 
+### Edit a footprint, pad, track or via
+
+Press `E` or double-click. The **Properties** panel opens with the common value ready to type: width for a track, diameter for a via, size for a pad, position for a footprint. `Enter` saves, `Tab` moves on. Press `E` again, or choose **Properties** in the right-click menu, for the full window.
+
+### Find similar
+
+Select one part, track, via, pad or text, then press `Ctrl+Shift+I` (`Shift+Cmd+I` on macOS) or right-click and choose **Find similar…**. The **Properties** panel lists what the others can share: value, footprint, side, width, size, layer, net or net class. Switch conditions on or off and watch the count. All switched-on conditions must hold. **Select** selects them all. Change a property in the panel and every selected item changes in one undo step. A property whose values differ shows as mixed and stays as it is unless you type a new value.
+
 ## Route
 
 Choose **Route** in the tool strip, or press `X` for a single track or `6` for a differential pair. Click a pad or track end to start, click to place corners, and press `End` to finish. Kelvin runs KiCad's push-and-shove router.
@@ -163,6 +171,12 @@ Open the **Layers** tab of the appearance panel (`Alt+L`) in the left sidebar to
 - **Clearances, constraints, and counts:** Open **Inspect > Clearance Resolution** to see why two items have a given clearance, **Inspect > Constraints Resolution** to see which constraints apply to an item, and **Inspect > Show Board Statistics** to count board items. Edit custom rules in **Tools > DRC Rule Editor**.
 - **Footprints and libraries:** Run **Inspect > Compare Footprint with Library** to check a placed footprint against its library, or **Tools > Update Footprints from Library...** to refresh footprints. Press `Ctrl+E` (**Open in Footprint Editor**) to open the selected footprint in the footprint editor.
 - **Ratsnest:** The ratsnest shows unrouted connections as thin lines. Control it with **Show Ratsnest**, **Curved Ratsnest Lines**, and **Local Ratsnest** (for one footprint). Run **Hide Net in Ratsnest** and **Show Net in Ratsnest** to hide or restore one net's lines.
+
+## Signal type
+
+Fast signals need a track width that fits your board. Select a track or pad of the net (one net of a pair is enough), then press **Set** next to **Signal type** in the side panel. Pick USB 2.0, USB 3, HDMI, Ethernet, PCIe, a 50 ohm antenna, or **Other** and type the ohms. Kelvin shows the width (and gap for a pair) for each layer of your board's layer stack. **Set Rule** makes it the rule of the net class in one undo step; routing then uses it. If the board has no layer stack, Kelvin says which thickness it assumes and lets you pick a board maker's stack.
+
+The **Signal** tab of [Checks](checks.md#signal-checks) lists tracks that differ from the rule.
 
 ## Crosstalk between two traces
 

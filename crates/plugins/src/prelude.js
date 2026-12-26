@@ -1359,6 +1359,7 @@
     parts: Object.freeze(Object.defineProperty(Object.assign(filter => designs().parts(filter), {
       search: (query, limit) => call("query", { name: "part.search", args: limit === undefined ? { query } : { query, limit } }),
       import: (options) => call("part_import", options ?? {}),
+      importZip: (options) => call("part_zip", options ?? {}),
       specFromDatasheet,
       create: (options) => call("part_create", createSpec(options)),
     }), "datasheet", { value: specFromDatasheet })),

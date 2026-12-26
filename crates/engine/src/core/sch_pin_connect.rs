@@ -2,8 +2,10 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
 
+use crate::font::strings::{EscapeContext, escape_string, unescape_string};
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::items::test_segment_hit;
 use crate::sch::field::FieldId;
 use crate::sch::items::{LineLayer, NoConnect};
@@ -19,12 +21,13 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::sch_create::{PinAt, find_pins, new_symbol, orientation, pin_outward, set_reference_on_paths, sheet_paths, spin_for};
+use super::sync::top_names;
 
 pub(super) const PIN_CONNECT: CommandDef = CommandDef {
     name: "pin.connect",
     effects: &[],
     title: "Connect pins to nets",
-    description: "Moves symbol pins to named nets in one step. Each pin first loses its present connection: the wires, labels, power symbols and no-connect flags that serve only this pin go, and wires that also serve other pins are cut at the first branch. Then it gets the power symbol of the net when the schematic has one, else a label. A net name that no label or power symbol carries starts a new net. null leaves the pin unconnected with a no-connect flag.",
+    description: "Moves symbol pins to named nets in one step. Each pin first loses its present connection: the wires, labels, power symbols and no-connect flags that serve only this pin go, and wires that also serve other pins are cut at the first branch. Then it gets the power symbol of the net when the schematic has one, else a label. A net name that no label or power symbol carries starts a new net. A sheet path in front, as in /Buck/EN, is taken off and does not choose the sheet; any other slash is part of the name. null leaves the pin unconnected with a no-connect flag.",
     args: &[ArgDef::new("pins", ArgKind::Json, "An object from pin to net: {\"J2.1\": \"GND\", \"U1.EN\": \"+3V3\", \"U1.7\": null}. A net can also be another pin, such as \"R4.2\". {net, keep: true} names the net that the pin is on and leaves its wires; global: true asks for a global label.").required()],
     kicad_actions: &[],
     run: pin_connect,
@@ -173,7 +176,7 @@ fn power_symbol(commit: &Commit, name: &str) -> Option<(Symbol, LibSymbol)> {
 fn labels(commit: &Commit) -> Vec<(DocId, LabelKind, String)> {
     let design = commit.design();
     design.documents().into_iter().filter(|doc| *doc != DocId::Board).flat_map(|doc| design.screen(doc).items.iter().filter_map(move |item| match item {
-        SchItem::Label(label) if label.kind != LabelKind::Directive => Some((doc, label.kind, label.text.text.clone())),
+        SchItem::Label(label) if label.kind != LabelKind::Directive => Some((doc, label.kind, escape_string(&label.text.text, EscapeContext::NetName))),
         _ => None,
     })).collect()
 }
@@ -249,6 +252,12 @@ fn pin_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         pins.extend(places_of(commit, &name)?.into_iter().map(|at| Pin { name: name.clone(), at, goal: goal.clone() }));
     }
     let known = labels(commit);
+    let design = commit.design();
+    let resolver = Resolver::new(design.schematic(), top_names(design, commit.project(), design.schematic()), design.text_vars.clone());
+    let sheets: Vec<(DocId, String)> = resolver.sheets.iter().enumerate().flat_map(|(sheet, info)| {
+        let path = resolver.path_human_readable(sheet, false, true);
+        [(DocId::Screen(info.screen), unescape_string(&path)), (DocId::Screen(info.screen), path)]
+    }).collect();
     let mut removed = 0;
     let powers: Vec<Option<(Symbol, LibSymbol)>> = pins.iter().map(|pin| match &pin.goal { Goal::Net { name, .. } => power_symbol(commit, name), Goal::Open => None }).collect();
     for pin in &pins {
@@ -268,7 +277,9 @@ fn pin_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             rows.push(json!({ "pin": pin.name, "net": net, "by": "power symbol" }));
             continue;
         }
-        let bare = net.rsplit('/').next().unwrap_or(net);
+        let path = if net.starts_with('/') { net.clone() } else { format!("/{net}") };
+        let prefix = sheets.iter().filter(|(doc, sheet)| path.starts_with(sheet) && (net.starts_with('/') || *doc == pin.at.doc)).map(|(_, sheet)| sheet.len()).max().unwrap_or(1);
+        let bare = &escape_string(&path[prefix..], EscapeContext::NetName);
         if let Some(other) = pins_named(commit, net) {
             let global = other.doc != pin.at.doc;
             let name = net.replace('.', "_");

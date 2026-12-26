@@ -8,7 +8,7 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::trigo::EdaAngle;
 use crate::pcb::units::mm_to_iu;
-use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, ZoneConnection, ZoneFillMode};
+use crate::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, PlacementSource, ThievingPattern, ZoneConnection, ZoneFillMode};
 
 use crate::core::pcb_edit::set_given;
 use super::args::{ArgDef, ArgKind, Args};
@@ -55,7 +55,13 @@ pub(super) const EDIT_ZONE: CommandDef = CommandDef {
         ArgDef::new("name", ArgKind::Text, "The zone name; a rule area name is made unique. Omit to keep the zone value."),
         ArgDef::new("net", ArgKind::Text, "The net of a copper zone: a net name, or empty text for no net; ignored for rule areas. Omit to keep the net."),
         ArgDef::new("locked", ArgKind::Bool, "Lock or unlock the zone. Omit to keep the zone value."),
-        ArgDef::new("fill_mode", ArgKind::Text, "Solid or hatched fill. Omit to keep the zone value.").values(&["solid", "hatched"]),
+        ArgDef::new("fill_mode", ArgKind::Text, "Solid, hatched or copper thieving fill; thieving is for a copper zone of a KiCad 11 board. Omit to keep the zone value.").values(&["solid", "hatched", "thieving"]),
+        ArgDef::new("thieving_pattern", ArgKind::Text, "The stamps of a copper thieving zone. Omit to keep the zone value.").values(&["dots", "squares", "hatch"]),
+        ArgDef::new("thieving_size", ArgKind::Integer, "Dot diameter or square side of a thieving zone in nanometres, above 0. Omit to keep the zone value."),
+        ArgDef::new("thieving_gap", ArgKind::Integer, "Gap between thieving stamps or lines in nanometres, above 0. Omit to keep the zone value."),
+        ArgDef::new("thieving_line_width", ArgKind::Integer, "Line width of the hatch thieving pattern in nanometres, above 0. Omit to keep the zone value."),
+        ArgDef::new("thieving_stagger", ArgKind::Bool, "Offset every other row of thieving stamps by half. Omit to keep the zone value."),
+        ArgDef::new("thieving_orientation", ArgKind::Number, "Angle of the thieving pattern in degrees. Omit to keep the zone value."),
         ArgDef::new("hatch_orientation", ArgKind::Number, "Angle of the hatch lines in degrees, stored in the range above -180 up to 180. Omit to keep it."),
         ArgDef::new("hatch_width", ArgKind::Integer, "The hatch line width in nanometres, at least min_width in a hatched zone. Omit to keep the zone value."),
         ArgDef::new("hatch_gap", ArgKind::Integer, "The hatch gap in nanometres, at least min_width in a hatched zone. Omit to keep the zone value."),
@@ -166,11 +172,16 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             }
         })
         .transpose()?;
+    let positive = |argument: &'static str| args.opt_int(argument).map(|value| within(argument, value, 1, i32::MAX, "The value is above 0.")).transpose();
+    let (thieving_size, thieving_gap, thieving_line_width) = (positive("thieving_size")?, positive("thieving_gap")?, positive("thieving_line_width")?);
     for id in &ids {
         let current = board.zones.iter().find(|zone| zone.uuid == *id).expect("the zone was listed above");
         let minimum = min_width.unwrap_or(current.min_thickness);
         if spoke_width.unwrap_or(current.thermal_spoke_width) < minimum {
             return Err(CommandError::bad_argument("spoke_width", "Thermal spoke width cannot be smaller than the minimum width."));
+        }
+        if args.opt_text("fill_mode") == Some("thieving") && (current.is_rule_area || !current.first_layer().is_copper()) {
+            return Err(CommandError::bad_argument("fill_mode", "Copper thieving is for a zone on a copper layer."));
         }
         let hatched = args.opt_text("fill_mode").map_or(current.fill_mode == ZoneFillMode::HatchPattern, |mode| mode == "hatched");
         if hatched {
@@ -208,7 +219,25 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             set_given(&mut zone.net, net.filter(|_| !zone.is_rule_area));
             set_given(&mut zone.locked, args.opt_bool("locked"));
             if let Some(mode) = args.opt_text("fill_mode") {
-                zone.fill_mode = if mode == "hatched" { ZoneFillMode::HatchPattern } else { ZoneFillMode::Polygons };
+                zone.fill_mode = match mode {
+                    "hatched" => ZoneFillMode::HatchPattern,
+                    "thieving" => ZoneFillMode::CopperThieving,
+                    _ => ZoneFillMode::Polygons,
+                };
+            }
+            if let Some(pattern) = args.opt_text("thieving_pattern") {
+                zone.thieving.pattern = match pattern {
+                    "squares" => ThievingPattern::Squares,
+                    "hatch" => ThievingPattern::Hatch,
+                    _ => ThievingPattern::Dots,
+                };
+            }
+            set_given(&mut zone.thieving.element_size, thieving_size);
+            set_given(&mut zone.thieving.gap, thieving_gap);
+            set_given(&mut zone.thieving.line_width, thieving_line_width);
+            set_given(&mut zone.thieving.stagger, args.opt_bool("thieving_stagger"));
+            if let Some(angle) = args.opt_number("thieving_orientation") {
+                zone.thieving.orientation = EdaAngle(angle).normalize180().0;
             }
             if let Some(angle) = args.opt_number("hatch_orientation") {
                 zone.hatch_orientation = EdaAngle(angle).normalize180().0;
@@ -224,6 +253,9 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             }
             set_given(&mut zone.thermal_gap, thermal_gap);
             set_given(&mut zone.thermal_spoke_width, spoke_width);
+            if zone.fill_mode == ZoneFillMode::CopperThieving {
+                zone.make_thieving();
+            }
             if let Some(mode) = args.opt_text("island_removal") {
                 zone.island_removal_mode = match mode {
                     "never" => IslandRemovalMode::Never,

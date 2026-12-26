@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod check;
 pub mod create;
 pub mod datasheet;
@@ -75,6 +76,9 @@ pub enum PartError {
     Library { path: PathBuf, message: String },
     Spec(String),
     Datasheet(String),
+    Archive(String),
+    Choose(Vec<String>),
+    Taken(Vec<String>),
 }
 
 impl fmt::Display for PartError {
@@ -94,6 +98,9 @@ impl fmt::Display for PartError {
             PartError::Library { path, message } => write!(f, "{}: {message}", path.display()),
             PartError::Spec(message) => write!(f, "part spec: {message}"),
             PartError::Datasheet(message) => write!(f, "datasheet: {message}"),
+            PartError::Archive(message) => f.write_str(message),
+            PartError::Choose(names) => write!(f, "the ZIP holds {} parts; name one of: {}", names.len(), names.join(", ")),
+            PartError::Taken(names) => write!(f, "kelvin-parts already has another {}; replace it, or import under another name", names.join(" and ")),
         }
     }
 }

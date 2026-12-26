@@ -234,6 +234,13 @@ impl Design {
         Ok(written)
     }
 
+    pub(crate) fn schematic_is_kicad11(&self, doc: DocId) -> bool {
+        match doc {
+            DocId::SymbolLib(index) => self.libraries[index].lib.kicad11.is_some(),
+            _ => self.screen(doc).kicad11.is_some(),
+        }
+    }
+
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {
         self.screen(doc).lib_symbols.get(name)
     }

@@ -233,6 +233,7 @@ interface KelvinExport {
    * Defaults: drc, refill and view3d true, smd_only false, folder "fab/<house>" ("fab" for kicad). layers goes with house "kicad" only; that house ignores smd_only and view3d and returns no bom_lines, placements, problems or counts. In a preview the reply is only house and would_write.
    * Example: return kelvin.export.fab({house: "jlcpcb"})
    */
+  fab(options: { house?: "kicad"; all_versions: true; zip?: boolean; refill?: boolean; folder?: string }): { folder: string; versions: { version: string; folder: string }[]; shared_gerbers: boolean; warnings: string[]; files: { path: string; bytes: number }[]; files_more?: number; would_write?: string };
   fab(options: { house: "kicad"; drc?: boolean; refill?: boolean; folder?: string; layers?: string[] }): { house: string; folder: string; files: { path: string; bytes: number }[]; files_more?: number; ready: boolean; preflight: { check: string; status: string; detail: string }[]; next: string[]; would_write?: string };
   fab(options: { house: string; smd_only?: boolean; drc?: boolean; refill?: boolean; view3d?: boolean; folder?: string; layers?: string[] }): { house: string; folder: string; files: { path: string; bytes: number }[]; files_more?: number; bom_lines: number; placements: number; passed: number; warnings: number; failed: number; problems: { level: "warn" | "fail"; check: string; detail: string }[]; note?: string; ready: boolean; preflight: { check: string; status: string; detail: string }[]; next: string[]; would_write?: string };
   /**
@@ -266,7 +267,7 @@ interface KelvinExport {
 }
 
 /**
- * Parts into the project library libs/kelvin-parts: search, import, datasheet and create. The files are written at once, undo does
+ * Parts into the project library libs/kelvin-parts: search, import, part ZIPs, datasheet and create. The files are written at once, undo does
  * not remove them, and a preview writes nothing. A preview refuses kelvin.parts.import, which would download.
  * Example: return kelvin.parts.search("AMS1117-3.3")
  */
@@ -283,6 +284,12 @@ interface KelvinParts {
    * Example: return kelvin.parts.import({number: "C6186"})
    */
   import(options: { number: string; replace?: boolean }): { number: string; mpn: string; manufacturer: string; package: string; description: string; datasheet: string; supply: Record<string, any> | null; data_is_old: boolean; symbol_id: string; footprint_id: string; already_present: boolean; units: number; model: string | null; verification: { pins: number; pads: number; pins_without_pad: string[]; pads_without_pin: string[]; symbol_messages: string[]; footprint_messages: string[] }; notes: string[]; written: string[] };
+  /**
+   * Symbol, footprint and 3D model from a part ZIP of SnapEDA, Ultra Librarian, Samacsys or EasyEDA. Needs files.read and files.write.
+   * part names one part when the ZIP holds several; footprint and name are optional. replace defaults to false.
+   * Example: return kelvin.parts.importZip({file: "LIB_776276-1.zip"})
+   */
+  importZip(options: { file: string; part?: string; footprint?: string; name?: string; replace?: boolean }): { name: string; symbol_id: string; footprint_id: string; model: string | null; already_present: boolean; units: number; verification: { pins: number; pads: number; pins_without_pad: string[]; pads_without_pin: string[]; symbol_messages: string[]; footprint_messages: string[] } | null; notes: string[]; written: string[] };
   /**
    * The pin table and land pattern of a datasheet PDF as a part spec: SOIC and SOT-23 packages, from TI
    * board layouts, Microchip land pattern tables and suggested pad layout tables. Needs files.read. Check
@@ -1129,8 +1136,10 @@ declare namespace kelvin {
    * This call cannot be stopped while it runs.
    * Writes a fab package and returns its files and a preflight verdict: ready is true only when no preflight row failed.
    * folder defaults to "fab" for house "kicad" and to "fab/<house>" for a board house; drc and refill default to true, smd_only to false, layers to copper, paste, silk, mask and Edge.Cuts. A preview returns only house and would_write.
+   * all_versions: true writes factory files for the main version and every design variant, one folder or ZIP each (zip: true), with no preflight; folder defaults to "fab/versions".
    * Example: return kelvin.fab({folder: "fab"})
    */
+  function fab(options: { house?: "kicad"; all_versions: true; zip?: boolean; refill?: boolean; folder?: string }): { folder: string; versions: { version: string; folder: string }[]; shared_gerbers: boolean; warnings: string[]; files: { path: string; bytes: number }[]; files_more?: number; would_write?: string };
   function fab(options?: { house?: "kicad" | "jlcpcb" | "pcbway" | "oshpark"; folder?: string; layers?: string[]; refill?: boolean; drc?: boolean; smd_only?: boolean }): { house: string; folder: string; files: { path: string; bytes: number }[]; files_more?: number; ready: boolean; preflight: { check: string; status: string; detail: string }[]; next: string[]; would_write?: string };
 
   namespace fab {

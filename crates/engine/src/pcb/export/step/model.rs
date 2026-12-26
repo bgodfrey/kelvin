@@ -2,6 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
+
+use rayon::prelude::*;
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::shape::ErrorLoc;
@@ -12,16 +15,16 @@ use crate::pcb::layer::*;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::setup::Stackup;
 
-use super::cuts::Cutout;
+use super::cuts::{Cutout, Holes};
 use super::zplace::ZPlacement;
 
 const PAD_EXTRA_THICKNESS: f64 = 0.005;
 
 #[derive(Clone)]
 pub struct Solid {
-    pub cuts: Vec<Rc<Cutout>>,
-    pub covered_above: Option<Rc<ShapePolySet>>,
-    pub covered_below: Option<Rc<ShapePolySet>>,
+    pub cuts: Vec<Arc<Cutout>>,
+    pub covered_above: Option<Arc<ShapePolySet>>,
+    pub covered_below: Option<Arc<ShapePolySet>>,
     pub polygons: ShapePolySet,
     pub z: f64,
     pub thickness: f64,
@@ -64,6 +67,13 @@ pub struct Body {
     pub instance: Option<Instance>,
 }
 
+pub struct LayerSolids {
+    layer: PcbLayerId,
+    net: String,
+    solids: Vec<Solid>,
+    warnings: Vec<String>,
+}
+
 pub struct StepModel {
     pub pcb_name: String,
     pub stackup: Stackup,
@@ -77,8 +87,8 @@ pub struct StepModel {
     pub fuse_shapes: bool,
     pub(super) board_outlines: Vec<Solid>,
     board_cutouts: ShapePolySet,
-    pub(super) board_partial: Vec<Rc<Cutout>>,
-    pub(super) copper_partial: Vec<Rc<Cutout>>,
+    pub(super) board_partial: Vec<Arc<Cutout>>,
+    pub(super) copper_partial: Vec<Arc<Cutout>>,
     copper_cutouts: ShapePolySet,
     copper: BTreeMap<String, Vec<Solid>>,
     pub(super) copper_pads: BTreeMap<String, Vec<Solid>>,
@@ -138,23 +148,28 @@ impl StepModel {
         Solid { polygons, z, thickness, cuts: Vec::new(), covered_above: None, covered_below: None }
     }
 
-    pub fn add_polygon_shapes(&mut self, polygons: &ShapePolySet, layer: PcbLayerId, net: &str) {
-        if polygons.is_empty() || !self.enabled_layers.contains(layer) {
-            return;
+    pub fn polygon_shapes(&self, polygons: &ShapePolySet, layer: PcbLayerId, net: String) -> LayerSolids {
+        let mut built = LayerSolids { layer, net, solids: Vec::new(), warnings: Vec::new() };
+        if !polygons.is_empty() && self.enabled_layers.contains(layer) {
+            let (z, thickness) = self.z().layer(layer);
+            super::wire_check::make_shapes_checked(&mut built.solids, &mut built.warnings, polygons, true, thickness, z);
         }
-        let (z, thickness) = self.z().layer(layer);
-        let mut solids = Vec::new();
-        super::wire_check::make_shapes_checked(&mut solids, &mut self.warnings, polygons, true, thickness, z);
+        built
+    }
+
+    pub fn add_polygon_shapes(&mut self, built: LayerSolids) {
+        self.warnings.extend(built.warnings);
+        let layer = built.layer;
         if layer.is_copper() {
-            self.copper.entry(net.to_string()).or_default().extend(solids);
+            self.copper.entry(built.net).or_default().extend(built.solids);
         } else if layer == F_SILKS {
-            self.front_silk.extend(solids);
+            self.front_silk.extend(built.solids);
         } else if layer == B_SILKS {
-            self.back_silk.extend(solids);
+            self.back_silk.extend(built.solids);
         } else if layer == F_MASK {
-            self.front_mask.extend(solids);
+            self.front_mask.extend(built.solids);
         } else {
-            self.back_mask.extend(solids);
+            self.back_mask.extend(built.solids);
         }
     }
 
@@ -247,9 +262,9 @@ impl StepModel {
             }
         }
         if !self.copper_cutouts.is_empty() {
-            for solid in self.copper_pads.values_mut().chain(self.copper_vias.values_mut()).flatten() {
-                solid.polygons.boolean_subtract(&self.copper_cutouts);
-            }
+            let holes = Holes::new(&self.copper_cutouts);
+            let solids: Vec<&mut Solid> = self.copper_pads.values_mut().chain(self.copper_vias.values_mut()).flatten().collect();
+            solids.into_par_iter().for_each(|solid| holes.subtract_from(&mut solid.polygons));
         }
         self.attach_cuts();
         let materials = Materials::new(self);
@@ -368,7 +383,7 @@ fn fuse_solids(solids: &[&Solid]) -> Vec<Solid> {
             _ => slabs.push((low, high, union)),
         }
     }
-    let sets: Vec<Rc<ShapePolySet>> = slabs.iter().map(|slab| Rc::new(slab.2.clone())).collect();
+    let sets: Vec<Arc<ShapePolySet>> = slabs.iter().map(|slab| Arc::new(slab.2.clone())).collect();
     let mut fused = Vec::new();
     for (low, high, polygons) in &slabs {
         let above = slabs.iter().position(|slab| (slab.0 - high).abs() < 1e-9).map(|index| sets[index].clone());

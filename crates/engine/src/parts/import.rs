@@ -28,6 +28,7 @@ pub struct Supply {
     pub basic: bool,
     pub price: Option<f64>,
     pub url: String,
+    pub read_on: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -75,8 +76,12 @@ struct PreparedModel {
 pub fn prepare_import(fetcher: &Fetcher, number: &PartNumber) -> Result<Prepared, PartError> {
     let component = component(fetcher, number)?;
     let mut notes = Vec::new();
+    let mut read_on = String::new();
     let (data, data_is_old) = match part_data(fetcher, number) {
-        Ok(Some((data, stale))) => (Some(data), stale),
+        Ok(Some((data, stale, read))) => {
+            read_on = read;
+            (Some(data), stale)
+        }
         Ok(None) => {
             notes.push("JLCPCB lists no stock data for this number".to_string());
             (None, false)
@@ -93,7 +98,7 @@ pub fn prepare_import(fetcher: &Fetcher, number: &PartNumber) -> Result<Prepared
     let naming = Naming { number: number.as_str(), layout, description: &description, keywords: keywords.trim() };
     let drawn = footprint::build(&component, &naming, &mut notes)?;
     let model = prepare_model(fetcher, number, &component, &drawn, &mut notes);
-    let supply = data.map(|data| Supply { category: data.category, stock: data.stock, basic: data.basic, price: data.price, url: data.url });
+    let supply = data.map(|data| Supply { category: data.category, stock: data.stock, basic: data.basic, price: data.price, url: data.url, read_on });
     Ok(Prepared { number: number.clone(), component, facts, supply, data_is_old, footprint: drawn.footprint, model, notes })
 }
 
@@ -144,7 +149,7 @@ pub fn plan_import(library: &PartLibrary, prepared: Prepared, options: ImportOpt
                 }
             }
             if changed {
-                writes.push(library.footprint_write(&shared, &footprint_name));
+                writes.push(library.footprint_write(&shared, &footprint_name)?);
             }
             shared
         }
@@ -152,7 +157,7 @@ pub fn plan_import(library: &PartLibrary, prepared: Prepared, options: ImportOpt
             if let Some(model) = model {
                 attach(library, &mut drawn, model, &mut writes)?;
             }
-            writes.push(library.footprint_write(&drawn, &footprint_name));
+            writes.push(library.footprint_write(&drawn, &footprint_name)?);
             drawn
         }
     };

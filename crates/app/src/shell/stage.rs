@@ -8,6 +8,8 @@ use kelvin_engine::geom::corner_strategy::CornerStrategy;
 use kelvin_engine::geom::shape::ARC_LOW_DEF;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::field::FieldId;
+use kelvin_engine::sch::screen::SchItem;
 use rune::{Align, Cursor, El, PointerEvent, Tx, col, el, text};
 use serde_json::json;
 
@@ -133,6 +135,7 @@ impl State {
         }
         self.xray_paint();
         self.crosstalk_refresh();
+        super::signals::follow(self);
         self.sync_marker_path();
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
@@ -250,7 +253,7 @@ impl State {
         }
     }
 
-    fn describe_selection(&self) -> Option<Selection> {
+    pub(super) fn describe_selection(&self) -> Option<Selection> {
         let engine = self.engine.as_ref()?;
         let shown = self.shown_selection();
         let first = *shown.first()?;
@@ -288,7 +291,7 @@ impl State {
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {
-            let members: Vec<_> = shown.iter().take(10).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
+            let members: Vec<_> = shown.iter().take(if shown.len() > 10 { 3 } else { 10 }).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
                 id, kind: "Item".into(), reference: id.to_string(), value: String::new(),
             })).collect();
             return Some(Selection {
@@ -298,6 +301,14 @@ impl State {
         }
         let SelectionMember { kind, reference, value, .. } = self.selection_member(first)?;
         Some(Selection { members: Vec::new(), remaining: 0, kind, reference, value, groups, actions, stand_in: None })
+    }
+
+    fn drawn_value(&self, id: Kiid) -> Option<&str> {
+        let (View::Schematic, Some(sheets), Some(schematic)) = (self.ui.view, &self.sheets, &self.engine.as_ref()?.design().schematic) else { return None };
+        sheets.screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == FieldId::Value).map(|field| field.text.text.as_str()),
+            _ => None,
+        })
     }
 
     fn selection_member(&self, first: Kiid) -> Option<SelectionMember> {
@@ -316,7 +327,7 @@ impl State {
         let component = self.doc.components.iter().find(|c| c.footprint_id == Some(first) || c.symbols.iter().any(|r| r.id == first));
         let kind = title_case(&kind);
         let (reference, value) = match component {
-            Some(c) => (c.reference.clone(), c.value.clone()),
+            Some(c) => (c.reference.clone(), self.drawn_value(first).unwrap_or(&c.value).to_owned()),
             None => (label, String::new()),
         };
         Some(SelectionMember { id: first, kind, reference, value })
@@ -924,6 +935,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(s.tour_slip_ring());
     out.extend(super::checks::measurement_tag(s));
     out.extend(super::xray::overlay(s));
+    out.extend(super::versions::overlay(s));
     out.extend(super::crosstalk::overlay(s));
     out.extend(super::find_bar::match_ring(s));
     out.extend(super::autoplace::overlay(s));

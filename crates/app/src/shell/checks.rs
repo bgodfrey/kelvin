@@ -11,6 +11,8 @@ mod measure;
 mod panel;
 pub(super) mod price_cliffs;
 mod run;
+pub(in crate::shell) mod signals;
+pub(in crate::shell) mod old_files;
 
 pub use edit::{CheckPick, pick};
 pub use host::Found;
@@ -51,6 +53,8 @@ pub(crate) fn follow(s: &mut State, target: &str) {
     match target {
         "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
         "DRC" => s.run(Action::RunDrc),
+        _ if target.starts_with("OPEN:") || target.starts_with("OLDFILES:") => super::old_files::follow(s, target),
+        "" => {}
         _ => s.say(Kind::Info, "Footprint libraries", "The library tables are the files fp-lib-table of the project and of the user settings. Open the library tables in the project manager to edit them."),
     }
 }
@@ -61,6 +65,9 @@ pub(crate) fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
         Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(radius::FULL).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
         Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
         Block::Link { before, label, target } => {
+            if let Some((name, state)) = label.split_once('|') {
+                return super::old_files::project_row(c, name, state, target);
+            }
             let target = target.clone();
             let link = Button::new(label.clone()).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| follow(s, &target)).build(k);
             col().child(text(before.clone()).font(ty::LABEL).color(c.ink).wrap()).child(row().child(link))

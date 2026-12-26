@@ -9,8 +9,8 @@ use super::{State, View, icons};
 use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
 static SEGMENTS: [(View, &str, &str, f32, Action); 6] = [
-    (View::Board, "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
     (View::Schematic, "Schematic", "Show the schematic in the Schematic Editor", 92.0, Action::ViewSchematic),
+    (View::Board, "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
     (View::Board3d, "3D", "Show the board in 3D", 64.0, Action::View3d),
     (View::Gerber, "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
     (View::Footprint, "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),

@@ -1,5 +1,6 @@
 // Port of wxWidgets 3.3 wxImage (src/common/image.cpp: Rotate90, ConvertToGreyscale; src/common/imagpng.cpp, imagbmp.cpp, imaggif.cpp, imagjpeg.cpp: the loaders) and KiCad 10.0.8 common/bitmap_base.cpp (mirrorImageInPlace): the pixels, the options and the palette flag of the image that KiCad keeps for a bitmap, and the PNG bytes that it writes after the pixels changed.
 
+mod rotate;
 mod bmp;
 mod decode;
 mod gif;
@@ -12,6 +13,7 @@ pub use png_write::chunk;
 pub use png_write::encode as encode_png;
 pub(crate) use png_write::deflate;
 
+pub use rotate::{turned, turned_rgba};
 use crate::plot::plotter::{BitmapType, ImageResolution, PlotImage};
 
 pub fn plot_png(image: &PlotImage, color_mode: bool) -> Vec<u8> {
@@ -46,6 +48,7 @@ pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
         has_alpha: image.alpha.is_some(),
         mask: image.mask,
         palette: image.palette,
+        opacity: 1.0,
         resolution: (x > 0 && y > 0).then_some(ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
     })
 }

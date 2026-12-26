@@ -606,9 +606,7 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
                 }
             })?;
         }
-        for id in removed {
-            commit.remove(DocId::Board, id)?;
-        }
+        commit.remove_many(DocId::Board, &removed)?;
     }
     let zones = if refill {
         super::commands::zone_fill(commit, args)?;

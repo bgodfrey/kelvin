@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::vcs::Repo;
+use kelvin_engine::vcs::three_way::{Side as Pick, Take, is_design_file};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,12 +20,12 @@ const SHOWN: usize = 420;
 pub(crate) struct Asked {
     file: String,
     #[serde(default)]
-    take: Option<Take>,
+    take: Option<Given>,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Take {
+enum Given {
     All(String),
     Each(Vec<Side>),
 }
@@ -119,7 +121,7 @@ pub(crate) fn conflicts(engine: &Engine, permissions: &Permissions, reach: &Reac
     let path = outputs::inside(engine, CALL, &crate::outside::in_project(engine, CALL, &asked.file)?)?;
     let text = std::fs::read_to_string(&path).map_err(|error| failed(format!("{:?}: {error}", asked.file), "kelvin.files() lists the project's files"))?;
     let Some(found) = split(&text) else {
-        return Ok(json!({ "file": asked.file, "conflicts": 0 }));
+        return unmerged(engine, permissions, reach, out, &path, asked);
     };
     let count = found.blocks.len();
     let Some(take) = asked.take else {
@@ -132,9 +134,9 @@ pub(crate) fn conflicts(engine: &Engine, permissions: &Permissions, reach: &Reac
         return Err(failed("the open design has unsaved changes".to_owned(), "save them or take them back first; the resolved file is read again in your next call"));
     }
     let sides = match take {
-        Take::All(side) => found.blocks.iter().map(|_| Side::Named(side.clone())).collect(),
-        Take::Each(sides) if sides.len() == count => sides,
-        Take::Each(sides) => return Err(failed(format!("take has {} entries for {count} conflicts", sides.len()), "give one entry for each conflict, in the order of the list")),
+        Given::All(side) => found.blocks.iter().map(|_| Side::Named(side.clone())).collect(),
+        Given::Each(sides) if sides.len() == count => sides,
+        Given::Each(sides) => return Err(failed(format!("take has {} entries for {count} conflicts", sides.len()), "give one entry for each conflict, in the order of the list")),
     };
     let mut whole = found.plain[0].clone();
     for ((block, side), after) in found.blocks.iter().zip(&sides).zip(&found.plain[1..]) {
@@ -159,6 +161,48 @@ pub(crate) fn conflicts(engine: &Engine, permissions: &Permissions, reach: &Reac
         true => "your next call reads the file again; kelvin.wiring(\"board\") there lists where it differs from the board, with {fix: true} the schematic follows the board",
         false => "your next call reads the file again",
     } }))
+}
+
+fn unmerged(engine: &Engine, permissions: &Permissions, reach: &Reach, out: &mut Outputs, path: &Path, asked: Asked) -> Result<Value, Failure> {
+    let failed = |cause: String| Failure::new("cannot resolve the conflicts", CALL, cause, HINT.to_owned());
+    let repo = path.parent().filter(|_| is_design_file(path)).and_then(|folder| Repo::discover(folder).ok());
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    let Some(listed) = repo.as_ref().and_then(|repo| repo.unmerged_design(&file, &Take::default())) else {
+        return Ok(json!({ "file": asked.file, "conflicts": 0 }));
+    };
+    let listed = listed.map_err(failed)?;
+    let Some(take) = asked.take else {
+        let rows: Vec<Value> = listed.clashes.iter().map(|clash| {
+            let [ours, theirs] = clash.excerpts();
+            json!({ "in": clash.name, "ours": ours, "theirs": theirs })
+        }).collect();
+        return Ok(json!({ "file": asked.file, "conflicts": rows, "next": "kelvin.conflicts({file, take}) with \"ours\" or \"theirs\" for each row in order" }));
+    };
+    permissions.require(Permission::ProjectWrite, CALL)?;
+    if !engine.modified().is_empty() {
+        return Err(failed("the open design has unsaved changes: save them or take them back first".to_owned()));
+    }
+    let side = |name: &str| match name {
+        "ours" => Ok(Pick::Ours),
+        "theirs" => Ok(Pick::Theirs),
+        _ => Err(failed(format!("{name:?} is not a side: take \"ours\" or \"theirs\""))),
+    };
+    let take = match take {
+        Given::All(name) => Take::all(side(&name)?),
+        Given::Each(sides) if sides.len() == listed.clashes.len() => {
+            let each = listed.clashes.iter().zip(&sides).map(|(clash, picked)| match picked {
+                Side::Named(name) => Ok((clash.id.clone(), side(name)?)),
+                Side::Text { .. } => Err(failed("these clashes take \"ours\" or \"theirs\" only".to_owned())),
+            });
+            Take { all: None, each: each.collect::<Result<_, Failure>>()? }
+        }
+        Given::Each(sides) => return Err(failed(format!("take has {} entries for {} conflicts", sides.len(), listed.clashes.len()))),
+    };
+    let joined = repo.as_ref().and_then(|repo| repo.unmerged_design(&file, &take)).ok_or_else(|| failed("the merge ended meanwhile".to_owned()))?.map_err(failed)?;
+    if !reach.dry {
+        out.write_text(CALL, path, &joined.text)?;
+    }
+    Ok(json!({ "file": asked.file, "resolved": joined.clashes.len(), "next": "your next call reads the file again; refill the zones of a board, then git add the file" }))
 }
 
 pub fn note(design: &Path) -> Option<String> {

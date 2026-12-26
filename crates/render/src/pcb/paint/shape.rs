@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (draw PCB_SHAPE), common/eda_shape.cpp (makeEffectiveShapes, GetRectCorners,
 // bezier points), common/stroke_params.cpp (STROKE_PARAMS::Stroke), and pcbnew/pcb_shape.cpp (ViewGetLayers, ViewGetLOD).
 
+use kelvin_engine::pcb::plot::stroke::stroke_ellipse;
+use kelvin_engine::geom::shape::Shape as GeomShape;
+use kelvin_engine::plot::RenderSettings;
 use kelvin_engine::font::bezier::cubic_points;
 use kelvin_engine::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
 use kelvin_engine::geom::corner_strategy::CornerStrategy;
@@ -145,6 +148,20 @@ pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
                 out.push(Part::Segment { a: from, b: to, w });
             }
         }
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            let mut pts = shape.ellipse_points(max_error);
+            if shape.shape == ShapeType::Ellipse {
+                if solid {
+                    out.push(Part::Simple(pts.clone()));
+                }
+                pts.extend(pts.first().copied());
+            }
+            if w > 0 || !solid || shape.shape == ShapeType::EllipseArc {
+                for &[from, to] in pts.array_windows() {
+                    out.push(Part::Segment { a: from, b: to, w });
+                }
+            }
+        }
     }
     out
 }
@@ -247,6 +264,16 @@ pub fn dashed_outline(shape: &EdaShape, style: LineStyle, width: i32, max_error:
             for &[a, b] in pts.array_windows() {
                 stroke_segment(a, b, &pattern, &mut out);
             }
+        }
+        ShapeType::EllipseArc if shape.has_line_endings() => {
+            for part in shape.open_body(shape.width(), max_error).iter().flat_map(|body| shape.body_shapes(body, shape.width(), max_error)) {
+                if let GeomShape::Segment(segment) = part {
+                    stroke_segment(segment.get_seg().a, segment.get_seg().b, &pattern, &mut out);
+                }
+            }
+        }
+        ShapeType::Ellipse | ShapeType::EllipseArc => {
+            stroke_ellipse(&shape.ellipse, shape.shape == ShapeType::EllipseArc, style, width, &RenderSettings::default(), &mut |a, b| out.push((a, b)));
         }
     }
     out
@@ -352,6 +379,25 @@ impl Painter<'_> {
         }
         let t = f64::from(thickness);
         let fill_mode = |p: &mut Self| p.set_fill(true, false);
+        if base.has_line_endings() {
+            let mut set = ShapePolySet::new();
+            if style == LineStyle::Solid {
+                base.transform_shape_to_polygon(&mut set, (thickness - base.width()) / 2, self.max_error, ErrorLoc::Inside, false);
+            } else {
+                base.endings_to_polygon(&mut set, 0, self.max_error, ErrorLoc::Inside, thickness);
+            }
+            if outline_mode {
+                for i in 0..set.outline_count() {
+                    self.gal.draw_segment_chain(set.coutline(i).cpoints(), true, 1.0);
+                }
+            } else {
+                fill_mode(self);
+                self.gal.draw_poly_set(&set);
+            }
+            if style == LineStyle::Solid {
+                return;
+            }
+        }
         if style == LineStyle::Solid || solid {
             match base.shape {
                 ShapeType::Segment => {
@@ -422,10 +468,12 @@ impl Painter<'_> {
                         }
                     }
                 }
-                ShapeType::Bezier => {
-                    let pts = bezier_points(base, self.max_error);
+                ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => {
+                    let pts = if base.is_ellipse() { base.ellipse_points(self.max_error) } else { bezier_points(base, self.max_error) };
+                    let closed = base.shape == ShapeType::Ellipse;
+                    let solid = solid && base.shape != ShapeType::EllipseArc;
                     if outline_mode {
-                        self.gal.draw_segment_chain(&pts, false, t);
+                        self.gal.draw_segment_chain(&pts, closed, t);
                     } else {
                         let stroke = style == LineStyle::Solid && thickness > 0;
                         if solid && pts.len() > 2 {
@@ -434,7 +482,7 @@ impl Painter<'_> {
                         }
                         if stroke {
                             fill_mode(self);
-                            self.gal.draw_segment_chain(&pts, false, t);
+                            self.gal.draw_segment_chain(&pts, closed, t);
                         }
                     }
                 }

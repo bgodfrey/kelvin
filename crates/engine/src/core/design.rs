@@ -23,13 +23,14 @@ use crate::sch::{LibSymbol, Schematic, SymbolLib};
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::{CommandError, pcb_commit, sch_item};
 
+mod bulk;
 mod index;
 mod libraries;
 mod swap;
 mod types;
 
-pub(super) use index::{board_child_counts, board_connectivity};
-use index::{forget_child, BoardSlots, LiveConnectivity, SheetLink, UuidIndex, UuidSlots};
+pub(super) use index::{BoardChildren, board_children, board_connectivity};
+use index::{forget_child, hold_child, BoardSlots, LiveConnectivity, SheetLink, UuidIndex, UuidSlots};
 pub use types::{
     BoardOrigin, BoardSettings, DocId, DsDocument, DsState, Held, Item, LibraryDoc, LibraryFootprint, LibraryTarget, List, Slot,
     SCHEMATIC_COPY,
@@ -260,7 +261,7 @@ impl Design {
     }
 
     fn schematic_mut(&mut self) -> &mut Schematic {
-        self.uuid_index_mut().screens.clear();
+        self.uuid_index_mut().drop_screens();
         self.schematic.as_mut().expect("the document belongs to a loaded schematic")
     }
 
@@ -290,31 +291,43 @@ impl Design {
     }
 
     fn board_inserted(&mut self, list: List, index: usize) {
-        let ids = self.uuid_index_mut().board_children.is_some().then(|| pcb_item::ids(self.board_ref(Slot { list, index })));
+        self.count_children(Slot { list, index });
         let id = self.board_ref(Slot { list, index }).uuid();
-        let uuid_index = self.uuid_index_mut();
-        if let (Some(children), Some(ids)) = (uuid_index.board_children.as_mut(), ids) {
-            for child in &ids[1..] {
-                *children.entry(*child).or_default() += 1;
+        let last = self.end_slot(DocId::Board, list).index;
+        if let Some(slots) = self.uuid_index_mut().board.as_mut() {
+            if index + 1 < last {
+                slots.shift(list, index, true);
             }
-        }
-        if let Some(slots) = uuid_index.board.as_mut() {
-            slots.shift(list, index, true);
             slots.add(id, Slot { list, index });
         }
     }
 
-    fn board_taken(&mut self, list: List, index: usize, taken: &Held) {
+    fn count_children(&mut self, slot: Slot) {
+        let ids = self.uuid_index_mut().board_children.is_some().then(|| pcb_item::ids(self.board_ref(slot)));
+        if let (Some(children), Some(ids)) = (self.uuid_index_mut().board_children.as_mut(), ids) {
+            for child in &ids[1..] {
+                hold_child(children, *child, ids[0]);
+            }
+        }
+    }
+
+    fn forget_children(&mut self, taken: &Held) {
         let ids = self.uuid_index_mut().board_children.is_some().then(|| pcb_item::ids(taken.board_ref().expect("a board slot holds a board item")));
-        let uuid_index = self.uuid_index_mut();
-        if let (Some(children), Some(ids)) = (uuid_index.board_children.as_mut(), ids) {
+        if let (Some(children), Some(ids)) = (self.uuid_index_mut().board_children.as_mut(), ids) {
             for child in &ids[1..] {
                 forget_child(children, *child);
             }
         }
-        if let Some(slots) = uuid_index.board.as_mut() {
+    }
+
+    fn board_taken(&mut self, list: List, index: usize, taken: &Held) {
+        self.forget_children(taken);
+        let last = self.end_slot(DocId::Board, list).index;
+        if let Some(slots) = self.uuid_index_mut().board.as_mut() {
             slots.drop(taken.uuid(), Slot { list, index });
-            slots.shift(list, index + 1, false);
+            if index < last {
+                slots.shift(list, index + 1, false);
+            }
         }
     }
 
@@ -322,13 +335,13 @@ impl Design {
         let new = self.board_ref(slot).uuid();
         if self.uuid_index_mut().board_children.is_some() {
             let (before, after) = (pcb_item::ids(old.board_ref().expect("a board slot holds a board item")), pcb_item::ids(self.board_ref(slot)));
-            if before[1..] != after[1..] {
+            if before != after {
                 let children = self.uuid_index_mut().board_children.as_mut().expect("the child index was just checked");
                 for child in &before[1..] {
                     forget_child(children, *child);
                 }
                 for child in &after[1..] {
-                    *children.entry(*child).or_default() += 1;
+                    hold_child(children, *child, after[0]);
                 }
             }
         }
@@ -351,20 +364,51 @@ impl Design {
         };
         let resolved = |board: &BoardSlots| board.slots.keys().map(|&id| (id, board.get(id))).collect::<UuidSlots>();
         let children_current = index.board_children.as_ref().is_none_or(|children| {
-            let mut scanned = rustc_hash::FxHashMap::default();
-            for (_, item) in self.board_items() {
-                pcb_item::each_child_id(item, |child| *scanned.entry(child).or_insert(0u32) += 1);
-            }
-            *children == scanned
+            let scanned = board_children(self.pcb());
+            children.len() == scanned.len() && children.iter().all(|(id, held)| scanned[id].count == held.count && (held.only.is_none() || held.only == scanned[id].only))
         });
         children_current && index.board.as_ref().is_none_or(|slots| resolved(slots) == scanned(DocId::Board)) && index.screens.iter().all(|(&screen, slots)| *slots == scanned(DocId::Screen(screen)))
+    }
+
+    pub(super) fn holders_of(&self, child: Kiid) -> impl Iterator<Item = BoardRef<'_>> {
+        let held = {
+            let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            index.board_children.get_or_insert_with(|| board_children(self.pcb())).get(&child).copied()
+        };
+        let only = held.and_then(|held| held.only).and_then(|parent| match self.indexed_slots(DocId::Board, parent).as_slice() {
+            [slot] => Some(self.board_ref(*slot)),
+            _ => None,
+        });
+        let holds = move |item: &BoardRef| {
+            let mut found = false;
+            pcb_item::each_child_id(*item, |id| found |= id == child);
+            found
+        };
+        let searched = (held.is_some() && only.is_none()).then(|| self.board_items().map(|(_, item)| item).filter(holds));
+        only.into_iter().chain(searched.into_iter().flatten())
+    }
+
+    fn screen_container(&self, id: Kiid) -> Option<Kiid> {
+        let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.documents().into_iter().find_map(|doc| {
+            let DocId::Screen(screen) = doc else { return None };
+            let children = index.screen_children.entry(screen).or_insert_with(|| {
+                let mut children = rustc_hash::FxHashMap::default();
+                for item in &self.screen(doc).items {
+                    let ids = sch_item::reader_ids(item);
+                    ids[1..].iter().for_each(|&child| _ = children.entry(child).or_insert(ids[0]));
+                }
+                children
+            });
+            children.get(&id).copied()
+        })
     }
 
     pub(super) fn knows_board_children(&self) -> bool {
         self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner).board_children.is_some()
     }
 
-    pub(super) fn adopt_board_children(&mut self, children: rustc_hash::FxHashMap<Kiid, u32>) {
+    pub(super) fn adopt_board_children(&mut self, children: BoardChildren) {
         self.uuid_index_mut().board_children.get_or_insert(children);
     }
 
@@ -381,7 +425,9 @@ impl Design {
 
     pub(super) fn screen_mut(&mut self, doc: DocId) -> &mut Screen {
         if let DocId::Screen(index) = doc {
-            self.uuid_index_mut().screens.remove(&index);
+            let uuid_index = self.uuid_index_mut();
+            uuid_index.screens.remove(&index);
+            uuid_index.screen_children.remove(&index);
         }
         match doc {
             DocId::Screen(index) => &mut self.schematic.as_mut().expect("a screen document belongs to a loaded schematic").screens[index].screen,
@@ -426,7 +472,7 @@ impl Design {
         found
     }
 
-    fn slots_of(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
+    pub(super) fn slots_of(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
         match doc {
             DocId::Screen(_) | DocId::Board => self.indexed_slots(doc, id),
             _ => self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| slot).collect(),
@@ -458,13 +504,17 @@ impl Design {
 
     pub(super) fn container(&self, id: Kiid) -> Option<Kiid> {
         let holder = |ids: Vec<Kiid>| ids[1..].contains(&id).then_some(ids[0]);
-        self.documents().into_iter().find_map(|doc| match doc {
-            DocId::Screen(_) => self.screen(doc).items.iter().find_map(|item| holder(sch_item::reader_ids(item))),
-            DocId::Board => self.board_items().find_map(|(_, item)| holder(pcb_item::ids(item))),
-            DocId::DrawingSheet => None,
-            DocId::Footprint(_) => holder(pcb_item::ids(BoardRef::Footprint(self.footprint(doc)))),
-            DocId::SymbolLib(_) => None,
+        self.screen_container(id).or_else(|| {
+            self.documents().into_iter().find_map(|doc| match doc {
+                DocId::Board => self.holders_of(id).next().map(|item| item.uuid()),
+                DocId::Footprint(_) => holder(pcb_item::ids(BoardRef::Footprint(self.footprint(doc)))),
+                DocId::Screen(_) | DocId::DrawingSheet | DocId::SymbolLib(_) => None,
+            })
         })
+    }
+
+    pub(super) fn top_item(&self, id: Kiid) -> Option<BoardRef<'_>> {
+        self.indexed_slots(DocId::Board, id).last().map(|&slot| self.board_ref(slot))
     }
 
     pub fn locate(&self, doc: DocId, id: Kiid) -> Option<Slot> {
@@ -771,7 +821,7 @@ impl Design {
         if doc == DocId::Board {
             let top: Vec<bool> = wanted.iter().map(|&id| !self.indexed_slots(doc, id).is_empty()).collect();
             let mut index = self.uuid_index.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let children = index.board_children.get_or_insert_with(|| board_child_counts(self.pcb()));
+            let children = index.board_children.get_or_insert_with(|| board_children(self.pcb()));
             return wanted.iter().zip(top).filter(|(id, top)| *top || children.contains_key(id)).map(|(id, _)| *id).collect();
         }
         let wanted: std::collections::HashSet<Kiid> = wanted.iter().copied().collect();
@@ -867,7 +917,7 @@ impl Design {
         if self.schematic.is_none() {
             return;
         }
-        self.uuid_index_mut().screens.clear();
+        self.uuid_index_mut().drop_screens();
         let Some(schematic) = &mut self.schematic else { return };
         for (parent, loaded) in schematic.screens.iter().enumerate() {
             schematic.sheet_screens[parent] = loaded

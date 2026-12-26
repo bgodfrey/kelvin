@@ -32,9 +32,13 @@ While drawing a wire or bus, press `Backspace` to remove the last segment, press
 ## Edit
 
 - **Move and orient items:** Press `M` to move the selection, or `G` to drag while keeping connections. Press `R` to rotate counterclockwise and `Shift+R` to rotate clockwise. Press `X` to mirror horizontally, `Y` to mirror vertically, and `Alt+S` to swap two symbols. Wires follow a symbol you move.
-- **Edit fields and properties:** Press `E` to open the selected item's properties dialog, or the **Properties** panel (`Alt+I`) for items that have no dialog. Press `U`, `V`, or `F` to edit the reference, value, or footprint directly, and press `O` to autoplace a symbol's fields.
+- **Edit a reference, value or footprint:** press `U`, `V` or `F`, or double-click the text. A small box opens on the drawing. `Enter` saves, `Escape` takes it back, `Tab` saves and moves to the next of the three. **All properties** (`Cmd+Enter`, `Ctrl+Enter` outside macOS) opens the full window, and **Choose…** picks a footprint.
+- **Name a label:** place a net, global or hierarchical label, type its name in the box and press `Enter`. It uses your last shape and style; **All properties** changes them.
+- **Edit other properties:** press `E` for the **Properties** panel (`Alt+I`), and press `O` to autoplace a symbol's fields.
 - **Bulk edits and annotation:** Open **Tools > Bulk Edit Symbol Fields...** to edit every symbol's fields in one table, and open **Tools > Annotate Schematic...** to number references.
 - **Duplicate, select, and replace:** Press `Ctrl+D` to duplicate the selection and `Insert` to repeat the last placed item. Press `Ctrl+4` to select the connection under the cursor, and press `Ctrl+Alt+F` for find and replace. Open the **Selection Filter** (`Alt+F`) to limit which item types a click selects.
+
+- **Find similar symbols:** Select one symbol, label or text, then press `Ctrl+Shift+I` (`Shift+Cmd+I` on macOS) or right-click and choose **Find similar…**. Choose what must match (value, footprint, library symbol, text) and press **Select**. It selects matches on the sheet in view and tells you how many are on other sheets; **Edit Symbol Fields** covers the whole project.
 
 ## Sheets
 
@@ -62,6 +66,8 @@ Kelvin includes KiCad's stock symbol and footprint libraries.
 - To open the library entry for a symbol already on the sheet, select it and run **Edit Library Symbol...** (`Ctrl+Shift+E`).
 - To change which symbol libraries are loaded, open **Preferences > Manage Symbol Libraries...**.
 - To import a part by LCSC number or from a datasheet, run **Part Import** from the command palette.
+- Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library `kelvin-parts` and starts placing it. It asks before it replaces a different part.
+- Type an LCSC number such as `C6186` in the command palette to add that part and place it. Stock and price show with the date they were read.
 
 ## Check the schematic
 

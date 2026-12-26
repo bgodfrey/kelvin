@@ -505,7 +505,11 @@ fn shape_anchors(shape: &EdaShape, out: &mut Vec<Anchor>) {
         }
         ShapeType::Segment => out.extend([Anchor { pos: start, types: PT_END }, Anchor { pos: end, types: PT_END }, Anchor { pos: mid(start, end), types: PT_MID }]),
         ShapeType::Poly => out.extend(shape.poly.iter().flatten().flat_map(|chain| chain.points.iter()).map(|&pos| Anchor { pos, types: PT_CORNER })),
-        ShapeType::Bezier => out.extend([Anchor { pos: start, types: PT_END }, Anchor { pos: end, types: PT_END }]),
+        ShapeType::Bezier | ShapeType::EllipseArc => out.extend([Anchor { pos: start, types: PT_END }, Anchor { pos: end, types: PT_END }]),
+        ShapeType::Ellipse => {
+            out.push(Anchor { pos: shape.ellipse.center, types: PT_CENTER });
+            out.extend([0.0, 90.0, 180.0, 270.0].map(|angle| Anchor { pos: shape.ellipse.point_at(angle), types: PT_QUADRANT }));
+        }
     }
 }
 

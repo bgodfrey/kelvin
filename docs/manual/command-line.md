@@ -35,6 +35,35 @@ kelvin sch diff v1.0 v1.1 schematic.kicad_sch -o changes.png
 
 Pass `FILE` alone to compare `HEAD` with the saved file, `REV FILE` to compare a commit, branch, or tag with the saved file, or `REV1 REV2 FILE` to compare two revisions. Pass `-o OUT.png` to draw the document along with before-and-after crops of each changed area. Set `--format` to `text`, `markdown` (for pull request comments), or `json`. Pass `--exit-code` to exit with `1` when the versions differ.
 
+### Pictures on pull requests
+
+This GitHub Action draws what a pull request changes on boards and schematics and keeps one comment up to date. Save it as `.github/workflows/board-diff.yml`:
+
+```yaml
+name: Board pictures
+on: pull_request
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: board-pictures-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hridaya423/kelvin/.github/actions/board-diff@board-diff-v1
+```
+
+- `pull-requests: write` posts the comment.
+- `contents: write` shows the pictures inside the comment: they go to a branch of their own, `kelvin-board-pictures`, never to your other branches. You can delete that branch at any time; old comments then lose their pictures. With `contents: read`, the comment links to the pictures in the run instead.
+- A pull request from a fork gets a read-only token, so the result goes to the job summary and the pictures stay with the run. Do not switch to `pull_request_target` to change that.
+- It runs on Linux x86_64 runners, installs a software renderer (`mesa-vulkan-drivers`) if there is none, and downloads the latest Kelvin release, checked against the release's checksum. Set `with: version: 0.2.6` to stay on one release.
+
 ### Simulate
 
 ```text
@@ -99,6 +128,7 @@ It exits with `0` when Kelvin is up to date or the update is ready or installing
 
 - `kelvin parts search KEYWORDS` searches LCSC parts.
 - `kelvin parts import C12345` imports a part into the project library `kelvin-parts`. Adjust behavior with `--project DIR`, `--replace`, and `--refresh`.
+- `kelvin parts import part.zip` adds the symbol, footprint and 3D model of a part ZIP to the same library. Choose with `--part NAME` and `--footprint NAME`, rename with `--name NEW`, overwrite with `--replace`. In scripts: `kelvin.parts.importZip({file: "part.zip"})`.
 - `kelvin parts create-part --spec part.json` builds a part from dimensions.
 - `kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod]` checks local files and compares pin and pad numbers. It exits with `0` for clean checks, `5` for findings, `3` for unreadable input, and `1` for bad usage.
 - `kelvin lib` is a deprecated alias for `kelvin parts`.
@@ -126,6 +156,8 @@ kelvin plugin run via-stitch --board board.kicad_pcb --param net=GND --param spa
 | `kelvin ax` | Prints project state for the project in the current folder |
 | `kelvin ax setup --print` | Prints a `SKILL.md` and the MCP registration |
 | `kelvin ax setup --install CLIENT` | Writes the MCP registration into an agent's configuration file |
+| `kelvin merge BASE OURS THEIRS -o OUT` | Joins two people's changes to a board, schematic, symbol or footprint file. Exits `0` when joined and `1` when both changed the same items; `OUT` then holds your version of those. `--take ours` or `--take theirs` settles them |
+| `kelvin merge --install` | Shows how it would make git use this in one repository, and does it with `--yes` |
 | `kelvin api serve FILE` | Serves KiCad's IPC API for one project |
 
 `kelvin mcp` accepts `--level read|design|project|all` and `--full-tools`. The stricter of `--level` and the `KELVIN_LEVEL` environment variable wins, and a `.kelvin/agent-level` file in the project can only lower the level. See [An outside agent over MCP](ai.md#an-outside-agent-over-mcp) for setup steps.

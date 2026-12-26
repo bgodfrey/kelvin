@@ -205,7 +205,7 @@ pub fn set_named(cx: &Cx, item: &mut ItemMut, name: &str, named: &[Listed], valu
     set(cx, item, value)
 }
 
-fn net_classes(settings: &crate::project::project_file::NetSettings) -> crate::sch::connectivity::netclass::NetClasses {
+pub(crate) fn net_classes(settings: &crate::project::project_file::NetSettings) -> crate::sch::connectivity::netclass::NetClasses {
     let assignments = settings
         .netclass_assignments
         .iter()

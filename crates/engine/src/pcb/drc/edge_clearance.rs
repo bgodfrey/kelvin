@@ -26,7 +26,9 @@ use super::super::layer::{Lset, PcbLayerId, B_SILKS, EDGE_CUTS, F_SILKS, MARGIN,
 use super::super::pad::{PadAttrib, PadProp};
 use super::super::shape::{EdaShape, ShapeType};
 use super::super::trigo::calc_arc_center;
+use super::super::board::Board;
 use super::code::DrcCode;
+use super::describe::item_position;
 use super::engine::{Constraint, DrcEngine};
 use super::item_props::{has_hole, is_on_copper_layer, pad_of, zone_of};
 use super::phase::phase;
@@ -304,11 +306,9 @@ impl EdgeClearance<'_, '_> {
             }
         }
         let epsilon = self.epsilon;
-        let nearest_edge = self
-            .tree
-            .objects_at(nearest_edge_pt, EDGE_CUTS, epsilon)
-            .into_iter()
-            .find(|&edge| self.edge_hit_test(edge, nearest_edge_pt, epsilon));
+        let pcb = self.run.board.board;
+        let mut hit = self.tree.objects_at(nearest_edge_pt, EDGE_CUTS, epsilon).into_iter().filter(|&edge| self.edge_hit_test(edge, nearest_edge_pt, epsilon));
+        let nearest_edge = if pcb.kicad11.is_some() { hit.min_by_key(|&edge| self.tree.edges[edge].source.uuid(pcb)) } else { hit.next() };
         let Some(edge) = nearest_edge else { return };
         let board = self.run.board;
         let source = self.tree.edges[edge].source;
@@ -426,7 +426,7 @@ pub(crate) fn collect_edges(board: &ExprBoard, max_error: i32) -> Vec<Edge> {
     for (f, fp) in (0..).zip(pcb.footprints.iter()) {
         for (p, pad) in (0..).zip(fp.pads.iter()) {
             let item = ItemId::Pad { footprint: f, pad: p };
-            if pad.attribute == PadAttrib::Npth && has_hole(pcb, item) && pad.padstack.drill.size.x != pad.padstack.drill.size.y {
+            if pcb.kicad11.is_none() && pad.attribute == PadAttrib::Npth && has_hole(pcb, item) && pad.padstack.drill.size.x != pad.padstack.drill.size.y {
                 let mut parts: Vec<(Shape, PcbLayerId)> = subshapes(&board.effective_shape(item, EDGE_CUTS)).into_iter().map(|subshape| (subshape, EDGE_CUTS)).collect();
                 if let Some(hole) = board.effective_hole_shape(item) {
                     parts.push((Shape::Segment(hole), EDGE_CUTS));
@@ -541,8 +541,43 @@ pub fn run(run: &mut DrcRun) -> bool {
     });
     if test_outside && has_outline && !run.cancelled {
         super::copper_outside_board::test(run, &units, outline);
+    } else if pcb.kicad11.is_some() && has_outline {
+        test_copper_outside_board(run, &units, &outline);
     }
     !run.cancelled
+}
+
+fn test_copper_outside_board(run: &mut DrcRun, units: &[(usize, ItemId)], outline: &ShapePolySet) {
+    let board = run.board;
+    let pcb = board.board;
+    let outline = ShapeRef::PolySet(outline);
+    for &(_, item) in units {
+        if run.is_error_limit_exceeded(DrcCode::CopperOutsideBoard) {
+            return;
+        }
+        if zone_of(pcb, item).is_some() || !is_on_copper_layer(pcb, item) || run.is_invisible_text(item) {
+            continue;
+        }
+        if pad_of(pcb, item).is_some_and(|(_, pad)| pad.property == PadProp::Castellated || pad.attribute == PadAttrib::Conn) {
+            continue;
+        }
+        let layers = copper_test_layers(pcb, item);
+        if layers.iter().any(|&layer| outline.collide(&board.effective_shape(item, layer).as_ref(), 0, None, None)) {
+            continue;
+        }
+        let layer = if layers[0] == UNDEFINED_LAYER { item.layer(pcb) } else { layers[0] };
+        let violation = run.item(DrcCode::CopperOutsideBoard, &[item], item_position(board, item), layer);
+        run.report_violation(violation);
+    }
+}
+
+fn copper_test_layers(pcb: &Board, item: ItemId) -> Vec<PcbLayerId> {
+    match item.view(pcb) {
+        ItemRef::Pad(pad) => pad.padstack.unique_layers(),
+        ItemRef::Via(via) => via.padstack.unique_layers(),
+        ItemRef::Zone(zone) => zone.layers.seq().collect(),
+        _ => vec![UNDEFINED_LAYER],
+    }
 }
 
 fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, outline: &ShapePolySet) {
@@ -567,12 +602,7 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
             return;
         }
     }
-    let layers_to_test: Vec<PcbLayerId> = match item.view(pcb) {
-        ItemRef::Pad(pad) => pad.padstack.unique_layers(),
-        ItemRef::Via(via) => via.padstack.unique_layers(),
-        ItemRef::Zone(zone) => zone.layers.seq().collect(),
-        _ => vec![UNDEFINED_LAYER],
-    };
+    let layers_to_test = copper_test_layers(pcb, item);
     let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);
     let on_copper = is_on_copper_layer(pcb, item);
     let wants_copper = test_copper && on_copper;

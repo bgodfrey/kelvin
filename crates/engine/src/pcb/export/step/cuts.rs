@@ -2,13 +2,14 @@
 // Forced by Kelvin's solid model: a solid is a prism of polygons, so a countersink cone is cut as a stack of short cylinders.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::geom::convert_basic_shapes_to_polygon::{transform_circle_to_polygon, transform_oval_to_polygon};
 use crate::geom::shape::ErrorLoc;
-use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_poly_set::{Polygon, ShapePolySet};
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::pcb::layer::*;
 use crate::pcb::setup::StackupItemType;
 
@@ -59,6 +60,28 @@ pub fn is_layer_in_backdrill_span(layer: PcbLayerId, start: PcbLayerId, end: Pcb
     layer_index >= start_index.min(end_index) && layer_index <= start_index.max(end_index)
 }
 
+pub(super) struct Holes<'a> {
+    polygons: &'a [Polygon],
+    boxes: Vec<Box2I>,
+}
+
+impl<'a> Holes<'a> {
+    pub(super) fn new(holes: &'a ShapePolySet) -> Holes<'a> {
+        Holes { polygons: holes.cpolygons(), boxes: holes.cpolygons().iter().map(|polygon| polygon[0].bbox(0)).collect() }
+    }
+
+    pub(super) fn subtract_from(&self, polygons: &mut ShapePolySet) {
+        let targets: Vec<Box2I> = polygons.cpolygons().iter().map(|polygon| polygon[0].bbox(0)).collect();
+        let mut near = ShapePolySet::new();
+        for (polygon, area) in self.polygons.iter().zip(&self.boxes) {
+            if targets.iter().any(|target| target.intersects(area)) {
+                near.append_set(&ShapePolySet::from_polygon(polygon));
+            }
+        }
+        polygons.boolean_subtract(&near);
+    }
+}
+
 fn same_polygons(a: &ShapePolySet, b: &ShapePolySet) -> bool {
     let mut left = a.clone();
     left.boolean_xor(b);
@@ -68,7 +91,7 @@ fn same_polygons(a: &ShapePolySet, b: &ShapePolySet) -> bool {
 pub fn slab_parts(solid: &Solid) -> Vec<SlabParts> {
     let (low, high) = (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
     if solid.cuts.is_empty() {
-        let exposed = |covered: &Option<Rc<ShapePolySet>>| {
+        let exposed = |covered: &Option<Arc<ShapePolySet>>| {
             covered.as_ref().map(|covered| {
                 let mut polygons = solid.polygons.clone();
                 polygons.boolean_subtract(covered);
@@ -120,7 +143,7 @@ impl StepModel {
         if polygons.is_empty() {
             return;
         }
-        let cutout = Rc::new(Cutout { polygons, low, high });
+        let cutout = Arc::new(Cutout { polygons, low, high });
         if board {
             self.board_partial.push(cutout.clone());
         }
@@ -229,7 +252,7 @@ impl StepModel {
     }
 
     pub fn attach_cuts(&mut self) {
-        let attach = |solids: &mut [Solid], cutouts: &[Rc<Cutout>]| {
+        let attach = |solids: &mut [Solid], cutouts: &[Arc<Cutout>]| {
             for solid in solids.iter_mut().filter(|solid| solid.thickness != 0.0) {
                 let (low, high) = (solid.z.min(solid.z + solid.thickness), solid.z.max(solid.z + solid.thickness));
                 let area = solid.polygons.bbox(0);

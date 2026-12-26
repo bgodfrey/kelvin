@@ -338,7 +338,7 @@ impl PlotContext<'_> {
             if token.eq_ignore_ascii_case(name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(symbol, true)
-                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(name)) {
+                } else if let Some(value) = field_variant.and_then(|variant| variant.field(name)) {
                     value.clone()
                 } else {
                     self.field_shown_text(field, FieldOwner::Symbol(symbol), false, depth + 1)
@@ -488,7 +488,7 @@ impl PlotContext<'_> {
             if field.id == FieldId::Reference {
                 return self.symbol_ref(symbol, true);
             }
-            if let Some(value) = self.symbol_variant(symbol).and_then(|variant| variant.fields.get(field.display_name().as_ref())) {
+            if let Some(value) = self.symbol_variant(symbol).and_then(|variant| variant.field(field.display_name().as_ref())) {
                 return value.clone();
             }
         }

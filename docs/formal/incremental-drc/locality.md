@@ -52,6 +52,8 @@ Result: no provider in round 1 uses a radius smaller than its inputs need. The n
 
 ## Findings
 
+**KiCad 11 files.** `edge_clearance` also reports copper outside the outline, and `text_dims`, `text_mirroring` and `silk_clearance` skip items off the board (`off_board.rs`). Both read the whole outline, so an Edge.Cuts edit must fall back, which `reaches_outline` does for drawings and rule areas.
+
 **F1 (reported to the orchestrator at 08:55).** The speed plan's rows 13, 15 and 27 say their outside inputs are in `Key`/`same_frame`. They are not: `.kicad_prl` `visible_layers` (`job.rs:126-133`, read by `text_mirroring.rs:45`), the footprint library files (`library_parity.rs:55`), and the drawing sheet file (`job.rs:344-363`, `misc.rs:172`) are read from disk at each run and are in neither. Harmless today because all three providers rerun whole against the same disk state; a narrowing that caches their findings must add a digest of those files to `Key`.
 
 **F1 status (checked at `495d4f1576` of `022-incremental-drc`).** Fixed by `9856ccf1ac` (`incremental/outside.rs`): the digest covers every environment variable, `.kicad_pro`, `.pro`, `.kicad_prl`, the drawing sheet (file bytes, or the embedded file's hash), the footprint library rows that `FootprintLibraries::load` reads, and the `.kicad_mod` of each library footprint on the board. Not covered, and not read by a check that narrows: installed fonts (text size and silk checks rerun whole). Cost to watch: the digest reads every linked `.kicad_mod` on each check; on a board with hundreds of library footprints that is a file read per footprint per edit.

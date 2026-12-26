@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use serde_json::{Value, json};
+
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -10,6 +12,7 @@ use crate::router::pns_kicad_iface::BoardChange;
 
 use super::super::pcb_route_auto::{Connection, Entry};
 use super::super::pcb_route_limits::CopperIds;
+use super::super::pcb_route_plan::end_name;
 use super::negotiate::Mesh;
 use super::web::Joints;
 use super::nets::{Net, Path};
@@ -63,6 +66,22 @@ pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
         }
     }
     laid
+}
+
+pub(super) fn narrowed(mesh: &Mesh<'_>, board: &Board, laid: &Laid, connection: Option<&Connection>) -> Option<Value> {
+    let net = &mesh.nets[laid.net];
+    let class = |layer| mesh.lattice.layer_index(layer).map_or(0, |layer| mesh.styles[net.style].width[layer]);
+    let thin: Vec<&Track> = laid.changes.iter().filter_map(|change| match change {
+        BoardChange::Add { item: BoardTrack::Track(track), .. } if track.width < class(track.layer) => Some(track),
+        _ => None,
+    }).collect();
+    let least = thin.iter().min_by_key(|track| track.width)?;
+    let mm = |nm: f64| nm / 1e6;
+    let length = mm(thin.iter().map(|track| (track.end - track.start).euclidean_norm() as f64).sum());
+    let because = format!("{length:.3} mm of it laid narrower, at ({:.3}, {:.3}) on {}", mm(least.start.x.into()), mm(least.start.y.into()), board.layer_name(least.layer));
+    let name = &board.nets[net.code as usize];
+    let end = |item: fn(&Connection) -> ItemRef| connection.map_or_else(|| format!("track of {name}"), |connection| end_name(board, item(connection)));
+    Some(json!({ "net": name, "from": end(|c| c.source), "to": end(|c| c.target), "width_nm": least.width, "class_width_nm": class(least.layer), "because": because }))
 }
 
 fn claim(path: usize, wants: &[Vec<usize>], seen: &mut [bool], owner: &mut BTreeMap<usize, usize>) -> bool {

@@ -134,8 +134,7 @@ fn keeps_lib_symbol(commit: &mut Commit, doc: DocId, symbol: &mut Symbol, lib: L
     if shared || !screen.lib_symbols.contains_key(&name) {
         return sch_change_symbols::append_lib_symbol(commit, doc, symbol, lib).map(|_| ());
     }
-    commit.set_lib_symbol(doc, &name, Some(lib));
-    Ok(())
+    commit.set_lib_symbol(doc, &name, Some(lib))
 }
 
 fn add_sheet(commit: &mut Commit, doc: DocId, sheet: &Sheet) -> Result<(), CommandError> {

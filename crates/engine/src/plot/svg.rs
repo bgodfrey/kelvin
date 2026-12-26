@@ -430,10 +430,14 @@ impl Plotter for SvgPlotter {
             }
         }
         s.push_str(&format!(
-            "\"\npreserveAspectRatio=\"none\" width=\"{}\" height=\"{}\" />",
+            "\"\npreserveAspectRatio=\"none\" width=\"{}\" height=\"{}\"",
             self.p(self.base.user_to_device_size(draw_size.x)),
             self.p(self.base.user_to_device_size(draw_size.y))
         ));
+        if image.opacity < 1.0 {
+            s.push_str(&format!(" opacity=\"{}\"", self.p(image.opacity)));
+        }
+        s.push_str(" />");
         self.base.write(&s);
     }
 

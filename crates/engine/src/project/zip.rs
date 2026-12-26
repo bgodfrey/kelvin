@@ -24,11 +24,16 @@ pub struct ZipEntry {
     method: u16,
     compressed: u64,
     offset: u64,
+    attributes: u32,
 }
 
 impl ZipEntry {
     pub fn is_dir(&self) -> bool {
         self.name.ends_with('/')
+    }
+
+    pub fn is_link(&self) -> bool {
+        self.attributes >> 16 & 0o170_000 == 0o120_000
     }
 }
 
@@ -207,6 +212,7 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
             compressed: u64::from(get32(bytes, at + 20)?),
             size: u64::from(get32(bytes, at + 24)?),
             offset: u64::from(get32(bytes, at + 42)?),
+            attributes: get32(bytes, at + 38)?,
         });
         at += 46 + name_len + extra_len + comment_len;
     }

@@ -154,6 +154,10 @@ fn outcome(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let offer = o.offer.as_ref().map(|offer| {
         let act = match offer {
             Offer::Pull => Button::new("Pull first").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.vcs_run("vcs.pull", json!({}), "Pulling")).build(k).key("vcs-pull-first"),
+            Offer::Choose(clashes) => {
+                let clashes = clashes.clone();
+                Button::new("Choose").variant(ButtonVariant::Submit).on_press(move |s: &mut State| s.clash_open(clashes.clone())).build(k).key("vcs-choose")
+            }
             Offer::Replace(tip) => {
                 let tip = tip.clone();
                 Button::new("Force push")

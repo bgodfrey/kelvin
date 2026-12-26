@@ -76,6 +76,8 @@ pub enum NameKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
+    Convert,
+    CheckOldFiles,
     OpenProject,
     OpenDemo,
     Folder,
@@ -114,6 +116,7 @@ pub struct Manager {
     Tab pub files: Option<Files>,
     Window pub prompt: Option<Prompt>,
     Window jobs: Option<jobs::Run>,
+    Tab pub(crate) old_files: Option<crate::shell::old_files::Running>,
     Window pub run_logs: Vec<(PathBuf, kelvin_ax::cli::jobset_run::DestinationRunLog)>,
     Tab pub editor: Option<Box<jobset::Editor>>,
     Window pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
@@ -153,6 +156,7 @@ impl Default for Manager {
             files: None,
             prompt: None,
             jobs: None,
+            old_files: None,
             run_logs: Vec::new(),
             editor: None,
             scene_dir: None,
@@ -408,6 +412,8 @@ pub fn run(s: &mut State, action: Action) {
                 crate::shell::workspace::close_active(s);
             }
         }
+        Action::ConvertOldProjects => s.manager.ask = Some(Ask::Convert),
+        Action::CheckOldFactoryFiles => s.manager.ask = Some(Ask::CheckOldFiles),
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {
@@ -481,7 +487,7 @@ pub(crate) fn archive(s: &mut State, project: &Path, zip: PathBuf) {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
-    let finished = jobs::take(s) | repository::take(s) | welcome::poll(s) | report_backup_failures(s) | watched;
+    let finished = jobs::take(s) | crate::shell::old_files::take(s) | repository::take(s) | welcome::poll(s) | report_backup_failures(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);
     match ask {
@@ -545,6 +551,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 }
             });
         }
+        Ask::Convert => s.convert_old_projects(tx),
+        Ask::CheckOldFiles => s.check_old_factory_files(tx),
         Ask::Archive => {
             let Some(project) = project else { return true };
             let options = FileDialogOptions {

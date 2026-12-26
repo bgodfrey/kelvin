@@ -35,7 +35,7 @@ impl Sheet {
             excluded_from_sim: self.excluded_from_sim,
             excluded_from_board: self.excluded_from_board,
             excluded_from_pos_files: false,
-            fields: Default::default(),
+            ..Variant::default()
         }
     }
 

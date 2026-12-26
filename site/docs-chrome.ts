@@ -30,6 +30,9 @@ export const DOCS: Doc[] = [
   { href: '/autorouter/', label: 'Autorouter', sub: '8, 10 and 12-layer results', group: 'Guides' },
   { href: '/editor/', label: 'One-window editor', sub: 'Split view, palette, GPU canvas', group: 'Guides' },
   { href: '/design-review/', label: 'AI design review', sub: 'Chips against datasheets', group: 'Guides' },
+  { href: '/autoroute-with-claude-code/', label: 'Autoroute with Claude Code', sub: 'Tutorial with a real run', group: 'Guides' },
+  { href: '/ai-pcb-editors/', label: 'PCB editors for AI agents', sub: 'Kelvin, Flux, KiCad and more', group: 'Guides' },
+  { href: '/best-free-pcb-design-software/', label: 'Best free PCB software', sub: 'Autorouting, offline use, limits', group: 'Guides' },
   { href: '/ci/', label: 'GitHub Actions', sub: 'DRC and fab on each push', group: 'Guides' },
   { href: '/pricing/', label: 'Pricing and licence', sub: 'Free use and optional costs', group: 'Guides' },
   ...comparisons,
@@ -214,6 +217,7 @@ function head(path: string, html: string, main: string, dateModified: string): H
   };
   return [
     linkTag({ rel: 'canonical', href: url }),
+    ...(html.includes('type="text/markdown"') ? [] : [linkTag({ rel: 'alternate', type: 'text/markdown', href: `${path}index.md` })]),
     meta('name', 'robots', 'index, follow, max-snippet:-1, max-image-preview:large'),
     meta('name', 'theme-color', '#ebebec'),
     meta('name', 'color-scheme', 'light'),

@@ -608,7 +608,7 @@ pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[
             _ => None,
         })
         .unwrap_or_else(|| Stroke::new(0, LineStyle::Default));
-    points.windows(2).map(|pair| Line { layer, start: pair[0], end: pair[1], stroke, uuid: Kiid::random() }).collect()
+    points.windows(2).map(|pair| Line { endings: Default::default(), layer, start: pair[0], end: pair[1], stroke, uuid: Kiid::random() }).collect()
 }
 
 fn draw_lines(commit: &mut Commit, args: &Args, layer: LineLayer) -> Result<(), CommandError> {

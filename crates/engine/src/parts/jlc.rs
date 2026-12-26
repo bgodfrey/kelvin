@@ -1,9 +1,12 @@
+use std::time::SystemTime;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::fetch::{Freshness, Request};
 use super::{Fetcher, PartError, PartNumber, file_safe_name};
 use crate::project::backup::sha256_hex;
+use crate::project::platform::LocalTime;
 
 pub const SEARCH_URL: &str = "https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList";
 pub const SEARCH_LIMIT: usize = 50;
@@ -68,14 +71,17 @@ pub fn rank(result: &mut SearchResult, query: &str) {
     result.exact = result.parts.first().is_some_and(|part| closeness(part, query) == 0);
 }
 
-pub fn part_data(fetcher: &Fetcher, number: &PartNumber) -> Result<Option<(PartData, bool)>, PartError> {
+pub fn part_data(fetcher: &Fetcher, number: &PartNumber) -> Result<Option<(PartData, bool, String)>, PartError> {
     let body = json!({ "keyword": number.as_str(), "pageSize": 10, "currentPage": 1 }).to_string();
     let key = format!("data/{number}.json");
     let what = format!("stock and price of {number}");
     let (result, fetched) = fetcher
         .fetch(&key, &what, Freshness::Day, || Ok(Request::PostJson(SEARCH_URL, &body)), |bytes| parse_search(bytes, &what))
         .map_err(|error| error.recover(&format!("kelvin lib import {number} --refresh")))?;
-    Ok(result.parts.into_iter().find(|part| part.number == number.as_str()).map(|part| (part, fetched.stale_since.is_some())))
+    let read = std::fs::metadata(fetcher.path_of(&key)).and_then(|cached| cached.modified()).unwrap_or_else(|_| SystemTime::now());
+    let read = LocalTime::at(read);
+    let read = format!("{:04}-{:02}-{:02}", read.year, read.month, read.day);
+    Ok(result.parts.into_iter().find(|part| part.number == number.as_str()).map(|part| (part, fetched.stale_since.is_some(), read)))
 }
 
 pub fn parse_search(bytes: &[u8], what: &str) -> Result<SearchResult, PartError> {

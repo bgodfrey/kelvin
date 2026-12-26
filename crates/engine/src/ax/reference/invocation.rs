@@ -277,6 +277,7 @@ const ARGS: &[(&str, &str)] = &[
     ("board_item.position_relative", r#"{ids, reference: "item", reference_item, dx: mm(dx), dy: mm(dy)}"#),
     ("board_item.set_track_via_properties", "{selection, width: mm(width)}"),
     ("board_layers.set", "{layers: [{id, enabled: true}]}"),
+    ("board.set_signal_type", r#"{nets: ["/USB_D+", "/USB_D-"], signal: "usb2"}"#),
     ("board_stackup.impedance_targets", "{targets: [{netclass, ohms}]}"),
     ("board_stackup.set", "{copper_layers}"),
     ("bom_presets.set", "{bom_export_filename: filename}"),

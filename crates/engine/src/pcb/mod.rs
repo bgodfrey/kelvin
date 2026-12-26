@@ -20,6 +20,7 @@ pub mod drc;
 pub mod embedded;
 pub mod expr;
 pub mod export;
+pub mod extruded;
 pub mod fix_board_shape;
 pub mod footprint;
 pub mod footprint_bbox;
@@ -36,6 +37,7 @@ pub mod generator;
 pub mod group;
 pub mod image;
 pub mod crosstalk;
+pub mod signal_marks;
 pub mod impedance;
 pub mod item;
 pub mod item_bbox;
@@ -44,6 +46,7 @@ pub mod item_polygons;
 pub mod layer;
 pub mod layer_map;
 pub mod legacy_settings;
+pub mod line_ending;
 pub mod length_delay;
 pub mod lexer;
 pub mod marker;
@@ -107,7 +110,7 @@ pub mod zone_layer_overrides;
 
 use std::sync::Arc;
 
-use crate::kicad11::{Kind, View, header_version};
+use crate::kicad11::{Kind, View, exact_image_ppi, header_version};
 use crate::sexpr::FormatMode;
 
 use footprint::Footprint;
@@ -174,6 +177,13 @@ pub(crate) fn parse_board_from(source: &str, board: board::Board, piece_bytes: u
     let Some(view) = view_of(source, Kind::Board)? else { return parse_board_text(source, board, piece_bytes) };
     let mut board = parse_board_text(&view.text, board, piece_bytes)?;
     board.file_format_version_at_load = header_version(source).unwrap_or(board.file_format_version_at_load);
+    if exact_image_ppi(source) {
+        for drawing in &mut board.drawings {
+            if let item::Drawing::ReferenceImage(image) = drawing {
+                image.exact_ppi = true;
+            }
+        }
+    }
     let base = board_text(&board, false);
     board.kicad11 = Some(Arc::new(view.origin(source, base)));
     Ok(board)

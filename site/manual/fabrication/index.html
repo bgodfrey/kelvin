@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Gerber, drill and PCB fabrication files | Kelvin manual</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/fabrication.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/fabrication/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Export Gerbers, drill files, a bill of materials and placement data from Kelvin. Inspect the layers before sending the board to a manufacturer." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -44,6 +44,12 @@ kelvin pcb jobfile --gerber F.Cu=board-F_Cu.gtl --output board.gbrjob board.kica
 <li><code>--smd-only</code>, <code>--exclude-dnp</code>, and <code>--variant NAME</code> filter placement output.</li>
 </ul>
 <p>See <a href="/manual/command-line/#fabrication-files">Command line</a> for the full list of export commands.</p>
+<h2 id="board-versions">Board versions</h2>
+<p>One design can have several versions (design variants), for example one without the wifi chip. Add them in the symbol fields table.</p>
+<p><strong>Inspect &gt; Compare versions</strong> lists the parts that differ between any two versions, and marks them on the schematic and the board. Choosing a version in the symbol fields table does the same. Click a row to zoom to the part. The marks are only on screen: they are not saved, printed or exported.</p>
+<p><strong>File &gt; Fabrication Outputs &gt; Factory files for all versions</strong> writes a folder (or a ZIP) for the main version and each other version, with the parts list, the position file and the front and back assembly drawings. The Gerber and drill files are written once in <code>gerbers</code> when every version gives the same ones. <code>versions.txt</code> says which is which. Parts that a version does not fit are left out of its parts list and position file, and crossed out in its drawings.</p>
+<div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin pcb fab board.kicad_pcb --all-versions -o out --zip</code></pre></div>
+<p>Agents use <code>kelvin.fab({all_versions: true})</code>. Save and update the board from the schematic first; Kelvin says when a version differs between the two.</p>
 <h2 id="the-fab-bundle">The fab bundle</h2>
 <p>The <strong>Fab Bundle</strong> plugin writes every file a board house asks for into one folder and checks the board against that house&#39;s limits. It supports JLCPCB, PCBWay, and OSH Park.</p>
 <ol>

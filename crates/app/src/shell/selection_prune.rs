@@ -4,13 +4,21 @@ use kelvin_engine::core::pcb_item::{self, BoardRef};
 use kelvin_engine::core::{DocId, sch_item};
 use kelvin_engine::kiid::Kiid;
 
-use super::State;
+use super::{State, View};
 
 impl State {
     pub(crate) fn reselect_existing(&mut self) {
         let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         self.drop_deleted(&mut ids);
+        let shown = self.doc.selection.take();
         self.set_selection(ids);
+        if self.board_awaits_rebuild() && !self.selected.is_empty() {
+            self.doc.selection = shown;
+        }
+    }
+
+    pub(super) fn board_awaits_rebuild(&self) -> bool {
+        self.pcb.is_none() && matches!(self.ui.view, View::Board | View::Board3d)
     }
 
     fn drop_deleted(&self, ids: &mut HashSet<Kiid>) {

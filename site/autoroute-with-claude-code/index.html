@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Autoroute a PCB with Claude Code | Kelvin</title>
+    <meta name="description" content="Claude Code routed all 86 connections on a KiCad board in about 12 seconds with Kelvin’s free autorouter. Copy the setup and prompt, then try your own board." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>Autoroute a PCB with Claude Code</h1>
+      <p class="doc-lead">Claude Code routed all 86 connections on a KiCad demo board in about 12 seconds with Kelvin, for 4 to 6 cents. We ran it three times. It finished every time, and KiCad found no new errors.</p>
+      <p>Kelvin is a free PCB editor with its own autorouter and a built-in MCP server. Claude gives the order and Kelvin’s router lays the tracks, so there’s no Freerouting install and no DSN file to pass around.</p>
+
+      <h2 id="setup">Set up Claude Code</h2>
+      <ol>
+        <li><a href="/#download">Download Kelvin</a> for macOS, Windows or Linux.</li>
+        <li>Run the command below, then restart Claude Code. On Windows and Linux, <a href="/mcp/#binary">use your own path to Kelvin</a>.</li>
+        <li>Start Claude Code in a copy of your KiCad 10 project.</li>
+      </ol>
+      <div class="term" data-name="setup claude-code">
+        <div class="term-head"><span>macOS terminal</span></div>
+        <pre><code><span class="p">$&nbsp;</span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code</span></code></pre>
+      </div>
+
+      <h2 id="prompt">Ask it to route the board</h2>
+      <p>Place your parts and set the track widths and clearances first. This is the prompt we used:</p>
+      <div class="term" data-name="routing prompt" data-copy>
+        <div class="term-head"><span>Prompt</span></div>
+        <pre><code>Autoroute this board with Kelvin. Open pic_programmer.kicad_pro, route every open connection, run the design rule check, and save. Then report how many connections are routed, how many are still open, the via count and any new DRC errors.</code></pre>
+      </div>
+      <p>Claude needed two Kelvin calls: one to read the board, one to route, check and save it.</p>
+      <div class="term" data-name="routing result">
+        <div class="term-head"><span>Kelvin’s reply, trimmed</span></div>
+        <pre><code><span class="o">autoroute: "86 of 86 routed, 0 open, 0 vias, 1432.9 mm, 3.8 s"
+saved[1]: pic_programmer.kicad_pcb
+verify:
+  drc: "0 (was 125) errors, 0 warnings"</span></code></pre>
+      </div>
+      <figure class="shot">
+        <div class="shot-frame"><img src="/docs/claude-routed.webp" width="1000" height="619" alt="The PIC programmer board after Claude Code routed it with Kelvin, with red tracks on the front and dark gaps around the back tracks" loading="lazy" decoding="async" /></div>
+        <figcaption>The board after Claude’s run: 86 connections on two layers without a via.</figcaption>
+      </figure>
+
+      <h2 id="results">What happened in three runs</h2>
+      <div class="table-wrap">
+        <table class="dt">
+          <thead><tr><th scope="col">Run</th><th scope="col">Routed</th><th scope="col">Vias</th><th scope="col">Time</th><th scope="col">Model cost</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">1</th><td>86 of 86</td><td>0</td><td>12.4 s</td><td>$0.04</td></tr>
+            <tr><th scope="row">2</th><td>86 of 86</td><td>0</td><td>12.2 s</td><td>$0.04</td></tr>
+            <tr><th scope="row">3</th><td>86 of 86</td><td>0</td><td>12.0 s</td><td>$0.06</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>We removed every track, via and copper fill from KiCad’s two-layer PIC programmer demo, then ran Claude Code with Claude Sonnet 5.6 and Kelvin 0.2.5 on a Mac on 25 December 2026. Cost is at Anthropic’s list price. KiCad 10.0.7 checked each saved board and found no open connections. It gave the same 41 library warnings before and after routing, because that machine had no footprint library table. <a href="https://github.com/hridaya423/kelvin/blob/main/docs/audit/2026-12-25/claude-autoroute/runs.json">See the run records</a>.</p>
+
+      <h2 id="bigger">Will it route a bigger board?</h2>
+      <p>Yes. Kelvin’s autorouter finished 100% of an 8-layer board and 99.9% of a 10-layer board with 2,347 connections. <a href="/autorouter/">See all 41 boards against Freerouting</a>. Large boards take minutes, and very dense ones can keep some connections open.</p>
+
+      <h2 id="review">Can I check the tracks before they’re saved?</h2>
+      <p>Yes. Use <a href="/mcp/#modes">live attach</a> and Claude’s tracks appear on the board you have open, where you accept or reject them. The setup above saves straight to the project files, so keep the project in git.</p>
+      <p>A clean design rule check doesn’t prove the circuit works. Look at power tracks, return paths and high-speed nets yourself before you order.</p>
+
+      <h2 id="without-agent">Can I run the autorouter without Claude?</h2>
+      <p>Yes. Press <kbd>Shift</kbd>+<kbd>F</kbd> in the board editor, or use the command line. <code>kelvin pcb autoroute board.kicad_pcb --require-complete</code> writes nothing unless every connection is routed.</p>
+
+      <h2 id="other-tools">What else routes boards with Claude Code?</h2>
+      <ul class="dots">
+        <li><strong>Freerouting</strong> has <a href="https://github.com/freerouting/freerouting" rel="noopener">its own MCP server</a>. It takes a DSN file and returns an SES file, which you import into your editor.</li>
+        <li><strong>KiCad</strong> has no autorouter of its own. Community MCP servers such as <a href="https://github.com/mixelpixx/KiCAD-MCP-Server" rel="noopener">KiCAD-MCP-Server</a> can run Freerouting for it.</li>
+        <li><strong>Flux</strong> connects to Claude Code and routes in the cloud, on boards of <a href="https://www.flux.ai/" rel="noopener">up to eight layers</a>.</li>
+      </ul>
+      <p><a href="/ai-pcb-editors/">Compare the PCB editors that work with AI agents</a>.</p>
+    </main>
+  </body>
+</html>

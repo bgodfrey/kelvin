@@ -91,6 +91,12 @@ fn process_closed_shape(shape: &EdaShape, contour: &mut ShapeLineChain, error_ma
             }
             contour.set_closed(true);
         }
+        ShapeType::Ellipse => {
+            for pt in shape.ellipse_points(error_max) {
+                contour.append(pt, false);
+            }
+            contour.set_closed(true);
+        }
         _ => {}
     }
 }
@@ -133,6 +139,29 @@ fn process_shape_segment(
             arc_chain.clear_arcs();
             own_contour(&arc_chain, owner, owners);
             contour.append_chain(&arc_chain);
+            *prev_pt = pend;
+        }
+        ShapeType::EllipseArc => {
+            let (mut pstart, mut pend) = (shape.start, shape.end);
+            if !close_enough(*prev_pt, pstart, chaining_epsilon) && !close_enough(*prev_pt, pend, chaining_epsilon) {
+                return;
+            }
+            let reverse = closer_to_first(*prev_pt, pend, pstart);
+            if reverse {
+                std::mem::swap(&mut pstart, &mut pend);
+            }
+            let mut points = shape.ellipse_points(error_max);
+            if reverse {
+                points.reverse();
+            }
+            for pt in points {
+                if *prev_pt == pt {
+                    continue;
+                }
+                contour.append(pt, false);
+                owners.insert((*prev_pt, pt), owner);
+                *prev_pt = pt;
+            }
             *prev_pt = pend;
         }
         ShapeType::Bezier => {
@@ -342,7 +371,7 @@ pub fn convert_outline_reporting(
         consumed[graphic] = true;
         let mut contour = ShapeLineChain::new();
         contour.set_width(shapes[graphic].width());
-        if matches!(shapes[graphic].shape, ShapeType::Poly | ShapeType::Circle | ShapeType::Rectangle) {
+        if matches!(shapes[graphic].shape, ShapeType::Poly | ShapeType::Circle | ShapeType::Rectangle | ShapeType::Ellipse) {
             process_closed_shape(shapes[graphic], &mut contour, error_max, max_error);
             own_contour(&contour, graphic, &mut owners);
         } else {
@@ -666,7 +695,7 @@ pub fn test_board_outlines_graphic_items(
                 let mid = shape.arc_mid();
                 Some(("arc has null or very small size", (mid - shape.start).euclidean_norm() + (shape.end - mid).euclidean_norm()))
             }
-            ShapeType::Poly | ShapeType::Bezier => None,
+            ShapeType::Poly | ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => None,
         };
         if let Some((what, dim)) = small.filter(|&(_, dim)| dim <= min_dist) {
             success = false;
@@ -677,7 +706,7 @@ pub fn test_board_outlines_graphic_items(
     let mut open = BTreeSet::new();
     for (index, shape) in shapes.iter().enumerate() {
         match shape.shape {
-            ShapeType::Poly | ShapeType::Circle | ShapeType::Rectangle => {
+            ShapeType::Poly | ShapeType::Circle | ShapeType::Rectangle | ShapeType::Ellipse => {
                 let mut contour = ShapeLineChain::new();
                 process_closed_shape(shape, &mut contour, max_error, max_error);
                 closed.push((index, contour));

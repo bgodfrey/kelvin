@@ -60,7 +60,7 @@ impl Symbol {
     pub fn get_field_text(&self, name: &str, path: Option<&KiidPath>, variant: &str) -> Option<String> {
         let field = &self.fields[self.field_by_name(name)?];
         if !variant.is_empty()
-            && let Some(value) = path.and_then(|path| self.instance(path)).and_then(|instance| instance.variants.get(variant)?.fields.get(name))
+            && let Some(value) = path.and_then(|path| self.instance(path)).and_then(|instance| instance.variants.get(variant)?.field(name))
         {
             return Some(value.clone());
         }

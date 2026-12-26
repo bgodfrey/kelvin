@@ -13,7 +13,7 @@ const BE_SIZE: i32 = 25400;
 
 fn line(layer: LineLayer, start: (i32, i32), end: (i32, i32)) -> SchItem {
     let (start, end) = (V2::new(start.0, start.1), V2::new(end.0, end.1));
-    SchItem::Line(Line { layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() })
+    SchItem::Line(Line { endings: Default::default(), layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() })
 }
 
 fn make_wire(start: (i32, i32), end: (i32, i32)) -> SchItem {

@@ -368,6 +368,15 @@ pub enum PowerKind {
     Local,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HasPadMaps(pub bool);
+
+impl PartialEq for HasPadMaps {
+    fn eq(&self, _: &HasPadMaps) -> bool {
+        true
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LibSymbol {
     pub lib_id: LibId,
@@ -397,6 +406,7 @@ pub struct LibSymbol {
     pub is_derived: bool,
     pub source_lib_id: LibId,
     pub sub_library_name: String,
+    pub has_pad_maps: HasPadMaps,
 }
 
 impl LibSymbol {
@@ -437,6 +447,7 @@ impl LibSymbol {
             is_derived: false,
             source_lib_id: LibId::default(),
             sub_library_name: String::new(),
+            has_pad_maps: HasPadMaps::default(),
         }
     }
 
@@ -615,6 +626,7 @@ impl SymbolLib {
         };
         let mut flat = (*root).clone();
         for derived in parents.iter().rev().copied().chain([symbol]) {
+            flat.has_pad_maps.0 |= derived.has_pad_maps.0;
             for id in MANDATORY_FIELDS {
                 if let Some(field) = derived.field(id).filter(|field| !field.text.text.is_empty()) {
                     *flat.field_mut(id).expect("a library symbol has every mandatory field") = field.clone();

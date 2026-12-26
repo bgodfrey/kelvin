@@ -246,7 +246,7 @@ fn outline(b: &Board) -> Vec<Target> {
                     }
                 }
             }
-            ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier => {}
+            ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => {}
         }
     }
     edges.extend(whole.map(|extent| Target { extent, axes: [true; 2], spaced: false, centres_only: false }));

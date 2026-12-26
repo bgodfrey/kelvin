@@ -27,4 +27,6 @@ pub enum Area {
 pub enum Preset {
     Kelvin,
     KiCad,
+    Altium,
+    Eagle,
 }

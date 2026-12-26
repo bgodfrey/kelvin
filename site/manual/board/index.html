@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>PCB layout and routing | Kelvin manual</title>
-    <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/hridaya423/kelvin/main/docs/manual/board.md" title="Read this chapter in Markdown" />
+    <link rel="alternate" type="text/markdown" href="/manual/board/index.md" title="Read this chapter in Markdown" />
     <meta name="description" content="Place footprints, route tracks, tune lengths and fill copper zones. Learn when to use interactive routing and how to review an autorouter preview." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -57,6 +57,10 @@
 <li><strong>Flip sides:</strong> Press <code>F</code> (<strong>Change Side / Flip</strong>) to move the selection to the opposite side of the board.</li>
 <li><strong>Constrain angles:</strong> Turn on <strong>Preferences &gt; PCB Editor &gt; Editing Options &gt; Constrain actions to H, V, 45 degrees</strong> to constrain moves. While drawing, press <code>Shift+Space</code> to cycle the line mode.</li>
 </ul>
+<h3 id="edit-a-footprint-pad-track-or-via">Edit a footprint, pad, track or via</h3>
+<p>Press <code>E</code> or double-click. The <strong>Properties</strong> panel opens with the common value ready to type: width for a track, diameter for a via, size for a pad, position for a footprint. <code>Enter</code> saves, <code>Tab</code> moves on. Press <code>E</code> again, or choose <strong>Properties</strong> in the right-click menu, for the full window.</p>
+<h3 id="find-similar">Find similar</h3>
+<p>Select one part, track, via, pad or text, then press <code>Ctrl+Shift+I</code> (<code>Shift+Cmd+I</code> on macOS) or right-click and choose <strong>Find similar…</strong>. The <strong>Properties</strong> panel lists what the others can share: value, footprint, side, width, size, layer, net or net class. Switch conditions on or off and watch the count. All switched-on conditions must hold. <strong>Select</strong> selects them all. Change a property in the panel and every selected item changes in one undo step. A property whose values differ shows as mixed and stays as it is unless you type a new value.</p>
 <h2 id="route">Route</h2>
 <p>Choose <strong>Route</strong> in the tool strip, or press <code>X</code> for a single track or <code>6</code> for a differential pair. Click a pad or track end to start, click to place corners, and press <code>End</code> to finish. Kelvin runs KiCad&#39;s push-and-shove router.</p>
 <p>While you route, a readout beside the track shows the segment length, total net length, width, and an estimated impedance with the stack-up it assumes (for example, <strong>Microstrip over bottom_layer</strong>). The sidebar displays the current route&#39;s layer, width, corner mode, and router mode.</p>
@@ -139,6 +143,9 @@
 <li><strong>Footprints and libraries:</strong> Run <strong>Inspect &gt; Compare Footprint with Library</strong> to check a placed footprint against its library, or <strong>Tools &gt; Update Footprints from Library...</strong> to refresh footprints. Press <code>Ctrl+E</code> (<strong>Open in Footprint Editor</strong>) to open the selected footprint in the footprint editor.</li>
 <li><strong>Ratsnest:</strong> The ratsnest shows unrouted connections as thin lines. Control it with <strong>Show Ratsnest</strong>, <strong>Curved Ratsnest Lines</strong>, and <strong>Local Ratsnest</strong> (for one footprint). Run <strong>Hide Net in Ratsnest</strong> and <strong>Show Net in Ratsnest</strong> to hide or restore one net&#39;s lines.</li>
 </ul>
+<h2 id="signal-type">Signal type</h2>
+<p>Fast signals need a track width that fits your board. Select a track or pad of the net (one net of a pair is enough), then press <strong>Set</strong> next to <strong>Signal type</strong> in the side panel. Pick USB 2.0, USB 3, HDMI, Ethernet, PCIe, a 50 ohm antenna, or <strong>Other</strong> and type the ohms. Kelvin shows the width (and gap for a pair) for each layer of your board&#39;s layer stack. <strong>Set Rule</strong> makes it the rule of the net class in one undo step; routing then uses it. If the board has no layer stack, Kelvin says which thickness it assumes and lets you pick a board maker&#39;s stack.</p>
+<p>The <strong>Signal</strong> tab of <a href="/manual/checks/#signal-checks">Checks</a> lists tracks that differ from the rule.</p>
 <h2 id="crosstalk-between-two-traces">Crosstalk between two traces</h2>
 <p>Select a trace that switches, <code>Shift</code>-click a quiet one, and press <strong>Estimate Crosstalk</strong> in the inspector. Kelvin finds where the two run side by side, marks those stretches on the board, and estimates the noise that arrives at the quiet trace&#39;s input. <strong>Swap</strong> estimates the other direction.</p>
 <ul class="dots">

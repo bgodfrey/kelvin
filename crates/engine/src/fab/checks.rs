@@ -84,6 +84,8 @@ fn shape_label(shape: &Shape) -> String {
         ShapeType::Circle => "gr_circle",
         ShapeType::Poly => "gr_poly",
         ShapeType::Bezier => "gr_curve",
+        ShapeType::Ellipse => "gr_ellipse",
+        ShapeType::EllipseArc => "gr_ellipse_arc",
     };
     format!("{kind} at ({}, {})", millimetres(shape.base.start.x), millimetres(shape.base.start.y))
 }
@@ -407,6 +409,7 @@ impl Examined {
         if every_error {
             engine.report_every_error();
         }
+        engine.skip_zone_marker_paths();
         let exclusions = effective_exclusions(&expr);
         let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: every_error, test_footprints: false };
         let mut violations = run_tests(&engine, &expr, &self.board.state, options, None);

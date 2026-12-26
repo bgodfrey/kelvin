@@ -56,6 +56,8 @@ pub const ITEM_KINDS: &[&str] = &[
     "gr_circle",
     "gr_poly",
     "gr_curve",
+    "gr_ellipse",
+    "gr_ellipse_arc",
     "gr_text",
     "gr_text_box",
     "dimension",
@@ -74,6 +76,8 @@ pub const ITEM_KINDS: &[&str] = &[
     "fp_circle",
     "fp_poly",
     "fp_curve",
+    "fp_ellipse",
+    "fp_ellipse_arc",
     "fp_text",
     "fp_text_box",
 ];
@@ -571,8 +575,23 @@ pub static QUERIES: &[QueryDef] = &[
         ],
         run: variants::variant_item,
     },
+    QueryDef {
+        name: "variant.compare",
+        effects: &[],
+        scope: ReadScope::Any,
+        title: "Compare design versions",
+        description: "Lists the parts that differ between two design variants: fitted or not, in the parts list or the \
+                      position file, and every field text. An empty name is the main version. only_in marks a difference \
+                      that only the schematic or only the board has: update the board from the schematic.",
+        args: &[
+            ArgDef::new("from", ArgKind::Text, "The version to compare from; empty for the main version.").default("\"\""),
+            ArgDef::new("to", ArgKind::Text, "The version to compare to.").required(),
+        ],
+        run: crate::core::variant_compare::variant_compare,
+    },
     super::pcb_select::SELECT_BOX,
     super::pcb_filter_selection::FILTER_SELECTION,
+    super::similar::SELECT_SIMILAR,
     super::pcb_select::SELECT_LASSO,
     super::pcb_select_point::SELECT_POINT,
     super::pcb_corner::EDIT_POINTS,
@@ -595,6 +614,8 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
     super::pcb_crosstalk::CROSSTALK,
+    super::signal_type::WIDTHS,
+    super::signal_type::MARKS,
     super::pcb_select_unconnected::SELECT_UNCONNECTED,
     super::pcb_migrate_3d::MIGRATE_3D_MODELS_MISSING,
     super::pcb_migrate_3d::UNRESOLVED_WRL_REFERENCES,
@@ -696,11 +717,11 @@ const SCREEN_KINDS: &[&str] = &[
     "label", "global_label", "hierarchical_label", "netclass_flag", "text_box", "table", "image", "group",
 ];
 const BOARD_KINDS: &[&str] = &[
-    "footprint", "gr_line", "gr_rect", "gr_arc", "gr_circle", "gr_poly", "gr_curve", "gr_text", "gr_text_box", "dimension", "target", "barcode",
+    "footprint", "gr_line", "gr_rect", "gr_arc", "gr_circle", "gr_poly", "gr_curve", "gr_ellipse", "gr_ellipse_arc", "gr_text", "gr_text_box", "dimension", "target", "barcode",
     "image", "table", "segment", "arc", "via", "zone", "point", "group", "generated",
 ];
 const FOOTPRINT_KINDS: &[&str] = &[
-    "property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_text", "fp_text_box", "dimension", "target",
+    "property", "pad", "fp_line", "fp_rect", "fp_arc", "fp_circle", "fp_poly", "fp_curve", "fp_ellipse", "fp_ellipse_arc", "fp_text", "fp_text_box", "dimension", "target",
     "barcode", "image", "table", "zone", "point", "group",
 ];
 

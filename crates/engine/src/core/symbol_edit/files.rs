@@ -150,10 +150,16 @@ pub(super) fn new_nickname(design: &Design, file: &Path) -> Result<String, Comma
     Ok(nickname)
 }
 
-pub(super) fn add_copy(commit: &mut Commit, doc: DocId, library: &str, mut symbol: LibSymbol) {
+pub(super) fn fits_library(lib: &SymbolLib, symbol: &LibSymbol) -> Result<(), CommandError> {
+    crate::kicad11::refuse_in_kicad10_library(lib, symbol).map_or(Ok(()), |why| Err(CommandError::Refused(why.to_owned())))
+}
+
+pub(super) fn add_copy(commit: &mut Commit, doc: DocId, library: &str, mut symbol: LibSymbol) -> Result<(), CommandError> {
+    fits_library(commit.design().lib(doc), &symbol)?;
     symbol.lib_id = LibId { lib_nickname: library.to_string(), item_name: symbol.name.clone() };
     renew_ids(&mut symbol);
     commit.set_library_symbol(doc, &symbol.name.clone(), Some(symbol));
+    Ok(())
 }
 
 pub(super) fn global_table(design: &Design) -> Result<PathBuf, CommandError> {
@@ -176,6 +182,7 @@ fn merged_file(path: &Path, symbols: Vec<LibSymbol>) -> Result<String, CommandEr
         empty_library()
     };
     for symbol in symbols {
+        fits_library(&lib, &symbol)?;
         match lib.symbols.iter_mut().find(|existing| existing.name == symbol.name) {
             Some(existing) => *existing = symbol,
             None => lib.symbols.push(symbol),
@@ -285,8 +292,7 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         .last();
     if let Some(nickname) = table_library {
         let doc = commit.open_library(&nickname)?;
-        add_copy(commit, doc, &nickname, flattened);
-        return Ok(());
+        return add_copy(commit, doc, &nickname, flattened);
     }
     kicad_sym(&file)?;
     let text = merged_file(&file, vec![flattened])?;
@@ -320,7 +326,9 @@ fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), Command
         None
     };
     let staged = std::env::temp_dir().join(format!("kelvin-symbol-svg-{}.kicad_sym", std::process::id()));
-    std::fs::write(&staged, merged_file(&staged, vec![flattened])?).map_err(|error| CommandError::Refused(format!("{}: {error}", staged.display())))?;
+    let mut drawn = empty_library();
+    drawn.symbols.push(flattened);
+    std::fs::write(&staged, write_symbol_lib(&drawn)).map_err(|error| CommandError::Refused(format!("{}: {error}", staged.display())))?;
     let mut job = crate::jobs::SymExportSvg::default();
     job.library_path = staged.to_string_lossy().into_owned();
     job.symbol = name;
@@ -391,7 +399,7 @@ fn lib_symbol_import(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         }
         let mut symbol = in_file[name.as_str()].clone();
         symbol.name = escape_string(&symbol.name, EscapeContext::LibId);
-        add_copy(commit, doc, args.text("library"), symbol);
+        add_copy(commit, doc, args.text("library"), symbol)?;
     }
     Ok(())
 }

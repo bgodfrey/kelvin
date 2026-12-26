@@ -89,6 +89,10 @@ fn escape(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
 }
 
+fn undo_reason(s: &State) -> Option<&'static str> {
+    crate::shell::palette::reason_for_action(s, Action::Undo)
+}
+
 #[test]
 fn esc_during_a_held_move_drag_puts_the_items_back() {
     let (mut rt, _) = running_board();
@@ -102,7 +106,10 @@ fn esc_during_a_held_move_drag_puts_the_items_back() {
     });
     let from = window_point(&mut rt, at);
     drag_by(&mut rt, from, (60.0, 40.0));
-    rt.update(|s: &mut State, _| assert!(matches!(s.tools.active, Some(Active::Move(_))), "the drag started a move"));
+    rt.update(|s: &mut State, _| {
+        assert!(matches!(s.tools.active, Some(Active::Move(_))), "the drag started a move");
+        assert_eq!(undo_reason(s), None, "Undo ends the move, also with an empty history");
+    });
     escape(&mut rt);
     rt.pointer_up(from.0 + 60.0, from.1 + 40.0);
     rt.frame(1.0 / 60.0);
@@ -113,6 +120,7 @@ fn esc_during_a_held_move_drag_puts_the_items_back() {
         assert!(s.tools.active.is_none(), "Esc ends the move");
         assert_eq!(drawn(s, &handles), before, "the footprint is back where it was");
         assert_eq!(revision(s), start, "nothing was committed");
+        assert_eq!(undo_reason(s), Some("Nothing to undo."));
     });
 }
 
@@ -129,7 +137,10 @@ fn esc_during_a_held_route_drag_restores_the_track() {
     });
     let from = window_point(&mut rt, middle);
     drag_by(&mut rt, from, (0.0, 40.0));
-    rt.update(|s: &mut State, _| assert!(matches!(&s.tools.active, Some(Active::Route(r)) if r.dragging()), "the drag started a router drag"));
+    rt.update(|s: &mut State, _| {
+        assert!(matches!(&s.tools.active, Some(Active::Route(r)) if r.dragging()), "the drag started a router drag");
+        assert_eq!(undo_reason(s), None, "Undo ends the drag, also with an empty history");
+    });
     escape(&mut rt);
     rt.pointer_up(from.0, from.1 + 40.0);
     let deadline = Instant::now() + Duration::from_secs(60);

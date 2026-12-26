@@ -31,6 +31,7 @@ fn run(engine: &mut Engine, expected_rules: Option<Value>, encode: fn(&Value) ->
 }
 
 pub(crate) fn board_edit(engine: &mut Engine, call: Call) -> Result<Value, String> {
+    engine.ax().hold_saved();
     let mut draft = engine.begin_draft().map_err(|e| e.to_string())?;
     let result = engine.extend_draft(&mut draft, &[call]).and_then(|applied| {
         engine.refill_damaged(&mut draft, &ProgressReporter::default()).map(|_| applied)

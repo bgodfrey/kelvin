@@ -22,7 +22,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::{Commit, check_extremes};
 use super::design::{DocId, Item, Slot};
-use super::pcb_align::{Children, hierarchy, refuse_locked, top_items};
+use super::pcb_align::{Children, hierarchy, refuse_locked};
 use super::pcb_footprint_children as children;
 use super::pcb_item::{self, BoardItem, BoardRef};
 use super::pcb_select::item_bbox;
@@ -478,11 +478,10 @@ fn move_exact_selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<Kiid>, Comm
 
 fn selection_center(commit: &Commit, ids: &[Kiid]) -> Result<V2, CommandError> {
     let design = commit.design();
-    let items = top_items(design);
     let mut bbox = Box2I::default();
-    for id in ids {
-        let item = items.get(id).copied().ok_or(CommandError::UnknownItem(*id))?;
-        let item_box = item_bbox(design.pcb(), &|id| items.get(&id).copied(), item)
+    for &id in ids {
+        let item = design.top_item(id).ok_or(CommandError::UnknownItem(id))?;
+        let item_box = item_bbox(design.pcb(), &|id| design.top_item(id), item)
             .ok_or_else(|| CommandError::Refused(format!("the box of {} {id} is not ported", item.kind())))?;
         bbox.merge(&item_box);
     }

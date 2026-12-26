@@ -94,6 +94,13 @@ impl Clearance<'_, '_> {
         DrcRun::two_shape_path(pos, first.as_ref(), second.as_ref(), distance)
     }
 
+    fn zone_path(&self, pos: V2, first: ShapeRef, zone_item: ItemId, layer: PcbLayerId, distance: i32) -> Option<(V2, V2)> {
+        if self.run.engine.skips_zone_marker_paths() {
+            return None;
+        }
+        DrcRun::two_shape_path(pos, first, ShapeRef::PolySet(&self.board.zone_fill(zone_item, layer)), distance)
+    }
+
     fn report_with_path(&mut self, code: DrcCode, items: [ItemId; 2], pos: V2, layer: PcbLayerId, detail: &str, constraint: Option<&Constraint>, path: Option<(V2, V2)>) {
         let mut violation = self.run.item(code, &items, pos, layer);
         violation.path = path;
@@ -339,7 +346,7 @@ impl Clearance<'_, '_> {
             let item_shape = effective_parent_shape(board, item, layer);
             if let Some((actual, pos)) = zone_query.query_colliding_actual(board, &item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
                 let detail = self.clearance_detail(&constraint, clearance, actual);
-                let path = self.item_path(pos, item, zone_item, layer, actual);
+                let path = self.zone_path(pos, board.effective_shape(item, layer).as_ref(), zone_item, layer, actual);
                 self.report_with_path(DrcCode::Clearance, [item, zone_item], pos, layer, &detail, Some(&constraint), path);
             }
         }
@@ -355,8 +362,7 @@ impl Clearance<'_, '_> {
                 if !self.ignored(&constraint) && clearance > 0 {
                     if let Some((actual, pos)) = zone_query.query_colliding_actual(board, &item_bbox, ShapeRef::Segment(&hole), layer, self.sub_e(clearance)) {
                         let detail = self.clearance_detail(&constraint, clearance, actual);
-                        let zone_shape = board.effective_shape(zone_item, layer);
-                        let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(&hole), zone_shape.as_ref(), actual);
+                        let path = self.zone_path(pos, ShapeRef::Segment(&hole), zone_item, layer, actual);
                         self.report_with_path(DrcCode::HoleClearance, [item, zone_item], pos, layer, &detail, Some(&constraint), path);
                     }
                 }
@@ -696,7 +702,7 @@ impl Clearance<'_, '_> {
                         continue;
                     }
                     let same_net = zone_a.net == zone_b.net && zone_a.net >= 0;
-                    if same_net && zone_a.priority != zone_b.priority {
+                    if same_net && (pcb.kicad11.is_some() || zone_a.priority != zone_b.priority) {
                         continue;
                     }
                     if zone_a.is_rule_area || zone_b.is_rule_area {

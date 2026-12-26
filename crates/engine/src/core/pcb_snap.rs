@@ -372,6 +372,18 @@ impl<'a, 'i> Snapper<'a, 'i> {
                 self.anchor(end, view, PT_END);
                 self.anchor(start, view, PT_NONE);
             }
+            ShapeType::Ellipse => {
+                let ellipse = shape.ellipse;
+                self.anchor(ellipse.center, view, PT_CENTER);
+                for angle in [0.0, 90.0, 180.0, 270.0] {
+                    self.anchor(ellipse.point_at(angle), view, PT_QUADRANT);
+                }
+            }
+            ShapeType::EllipseArc => {
+                self.anchor(start, view, PT_END);
+                self.anchor(end, view, PT_END);
+                self.anchor(shape.ellipse.center, view, PT_CENTER);
+            }
         }
     }
 

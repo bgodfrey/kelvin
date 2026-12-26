@@ -71,6 +71,7 @@ impl Bitmap {
 
     pub fn mirror(&mut self, centre: i32, direction: FlipDirection) -> bool {
         let Some(data) = mirror_png(&self.data, direction) else { return false };
+        self.rotation = (360.0 - self.rotation) % 360.0;
         tf::point_mirror(&mut self.position, centre, direction);
         self.data = data;
         tf::point_mirror(&mut self.transform_origin_offset, 0, direction);

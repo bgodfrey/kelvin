@@ -15,6 +15,7 @@ pub(crate) mod defaults;
 #[cfg(test)]
 mod defaults_tests;
 mod legacy;
+mod kicad11;
 mod migration;
 #[cfg(test)]
 mod migration_tests;
@@ -312,6 +313,7 @@ impl ProjectFile {
     }
 
     pub fn set(&mut self, path: &str, value: Value) {
+        let (path, value) = kicad11::renamed(self, path, value);
         json::set(&mut self.document, path, value);
     }
 

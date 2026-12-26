@@ -7,6 +7,8 @@ use crate::geom::trigo::rotate_point;
 use crate::pcb::units::format_internal_units;
 use crate::sexpr::{self, FormatMode, List, Node, ParseError, ParseErrorKind};
 
+use super::scaled::{self, Scale};
+use super::untouched::Untouched;
 use super::{header_version, SEXPR_BOARD_FILE_VERSION_11, SEXPR_SCHEMATIC_FILE_VERSION_11, SEXPR_SYMBOL_LIB_FILE_VERSION_11, ViewError};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,24 +35,19 @@ impl Kind {
 
 pub(super) fn is_hidden(kind: Kind, parent: &str, child: &List) -> bool {
     let name = child.name();
-    if matches!(name, "custom_property" | "start_shape" | "end_shape") {
+    if name == "custom_property" || matches!(name, "start_shape" | "end_shape") && !draws_line_endings(kind, parent) {
         return true;
     }
-    let first = child.atom(0).map_or("", |atom| atom.raw);
     match kind {
         Kind::Board | Kind::Footprint => match name {
             "constraint" => matches!(parent, "kicad_pcb" | "footprint"),
             "drill_chart" | "drill_map" | "stackup_table" | "grid_item" | "net_chains" => parent == "kicad_pcb",
             "link" => parent == "placement",
-            "gr_ellipse" | "gr_ellipse_arc" | "fp_ellipse" | "fp_ellipse_arc" => true,
+            "gr_ellipse" | "gr_ellipse_arc" => parent == "primitives",
             "drill_symbol_profile" => parent == "setup",
             "height" => parent == "footprint",
             "sim_electrical_type" => parent == "pad",
-            "knockout" => parent == "table_cell",
             "spec_frequency" | "dielectric_model" => parent == "layer",
-            "thieving" => parent == "fill",
-            "mode" => parent == "fill" && first == "thieving",
-            "model" => child.child("type").is_some(),
             "generated" => child.child("type").and_then(|list| list.atom(0)).is_some_and(|atom| atom.raw != "tuning_pattern"),
             _ => false,
         },
@@ -62,9 +59,15 @@ pub(super) fn is_hidden(kind: Kind, parent: &str, child: &List) -> bool {
             "symbol_override" => parent == "variant",
             "instances" => parent == "rule_area",
             "number_display" | "stack_icon_on_name" => parent == "pin",
-            "ellipse" | "ellipse_arc" => true,
             _ => false,
         },
+    }
+}
+
+fn draws_line_endings(kind: Kind, parent: &str) -> bool {
+    match kind {
+        Kind::Board | Kind::Footprint => matches!(parent, "gr_line" | "gr_arc" | "gr_curve" | "gr_poly" | "gr_ellipse_arc" | "fp_line" | "fp_arc" | "fp_curve" | "fp_poly" | "fp_ellipse_arc"),
+        Kind::Schematic | Kind::SymbolLib => matches!(parent, "polyline" | "arc" | "bezier" | "ellipse_arc"),
     }
 }
 
@@ -95,7 +98,7 @@ pub(super) fn apply(source: &str, mut edits: Vec<(Range<usize>, String)>) -> Str
     out
 }
 
-fn footprints<'a, 's>(root: &'a List<'s>) -> Vec<&'a List<'s>> {
+pub(super) fn footprints<'a, 's>(root: &'a List<'s>) -> Vec<&'a List<'s>> {
     if root.name() == "footprint" {
         return vec![root];
     }
@@ -170,6 +173,10 @@ fn formatted(point: V2) -> [String; 2] {
     [format_internal_units(point.x), format_internal_units(point.y)]
 }
 
+pub(super) fn scaled_footprints(root: &List) -> Vec<String> {
+    footprints(root).into_iter().filter(|footprint| Scale::of(footprint).is_some()).filter_map(|footprint| Some(footprint.child("uuid")?.atom(0)?.text().into_owned())).collect()
+}
+
 pub(super) fn rename(source: &str, kind: Kind) -> Result<String, ViewError> {
     if !kind.has_footprint_transforms() {
         return Ok(source.to_owned());
@@ -178,18 +185,22 @@ pub(super) fn rename(source: &str, kind: Kind) -> Result<String, ViewError> {
     let mut edits = Vec::new();
     for footprint in footprints(&root) {
         let Some(transform) = footprint.child("transform") else { continue };
-        let scaled = transform.child("scale").is_some_and(|scale| scale.args().iter().filter_map(Node::as_atom).any(|atom| atom.f64() != Some(1.0)));
-        if scaled {
-            return Err(ViewError::ScaledFootprint);
-        }
+        let scale = Scale::of(footprint);
         let x = atom_text(transform, "translate", 0).unwrap_or("0");
         let y = atom_text(transform, "translate", 1).unwrap_or("0");
         let angle = atom_text(transform, "rotate", 0).filter(|angle| *angle != "0").map(|angle| format!(" {angle}"));
         edits.push((transform.span.clone(), format!("(at {x} {y}{})", angle.unwrap_or_default())));
+        if let Some(scale) = scale {
+            let degrees = atom_text(transform, "rotate", 0).and_then(|angle| angle.parse().ok()).unwrap_or(0.0);
+            for child in footprint.children().filter(|child| !matches!(child.name(), "zone" | "point")) {
+                scaled::scale_child(child, scale, degrees, &mut edits)?;
+            }
+        }
         if let Some(position) = transform.child("translate") {
             let placement = Placement::of(position, atom_text(transform, "rotate", 0));
             for point in framed_points(footprint) {
                 if let Some(local) = coordinates(point) {
+                    let local = scale.map_or(local, |scale| scale.point(local));
                     move_point(point, formatted(placement.to_board(local)), &mut edits);
                 }
             }
@@ -244,6 +255,7 @@ pub(super) fn restore(merged: &str, original: &str, kind: Kind, mode: FormatMode
             Some((atom_text(footprint, "uuid", 0)?, points))
         })
         .collect();
+    let scaled = Untouched::of(original, &before, kind)?;
     let root = sexpr::parse(merged)?;
     let mut edits = Vec::new();
     for footprint in footprints(&root) {
@@ -253,12 +265,20 @@ pub(super) fn restore(merged: &str, original: &str, kind: Kind, mode: FormatMode
         }
         let Some(at) = footprint.child("at") else { continue };
         let arg = |index: usize| at.atom(index).map_or("0", |atom| atom.raw);
-        edits.push((at.span.clone(), format!("(transform (translate {} {}) (rotate {}) (scale 1 1))", arg(0), arg(1), arg(2))));
+        let degrees = arg(2).parse().unwrap_or(0.0);
+        let own = uuid.and_then(|uuid| scaled.footprints.get(uuid)).and_then(|own| Some((own, own.unscaled(merged, footprint, degrees)?)));
+        let [sx, sy] = own.as_ref().map_or(["1", "1"], |(own, _)| own.raw);
+        edits.push((at.span.clone(), format!("(transform (translate {} {}) (rotate {}) (scale {sx} {sy}))", arg(0), arg(1), arg(2))));
+        let own = own.map(|(own, unscaled)| {
+            edits.extend(unscaled);
+            own
+        });
         let placement = Placement::of(at, Some(arg(2)));
         let kept = uuid.and_then(|uuid| stored.get(uuid));
         for point in framed_points(footprint) {
             let Some(board) = coordinates(point) else { continue };
             let local = placement.to_footprint(board);
+            let local = own.map_or(local, |own| own.scale.inverted().point(local));
             let near = |&&(was, _): &&(V2, [&str; 2])| (was.x - local.x).abs() <= 2 && (was.y - local.y).abs() <= 2;
             let text = kept.and_then(|kept| kept.iter().find(near)).map_or_else(|| formatted(local), |(_, raw)| raw.map(str::to_owned));
             move_point(point, text, &mut edits);

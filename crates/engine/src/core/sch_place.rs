@@ -256,7 +256,7 @@ fn image_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         uuid: new_id(args),
         ppi: png_ppi(&data),
         data,
-        transform_origin_offset: V2::ZERO,
+        transform_origin_offset: V2::ZERO, rotation: 0.0, opacity: 1.0,
     };
     commit.add(doc, Item::Sch(SchItem::Bitmap(bitmap)))
 }

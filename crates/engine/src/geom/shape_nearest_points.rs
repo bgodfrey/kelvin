@@ -6,11 +6,13 @@ use super::shape::ShapeRef;
 use super::shape_arc::ShapeArc;
 use super::shape_circle::ShapeCircle;
 use super::shape_line_chain_base::LineChainBase;
+use super::shape_poly_set::ShapePolySet;
 use super::shape_rect::ShapeRect;
 use super::shape_segment::ShapeSegment;
 use super::vector2d::V2;
 
 const ROUNDING_SLACK: i32 = 100;
+const EDGE_BLOCK: usize = 32;
 
 fn ordered_box(a: V2, b: V2) -> Box2I {
     Box2I::by_corners(V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)))
@@ -269,6 +271,47 @@ fn lcb<'s>(s: &'s ShapeRef<'_>) -> &'s dyn LineChainBase {
     s.as_line_chain_base().expect("line chain base")
 }
 
+fn np_poly_poly(poly_a: &ShapePolySet, poly_b: &ShapePolySet, pt_a: &mut V2, pt_b: &mut V2) -> bool {
+    let mut edges = Vec::new();
+    let mut it = poly_b.citerate_segments();
+    while it.valid() {
+        let edge = it.get(poly_b);
+        edges.push((ordered_box(edge.a, edge.b), ShapeSegment::from_seg(edge, 0)));
+        it.advance(poly_b);
+    }
+    let blocks: Vec<(Box2I, &[(Box2I, ShapeSegment)])> = edges
+        .chunks(EDGE_BLOCK)
+        .map(|block| {
+            let mut bounds = block[0].0;
+            for (edge_box, _) in block {
+                bounds.merge(edge_box);
+            }
+            (bounds, block)
+        })
+        .collect();
+    let mut min_dist_sq = i64::MAX;
+    let mut it = poly_a.citerate_segments_with_holes();
+    while it.valid() && min_dist_sq > 0 {
+        let seg = ShapeSegment::from_seg(it.get(poly_a), 0);
+        let reach = ShapeRef::Segment(&seg).bbox(ROUNDING_SLACK);
+        for (bounds, block) in &blocks {
+            if reach.squared_distance_box(bounds) >= min_dist_sq {
+                continue;
+            }
+            for (edge_box, edge) in *block {
+                if reach.squared_distance_box(edge_box) < min_dist_sq {
+                    let (mut pa, mut pb) = (V2::ZERO, V2::ZERO);
+                    if np_segment_segment(&seg, edge, &mut pa, &mut pb) {
+                        keep_nearest(&mut min_dist_sq, pa, pb, (pb - pa).squared_euclidean_norm(), pt_a, pt_b);
+                    }
+                }
+            }
+        }
+        it.advance(poly_a);
+    }
+    min_dist_sq < i64::MAX
+}
+
 fn nearest_points_single_shapes(a: ShapeRef<'_>, b: ShapeRef<'_>, pt_a: &mut V2, pt_b: &mut V2) -> bool {
     use ShapeRef as S;
     match (a, b) {
@@ -315,6 +358,7 @@ fn nearest_points_single_shapes(a: ShapeRef<'_>, b: ShapeRef<'_>, pt_a: &mut V2,
         (S::Arc(aa), S::LineChain(_) | S::Simple(_) | S::Tri(_)) => return np_arc_lcb(aa, lcb(&b), pt_a, pt_b),
         (S::Arc(aa), S::Segment(sb)) => return np_arc_segment(aa, sb, pt_a, pt_b),
         (S::Arc(aa), S::Arc(ab)) => return np_arc_arc(aa, ab, pt_a, pt_b),
+        (S::PolySet(poly_a), S::PolySet(poly_b)) => return np_poly_poly(poly_a, poly_b, pt_a, pt_b),
         (S::PolySet(poly_set), _) => {
             let mut min_dist_sq = i64::MAX;
             let mut it = poly_set.citerate_segments_with_holes();

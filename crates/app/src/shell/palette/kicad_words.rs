@@ -79,6 +79,22 @@ const KICAD_WORDS: [(&str, Action); 71] = [
     ("Model", Action::View3d),
 ];
 
+const EAGLE_WORDS: [(&str, Action); 13] = [
+    ("ADD", Action::PlaceSymbol),
+    ("ADD", Action::PlaceFootprint),
+    ("ROUTE", Action::RouteSingleTrack),
+    ("RIPUP", Action::Command("pcbnew.InteractiveSelection.unrouteSegment")),
+    ("RATSNEST", Action::Command("pcbnew.ZoneFiller.zoneFillAll")),
+    ("WIRE", Action::DrawWires),
+    ("NET", Action::DrawWires),
+    ("SHOW", Action::HighlightNet),
+    ("INFO", Action::Properties),
+    ("SPLIT", Action::BreakTrack),
+    ("POLYGON", Action::DrawZone),
+    ("AUTO", Action::RouteAutoroute),
+    ("MIRROR", Action::MirrorH),
+];
+
 struct TypedKey {
     chord: Chord,
     forced: bool,
@@ -157,7 +173,7 @@ fn key_hit(s: &State, runnable: &Runnable, hit: &KeyHit, chord: &Chord, score: i
 }
 
 pub(super) fn words_of(target: &Target) -> impl Iterator<Item = &'static str> {
-    KICAD_WORDS.iter().filter(move |(_, action)| *target == Target::Command(*action)).map(|(word, _)| *word)
+    KICAD_WORDS.iter().chain(&EAGLE_WORDS).filter(move |(_, action)| *target == Target::Command(*action)).map(|(word, _)| *word)
 }
 
 pub(super) fn keyed(s: &State, query: &str, all: &[Runnable]) -> Option<Keyed> {

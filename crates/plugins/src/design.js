@@ -325,10 +325,12 @@
         return held;
       };
       const bare = (net) => (/^unconnected-\(/.test(net) ? "" : net.slice(net.lastIndexOf("/") + 1));
-      const agrees = (has, net) => has === net || (net.includes("/") ? false : bare(has) === net);
+      const plain = (net) => net.replaceAll("{slash}", "/");
+      const agrees = (has, net, names) => has === net || (!(net.includes("/") && names?.has(net)) && ([plain(net), `/${plain(net)}`].includes(plain(has)) || plain(bare(has)) === plain(net)));
       const compare = () => {
         const held = state();
-        const nets = new Set([...held.values()].flatMap((row) => [...row.nets.values()]));
+        const side = [...held.values()].some((row) => row.nets.has("schematic")) ? "schematic" : "board";
+        const nets = new Set([...held.values()].map((row) => row.nets.get(side) ?? ""));
         const wrong = [], missing = [], seen = new Set();
         for (const { ref, pin, net } of rows) {
           const row = held.get(`${ref}.${pin}`) ?? [...held.values()].find((one) => one.ref === ref && one.name === pin);
@@ -337,11 +339,12 @@
             continue;
           }
           seen.add(row);
-          const off = [...row.nets].filter(([, has]) => !agrees(has, net));
+          const twin = (has) => !nets.has(net) && [...row.nets.values()].some((one) => plain(one) === plain(has) && agrees(one, net));
+          const off = [...row.nets].filter(([, has]) => !agrees(has, net, nets) && !twin(has));
           if (off.length) wrong.push({ pin: `${ref}.${row.pin}`, has: off[0][1], want: net, ...(off.length < row.nets.size ? { on: off[0][0] } : {}) });
         }
         const unlisted = [...held.values()].filter((row) => !seen.has(row) && [...row.nets.values()].some((net) => bare(net)));
-        return { nets, wrong, missing, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
+        return { side, nets, wrong, missing, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
       };
       const unlike = () => {
         const { board, schematic } = call("summary");
@@ -353,11 +356,12 @@
       const fields = unlike();
       if (!fix || !(first.wrong.length || fields.length)) return { ...first.report, ...(fields.length ? { fields } : {}) };
       if (fields.length) k.apply("symbol.set_fields", { edits: fields.map(({ ref, field, want: value }) => ({ reference: ref, field: field === "value" ? "Value" : "Footprint", value })) });
-      if (!first.wrong.length) return { ...first.report, fixed: fields };
+      const wrong = want === "board" ? first.wrong.filter(({ has, want: net }) => [...first.nets].some((one) => plain(one) === plain(net)) || !bare(has) || !net.endsWith(`/${plain(bare(has))}`)) : first.wrong;
+      if (!wrong.length) return { ...first.report, fixed: fields };
       const patch = {};
-      for (const { pin, want: net } of first.wrong) {
+      for (const { pin, want: net } of wrong) {
         const at = pin.lastIndexOf(".");
-        (patch[pin.slice(0, at)] ??= { pins: {} }).pins[pin.slice(at + 1)] = net ? [...first.nets].find((one) => one === net) ?? [...first.nets].find((one) => agrees(one, net)) ?? net : null;
+        (patch[pin.slice(0, at)] ??= { pins: {} }).pins[pin.slice(at + 1)] = !net ? null : first.side === "schematic" && net.includes("/") ? net : [...first.nets].find((one) => one === net) ?? [...first.nets].find((one) => agrees(one, net)) ?? net;
       }
       let routes, apart;
       if (want === "board") {
@@ -370,7 +374,7 @@
         k.apply("pin.connect", { pins: wires });
       } else ({ routes, symbols_moved_apart: apart } = k.patch(patch));
       const after = compare().report;
-      return { checked: after.checked, fixed: [...first.wrong, ...fields], wrong: after.wrong, ...(after.missing ? { missing: after.missing } : {}), ...(after.unlisted ? { unlisted: after.unlisted } : {}), ...(apart?.length ? { symbols_moved_apart: apart } : {}), ...(routes ? { routes } : {}) };
+      return { checked: after.checked, fixed: [...wrong, ...fields], wrong: after.wrong, ...(after.missing ? { missing: after.missing } : {}), ...(after.unlisted ? { unlisted: after.unlisted } : {}), ...(apart?.length ? { symbols_moved_apart: apart } : {}), ...(routes ? { routes } : {}) };
     };
 
     const TIDY = 'kelvin.tidy_schematic({refs: ["U1", "C3"]}) or kelvin.tidy_schematic({sheet: "/Power/"})';

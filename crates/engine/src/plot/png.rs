@@ -156,5 +156,5 @@ pub fn decode(data: &[u8]) -> Result<PlotImage, PngError> {
         }
     }
     let has_alpha = rgba.as_chunks().0.iter().any(|&[_, _, _, alpha]| alpha != 0xFF);
-    Ok(PlotImage { kind: BitmapType::Png, width: width as i32, height: height as i32, rgba, has_alpha, mask: None, palette: color_type == 3, resolution })
+    Ok(PlotImage { kind: BitmapType::Png, width: width as i32, height: height as i32, rgba, has_alpha, mask: None, palette: color_type == 3, resolution, opacity: 1.0 })
 }

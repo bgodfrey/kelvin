@@ -164,9 +164,6 @@ impl Parser<'_> {
                 }
                 "layer" => textbox.layer = self.closing(Self::parse_board_item_layer)?,
                 "knockout" => {
-                    if span.is_some() {
-                        return Err(self.lx.expecting(expected));
-                    }
                     textbox.knockout = self.parse_bool()?;
                     self.need_right()?;
                 }
@@ -249,6 +246,8 @@ impl Out<'_> {
             self.format_bool("border", textbox.border_enabled);
             textbox.shape.stroke.format(self);
             self.format_bool("knockout", textbox.knockout);
+        } else if textbox.knockout {
+            self.format_bool("knockout", true);
         }
         if textbox.text.is_outline_font() {
             self.format_render_cache(&textbox.text, textbox.text.angle);

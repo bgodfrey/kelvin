@@ -363,6 +363,10 @@ impl Gerbview {
         Some(removed)
     }
 
+    pub fn can_undo_clear(&self) -> bool {
+        self.cleared.is_some()
+    }
+
     fn clear_all(&mut self) {
         self.reload = None;
         self.restored = None;

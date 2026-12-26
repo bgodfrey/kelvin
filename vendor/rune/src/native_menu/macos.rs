@@ -46,12 +46,14 @@ pub(super) struct Native {
     /// Top-level menus it made, in their menu bars.
     tops: Vec<(Retained<NSMenu>, Retained<NSMenuItem>)>,
     targets: Vec<Retained<MenuTarget>>,
+    /// Native items hidden behind one of its own (`MenuItem::instead_of`).
+    hidden: Vec<Retained<NSMenuItem>>,
 }
 impl Native {
     pub(super) fn new() -> Result<Self, MenuError> {
         let mtm = MainThreadMarker::new().ok_or_else(|| MenuError::Backend("menus require the main thread".into()))?;
         if OWNED.with(|owned| owned.replace(true)) { return Err(MenuError::InUse); }
-        Ok(Self { mtm, entries: Vec::new(), subs: Vec::new(), tops: Vec::new(), targets: Vec::new() })
+        Ok(Self { mtm, entries: Vec::new(), subs: Vec::new(), tops: Vec::new(), targets: Vec::new(), hidden: Vec::new() })
     }
     fn clear(&mut self) {
         for (menu, item) in self.entries.drain(..) {
@@ -65,6 +67,8 @@ impl Native {
         // A menu the standard items joined stays for them.
         for (root, top) in self.tops.drain(..) { super::default_macos::remove_top_if_empty(&root, &top); }
         self.targets.clear();
+        // SAFETY: main thread; retained native items.
+        for item in self.hidden.drain(..) { unsafe { item.setHidden(false); } }
         super::default_macos::sync_standard(&NSApplication::sharedApplication(self.mtm));
     }
     pub(super) fn set(&mut self, descriptions: &[Description], sink: Sink) -> Result<(), MenuError> {
@@ -139,6 +143,10 @@ impl Native {
                         Location::Dock => unreachable!(),
                     }
                 };
+                if d.replaces && let Some(native) = d.after.as_deref().and_then(|a| native_index(&menu, a)).and_then(|i| menu.itemAtIndex(i)) {
+                    native.setHidden(true);
+                    self.hidden.push(native);
+                }
                 let anchor = d.after.as_deref().and_then(|a| anchor_index(&menu, a, &placed, &chained).map(|i| (a, i)));
                 if let Some((a, index)) = anchor {
                     menu.insertItem_atIndex(&item, index + 1);
@@ -182,10 +190,14 @@ fn anchor_index(menu: &NSMenu, anchor: &str, placed: &[(&str, Retained<NSMenuIte
     unsafe {
         let index_of = |item: &NSMenuItem| Some(menu.indexOfItem(item)).filter(|&i| i >= 0);
         let find = |list: &[(&str, Retained<NSMenuItem>)]| list.iter().filter(|(a, _)| *a == anchor).find_map(|(_, item)| index_of(item));
-        find(chained).or_else(|| find(placed)).or_else(|| {
-            (0..menu.numberOfItems()).find(|&i| menu.itemAtIndex(i).and_then(|item| item.action()).is_some_and(|a| a.name() == anchor))
-        })
+        find(chained).or_else(|| find(placed)).or_else(|| native_index(menu, anchor))
     }
+}
+
+/// Where the native item with the AppKit action `action` is in `menu`.
+fn native_index(menu: &NSMenu, action: &str) -> Option<isize> {
+    // SAFETY: as `anchor_index`.
+    unsafe { (0..menu.numberOfItems()).find(|&i| menu.itemAtIndex(i).and_then(|item| item.action()).is_some_and(|a| a.name() == action)) }
 }
 impl Drop for Native {
     fn drop(&mut self) {

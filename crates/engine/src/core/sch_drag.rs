@@ -155,7 +155,7 @@ pub(super) fn drag_end_points(commit: &mut Commit, ids: &[Kiid], dx: i64, dy: i6
 }
 
 fn new_line(layer: LineLayer, start: V2, end: V2) -> Line {
-    Line { layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() }
+    Line { endings: Default::default(), layer, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() }
 }
 
 fn mid_point(line: &Line) -> V2 {
