@@ -175,6 +175,17 @@ Nor these, of its schematic API:
 
 Inside an open commit Kelvin shows the client its own new items and sheets; bp.17.3 shows them after the commit.
 
+## Before an order
+
+`contrib/backplane-order/order_check.py` lists what stands between a board and its order: rules, schematic, the fab's limits, the exported Gerbers,
+drill files, parts list and placement file against the saved board, connector pins against the mating boards, and stock. It is a tool for agents
+and a command. Gerbers are compared by what they draw, so settings, number formats and the KiCad that wrote them do not matter.
+
+- Tested with 14 planted mistakes, each found; with one board exported in 14 ways, never taken for another; and with the real order files of six
+  boards, which matched the boards they were made from.
+- Kelvin and bp.17.3 write the same 29 Gerber and drill files for board G, apart from the version. Filling its copper again gives a slightly
+  different result in Kelvin: about 0.7 of 48,000 mm2, nearly all of it two dead ends of 0.14 mm width that bp.17.3 keeps. The rule check is equal.
+
 ## Routing plan
 
 Agents and the host read, propose, change, approve and check the board's routing plan (`kiapi.backplane.plan`, `pcb/plan.rs`
