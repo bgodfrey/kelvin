@@ -133,7 +133,8 @@ def sketch(ask, base, job, report):
 
 
 NARROWED = "below the requested size"
-UNMET = re.compile(rf"NOT matched|{NARROWED}|total copper differs by")
+UNEVEN = re.compile(r"NOT matched|total copper differs by")
+UNMET = re.compile(rf"{UNEVEN.pattern}|{NARROWED}")
 WORSE = {"single_ended_diff_pairs": "not routed as a pair", "uncoupled_diff_pairs": "pair not coupled", "partial_diff_pairs": "pair only partly routed", "member_incomplete_pairs": "a side of the pair is incomplete"}
 
 
@@ -202,6 +203,9 @@ def match(ask, base, routed, job, report):
             groups.append(group)
         if unknown := sorted(set(chip) - seen):
             raise Refused(f"the length inside the chip is given for nets of no group: {', '.join(unknown)}")
+        # what the router said about the lengths of pairs no longer holds once all of them are matched here
+        if {net for net in names if any(fnmatch.fnmatchcase(net, pattern) for pattern in ask.get("pairs", []))} <= seen:
+            report["not_met"] = [line for line in report.get("not_met", []) if not UNEVEN.search(line)]
         report["lengths"] = []
         for group in kicad.call(MATCH, board=kicad.document, groups=groups, report_only=ask.get("report_only", False))["groups"]:
             nets = [{"nets": net["nets"], "before_mm": millimetres(net["before_nm"]), "after_mm": millimetres(net["after_nm"]), "state": net["state"], **({"pair_apart_mm": millimetres(net["pair_apart_nm"])} if int(net["pair_apart_nm"]) else {}), **({"branched": True} if net["branched"] else {})} for net in group["nets"]]

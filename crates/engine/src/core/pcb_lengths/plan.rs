@@ -467,13 +467,25 @@ pub(super) fn plan(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, g
     Ok(best)
 }
 
+fn layers_of(board: &Board, signals: &[Signal]) -> Vec<PcbLayerId> {
+    let own: BTreeSet<i32> = signals.iter().flat_map(|signal| signal.nets.iter().chain(&signal.partners)).copied().collect();
+    let used: BTreeSet<PcbLayerId> = board.tracks.iter().filter_map(|item| match item {
+        BoardTrack::Track(track) if compatible() && own.contains(&track.net) => Some(track.layer),
+        _ => None,
+    }).collect();
+    let signal = signal_stack(board);
+    let mut layers = board.enabled_layers.cu_stack();
+    layers.retain(|layer| signal.contains(layer) || used.contains(layer));
+    layers
+}
+
 fn plan_for(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &Goal, job: &Job) -> Result<Matched, CommandError> {
     let design = BoardDesignSettings::load(inputs.project_file(), board);
     let every: BTreeSet<i32> = (1..board.nets.len() as i32).collect();
     let spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
-    let layers = signal_stack(board);
     let chains = Chains::of(board, &spec);
     let mut signals = signals(board, &spec, &chains, nets, goal.target.is_none() && goal.chip.is_empty() && goal.outer.is_none());
+    let layers = layers_of(board, &signals);
     let mut bare = board.clone();
     bare.zones.retain(|zone| zone.is_rule_area || zone.is_teardrop_area());
     let held = board.group_locked_items();
