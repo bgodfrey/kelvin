@@ -41,7 +41,7 @@ pub fn connect(handle: &AppHandle<State>) {
 }
 
 fn a_dialog_is_open(s: &State) -> bool {
-    let a_window_of_its_own_in_kicad = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.image_converter.is_some();
+    let a_window_of_its_own_in_kicad = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.multiboard.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.image_converter.is_some();
     s.confirm.is_open() || (modal_open(s) && !a_window_of_its_own_in_kicad)
 }
 
@@ -161,6 +161,10 @@ fn ask_about_dialog_edits(s: &mut State) -> Option<&'static str> {
     if s.pcm.is_some() {
         s.close_pcm();
         if s.pcm.is_some() { return Some("The Plugin and Content Manager has changes that are not applied."); }
+    }
+    if s.multiboard.is_some() {
+        s.close_multi_board();
+        if s.multiboard.is_some() { return Some("The multi-board system has unsaved changes."); }
     }
     if s.assign.is_some() {
         s.fp_close();

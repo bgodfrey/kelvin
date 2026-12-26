@@ -363,7 +363,18 @@ Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pc
   where the fork's command compares boxes with assumed heights. `eco --direction push --apply` is refused: the fork's own way writes boards that
   cannot be read; use `ApplyMultiBoardEco` on the open board.
 - The pins of stacked boards are compared along the first board, not along the axes of the system, so a tilted system gives the same answer.
-- Not there yet: both windows.
+- Both windows are one window in the app (`crates/app/src/multiboard`), opened with Tools > Multi-board system, from the start page, from the
+  project's files, from the command line and by `OpenMultiBoardEditor`:
+  - System: the boards with their connectors and the connections between them, a table of the pins that meet, the findings of the check, and the
+    differences to the boards on disk to choose from. The check runs by itself after every edit, beside the window.
+  - 3D assembly: the boards placed by their mates, in the colours of the STEP export. Colliding parts are red. Mates, shapes, collisions and pins
+    are worked out again after every edit, beside the window. `Place the boards of this system` makes an assembly from the direct connections and
+    turns each board so that most of its pins meet.
+  - Net names go only into the board that is open in the app, as one step that can be undone. The fork's window writes the files of the others.
+  - Both have undo and redo, which the fork's windows do not.
+- `OpenMultiBoardEditor` answers with the document as shown and is refused, as in the fork, while another document has unsaved edits. A document
+  with unsaved edits is what `GetMultiBoard`, `ValidateMultiBoard` and `ApplyMultiBoardEco` read, and `EditMultiBoard` does not save over it. A
+  file changed by an agent is loaded again when the window has no unsaved edits, as one step that can be undone.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):

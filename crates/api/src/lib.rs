@@ -7,6 +7,9 @@ pub mod embed;
 pub mod enums;
 pub mod net_classes;
 pub mod nng;
+pub mod multiboard {
+    pub use crate::pcb::multiboard::UnsavedMultiBoard;
+}
 pub mod pcb;
 pub mod plugin;
 mod proto_merge;

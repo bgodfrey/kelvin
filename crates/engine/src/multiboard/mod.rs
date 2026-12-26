@@ -7,6 +7,7 @@ pub mod erc;
 pub mod schematic;
 pub mod solids;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::sexpr::List;
@@ -106,6 +107,12 @@ fn number(value: f64) -> String {
 
 fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
+}
+
+fn unique_keys<'a>(mut keys: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    let repeated = keys.find(|key| key.is_empty() || !seen.insert(*key));
+    repeated.map_or(Ok(()), |key| Err(format!("Missing or duplicate key: {key}")))
 }
 
 fn string_at(list: &List<'_>, index: usize) -> String {

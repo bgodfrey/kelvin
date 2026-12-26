@@ -12,6 +12,7 @@ use rune::render::EffectSite;
 
 use super::MARK;
 use super::preview::PREVIEW_MARK;
+use crate::multiboard::MULTIBOARD_MARK;
 use crate::crash::{Crash, contained};
 use crate::shell::State;
 
@@ -58,6 +59,7 @@ impl Gpu {
 pub struct Viewer3dGpu {
     gpu: Option<Gpu>,
     preview: Option<Gpu>,
+    boards: Option<(Gpu, u64)>,
     camera_moving: bool,
     stopped: Option<(u32, Crash)>,
 }
@@ -69,15 +71,42 @@ impl Viewer3dGpu {
 
     pub fn render(&mut self, f: &mut Frame<'_, State>) {
         self.camera_moving = f.rt.state.viewer3d.moving.is_some();
-        let stopped = self.stopped.take().or_else(|| contained(|| self.render_view(f)).err().map(|crash| (MARK, crash))).or_else(|| contained(|| self.render_preview(f)).err().map(|crash| (PREVIEW_MARK, crash)));
+        let stopped = self.stopped.take().or_else(|| contained(|| self.render_view(f)).err().map(|crash| (MARK, crash))).or_else(|| contained(|| self.render_preview(f)).err().map(|crash| (PREVIEW_MARK, crash))).or_else(|| contained(|| self.render_boards(f)).err().map(|crash| (MULTIBOARD_MARK, crash)));
         let Some((mark, crash)) = stopped else { return };
         if mark == MARK {
             self.gpu = None;
+        } else if mark == MULTIBOARD_MARK {
+            self.boards = None;
         } else {
             self.preview = None;
         }
         f.rt.state.viewer3d.stopped = Some((mark, crash));
         if let Some(wake) = &f.rt.state.waker {
+            wake();
+        }
+    }
+
+    fn render_boards(&mut self, f: &mut Frame<'_, State>) {
+        let Some(rect) = slot_rect(&f.rt.instances, MULTIBOARD_MARK) else {
+            self.boards = None;
+            return;
+        };
+        let (key, scale) = (f.device_key(), f.rt.env.scale);
+        let axes = f.rt.state.theme.c.axes.map(|axis| axis.map(|channel| f32::from(channel) / 255.0));
+        let Some(stage) = f.rt.state.multi_board_stage() else { return };
+        let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+        let labels_move = stage.prepare([size.0 as i32, size.1 as i32], scale);
+        stage.gizmo.set_axis_colors(axes);
+        let Some(scene) = &stage.scene else { return };
+        if self.boards.as_ref().is_none_or(|(gpu, _)| gpu.key != key) {
+            self.boards = Some((Gpu::new(key, f.device), scene.generation));
+        }
+        let (gpu, shown) = self.boards.as_mut().expect("made above");
+        if std::mem::replace(shown, scene.generation) != scene.generation {
+            gpu.canvas.reset_scene();
+        }
+        gpu.canvas.render(f.device, f.queue, f.encoder, &scene.adapter, &scene.lists, &stage.camera, &stage.gizmo, &[], size, stage.moving);
+        if let Some(wake) = f.rt.state.waker.as_ref().filter(|_| labels_move) {
             wake();
         }
     }
@@ -184,6 +213,7 @@ impl Viewer3dGpu {
         let gpu = match site.mark {
             MARK => self.gpu.as_mut(),
             PREVIEW_MARK => self.preview.as_mut(),
+            MULTIBOARD_MARK => self.boards.as_mut().map(|(gpu, _)| gpu),
             _ => return false,
         };
         let Some(gpu) = gpu else { return true };

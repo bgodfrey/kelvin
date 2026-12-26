@@ -18,8 +18,7 @@ use super::{Built, appearance, build, navigation::Navigation};
 use crate::shell::{HEADLESS_OPEN_AT, State};
 
 pub const PREVIEW_MARK: u32 = 0x6B34;
-const TILT: f32 = -0.7;
-const TURN: f32 = 0.6;
+pub(crate) const ISOMETRIC: [f32; 2] = [-0.7, 0.6];
 const FILL: f32 = 0.8;
 
 pub struct Preview3d {
@@ -139,15 +138,19 @@ pub fn slot() -> El {
 }
 
 fn fitted_camera(window: [i32; 2], built: &Built) -> TrackBall {
-    let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     let (center, radius) = match kelvin_render::model3d::pbr::model_bounds(&built.adapter, &built.studio) {
         Some((min, max)) => sphere(min, max),
         None => sphere(built.adapter.board_bounding_box.min, built.adapter.board_bounding_box.max),
     };
+    camera_on(window, center, radius, ISOMETRIC)
+}
+
+pub(crate) fn camera_on(window: [i32; 2], center: [f32; 3], radius: f32, [tilt, turn]: [f32; 2]) -> TrackBall {
+    let mut camera = TrackBall::new(2.0 * RANGE_SCALE_3D);
     camera.set_cur_window_size(window);
     camera.set_board_look_at_pos(center);
-    camera.rotate_x(TILT);
-    camera.rotate_z(TURN);
+    camera.rotate_x(tilt);
+    camera.rotate_z(turn);
     camera.zoom(fit_factor(window, radius));
     camera
 }

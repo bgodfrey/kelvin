@@ -420,6 +420,7 @@ fn footer(s: &State, c: &Colors, width: f32, centred: bool) -> El {
         .child(link(c, Action::OpenJobset, "Jobsets"))
         .child(link(c, Action::ManagerCalculator, "Calculator"))
         .child(link(c, Action::ConvertImage, "Image converter"))
+        .children(kelvin_engine::backplane::compatible().then(|| link(c, Action::ShowMultiBoard, "Multi-board")))
         .child(link(c, Action::PluginContentManager, "Plugins"))
         .child(spacer())
         .children(agents(s, c))

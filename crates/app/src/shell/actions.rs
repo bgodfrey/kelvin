@@ -602,6 +602,7 @@ impl State {
             Action::DrcRuleEditor => self.open_rule_editor(),
             Action::SymbolFieldsTable => self.open_fields_table(),
             Action::ShowSimulator => self.show_simulator(),
+            Action::ShowMultiBoard => self.open_multi_board(),
             Action::SimProbe => tools::start_probe(self),
             Action::SimTune => tools::start_tune(self),
             Action::SimNewTab => self.simulator_analysis_open(true),

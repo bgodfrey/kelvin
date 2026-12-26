@@ -262,6 +262,7 @@ pub const BOARD: &[Menu] = &[
             A("pcbnew.EditorControl.showEeschema"),
             A("common.Control.showProjectManager"),
             A("common.Control.showCalculatorTools"),
+            A(MULTI_BOARD),
             Sep,
             A("pcbnew.DRETool.drcRuleEditor"),
             Sep,
@@ -473,6 +474,7 @@ pub const SCHEMATIC: &[Menu] = &[
             A("eeschema.EditorControl.showPcbNew"),
             A("common.Control.showProjectManager"),
             A("common.Control.showCalculatorTools"),
+            A(MULTI_BOARD),
             Sep,
             A("common.Control.showSymbolEditor"),
             A("eeschema.InteractiveEdit.updateSymbols"),
@@ -952,9 +954,10 @@ const PCB_DESIGN_BLOCK_PANEL: &str = "pcbnew.PcbDesignBlockControl.showDesignBlo
 pub(crate) const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
 
 pub const BUTTON: &str = "menu-bar";
+const MULTI_BOARD: &str = "kelvin.Workspace.multiBoard";
 
 fn shown(s: &State, name: &str) -> bool {
-    split::offered(s, name) && !(EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes) && !(name == PCB_DESIGN_BLOCK_PANEL && !s.ui.advanced.enable_pcb_design_blocks)
+    (name != MULTI_BOARD || kelvin_engine::backplane::compatible()) && split::offered(s, name) && !(EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes) && !(name == PCB_DESIGN_BLOCK_PANEL && !s.ui.advanced.enable_pcb_design_blocks)
 }
 
 fn item_row(s: &State, label: String, target: Target, checked: Option<bool>) -> Row {

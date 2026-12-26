@@ -3,7 +3,7 @@
 use super::State;
 
 pub(crate) fn modal_open(s: &State) -> bool {
-    s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || dialog_open(s)
+    s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.multiboard.is_some() || dialog_open(s)
 }
 
 pub(crate) fn dialog_open(s: &State) -> bool {

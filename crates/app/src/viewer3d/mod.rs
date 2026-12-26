@@ -20,7 +20,7 @@ mod gpu;
 pub mod preview;
 mod raytrace;
 mod stage;
-mod navigation;
+pub(crate) mod navigation;
 mod parts;
 pub use parts::Parts;
 mod stand_ins;
@@ -62,6 +62,7 @@ use kelvin_render::model3d::synth::StandIn;
 use kelvin_render::model3d::{create_scene, dimension_shapes};
 
 use super::keymap::Action;
+use crate::multiboard::MULTIBOARD_MARK;
 use super::{HEADLESS_OPEN_AT, State, View};
 
 pub use gpu::Viewer3dGpu;
@@ -220,6 +221,15 @@ impl Default for Viewer3d {
             stock: stock_models::StockModels::default(),
         }
     }
+}
+
+pub(crate) fn blank_adapter(cfg: Eda3dViewerSettings) -> Result<BoardAdapter, String> {
+    let (board, connectivity) = loaded_board(&Board::default(), None);
+    let mut adapter = BoardAdapter::new(Arc::new(board), Arc::new(connectivity), dimension_shapes, cfg);
+    let visible = adapter.visible_layers();
+    adapter.set_visible_layers(&visible);
+    adapter.init_settings(&|_| Default::default(), &mut Reporter::default()).map_err(|error| error.message)?;
+    Ok(adapter)
 }
 
 fn viewer_settings() -> Eda3dViewerSettings {
@@ -663,10 +673,24 @@ impl State {
         self.show_3d_status();
     }
 
+    pub(crate) fn models_only_settings(&mut self) -> Eda3dViewerSettings {
+        let viewer = &mut self.viewer3d;
+        if !viewer.settings_loaded {
+            viewer.cfg = appearance::load_settings(viewer.look.studio);
+            viewer.settings_loaded = true;
+        }
+        let mut cfg = viewer.cfg.clone();
+        (cfg.render_engine, cfg.render_grid_type, cfg.render_opengl_show_model_bbox) = (0, 0, false);
+        (cfg.render_show_footprints_insert, cfg.render_show_footprints_normal, cfg.render_show_footprints_virtual) = (true, true, true);
+        cfg
+    }
+
     pub fn take_3d_failure(&mut self) -> bool {
         let Some((mark, crash)) = self.viewer3d.stopped.take() else { return false };
         if mark == MARK {
             self.viewer3d.stop_drawing(crash);
+        } else if mark == MULTIBOARD_MARK {
+            self.multi_board_stage_stopped(&crash.message);
         } else {
             self.viewer3d.preview.stop_drawing();
         }

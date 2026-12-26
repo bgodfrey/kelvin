@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use super::{GENERATOR, PinType, VERSION, child_flag, child_number, child_string, number, number_at, quoted, resolve_path, string_at, yes_no};
+use super::{GENERATOR, PinType, VERSION, child_flag, child_number, child_string, number, number_at, quoted, resolve_path, string_at, unique_keys, yes_no};
 use crate::sexpr::{self, List};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,6 +247,27 @@ impl Schematic {
 
     pub fn resolve_path(&self, path: &str) -> PathBuf {
         resolve_path(&self.base_dir, path)
+    }
+
+    pub fn endpoint(&self, module: &str, reference: &str) -> Result<&BoardEntry, String> {
+        self.module(module).and_then(|module| module.entry(reference)).ok_or_else(|| format!("Unknown endpoint {module}.{reference}"))
+    }
+
+    pub fn verify(&self) -> Result<(), String> {
+        unique_keys(self.modules.iter().map(|module| &module.id))?;
+        unique_keys(self.connections.iter().map(|connection| &connection.id))?;
+        for module in &self.modules {
+            unique_keys(module.entries.iter().map(|entry| &entry.reference))?;
+            module.entries.iter().try_for_each(|entry| unique_keys(entry.pins.iter().map(|pin| &pin.number)))?;
+        }
+        for connection in &self.connections {
+            let (from, to) = (self.endpoint(&connection.from_module, &connection.from_entry)?, self.endpoint(&connection.to_module, &connection.to_entry)?);
+            let known = |entry: &BoardEntry, pin: &str| pin.is_empty() || entry.pin(pin).is_some();
+            if !connection.pin_mappings.iter().all(|map| known(from, &map.from_pin) && known(to, &map.to_pin)) {
+                return Err(format!("Dangling pin mapping in {}", connection.id));
+            }
+        }
+        Ok(())
     }
 
     pub fn parse(text: &str) -> Result<Schematic, String> {

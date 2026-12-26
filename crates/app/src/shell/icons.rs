@@ -55,6 +55,7 @@ glyph!(DIMENSION, "kelvin-dimension", r#"<path d="M2.5 3.5V12.5M13.5 3.5V12.5M2.
 glyph!(TEXT, "kelvin-text", r#"<path d="M3.5 4.5V3.5H12.5V4.5M8 3.5V12.5M6.25 12.5H9.75"/>"#);
 glyph!(CAMERA, "kelvin-camera", r#"<path d="M2.5 5.5H5L6 4H10L11 5.5H13.5V12.5H2.5Z"/><circle cx="8" cy="8.75" r="2.25"/>"#);
 glyph!(IMAGE, "kelvin-image", r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11.25L6 8L9 10.75L10.75 9.25L13.5 11.5"/><circle cx="10.25" cy="5.75" r="1"/>"#);
+glyph!(MULTI_BOARD, "kelvin-multi-board", r#"<rect x="2" y="3" width="4.5" height="10" rx="0.75"/><rect x="9.5" y="3" width="4.5" height="10" rx="0.75"/><path d="M6.5 6.5H9.5M6.5 9.5H9.5"/>"#);
 glyph!(PACKAGE, "kelvin-package", r#"<path d="M8 2L13.5 5V11L8 14L2.5 11V5L8 2Z"/><path d="M2.5 5L8 8L13.5 5M8 8V14"/>"#);
 glyph!(ADD, "kelvin-add", r#"<path d="M8 3.5V12.5M3.5 8H12.5"/>"#);
 glyph!(REFRESH, "kelvin-refresh", r#"<path d="M12.5 8A4.5 4.5 0 1 1 11.2 4.8"/><path d="M11.6 2.4V5.2H8.8"/>"#);

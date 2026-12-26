@@ -232,6 +232,7 @@ pub fn activate(s: &mut State, path: &Path) {
                 s.say(Kind::Refusal { near: None }, "Drawing Sheet Editor", format!("Could not start the drawing sheet editor: {error}"));
             }
         }
+        _ if crate::multiboard::is_document(&path) => s.multi_board_open_file(&path),
         _ => launch(&path),
     }
 }

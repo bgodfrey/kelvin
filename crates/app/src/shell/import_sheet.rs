@@ -37,6 +37,7 @@ impl State {
             return;
         };
         match (self.ui.view, extension) {
+            _ if crate::multiboard::is_document(file) => self.multi_board_open_file(file),
             (_, "kicad_pro") => crate::project_manager::open(self, file, false),
             (_, "kicad_pcb" | "kicad_sch") if self.engine.is_none() => crate::project_manager::open(self, file, false),
             (View::Board, "kicad_pcb") => self.ask_open_or_append_board(file),

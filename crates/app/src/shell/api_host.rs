@@ -169,6 +169,7 @@ impl State {
         }
         match request {
             AppRequest::RunAction(name) => self.run_pcb_action(&name),
+            AppRequest::OpenMultiBoard(path) => self.multi_board_open_file(&path),
             AppRequest::MoveItems { ids, client, connection } => {
                 self.set_view(View::Board);
                 self.set_selection(ids.into_iter().collect());
@@ -521,6 +522,7 @@ impl State {
         let (before, mut known_markers) = (engine.revision(), marker_ids(engine));
         let (shown, holds) = (self.editor_view(), crate::embed::holds(self));
         let mut view = shown;
+        let multi_boards = self.multi_board_unsaved();
         let (mut handled, plan_view) = (false, plan::view(self).map_or((false, false), |view| (true, view.busy())));
         while let Some(message) = host.waiting.pop_front() {
             match message {
@@ -578,6 +580,7 @@ impl State {
                     server.set_selection(selected.clone());
                     server.set_holds(holds.clone());
                     server.set_plan_view(plan_view.0, plan_view.1);
+                    server.set_multi_boards(multi_boards.clone());
                     if let Some(view) = view {
                         server.set_view(view);
                     }
@@ -622,6 +625,7 @@ impl State {
         for request in requests {
             self.run_app_request(request);
         }
+        self.multi_board_follow_disk();
         true
     }
 }

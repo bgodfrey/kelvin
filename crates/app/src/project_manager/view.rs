@@ -81,6 +81,7 @@ fn side(s: &State, height: f32) -> El {
         .child(action_row(s, Action::EditDrawingSheet, &glyphs::FILE_TEXT, c))
         .child(action_row(s, Action::ManagerCalculator, &icons::CALCULATOR, c))
         .child(action_row(s, Action::ConvertImage, &icons::IMAGE, c))
+        .children(kelvin_engine::backplane::compatible().then(|| action_row(s, Action::ShowMultiBoard, &icons::MULTI_BOARD, c)))
         .child(action_row(s, Action::PluginContentManager, &icons::PACKAGE, c));
     let recent = if count == 0 {
         col().px(12.0)

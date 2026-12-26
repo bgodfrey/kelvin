@@ -1,8 +1,10 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/multiboard/mb_occt.cpp (RunPartLevelOcctCollisions), on the surfaces
 // of Kelvin's own 3D export: boards have their outline and holes, and parts all their models.
 
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -26,11 +28,26 @@ const TOUCH_MM: f64 = 0.05;
 const CROSSING_MM: f64 = 1e-3;
 const INSIDE_SAMPLES: usize = 8;
 
-struct Solid {
-    reference: String,
+pub struct Piece {
+    pub reference: String,
+    pub triangles: Vec<Triangle>,
+    pub colors: Vec<(usize, [f32; 4])>,
+    min: Point,
+    max: Point,
+}
+
+pub struct BoardShape {
+    pub geometry: PcbGeometry,
+    pub pieces: Vec<Piece>,
+}
+
+pub type Shapes = BTreeMap<PathBuf, Result<Arc<BoardShape>, String>>;
+
+struct Solid<'a> {
+    reference: &'a str,
     is_connector: bool,
     from_box: bool,
-    triangles: Vec<Triangle>,
+    triangles: Cow<'a, [Triangle]>,
     min: Point,
     max: Point,
 }
@@ -66,28 +83,76 @@ fn box_triangles(min: Point, max: Point) -> Vec<Triangle> {
     sides.iter().flat_map(|side| [[side[0], side[1], side[2]], [side[0], side[2], side[3]]]).map(|face| face.map(|corner| corners[corner])).collect()
 }
 
-fn solids(assembly: &Assembly, instance: &str, board: &PcbGeometry, bodies: &[Body]) -> Vec<Solid> {
-    let mut found: HashMap<&str, Vec<Triangle>> = HashMap::new();
-    for body in bodies {
-        let name = if body.label == "Component" { body.name.as_str() } else { "BOARD" };
-        let faces = body.solids.iter().flat_map(|solid| solid_faces(solid, V2::new(0, 0))).flat_map(|face| face.triangles);
-        found.entry(name).or_default().extend(faces.chain(body.parts.iter().flat_map(|part| part.triangles.iter().copied())));
+impl Piece {
+    fn solid(&self, is_connector: bool) -> Solid<'_> {
+        Solid { reference: &self.reference, is_connector, from_box: false, triangles: Cow::Borrowed(&self.triangles), min: self.min, max: self.max }
     }
-    let solid = |reference: &str, is_connector: bool, from_box: bool, triangles: Vec<Triangle>| {
-        let (min, max) = bounds(&triangles);
-        Solid { reference: reference.to_owned(), is_connector, from_box, triangles, min, max }
-    };
-    let mut out: Vec<Solid> = found.remove("BOARD").map(|triangles| solid("BOARD", false, false, triangles)).into_iter().collect();
-    for part in &board.components {
-        let modelled = found.remove(part.reference.as_str());
-        if let Some(triangles) = modelled {
-            out.push(solid(&part.reference, part.is_connector, false, triangles));
-        } else if part.is_fitted {
-            let (min, max) = part_box(assembly, instance, board, part);
-            out.push(solid(&part.reference, part.is_connector, true, box_triangles(min, max)));
+}
+
+impl BoardShape {
+    fn load(pcb: &Path) -> Result<BoardShape, String> {
+        let geometry = pcb_geometry(pcb).ok_or_else(String::new)?;
+        let (bodies, _) = board_bodies(pcb, Export3dFormat::Glb)?;
+        let mut found: BTreeMap<&str, Piece> = BTreeMap::new();
+        for body in &bodies {
+            let name = if body.label == "Component" { body.name.as_str() } else { "BOARD" };
+            let blank = || Piece { reference: name.to_owned(), triangles: Vec::new(), colors: Vec::new(), min: [0.0; 3], max: [0.0; 3] };
+            let piece = found.entry(name).or_insert_with(blank);
+            if !body.solids.is_empty() {
+                piece.colors.push((piece.triangles.len(), body.material.color));
+                piece.triangles.extend(body.solids.iter().flat_map(|solid| solid_faces(solid, V2::new(0, 0))).flat_map(|face| face.triangles));
+            }
+            for part in &body.parts {
+                piece.colors.push((piece.triangles.len(), part.material.color));
+                piece.triangles.extend_from_slice(&part.triangles);
+            }
+        }
+        let mut pieces: Vec<Piece> = found.into_values().collect();
+        for piece in &mut pieces {
+            (piece.min, piece.max) = bounds(&piece.triangles);
+        }
+        Ok(BoardShape { geometry, pieces })
+    }
+
+    fn piece(&self, reference: &str) -> Option<&Piece> {
+        self.pieces.iter().find(|piece| piece.reference == reference)
+    }
+
+    fn solids(&self, assembly: &Assembly, instance: &str) -> Vec<Solid<'_>> {
+        let mut out: Vec<Solid> = self.piece("BOARD").map(|piece| piece.solid(false)).into_iter().collect();
+        let mut taken = HashSet::from(["BOARD"]);
+        for part in &self.geometry.components {
+            let modelled = self.piece(&part.reference).filter(|piece| !taken.contains(piece.reference.as_str()));
+            if let Some(piece) = modelled {
+                taken.insert(&piece.reference);
+                out.push(piece.solid(part.is_connector));
+            } else if part.is_fitted {
+                let (min, max) = part_box(assembly, instance, &self.geometry, part);
+                out.push(Solid { reference: &part.reference, is_connector: part.is_connector, from_box: true, triangles: Cow::Owned(box_triangles(min, max)), min, max });
+            }
+        }
+        out
+    }
+
+    pub fn boxes(&self, assembly: &Assembly, instance: &str) -> Vec<(String, Vec<Triangle>)> {
+        let boxed = self.solids(assembly, instance).into_iter().filter(|solid| solid.from_box);
+        boxed.map(|solid| (solid.reference.to_owned(), solid.triangles.into_owned())).collect()
+    }
+}
+
+pub fn load_shapes(assembly: &Assembly, known: &Shapes) -> Shapes {
+    let mut shapes = Shapes::new();
+    for instance in &assembly.instances {
+        let pcb = assembly.resolve_path(&instance.pcb_path);
+        if !shapes.contains_key(&pcb) {
+            let shape = match known.get(&pcb) {
+                Some(Ok(shape)) => Ok(shape.clone()),
+                _ => BoardShape::load(&pcb).map(Arc::new),
+            };
+            shapes.insert(pcb, shape);
         }
     }
-    out
+    shapes
 }
 
 fn relative(point: Point, of: &Transform, by: &Transform) -> Point {
@@ -168,12 +233,15 @@ fn depth(a: &Solid, b: &Solid, poses: (&Transform, &Transform)) -> Option<f64> {
 }
 
 pub fn solid_collisions(assembly: &Assembly) -> Result<Vec<Collision>, String> {
+    collisions_of(assembly, &load_shapes(assembly, &Shapes::new()))
+}
+
+pub fn collisions_of(assembly: &Assembly, shapes: &Shapes) -> Result<Vec<Collision>, String> {
     let mut boards = Vec::new();
     for instance in &assembly.instances {
-        let pcb = assembly.resolve_path(&instance.pcb_path);
-        let geometry = pcb_geometry(&pcb).ok_or_else(|| format!("Collision check incomplete for {}", instance.id))?;
-        let (bodies, _) = board_bodies(&pcb, Export3dFormat::Glb).map_err(|error| format!("Collision check incomplete for {}: {error}", instance.id))?;
-        boards.push((instance, solids(assembly, &instance.id, &geometry, &bodies)));
+        let shape = shapes.get(&assembly.resolve_path(&instance.pcb_path)).map_or(Err(""), |shape| shape.as_deref().map_err(String::as_str));
+        let incomplete = |error: &str| format!("Collision check incomplete for {}{}{error}", instance.id, if error.is_empty() { "" } else { ": " });
+        boards.push((instance, shape.map_err(incomplete)?.solids(assembly, &instance.id)));
     }
     let mut pairs = Vec::new();
     for (index, (first, parts)) in boards.iter().enumerate() {
@@ -182,15 +250,15 @@ pub fn solid_collisions(assembly: &Assembly) -> Result<Vec<Collision>, String> {
                 let corners = box_corners(other.min, other.max).map(|corner| relative(corner, &second.transform, &first.transform));
                 let around = bounds(&[[corners[0], corners[1], corners[2]], [corners[3], corners[4], corners[5]], [corners[6], corners[7], corners[0]]]);
                 let near = parts.iter().filter(|part| overlap((part.min, part.max), around).is_some());
-                let free = near.filter(|part| !(part.is_connector && other.is_connector && engaged(assembly, (&first.id, &part.reference), (&second.id, &other.reference))));
+                let free = near.filter(|part| !(part.is_connector && other.is_connector && engaged(assembly, (&first.id, part.reference), (&second.id, other.reference))));
                 pairs.extend(free.map(|part| (*first, part, *second, other)));
             }
         }
     }
     let found: Vec<Option<Collision>> = pairs.par_iter().map(|(first, part, second, other)| {
         depth(part, other, (&first.transform, &second.transform)).map(|depth| Collision {
-            first: (first.id.clone(), part.reference.clone()),
-            second: (second.id.clone(), other.reference.clone()),
+            first: (first.id.clone(), part.reference.to_owned()),
+            second: (second.id.clone(), other.reference.to_owned()),
             clearance_mm: -depth,
             from_box: part.from_box || other.from_box,
         })

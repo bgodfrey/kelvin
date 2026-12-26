@@ -688,6 +688,7 @@ pub struct Engine {
 pub enum AppRequest {
     MoveItems { ids: Vec<Kiid>, client: String, connection: u64 },
     RunAction(String),
+    OpenMultiBoard(PathBuf),
 }
 
 pub struct Early<'a> {

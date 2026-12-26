@@ -142,6 +142,12 @@ impl ApiServer {
         }
     }
 
+    pub fn set_multi_boards(&mut self, unsaved: Vec<crate::multiboard::UnsavedMultiBoard>) {
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.set_multi_boards(unsaved);
+        }
+    }
+
     pub fn set_plan_view(&mut self, shown: bool, busy: bool) {
         if let Some(pcb) = self.pcb.as_mut() {
             pcb.set_plan_view(shown, busy);

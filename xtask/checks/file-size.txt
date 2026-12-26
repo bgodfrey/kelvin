@@ -1,9 +1,9 @@
-crates/app/src/shell/keymap.rs	1440
-crates/app/src/shell/mod.rs	1695
+crates/app/src/shell/keymap.rs	1442
+crates/app/src/shell/mod.rs	1703
 crates/app/src/shell/palette/form.rs	1539
 crates/app/src/shell/palette/menu.rs	1225
-crates/app/src/shell/palette/menubar.rs	1037
-crates/app/src/shell/scene_table.rs	2082
+crates/app/src/shell/palette/menubar.rs	1040
+crates/app/src/shell/scene_table.rs	2090
 crates/app/src/shell/tools/draw.rs	1028
 crates/app/src/shell/tools/mod.rs	1290
 crates/app/src/shell/tools/sheet_draw.rs	1332

@@ -1,16 +1,15 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_pcb_multiboard.cpp.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::atomic_file;
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{AppRequest, Engine};
 use kelvin_engine::multiboard::assembly::{assembly_interferences, mated_pin_alignment, resolve_connector_mates, Assembly};
 use kelvin_engine::multiboard::solids::solid_collisions;
 use kelvin_engine::multiboard::discovery::{auto_map_entry_pins, discover_child_module};
-use kelvin_engine::multiboard::eco::{actions_json, apply_import, import_eco, push_eco, EcoAction};
+use kelvin_engine::multiboard::eco::{actions_json, apply_import, import_eco, pad_nets, push_eco, EcoAction};
 use kelvin_engine::multiboard::erc::{accept_net_names, cross_board_erc, reverse_connection_pinout, swap_connection_pins, system_bom, system_netlist};
-use kelvin_engine::multiboard::schematic::{BoardEntry, Schematic};
+use kelvin_engine::multiboard::schematic::Schematic;
 use kelvin_engine::same_file::same_file_on_disk;
 
 use super::commit::staged_footprint;
@@ -22,13 +21,14 @@ use crate::server::{bad_request, run, status, ApiResult};
 
 type Checked<T> = Result<T, String>;
 
-fn check(valid: bool, error: impl Into<String>) -> Checked<()> {
-    if valid { Ok(()) } else { Err(error.into()) }
+#[derive(Clone, Debug)]
+pub struct UnsavedMultiBoard {
+    pub path: PathBuf,
+    pub source: String,
 }
 
-fn unique_keys<'a>(keys: impl Iterator<Item = &'a String>) -> Checked<()> {
-    let mut seen = HashSet::new();
-    keys.into_iter().try_for_each(|key| check(!key.is_empty() && seen.insert(key), format!("Missing or duplicate key: {key}")))
+fn check(valid: bool, error: impl Into<String>) -> Checked<()> {
+    if valid { Ok(()) } else { Err(error.into()) }
 }
 
 fn change<T: Clone>(records: &mut Vec<T>, edit: &mb::Edit, parsed: &[T], key: fn(&T) -> &String) -> Checked<()> {
@@ -49,16 +49,12 @@ fn change<T: Clone>(records: &mut Vec<T>, edit: &mb::Edit, parsed: &[T], key: fn
     Ok(())
 }
 
-fn entry<'a>(schematic: &'a Schematic, module: &str, reference: &str) -> Checked<&'a BoardEntry> {
-    schematic.module(module).and_then(|module| module.entry(reference)).ok_or_else(|| format!("Unknown endpoint {module}.{reference}"))
-}
-
 trait Document: Sized {
     fn parse(text: &str) -> Checked<Self>;
     fn load(path: &Path) -> Checked<Self>;
     fn to_sexpr(&self) -> String;
     fn set_base(&mut self, folder: &Path);
-    fn verify(&self) -> Checked<()>;
+    fn verified(&self) -> Checked<()>;
     fn edit(&mut self, edit: &mb::Edit) -> Checked<()>;
     fn validate(&mut self, min_clearance_mm: f64, out: &mut mb::MultiBoardResponse) -> Checked<()>;
     fn manifest(&self) -> String;
@@ -81,20 +77,8 @@ impl Document for Schematic {
         self.base_dir = folder.to_path_buf();
     }
 
-    fn verify(&self) -> Checked<()> {
-        unique_keys(self.modules.iter().map(|module| &module.id))?;
-        unique_keys(self.connections.iter().map(|connection| &connection.id))?;
-        for module in &self.modules {
-            unique_keys(module.entries.iter().map(|entry| &entry.reference))?;
-            module.entries.iter().try_for_each(|entry| unique_keys(entry.pins.iter().map(|pin| &pin.number)))?;
-        }
-        for connection in &self.connections {
-            let (from, to) = (entry(self, &connection.from_module, &connection.from_entry)?, entry(self, &connection.to_module, &connection.to_entry)?);
-            let known = |entry: &BoardEntry, pin: &str| pin.is_empty() || entry.pin(pin).is_some();
-            let whole = connection.pin_mappings.iter().all(|map| known(from, &map.from_pin) && known(to, &map.to_pin));
-            check(whole, format!("Dangling pin mapping in {}", connection.id))?;
-        }
-        Ok(())
+    fn verified(&self) -> Checked<()> {
+        self.verify()
     }
 
     fn edit(&mut self, edit: &mb::Edit) -> Checked<()> {
@@ -117,7 +101,7 @@ impl Document for Schematic {
                     return check(accept_net_names(connection, &edit.record.split_whitespace().collect::<Vec<_>>()), "Unknown from-pin to accept");
                 }
                 let ends = connection.clone();
-                let maps = auto_map_entry_pins(entry(self, &ends.from_module, &ends.from_entry)?, entry(self, &ends.to_module, &ends.to_entry)?);
+                let maps = auto_map_entry_pins(self.endpoint(&ends.from_module, &ends.from_entry)?, self.endpoint(&ends.to_module, &ends.to_entry)?);
                 self.connection_mut(&edit.id).ok_or("Unknown connection")?.pin_mappings = maps;
                 return Ok(());
             }
@@ -178,16 +162,13 @@ impl Document for Assembly {
         self.base_dir = folder.to_path_buf();
     }
 
-    fn verify(&self) -> Checked<()> {
-        unique_keys(self.instances.iter().map(|instance| &instance.id))?;
-        unique_keys(self.mates.iter().map(|mate| &mate.id))?;
-        let whole = |mate: &&kelvin_engine::multiboard::assembly::Mate| self.instance(&mate.from_instance).is_none() || self.instance(&mate.to_instance).is_none();
-        self.mates.iter().find(whole).map_or(Ok(()), |mate| Err(format!("Dangling mate: {}", mate.id)))
+    fn verified(&self) -> Checked<()> {
+        self.verify()
     }
 
     fn edit(&mut self, edit: &mb::Edit) -> Checked<()> {
         if edit.action == "resolve" {
-            self.verify()?;
+            self.verified()?;
             return resolve_connector_mates(self);
         }
         let parsed = Assembly::parse(&format!("(kicad_mbasm {})", edit.record))?;
@@ -247,7 +228,7 @@ fn edited<D: Document>(path: &Path, request: &mb::EditMultiBoard) -> Checked<mb:
         check(request.expected_source == D::load(path)?.to_sexpr(), "Multi-board document has changed")?;
     }
     request.edits.iter().try_for_each(|edit| document.edit(edit))?;
-    document.verify()?;
+    document.verified()?;
     if request.save {
         atomic_file::write_text(path, &document.to_sexpr()).map_err(|error| error.to_string())?;
     }
@@ -279,39 +260,27 @@ fn selected_actions(request: &mb::ApplyMultiBoardEco, schematic: &Schematic) -> 
 }
 
 impl PcbHandler {
+    pub fn set_multi_boards(&mut self, unsaved: Vec<UnsavedMultiBoard>) {
+        self.multi_boards = unsaved;
+    }
+
+    fn source_of(&self, path: &Path, source: String) -> String {
+        let shown = self.multi_boards.iter().find(|open| same_file_on_disk(&open.path, path)).filter(|_| source.is_empty());
+        shown.map_or(source, |open| open.source.clone())
+    }
+
     fn push_to_pads(&mut self, engine: &mut Engine, connection: u64, client: &str, schematic: &Schematic, actions: &[EcoAction]) -> Result<(), ApiResponseStatus> {
         if self.commits.any_active() {
             return Err(bad_request("Editor is busy"));
         }
-        schematic.verify().map_err(bad_request)?;
         let (path, live) = board(engine)?;
-        let mut nets = live.nets.clone();
-        let mut footprints = Vec::new();
-        for action in actions {
-            let module = schematic.module(&action.module_id).filter(|module| same_file_on_disk(&schematic.resolve_path(&module.pcb_path), path));
-            module.ok_or_else(|| bad_request("Target the open child PCB for every selected action"))?;
-            let found = live.footprints.iter().find(|footprint| footprint.reference() == action.entry && !footprint.locked);
-            let footprint = found.ok_or_else(|| bad_request("Missing or locked connector"))?;
-            let known = nets.iter().position(|net| *net == action.new_value);
-            let net = known.unwrap_or_else(|| {
-                nets.push(action.new_value.clone());
-                nets.len() - 1
-            });
-            let pads: Vec<_> = footprint.pads.iter().filter(|pad| pad.number == action.pin).collect();
-            let as_expected = |net: &str| action.old_value == if net.is_empty() { "(unconnected)" } else { net };
-            if pads.is_empty() {
-                return Err(bad_request(format!("Missing pad: {}", action.target())));
-            }
-            if pads.iter().any(|pad| !as_expected(live.net_name(pad.net))) {
-                return Err(bad_request(format!("Locked or changed pad: {}", action.target())));
-            }
-            footprints.push((footprint.clone(), &action.pin, net as i32));
-        }
+        let changed = pad_nets(schematic, actions, path, live).map_err(bad_request)?;
+        let footprints: Vec<_> = changed.pads.into_iter().filter_map(|(id, pin, net)| Some((live.footprints.iter().find(|footprint| footprint.uuid == id)?.clone(), pin, net))).collect();
         let pending = self.commits.current(connection, client);
         for (footprint, pin, net) in footprints {
-            staged_footprint(pending, &footprint).pads.iter_mut().filter(|pad| pad.number == *pin).for_each(|pad| pad.net = net);
+            staged_footprint(pending, &footprint).pads.iter_mut().filter(|pad| pad.number == pin).for_each(|pad| pad.net = net);
         }
-        pending.nets = Some(nets);
+        pending.nets = Some(changed.nets);
         self.commits.push(engine, connection, client, "Multi-board connector ECO")
     }
 
@@ -319,7 +288,7 @@ impl PcbHandler {
         validate_document(engine, request.board.as_ref())?;
         let (path, is_schematic) = document_path(&request.path).map_err(bad_request)?;
         check(is_schematic, "ECO requires a multi-board schematic").map_err(bad_request)?;
-        let mut schematic: Schematic = open(&path, &request.source).map_err(bad_request)?;
+        let mut schematic: Schematic = open(&path, &self.source_of(&path, request.source.clone())).map_err(bad_request)?;
         let actions = selected_actions(request, &schematic).map_err(bad_request)?;
         if request.push_to_board {
             self.push_to_pads(engine, connection, client, &schematic, &actions)?;
@@ -334,27 +303,43 @@ impl PcbHandler {
             "GetMultiBoard" => run(request, |_, request: mb::GetMultiBoard| {
                 validate_document(engine, request.board.as_ref())?;
                 let (path, is_schematic) = document_path(&request.path).map_err(bad_request)?;
-                let out = mb::MultiBoardResponse::default();
-                let read = if is_schematic { open::<Schematic>(&path, "").map(|document| answer(&document, out)) } else { open::<Assembly>(&path, "").map(|document| answer(&document, out)) };
+                let (source, out) = (self.source_of(&path, String::new()), mb::MultiBoardResponse::default());
+                let read = if is_schematic { open::<Schematic>(&path, &source).map(|document| answer(&document, out)) } else { open::<Assembly>(&path, &source).map(|document| answer(&document, out)) };
                 read.map_err(bad_request)
             }),
-            "EditMultiBoard" => run(request, |_, request: mb::EditMultiBoard| {
+            "EditMultiBoard" => run(request, |_, mut request: mb::EditMultiBoard| {
                 validate_document(engine, request.board.as_ref())?;
                 let (path, is_schematic) = document_path(&request.path).map_err(bad_request)?;
                 if request.save && self.commits.any_active() {
                     return Err(bad_request("Editor is busy"));
                 }
+                if request.save && self.multi_boards.iter().any(|open| same_file_on_disk(&open.path, &path)) {
+                    return Err(bad_request("Editor contains unsaved changes"));
+                }
+                request.source = self.source_of(&path, request.source);
                 if is_schematic { edited::<Schematic>(&path, &request) } else { edited::<Assembly>(&path, &request) }.map_err(bad_request)
             }),
-            "ValidateMultiBoard" => run(request, |_, request: mb::ValidateMultiBoard| {
+            "ValidateMultiBoard" => run(request, |_, mut request: mb::ValidateMultiBoard| {
                 validate_document(engine, request.board.as_ref())?;
                 let (path, is_schematic) = document_path(&request.path).map_err(bad_request)?;
+                request.source = self.source_of(&path, request.source);
                 if is_schematic { validated::<Schematic>(&path, &request) } else { validated::<Assembly>(&path, &request) }.map_err(bad_request)
             }),
             "ApplyMultiBoardEco" => run(request, |client, request| self.apply_multi_board_eco(engine, connection, client, &request)),
             "OpenMultiBoardEditor" => run(request, |_, request: mb::OpenMultiBoardEditor| -> Result<mb::MultiBoardResponse, _> {
                 validate_document(engine, request.board.as_ref())?;
-                Err(status(ApiStatusCode::AsUnimplemented, "OpenMultiBoardEditor is not available in headless mode"))
+                if !engine.app_hosted() {
+                    return Err(status(ApiStatusCode::AsUnimplemented, "OpenMultiBoardEditor is not available in headless mode"));
+                }
+                let (path, is_schematic) = document_path(&request.path).map_err(bad_request)?;
+                if self.multi_boards.iter().any(|open| !same_file_on_disk(&open.path, &path)) {
+                    return Err(bad_request("Editor contains unsaved changes"));
+                }
+                let (source, out) = (self.source_of(&path, String::new()), mb::MultiBoardResponse::default());
+                let shown = if is_schematic { open::<Schematic>(&path, &source).map(|document| answer(&document, out)) } else { open::<Assembly>(&path, &source).map(|document| answer(&document, out)) };
+                let shown = shown.map_err(bad_request)?;
+                engine.post_app_request(AppRequest::OpenMultiBoard(path));
+                Ok(shown)
             }),
             _ => return None,
         })

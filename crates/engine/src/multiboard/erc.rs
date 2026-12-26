@@ -8,13 +8,14 @@ use super::discovery::{child_source_hash, pcb_geometry};
 use super::schematic::{BoardEntry, Connection, ConnectionType, Module, PinMapping, Schematic};
 use super::{PinType, classify_net, is_unconnected_net, normalize_net};
 
-struct Violation {
-    severity: &'static str,
-    code: &'static str,
-    connection: String,
-    from: [String; 3],
-    to: [String; 3],
-    message: String,
+#[derive(Debug, Clone, PartialEq)]
+pub struct Violation {
+    pub severity: &'static str,
+    pub code: &'static str,
+    pub connection: String,
+    pub from: [String; 3],
+    pub to: [String; 3],
+    pub message: String,
 }
 
 pub(super) fn is_directional_pair(a: &str, b: &str) -> bool {
@@ -172,7 +173,7 @@ fn fill_mapped_nets(schematic: &mut Schematic) {
     }
 }
 
-pub fn cross_board_erc(schematic: &mut Schematic) -> String {
+pub fn violations(schematic: &mut Schematic) -> Vec<Violation> {
     fill_mapped_nets(schematic);
     let mut violations: Vec<Violation> = schematic.modules.iter().filter_map(|module| stale(schematic, module)).collect();
     for connection in &schematic.connections {
@@ -188,6 +189,11 @@ pub fn cross_board_erc(schematic: &mut Schematic) -> String {
         violations.extend(connection.pin_mappings.iter().filter_map(|map| checked.pin(map)));
         violations.extend(checked.unmapped());
     }
+    violations
+}
+
+pub fn cross_board_erc(schematic: &mut Schematic) -> String {
+    let violations = violations(schematic);
     let count = |severity: &str| violations.iter().filter(|violation| violation.severity == severity).count();
     let list = violations.iter().map(|violation| {
         json!({

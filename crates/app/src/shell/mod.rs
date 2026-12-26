@@ -531,6 +531,7 @@ pub struct State {
     Tab pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     Tab pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     Tab pub simulator: Option<Box<crate::simulator::Simulator>>,
+    Tab pub multiboard: Option<Box<crate::multiboard::MultiBoard>>,
     Tab pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     Tab pub footprint_viewer: Option<Box<crate::footprint_viewer::Viewer>>,
     Tab pub symbol_viewer: Option<Box<crate::symbol_viewer::Viewer>>,
@@ -649,6 +650,11 @@ pub fn init() -> State {
         }
         return s;
     };
+    if crate::multiboard::is_document(&path) {
+        crate::project_manager::launch(&mut s);
+        s.multi_board_open_file(&path);
+        return s;
+    }
     if path.extension().is_some_and(|extension| extension == "kicad_wks") {
         if let Err(message) = drawing_sheet_editor::open(&mut s, &path) {
             s.opening = Opening::Failed { path, message };
@@ -850,6 +856,7 @@ impl State {
             lib_links: None,
             lib_fields: None,
             simulator: None,
+            multiboard: None,
             assign: None,
             footprint_viewer: None,
             symbol_viewer: None,
@@ -1410,7 +1417,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         history::close(s);
         return true;
     }
-    if viewer3d::switcher::on_key(s, ev, tx) || crate::simulator::keys::full_view(s, ev, tx) || attach::show::on_key(s, ev, tx) {
+    if crate::multiboard::key(s, ev, tx) || viewer3d::switcher::on_key(s, ev, tx) || crate::simulator::keys::full_view(s, ev, tx) || attach::show::on_key(s, ev, tx) {
         return true;
     }
     if let Some(calculator) = s.calculator.as_mut() {
@@ -1512,7 +1519,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | workspace::poll(s, now) | tour::poll(s, now, tx);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
-    let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
+    let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.multi_board_poll() | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | plan::panel::poll(s, now, tx) | crate::embed::poll(s, now, tx) | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
@@ -1662,6 +1669,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
+        .children(s.multiboard.as_ref().map(|open| crate::multiboard::view(s, open, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.generators_dialog.as_ref().map(|p| crate::generators_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.database_settings.as_ref().map(|p| crate::database_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))

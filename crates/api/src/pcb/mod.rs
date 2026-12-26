@@ -12,7 +12,7 @@ mod item_settings;
 mod match_lengths;
 pub(crate) mod items;
 mod move_items;
-mod multiboard;
+pub(crate) mod multiboard;
 mod openems;
 mod optimize_tracks;
 mod plan;
@@ -74,6 +74,7 @@ pub struct PcbHandler {
     pub(crate) save_gate: Option<SaveGate>,
     pub(crate) keep_reverted: bool,
     pub(crate) reverted: Option<Engine>,
+    multi_boards: Vec<multiboard::UnsavedMultiBoard>,
 }
 
 fn board(engine: &Engine) -> Result<(&Path, &Board), ApiResponseStatus> {
@@ -86,7 +87,7 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), rules_read: BTreeMap::new(), session: session::Session::default(), plan_routing: route_plan::PlanRouting::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), rules_read: BTreeMap::new(), session: session::Session::default(), plan_routing: route_plan::PlanRouting::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None, multi_boards: Vec::new() }
     }
 
     pub(crate) fn document(&self, engine: &Engine) -> Result<ct::DocumentSpecifier, ApiResponseStatus> {

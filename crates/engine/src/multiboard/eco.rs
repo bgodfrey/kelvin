@@ -1,12 +1,16 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/multiboard/mb_eco.cpp.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde_json::json;
 
 use super::discovery::discover_child_module;
 use super::erc::{dump, is_directional_pair};
 use super::schematic::{BoardEntry, Module, Schematic};
+use crate::kiid::Kiid;
+use crate::pcb::board::Board;
+use crate::same_file::same_file_on_disk;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Change {
@@ -46,10 +50,14 @@ pub struct EcoAction {
     pub pin: String,
     pub old_value: String,
     pub new_value: String,
-    description: String,
+    pub description: String,
 }
 
 impl EcoAction {
+    pub fn category(&self) -> &'static str {
+        self.change.category()
+    }
+
     pub fn target(&self) -> String {
         match (self.entry.is_empty(), self.pin.is_empty()) {
             (true, _) => self.module_id.clone(),
@@ -160,6 +168,37 @@ pub fn push_eco(schematic: &Schematic) -> Vec<EcoAction> {
     actions
 }
 
+pub struct PadNets {
+    pub nets: Vec<String>,
+    pub pads: Vec<(Kiid, String, i32)>,
+}
+
+pub fn pad_nets(schematic: &Schematic, actions: &[EcoAction], path: &Path, board: &Board) -> Result<PadNets, String> {
+    schematic.verify()?;
+    let mut nets = board.nets.clone();
+    let mut changed = Vec::new();
+    for action in actions {
+        let module = schematic.module(&action.module_id).filter(|module| same_file_on_disk(&schematic.resolve_path(&module.pcb_path), path));
+        module.ok_or("Target the open child PCB for every selected action")?;
+        let found = board.footprints.iter().find(|footprint| footprint.reference() == action.entry && !footprint.locked);
+        let footprint = found.ok_or("Missing or locked connector")?;
+        let known = nets.iter().position(|net| *net == action.new_value);
+        let net = known.unwrap_or_else(|| {
+            nets.push(action.new_value.clone());
+            nets.len() - 1
+        });
+        let mut pads = footprint.pads.iter().filter(|pad| pad.number == action.pin).peekable();
+        if pads.peek().is_none() {
+            return Err(format!("Missing pad: {}", action.target()));
+        }
+        if pads.any(|pad| or_unconnected(board.net_name(pad.net)) != action.old_value) {
+            return Err(format!("Locked or changed pad: {}", action.target()));
+        }
+        changed.push((footprint.uuid, action.pin.clone(), net as i32));
+    }
+    Ok(PadNets { nets, pads: changed })
+}
+
 fn sync_pin(schematic: &mut Schematic, action: &EcoAction, live: &Module) -> bool {
     let Some(found) = live.entry(&action.entry).and_then(|entry| entry.pin(&action.pin)) else { return false };
     let Some(entry) = schematic.module_mut(&action.module_id).and_then(|module| module.entry_mut(&action.entry)) else { return false };
@@ -217,7 +256,7 @@ pub fn actions_json(actions: &[EcoAction]) -> String {
     let list = actions.iter().map(|action| {
         let push = matches!(action.change, Change::PushSwap | Change::PushNet);
         json!({
-            "id": action.id, "enabled": true, "direction": if push { "update_child_board" } else { "import_from_child" }, "category": action.change.category(),
+            "id": action.id, "enabled": true, "direction": if push { "update_child_board" } else { "import_from_child" }, "category": action.category(),
             "module": action.module_id, "target": action.target(), "old_value": action.old_value, "new_value": action.new_value, "description": action.description,
         })
     });

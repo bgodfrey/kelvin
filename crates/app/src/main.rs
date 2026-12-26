@@ -58,6 +58,7 @@ mod tour_window_tests;
 mod interactive_bench;
 mod kelvin_json;
 mod simulator;
+mod multiboard;
 mod connect_agents;
 mod first_run;
 mod ai_switch;

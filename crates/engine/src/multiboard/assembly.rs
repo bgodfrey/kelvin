@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::discovery::{Component, PcbGeometry, discover_child_module, on_board, pcb_geometry};
 use super::schematic::{BoardEntry, Module, Schematic, optional};
-use super::{GENERATOR, VERSION, child_flag, child_number, child_string, number, quoted, resolve_path, string_at, yes_no};
+use super::{GENERATOR, VERSION, child_flag, child_number, child_string, number, quoted, resolve_path, string_at, unique_keys, yes_no};
 use crate::geom::xyz::dot;
 use crate::sexpr::{self, List};
 
@@ -55,6 +55,7 @@ pub struct Assembly {
     pub mates: Vec<Mate>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Collision {
     pub first: (String, String),
     pub second: (String, String),
@@ -110,6 +111,13 @@ impl Assembly {
 
     pub fn resolve_path(&self, path: &str) -> PathBuf {
         resolve_path(&self.base_dir, path)
+    }
+
+    pub fn verify(&self) -> Result<(), String> {
+        unique_keys(self.instances.iter().map(|instance| &instance.id))?;
+        unique_keys(self.mates.iter().map(|mate| &mate.id))?;
+        let dangling = |mate: &&Mate| self.instance(&mate.from_instance).is_none() || self.instance(&mate.to_instance).is_none();
+        self.mates.iter().find(dangling).map_or(Ok(()), |mate| Err(format!("Dangling mate: {}", mate.id)))
     }
 
     pub fn parse(text: &str) -> Result<Assembly, String> {
@@ -189,7 +197,7 @@ pub(super) fn rotate_xyz(point: [f64; 3], degrees: [f64; 3]) -> [f64; 3] {
     [cz * y[0] - sz * y[1], sz * y[0] + cz * y[1], y[2]]
 }
 
-pub(super) fn transform_point(point: [f64; 3], transform: &Transform) -> [f64; 3] {
+pub fn transform_point(point: [f64; 3], transform: &Transform) -> [f64; 3] {
     let turned = rotate_xyz(point, transform.rotation_deg);
     [0, 1, 2].map(|axis| turned[axis] + transform.translation_mm[axis])
 }
@@ -255,6 +263,10 @@ fn mated_sideways(mate: &Mate, parent: &Transform, from: (&Module, &BoardEntry),
 
 pub fn resolve_connector_mates(assembly: &mut Assembly) -> Result<(), String> {
     let boards = assembly.boards();
+    resolve_on(assembly, &boards)
+}
+
+fn resolve_on(assembly: &mut Assembly, boards: &HashMap<String, Module>) -> Result<(), String> {
     let find = |instance: &str, connector: &str| boards.get(instance).and_then(|board| Some((board, board.entry(connector)?)));
     let mut placed: HashSet<String> = assembly.instances.iter().filter(|instance| instance.fixed).map(|instance| instance.id.clone()).collect();
     if placed.is_empty() {
@@ -382,8 +394,35 @@ fn sideways_errors(from: (&Transform, &Facing), to: (&Transform, &Facing), pads:
     }).collect()
 }
 
-pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Alignment> {
+pub fn line_up_pins(schematic: &Schematic, assembly: &mut Assembly, mates: &[String]) -> Result<(), String> {
     let boards = assembly.boards();
+    for id in mates {
+        let Some(at) = assembly.mates.iter().position(|mate| mate.id == *id) else { continue };
+        let mate = &assembly.mates[at];
+        let is_bottom = |instance: &str, connector: &str| boards.get(instance).and_then(|board| board.entry(connector)).map(|entry| entry.is_bottom());
+        let same_side = is_bottom(&mate.from_instance, &mate.from_connector) == is_bottom(&mate.to_instance, &mate.to_connector);
+        let turns = if mate.sideways { vec![(mate.flip, 0.0), (!mate.flip, 0.0)] } else { [0.0, 90.0, 180.0, 270.0].map(|turn| (same_side, turn)).to_vec() };
+        let mut best: Option<(f64, (bool, f64))> = None;
+        for turn in turns {
+            (assembly.mates[at].flip, assembly.mates[at].rotate_deg) = turn;
+            resolve_on(assembly, &boards)?;
+            let missed = alignment_on(schematic, assembly, &boards).iter().filter(|pin| pin.mate_id == *id).map(|pin| pin.lateral_error_mm).sum::<f64>();
+            if best.is_none_or(|(least, _)| missed < least - ALIGNED_MM) {
+                best = Some((missed, turn));
+            }
+        }
+        if let Some((_, turn)) = best {
+            (assembly.mates[at].flip, assembly.mates[at].rotate_deg) = turn;
+        }
+    }
+    resolve_on(assembly, &boards)
+}
+
+pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Alignment> {
+    alignment_on(schematic, assembly, &assembly.boards())
+}
+
+fn alignment_on(schematic: &Schematic, assembly: &Assembly, boards: &HashMap<String, Module>) -> Vec<Alignment> {
     let mut found = Vec::new();
     for mate in &assembly.mates {
         let end = |instance: &str, connector: &str| {
@@ -392,13 +431,15 @@ pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Al
         };
         let ends = (end(&mate.from_instance, &mate.from_connector), end(&mate.to_instance, &mate.to_connector));
         let (Some((from, from_board, from_entry)), Some((to, to_board, to_entry))) = ends else { continue };
-        let connection = schematic.connections.iter().find(|connection| {
-            let named = [&connection.from_module, &connection.from_entry, &connection.to_module, &connection.to_entry];
-            named == [&from.module_id, &mate.from_connector, &to.module_id, &mate.to_connector]
-        });
+        let ends = [[&from.module_id, &mate.from_connector], [&to.module_id, &mate.to_connector]];
+        let joins = |first: usize| schematic.connections.iter().find(|connection| [&connection.from_module, &connection.from_entry] == ends[first] && [&connection.to_module, &connection.to_entry] == ends[1 - first]);
+        let (connection, reversed) = (joins(0), joins(1));
         let pairs: Vec<(&str, &str)> = match connection {
             Some(connection) => connection.pin_mappings.iter().map(|map| (map.from_pin.as_str(), map.to_pin.as_str())).collect(),
-            None => from_entry.pins.iter().map(|pin| (pin.number.as_str(), pin.number.as_str())).collect(),
+            None => match reversed {
+                Some(connection) => connection.pin_mappings.iter().map(|map| (map.to_pin.as_str(), map.from_pin.as_str())).collect(),
+                None => from_entry.pins.iter().map(|pin| (pin.number.as_str(), pin.number.as_str())).collect(),
+            },
         };
         let (mut pins, mut pads) = (Vec::new(), Vec::new());
         for pair in pairs {

@@ -13,7 +13,7 @@ enum Gesture {
 }
 
 #[derive(Default)]
-pub(super) struct Navigation {
+pub(crate) struct Navigation {
     momentum: Option<Gesture>,
 }
 
