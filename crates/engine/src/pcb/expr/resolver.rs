@@ -8,12 +8,13 @@ use std::sync::Arc;
 use crate::libeval::units::{is_same_as_nocase, try_double_value_from_string, wild_compare_string, PCB_IU_SCALE};
 use crate::libeval::value::{Comparison, Value, VarType};
 use crate::libeval::vm::{FuncCall, Resolver, VarRef};
-use crate::properties::{self, Choices, Kind, Listed, ValueKind};
+use crate::properties::{self, Choices, ItemRef, Kind, Listed, ValueKind};
 
 use super::super::component_class::ComponentClass;
 use super::super::item::PCB_FOOTPRINT_T;
 use super::super::layer::{PcbLayerId, UNDEFINED_LAYER};
 use super::super::netclass::NetClass;
+use super::super::zone::ZoneFillMode;
 use super::functions;
 use super::item::ItemId;
 use super::{LayerChoices, PcbContext, PcbExpr};
@@ -263,7 +264,9 @@ impl PcbVarRef {
         }
         let Some((_, listed)) = found else { return Value::undefined() };
         let view = item.view(board.board);
-        if board.board.kicad11.is_some() && view.kind() == Kind::Zone && listed.prop.name == "Layer" {
+        let thieving = matches!(view, ItemRef::Zone(zone) if zone.fill_mode == ZoneFillMode::CopperThieving);
+        let modern = board.board.kicad11.is_some() || crate::backplane::compatible();
+        if modern && view.kind() == Kind::Zone && !thieving && listed.prop.name == "Layer" {
             return Value::undefined();
         }
         let cx = item.property_cx(board.board);

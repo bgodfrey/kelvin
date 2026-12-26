@@ -702,7 +702,7 @@ impl Clearance<'_, '_> {
                         continue;
                     }
                     let same_net = zone_a.net == zone_b.net && zone_a.net >= 0;
-                    if same_net && (pcb.kicad11.is_some() || zone_a.priority != zone_b.priority) {
+                    if same_net && (pcb.kicad11.is_some() || crate::backplane::compatible() || zone_a.priority != zone_b.priority) {
                         continue;
                     }
                     if zone_a.is_rule_area || zone_b.is_rule_area {

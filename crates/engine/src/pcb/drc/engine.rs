@@ -259,7 +259,7 @@ impl DrcEngine {
             .clearance
             .iter()
             .enumerate()
-            .filter(|(_, rule)| self.kicad11 && rule.constraints[0].ty == DrcConstraintType::Clearance)
+            .filter(|(_, rule)| (self.kicad11 || crate::backplane::compatible()) && rule.constraints[0].ty == DrcConstraintType::Clearance)
             .filter_map(|(at, rule)| Some((rule.condition.as_ref()?.expression().to_string(), base + at)))
             .collect();
         self.rules.append(&mut netclass_rules.clearance);

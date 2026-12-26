@@ -33,6 +33,10 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 | Custom rules `microvia_stack_depth` (hops of stacked microvias) and `hole_aspect_ratio` (depth to diameter of every plated hole, kept to three decimals) with their DRC checks | `drc_rule_parser.cpp`, `drc_test_provider_via_stack.cpp` | `libeval/drc_rules_parser.rs`, `pcb/drc/via_stack.rs` |
 | `pcb drc` with a rules file that cannot be read or compiled stops with "DRC incomplete" and exit code 3 instead of checking without the rules | `pcbnew_jobs_handler.cpp`, `JobExportDrc` | `pcb/drc/job.rs` |
 | The microvia diameter minimum is the board's microvia minimum, not the net class's preferred diameter; new names of net class rules | `drc_engine.cpp`, `loadImplicitRules` | `pcb/drc/engine.rs` |
+| Two zones on one net are never compared, whatever their priorities | `drc_test_provider_copper_clearance.cpp`, `testZonesToZones` | `pcb/drc/copper_clearance.rs` |
+| An oblong non-plated hole is not a board edge; silkscreen that crosses a corner names the edge with the lowest UUID | `drc_test_provider_edge_clearance.cpp` | `pcb/drc/edge_clearance.rs` |
+| A clearance that comes from a net class names that class also on boards without custom clearance rules | `drc_engine.cpp`, `EvalRules` | `pcb/drc/engine.rs` |
+| `Layer` of a zone has no value in rules, but for thieving zones | `zone.cpp`, `ZONE_DESC` | `pcb/expr/resolver.rs` |
 
 Upstream's DRC after an edit (`pcb/drc/incremental/`) checks only what the edit can change and keeps the other findings. The
 checks above take part in it: line widths, microvia construction and copper outside the outline are checked again for the
