@@ -1,0 +1,120 @@
+/*
+ * This program source code file is part of KiCad, a free EDA CAD application.
+ *
+ * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+syntax = "proto3";
+
+package kiapi.backplane;
+
+import "common/types/base_types.proto";
+
+// Kelvin only.  Makes the nets of each group equally long with meanders in the tracks that are
+// there, and says what each net came to.  All groups are one change.  No new design rule error is
+// made: a net that would need one stays as it is and says why.
+//
+// Lengths are counted as the net inspector counts them, with vias.  A series resistor joins the nets
+// on both sides of it.  The two nets of a differential pair stay together where they run side by
+// side, and are lengthened one by one where they run apart.
+message KelvinMatchLengths
+{
+  kiapi.common.types.DocumentSpecifier board = 1;
+
+  repeated KelvinLengthGroup groups = 2;
+
+  // Say what would come out and change nothing.
+  bool report_only = 3;
+}
+
+
+// The way inside the chip that counts for one net, for memory and other parts whose maker gives the
+// length or delay from the ball to the die.
+message KelvinChipLength
+{
+  string net = 1;
+  kiapi.common.types.Distance length = 2;
+}
+
+
+message KelvinLengthGroup
+{
+  string name = 1;
+
+  // Net names; both nets of a pair.
+  repeated string nets = 2;
+
+  // Unset: the longest net of the group, or, when not all nets can reach that, a shorter length that
+  // brings them closest together.  Nets with a length or skew rule of the board follow the rule.
+  kiapi.common.types.Distance target = 3;
+
+  // How far a net may stay from the target.  Unset: 0.1 mm.
+  kiapi.common.types.Distance within = 4;
+
+  // Every net not named here counts 0 inside the chip.  With any, the board's length rules are left aside.
+  repeated KelvinChipLength chip_lengths = 5;
+
+  // Match delay in place of length: what a track on an outer layer counts against one inside, such
+  // as 0.84, as signals run faster there.  Every via stack then counts with the height between the
+  // copper it joins: the net inspector's length has some stacked microvias and leaves out others.
+  // The board's length rules are left aside.  Unset (or 0): length.
+  double outer_share = 6;
+}
+
+
+message KelvinMatchedNet
+{
+  // The net with those joined to it: the other net of its pair, the net behind a series resistor.
+  repeated string nets = 1;
+
+  // For a pair, the longer net before and the one further from the target after.
+  int64 before_nm = 2;
+  int64 after_nm = 3;
+  int64 target_nm = 4;
+
+  // How far the two nets of a pair are apart in length after.
+  int64 pair_apart_nm = 5;
+
+  // "matched", "short", "too_long", "refused" (a design rule stands in the way) or "left_out" (not fully routed).
+  string state = 6;
+  string why = 7;
+
+  // The design rule that gave the target.
+  string rule = 8;
+
+  // How much of the tracks before lies on the outer layers.
+  int64 outer_nm = 10;
+
+  // One of the nets joins more than two pads: its length is that of all its branches together.
+  bool branched = 9;
+}
+
+
+message KelvinMatchedGroup
+{
+  string name = 1;
+
+  // Longest less shortest net.
+  int64 spread_before_nm = 2;
+  int64 spread_after_nm = 3;
+  repeated KelvinMatchedNet nets = 4;
+}
+
+
+message KelvinMatchLengthsResponse
+{
+  repeated KelvinMatchedGroup groups = 1;
+}

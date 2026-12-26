@@ -9,6 +9,7 @@ mod flip;
 mod geometry;
 pub(crate) mod info;
 mod item_settings;
+mod match_lengths;
 pub(crate) mod items;
 mod move_items;
 mod multiboard;

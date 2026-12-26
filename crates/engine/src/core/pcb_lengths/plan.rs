@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rayon::prelude::*;
 
+use crate::backplane::compatible;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
@@ -28,6 +29,7 @@ use super::super::pcb_route_tune::{measured, whole_length};
 use super::super::pcb_route_verify::violations;
 use super::bumps::choose;
 use super::chain::Chains;
+use super::delay::{as_inner_track, scale};
 use super::host::{Bump, Host};
 use super::room::{Piece, Room};
 use super::shortcuts::{self, Shortcut};
@@ -42,6 +44,7 @@ const CLOSER: i64 = 4;
 const WOBBLE: i64 = 50_000;
 const SKEW: i64 = 50_000;
 const SKEW_BUMP: f64 = 4.0;
+const NEARER: usize = 2;
 
 #[derive(PartialEq)]
 pub(super) enum State {
@@ -59,6 +62,7 @@ pub(super) struct Signal {
     skew: bool,
     pub(super) before: i64,
     pub(super) after: i64,
+    pub(super) ends: Option<(i64, i64)>,
     pub(super) asked: i64,
     target: i64,
     within: i64,
@@ -71,9 +75,13 @@ pub(super) struct Matched {
     pub(super) removed: BTreeSet<Kiid>,
 }
 
+#[derive(Clone)]
 pub(super) struct Goal {
     pub(super) target: Option<i64>,
     pub(super) within: i64,
+    pub(super) closest: bool,
+    pub(super) chip: BTreeMap<i32, i64>,
+    pub(super) outer: Option<f64>,
 }
 
 #[derive(Clone, Default)]
@@ -100,6 +108,8 @@ impl Changed {
 
 struct Matcher<'a> {
     inputs: &'a RouterInputs,
+    goal: &'a Goal,
+    by_height: bool,
     job: &'a Job,
     chains: Chains,
     spec: Spec,
@@ -123,7 +133,14 @@ impl Matcher<'_> {
         let board = self.part(whole, nets);
         match window {
             Some(window) => measured(&board, self.inputs, nets[0], window).map_or((0, None), |found| (found.length, Some(found.items))),
-            None => (nets.iter().map(|&net| whole_length(&board, self.inputs, net)).sum::<i64>() + self.chains.bridged(nets), None),
+            None => {
+                let chip: i64 = nets.iter().filter_map(|net| self.goal.chip.get(net)).sum();
+                let copper = match self.goal.outer {
+                    Some(outer) => as_inner_track(&board, nets, outer, self.by_height),
+                    None => nets.iter().map(|&net| whole_length(&board, self.inputs, net)).sum(),
+                };
+                (copper + self.chains.bridged(nets) + chip, None)
+            }
         }
     }
 
@@ -166,7 +183,7 @@ impl Matcher<'_> {
                 let shorter = next.on(&self.work);
                 (shortcut, next, shorter)
             });
-            let as_planned = |(shortcut, _, shorter): &(Shortcut, Changed, Board)| (length - self.length(shorter, &[net], window).0 - shortcut.saved as i64).abs() <= SKEW && apart(shorter) <= before;
+            let as_planned = |(shortcut, _, shorter): &(Shortcut, Changed, Board)| (length - self.length(shorter, &[net], window).0 - (shortcut.saved * scale(self.goal.outer, shortcut.replaced[0].layer)) as i64).abs() <= SKEW && apart(shorter) <= before;
             let Some((shortcut, next, shorter)) = tried.into_iter().find(as_planned) else { break };
             let track = &shortcut.replaced[0];
             let layer = self.layers.iter().position(|&layer| layer == track.layer).expect("a signal layer");
@@ -216,6 +233,11 @@ impl Matcher<'_> {
         changed
     }
 
+    fn runs_apart(&mut self, pairs: &[(i32, Option<i32>)], length: i64) -> bool {
+        let hosts = pairs.iter().flat_map(|&pair| Host::of(&self.work, &self.room, &mut self.spec, &self.layers, pair));
+        compatible() && hosts.map(|host| host.length).sum::<f64>() * 2.0 < length as f64
+    }
+
     fn lengthen(&mut self, signal: &Signal) -> Changed {
         let goal = (signal.target, signal.within);
         let pairs: Vec<(i32, Option<i32>)> = signal.nets.iter().map(|&net| (net, self.spec.net(net).and_then(|spec| spec.partner).filter(|partner| signal.partners.contains(partner)))).collect();
@@ -224,6 +246,12 @@ impl Matcher<'_> {
             return self.reach(&pairs, window, goal, None);
         }
         let sides = [&signal.nets, &signal.partners].map(|nets| self.length(&self.work, nets, window).0);
+        if self.runs_apart(&pairs, sides[0].min(sides[1])) {
+            return [(&signal.nets, sides[0]), (&signal.partners, sides[1])].into_iter().filter(|(_, length)| goal.0 - length > SKEW).fold(Changed::default(), |changed, (nets, _)| {
+                let alone: Vec<(i32, Option<i32>)> = nets.iter().map(|&net| (net, None)).collect();
+                changed.then(self.reach(&alone, window, (goal.0, SKEW), None))
+            });
+        }
         let common = goal.0 - sides[0].max(sides[1]);
         let mut changed = if common > goal.1 { self.reach(&pairs, window, (sides[0] + common, goal.1), None) } else { Changed::default() };
         let sides = [&signal.nets, &signal.partners].map(|nets| self.length(&self.work, nets, window).0);
@@ -319,10 +347,10 @@ fn signals(board: &Board, spec: &Spec, chains: &Chains, nets: &BTreeSet<i32>, by
         let of_net: BTreeSet<String> = windows.iter().map(|(window, _)| window.rule.clone()).collect();
         for (window, skew) in of_partner.into_iter().filter(|(window, _)| !of_net.contains(&window.rule)) {
             let state = if open { State::Open } else { State::Matched };
-            found.push(Signal { nets: partners.clone(), partners: Vec::new(), window: Some(window), skew, before: 0, after: 0, asked: 0, target: 0, within: 0, state });
+            found.push(Signal { nets: partners.clone(), partners: Vec::new(), window: Some(window), skew, before: 0, after: 0, ends: None, asked: 0, target: 0, within: 0, state });
         }
         let kinds: Vec<(Option<Window>, bool)> = if windows.is_empty() { vec![(None, false)] } else { windows.into_iter().map(|(window, skew)| (Some(window), skew)).collect() };
-        found.extend(kinds.into_iter().map(|(window, skew)| Signal { nets: nets.clone(), partners: partners.clone(), window, skew, before: 0, after: 0, asked: 0, target: 0, within: 0, state: if open { State::Open } else { State::Matched } }));
+        found.extend(kinds.into_iter().map(|(window, skew)| Signal { nets: nets.clone(), partners: partners.clone(), window, skew, before: 0, after: 0, ends: None, asked: 0, target: 0, within: 0, state: if open { State::Open } else { State::Matched } }));
     }
     found
 }
@@ -414,13 +442,38 @@ fn faults(board: &Board, bare: &Board, inputs: &RouterInputs, (signals, changes)
     Ok(bad)
 }
 
+impl Matched {
+    pub(super) fn spread(&self) -> i64 {
+        let ends = self.signals.iter().filter_map(|signal| signal.ends);
+        ends.clone().map(|(_, most)| most).max().unwrap_or_default() - ends.map(|(least, _)| least).min().unwrap_or_default()
+    }
+
+    fn reached(&self) -> Option<i64> {
+        self.signals.iter().filter(|signal| matches!(signal.state, State::Short | State::Refused)).filter_map(|signal| Some(signal.ends?.0)).min().filter(|_| self.signals.iter().all(|signal| signal.window.is_none()))
+    }
+}
+
 pub(super) fn plan(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &Goal, job: &Job) -> Result<Matched, CommandError> {
+    let mut best = plan_for(board, inputs, nets, goal, job)?;
+    let mut reached = best.reached();
+    for _ in 0..NEARER {
+        let Some(target) = reached.filter(|_| goal.closest && !job.cancelled()) else { break };
+        let next = plan_for(board, inputs, nets, &Goal { target: Some(target), ..goal.clone() }, job)?;
+        reached = next.reached().filter(|&lower| lower < target);
+        if next.spread() + WOBBLE < best.spread() {
+            best = next;
+        }
+    }
+    Ok(best)
+}
+
+fn plan_for(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &Goal, job: &Job) -> Result<Matched, CommandError> {
     let design = BoardDesignSettings::load(inputs.project_file(), board);
     let every: BTreeSet<i32> = (1..board.nets.len() as i32).collect();
     let spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
     let layers = signal_stack(board);
     let chains = Chains::of(board, &spec);
-    let mut signals = signals(board, &spec, &chains, nets, goal.target.is_none());
+    let mut signals = signals(board, &spec, &chains, nets, goal.target.is_none() && goal.chip.is_empty() && goal.outer.is_none());
     let mut bare = board.clone();
     bare.zones.retain(|zone| zone.is_rule_area || zone.is_teardrop_area());
     let held = board.group_locked_items();
@@ -432,7 +485,7 @@ pub(super) fn plan(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, g
     empty.footprints.clear();
     empty.tracks.clear();
     empty.drawings.clear();
-    let mut matcher = Matcher { empty, inputs, job, chains, room: room(board, &design, &layers), layers, spec, work: bare.clone() };
+    let mut matcher = Matcher { empty, inputs, goal, by_height: design.use_height_for_length_calcs, job, chains, room: room(board, &design, &layers), layers, spec, work: bare.clone() };
     let sides = matcher.every_side(&bare, &signals);
     for (signal, sides) in signals.iter_mut().zip(sides) {
         signal.before = sides.into_iter().max().unwrap_or_default();
@@ -460,6 +513,7 @@ pub(super) fn plan(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, g
     let after = whole.on(&bare);
     let sides = matcher.every_side(&after, &signals);
     for ((index, signal), sides) in signals.iter_mut().enumerate().zip(sides).filter(|((_, signal), _)| signal.state != State::Open) {
+        signal.ends = sides.iter().copied().min().zip(sides.iter().copied().max());
         signal.after = sides.into_iter().max_by_key(|length| (length - signal.target).abs()).unwrap_or_default();
         signal.state = match signal.after - signal.target {
             _ if bad.contains(&index) => State::Refused,

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -28,6 +28,9 @@ pub(in crate::core) const MATCH_LENGTHS: CommandDef = CommandDef {
         ArgDef::new("nets", ArgKind::Texts, "The nets of the group, such as [\"/DQ0\",\"/DQ1\"].").required(),
         ArgDef::new("target", ArgKind::Length, "One length for all, whatever the rules say. Omit for the rules and the longest signal."),
         ArgDef::new("within", ArgKind::Length, "How far a signal may stay from the target.").default("100000"),
+        ArgDef::new("closest", ArgKind::Bool, "When a signal cannot reach the longest, look for a shorter length that brings all closer together, and shorten the long ones. Not with length rules.").default("false"),
+        ArgDef::new("chip", ArgKind::Json, "Length to count for the way inside the chip for each net, in nm, such as {\"/DQ0\":4200000}. The board's own length rules are then left aside."),
+        ArgDef::new("outer", ArgKind::Number, "Match delay in place of length: what a track on an outer layer counts against one inside, such as 0.84, as signals run faster there. Every via stack then counts with the height between the copper it joins. The board's own length rules are left aside."),
         ArgDef::new("preview", ArgKind::Bool, "Report the plan and write nothing.").default("true"),
     ],
     kicad_actions: &[],
@@ -43,7 +46,17 @@ fn match_lengths(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         found.ok_or_else(|| CommandError::argument("nets", format!("{name:?} is not a net of this board")))
     };
     let nets: BTreeSet<i32> = args.texts("nets").iter().map(code).collect::<Result<_, _>>()?;
-    let goal = Goal { target: args.opt_length("target").map(i64::from), within: args.length("within").max(1).into() };
+    let chip = args.opt_json("chip").map(|value| value.as_object().ok_or_else(|| CommandError::argument("chip", "a length for each net is needed".to_string()))).transpose()?;
+    let chip = chip.into_iter().flatten().map(|(net, length)| {
+        let length = length.as_i64().ok_or_else(|| CommandError::argument("chip", format!("{net}: a whole number of nm is needed")))?;
+        Ok((code(net)?, length))
+    });
+    let chip: BTreeMap<i32, i64> = chip.collect::<Result<_, CommandError>>()?;
+    let outer = args.opt_number("outer");
+    if outer.is_some_and(|outer| !(0.1..=10.0).contains(&outer)) {
+        return Err(CommandError::argument("outer", "a share between 0.1 and 10 is needed".to_string()));
+    }
+    let goal = Goal { target: args.opt_length("target").map(i64::from), within: args.length("within").max(1).into(), closest: args.bool("closest"), chip, outer };
     let project = commit.staged_project();
     let inputs = RouterInputs::of(design, project.as_deref(), None, None);
     let job = commit.run_job_arc();
@@ -52,6 +65,7 @@ fn match_lengths(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::Refused("length matching was stopped: nothing changed".to_string()));
     }
     let rows: Vec<Value> = matched.signals.iter().map(|signal| row(board, signal)).collect();
+    let spread = matched.spread();
     if !preview {
         for id in matched.removed {
             commit.remove(DocId::Board, id)?;
@@ -60,7 +74,7 @@ fn match_lengths(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             commit.add(DocId::Board, Item::Board(BoardItem::Track(item)))?;
         }
     }
-    commit.output(json!({ "preview": preview, "signals": rows }));
+    commit.output(json!({ "preview": preview, "spread_mm": millimetres(spread), "signals": rows }));
     Ok(())
 }
 
@@ -75,6 +89,9 @@ fn row(board: &Board, signal: &Signal) -> Value {
         "after_mm": millimetres(signal.after),
         "target_mm": millimetres(signal.asked),
     });
+    if let Some((least, most)) = signal.ends.filter(|_| !signal.partners.is_empty()) {
+        row["pair_apart_mm"] = json!(millimetres(most - least));
+    }
     if let Some(window) = &signal.window {
         row["rule"] = json!(window.rule);
     }

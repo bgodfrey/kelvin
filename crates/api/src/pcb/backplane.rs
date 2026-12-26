@@ -57,6 +57,7 @@ impl PcbHandler {
             "kiapi.backplane.SaveFootprintToLibrary" => run(request, |client, request| self.save_footprint_to_library(engine, connection, client, &request)),
             "kiapi.backplane.OptimizeTracks" => run(request, |client, request| self.optimize_tracks(engine, connection, client, &request)),
             "kiapi.backplane.KelvinApplyRouting" => run(request, |client, request| self.apply_routing(engine, connection, client, &request)),
+            "kiapi.backplane.KelvinMatchLengths" => run(request, |client, request| self.match_lengths(engine, connection, client, &request)),
             "kiapi.backplane.SketchRoute" => run(request, |client, request| self.sketch_route(engine, connection, client, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |client, request: bc::RefillZones| self.refill_zones(engine, client, &request)),
             "kiapi.board.commands.ImportNetlist" => run(request, |client, request| import_netlist(engine, client, &request)),

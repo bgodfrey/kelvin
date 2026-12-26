@@ -1,3 +1,4 @@
+use crate::backplane::compatible;
 use crate::geom::V2;
 use crate::pcb::track::Track;
 
@@ -9,6 +10,7 @@ use super::super::pcb_escape::problem::Wall;
 const CELL: i32 = 1_000_000;
 const WIDEST_GAP: i32 = 1_000_000;
 const ROUNDING: i32 = 2_000;
+const AS_BEFORE: f64 = 2.0;
 
 pub(super) struct Piece {
     pub(super) layer: usize,
@@ -65,7 +67,12 @@ impl Room {
         let area = Bounds::of([piece.a, piece.b]).expect("two points").grown(piece.radius);
         self.near(area).filter(|wall| wall.layers >> piece.layer & 1 == 1).all(|wall| {
             let Block { outline, net, gap: least } = &wall.block;
-            gap(*net).is_none_or(|gap| outline.distance(piece.a, piece.b) >= f64::from(piece.radius + gap.max(*least) + ROUNDING)) || replaced.contains(outline)
+            let away = outline.distance(piece.a, piece.b);
+            let as_before = || compatible() && replaced.iter().any(|old| matches!(old, Outline::Capsule { a, b, .. } if away + AS_BEFORE >= outline.distance(*a, *b)));
+            gap(*net).is_none_or(|gap| {
+                let least = f64::from(piece.radius + gap.max(*least));
+                away >= least + f64::from(ROUNDING) || (away >= least && as_before())
+            }) || replaced.contains(outline)
         })
     }
 }

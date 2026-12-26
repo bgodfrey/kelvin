@@ -2,6 +2,7 @@ mod bumps;
 mod chain;
 mod command;
 mod contacts;
+mod delay;
 mod host;
 mod plan;
 mod room;

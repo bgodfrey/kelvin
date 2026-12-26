@@ -309,6 +309,16 @@ fork):
   refuses when the open board's pads, tracks, vias or zones are no longer the same, or a locked track would go. `keep_zones` leaves the zones alone.
 - `contrib/backplane-routers` uses it: an MCP server that gives agents SketchRoute and KiCadRoutingTools on a copy, with a design rule check.
 
+Length and delay matching (`crates/engine/src/core/pcb_lengths`, `crates/api/src/pcb/match_lengths.rs`, `kiapi.backplane.KelvinMatchLengths`;
+capability `kelvin-match-lengths`; not in the fork):
+
+- Lengthens the tracks of each group of nets to one length, with pairs kept together. Without a target the longest net sets it, and when a net
+  cannot get there the group settles for a shorter target if that brings the lengths closer. `report_only` changes nothing.
+- `chip_lengths` adds what each net has inside the chip. `outer_share` matches by delay: tracks on the outer layers count as less, and every
+  via stack counts with the height between the copper it joins. The net inspector's length counts a stacked microvia only when the track ends
+  exactly on its centre. The board's own length rules are left aside then.
+- `contrib/backplane-routers` has it as the tool `match_lengths`, and uses it after routing with `length_groups`.
+
 Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pcb/multiboard.rs`, `kiapi.backplane.assembly.*`; capability
 `kelvin-multiboard`):
 

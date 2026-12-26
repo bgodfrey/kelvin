@@ -7,6 +7,7 @@ const PROTOS: &[&str] = &[
     "backplane/embed.proto",
     "backplane/footprint_library.proto",
     "backplane/lifecycle.proto",
+    "backplane/match_lengths.proto",
     "backplane/multiboard.proto",
     "backplane/openems.proto",
     "backplane/optimize_tracks.proto",

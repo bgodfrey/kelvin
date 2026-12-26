@@ -1,10 +1,12 @@
 # Routers for Backplane's agents
 
-An MCP server (`server.py`, one file) with two routers:
+An MCP server (`server.py`, one file) with two routers and length matching:
 
 - `sketch_route`: Backplane's SketchRoute as ported to Kelvin. Takes seconds. Single nets and small groups.
 - `krt_route`: [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools) (MIT, installed apart from this). Whole boards, differential
-  pairs, matched lengths, impedance.
+  pairs, impedance.
+- `match_lengths`: Kelvin's `KelvinMatchLengths`. Equal lengths for nets that are routed already. Both routers do it too, after routing, with
+  `length_groups`; the meanders are always Kelvin's.
 - `route_job`: waits for a job, or cancels it.
 
 A job never writes to the board it is asked about:
@@ -16,6 +18,11 @@ A job never writes to the board it is asked about:
    not as asked for, or changed copper pours.
 
 `KelvinApplyRouting` refuses when the pads, tracks, vias or zones of the open board have changed since the copy was made.
+
+Memory and FPGA buses: the makers give the delay inside the package for each ball, and the tracks have to differ by it. `chip_ps` (or `chip_mm`)
+takes those numbers. The tool then matches delay: a track on an outer layer counts less than one inside, and stacked microvias count with their
+whole height, which KiCad's own length leaves out. Without them equal tracks are wrong for such a bus. A net with more than two pads counts all its branches together, so a
+clock or address line that forks to two memory channels cannot be judged by its length here.
 
 One job runs at a time, under a memory limit, and KiCadRoutingTools has no network. Jobs are kept for 7 days in `ROUTERS_STATE`.
 
@@ -30,4 +37,4 @@ Backplane: Settings > MCP servers > Paste:
       "ROUTERS_FORK_CLI": "<Backplane's KiCad>/bin/kicad-cli",
       "ROUTERS_KRT": "<KiCadRoutingTools>"}}}}
 
-The Kelvin runtime needs the capability `kelvin-apply-routing`, and Backplane has to run it too. `bwrap` and `systemd-run` are needed.
+The Kelvin runtime needs the capabilities `kelvin-apply-routing` and `kelvin-match-lengths`, and Backplane has to run it too. `bwrap` and `systemd-run` are needed.

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Two routers for Backplane's agents, as an MCP server on stdin and stdout: SketchRoute (Kelvin) and KiCadRoutingTools.
+"""Two routers for Backplane's agents, as an MCP server on stdin and stdout: SketchRoute (Kelvin) and KiCadRoutingTools. Kelvin matches lengths.
 
 A job never writes to the board it is asked about. It copies the board, routes the copy, brings the result onto a second clean copy the
 way it would come onto the open board, and runs the design rule check on that. Only a result without new errors comes with the
 kicad_edit call that applies it.
 
-  ROUTERS_KICAD_CLI   kicad-cli of a Kelvin runtime with the capability kelvin-apply-routing
+  ROUTERS_KICAD_CLI   kicad-cli of a Kelvin runtime with the capabilities kelvin-apply-routing and kelvin-match-lengths
   ROUTERS_FORK_CLI    kicad-cli of Backplane's own KiCad: writes the KiCad 10 copy KiCadRoutingTools reads
   ROUTERS_KRT         folder of KiCadRoutingTools (with src/plugins/py_router and venv)
   ROUTERS_STATE       folder for the jobs (default ~/.local/state/backplane-routers)
@@ -18,7 +18,8 @@ CLI, FORK, KRT = (Path(os.environ.get(name, "")) for name in ("ROUTERS_KICAD_CLI
 STATE = Path(os.environ.get("ROUTERS_STATE") or Path.home() / ".local/state/backplane-routers")
 JOB_NAME = re.compile(r"r\d{8}-\d{6}-[0-9a-f]{6}")
 KEEP_DAYS, WAIT_S = 7, 45
-CC, APPLY = "kiapi.common.commands.", "kiapi.backplane.KelvinApplyRouting"
+CC, APPLY, MATCH = "kiapi.common.commands.", "kiapi.backplane.KelvinApplyRouting", "kiapi.backplane.KelvinMatchLengths"
+PS_PER_MM, OUTER_PS_PER_MM = 6.9, 5.8
 
 
 class Refused(Exception):
@@ -144,17 +145,13 @@ def krt(ask, base, job, report):
         raise Refused("the KiCad 10 copy failed: " + tail(job / "downgrade.log"))
     alone = ["bwrap", "--unshare-net", "--unshare-pid", "--die-with-parent", "--dev-bind", "/", "/", "--proc", "/proc"]
     until, board, steps, missed, failed = time.time() + ask["seconds"], ten / base.name, [], [], []
-    matching = [part for group in ask.get("length_groups", []) for part in ["--length-match-group", *group]]
-    if ask.get("length_tolerance_mm"):
-        matching += ["--length-match-tolerance", ask["length_tolerance_mm"]]
     common = ["--escalation", "board", "--no-fix-drc-settings"] + (["--layers", *ask["layers"]] if ask.get("layers") else [])
     if ask.get("pairs"):
-        only_pairs = not ask.get("nets")
         extra = (["--impedance", ask["pair_ohm"]] if ask.get("pair_ohm") else []) + (["--diff-pair-gap", ask["pair_gap_mm"]] if ask.get("pair_gap_mm") else [])
-        steps.append(["route_diff.py", ["--nets", *ask["pairs"], "--diff-pair-intra-match", *extra, *(matching if only_pairs else []), *common]])
+        steps.append(["route_diff.py", ["--nets", *ask["pairs"], "--diff-pair-intra-match", *extra, *common]])
     if ask.get("nets"):
         extra = ["--impedance", ask["single_ohm"]] if ask.get("single_ohm") else []
-        steps.append(["route.py", ["--nets", *ask["nets"], *extra, *matching, *common]])
+        steps.append(["route.py", ["--nets", *ask["nets"], *extra, *common]])
     for number, (script, options) in enumerate(steps or [["autoroute.py", ["--board-rules", "--keep-placement"]]]):
         folder = job / f"step{number}"
         folder.mkdir()
@@ -176,6 +173,48 @@ def krt(ask, base, job, report):
     report["not_routed"] = [str(net) for net in failed][:20]
     report["not_met"] = [line for line in missed if sized or NARROWED not in line][:12]
     report["notes"] = [line for line in missed if not sized and NARROWED in line][:4]
+    return board
+
+
+def match(ask, base, routed, job, report):
+    """Equal lengths, with meanders by Kelvin, on a native copy that has the routing. Gives that copy."""
+    board = copy_board(base, job / "matched")
+    millimetres = lambda length: round(int(length) / 1e6, 3)
+    by_delay, inner = any(ask.get(key) for key in BY_DELAY), ask.get("ps_per_mm", PS_PER_MM)
+    chip = ask.get("chip_mm") or {net: ps / inner for net, ps in ask.get("chip_ps", {}).items()}
+    with Kicad(board) as kicad:
+        if routed:
+            kicad.call(APPLY, board=kicad.document, routed_path=str(routed), base_path=str(base), keep_zones=not ask.get("change_pours", False))
+        names = [net["name"] for net in kicad.call("kiapi.board.commands.GetNets", board=kicad.document)["nets"] if net["name"]]
+        groups, seen = [], set()
+        for patterns in ask["length_groups"]:
+            missing = [pattern for pattern in patterns if pattern not in names and not fnmatch.filter(names, pattern)]
+            if missing:
+                raise Refused(f"no net matches {', '.join(missing)}")
+            nets = [net for net in names if net in patterns or any(fnmatch.fnmatchcase(net, pattern) for pattern in patterns)]
+            seen |= set(nets)
+            if chip and (without := [net for net in nets if net not in chip]):
+                raise Refused(f"the length inside the chip is given for some nets of a group and not for {', '.join(without)}")
+            group = {"name": " ".join(patterns), "nets": nets, "chip_lengths": [{"net": net, "length": {"value_nm": round(chip[net] * 1e6)}} for net in nets if chip], "outer_share": ask.get("outer_ps_per_mm", OUTER_PS_PER_MM) / inner if by_delay else 0}
+            for key, field in (("length_mm", "target"), ("length_tolerance_mm", "within")):
+                if ask.get(key):
+                    group[field] = {"value_nm": round(ask[key] * 1e6)}
+            groups.append(group)
+        if unknown := sorted(set(chip) - seen):
+            raise Refused(f"the length inside the chip is given for nets of no group: {', '.join(unknown)}")
+        report["lengths"] = []
+        for group in kicad.call(MATCH, board=kicad.document, groups=groups, report_only=ask.get("report_only", False))["groups"]:
+            nets = [{"nets": net["nets"], "before_mm": millimetres(net["before_nm"]), "after_mm": millimetres(net["after_nm"]), "state": net["state"], **({"pair_apart_mm": millimetres(net["pair_apart_nm"])} if int(net["pair_apart_nm"]) else {}), **({"branched": True} if net["branched"] else {})} for net in group["nets"]]
+            target = millimetres(group["nets"][0]["target_nm"]) if group["nets"] else None
+            report["lengths"].append({"group": group["name"], "target_mm": target, "spread_before_mm": millimetres(group["spread_before_nm"]), "spread_after_mm": millimetres(group["spread_after_nm"]), "nets": nets})
+            for net in group["nets"]:
+                if net["state"] != "matched":
+                    off = "" if net["state"] == "left_out" else f" ({millimetres(net['after_nm'])} mm, wanted {millimetres(net['target_nm'])})"
+                    report.setdefault("not_met", []).append(f"{' + '.join(net['nets'])}{off}: {net['why']}")
+            outer = [int(net["outer_nm"]) > 1e6 for net in group["nets"]]
+            if not by_delay and any(outer) and not all(outer):
+                report.setdefault("notes", []).append(f"{group['name']}: some nets run on an outer layer and some inside, where signals are slower. Equal lengths are not equal delays: give ps_per_mm to match delay.")
+        kicad.call(CC + "SaveDocument", document=kicad.document)
     return board
 
 
@@ -218,8 +257,13 @@ def work(job):
         say("routing", pid=os.getpid())
         try:
             base = copy_board(Path(ask["board"]), job / "base")
-            routed = (sketch if ask["router"] == "sketch" else krt)(ask, base, job, report)
+            routed = {"sketch": sketch, "krt": krt}[ask["router"]](ask, base, job, report) if ask["router"] != "lengths" else None
             report["routing_s"] = round(time.time() - started, 1)
+            if ask.get("length_groups"):
+                say("matching lengths", pid=os.getpid())
+                routed = match(ask, base, routed, job, report)
+                if ask.get("report_only"):
+                    return say("done", seconds=round(time.time() - started, 1), routed="", base="", **report)
             say("checking", pid=os.getpid())
             final = copy_board(base, job / "final")
             with Kicad(final) as kicad:
@@ -244,9 +288,8 @@ def work(job):
             report["still_open"] = [told(found)["what"] for found in after["unconnected_items"][:10]]
             report["new_errors"] = dict(collections.Counter(found["type"] for found in fresh))
             report["new_error_examples"] = fresh[:8]
-            groups = [pattern for group in ask.get("length_groups", []) for pattern in group] + ask.get("pairs", [])
-            if groups:
-                report["track_mm"] = lengths(final, groups)
+            if ask.get("pairs"):
+                report["track_mm"] = lengths(final, ask["pairs"])
             say("done", seconds=round(time.time() - started, 1), routed=str(routed), base=str(base), **report)
         except Refused as error:
             say("failed", error=str(error), **report)
@@ -258,25 +301,39 @@ def work(job):
 
 TEXT, NUMBER, LIST = {"type": "string"}, {"type": "number", "exclusiveMinimum": 0}, {"type": "array", "items": {"type": "string"}, "minItems": 1}
 BOARD = {"type": "string", "description": "Absolute path of the .kicad_pcb file. Save it first: the copy is made from the file."}
+OF_NETS = {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
+LENGTHS = {
+    "length_tolerance_mm": {**NUMBER, "description": "How far a net may stay from the common length. Default 0.1."},
+    "chip_ps": {**OF_NETS, "description": "Match delay. For memory and FPGA buses: the delay inside the chip packages for each net of the groups, in ps, from the makers' tables (both chips added up). Tracks then differ in length on purpose so that the whole ways match. Without it a bus that was matched with these delays would be made worse."},
+    "chip_mm": {**OF_NETS, "description": "The same as lengths in mm, instead of chip_ps."},
+    "ps_per_mm": {**NUMBER, "description": f"Match delay: that of a track on an inner layer. Default {PS_PER_MM} for FR-4. With this, outer_ps_per_mm, chip_ps or chip_mm every length in the answer is the length of inner track with the same delay, stacked microvias and chips included, and the board's own length rules are left aside."},
+    "outer_ps_per_mm": {**NUMBER, "description": f"Match delay: that of a track on an outer layer. Default {OUTER_PS_PER_MM}."},
+}
+BY_DELAY = ("chip_ps", "chip_mm", "ps_per_mm", "outer_ps_per_mm")
+GROUPS = {"type": "array", "minItems": 1, "items": LIST, "description": "Groups of nets, names or * patterns, to match in length after routing. Both nets of a pair belong in the group."}
 SECONDS = {"type": "number", "minimum": 5, "maximum": 1800, "description": "Time limit for the routing."}
 TOOLS = [
-    {"name": "sketch_route", "description": "Route a few nets, or everything still open at some parts, on a copy of a board with SketchRoute. Takes seconds. Good for single nets and small groups. For differential pairs, matched lengths, impedance or a whole board use krt_route. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors, the kicad_edit call that applies it.",
+    {"name": "sketch_route", "description": "Route a few nets, or everything still open at some parts, on a copy of a board with SketchRoute. Takes seconds. Good for single nets and small groups. For differential pairs, impedance or a whole board use krt_route. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors, the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Net names or * patterns. A pattern leaves out nets with a copper pour; a name does not."}, "parts": {**LIST, "description": "Reference designators or * patterns, instead of nets: every open connection at these parts, power nets too."},
          "width_mm": {**NUMBER, "description": "Track width. Default: each net's class."}, "min_width_mm": {**NUMBER, "description": "A connection with no way at its width may go this narrow where the board's rules allow it."},
-         "layer": {**TEXT, "description": "Copper layer to prefer, such as F.Cu or In2.Cu."}, "no_vias": {"type": "boolean"}, "seconds": {**SECONDS, "default": 60}}}},
+         "layer": {**TEXT, "description": "Copper layer to prefer, such as F.Cu or In2.Cu."}, "no_vias": {"type": "boolean"}, "length_groups": GROUPS, **LENGTHS, "seconds": {**SECONDS, "default": 60}}}},
     {"name": "krt_route", "description": "Route on a copy of a board with KiCadRoutingTools. Without nets and pairs: the whole board, power nets included, which can take several minutes. With them: only those nets, with differential pairs, matched lengths and impedance from the stackup. It may take up and re-route unlocked tracks that are in the way, `changes` in the answer counts them. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors and the pairs, lengths and widths are as asked for, the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Single-ended nets: names or * patterns."}, "pairs": {**LIST, "description": "Differential pair nets, both sides: names or * patterns."},
          "pair_ohm": {**NUMBER, "description": "Differential impedance: the width of each layer comes from the stackup."}, "pair_gap_mm": NUMBER, "single_ohm": {**NUMBER, "description": "Impedance of the single-ended nets."},
-         "length_groups": {"type": "array", "items": LIST, "description": "Groups of net patterns to match in length. track_mm in the answer has the track length of each net, vias not counted."}, "length_tolerance_mm": NUMBER, "change_pours": {"type": "boolean", "description": "Let a whole-board run add and redraw copper pours, for a board without power planes. Default: the pours stay as they are and only tracks and vias change."},
+         "length_groups": GROUPS, **LENGTHS, "change_pours": {"type": "boolean", "description": "Let a whole-board run add and redraw copper pours, for a board without power planes. Default: the pours stay as they are and only tracks and vias change."},
          "layers": {**LIST, "description": "Copper layers to use. Default for pairs: F.Cu and B.Cu. Default for nets: all."}, "seconds": {**SECONDS, "default": 600}}}},
+    {"name": "match_lengths", "description": "Measure and match the lengths of nets that are routed already, on a copy of a board. Meanders go into the tracks that are there, long nets are shortened where they can be, and no net gets a new design rule error. Without length_mm the target is the longest net of a group, or a shorter length that brings all closer together when not all can reach it. The answer has each net's length before and after, vias included, and why a net fell short. The length of a net marked branched is that of all its branches together, so do not match it by this number. Look with report_only first. When a net has no room, re-route it with more space beside it and match again. The open board is not changed: a good result comes with the kicad_edit call that applies it.",
+     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board", "length_groups"], "properties": {
+         "board": BOARD, "length_groups": {**GROUPS, "description": "Groups of nets, names or * patterns. Both nets of a pair belong in the group."}, "length_mm": {**NUMBER, "description": "One length for every net, instead of the longest."}, **LENGTHS,
+         "report_only": {"type": "boolean", "description": "Only say what would come out."}}}},
     {"name": "route_job", "description": "The state or result of a routing job. Waits up to 45 s for it to end; ask again while it runs.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["job"], "properties": {
          "job": TEXT, "cancel": {"type": "boolean"}, "accept": {"type": "boolean", "description": "Give the applying call although there are new errors, requirements not met or changed copper pours. Only when the person has seen them and agrees."}}}},
 ]
-GUIDE = ("Routers that work on a copy of the board. sketch_route: seconds, for single nets and small groups. krt_route: whole boards, differential pairs, matched lengths, impedance. "
-         "Both answer with a job; route_job waits for it. One job runs at a time. Apply a result only with the kicad_edit call it comes with: it lands as one undoable change, and is refused when the board has changed since the copy. Then check the board as usual.")
+GUIDE = ("Routers that work on a copy of the board. sketch_route: seconds, for single nets and small groups. krt_route: whole boards, differential pairs, impedance. match_lengths: equal lengths for nets that are routed; both routers do it too with length_groups. "
+         "All answer with a job; route_job waits for it. One job runs at a time. Apply a result only with the kicad_edit call it comes with: it lands as one undoable change, and is refused when the board has changed since the copy. Then check the board as usual.")
 
 
 def answer(job, accept=False):
@@ -286,7 +343,9 @@ def answer(job, accept=False):
     state.pop("pid", None)
     if state["state"] == "done":
         routed, base = state.pop("routed"), state.pop("base")
-        if not any(state["changes"].values()):
+        if not base:
+            state["next"] = "Only a report: nothing was changed."
+        elif not any(state["changes"].values()):
             state["next"] = "Nothing was routed: there is nothing to apply."
         elif not accept and (state["new_errors"] or state.get("not_met") or any(state["pours"].values())):
             what = ["new design rule errors"] * bool(state["new_errors"]) + ["pairs, lengths or widths that are not what was asked for (not_met)"] * bool(state.get("not_met")) + ["changed copper pours"] * any(state["pours"].values())
@@ -323,11 +382,15 @@ def start(router, ask):
         raise Refused("board is the absolute path of a .kicad_pcb file that has its .kicad_pro beside it")
     if router == "sketch" and bool(ask.get("nets")) == bool(ask.get("parts")):
         raise Refused("give nets or parts")
+    if ask.get("chip_ps") and ask.get("chip_mm"):
+        raise Refused("give chip_ps or chip_mm")
+    if "length_groups" not in ask and any(ask.get(key) for key in LENGTHS):
+        raise Refused(f"{', '.join(key for key in LENGTHS if ask.get(key))} needs length_groups")
     STATE.mkdir(parents=True, exist_ok=True)
     tidy()
     job = STATE / f"r{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
     job.mkdir()
-    (job / "ask.json").write_text(json.dumps({"seconds": 60 if router == "sketch" else 600, **ask, "router": router}))
+    (job / "ask.json").write_text(json.dumps({"seconds": 600 if router == "krt" else 60, **ask, "router": router}))
     (job / "state.json").write_text(json.dumps({"job": job.name, "state": "starting", "router": router, "board": str(board)}))
     limit = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={os.environ.get('ROUTERS_MEMORY') or '6G'}", "-p", "MemorySwapMax=0", "--", "nice", "-n", "10"]
     env = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -354,7 +417,7 @@ def call(name, given):
         if not fits(value, schema["properties"][key]):
             raise Refused(f"{name}: {key} does not fit {json.dumps({k: v for k, v in schema['properties'][key].items() if k != 'description'})}")
     if name != "route_job":
-        return start("sketch" if name == "sketch_route" else "krt", given)
+        return start({"sketch_route": "sketch", "krt_route": "krt", "match_lengths": "lengths"}[name], given)
     job = STATE / given["job"]
     if not JOB_NAME.fullmatch(given["job"]) or not (job / "state.json").is_file():
         raise Refused("no such job")
@@ -371,13 +434,15 @@ def call(name, given):
 
 
 def fits(value, schema):
-    kinds = {"string": str, "number": (int, float), "array": list, "boolean": bool}
+    kinds = {"string": str, "number": (int, float), "array": list, "boolean": bool, "object": dict}
     if not isinstance(value, kinds[schema["type"]]) or (schema["type"] == "number" and isinstance(value, bool)):
         return False
     if schema["type"] == "string":
         return bool(value) and not value.startswith("-")
     if schema["type"] == "array":
         return len(value) >= schema.get("minItems", 0) and all(fits(item, schema["items"]) for item in value)
+    if schema["type"] == "object":
+        return bool(value) and all(fits(item, schema["additionalProperties"]) for item in value.values())
     return schema["type"] != "number" or (value > schema.get("exclusiveMinimum", -math.inf) and schema.get("minimum", -math.inf) <= value <= schema.get("maximum", math.inf))
 
 
