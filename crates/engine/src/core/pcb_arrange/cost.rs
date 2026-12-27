@@ -132,6 +132,10 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect { x1: a.x1.min(b.x1), y1: a.y1.min(b.y1), x2: a.x2.max(b.x2), y2: a.y2.max(b.y2) }
 }
 
+fn past_the(area: &Rect, rect: &Rect) -> f64 {
+    (area.x1 - rect.x1).max(0.0) + (area.y1 - rect.y1).max(0.0) + (rect.x2 - area.x2).max(0.0) + (rect.y2 - area.y2).max(0.0)
+}
+
 fn inside(outline: &[Vec<[f64; 2]>], [x, y]: [f64; 2]) -> bool {
     outline.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1))).fold(false, |odd, (a, b)| odd != ((a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]))
 }
@@ -286,7 +290,7 @@ impl<'a> Table<'a> {
     }
 
     fn counted(&self, net: usize) -> bool {
-        self.problem.weights[net] >= 0.5 && (!self.problem.thorough || self.nets[net].len() <= MOST_CROSSED)
+        net < self.problem.connections && self.problem.weights[net] >= 0.5 && (!self.problem.thorough || self.nets[net].len() <= MOST_CROSSED)
     }
 
     fn cross(&self, trees: &[Tree], spans: &[Rect], net: usize, hits: &mut Vec<(usize, u32)>) {
@@ -345,7 +349,7 @@ impl<'a> Table<'a> {
             _ => (shape.body, self.inset()),
         };
         let (rect, bounds) = (rect.at(seat.at), self.bounds);
-        let past = (bounds.x1 + margin - rect.x1).max(0.0) + (bounds.y1 + margin - rect.y1).max(0.0) + (rect.x2 - bounds.x2 + margin).max(0.0) + (rect.y2 - bounds.y2 + margin).max(0.0);
+        let past = self.problem.blocks[index].area.map_or(0.0, |area| past_the(&area, &rect)) + (bounds.x1 + margin - rect.x1).max(0.0) + (bounds.y1 + margin - rect.y1).max(0.0) + (rect.x2 - bounds.x2 + margin).max(0.0) + (rect.y2 - bounds.y2 + margin).max(0.0);
         if self.boxy || past > 0.0 {
             return past;
         }

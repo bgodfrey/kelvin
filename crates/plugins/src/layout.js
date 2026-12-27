@@ -159,17 +159,38 @@
     }), target);
   };
 
-  const ARRANGE_HINT = 'kelvin.layout.arrange() or {parts: ["U1", "C1"]}, {parts: "all"}';
+  const ARRANGE_HINT = 'kelvin.layout.arrange() or {parts: ["U1", "C1"]}, {parts: "all", fixed: ["U1"], areas: [{parts: ["U2", "C2"], box: [x1, y1, x2, y2]}], together: [["U2", "C2"]], nets: {CLK: 3}}';
+  const arrangeRules = (target, o) => {
+    const rules = {};
+    const lists = (key) => {
+      if (!Array.isArray(o[key])) throw refuse(target, `${key} is ${shown(o[key])}; expected a list`, ARRANGE_HINT);
+      return o[key];
+    };
+    if (o.areas !== undefined) rules.areas = lists("areas").map((area) => {
+      const { parts, box } = options(target, area, ["parts", "box"], ARRANGE_HINT);
+      if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw refuse(target, `box is ${shown(box)}; expected [x1, y1, x2, y2] in mm`, ARRANGE_HINT);
+      return { refs: names(target, "parts", parts, ARRANGE_HINT), box };
+    });
+    if (o.together !== undefined) rules.together = lists("together").map((group) => names(target, "together", group, ARRANGE_HINT));
+    if (o.nets !== undefined) {
+      if (!isObject(o.nets)) throw refuse(target, `nets is ${shown(o.nets)}; expected {CLK: 3}`, ARRANGE_HINT);
+      rules.nets = o.nets;
+    }
+    return Object.keys(rules).length ? { rules } : {};
+  };
   const arrange = (given = {}, rewire = true) => {
     const target = "kelvin.layout.arrange";
-    const o = options(target, given, ["parts", "gap_mm"], ARRANGE_HINT);
-    const args = {};
+    const o = options(target, given, ["parts", "gap_mm", "fixed", "areas", "together", "nets"], ARRANGE_HINT);
+    const args = arrangeRules(target, o);
+    const fixed = o.fixed === undefined ? [] : names(target, "fixed", o.fixed, ARRANGE_HINT);
+    if (fixed.length && o.parts === undefined) throw refuse(target, 'fixed needs parts: name the parts to place, or "all"', ARRANGE_HINT);
     if (o.gap_mm !== undefined) args.gap = mm(number(target, "gap_mm", o.gap_mm, ARRANGE_HINT));
     if (o.parts === "all") {
       const wired = new Set([...k.find({ kind: "pad", fields: ["ref", "net"], limit: 1000000 })].filter((pad) => pad.net).map((pad) => pad.ref));
       args.refs = [...k.find({ kind: "part", fields: ["ref", "locked"], limit: 1000000 })].filter((part) => !part.locked && wired.has(part.ref)).map((part) => part.ref);
     }
     else if (o.parts !== undefined) args.refs = names(target, "parts", o.parts, ARRANGE_HINT);
+    if (fixed.length) args.refs = args.refs.filter((ref) => !fixed.includes(ref));
     const spot = () => new Map([...k.find({ kind: "part", fields: ["ref", "x", "y", "angle"], limit: 1000000 })].map((part) => [part.ref, `${part.x},${part.y},${part.angle}`]));
     const before = spot();
     const some = o.parts !== undefined && o.parts !== "all";

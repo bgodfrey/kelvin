@@ -57,6 +57,7 @@ pub(super) struct Block {
     pub printed: bool,
     pub movable: bool,
     pub at: [f64; 2],
+    pub area: Option<Rect>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -71,6 +72,7 @@ pub(super) struct Near {
 pub(super) struct Problem {
     pub blocks: Vec<Block>,
     pub weights: Vec<f64>,
+    pub connections: usize,
     pub near: Vec<Near>,
     pub outline: Vec<Vec<[f64; 2]>>,
     pub margin: f64,

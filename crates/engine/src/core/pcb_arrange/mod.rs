@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -31,12 +31,14 @@ mod cost;
 mod drawn;
 mod fit;
 mod model;
+mod rules;
 mod solve;
 #[cfg(test)]
 mod solve_tests;
 mod span;
 
 use model::{Block, Copper, Edge, Near, Problem, Rect};
+use rules::Rules;
 
 pub(super) const ARRANGE: CommandDef = CommandDef {
     name: "board.arrange",
@@ -47,6 +49,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
         ArgDef::new("refs", ArgKind::Texts, "The footprints to place. Omit for those outside the board outline or, when all are inside, for every footprint that is not locked."),
         ArgDef::new("poured", ArgKind::Texts, "Nets that get a copper pour: their connections do not pull footprints together. Nets with a zone count by themselves."),
         ArgDef::new("gap", ArgKind::Length, "Room between courtyards that the placement aims for. Omit to choose it from the free area."),
+        ArgDef::new("rules", ArgKind::Json, "What the placement has to keep, in mm: {\"areas\":[{\"refs\":[\"U1\",\"L1\"],\"box\":[x1,y1,x2,y2]}],\"together\":[[\"U1\",\"L1\",\"C1\"]],\"nets\":{\"CLK\":3}}. Footprints with an area stay inside it or are reported in no_room, groups stay close to each other, and nets set how much a length counts: 1 is usual, 0 not at all."),
     ],
     kicad_actions: &[],
     run: arrange,
@@ -133,6 +136,7 @@ fn block(board: &Board, footprint: &Footprint, codes: &HashMap<i32, usize>, mova
         busy: footprint.pads.len() >= BUSY_PADS,
         movable,
         at: [mm(origin.x), mm(origin.y)],
+        area: None,
     }
 }
 
@@ -171,7 +175,7 @@ fn series_parts(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, pad
     }).collect()
 }
 
-fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) -> Result<Problem, CommandError> {
+fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>, asked: Option<&Value>) -> Result<Problem, CommandError> {
     let (closed, shape) = board_polygon_outlines(board, false);
     if !closed || shape.outline_count() == 0 {
         return Err(CommandError::Refused("The board outline on Edge.Cuts is not closed.".into()));
@@ -188,7 +192,7 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) 
     let bare = |name: &str| name.trim_start_matches('/').to_ascii_uppercase();
     let poured: HashSet<String> = poured.iter().map(|name| bare(name)).collect();
     let crystals: HashSet<i32> = board.footprints.iter().filter(|footprint| matches!(letters(footprint).as_str(), "Y" | "X")).flat_map(|footprint| footprint.pads.iter().map(|pad| pad.net)).collect();
-    let weights = nets.iter().map(|net| match board.net_name(*net) {
+    let mut weights: Vec<f64> = nets.iter().map(|net| match board.net_name(*net) {
         name if zoned.contains(net) || poured.contains(&bare(name)) => 0.1,
         name if crystals.contains(net) && !is_ground(name) => 3.0,
         _ => 1.0,
@@ -199,7 +203,7 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) 
     for zone in board.zones.iter().filter(|zone| keeps_parts_out(zone)) {
         blocks.extend(zone.outline.iter().map(|chain| {
             let area = rect(ring(chain), V2::ZERO);
-            Block { rects: vec![area], body: area, copper: Vec::new(), printed: false, sides: [zone.layers.contains(F_CU), zone.layers.contains(B_CU)], edge: Edge::None, pads: Vec::new(), busy: false, movable: false, at: [0.0; 2] }
+            Block { rects: vec![area], body: area, copper: Vec::new(), printed: false, sides: [zone.layers.contains(F_CU), zone.layers.contains(B_CU)], edge: Edge::None, pads: Vec::new(), busy: false, movable: false, at: [0.0; 2], area: None }
         }));
     }
     let thorough = crate::backplane::compatible();
@@ -213,7 +217,9 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) 
     let drawings = drawn::drawn(board, chosen, &blocks);
     blocks.extend(drawings);
     let copper = laid_copper(board, chosen, &outline);
-    Ok(Problem { blocks, weights, near, outline, margin: MARGIN_MM, gap, copper, thorough })
+    let connections = weights.len();
+    Rules::read(board, &codes, asked)?.apply(&codes, &mut blocks, &mut weights);
+    Ok(Problem { blocks, weights, connections, near, outline, margin: MARGIN_MM, gap, copper, thorough })
 }
 
 fn laid_copper(board: &Board, chosen: &[bool], outline: &[Vec<[f64; 2]>]) -> Option<Copper> {
@@ -269,7 +275,7 @@ fn arrange(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("refs", format!("{} is locked; unlock it with board_item.lock, or leave it out", locked.join(", "))));
     }
     let poured = args.opt_texts("poured").unwrap_or_default().to_vec();
-    let problem = problem(board, &chosen, &poured, args.opt_length("gap"))?;
+    let problem = problem(board, &chosen, &poured, args.opt_length("gap"), args.opt_json("rules"))?;
     let (job, interrupt) = (commit.run_job_arc(), commit.interrupt());
     let stop = move || job.cancelled() || interrupt.as_ref().is_some_and(|reporter| reporter.is_cancelled());
     let solved = solve::solve(&problem, &stop).ok_or_else(|| CommandError::Refused("The placement was stopped; nothing moved.".into()))?;

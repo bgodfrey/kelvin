@@ -78,7 +78,7 @@ fn rects_of(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing) -> 
 
 fn obstacle(rects: Vec<Rect>, sides: [bool; 2]) -> Option<Block> {
     let body = *rects.first()?;
-    Some(Block { rects, body, copper: Vec::new(), printed: true, sides, edge: Edge::None, pads: Vec::new(), busy: false, movable: false, at: [0.0; 2] })
+    Some(Block { rects, body, copper: Vec::new(), printed: true, sides, edge: Edge::None, pads: Vec::new(), busy: false, movable: false, area: None, at: [0.0; 2] })
 }
 
 pub(super) fn drawn(board: &Board, chosen: &[bool], held: &[Block]) -> Vec<Block> {

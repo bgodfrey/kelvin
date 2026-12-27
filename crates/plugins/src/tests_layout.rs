@@ -98,3 +98,25 @@ fn moving_a_connector_reroutes_the_pad_instead_of_passing_a_pour_to_the_router()
     "#, Mode::Apply));
     assert_eq!(moved, json!([106, 122, "33333333-0000-4000-8000-000000000003"]));
 }
+
+#[test]
+fn arrange_keeps_fixed_parts_and_areas_and_names_what_a_rule_gets_wrong() {
+    let (_dir, mut engine) = project("layout-rules");
+    value(go(&mut engine, &format!("{}return built.placed", spec("")), Mode::Apply));
+    let script = r#"const at = () => Object.fromEntries(kelvin.parts().map(p => [p.ref, [p.x, p.y]]));
+const before = at(); const [x, y] = before.C1; const box = [x - 3, y - 3, x + 3, y + 3];
+const done = kelvin.layout.arrange({parts: "all", fixed: ["J1"], areas: [{parts: ["C1"], box}], together: [["J1", "C1"]], nets: {"+3V3": 4}});
+const why = (rules) => { try { kelvin.layout.arrange({parts: "all", ...rules}); return "accepted"; } catch (error) { return String(error.message + " " + (error.cause ?? "")); } };
+return {before, after: at(), box, done, part: why({together: [["C1", "U9"]]}), net: why({nets: {NOPE: 2}}), weight: why({nets: {"+3V3": 99}}), shape: why({areas: [{parts: ["C1"], box: [1, 2]}]})};"#;
+    let reply = value(go(&mut engine, script, Mode::Apply));
+    assert_eq!(reply["before"]["J1"], reply["after"]["J1"], "a fixed part stays: {reply}");
+    assert_eq!(reply["done"]["placed"], 1, "{reply}");
+    let number = |value: &serde_json::Value| value.as_f64().unwrap();
+    for axis in 0..2 {
+        let at = number(&reply["after"]["C1"][axis]);
+        assert!(at > number(&reply["box"][axis]) && at < number(&reply["box"][axis + 2]), "C1 stays in its area: {reply}");
+    }
+    for (rule, word) in [("part", "U9"), ("net", "NOPE"), ("weight", "99"), ("shape", "box")] {
+        assert!(reply[rule].as_str().unwrap().contains(word), "{rule} names {word}: {reply}");
+    }
+}

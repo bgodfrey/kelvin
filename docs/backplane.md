@@ -238,6 +238,9 @@ and then saves over the file.
 - at least 0.5 mm of room between courtyards, and pads of the two sides keep apart so that a via fits beside them.
 
 On 20 public test boards the wires are about 5 % shorter than upstream's with a third fewer crossings.
+`rules` (script: `fixed`, `areas`, `together`, `nets`) says what a placement has to keep, with the switch on or off: parts that stay,
+parts that stay inside a box, groups that stay close, and how much the length of a net counts. Without rules nothing changes.
+
 On both sides of the switch the second search for boards with connectors to place at an edge is skipped where there are none: its
 result was always the same.
 
