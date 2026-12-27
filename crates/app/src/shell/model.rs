@@ -18,7 +18,7 @@ use super::State;
 use rune::{Key, KeyEvent};
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct LayerId(pub u8);
 
 impl LayerId {
@@ -519,7 +519,7 @@ fn components(engine: &Engine, hierarchy: &[String]) -> Vec<ComponentEntry> {
     components
 }
 
-fn stackup_rank(id: LayerId) -> (u8, u8) {
+pub(crate) fn stackup_rank(id: LayerId) -> (u8, u8) {
     const TOP: [LayerId; 2] = [LayerId::F_SILKS, LayerId::F_MASK];
     const BOTTOM: [LayerId; 3] = [LayerId::B_MASK, LayerId::B_SILKS, LayerId::EDGE_CUTS];
     match id {

@@ -97,7 +97,7 @@ pub fn save_recent_values(s: &mut State, args: &Value) {
 
 fn layer_default(s: &mut State) {
     let Some(name) = s.palette.form.as_ref().and_then(|form| form.values().get("layer").and_then(Value::as_str).map(str::to_owned)) else { return };
-    let Some(row) = s.doc.layers.iter().find(|row| row.name == name) else { return };
+    let Some(row) = s.shown_layers().iter().find(|row| row.name == name) else { return };
     let width = line_thickness(s.engine.as_ref().and_then(|engine| engine.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
     if let Some(form) = s.palette.form.as_mut() {
         form.fill_length("width", i64::from(width));

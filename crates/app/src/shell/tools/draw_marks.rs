@@ -96,7 +96,7 @@ pub fn point(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let scale = super::canvas(s).points_per_nm as f32;
     let [centre_x, centre_y] = screen(s, editor(s).mirror(s, d.end));
     let arm = (1_000_000.0 / 2.0 * scale).max(5.0);
-    let ink = rune::Color { a: 0.9, ..s.layer_color(s.doc.active_layer) };
+    let ink = rune::Color { a: 0.9, ..s.layer_color(s.active_layer()) };
     let halo = rune::Color { a: 0.7, ..c.ground };
     let mut shape = Shape::new();
     shape = halo_stroke(shape, vec![[centre_x - arm, centre_y], [centre_x + arm, centre_y]], false, 1.5, ink, halo);

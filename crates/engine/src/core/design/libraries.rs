@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::kiid::Kiid;
 use crate::library::{FileStamp, LibraryError, LibraryKind, SymbolLibrary};
-use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint::{Footprint, LibId};
 use crate::sch::erc::mismatch::flatten;
 use crate::sch::screen::SchItem;
 use crate::sch::{LibSymbol, SymbolLib};
@@ -68,6 +68,13 @@ impl Design {
         }
         let row = self.library_manager.row(LibraryKind::Footprint, nickname).ok()?;
         self.footprint_left_file(&row.path.join(format!("{name}.kicad_mod"))).then_some(None)
+    }
+
+    pub(crate) fn has_unsaved_footprint(&self, id: &LibId) -> bool {
+        self.library_footprints.iter().any(|entry| {
+            let of = &entry.target;
+            of.in_library && of.nickname == id.library && of.name == id.item && entry.footprint.as_ref().is_some_and(|open| entry.on_disk.as_ref().is_none_or(|(_, saved)| saved != open))
+        })
     }
 
     pub(crate) fn footprint_left_file(&self, file: &Path) -> bool {

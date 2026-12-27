@@ -57,10 +57,12 @@ fn area_items(s: &State, area: &Area) -> Vec<Kiid> {
     };
     let mut taken = Vec::new();
     if host.footprint_editor {
+        let visible = |item: Painted| pcb.handles(item).iter().any(|&handle| scene.handle_shown(handle));
         for (f, fp) in board.footprints.iter().enumerate() {
             let fields = (0..fp.fields.len()).map(move |k| Painted::FpField(f, k));
             for painted in footprint_parts(board, f).skip(1).chain(fields) {
                 if let Some(item) = engine_item(painted)
+                    && visible(painted)
                     && held(painted)
                     && filter.board_passes(host.canvas, board, item, true)
                 {

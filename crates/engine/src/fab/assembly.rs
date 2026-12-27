@@ -72,12 +72,16 @@ impl Part {
         if self.turns_itself() { None } else { rotations::lookup(&self.footprint, &self.library) }
     }
 
+    fn rotation_needs_a_look(&self) -> bool {
+        self.smd && self.has_pads && self.is_polar() && self.field(ROTATION_KEYS).is_none()
+    }
+
     fn distinguishing(&self) -> Vec<String> {
         DISTINGUISHING.iter().filter_map(|keys| self.field(keys)).map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect()
     }
 
     fn is_polar(&self) -> bool {
-        const POLAR_PACKAGES: &[&str] = &["SOT", "SOIC", "SSOP", "TSSOP", "QFN", "QFP", "DFN", "BGA", "LGA", "SOD", "SMA", "SMB", "SMC"];
+        const POLAR_PACKAGES: &[&str] = &["SOT", "SOIC", "SSOP", "TSSOP", "QFN", "QFP", "DFN", "BGA", "LGA", "SOD", "SMA", "SMB", "SMC", "CP_"];
         if ["U", "Q", "D", "IC", "LED"].iter().any(|prefix| self.reference.starts_with(prefix)) {
             return true;
         }
@@ -152,6 +156,7 @@ pub struct Assembly {
     pub ambiguous: Vec<String>,
     pub rotated: Vec<String>,
     pub rotation_unchecked: Vec<String>,
+    pub rotation_by_name: Vec<String>,
 }
 
 fn normalized(name: &str) -> String {
@@ -429,8 +434,11 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
         if correction.rotation != 0.0 || correction.offset != (0.0, 0.0) {
             report.rotated.push(format!("{designator} ({})", part.footprint));
         }
-        if part.smd && part.has_pads && part.is_polar() && !part.turns_itself() && !rotations::matched(&part.footprint, &part.library) {
-            report.rotation_unchecked.push(format!("{designator} ({})", part.footprint));
+        if part.rotation_needs_a_look() {
+            let matched = rotations::matched(&part.footprint, &part.library);
+            let list = if matched { &mut report.rotation_by_name } else { &mut report.rotation_unchecked };
+            let kept = if part.library == crate::parts::LIBRARY_NICKNAME && matched { format!(", {} keeps its turn", correction.rotation) } else { String::new() };
+            list.push(format!("{designator} ({}{kept})", part.footprint));
         }
         report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
         let found = part.jlc_number();
@@ -564,6 +572,12 @@ mod tests {
         let mut imported = part("U1", 0.0, false, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL");
         imported.library = crate::parts::LIBRARY_NICKNAME.into();
         assert_eq!(jlc_placement(&imported).unwrap().rotation, 180.0, "an import from 0.2.0 has no turn of its own and keeps the table");
+        let report = jlc(std::slice::from_ref(&imported), false).unwrap();
+        let checks = crate::fab::checks::assembly_checks(House::Jlcpcb, &report);
+        let detail = &checks.iter().find(|row| row.title == "Rotation by package name").unwrap().detail;
+        assert!(detail.contains("kelvin-parts") && detail.contains("180 keeps its turn") && !detail.contains("or 0 if the part is right"), "{detail}");
+        imported.fields.insert(normalized("ft_rotation_offset"), "180".into());
+        assert_eq!(jlc(std::slice::from_ref(&imported), false).unwrap().cpl, report.cpl);
         imported.fields.insert(normalized("ft_rotation_offset"), "0".into());
         assert_eq!(jlc_placement(&imported).unwrap().rotation, 0.0);
         imported.fields.insert(normalized("ft_rotation_offset"), "270".into());
@@ -669,12 +683,22 @@ mod tests {
     }
 
     #[test]
-    fn a_polar_package_with_no_table_row_is_listed() {
+    fn a_polar_package_is_listed_until_its_rotation_field_is_set() {
         let mut chip = part("U4", 0.0, false, "BGA-144_10x10mm");
         chip.library = "Package_BGA".into();
+        let capacitor = part("C1", 0.0, false, "CP_Elec_10x10.5");
+        let mut imported = part("U5", 0.0, false, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL");
+        imported.library = crate::parts::LIBRARY_NICKNAME.into();
         let resistor = part("R1", 0.0, false, "R_0402_1005Metric");
-        let assembly = jlc(&[chip, resistor], false).unwrap();
+        let mut parts = [chip, capacitor, imported, resistor];
+        let assembly = jlc(&parts, false).unwrap();
         assert_eq!(assembly.rotation_unchecked, ["U4 (BGA-144_10x10mm)"]);
+        assert_eq!(assembly.rotation_by_name, ["C1 (CP_Elec_10x10.5)", "U5 (SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL, 180 keeps its turn)"]);
+        for part in &mut parts {
+            part.fields.insert(normalized("ft_rotation_offset"), "0".into());
+        }
+        let assembly = jlc(&parts, false).unwrap();
+        assert!(assembly.rotation_unchecked.is_empty() && assembly.rotation_by_name.is_empty());
     }
 
     #[test]

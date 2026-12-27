@@ -21,15 +21,6 @@ impl State {
         }
     }
 
-    pub fn layer_changed(&mut self) {
-        if matches!(self.tools.active, Some(tools::Active::Draw(_)))
-            && let Some(row) = self.doc.layers.iter_mut().find(|row| row.id == self.doc.active_layer)
-        {
-            row.visible = true;
-        }
-        self.show_layers();
-    }
-
     pub(crate) fn board_view_after_rebuild(&mut self) -> bool {
         self.board_view_replay |= self.rebuilding.is_some();
         self.rebuilding.is_some()
@@ -113,7 +104,8 @@ impl State {
     }
 
     pub fn layer_color(&self, id: LayerId) -> Color {
-        let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
+        let shown = if self.ui.view == View::Footprint { self.footprint_editor.pcb.as_ref() } else { self.pcb.as_deref() };
+        let c = shown.map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
         shown_color(&c)
     }
 

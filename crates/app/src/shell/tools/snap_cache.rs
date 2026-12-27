@@ -68,7 +68,7 @@ fn key(s: &State) -> Option<Key> {
         grid: s.grid(),
         grid_snapping: grid_snapping(s),
         grid_origin: editor(s).grid_origin(s),
-        active_layer: s.doc.active_layer.0,
+        active_layer: s.active_layer().0,
         magnetic: [settings.editing_magnetic_pads, settings.editing_magnetic_tracks],
         magnetic_graphics: settings.editing_magnetic_graphics,
         all_layers: s.snap_all_layers(),

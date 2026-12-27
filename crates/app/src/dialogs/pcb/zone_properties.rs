@@ -244,7 +244,7 @@ fn load(s: &State, form: &mut Form) {
     let zone = &zone;
     let net = s.doc.nets.iter().find(|net| net.code == zone.net).map_or("", |net| net.name.as_str());
     form.subject = subject_line([&zone.name, &crate::shell::net_name::display_net(net), &layers_word(s, |layer| zone.layers.contains(PcbLayerId(layer)))]);
-    let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
+    let copper: Vec<_> = s.shown_layers().iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
     if form.fields.iter().any(|field| field.def.name == "copper_layers") {
         form.fill("copper_layers", &copper.len().to_string());
         for (at, layer) in copper.iter().enumerate() {
@@ -267,7 +267,7 @@ fn load(s: &State, form: &mut Form) {
         let area = kelvin_engine::properties::units::string_from_value(&PCB_IU_SCALE, form.units.eda(), zone.min_island_area as f64, false, EdaDataType::Area);
         form.fill("min_island_area", &area);
         form.fill("hatch_offsets", &offsets_text(s, zone));
-    } else if let Some(layer) = s.doc.layers.iter().find(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))) {
+    } else if let Some(layer) = s.shown_layers().iter().find(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))) {
         form.fill("layer", &layer.name);
     }
     form.choose("outline_style", match zone.hatch_style {
@@ -370,7 +370,7 @@ fn offsets_text(s: &State, zone: &Zone) -> String {
     let shown = |nm: i32| crate::shell::model::field_length(i64::from(nm), units);
     zone.layer_properties
         .iter()
-        .filter_map(|(layer, at)| Some((s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)?, (*at)?)))
+        .filter_map(|(layer, at)| Some((s.shown_layers().iter().find(|row| i32::from(row.id.0) == layer.0)?, (*at)?)))
         .map(|(row, at)| format!("{} {} {}", row.name, shown(at.x), shown(at.y)))
         .collect::<Vec<_>>()
         .join("; ")
@@ -412,7 +412,7 @@ pub fn open_convert_to_zone(s: &mut State) {
         s.say(Kind::Refusal { near: None }, "Create Zone from Selection", "Select the items first.");
         return;
     }
-    let Some(row) = s.doc.layer(s.doc.active_layer) else { return };
+    let Some(row) = s.shown_layer(s.active_layer()) else { return };
     let layer = PcbLayerId(i32::from(row.id.0));
     let dialog = if kelvin_engine::settings::layer_id::is_copper_layer(layer.0) { &CONVERT_TO_COPPER_ZONE } else { &CONVERT_TO_NON_COPPER_ZONE };
     let creating = Creating { command: "board_item.convert_to_zone", base: json!({ "ids": ids }), layer, net: 0, flat: true };

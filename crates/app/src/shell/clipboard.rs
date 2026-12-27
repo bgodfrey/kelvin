@@ -158,7 +158,7 @@ impl State {
             args["image"] = json!(image);
         }
         if matches!(self.ui.view, View::Board | View::Footprint)
-            && let Some(row) = self.doc.layer(self.doc.active_layer)
+            && let Some(row) = self.shown_layer(self.active_layer())
         {
             args["layer"] = json!(if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() });
         }

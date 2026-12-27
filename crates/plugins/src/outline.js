@@ -1,5 +1,5 @@
 "use strict";
-(() => ({ bad, shown, finite, call, find, apply, hide, setHoles, addedId }) => {
+(() => ({ bad, shown, finite, call, find, apply, hide, setHoles, addedId, withPoints }) => {
   const EVERY = 1000000;
   const nm = (value) => Math.round(value * 1e6);
   const round = (value) => Math.round(value * 1e4) / 1e4;
@@ -26,28 +26,78 @@
     return [finite("kelvin.board.setOutline", point[0]), finite("kelvin.board.setOutline", point[1])];
   };
 
-  const boxOf = () => {
-    const rings = (call("outline").polygons ?? []).map((one) => one.outline).filter((ring) => ring?.length);
+  const ringsOf = () => (call("outline").polygons ?? []).map((one) => one.outline).filter((ring) => ring?.length);
+
+  const boxOf = (rings = ringsOf()) => {
     if (!rings.length) return null;
     const xs = rings.flat().map((point) => point[0]);
     const ys = rings.flat().map((point) => point[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   };
 
-  const followingPours = (old) => {
-    if (!old) return {};
-    const [left, top, right, bottom] = old.map((value) => value / 1e6);
+  const everyMm = (ring) => {
+    const out = [ring[0]];
+    for (const [x2, y2] of [...ring.slice(1), ring[0]]) {
+      const [x1, y1] = out.at(-1);
+      const parts = Math.ceil(Math.hypot(x2 - x1, y2 - y1));
+      for (let part = 1; part <= parts; part++) out.push([x1 + ((x2 - x1) * part) / parts, y1 + ((y2 - y1) * part) / parts]);
+    }
+    return out;
+  };
+
+  const within2mm = (points) => {
+    const cell = (x, y) => `${Math.floor(x / 2)} ${Math.floor(y / 2)}`;
+    const cells = Map.groupBy(points, ([x, y]) => cell(x, y));
+    const steps = [-2, 0, 2];
+    return ([x, y]) => steps.some((dx) => steps.some((dy) => cells.get(cell(x + dx, y + dy))?.some(([u, v]) => (x - u) ** 2 + (y - v) ** 2 <= 4)));
+  };
+
+  const alongEdge = (rings) => {
+    const edge = rings.flatMap(everyMm);
+    const nearEdge = within2mm(edge);
+    return (pour) => {
+      const ring = pour.filter(([x, y], i) => {
+        const [u, v] = pour.at(i - 1);
+        return x !== u || y !== v;
+      });
+      let turn = 0;
+      for (const [i, [x, y]] of ring.entries()) {
+        const [a, b] = ring.at(i - 1);
+        const [c, d] = ring[(i + 1) % ring.length];
+        const cross = (x - a) * (d - y) - (y - b) * (c - x);
+        if (cross * turn < 0) return false;
+        if (cross) turn = cross;
+      }
+      if (!turn) return false;
+      const own = everyMm(ring);
+      const nearPour = within2mm(own);
+      return own.every((point) => nearEdge(point) || !rings.some((ring) => inPolygon(point, ring))) && edge.every((point) => nearPour(point) || inPolygon(point, pour));
+    };
+  };
+
+  const followingPours = (drawn) => {
+    if (!drawn.length) return {};
+    const inMm = (ring) => ring.map(([x, y]) => [x / 1e6, y / 1e6]);
+    const rings = drawn.map(inMm);
+    const [left, top, right, bottom] = boxOf(rings);
     const full = (zone) => (Math.min(zone.x2, right) - Math.max(zone.x1, left)) * (Math.min(zone.y2, bottom) - Math.max(zone.y1, top)) >= 0.8 * (right - left) * (bottom - top);
-    const zones = find({ kind: "zone", fields: ["id", "net", "name", "layers", "keepout", "teardrop", "x1", "y1", "x2", "y2"], limit: EVERY })
+    const zones = find({ kind: "zone", fields: ["id", "net", "layers", "keepout", "teardrop", "x1", "y1", "x2", "y2", "points"], limit: EVERY })
       .filter((zone) => zone.net && !zone.keepout && !zone.teardrop && zone.x2 > left && zone.x1 < right && zone.y2 > top && zone.y1 < bottom && full(zone));
     const { closed, polygons } = call("outline");
     if (!zones.length || !closed || polygons.length !== 1) return {};
-    for (const zone of zones) {
-      const id = addedId(apply("board.add_zone_similar", { zone: zone.id, points: polygons[0].outline }));
-      apply("item.delete", { ids: [zone.id] });
-      if (zone.name) apply("board.edit_zone", { selection: [id], name: zone.name });
+    const now = inMm(polygons[0].outline);
+    const along = alongEdge(rings);
+    const pours = { pours_follow: [], pours_kept: [] };
+    for (const { id, net, layers, points } of zones) {
+      const { text } = call("query", { name: "item", args: { id } });
+      const cutouts = text.split("(filled_polygon")[0].split("(polygon").slice(2).map((part) => [...part.matchAll(/\((?:xy|start|mid|end) (-?[\d.]+) (-?[\d.]+)\)/g)].map((match) => [Number(match[1]), Number(match[2])]));
+      const follows = along(points.flatMap((x, at) => (at % 2 ? [] : [[x, points[at + 1]]]))) && cutouts.flatMap(everyMm).every((point) => inPolygon(point, now));
+      if (follows) apply("item.replace", { id, text: withPoints(text, "poly", polygons[0].outline) });
+      pours[follows ? "pours_follow" : "pours_kept"].push(`${net} ${layers}`);
     }
-    return { pours_follow: zones.map((zone) => `${zone.net} ${zone.layers}`) };
+    const stale = call("stale_pours");
+    if (stale.length) apply("zone.fill_selected", { zones: stale });
+    return Object.fromEntries(Object.entries(pours).filter(([, names]) => names.length));
   };
 
   const DXF_MM = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 8: 2.54e-5, 9: 0.0254, 10: 914.4, 11: 1e-7, 12: 1e-6, 13: 1e-3, 14: 100 };
@@ -83,7 +133,8 @@
     const wrong = Object.keys(spec).find((key) => !["dxf", "layer", "holes", "at_mm", "units", "width"].includes(key));
     if (wrong) throw bad(target, `with dxf it has no option ${wrong}`, hint);
     if (typeof spec.dxf !== "string") throw bad(target, `dxf is ${shown(spec.dxf)}; expected a file name`, hint);
-    const old = boxOf();
+    const drawn = ringsOf();
+    const old = boxOf(drawn);
     const corner = spec.at_mm ? cornerPair(spec.at_mm, "at_mm").map((value) => Math.round(value * 1e6)) : old ? [old[0], old[1]] : [100000000, 100000000];
     const width = spec.width ?? 0.1;
     const edges = () => find({ kind: "shape", layer: "Edge.Cuts", fields: ["id"], limit: 1000000 }).map((row) => row.id);
@@ -107,7 +158,7 @@
       const drill = Math.max(...circles.map((row) => row.x2 - row.x1));
       holes = setHoles({ at_mm: circles.map((row) => [(row.x1 + row.x2) / 2, (row.y1 + row.y2) / 2]), drill_mm: Math.round(drill * 1000) / 1000 });
     }
-    const pours = followingPours(old);
+    const pours = followingPours(drawn);
     const box = boxOf().map((value) => value / 1e6);
     const outside = find({ kind: "part", fields: ["ref", "x1", "y1", "x2", "y2"], limit: 1000000 }).filter((part) => part.x1 < box[0] || part.y1 < box[1] || part.x2 > box[2] || part.y2 > box[3]).map((part) => part.ref);
     return {
@@ -175,7 +226,7 @@
     } else {
       calls.push({ command: "board.add_polygon", args: { layer: "Edge.Cuts", points: polygon.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]), ...(width === undefined ? {} : { width }) } });
     }
-    const old = boxOf();
+    const drawn = ringsOf();
     const applied = apply(calls);
     const outside = partsOutside(polygon);
     const left = outside.length ? { parts_outside: outside } : {};
@@ -184,9 +235,9 @@
       const fillet = apply("board_item.fillet_lines", { ids: [addedId(applied)], radius: Math.round(radius * 1e6) });
       const added = find({ kind: "shape", layer: "Edge.Cuts", fields: ["id"] }).map((row) => row.id).filter((id) => !before.has(id));
       if (!added.length) throw bad("kelvin.board.setOutline", `the corners did not take a radius of ${radius} mm`, `use a smaller radius${fillet.warnings?.length ? `: ${fillet.warnings[0]}` : ""}`);
-      return hide({ outline_mm: box, radius_mm: radius, size_mm: [box[2] - box[0], box[3] - box[1]].map(round), removed: deleted.length, ...left, ...followingPours(old) }, { deleted: deleted.map((shape) => shape.id), added });
+      return hide({ outline_mm: box, radius_mm: radius, size_mm: [box[2] - box[0], box[3] - box[1]].map(round), removed: deleted.length, ...left, ...followingPours(drawn) }, { deleted: deleted.map((shape) => shape.id), added });
     }
-    return hide({ outline_mm: box, size_mm: [box[2] - box[0], box[3] - box[1]].map(round), removed: deleted.length, ...left, ...followingPours(old) }, { deleted: deleted.map((shape) => shape.id), added: addedId(applied) });
+    return hide({ outline_mm: box, size_mm: [box[2] - box[0], box[3] - box[1]].map(round), removed: deleted.length, ...left, ...followingPours(drawn) }, { deleted: deleted.map((shape) => shape.id), added: addedId(applied) });
   };
 
   const BLOCKS = { tracks: "keepout_tracks", vias: "keepout_vias", pads: "keepout_pads", copperpour: "keepout_zone_fills", footprints: "keepout_footprints" };

@@ -319,6 +319,7 @@ const NEEDS: &[(&str, &str, &[Need])] = &[
     ("sim_run", "kelvin.sim.run", &[READS_SCHEMATIC, OPENS_PROGRAMS]),
     ("blender_open", "kelvin.blender.open", &[OPENS_PROGRAMS, WRITES_FILES]),
     ("zones_at", "kelvin.board.zonesAt", &[READS_BOARD]),
+    ("stale_pours", "kelvin.board.setOutline", &[READS_BOARD]),
     ("checkpoint", "kelvin.checkpoint", &[Need::AnyRead]),
 ];
 
@@ -599,6 +600,7 @@ impl Host<'_> {
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default(), args["api"] == true)),
             "help" => help(args["name"].as_str().unwrap_or_default(), self.state),
             "outline" => self.outline(),
+            "stale_pours" => Ok(json!(self.state.draft.stale_pours(self.engine.design()).collect::<Vec<_>>())),
             "selection" => Ok(json!(self.state.selection)),
             "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {

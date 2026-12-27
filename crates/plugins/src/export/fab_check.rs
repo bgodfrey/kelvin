@@ -35,6 +35,7 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const SHOWN_PICTURES: usize = 4;
 const OUTLINE_TOLERANCE_MM: f64 = 0.01;
 const GERBER_EXTENSIONS: [&str; 11] = ["gbr", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gm1", "gko"];
+const DOCUMENT_EXTENSIONS: [&str; 4] = ["csv", "html", "json", "md"];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +84,7 @@ fn classify_by_extension(name: &str) -> &'static str {
 
 fn classify(name: &str, bytes: &[u8]) -> &'static str {
     let by_extension = classify_by_extension(name);
-    if by_extension != "other" {
+    if by_extension != "other" || DOCUMENT_EXTENSIONS.contains(&extension(name).as_str()) {
         return by_extension;
     }
     if is_excellon(bytes) {

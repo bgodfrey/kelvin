@@ -272,6 +272,7 @@ interface KelvinExport {
  * Example: return kelvin.parts.search("AMS1117-3.3")
  */
 interface KelvinParts {
+  (filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
   /**
    * LCSC search, exact part numbers first. Needs network.
    * limit is 1 to 50 (default 10). price is USD, null when unknown.
@@ -449,6 +450,8 @@ declare namespace kelvin {
    * Globs in ref, value, net, name and text (R*, U1?, /USB*). Returns every match unless limit is given.
    * Pins take ref, net, name, near and box; labels net, near and box; sheets none; fields ref, text and field. Use kind "text" for board text and text boxes by layer or text glob, excluding footprint and schematic fields.
    * Defaults: kind "part", all matches, from 0, radius 5 with near, and a few fields per kind (fields: ["*"] gives all). Positions, sizes, box and radius are in mm.
+   * For kind "field", request fields:["on","field","id","part_id"]. On the board, id now targets the label itself. Scripts that used it to move or query the footprint must use part_id instead.
+   * Standalone text has no part_id. Schematic fields keep the symbol id. Pass the whole row to kelvin.patch to edit a schematic field.
    * find({kind:"hole"}) lists pad and via drills in mm. x and y are drill centres. Slots have drill width, length and two end centres. Use fields:["*"] for ids, plating and layer span. A ref filter omits vias.
    * find("graphic","Edge.Cuts") gives board shapes. Open paths have optional ends [x1,y1,x2,y2]. On Edge.Cuts, loose lists unpaired ends within the 0.01 mm joining tolerance and gap gives the nearest other end's distance in mm. Footprint graphics are excluded.
    * Zones filter by net, layer, near and box; shapes by layer, near and box; symbols and power by ref, value, near and box. Use find("power","GND") for supply symbols with sheet, position and id. A second string selects a net for zone, label or net and a reference for track or via. A UUID or #handle as the first argument returns that one item, as kelvin.item does.
@@ -622,7 +625,7 @@ declare namespace kelvin {
   namespace lib {
     /**
      * Makes a library symbol and its linked footprint together. register: true writes <library>.kicad_sym and <library>.pretty at once and adds them to the project's tables; with no project it writes them into this folder. An existing name is refused.
-     * Pads: give each pin at_mm and size_mm (drill_mm makes it through-hole), or give package with its dimensions in mm: connector rows, columns, pitch, body, pad, drill; dip pins, pitch, row_spacing, body, pad, drill; soic, sot and qfp pins, pitch, body, span, lead_length, lead_width; qfn the same without body; exposed_pad on soic, qfp and qfn; bga rows, columns, pitch, body, ball, depopulated; chip length, width, terminal. A size takes a number or [minimum, maximum]. pad sets the defaults for all pins; pads lists the pads apart from the pins; holes adds plain holes such as locating pegs.
+     * Pads: give each pin at_mm and size_mm (drill_mm makes it through-hole; [width, height] makes a slot), or give package with its dimensions in mm: connector rows, columns, pitch, body, pad, drill; dip pins, pitch, row_spacing, body, pad, drill; soic, sot and qfp pins, pitch, body, span, lead_length, lead_width; qfn the same without body; exposed_pad on soic, qfp and qfn; bga rows, columns, pitch, body, ball, depopulated; chip length, width, terminal. A size takes a number or [minimum, maximum]. pad sets the defaults for all pins; pads lists the pads apart from the pins; holes adds plain holes such as locating pegs.
      * A package numbers its pads from the top left, down and around; a connector across its rows, a BGA by its balls; the exposed pad comes last. Pin types: passive, input, output, bidirectional, tri_state, power_in, power_out, open_collector, open_emitter, no_connect; pin_type sets one for all. ~{NAME} draws a bar. side places a pin on the symbol.
      * body_mm [w, h] draws the body, courtyard_mm is the margin around body and pads (default 0.25), pin1_mark_mm puts a silkscreen dot. The reply lists the pads, body and courtyard as drawn and compares pins with pads. picture: true shows both.
      * paste on a pad sets its solder paste: {coverage: 60, windows: 6} is 60 % of the copper in at least 6 openings, for a ground pad; max_mm2 limits one opening. A no_connect pin is hidden on the symbol as in KiCad's libraries; visible: true shows it.
@@ -630,7 +633,7 @@ declare namespace kelvin {
      * Defaults: reference "U", footprint_library and footprint_name follow library and name.
      * Example: return kelvin.lib.create({register: true, library: "Local", name: "Contact", reference: "J", body_mm: [4, 2], pins: [{number: 1, name: "SIG", type: "passive", side: "left", at_mm: [-1, 0], size_mm: [1, 1]}, {number: 2, name: "GND", type: "passive", side: "right", at_mm: [1, 0], size_mm: [1, 1]}]})
      */
-    function create(spec: { library?: string; register?: boolean; brief?: boolean; picture?: boolean; body_mm?: [number, number]; courtyard_mm?: number; keepouts?: { name: string; box_mm?: [number, number, number, number]; circle_mm?: [number, number, number]; points_mm?: [number, number][]; layers?: string[]; forbids?: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[] }[]; symbol_file?: string; footprint_folder?: string; pin1_mark_mm?: [number,number]; package?: ({ type: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; kind?: never } | { kind: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; type?: never }) & { [dimension: string]: unknown }; pin_type?: string; name: string; reference?: string; description?: string; footprint_library?: string; footprint_name?: string; pad?: { size_mm?: [number,number]; drill_mm?: number; shape?: "rect" | "circle" | "oval" | "roundrect" }; pins: (string | { number?: string | number; name?: string; type?: string; side?: "left" | "right" | "top" | "bottom"; unit?: number; group?: string; visible?: boolean; at_mm?: [number,number]; size_mm?: [number,number]; drill_mm?: number; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} })[]; pads?: { number: string | number; at_mm: [number,number]; size_mm?: [number,number]; drill_mm?: number; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} }[]; holes?: { at_mm: [number,number]; drill_mm: number }[] }): { symbol: string; footprint: string; pins: number; picture?:string; pads?: number; outline?: string; courtyard_mm?: number; package?: string } | {symbol_id: string; footprint_id: string; verification: object; written: string[]; notes: string[]; library?: string; library_created?: boolean; symbol_file?: string; footprint_folder?: string; drawn?: string};
+    function create(spec: { library?: string; register?: boolean; brief?: boolean; picture?: boolean; body_mm?: [number, number]; courtyard_mm?: number; keepouts?: { name: string; box_mm?: [number, number, number, number]; circle_mm?: [number, number, number]; points_mm?: [number, number][]; layers?: string[]; forbids?: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[] }[]; symbol_file?: string; footprint_folder?: string; pin1_mark_mm?: [number,number]; package?: ({ type: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; kind?: never } | { kind: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; type?: never }) & { [dimension: string]: unknown }; pin_type?: string; name: string; reference?: string; description?: string; footprint_library?: string; footprint_name?: string; pad?: { size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: "rect" | "circle" | "oval" | "roundrect" }; pins: (string | { number?: string | number; name?: string; type?: string; side?: "left" | "right" | "top" | "bottom"; unit?: number; group?: string; visible?: boolean; at_mm?: [number,number]; size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} })[]; pads?: { number: string | number; at_mm: [number,number]; size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} }[]; holes?: { at_mm: [number,number]; drill_mm: number | [number, number] }[] }): { symbol: string; footprint: string; pins: number; picture?:string; pads?: number; outline?: string; courtyard_mm?: number; package?: string } | {symbol_id: string; footprint_id: string; verification: object; written: string[]; notes: string[]; library?: string; library_created?: boolean; symbol_file?: string; footprint_folder?: string; drawn?: string};
 
     /**
      * Library symbols or footprints that match text, best first, with total and hits (id, description, pins or pads, footprint).
@@ -731,7 +734,7 @@ declare namespace kelvin {
    * Example: for (const p of kelvin.parts({value: "10k"})) p.fields.MPN = "RC0603FR-0710KL"
    * Example: return kelvin.parts("U*").map(p => [p.ref, p.x, p.y])
    */
-  function parts(filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
+  const parts: KelvinParts;
 
   /**
    * The bill of materials: one row per part type, without parts that are not fitted or not in the BOM. Columns are Reference, Value, Footprint, Quantity and Symbol, or any field name. With path the rows are also written there.
@@ -880,13 +883,6 @@ declare namespace kelvin {
    */
   function commands(): { commands: number; queries: number; groups: string; hint: string };
   /**
-   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
-   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
-   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
-   */
-  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
-  export { importDesign as import };
-  /**
    * Git merge conflicts of a schematic, board or project file. With file, lists each conflict: the part or item it sits in and the text of both sides. With take, "ours" or "theirs" for all or one entry per conflict in the order of the list, writes the resolved file after checking that it reads. An entry {text} puts other text there. The next call reads the file again.
    * Example: return kelvin.conflicts({file: "amp.kicad_sch", take: ["ours", "theirs", {text: '(property "Value" "47k"'}]})
    */
@@ -1000,12 +996,12 @@ declare namespace kelvin {
      * footprints that the new outline cuts or leaves outside; kelvin.layout.arrange({parts: parts_outside}) brings them in.
      * Defaults: keep_cutouts false, radius 0.
      * With dxf the edge comes from that layer of a DXF file, arcs and cutouts included, and holes names the layer whose circles become mounting holes. The outline keeps the present top left corner unless at_mm gives one; dxf_origin_mm is where the file's 0,0 landed (its y axis points up). marks_mm lists the circles, points and texts on the other layers of the file in board mm. Parts left outside are listed.
-     * A ground or power pour that covered the old board gets the new outline and keeps its settings (pours_follow).
+     * A ground or power pour that covered the old board gets the new outline and keeps its settings and cutouts (pours_follow). A pour stays as drawn if it has an inward notch, leaves a strip wider than about 2 mm along the old edge or has a cutout that reaches past the new edge (pours_kept).
      * Example: return kelvin.board.setOutline({rect: [100, 100, 130, 145]})
      * Example: return kelvin.board.setOutline({dxf: "case.dxf", layer: "OUTLINE", holes: "HOLES"})
      */
-    function setOutline(spec: { dxf: string; layer?: string; holes?: string; at_mm?: [number, number]; units?: "Millimeters" | "Inches" | "Mils"; width?: number }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; dxf_origin_mm: [number, number]; marks_mm?: Record<string, ({ circle: [number, number, number] } | { point: [number, number] } | { text: string; at: [number, number] })[]>; pours_follow?: string[]; holes?: { holes: number; footprint: string; refs: string[]; not_in_the_list?: string[] }; parts_outside?: string[]; next?: string };
-    function setOutline(spec: { rect?: [number, number, number, number]; points?: [number, number][]; width?: number; radius?: number; keep_cutouts?: boolean }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; deleted: string[]; added: string | string[]; radius_mm?: number; parts_outside?: string[]; pours_follow?: string[] };
+    function setOutline(spec: { dxf: string; layer?: string; holes?: string; at_mm?: [number, number]; units?: "Millimeters" | "Inches" | "Mils"; width?: number }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; dxf_origin_mm: [number, number]; marks_mm?: Record<string, ({ circle: [number, number, number] } | { point: [number, number] } | { text: string; at: [number, number] })[]>; pours_follow?: string[]; pours_kept?: string[]; holes?: { holes: number; footprint: string; refs: string[]; not_in_the_list?: string[] }; parts_outside?: string[]; next?: string };
+    function setOutline(spec: { rect?: [number, number, number, number]; points?: [number, number][]; width?: number; radius?: number; keep_cutouts?: boolean }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; deleted: string[]; added: string | string[]; radius_mm?: number; parts_outside?: string[]; pours_follow?: string[]; pours_kept?: string[] };
 
     /**
      * Rule areas that keep things out: a circle [x, y, radius], a box or a polygon in mm, on the copper layers named (default all). forbids defaults to everything: tracks, vias, pads, copperpour, footprints. An area of the same name is replaced. Takes one area or a list.
@@ -1062,8 +1058,6 @@ declare namespace kelvin {
      */
     open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string; would_open?: string };
   };
-
-  const parts: KelvinParts;
 
   /**
    * Reads a datasheet PDF in the project folder: with neither page nor find, the outline (headings with page numbers);
@@ -1198,6 +1192,13 @@ declare namespace kelvin {
 }
 
 declare namespace kelvin {
+  /**
+   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
+   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
+   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
+   */
+  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
+  export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
 }

@@ -49,7 +49,7 @@ class EDA_ITEM_READS:
         return True
 
     def IsIndexedInBoard(self):
-        return True
+        return not self._unplaced_copy
 
     def IsKnockout(self):
         return False

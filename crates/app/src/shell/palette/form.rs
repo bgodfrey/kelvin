@@ -517,12 +517,12 @@ impl Form {
                 field.read_only = control.read_only;
                 field.coordinate = (control.coord != CoordType::NotACoord).then(|| (s.display_origin_transforms(), control.coord));
                 field.source = control.source.and_then(|slot| {
-                    let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
+                    let copper: Vec<_> = s.shown_layers().iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
                     let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
                     Some(Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) })
                 });
                 if let Some(row) = control.row {
-                    field.source = s.doc.layers.get(row).map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) });
+                    field.source = s.shown_layers().get(row).map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) });
                 }
                 if let Some(zone) = control.zone {
                     field.source = crate::dialogs::pcb::zone_manager_pick(s, zone);
@@ -531,7 +531,7 @@ impl Form {
                     Picker::None => {}
                     Picker::Layer(any) => {
                         field.pick_empty = any;
-                        field.picks = s.doc.layers.iter().map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
+                        field.picks = s.shown_layers().iter().map(|layer| Pick { value: layer.name.clone(), label: layer.name.clone(), color: Some(s.layer_color(layer.id)) }).collect();
                     }
                     Picker::Copper(stay) => {
                         field.pick_empty = stay;
@@ -1051,7 +1051,7 @@ fn placed_kind(command: &str) -> Option<bool> {
 fn select_placed(s: &mut State, shown_layer: Option<String>) {
     let added = std::mem::take(&mut s.last_added).into_iter().collect();
     s.set_selection(added);
-    if let Some(row) = shown_layer.and_then(|name| s.doc.layers.iter_mut().find(|row| row.name == name)) {
+    if let Some(row) = shown_layer.and_then(|name| s.shown_layers_mut().iter_mut().find(|row| row.name == name)) {
         row.visible = true;
         s.show_layers();
     }

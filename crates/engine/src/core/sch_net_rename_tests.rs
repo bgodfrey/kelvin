@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::sheet_fixture_tests::{FONT, write_sheet};
+use super::sheet_fixture_tests::{FONT, open_sheet, write_sheet};
 use super::{Call, Engine};
 
 const ROOT: &str = "ffffffff-0000-4000-8000-0000000000ff";
@@ -140,6 +140,12 @@ fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     assert!(after.contains("(name \"/S/UART1{slash}TX\")"), "UART1/TX is a net of its own:\n{after}");
     let joined = after.split("(net\n").find(|net| net.contains("(name \"/S/UART0{slash}TX\")")).unwrap();
     assert!(joined.matches("(ref \"R4\")").count() == 2 && joined.contains("(ref \"R3\")"), "/S/UART0/TX and S/UART0/TX name the net of the sheet:\n{after}");
+    let refused = engine.apply_batch(&[connect(json!({ "R5.2": "/S/UART0/RX" }))]).unwrap_err().to_string();
+    assert!(refused.contains("R5.2 is on another sheet than /S/UART0/RX, and a label there makes it /UART0/RX"), "{refused}");
+    let by_id = format!("{}.2", id(4).to_ascii_uppercase());
+    let refused = engine.apply_batch(&[connect(json!({ &by_id: "/S/NEW" }))]).unwrap_err().to_string();
+    assert!(refused.contains("a label there makes it /NEW"), "{refused}");
+    assert_eq!(netlist(&engine), after, "refused connections leave the netlist unchanged");
     let dir = project("two-roots").design().dir.clone();
     let roots = json!([{ "filename": "t.kicad_sch", "name": "Main", "uuid": ROOT }, { "filename": "s.kicad_sch", "name": "Aux", "uuid": CHILD }]);
     std::fs::write(dir.join("t.kicad_pro"), json!({ "meta": { "version": 3 }, "schematic": { "top_level_sheets": roots } }).to_string()).unwrap();
@@ -147,6 +153,24 @@ fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     engine.apply_batch(&[connect(json!({ "R5.2": "/Main/UART0/TX" }))]).unwrap();
     let after = netlist(&engine);
     assert!(after.contains("(name \"/Main/UART0{slash}TX\")"), "the name of a root sheet is a sheet path too:\n{after}");
+    let path = format!("/{ROOT}");
+    let parts = [placed("R", 1, "R1", 50.8, 50.8, &path, &[(1, 2), (2, 3)]), placed("R", 4, "R2", 76.2, 50.8, &path, &[(1, 5), (2, 6)])];
+    let named = [tag("label", "KEEP", None, 50.8, 46.99, 0, 8), placed("+3V3", 9, "#PWR01", 50.8, 54.61, &path, &[(1, 0xa)])];
+    let items = [parts.join(" "), named.join(" "), wire(50.8, 46.99, 76.2, 46.99, 7), wire(50.8, 54.61, 76.2, 54.61, 0xb)].join(" ");
+    let mut engine = open_sheet(&crate::test_ref::scratch("sch-pin-leaves-net").join("t.kicad_sch"), ROOT, &LIBS.replace("{FONT}", FONT), &items);
+    let before = netlist(&engine);
+    engine.apply_batch(&[connect(json!({ "R1.1": "NEW", "R1.2": "OTHER" }))]).unwrap();
+    let after = netlist(&engine);
+    let on = |name: &str| after.split("(net\n").find(|net| net.contains(&format!("(name \"{name}\")"))).is_some_and(|net| net.contains("(ref \"R2\")") && !net.contains("(ref \"R1\")"));
+    assert!(on("/KEEP") && on("+3V3"), "a pin that leaves its net leaves the label and the power symbol to the other pin:\n{after}");
+    engine.undo().unwrap();
+    assert_eq!(netlist(&engine), before, "one undo restores both connections");
+    let middle = placed("R", 0xc, "R3", 63.5, 50.8, &path, &[(1, 0xd), (2, 0xe)]);
+    let mut engine = open_sheet(&crate::test_ref::scratch("sch-pin-mid-wire").join("t.kicad_sch"), ROOT, &LIBS.replace("{FONT}", FONT), &format!("{items} {middle}"));
+    let before = netlist(&engine);
+    let refused = engine.apply_batch(&[connect(json!({ "R3.1": "NEW" }))]).unwrap_err().to_string();
+    assert!(refused.contains("R3.1 lies in the middle of a wire"), "{refused}");
+    assert_eq!(netlist(&engine), before, "a refused mid-wire move must leave both ends connected");
 }
 
 #[test]
@@ -201,7 +225,7 @@ fn project_two_instances() -> Engine {
     write_sheet(&dir.join("t.kicad_sch"), ROOT, &libs, &root_items.join(" "));
     let child_path = format!("/{ROOT}/{SHEET_A}");
     let child_items = [
-        placed("R", 0x60, "R3", 50.8, 50.8, &child_path, &[(1, 0x61), (2, 0x62)]),
+        placed("R", 0x60, "R3", 50.8, 50.8, &child_path, &[(1, 0x61), (2, 0x62)]).replace("(project \"t\" ", &format!("(project \"t\" (path \"/{ROOT}/{SHEET_B}\" (reference \"R7\") (unit 1)) ")),
         wire(50.8, 46.99, 76.2, 46.99, 0x63),
         wire(76.2, 46.99, 76.2, 54.61, 0x64),
         wire(50.8, 54.61, 76.2, 54.61, 0x65),
@@ -220,11 +244,19 @@ fn shares_a_net(text: &str, first: &str, second: &str) -> bool {
 fn a_rename_through_one_instance_renames_the_pair_on_every_instance() {
     let mut engine = project_two_instances();
     let before = netlist(&engine);
-    assert!(shares_a_net(&before, "R1", "R3") && shares_a_net(&before, "R6", "R3"), "both instances connected before:\n{before}");
+    assert!(shares_a_net(&before, "R1", "R3") && shares_a_net(&before, "R6", "R7"), "both instances connected before:\n{before}");
     let reply = rename(&mut engine, json!({ "from": "/S/SDA", "to": "/S/I2C_SDA" })).expect("the rename through one instance runs");
     let warned: Vec<&Value> = reply["warnings"].as_array().unwrap().iter().filter(|entry| entry["reason"].as_str().is_some_and(|reason| reason.contains("sheet instances"))).collect();
     assert_eq!(warned.len(), 1, "warned once about the reused sheet: {reply}");
     let after = netlist(&engine);
     assert!(shares_a_net(&after, "R1", "R3"), "instance S part still shares its net with the child part:\n{after}");
-    assert!(shares_a_net(&after, "R6", "R3"), "instance T part still shares its net with the child part:\n{after}");
+    assert!(shares_a_net(&after, "R6", "R7"), "instance T part still shares its net with the child part:\n{after}");
+    rename(&mut engine, json!({ "from": "/MOTOR", "to": "/I2C_SDA" })).expect("the label at the sheet pin of T gets the name of the net in it");
+    let mut connect = |pin: &str, net: &str| engine.apply_batch(&[Call { command: "pin.connect".to_string(), args: json!({ "pins": { pin: net } }) }]);
+    let refused = connect("R3.1", "/T/NEW").unwrap_err().to_string();
+    assert!(refused.contains("a label there makes it /S/NEW"), "R3 is in S, which uses the same file as T: {refused}");
+    connect("R3.1", "S/NEW").expect("S is the sheet that R3 is in");
+    connect("R1.1", "/T/I2C_SDA").expect("the label of a root pin reaches the net in T");
+    let after = netlist(&engine);
+    assert!(shares_a_net(&after, "R1", "R6"), "R1 is on the net of T:\n{after}");
 }

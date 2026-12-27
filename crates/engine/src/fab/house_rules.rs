@@ -196,6 +196,14 @@ pub(super) mod tests {
         let found = run(House::Jlcpcb, "errors", None, &[track(1, (5.0, 5.0), (15.0, 5.0), 0.2, "F.Cu", "A"), track(2, (5.0, 5.32), (15.0, 5.32), 0.2, "F.Cu", "B")]);
         assert_eq!(level(&found, "Copper spacing"), Level::Pass, "{found:#?}");
         assert_eq!(level(&found, "Design rules"), Level::Fail, "{found:#?}");
+        let (_, board) = board("rules", None, &[]);
+        let directory = crate::test_ref::scratch("fab-broken-rules");
+        for typo in ["(rule gap (constraint clearance (min 1mm))", "(rule gap (condition \"A.NetNam == 'A'\") (constraint clearance (min 1mm)))"] {
+            std::fs::write(directory.join("t.kicad_dru"), format!("(version 1)\n{typo}")).unwrap();
+            let found = drc_checks(House::Jlcpcb, &directory.join("t.kicad_pcb"), &board);
+            assert_eq!(level(&found, "Design rules"), Level::Fail, "{typo}: {found:#?}");
+        }
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

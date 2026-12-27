@@ -35,7 +35,7 @@ pub fn ask(s: &mut State) {
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let (kind, Some(first)) = (d.kind(), d.first_corner()) else { return };
     let rule_area = kind == Kind::RuleArea;
-    let Some(row) = s.doc.layer(s.doc.active_layer) else { return };
+    let Some(row) = s.shown_layer(s.active_layer()) else { return };
     let (layer, name) = (PcbLayerId(i32::from(row.id.0)), row.name.clone());
     let Some(template) = s.engine.as_ref().and_then(|engine| engine.zone_template(layer, rule_area)) else { return };
     let corner = |dx: i32, dy: i32| json!([first.x + dx, first.y + dy]);

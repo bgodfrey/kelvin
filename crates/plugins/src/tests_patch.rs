@@ -47,7 +47,9 @@ fn a_bad_patch_changes_nothing_and_names_every_problem() {
     assert_eq!(run(&mut engine, VALUES), before);
 }
 
-const SETUP: &str = r##"kelvin.apply("board_item.group", {ids: kelvin.find({kind:"part", ref:"R1,R2", fields:["id"]}).map(r => r.id)});
+const SETUP: &str = r##"const {id: held, ...plain} = kelvin.query("board.footprint_field_table", {footprint: "pcb:R1"}).fields.at(-1);
+kelvin.apply("board.edit_footprint_fields", {footprint: "pcb:R1", rows: [...kelvin.query("board.footprint_field_table", {footprint: "pcb:R1"}).fields, {...plain, name: "Tolerance", text: "1%", shown: false}]});
+kelvin.apply("board_item.group", {ids: kelvin.find({kind:"part", ref:"R1,R2", fields:["id"]}).map(r => r.id)});
 kelvin.add([{kind:"shape", shape:"circle", layer:"Dwgs.User", cx:50, cy:50, d:4}, {kind:"shape", shape:"poly", layer:"Dwgs.User", points:[[60,50],[64,50],[62,54]]}, {kind:"text", text:"SWEEP", x:70, y:50, layer:"F.SilkS"}, {kind:"text", text:"NOTE", x:30.48, y:30.48, sheet:"/"}]);"##;
 
 const EDITS: &str = r#"const up = r => +(r + 1.27).toFixed(4), more = r => +(r + 0.1).toFixed(4);
@@ -63,6 +65,10 @@ return [
   ["text", {}, r => r.on === "board", r => ({text: "T9", x: more(r.x), y: more(r.y), layer: other(r.layer), size: more(r.size), angle: 90, locked: true, bold: true, italic: true, thickness: 0.2})],
   ["text", {}, r => r.on === "schematic", r => ({text: "T9", x: up(r.x), y: up(r.y), size: up(r.size), angle: 90, bold: true, italic: true})],
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Value", r => ({text: "9k", shown: !r.shown, x: more(r.x), y: more(r.y), layer: other(r.layer), size: more(r.size), angle: 90, bold: true, italic: true, thickness: 0.2})],
+  ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Reference", r => ({x: more(r.x), y: more(r.y)}), r => r.id],
+  ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Tolerance", () => null],
+  ["field", {}, r => r.on === "board" && r.field === "text" && r.ref, () => null],
+  ["field", {}, r => r.on === "board" && r.field === "text" && !r.ref, () => null],
   ["field", {ref: "R1"}, r => r.on === "schematic" && r.field === "Value", r => ({text: "9k", shown: !r.shown, x: up(r.x), y: up(r.y), size: up(r.size), angle: 90, bold: true, italic: true})],
   ["label", {}, r => true, r => ({text: "L9", x: up(r.x), y: up(r.y), size: up(r.size), angle: r.angle === 180 ? 0 : 180})],
   ["sheet", {}, r => r.x !== undefined && r.x !== null, r => ({sheet: "S9", x: up(r.x), y: up(r.y), w: up(r.w), h: up(r.h), page: "9"})],
@@ -84,13 +90,21 @@ return [
   ["hole", {}, r => r.drill > 0 && !r.ref, r => ({x: more(r.x), drill: more(r.drill)})],
 ];"#;
 
-const SWEEP: &str = r#"const [kind, filter, pick, change] = table[index];
+const SWEEP: &str = r#"const [kind, filter, pick, change, named = r => r] = table[index];
 const all = () => kelvin.find({kind, ...filter, fields: ["*"], limit: 1000000});
 if (rowsOnly) return filter.document ? all().map(({id, ...rest}) => rest) : null;
 const row = all().find(pick);
 if (!row) return {kind, missing: true};
 const wanted = change(row), count = all().length;
-kelvin.patch(row, wanted);
+const label = kind === "field" && row.on === "board" && row.field === "Reference";
+const owner = () => kelvin.find({kind:"part", ref:row.ref, fields:["id","x","y"]})[0];
+const part = label && owner();
+kelvin.patch(named(row), wanted);
+if (label) {
+  const after = owner();
+  if (part.x !== after.x || part.y !== after.y) return {kind, wrong:["label moved its part", part, after]};
+  if (part.id !== row.part_id || part.id === row.id) return {kind, wrong:["field owner", row.id, row.part_id, part.id]};
+}
 if (wanted === null) return {kind, wrong: all().length < count ? [] : ["still there"]};
 const now = all().find(one => kind === "net" ? one.net.endsWith(wanted.net) : kind === "pin" || kind === "pad" ? one.ref === row.ref && one.number === row.number : one.id === row.id && one.field === row.field) ?? {};
 if (kind === "net") now.net = now.net?.split("/").pop();

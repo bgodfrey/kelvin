@@ -37,7 +37,7 @@ pub fn temporary_batch(ids: &[Kiid]) -> ConstructionItemBatch {
 pub fn hover_batch(s: &State, at: V2, keep: &dyn Fn(Kiid) -> bool) -> ConstructionItemBatch {
     let Some(host) = board::host(s) else { return Vec::new() };
     let (pcb, b) = (host.pcb, host.board);
-    let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+    let active = PcbLayerId(i32::from(s.active_layer().0));
     let all_layers = s.snap_all_layers();
     let accepted = |handle| pcb.item_of(handle).and_then(board::engine_item).filter(|item| keep(host.top(*item).uuid(b)) && (all_layers || item.is_on_layer(b, active)));
     let first = s.canvases[host.canvas].scene.first_hit(at, 0, &|handle| accepted(handle).is_some());

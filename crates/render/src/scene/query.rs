@@ -38,6 +38,10 @@ impl Scene {
         self.hits(at, slop, &|_| true, false, false).into_iter().map(|(handle, distance, _)| (handle, distance)).collect()
     }
 
+    pub fn handle_shown(&self, handle: Handle) -> bool {
+        self.slots.get(handle.0 as usize).is_some_and(|slot| self.layers[slot.layer().index()].style.visible)
+    }
+
     pub fn hit_test_by_prim(&self, at: V2, slop: i32) -> Vec<(Handle, f64, (V2, V2))> {
         self.hits(at, slop, &|_| true, false, true)
     }

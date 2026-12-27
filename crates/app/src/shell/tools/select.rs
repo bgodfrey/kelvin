@@ -851,7 +851,7 @@ pub fn table_cell_point_editor_scene(s: &mut State) {
 
 fn table_scene(s: &mut State, picks: impl FnOnce(usize) -> Vec<usize>) {
     s.set_view(View::Board);
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| &row.name) else { return };
+    let Some(layer) = s.shown_layer(s.active_layer()).map(|row| row.name.clone()) else { return };
     s.run_command("board.add_table", serde_json::json!({ "layer": layer, "start": [60_000_000, 120_000_000], "end": [150_000_000, 140_000_000] }));
     let Some(host) = board::host(s) else { return };
     let Some(table) = host.board.drawings.iter().rposition(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::Table(_))) else { return };

@@ -18,6 +18,9 @@ fn packages_without_a_receipt_say_why_their_preflight_is_unverified_and_never_pa
 
     let mut house = seeded("fab-agent-report-only");
     value(go(&mut house, "return kelvin.fab({folder: 'fab', house: 'jlcpcb', drc: false, refill: false, view3d: false})", Mode::Apply));
+    let notes = house.design().dir.join("fab/t-jlcpcb-FABRICATION.md");
+    let text = std::fs::read_to_string(&notes).unwrap();
+    std::fs::write(&notes, format!("**order**\n| D2 | M2.5 |\n| Y1 |\n{}", text.replace(|c: char| !c.is_ascii(), ""))).unwrap();
     let reported = ask(&mut house, "");
     assert_eq!((&reported["problems"], &reported["board_preflight"]), (&json!([]), &json!("unchecked")), "{reported:#}");
     assert!(reported["unverified"][0]["why"].as_str().unwrap().contains("export report"), "{reported:#}");

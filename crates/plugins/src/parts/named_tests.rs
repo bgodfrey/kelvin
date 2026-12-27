@@ -233,7 +233,20 @@ fn a_library_file_that_kelvin_would_reformat_is_left_alone() {
 #[test]
 fn a_library_with_unsaved_edits_open_in_the_editor_is_not_written_under() {
     let (mut engine, folder) = project("named-unsaved");
-    create(&mut engine, HEADER);
+    refused(&mut engine, &folder, &HEADER.replace("drill_mm: 0.8", "drill_mm: [0.8, 1.6]"), "smaller than the pad in both directions");
+    let made = create(&mut engine, &HEADER.replace("size_mm: [1.6, 1.6], drill_mm: 0.8", "size_mm: [1.6, 3.2], drill_mm: [0.8, 2.4]").replace("reference: 'J'", "reference: 'J', holes: [{at_mm: [8, 0], drill_mm: [3, 1.5]}]"));
+    assert!(made["drawn"].as_str().is_some_and(|drawn| drawn.contains("drill 0.8x2.4") && drawn.contains("drill 3x1.5")), "the reply shows a slot as a slot: {made}");
+    let slotted = read(&folder, "libs/Local.pretty/Hdr.kicad_mod");
+    assert!(slotted.contains("(drill oval 0.8 2.4)") && slotted.contains("(drill oval 3 1.5)"), "a pad and a plain hole keep their slots: {slotted}");
+    let reopened = parse_footprint(&slotted).unwrap();
+    let drills: BTreeMap<_, _> = reopened.pads.iter().map(|pad| {
+        let drill = &pad.padstack.drill;
+        assert_eq!(drill.shape, kelvin_engine::pcb::padstack::DrillShape::Oblong);
+        (pad.number.as_str(), (drill.size.x, drill.size.y))
+    }).collect();
+    assert_eq!(drills, BTreeMap::from([("1", (800_000, 2_400_000)), ("2", (800_000, 2_400_000)), ("", (3_000_000, 1_500_000))]));
+    let rows = value(go(&mut engine, "return kelvin.find({kind: 'pad', document: 'Local:Hdr', pad: '2'}).map((row) => [row.pad, row.number])", Mode::Apply));
+    assert_eq!(rows, serde_json::json!([["2", "2"]]), "a library pad answers to the name that a board pad has");
     value(go(&mut engine, "return kelvin.lib.create({library: 'Local', name: 'Second', reference: 'J', pad: {size_mm: [1.6, 1.6], drill_mm: 0.8}, pins: [{number: 1, type: 'passive', at_mm: [0, 0]}]}).symbol", Mode::Apply));
     refused(&mut engine, &folder, &HEADER.replace("name: 'Hdr'", "name: 'Third'"), "is open with changes");
 }

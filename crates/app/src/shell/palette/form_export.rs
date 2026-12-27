@@ -107,7 +107,7 @@ impl Form {
                                 .iter()
                                 .map(|value| {
                                     let layer = kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| super::super::LayerId(layer.0 as u8));
-                                    let label = layer.and_then(|id| s.doc.layers.iter().find(|row| row.id == id)).map_or_else(|| value.clone(), |row| row.name.clone());
+                                    let label = layer.and_then(|id| s.shown_layers().iter().find(|row| row.id == id)).map_or_else(|| value.clone(), |row| row.name.clone());
                                     Pick { value: value.clone(), label, color: layer.map(|id| s.layer_color(id)) }
                                 })
                                 .collect();

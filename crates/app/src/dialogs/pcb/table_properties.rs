@@ -61,7 +61,7 @@ fn load(s: &State, form: &mut Form) {
     };
     form.ids = vec![table.uuid.to_string()];
     form.subject = subject_line([&format!("{} \u{d7} {} table", table.row_count(), table.col_count), &table.layer.name()]);
-    if let Some(row) = s.doc.layers.iter().find(|row| i32::from(row.id.0) == table.layer.0) {
+    if let Some(row) = s.shown_layers().iter().find(|row| i32::from(row.id.0) == table.layer.0) {
         form.fill("layer", &row.name);
     }
     form.toggle("locked", table.locked);

@@ -212,14 +212,15 @@ fn pad_at(s: &State, at: V2) -> Option<Kiid> {
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let at = snap(s, point, mods);
-    let hover = pad_at(s, at);
+    let real = editor(s).mirror(s, at);
+    let hover = pad_at(s, real);
     let document = s.footprint_editor.open.clone().unwrap_or_default();
     let Some(tool) = state_of(s) else { return false };
     tool.cursor = at;
     tool.hover = hover;
     if let Mode::Place { last } = &tool.mode {
         let last = last.clone();
-        let found = s.engine.as_mut().and_then(|engine| ghost(engine, &document, at, &last));
+        let found = s.engine.as_mut().and_then(|engine| ghost(engine, &document, real, &last));
         if let Some(tool) = state_of(s) {
             tool.ghost = found;
         }
@@ -233,11 +234,12 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         return;
     }
     let document = s.footprint_editor.open.clone().unwrap_or_default();
-    let picked = pad_at(s, at);
+    let real = editor(s).mirror(s, at);
+    let picked = pad_at(s, real);
     let Some(tool) = state_of(s) else { return };
     tool.cursor = at;
     let placing = match &tool.mode {
-        Mode::Place { last } => Some((place_call(&document, at, last), tool.ghost.as_ref().map(|ghost| ghost.number.clone()))),
+        Mode::Place { last } => Some((place_call(&document, real, last), tool.ghost.as_ref().map(|ghost| ghost.number.clone()))),
         Mode::Renumber(_) | Mode::Anchor => None,
     };
     if let Some((call, used)) = placing {
@@ -252,7 +254,7 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
     if matches!(state_of(s).map(|tool| &tool.mode), Some(Mode::Anchor)) {
         s.tools.active = None;
-        s.run_command("footprint.set_anchor", json!({ "document": document, "at": [at.x, at.y] }));
+        s.run_command("footprint.set_anchor", json!({ "document": document, "at": [real.x, real.y] }));
         return;
     }
     if d.clicks >= 2 {

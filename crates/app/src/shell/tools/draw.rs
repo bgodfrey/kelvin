@@ -298,7 +298,7 @@ fn footprint_kind(kind: Kind) -> bool {
 }
 
 fn active_layer_name(s: &State) -> Option<String> {
-    let row = s.doc.layer(s.doc.active_layer)?;
+    let row = s.shown_layer(s.active_layer())?;
     Some(if s.ui.view == View::Footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() })
 }
 
@@ -344,11 +344,11 @@ fn ink_layer(s: &State, d: &Draw) -> LayerId {
         let board = s.board()?;
         board.zones.iter().find(|zone| zone.uuid == id).map(|zone| zone.first_layer())
     });
-    source.and_then(|layer| s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)).map_or(s.doc.active_layer, |row| row.id)
+    source.and_then(|layer| s.shown_layers().iter().find(|row| i32::from(row.id.0) == layer.0)).map_or(s.active_layer(), |row| row.id)
 }
 
 pub(super) fn layer(s: &State, d: &Draw) -> Option<(String, i32)> {
-    let row = s.doc.layer(s.doc.active_layer)?;
+    let row = s.shown_layer(s.active_layer())?;
     let base = || line_thickness(s.engine.as_ref().and_then(|e| e.project.as_ref()), PcbLayerId(i32::from(row.id.0)));
     let width = d.width.filter(|(id, _)| *id == row.id).map_or_else(base, |(_, width)| width);
     let name = if s.ui.view == View::Footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() };
@@ -691,7 +691,7 @@ fn commit_then(s: &mut State, mut args: Value, then: impl FnOnce(&mut State) + '
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let Some((name, width)) = layer(s, d) else { return };
     let kind = d.kind;
-    let overridden = d.width.is_some_and(|(id, _)| id == s.doc.active_layer) && !matches!(kind, Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar) && !kind.dimension();
+    let overridden = d.width.is_some_and(|(id, _)| id == s.active_layer()) && !matches!(kind, Kind::Zone | Kind::RuleArea | Kind::ZoneCutout | Kind::ZoneSimilar) && !kind.dimension();
     if !matches!(kind, Kind::ZoneCutout | Kind::ZoneSimilar) {
         args["layer"] = json!(name);
     }
@@ -784,7 +784,7 @@ pub fn action(s: &mut State, a: Action) -> bool {
 }
 
 fn open_image_form(s: &mut State) {
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
+    let Some(layer) = s.shown_layer(s.active_layer()).map(|l| l.name.clone()) else { return };
     s.tools.active = None;
     s.ui.palette_open = true;
     crate::shell::palette::open_form(s, "board.add_reference_image");
@@ -823,7 +823,7 @@ fn tool_action(s: &mut State, a: Action) -> bool {
         Action::DrawArcPosture | Action::RouteSwitchPosture => {}
         Action::DrawWidthUp | Action::DrawWidthDown if !d.has_width() => {}
         Action::DrawWidthUp | Action::DrawWidthDown => {
-            let id = s.doc.active_layer;
+            let id = s.active_layer();
             if let Some(Active::Draw(d)) = &s.tools.active
                 && let Some((_, width)) = layer(s, d)
             {

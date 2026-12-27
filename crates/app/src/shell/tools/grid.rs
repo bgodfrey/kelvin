@@ -251,7 +251,7 @@ struct Built {
 }
 
 fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<serde_json::Value> {
-    let active = s.doc.layer(s.doc.active_layer).map(|row| &row.name)?;
+    let active = s.shown_layer(s.active_layer()).map(|row| row.name.clone())?;
     let magnetic = Magnetic::of(s);
     let world = board::mirror(s, at);
     let skip: Vec<String> = s.selected.iter().filter(|id| !keep(**id)).map(Kiid::to_string).collect();
@@ -331,7 +331,7 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     items.sort();
     items.dedup();
     if !s.snap_all_layers() {
-        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        let active = PcbLayerId(i32::from(s.active_layer().0));
         items.retain(|item| item.is_on_layer(b, active));
     }
     let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();

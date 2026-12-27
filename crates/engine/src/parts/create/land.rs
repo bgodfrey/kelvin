@@ -13,7 +13,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
 use crate::pcb::text::FieldId;
-use crate::pcb::padstack::PadShape;
+use crate::pcb::padstack::{DrillShape, PadShape};
 use crate::pcb::shape::{FillType, ShapeType};
 use crate::pcb::polyline::LineChain;
 use crate::pcb::units::mm_to_iu;
@@ -184,9 +184,14 @@ fn pad(number: &str, at: (f64, f64), size: (f64, f64), kind: PadShape, layers: L
 }
 
 fn plate(pad: &mut Pad, drill: f64) {
+    bore(pad, [drill, drill]);
+}
+
+fn bore(pad: &mut Pad, [w, h]: [f64; 2]) {
     pad.set_attribute(PadAttrib::Pth);
     pad.padstack.layer_set = Pad::pth_mask();
-    pad.padstack.drill.size = point(drill, drill);
+    pad.padstack.drill.size = point(w, h);
+    pad.padstack.drill.shape = if w == h { DrillShape::Circle } else { DrillShape::Oblong };
 }
 
 fn lead_pad(number: usize, at: (f64, f64), size: (f64, f64)) -> Pad {
@@ -758,6 +763,22 @@ pub(crate) fn package_land(name: &str, package: &serde_json::Value, description:
     Ok(footprint)
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum Bore {
+    Round(f64),
+    Slot([f64; 2]),
+}
+
+impl Bore {
+    fn size(self) -> [f64; 2] {
+        match self {
+            Bore::Round(drill) => [drill, drill],
+            Bore::Slot(size) => size,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LandPad {
@@ -765,7 +786,7 @@ struct LandPad {
     number: String,
     at_mm: [f64; 2],
     size_mm: Option<[f64; 2]>,
-    drill_mm: Option<f64>,
+    drill_mm: Option<Bore>,
     shape: Option<String>,
     paste: Option<serde_json::Value>,
 }
@@ -830,7 +851,7 @@ pub(crate) fn explicit_land(name: &str, pads: &serde_json::Value, description: &
         let [x, y] = spec.at_mm;
         let number = spec.number.trim();
         let peg = spec.drill_mm.filter(|_| number.is_empty() && spec.size_mm.is_none());
-        let [w, h] = spec.size_mm.or(peg.map(|drill| [drill, drill])).ok_or_else(|| fail("give size_mm"))?;
+        let [w, h] = spec.size_mm.or(peg.map(Bore::size)).ok_or_else(|| fail("give size_mm"))?;
         if number.is_empty() && peg.is_none() {
             return Err(fail("give a pad number; a plain hole has only at_mm and drill_mm"));
         }
@@ -848,13 +869,15 @@ pub(crate) fn explicit_land(name: &str, pads: &serde_json::Value, description: &
         };
         let mut made = pad(number, (x, y), (w, h), shape, smd_mask());
         if let Some(drill) = peg {
-            plate(&mut made, drill);
+            bore(&mut made, drill.size());
             made.set_attribute(PadAttrib::Npth);
         } else if let Some(drill) = spec.drill_mm {
-            if drill < 0.000001 || drill >= w.min(h) || mm_to_iu(drill) >= mm_to_iu(w.min(h)) {
-                return Err(fail("drill_mm must be positive and smaller than both pad dimensions"));
+            let [across, along] = drill.size();
+            let fits = |hole: f64, copper: f64| hole >= 0.000001 && hole < copper && mm_to_iu(hole) < mm_to_iu(copper);
+            if !fits(across, w) || !fits(along, h) {
+                return Err(fail("drill_mm must be positive and smaller than the pad in both directions; a slot is [width, height]"));
             }
-            plate(&mut made, drill);
+            bore(&mut made, drill.size());
         }
         let windows = match &spec.paste {
             Some(_) if spec.drill_mm.is_some() => return Err(fail("paste goes with a surface pad")),

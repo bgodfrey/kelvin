@@ -271,6 +271,29 @@ class ZONE_EXTRA:
     def SetIsRuleArea(self, enable):
         enable = _bool_argument(enable, "ZONE_SetIsRuleArea")
         self._member("is_rule_area", enable)
+        message = self._proto
+        if enable == (message.type == proto.ZoneType.ZT_RULE_AREA):
+            return
+        if enable:
+            settings = proto.RuleAreaSettings(
+                keepout_copper=self.GetDoNotAllowZoneFills(),
+                keepout_vias=self.GetDoNotAllowVias(),
+                keepout_tracks=self.GetDoNotAllowTracks(),
+                keepout_pads=self.GetDoNotAllowPads(),
+                keepout_footprints=self.GetDoNotAllowFootprints(),
+                placement_enabled=self.GetPlacementAreaEnabled(),
+                placement_source_type=self.GetPlacementAreaSourceType() + 1,
+                placement_source=self.GetPlacementAreaSource(),
+            )
+            if message.WhichOneof("settings") == "copper_settings":
+                self._copper_before = proto.CopperZoneSettings()
+                self._copper_before.CopyFrom(message.copper_settings)
+            message.type = proto.ZoneType.ZT_RULE_AREA
+            message.rule_area_settings.CopyFrom(settings)
+        else:
+            message.type = proto.ZoneType.ZT_COPPER
+            message.copper_settings.CopyFrom(self.__dict__.get("_copper_before") or self._new_message().copper_settings)
+        self._touch()
 
     def SetPlacementAreaEnabled(self, enabled):
         enabled = _bool_argument(enabled, "ZONE_SetPlacementAreaEnabled")

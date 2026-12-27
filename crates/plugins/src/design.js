@@ -316,11 +316,11 @@
       const state = () => {
         const { board, schematic } = call("summary");
         const held = new Map();
-        const note = (side, ref, pin, net, name) => {
-          const row = held.get(`${ref}.${pin}`) ?? held.set(`${ref}.${pin}`, { ref, pin, name, nets: new Map() }).get(`${ref}.${pin}`);
+        const note = (side, ref, pin, net, name, sheet) => {
+          const row = held.get(`${ref}.${pin}`) ?? held.set(`${ref}.${pin}`, { ref, pin, name, sheet, nets: new Map() }).get(`${ref}.${pin}`);
           row.nets.set(side, net ?? "");
         };
-        if (schematic) for (const { ref, number, net, name } of read("pin", "pins")) note("schematic", ref, number, net, name);
+        if (schematic) for (const { ref, number, net, name, sheet } of read("pin", "pins")) note("schematic", ref, number, net, name, sheet);
         if (board) for (const { ref, pad, net } of read("pad", "pads")) if (!pad.slice(ref.length + 1).startsWith("#")) note("board", ref, pad.slice(ref.length + 1), net);
         return held;
       };
@@ -344,7 +344,7 @@
           if (off.length) wrong.push({ pin: `${ref}.${row.pin}`, has: off[0][1], want: net, ...(off.length < row.nets.size ? { on: off[0][0] } : {}) });
         }
         const unlisted = [...held.values()].filter((row) => !seen.has(row) && [...row.nets.values()].some((net) => bare(net)));
-        return { side, nets, wrong, missing, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
+        return { side, nets, held, wrong, missing, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
       };
       const unlike = () => {
         const { board, schematic } = call("summary");
@@ -361,7 +361,9 @@
       const patch = {};
       for (const { pin, want: net } of wrong) {
         const at = pin.lastIndexOf(".");
-        (patch[pin.slice(0, at)] ??= { pins: {} }).pins[pin.slice(at + 1)] = !net ? null : first.side === "schematic" && net.includes("/") ? net : [...first.nets].find((one) => one === net) ?? [...first.nets].find((one) => agrees(one, net)) ?? net;
+        const seen = new Set([...first.held.values()].filter((row) => first.side === "board" || row.sheet === first.held.get(pin).sheet).map((row) => row.nets.get(first.side) ?? ""));
+        const like = [...seen].filter((one) => agrees(one, net));
+        (patch[pin.slice(0, at)] ??= { pins: {} }).pins[pin.slice(at + 1)] = !net ? null : seen.has(net) || (first.side === "schematic" && (net.includes("/") || like.length > 1)) ? net : like[0] ?? net;
       }
       let routes, apart;
       if (want === "board") {
@@ -384,7 +386,7 @@
       if (sheet !== undefined) {
         const want = `/${String(sheet).replace(/^\/+|\/+$/g, "")}/`.replace("//", "/").toLowerCase();
         const at = [...call("find", { kind: "sheet", fields: ["sheet"], limit: 1000 }).sheets].findIndex((row) => row.sheet.toLowerCase() === want);
-        document = call("summary").sheets[at]?.document ?? String(sheet);
+        document = k.query("summary").sheets[at]?.document ?? String(sheet);
       }
       return k.apply("schematic.tidy", { ...(document === undefined ? {} : { document }), ...(refs === undefined ? {} : { refs }) }).output.at(-1);
     };

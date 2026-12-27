@@ -28,7 +28,7 @@ fn item(label: &str, pick: LayerPick) -> Row {
 }
 
 pub fn open(s: &mut State, at: [f32; 2]) {
-    let inner = s.doc.layers.iter().filter(|l| is_copper_layer(i32::from(l.id.0))).count() > 2;
+    let inner = s.shown_layers().iter().filter(|l| is_copper_layer(i32::from(l.id.0))).count() > 2;
     let mut rows = vec![
         item("Show All Copper Layers", LayerPick::ShowAllCopper),
         item("Hide All Copper Layers", LayerPick::HideAllCopper),
@@ -69,8 +69,8 @@ fn copper_and_edge() -> Lset {
 }
 
 pub fn pick(s: &mut State, pick: LayerPick) {
-    let current = s.doc.active_layer;
-    let mut shown: Vec<(LayerId, bool)> = s.doc.layers.iter().map(|l| (l.id, l.visible)).collect();
+    let current = s.active_layer();
+    let mut shown: Vec<(LayerId, bool)> = s.shown_layers().iter().map(|l| (l.id, l.visible)).collect();
     let layer = |id: LayerId| PcbLayerId(i32::from(id.0));
     let all_copper = copper_and_edge();
     for (id, on) in &mut shown {
@@ -89,13 +89,13 @@ pub fn pick(s: &mut State, pick: LayerPick) {
     let first_visible = shown.iter().filter(|(_, on)| *on).map(|(id, _)| *id).min_by_key(|id| id.0);
     if matches!(pick, LayerPick::HideAllCopper | LayerPick::HideAllNonCopper) && !shown.iter().any(|(id, on)| *id == current && *on) {
         if let Some(first) = first_visible {
-            s.doc.active_layer = first;
+            s.set_active_layer(first);
         }
     }
-    for layer_row in &mut s.doc.layers {
+    for layer_row in s.shown_layers_mut() {
         if let Some((_, on)) = shown.iter().find(|(id, _)| *id == layer_row.id) {
             layer_row.visible = *on;
         }
     }
-    s.show_layers();
+    s.redraw_layers();
 }

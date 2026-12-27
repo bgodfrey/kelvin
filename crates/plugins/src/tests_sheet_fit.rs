@@ -26,4 +26,10 @@ fn a_build_in_a_project_with_a_child_sheet_places_on_the_root_below_the_sheet_sy
     let (pins, _) = layout(&mut engine);
     assert_eq!(pins.len(), 4, "{pins:?}");
     assert!(pins.iter().all(|(sheet, _, _, y)| sheet == "/" && *y > 38.1), "{pins:?}");
+    value(go(&mut engine, r#"return kelvin.build({parts: ["R7", "R8", "R9"].map((ref) => ({ref, symbol: "Device:R", sheet: "Child"})), nets: {C: ["R7.1", "R8.1", "R9.1"], D: ["R7.2", "R8.2", "R9.2"]}})"#, Mode::Apply));
+    let root = |engine: &mut Engine| layout(engine).0.into_iter().filter(|(sheet, ..)| sheet == "/").collect::<Vec<_>>();
+    let before = root(&mut engine);
+    let tidied = value(go(&mut engine, r#"return kelvin.tidy_schematic({sheet: "/Child/"})"#, Mode::Apply));
+    assert_eq!(tidied["arranged"], 3, "the three parts of the child sheet are arranged, not the two of the root: {tidied}");
+    assert_eq!(root(&mut engine), before, "the root sheet stays as it was");
 }

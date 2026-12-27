@@ -591,7 +591,7 @@ pub fn anchors_debug_scene(s: &mut State) {
         kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.start),
         _ => None,
     })) else { return };
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let Some(layer) = s.shown_layer(s.active_layer()).map(|row| row.name.clone()) else { return };
     look_at(s, track, 30_000_000.0);
     let at = |x: i32, y: i32| json!([track.x + x, track.y + y]);
     let rectangle = Call { command: "board.add_rectangle".into(), args: json!({ "layer": layer, "start": [track.x, track.y], "end": [track.x + 6_000_000, track.y + 5_000_000] }) };
@@ -618,7 +618,7 @@ pub fn extension_snap_scene(s: &mut State) {
     polygon_scene(s);
     let polygon = std::collections::HashSet::clone(&s.selected);
     let Some(middle) = s.board().and_then(|board| board.footprints.first().map(|footprint| footprint.pos)) else { return };
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let Some(layer) = s.shown_layer(s.active_layer()).map(|row| row.name.clone()) else { return };
     let at = |x: i32, y: i32| V2::new(middle.x + x, middle.y + y);
     for (from, to) in [(at(-20_000_000, 14_000_000), at(-10_000_000, 14_000_000)), (at(-24_000_000, 9_000_000), at(-24_000_000, 16_000_000))] {
         let call = Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [from.x, from.y], "end": [to.x, to.y] }) };

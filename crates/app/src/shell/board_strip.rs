@@ -295,7 +295,7 @@ fn strip(s: &State, room: f32) -> Option<El> {
             .collect()
     };
     let agent = if footprint { None } else { super::agentbar::palette_button(s) };
-    let spec = Palette { key: "board-tools", prefix: "board-tool", more: MORE, flyout: if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] }, running, underline: s.layer_color(s.doc.active_layer), creating, glyph: &glyph };
+    let spec = Palette { key: "board-tools", prefix: "board-tool", more: MORE, flyout: if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] }, running, underline: s.layer_color(s.active_layer()), creating, glyph: &glyph };
     Some(view_strip::palette(s, &spec, Extras { select, plugins, agent }, entries, room))
 }
 

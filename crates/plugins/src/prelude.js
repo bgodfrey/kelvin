@@ -66,7 +66,7 @@
   const loadTune = globalThis.__loadTune;
   const tuner = lazy(() => loadTune()({ bad }));
   const loadOutline = globalThis.__loadOutline;
-  const edges = lazy(() => loadOutline()({ bad, shown, finite, call, find, apply, hide, setHoles, addedId }));
+  const edges = lazy(() => loadOutline()({ bad, shown, finite, call, find, apply, hide, setHoles, addedId, withPoints }));
   const loadDeck = globalThis.__loadDeck;
   const deck = lazy(() => loadDeck()({ bad }));
   const loadRepeat = globalThis.__loadRepeat;
@@ -354,7 +354,9 @@
     if (!pad || typeof pad !== "object" || Array.isArray(pad) || Object.keys(pad).some((key) => !["size_mm", "drill_mm", "shape"].includes(key))) flag("pad", "pad sets defaults for size_mm, drill_mm and shape");
     if (pads !== undefined && !Array.isArray(pads)) flag("pads", "pads must be a list of numbered pads");
     if (dimensions !== undefined && (pads !== undefined || spec.pad !== undefined)) flag("package", "package generates all pads. Omit pad and pads.");
-    if (!Array.isArray(holes) || holes.some((hole) => !Array.isArray(hole?.at_mm) || !(hole.drill_mm > 0))) flag("holes", "holes lists the plain holes, such as locating pegs: [{at_mm:[3,0],drill_mm:1.1}]");
+    const positive = (size) => Number.isFinite(size) && size > 0;
+    const validDrill = (size) => Array.isArray(size) ? size.length === 2 && size.every(positive) : positive(size);
+    if (!Array.isArray(holes) || holes.some((hole) => !Array.isArray(hole?.at_mm) || !validDrill(hole.drill_mm))) flag("holes", "holes lists the plain holes, such as locating pegs: [{at_mm:[3,0],drill_mm:1.1}]; a slot has drill_mm:[width,height]");
     if (dimensions !== undefined && holes.length) flag("holes", "holes go with manual pads: give at_mm and size_mm on each pin instead of package");
     if (dimensions !== undefined && pin1_mark_mm !== undefined) flag("pin1_mark_mm", "pin1_mark_mm goes with manual pads; a package draws its own pin 1 mark");
     if (pin_type !== undefined && (typeof pin_type !== "string" || !pin_type.trim())) flag("pin_type", "pin_type must be an electrical pin type such as passive");

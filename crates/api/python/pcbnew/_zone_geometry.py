@@ -87,7 +87,7 @@ class ZONE_GEOMETRY:
             self._outline_set = SHAPE_POLY_SET._from_message(self._proto.outline.polygons)
             self._outline_state = structure_of_set(self._outline_set)
             self._proto_state = current
-        board = self._board
+        board = self.GetBoard()
         if board is not None:
             live = board.__dict__.setdefault("_live_zones", [])
             if not any(zone is self for zone in live):

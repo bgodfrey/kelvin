@@ -150,18 +150,19 @@
   };
 
   const KINDS = ["pad", "pin", "shape", "text", "field", "zone", "keepout"];
-  const FILTERS = ["ref", "number", "name", "id", "layer", "shape", "text", "field", "from", "limit", "fields"];
+  const FILTERS = ["ref", "pad", "number", "name", "id", "layer", "shape", "text", "field", "from", "limit", "fields"];
   const hand = (row, document) => {
     const { source, kind, ...shown } = row;
     Object.defineProperty(shown, "__kind", { value: kind, writable: true, configurable: true });
     Object.defineProperty(shown, "__document", { value: document, writable: true, configurable: true });
+    if (kind === "pad") Object.defineProperty(shown, "pad", { value: row.number, writable: true, configurable: true });
     return shown;
   };
   const find = ({ document, kind, ...filter }) => {
     if (!KINDS.includes(kind)) throw bad("kelvin.find", `a library part has ${KINDS.join(", ")}, not ${kind}`, `kelvin.find({kind:"pad", document:${JSON.stringify(document)}})`);
     const unknown = Object.keys(filter).filter((key) => !FILTERS.includes(key));
     if (unknown.length) throw bad("kelvin.find", `a library part is filtered by ${FILTERS.join(", ")}, not ${unknown.join(", ")}`, `kelvin.find({kind:${JSON.stringify(kind)}, document:${JSON.stringify(document)}})`);
-    const { from = 0, limit = Number.MAX_SAFE_INTEGER, ref, fields, ...rest } = filter;
+    const { from = 0, limit = Number.MAX_SAFE_INTEGER, pad, ref = kind === "pad" ? pad : undefined, fields, ...rest } = filter;
     const wanted = ref === undefined ? rest : { ...rest, [kind === "field" ? "field" : "number"]: ref };
     const rows = load(document, kind, "kelvin.find").rows.filter((row) => (kind === "keepout" ? row.kind === "zone" && row.keepout : row.kind === kind)
       && Object.entries(wanted).every(([key, value]) => [].concat(value).map(String).includes(String(row[key]))));

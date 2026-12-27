@@ -88,8 +88,20 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
     @classmethod
     def _new_message(cls):
         message = proto.FootprintInstance()
-        for field, name in ((message.reference_field, "Reference"), (message.value_field, "Value"), (message.datasheet_field, "Datasheet"), (message.description_field, "Description")):
+        message.layer = layer_to_proto(C.F_Cu)
+        for field, name, layer, visible in (
+            (message.reference_field, "Reference", C.F_SilkS, True),
+            (message.value_field, "Value", C.F_Fab, True),
+            (message.datasheet_field, "Datasheet", C.F_Fab, False),
+            (message.description_field, "Description", C.F_Fab, False),
+        ):
             field.name = name
+            field.visible = visible
+            field.text.layer = layer_to_proto(layer)
+            attributes = field.text.text.attributes
+            attributes.size.x_nm = attributes.size.y_nm = 1270000
+            attributes.line_spacing = 1.0
+            attributes.keep_upright = True
         return message
 
     _include_text = True
@@ -329,7 +341,14 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
-        if hasattr(item._proto, "id") and not item._proto.id.value:
+        item._placed()
+        if isinstance(item, ZONE):
+            item._load_outline()
+            item._sync_outline()
+        if isinstance(item, PAD):
+            item._detached = getattr(self, "_detached", False)
+        taken = {child._proto.id.value for child in (*self._pads, *self._graphics, *self._zones) if child is not item and hasattr(child._proto, "id")}
+        if hasattr(item._proto, "id") and (not item._proto.id.value or item._proto.id.value in taken):
             item._proto.id.value = str(uuid.uuid4())
         if isinstance(item, PAD):
             self._pads.append(item)
@@ -393,8 +412,13 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
         field = proto.Field()
         field.name = key
+        field.visible = True
+        field.text.CopyFrom(PCB_TEXT._new_message())
+        field.text.id.value = str(uuid.uuid4())
         field.text.text.text = value
-        field.text.layer = layer_to_proto(C.F_Fab)
+        field.text.text.attributes.keep_upright = True
+        field.text.layer = layer_to_proto(C.F_SilkS)
+        field.text.text.position.CopyFrom(self._proto.position)
         self._proto.definition.items.add().Pack(field)
         self._user_fields.append(field)
         self._touch()
@@ -465,9 +489,12 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return self._proto.orientation.value_degrees
 
     def _sync_child(self, child):
+        self._rename_child(child, child._proto.id.value)
+
+    def _rename_child(self, child, previous):
         for packed in self._proto.definition.items:
             message = Session.unpack(packed)
-            if type(message) is type(child._proto) and message.id.value == child._proto.id.value:
+            if type(message) is type(child._proto) and message.id.value == previous:
                 packed.Pack(child._proto)
                 return
 
@@ -488,9 +515,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._proto.description_field,
         ):
             transform(field)
-        if getattr(self, "_detached", False):
-            for pad in self._pads:
-                transform(pad._proto)
+        for child in (*self._pads, *self._graphics, *self._zones):
+            transform(child._proto)
+        for field in self._user_fields:
+            transform(field)
 
     def SetOrientation(self, angle):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)

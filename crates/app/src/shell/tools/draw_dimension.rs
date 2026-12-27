@@ -114,7 +114,7 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let scale = view_canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
     let halo = rune::Color { a: 0.7, ..c.ground };
-    let ink = s.layer_color(s.doc.active_layer).alpha(1.0);
+    let ink = s.layer_color(s.active_layer()).alpha(1.0);
     let ends: Vec<[f32; 2]> = d.points.iter().chain(std::iter::once(&d.end)).map(|&p| to_screen(p)).collect();
     let fallback = |out: Vec<El>| {
         let Some(&start) = d.points.first() else { return out };

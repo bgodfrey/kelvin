@@ -179,6 +179,8 @@ mod fields_table_tests;
 #[cfg(test)]
 mod footprint_iterate_tests;
 #[cfg(test)]
+mod footprint_layers_tests;
+#[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
 mod drag_setting_tests;
@@ -1103,19 +1105,6 @@ impl State {
         tools::tuning(self)
     }
 
-    fn copper(&self) -> Vec<LayerId> {
-        self.doc.layers.iter().map(|l| l.id).filter(|id| id.is_copper()).collect()
-    }
-
-    fn step_layer(&mut self, delta: isize) {
-        let copper = self.copper();
-        if copper.is_empty() {
-            return;
-        }
-        let i = copper.iter().position(|&l| l == self.doc.active_layer).unwrap_or(0) as isize;
-        self.doc.active_layer = copper[(i + delta).rem_euclid(copper.len() as isize) as usize];
-    }
-
     fn travel_to_component(&mut self, index: usize, animate: bool) {
         let Some(component) = self.doc.components.get(index) else { return };
         let ids: HashSet<Kiid> = component.symbols.iter().map(|r| r.id).chain(component.footprint_id).collect();
@@ -1271,7 +1260,7 @@ impl State {
         let cursor = match (self.ui.pointer, &self.opening) {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let [wx, wy] = canvas.world_at(p.map(f64::from));
-                let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
+                let mirror = if matches!(index, BOARD | FOOTPRINT) && self.shown_appearance().flipped { -1.0 } else { 1.0 };
                 let shown = self.display_origin_transforms();
                 let [shown_x, shown_y] = shown.to_display_abs([wx * unit_nm * mirror, wy * unit_nm]);
                 let (x, unit) = length(shown_x.round() as i64, units);

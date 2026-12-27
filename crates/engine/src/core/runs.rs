@@ -29,6 +29,7 @@ pub struct RunUndone {
     pub applied: Applied,
     pub steps: usize,
     pub stopped_at: Option<String>,
+    pub past_save: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +51,7 @@ pub(super) struct Entry {
     pub run: Option<u64>,
     pub after: Vec<String>,
     pub dirty: Dirty,
+    pub saved: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -93,7 +95,7 @@ impl Engine {
     }
 
     pub(super) fn keep_files_of_run(&mut self) {
-        if self.agent_run.is_none() {
+        if self.agent_run.is_none() || !self.modified.iter().any(|doc| matches!(doc, DocId::Board | DocId::Screen(_))) {
             return;
         }
         if self.before_run.run != self.agent_run {
@@ -111,6 +113,32 @@ impl Engine {
         self.agent_run.is_some() && self.before_run.run == self.agent_run && self.before_run.texts.contains_key(file)
     }
 
+    pub(super) fn record_run_save(&mut self, doc: DocId) {
+        if !matches!(doc, DocId::Board | DocId::Screen(_)) {
+            return;
+        }
+        let file = self.design.file(doc);
+        for entry in &mut self.redo {
+            entry.saved.remove(file);
+        }
+        for entry in self.undo.iter_mut().rev() {
+            if entry.saved.contains(file) {
+                break;
+            }
+            if entry.run.is_some() && entry.pickers.iter().any(|picker| picker.doc() == Some(doc)) {
+                entry.saved.insert(file.to_path_buf());
+            }
+        }
+    }
+
+    fn undone_past_save(&self) -> Vec<PathBuf> {
+        let Some(entry) = self.redo.last().filter(|entry| entry.run == self.agent_run && !entry.saved.is_empty()) else { return Vec::new() };
+        self.design.documents().into_iter().filter_map(|doc| {
+            let file = self.design.file(doc);
+            (entry.saved.contains(file) && std::fs::read_to_string(file).is_ok_and(|saved| saved != self.design.render(doc))).then(|| file.to_path_buf())
+        }).collect()
+    }
+
     pub fn text_before_run(&self, file: &Path) -> Option<String> {
         if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }
@@ -121,7 +149,7 @@ impl Engine {
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty });
+        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty, saved: BTreeSet::new() });
         self.clear_redo_after();
         self.record_newest();
     }
@@ -215,19 +243,20 @@ impl Engine {
         if let Some(author) = author {
             self.credit_newest_edit(author);
         }
-        Ok(RunUndone { applied, steps, stopped_at })
+        Ok(RunUndone { applied, steps, stopped_at, past_save: self.undone_past_save() })
     }
 
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, .. } = first;
+        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, mut saved, .. } = first;
         for entry in folded {
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
+            saved.extend(entry.saved);
         }
-        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty });
+        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty, saved });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {

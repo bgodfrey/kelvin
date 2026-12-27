@@ -84,8 +84,8 @@ fn load(s: &State, form: &mut Form) {
     let found = if form.creating.is_some() { super::zone_properties::subject(s, form) } else { selected_area(s, &form.ids).cloned() };
     let Some(zone) = found else { return };
     let zone = &zone;
-    form.fill("layer_count", &s.doc.layers.len().min(ROWS).to_string());
-    for (at, layer) in s.doc.layers.iter().take(ROWS).enumerate() {
+    form.fill("layer_count", &s.shown_layers().len().min(ROWS).to_string());
+    for (at, layer) in s.shown_layers().iter().take(ROWS).enumerate() {
         form.toggle(LAYER_NAMES[at], zone.layers.contains(kelvin_engine::pcb::layer::PcbLayerId(i32::from(layer.id.0))));
     }
     form.subject = subject_line([&zone.name, &layers_word(s, |layer| zone.layers.contains(kelvin_engine::pcb::layer::PcbLayerId(layer)))]);

@@ -258,7 +258,7 @@ pub fn subject_line<const N: usize>(parts: [&str; N]) -> String {
 }
 
 pub fn layers_word<'a>(s: &'a State, contains: impl Fn(i32) -> bool) -> String {
-    let names: Vec<&'a str> = s.doc.layers.iter().filter(|layer| contains(i32::from(layer.id.0))).map(|layer| layer.name.as_str()).collect();
+    let names: Vec<&'a str> = s.shown_layers().iter().filter(|layer| contains(i32::from(layer.id.0))).map(|layer| layer.name.as_str()).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => (*one).to_owned(),

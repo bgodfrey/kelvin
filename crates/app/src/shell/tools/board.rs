@@ -158,7 +158,7 @@ fn corners(b: Box2I) -> (V2, V2) {
 }
 
 pub fn mirror(s: &State, p: V2) -> V2 {
-    if s.appearance.flipped && s.ui.view != View::Footprint { V2::new(-p.x, p.y) } else { p }
+    if s.shown_appearance().flipped { V2::new(-p.x, p.y) } else { p }
 }
 
 pub(super) fn footprint_shown(host: &Host, f: usize) -> bool {
@@ -392,7 +392,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         }
     }
     if !host.footprint_editor {
-        let shown = visible_layers(&s.doc.layers);
+        let shown = visible_layers(s.shown_layers());
         for (item, distance) in text_hits(board, pcb.geometry(), real, reach, reach) {
             if !selects_alone(&host, item) || item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) || !shown.contains(item.layer(board)) {
                 continue;
@@ -427,11 +427,11 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         }
     }
     if !host.footprint_editor && s.appearance.high_contrast != HighContrastMode::Normal {
-        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        let active = PcbLayerId(i32::from(s.active_layer().0));
         hits.retain(|h| h.item.is_on_layer(board, active));
     }
     if !host.footprint_editor {
-        let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(&s.doc.layers) } else { Lset::of(&[PcbLayerId(i32::from(s.doc.active_layer.0))]) };
+        let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(s.shown_layers()) } else { Lset::of(&[PcbLayerId(i32::from(s.active_layer().0))]) };
         let canvas = &s.canvases[host.canvas];
         let [half_x, half_y] = [canvas.viewport()[0] / canvas.points_per_nm / 2.0, canvas.viewport()[1] / canvas.points_per_nm / 2.0];
         let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half_x) as i32, (canvas.center[1] - half_y) as i32), V2::new((canvas.center[0] + half_x) as i32, (canvas.center[1] + half_y) as i32));
@@ -486,7 +486,7 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
         let [width, height] = s.canvases[host.canvas].viewport();
         let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
         let screen = [width * per_point, height * per_point];
-        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        let active = PcbLayerId(i32::from(s.active_layer().0));
         let ratio = s.ui.advanced.pcb_selection_visibility_ratio;
         if ratio != 1.0 {
             prune_obscured(s, &host, &mut hits, active, ratio);
@@ -524,7 +524,7 @@ fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerI
         _ => ItemClass::Other,
     };
     let alpha = |entry: &Entry<ItemId>, layer: PcbLayerId| host.pcb.item_alpha(layer.0, class(entry.key));
-    let removed = obscured(&entries, board.enabled_layers, visible_layers(&s.doc.layers), active, ratio, alpha);
+    let removed = obscured(&entries, board.enabled_layers, visible_layers(s.shown_layers()), active, ratio, alpha);
     hits.retain(|hit| !removed.contains(&hit.item));
 }
 

@@ -334,7 +334,7 @@ fn net_sheet_and_ratsnest_queries() {
     assert_eq!(items["items"].as_array().unwrap().len(), 2);
 }
 
-fn project_with_library() -> Engine {
+pub(super) fn project_with_library() -> Engine {
     project_with_library_and("")
 }
 

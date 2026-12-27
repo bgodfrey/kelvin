@@ -113,6 +113,7 @@ mod tests {
                 });
             } else if rest.starts_with(['(', '<']) {
                 match scopes.last() {
+                    Some(Some(scope)) if name.is_empty() => helpers.insert(scope.clone()),
                     Some(Some(scope)) => helpers.insert(format!("{scope}.{name}")),
                     None if function.is_some() => helpers.insert(name.to_owned()),
                     _ => false,

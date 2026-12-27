@@ -119,7 +119,11 @@ impl Draft {
     }
 
     pub fn has_stale_pour(&self, design: &super::Design) -> bool {
-        !self.dirty_zones.is_empty() && design.board.as_ref().is_some_and(|(_, board)| board.zones.iter().any(|zone| holds_pour(zone) && self.dirty_zones.contains(&zone.uuid)))
+        !self.dirty_zones.is_empty() && self.stale_pours(design).next().is_some()
+    }
+
+    pub fn stale_pours<'a>(&'a self, design: &'a super::Design) -> impl Iterator<Item = Kiid> + 'a {
+        stale_pours(design, &self.dirty_zones)
     }
 
     pub fn damages_zones(&self) -> bool {
@@ -469,6 +473,13 @@ impl Engine {
         }
         Ok(self.commit_draft(draft, label, author))
     }
+}
+
+pub(super) fn stale_pours<'a>(design: &'a super::Design, dirty: &'a BTreeSet<Kiid>) -> impl Iterator<Item = Kiid> + 'a {
+    design.board.iter()
+        .flat_map(|(_, board)| board.zones.iter())
+        .filter(|zone| holds_pour(zone) && dirty.contains(&zone.uuid))
+        .map(|zone| zone.uuid)
 }
 
 pub(crate) fn holds_pour(zone: &Zone) -> bool {

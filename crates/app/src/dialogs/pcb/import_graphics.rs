@@ -92,7 +92,7 @@ fn changed(form: &mut Form, name: &str) {
 
 fn load(s: &State, form: &mut Form) {
     let footprint = s.ui.view == crate::shell::View::Footprint;
-    let active = s.doc.layer(s.doc.active_layer).map(|row| if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() }).unwrap_or_default();
+    let active = s.shown_layer(s.active_layer()).map(|row| if footprint { PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() }).unwrap_or_default();
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
     if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "layer") {
         field.hint = Some(format!("Active layer ({active})"));

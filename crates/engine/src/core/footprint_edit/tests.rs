@@ -298,6 +298,17 @@ fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     assert_eq!(engine.save_footprint(opened).unwrap(), [library.join("R.kicad_mod")]);
     assert!(!engine.modified().contains(&opened));
     assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 1);
+
+    let mut engine = super::super::pcb_tests::project_with_library();
+    apply(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] }));
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let warning = |engine: &mut Engine| engine.apply_batch(&[call("board.exchange_footprints", json!({ "mode": "update", "match": "all" }))]).unwrap().output[0]["warning"].clone();
+    assert!(warning(&mut engine).is_null(), "an open footprint without edits is the one in the file");
+    let pad = footprint(&engine, "Test:R").pads[0].uuid.to_string();
+    apply(&mut engine, "footprint.set_pad_properties", json!({ "selection": [pad], "size_x": 3_000_000 }));
+    assert!(warning(&mut engine).as_str().is_some_and(|text| text.contains("Test:R")), "the board takes the file, so the reply names the edit that it left out");
+    engine.design.pcb_mut().footprints[0].fpid.library.clear();
+    assert!(warning(&mut engine).as_str().is_some_and(|text| text.contains("Test:R")), "a footprint id without a library is looked up, and the edit is named");
 }
 
 #[test]

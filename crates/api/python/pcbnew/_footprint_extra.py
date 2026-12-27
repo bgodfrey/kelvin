@@ -596,9 +596,10 @@ class FOOTPRINT_EXTRA:
         item = unwrap_item(item)
         if not isinstance(item, BOARD_ITEM):
             raise TypeError("in method 'FOOTPRINT_RemoveNative', argument 2 of type 'BOARD_ITEM *'")
+        identifier = item.m_Uuid.AsString()
         for children in (self._pads, self._graphics, self._zones):
             for index, child in enumerate(children):
-                if child is item:
+                if child is item or (identifier and child.m_Uuid.AsString() == identifier):
                     del children[index]
                     self._sync_definition()
                     self._touch()

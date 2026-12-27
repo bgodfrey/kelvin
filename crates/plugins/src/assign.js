@@ -18,7 +18,7 @@
   };
   const nm = (v) => k.mm(v);
 
-  const prop = (row, property, value, id = row.id) => ({ command: "item.set", args: { id, property, value } });
+  const prop = (row, property, value) => ({ command: "item.set", args: { id: row.id, property, value } });
   const set = (property, check) => (row, value, out, name) => out.push(prop(row, property, check(value, name)));
   const DISPLAY = { Silkscreen: "SilkS", Adhesive: "Adhes", Courtyard: "CrtYd", "User.Drawings": "Dwgs.User", "User.Comments": "Cmts.User", "User.Eco1": "Eco1.User", "User.Eco2": "Eco2.User" };
   const layerName = (v) => own(DISPLAY, v) ? DISPLAY[v] : string(v, "layer").replace(/\.(Silkscreen|Adhesive|Courtyard)$/, (all, word) => `.${DISPLAY[word]}`);
@@ -107,11 +107,6 @@
     out.unshift({ command: "item.replace", args: { id: row.id, text: text.slice(0, from) + pts + text.slice(to) } });
   };
 
-  const footprintField = (row) => k.query("board.footprint_field_table", { footprint: row.id }).fields.find((one) => one.name === row.field);
-  const boardField = (writer) => (row, value, out, name, change) => {
-    const field = footprintField(row) ?? fail(`${row.ref} has no field ${row.field}`);
-    writer({ ...row, id: field.id }, value, out, name, change);
-  };
   const sheetField = (args) => (row, value, out, name, change) => {
     out.field ??= {};
     Object.assign(out.field, args(value, row, name, change));
@@ -157,16 +152,16 @@
     },
     boardfield: {
       set: {
-        text: boardField(set("Text", string)), shown: boardField(set("Visible", flag)), x: boardField(length("Position X")), y: boardField(length("Position Y")), layer: boardField(onLayer),
-        size: boardField(both), angle: boardField((row, value, out) => out.push(prop(row, "Orientation", degrees(value)))), bold: boardField(set("Bold", flag)), italic: boardField(set("Italic", flag)),
-        thickness: boardField(length("Thickness")),
+        text: set("Text", string), shown: set("Visible", flag), x: length("Position X"), y: length("Position Y"), layer: onLayer,
+        size: both, angle: (row, value, out) => out.push(prop(row, "Orientation", degrees(value))), bold: set("Bold", flag), italic: set("Italic", flag),
+        thickness: length("Thickness"),
       },
-      computed: { field: "add the new name and remove this one", on: "it says where the field is", ref: "rename the part with kelvin.rename", sheet: "it follows the footprint", locked: "lock the footprint" },
+      computed: { field: "add the new name and remove this one", on: "it says where the field is", ref: "rename the part with kelvin.rename", part_id: "it names the footprint", sheet: "it follows the footprint", locked: "lock the footprint" },
       remove: (row) => {
-        const rows = k.query("board.footprint_field_table", { footprint: row.id }).fields;
-        const field = rows.find((one) => one.name === row.field) ?? fail(`${row.ref} has no field ${row.field}`);
-        if (MANDATORY.includes(row.field)) return [prop(row, "Visible", false, field.id)];
-        return [{ command: "board.edit_footprint_fields", args: { footprint: row.id, rows: rows.filter((one) => one !== field) } }];
+        if (MANDATORY.includes(row.field)) return [prop(row, "Visible", false)];
+        const rows = row.part_id ? k.query("board.footprint_field_table", { footprint: row.part_id }).fields : [];
+        if (!rows.some((one) => one.id === row.id)) return gone(row);
+        return [{ command: "board.edit_footprint_fields", args: { footprint: row.part_id, rows: rows.filter((one) => one.id !== row.id) } }];
       },
     },
     schfield: {

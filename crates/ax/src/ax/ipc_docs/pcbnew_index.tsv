@@ -445,7 +445,7 @@ M	ActionPlugin	GetName	method	()	plugins.py	ActionPlugin.GetName	-	-
 M	ActionPlugin	GetShowToolbarButton	method	()	plugins.py	ActionPlugin.GetShowToolbarButton	-	-
 M	ActionPlugin	Run	method	()	plugins.py	ActionPlugin.Run	-	-
 M	ActionPlugin	defaults	method	()	plugins.py	ActionPlugin.defaults	-	-
-M	BOARD	Add	method	(item, *_mode)	_board.py	BOARD.Add	-	board
+M	BOARD	Add	method	(item, *_mode)	_board.py	BOARD.Add	-	board,kelvin
 M	BOARD	BuildConnectivity	method	(*_arguments)	_board.py	BOARD.BuildConnectivity	-	-
 M	BOARD	ComputeBoundingBox	method	(board_edges_only=False, physical_layers_only=False)	_board.py	BOARD.ComputeBoundingBox	-	-
 M	BOARD	Delete	method	(item, *_mode)	_board.py	BOARD.Remove	-	board
@@ -1083,8 +1083,8 @@ M	FILE_LINE_READER	FileLength	method	()	_readers.py	FILE_LINE_READER.FileLength	
 M	FILE_LINE_READER	ReadLine	method	()	_readers.py	FILE_LINE_READER.ReadLine	-	-
 M	FILE_LINE_READER	Rewind	method	()	_readers.py	FILE_LINE_READER.Rewind	-	-
 M	FILE_OUTPUTFORMATTER	Finish	method	()	_formatter.py	FILE_OUTPUTFORMATTER.Finish	-	files
-M	FOOTPRINT	Add	method	(item, *_mode)	_items_footprint.py	FOOTPRINT.Add	-	board
-M	FOOTPRINT	AddNative	method	(item, mode=0, skip_connectivity=False)	_items_footprint.py	FOOTPRINT.AddNative	-	board
+M	FOOTPRINT	Add	method	(item, *_mode)	_items_footprint.py	FOOTPRINT.Add	-	board,kelvin
+M	FOOTPRINT	AddNative	method	(item, mode=0, skip_connectivity=False)	_items_footprint.py	FOOTPRINT.AddNative	-	board,kelvin
 M	FOOTPRINT	AllowMissingCourtyard	method	()	_items_footprint.py	FOOTPRINT.AllowMissingCourtyard	-	-
 M	FOOTPRINT	AllowSolderMaskBridges	method	()	_items_footprint.py	FOOTPRINT.AllowSolderMaskBridges	-	-
 M	FOOTPRINT	Clone	method	()	_items_footprint.py	FOOTPRINT.Clone	-	-
@@ -2109,6 +2109,7 @@ M	PCB_FIELD	IsValue	method	()	_items_text.py	PCB_FIELD.IsValue	-	-
 M	PCB_FIELD	IsVisible	method	()	_items_text.py	PCB_FIELD.IsVisible	-	-
 M	PCB_FIELD	SetName	method	(aName)	_items_text.py	PCB_FIELD.SetName	-	board
 M	PCB_FIELD	SetOrdinal	method	(aOrdinal)	_items_text.py	PCB_FIELD.SetOrdinal	-	-
+M	PCB_FIELD	SetVisible	method	(value)	_items_text.py	PCB_FIELD.SetVisible	-	-
 M	PCB_GROUP	AddItem	method	(aItem)	_items_text.py	PCB_GROUP.AddItem	-	board
 M	PCB_GROUP	ContainsItem	method	(item)	_items_text.py	PCB_GROUP.ContainsItem	-	-
 M	PCB_GROUP	DeepClone	method	()	_items_text.py	PCB_GROUP.DeepClone	-	-
@@ -3275,6 +3276,7 @@ M	ZONE	IsOnCopperLayer	method	()	_items.py	ZONE.IsOnCopperLayer	-	-
 M	ZONE	IsOnLayer	method	(layer)	_items.py	ZONE.IsOnLayer	-	-
 M	ZONE	IsTeardropArea	method	()	_items.py	ZONE.IsTeardropArea	-	-
 M	ZONE	SetAssignedPriority	method	(priority)	_items.py	ZONE.SetAssignedPriority	-	board
+M	ZONE	SetLayer	method	(layer)	_items.py	ZONE.SetLayer	-	-
 M	ZONE	SetZoneName	method	(name)	_items.py	ZONE.SetZoneName	-	board
 M	ZONE_EXTRA	CacheBoundingBox	method	()	_zone_extra.py	ZONE_EXTRA.CacheBoundingBox	-	-
 M	ZONE_EXTRA	CacheTriangulation	method	(layer=-1)	_zone_extra.py	ZONE_EXTRA.CacheTriangulation	-	-
@@ -3306,7 +3308,7 @@ M	ZONE_EXTRA	SetHatchSmoothingValue	method	(value)	_zone_extra.py	ZONE_EXTRA.Set
 M	ZONE_EXTRA	SetHatchStyle	method	(style)	_zone_extra.py	ZONE_EXTRA.SetHatchStyle	-	board
 M	ZONE_EXTRA	SetHatchThickness	method	(thickness)	_zone_extra.py	ZONE_EXTRA.SetHatchThickness	-	board
 M	ZONE_EXTRA	SetIsFilled	method	(filled)	_zone_extra.py	ZONE_EXTRA.SetIsFilled	-	-
-M	ZONE_EXTRA	SetIsRuleArea	method	(enable)	_zone_extra.py	ZONE_EXTRA.SetIsRuleArea	-	-
+M	ZONE_EXTRA	SetIsRuleArea	method	(enable)	_zone_extra.py	ZONE_EXTRA.SetIsRuleArea	-	board
 M	ZONE_EXTRA	SetIslandRemovalMode	method	(mode)	_zone_extra.py	ZONE_EXTRA.SetIslandRemovalMode	-	board
 M	ZONE_EXTRA	SetLayerSetAndRemoveUnusedFills	method	(layers)	_zone_extra.py	ZONE_EXTRA.SetLayerSetAndRemoveUnusedFills	-	board
 M	ZONE_EXTRA	SetLocalClearance	method	(clearance)	_zone_extra.py	ZONE_EXTRA.SetLocalClearance	-	board

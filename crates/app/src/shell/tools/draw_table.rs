@@ -57,7 +57,7 @@ fn fit_first(s: &State, want: kelvin_engine::geom::V2, table: &kelvin_engine::pc
 
 pub fn fitted_at(s: &State, kind: super::draw::Kind, want: kelvin_engine::geom::V2) -> kelvin_engine::geom::V2 {
     let Some(engine) = s.engine.as_ref() else { return want };
-    let Some(row) = s.doc.layer(s.doc.active_layer) else { return want };
+    let Some(row) = s.shown_layer(s.active_layer()) else { return want };
     let name = if s.ui.view == crate::shell::View::Footprint { kelvin_engine::pcb::layer::PcbLayerId(i32::from(row.id.0)).name() } else { row.name.clone() };
     let args = json!({ "layer": name, "at": [0, 0] });
     let Ok(table) = engine.board_table_preview(kind.command(), &args) else { return want };
@@ -80,7 +80,7 @@ pub fn board_overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let shift = fit_first(s, d.end, table) - first;
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: kelvin_engine::geom::V2| screen(s, editor(s).mirror(s, p + shift));
-    let ink = rune::Color { a: 0.9, ..s.layer_color(s.doc.active_layer) };
+    let ink = rune::Color { a: 0.9, ..s.layer_color(s.active_layer()) };
     let mut shape = Shape::new();
     for (a, b, stroke) in table_borders(table) {
         shape = shape.line(to_screen(a), to_screen(b), draw_marks::stroke(stroke.width as f32, scale), LineCap::Butt, ink);
@@ -106,7 +106,7 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: kelvin_engine::geom::V2| screen(s, editor(s).mirror(s, p));
     let halo = rune::Color { a: 0.7, ..c.ground };
-    let ink = rune::Color { a: 0.8, ..s.layer_color(s.doc.active_layer) };
+    let ink = rune::Color { a: 0.8, ..s.layer_color(s.active_layer()) };
     let stroke = draw_marks::stroke(width as f32, scale);
     let mut shape = Shape::new();
     for cell in &table.cells {

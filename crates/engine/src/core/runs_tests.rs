@@ -62,6 +62,38 @@ fn changes_equal_the_diff_of_the_files_on_disk_after_a_save() {
     listed.sort();
     assert!(expected.iter().any(|row| row.1 == "removed"), "the fixture removes a part: {expected:?}");
     assert_eq!(listed, expected);
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    engine.checkpoint("unsaved");
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    let partial = crate::ax::undo_run(&mut engine, Some("unsaved")).unwrap().0;
+    assert!(!partial.warnings.iter().any(|warning| warning.contains("back past a save")), "the checkpoint is newer than the save");
+    let warned = |engine: &mut Engine| crate::ax::undo_run(engine, None).unwrap().0.warnings.iter().any(|warning| warning.contains("back past a save") && warning.contains("ecc83-pp.kicad_pcb"));
+    assert!(warned(&mut engine), "the files hold the saved design, not the one that undo all left");
+    engine.save().unwrap();
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    assert!(!warned(&mut engine), "undo all back to the saved design passes no save");
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    engine.save().unwrap();
+    engine.set_agent_run(Some(RUN + 1));
+    engine.save().unwrap();
+    engine.set_agent_run(Some(RUN));
+    assert!(warned(&mut engine), "a save by another session does not hide the save that undo all passed");
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dy": 1_000_000 }));
+    engine.save().unwrap();
+    engine.undo().unwrap();
+    assert!(warned(&mut engine), "one undo before undo all does not hide the save");
+    engine.save().unwrap();
+    change(&mut engine, Author::Human, "item.move", "R2", json!({ "dx": 1_000_000 }));
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    let held = board.with_extension("held");
+    std::fs::rename(&board, &held).unwrap();
+    std::fs::create_dir(&board).unwrap();
+    engine.accept_disk_changes();
+    assert!(engine.save().is_err());
+    std::fs::remove_dir(&board).unwrap();
+    std::fs::rename(held, &board).unwrap();
+    assert!(!warned(&mut engine), "a change of the user that is not saved is not a save that undo all passed");
 }
 
 #[test]

@@ -56,7 +56,7 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn load(s: &State, form: &mut Form) {
-    let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
+    let copper: Vec<_> = s.shown_layers().iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
     form.fill("copper_layers", &copper.len().to_string());
     for (at, layer) in copper.iter().enumerate() {
         let slot = if at + 1 == copper.len() { COPPER - 1 } else { at };

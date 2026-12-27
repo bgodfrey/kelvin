@@ -101,7 +101,7 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board.open_channel" => applied!("output:[{moved:[{ref,from_mm:[x,y],to_mm:[x,y],shift_mm}],clear:boolean,left?:[{what,why,at,fix}]}]"),
         "board.arrange" => applied!("output:[{placed:number,wire_mm:[before,after],crossings:[before,after],no_room?:reference[]}]"),
         "board.autoplace_selected" | "board.autoplace_offboard" => applied!("output:[{placed:id[],cancelled?:true}]"),
-        "board.exchange_footprints" => applied!("output:[{report:[{severity,message}],left?:[{what,why,fix}]}]"),
+        "board.exchange_footprints" => applied!("output:[{report:[{severity,message}],left?:[{what,why,fix}],warning?}]"),
         "board.update_from_schematic" => applied!("output:[{report:[{severity,message,kind?,reference?}]}]"),
         "board.import_netlist" => planned!("output:[{report:[{severity,message,kind?,reference?}]}]"),
         "reference.rename" | "board.rename_nets" => applied!("output:[{renamed:{[old]:new}}]"),

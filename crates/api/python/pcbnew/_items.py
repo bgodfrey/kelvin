@@ -199,23 +199,41 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def ClassOf(cls, item):
         return item is not None and item.Type() == cls._type
 
+    thisown = False
+    _unplaced_copy = False
+    _home = None
+
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
         self._board = board
         self._parent = None
+        if isinstance(board, EDA_ITEM) and not hasattr(board, "_session"):
+            self._board, self._parent, self._home = None, board, board.GetBoard()
         self._flags = 0
 
     @classmethod
     def _new_message(cls):
         return None
 
+    def _copy_of(self, source):
+        self._parent = source._parent
+        self._home = source.GetBoard()
+        self._unplaced_copy = True
+
+    def _placed(self):
+        self._home = None
+        self._unplaced_copy = False
+
     def _touch(self):
-        if self._board is not None and not getattr(self, "_detached", False):
+        if self._unplaced_copy:
+            return
+        detached = getattr(self, "_detached", False) or getattr(self._parent, "_detached", False)
+        if self._board is not None and not detached:
             self._board._mark_changed(self)
             if isinstance(self._parent, FOOTPRINT):
                 self._parent._sync_child(self)
                 self._board._mark_changed(self._parent)
-        elif self._board is None and isinstance(self._parent, FOOTPRINT):
+        elif isinstance(self._parent, FOOTPRINT):
             self._parent._sync_child(self)
             self._parent._touch()
 
@@ -240,7 +258,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def GetBoard(self):
         if self._board is None and isinstance(self._parent, FOOTPRINT):
             return self._parent.GetBoard()
-        return self._board
+        return self._board if self._board is not None else self._home
 
     def IsType(self, types):
         raise TypeError("in method 'EDA_ITEM_IsType', argument 2 of type 'std::vector< KICAD_T,std::allocator< KICAD_T > > const &'")
@@ -314,8 +332,11 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
             packed = send(board._session, kiid)
         except ApiError:
             return False
+        message = Session.unpack(packed)
+        if message is None:
+            return False
         board._edited = True
-        self._proto.CopyFrom(Session.unpack(packed))
+        self._proto.CopyFrom(message)
         self._adopt_server_state()
         board._refresh()
         return True
@@ -378,8 +399,8 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return parent.m_Uuid.AsString()
 
     def GetLayerName(self):
-        if self._board is not None:
-            return self._board.GetLayerName(self.GetLayer())
+        if self.GetBoard() is not None:
+            return self.GetBoard().GetLayerName(self.GetLayer())
         return canonical_layer_name(self.GetLayer())
 
     def GetLayerSet(self):
@@ -486,8 +507,8 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
 
     def GetNetCode(self):
         message = self._net_message()
-        if message.code.value == 0 and message.name and self._board is not None:
-            net = self._board.FindNet(message.name)
+        if message.code.value == 0 and message.name and self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(message.name)
             return net.GetNetCode() if net is not None else 0
         return message.code.value
 
@@ -499,15 +520,15 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
         return name.rsplit("/", 1)[-1]
 
     def GetNet(self):
-        if self._board is not None:
-            net = self._board.FindNet(self.GetNetCode())
+        if self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(self.GetNetCode())
             if net is not None:
                 return net
         return NETINFO_ITEM(self.GetNetname(), self.GetNetCode())
 
     def SetNetCode(self, code):
-        if self._board is not None:
-            net = self._board.FindNet(code)
+        if self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(code)
             self._net_message().code.value = code
             self._net_message().name = net.GetNetname() if net is not None else ""
         else:
@@ -520,13 +541,13 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
         self._touch()
 
     def GetNetClassName(self):
-        if self._board is not None:
-            return self._board._net_class_name(self.GetNetname())
+        if self.GetBoard() is not None:
+            return self.GetBoard()._net_class_name(self.GetNetname())
         return "Default"
 
     def GetEffectiveNetClass(self):
-        if self._board is not None:
-            return self._board._effective_net_class(self.GetNetname())
+        if self.GetBoard() is not None:
+            return self.GetBoard()._effective_net_class(self.GetNetname())
         from ._netclass import NETCLASS
 
         return NETCLASS()
@@ -797,6 +818,16 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     _mask_field = 0
     _teardrop_field = 8
 
+    def __init__(self, message=None, board=None):
+        source = message if isinstance(message, PCB_VIA) else None
+        if source is not None:
+            message = proto.Via()
+            message.CopyFrom(source._proto)
+        super().__init__(message, board)
+        if source is not None:
+            self._copy_of(source)
+            self._set_end_offset(*source._end_offset())
+
     def GetStartX(self):
         return self._proto.position.x_nm
 
@@ -861,6 +892,10 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def _new_message(cls):
         message = proto.Via()
         message.type = proto.ViaType.VT_THROUGH
+        message.pad_stack.type = proto.PadStackType.PST_NORMAL
+        entry = message.pad_stack.copper_layers.add()
+        entry.layer = layer_to_proto(C.F_Cu)
+        entry.shape = proto.PadStackShape.PSS_CIRCLE
         message.pad_stack.drill.start_layer = layer_to_proto(C.F_Cu)
         message.pad_stack.drill.end_layer = layer_to_proto(C.B_Cu)
         return message
@@ -939,8 +974,8 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         mode = self.GetFrontTentingMode() if front else self.GetBackTentingMode()
         if mode:
             return mode == 1
-        if self._board is not None:
-            settings = self._board.GetDesignSettings()
+        if self.GetBoard() is not None:
+            settings = self.GetBoard().GetDesignSettings()
             return settings.m_TentViasFront if front else settings.m_TentViasBack
         return True
 
@@ -976,8 +1011,8 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
 
     def GetLayerName(self):
-        if self._board is not None:
-            return self._board.GetLayerName(C.F_Cu)
+        if self.GetBoard() is not None:
+            return self.GetBoard().GetLayerName(C.F_Cu)
         return canonical_layer_name(C.F_Cu)
 
     def IsMicroVia(self):
@@ -1036,11 +1071,17 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
     _position_field = "position"
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        source = message if isinstance(message, PAD) else None
+        self._owner = None
+        if source is not None:
+            message = proto.Pad()
+            message.CopyFrom(source._proto)
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             self._owner, message = message, None
-        else:
-            self._owner = None
         super().__init__(message, board)
+        if source is not None:
+            self._copy_of(source)
+            self._detached = True
 
     @classmethod
     def _new_message(cls):
@@ -1058,6 +1099,7 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         entry.size.x_nm = entry.size.y_nm = 1524000
         entry.corner_rounding_ratio = 0.25
         stack.drill.shape = proto.DrillShape.DS_CIRCLE
+        stack.drill.diameter.x_nm = stack.drill.diameter.y_nm = 762000
         return message
 
     def _first_layer(self):
@@ -1354,13 +1396,36 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     _type = C.PCB_ZONE_T
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        source = message if isinstance(message, ZONE) else None
+        if source is not None:
+            source._sync_outline()
+            message = proto.Zone()
+            message.CopyFrom(source._proto)
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
         super().__init__(message, board)
+        if source is not None:
+            self._copy_of(source)
+            self._members = dict(source.__dict__.get("_members", {}))
 
     @classmethod
     def _new_message(cls):
-        return proto.Zone()
+        message = proto.Zone()
+        message.type = proto.ZoneType.ZT_COPPER
+        message.layers.append(layer_to_proto(C.F_Cu))
+        copper = message.copper_settings
+        copper.CopyFrom(DEFAULT_COPPER_SETTINGS)
+        copper.clearance.value_nm = 508000
+        copper.min_thickness.value_nm = 250000
+        copper.island_mode = proto.IslandRemovalMode.IRM_ALWAYS
+        message.border.style = proto.ZoneBorderStyle.ZBS_DIAGONAL_EDGE
+        message.border.pitch.value_nm = 500000
+        return message
+
+    def SetLayer(self, layer):
+        from ._lset import LSET
+
+        self.SetLayerSet(LSET._from([layer]))
 
     def _net_message(self):
         return self._proto.copper_settings.net

@@ -60,6 +60,7 @@ impl Engine {
         }
         crate::atomic_file::write_text(&path, &self.design.render(doc)).map_err(|error| SaveError { path: path.clone(), error })?;
         self.disk.note([path.as_path()]);
+        self.record_run_save(doc);
         if let DocId::SymbolLib(index) = doc {
             let table = self.design.libraries[index].table_row.clone().unwrap_or_default();
             symbol_edit::write_table_row(&mut self.design, index).map_err(|error| SaveError { path: table, error })?;
@@ -235,7 +236,12 @@ impl Engine {
         self.save_allowed()?;
         let mut later = LaterWrites { stamps: self.disk.clone(), ..LaterWrites::default() };
         match self.write_modified(board_now, editor, &mut later) {
-            Ok(written) => Ok((written, (!later.is_empty()).then_some(later))),
+            Ok(written) => {
+                for doc in later.documents() {
+                    self.record_run_save(doc);
+                }
+                Ok((written, (!later.is_empty()).then_some(later)))
+            }
             Err(error) => {
                 later.documents().into_iter().for_each(|doc| self.mark_unsaved(doc));
                 later.text_files().into_iter().for_each(|(kind, _)| self.mark_text_unsaved(kind));

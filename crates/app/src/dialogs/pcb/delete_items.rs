@@ -58,7 +58,7 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn load(s: &State, form: &mut Form) {
-    if let Some(layer) = s.doc.layer(s.doc.active_layer) {
+    if let Some(layer) = s.shown_layer(s.active_layer()) {
         form.fill("layer", &layer.name);
     }
 }

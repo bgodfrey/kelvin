@@ -85,8 +85,8 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     let Some((args, imported)) = d.import.as_ref() else { return out };
     let Some(max_error) = s.engine.as_ref().map(|engine| engine.design().pcb().design.max_error) else { return out };
     let delta = d.end - imported.anchor;
-    let layer = args["layer"].as_str().and_then(|name| s.doc.layers.iter().find(|row| row.name == name));
-    let ink_layer = layer.map_or(s.doc.active_layer, |row| row.id);
+    let layer = args["layer"].as_str().and_then(|name| s.shown_layers().iter().find(|row| row.name == name));
+    let ink_layer = layer.map_or(s.active_layer(), |row| row.id);
     let c = &s.theme.c;
     let scale = super::canvas(s).points_per_nm as f32;
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p + delta));
@@ -152,7 +152,7 @@ pub fn scene(s: &mut State, state: &str) {
         });
         return;
     }
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| &row.name) else { return };
+    let Some(layer) = s.shown_layer(s.active_layer()).map(|row| row.name.clone()) else { return };
     begin(s, json!({ "layer": layer, "file": "logo.svg", "scale": 1.0, "group": true, "fix_discontinuities": true, "tolerance": 1_000_000 }));
     let [centre_x, centre_y] = s.canvases[crate::shell::BOARD].center;
     let at = V2::new((centre_x + 4.0e6) as i32, (centre_y - 3.0e6) as i32);

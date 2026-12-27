@@ -60,7 +60,7 @@ fn board(s: &State) -> Option<&Board> {
 pub fn pick(s: &State, row: usize) -> Option<Pick> {
     let board = board(s)?;
     let zone = *manager_zones(board).get(row)?;
-    let layers: Vec<_> = s.doc.layers.iter().filter(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))).collect();
+    let layers: Vec<_> = s.shown_layers().iter().filter(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))).collect();
     let name = if zone.name.is_empty() { "Unnamed zone" } else { zone.name.as_str() };
     let net = crate::shell::net_name::display_net(board.net_name(zone.net));
     let net = if net.is_empty() { "no net" } else { net.as_str() };
@@ -180,7 +180,7 @@ pub struct Facts {
 pub fn facts(s: &State, uuid: &str) -> Option<Facts> {
     let board = board(s)?;
     let zone = manager_zones(board).into_iter().find(|zone| zone.uuid.to_string() == uuid)?;
-    let layers = s.doc.layers.iter().filter(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))).map(|layer| (layer.name.clone(), s.layer_color(layer.id))).collect();
+    let layers = s.shown_layers().iter().filter(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))).map(|layer| (layer.name.clone(), s.layer_color(layer.id))).collect();
     let outline = zone.outline.first();
     let points = outline.map_or(&[][..], |chain| chain.points.as_slice());
     let shoelace = |points: &[kelvin_engine::geom::V2]| (0..points.len()).map(|i| f64::from(points[i].x) * f64::from(points[(i + 1) % points.len()].y) - f64::from(points[(i + 1) % points.len()].x) * f64::from(points[i].y)).sum::<f64>().abs() / 2.0;

@@ -27,7 +27,12 @@ pub(super) fn land_line(footprint: &Footprint) -> String {
     let (windows, land): (Vec<&Pad>, Vec<&Pad>) = footprint.pads.iter().partition(|pad| pad.is_aperture_pad());
     let pads = land.iter().take(PADS_SHOWN).map(|pad| {
         let size = pad.size(F_CU);
-        let drill = if pad.padstack.drill.size.x > 0 { format!(" drill {}", mm(pad.padstack.drill.size.x)) } else { String::new() };
+        let hole = pad.padstack.drill.size;
+        let drill = match (hole.x, hole.y) {
+            (0, _) => String::new(),
+            (x, y) if x == y => format!(" drill {}", mm(x)),
+            (x, y) => format!(" drill {}x{}", mm(x), mm(y)),
+        };
         format!("{} {},{} {}x{}{drill}", pad.number, mm(pad.pos.x), mm(pad.pos.y), mm(size.x), mm(size.y))
     }).collect::<Vec<_>>().join("; ");
     let more = land.len().saturating_sub(PADS_SHOWN);

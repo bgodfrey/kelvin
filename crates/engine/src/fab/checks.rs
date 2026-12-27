@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::pcb::drc::report::note_unread;
 use crate::libeval::drc_rule::Severity;
 use crate::pcb::drc::code::DrcCode;
-use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::engine::{DrcEngine, RulesError};
 use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{effective_exclusions, resolve_exclusions, Violation};
@@ -388,11 +388,12 @@ pub(crate) enum Rules<'a> {
 pub(crate) struct Examined {
     pub board: DrcBoard,
     built: bool,
+    rules_error: Option<RulesError>,
 }
 
 impl Examined {
     pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> Examined {
-        Examined { board: DrcBoard::new(path, board, project), built: true }
+        Examined { board: DrcBoard::new(path, board, project), built: true, rules_error: None }
     }
 
     pub fn run(&mut self, rules: Rules, every_error: bool) -> Vec<Violation> {
@@ -402,9 +403,9 @@ impl Examined {
             self.board.rebuild_connectivity();
         }
         let expr = self.board.expr_board();
-        let mut engine = match rules {
-            Rules::Beside => self.board.engine(&expr),
-            Rules::Text(text, source) => DrcEngine::with_rules_text(&expr, text, source).0,
+        let (mut engine, rules_error) = match rules {
+            Rules::Beside => DrcEngine::new(&expr, Some(&self.board.path.with_extension("kicad_dru"))),
+            Rules::Text(text, source) => DrcEngine::with_rules_text(&expr, text, source),
         };
         if every_error {
             engine.report_every_error();
@@ -412,6 +413,7 @@ impl Examined {
         engine.skip_zone_marker_paths();
         let exclusions = effective_exclusions(&expr);
         let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: every_error, test_footprints: false };
+        self.rules_error = rules_error;
         let mut violations = run_tests(&engine, &expr, &self.board.state, options, None);
         resolve_exclusions(&mut violations, &exclusions);
         note_unread(expr.board, &mut violations);
@@ -445,19 +447,20 @@ pub fn drc_checks(house: House, path: &Path, board: &Board) -> Vec<Check> {
                     _ => {}
                 }
             }
-            counts
+            (counts, examined.rules_error)
         },
         || house_rules::checks(&limits, copper, path, board),
     );
-    let (errors, unconnected, warnings) = own;
-    let design = match (errors, warnings) {
-        (0, 0) => Level::Pass,
-        (0, _) => Level::Warn,
+    let ((errors, unconnected, warnings), rules_error) = own;
+    let design = match (&rules_error, errors, warnings) {
+        (None, 0, 0) => Level::Pass,
+        (None, 0, _) => Level::Warn,
         _ => Level::Fail,
     };
+    let rules = rules_error.map_or_else(|| "under the project's own rules".to_string(), |error| format!("without the custom rules, which do not compile: {error}"));
     let mut checks = house_found;
     checks.push(Check::new(if unconnected == 0 { Level::Pass } else { Level::Fail }, "Unrouted connections", if unconnected == 0 { "none".to_string() } else { format!("{unconnected}") }));
-    checks.push(Check::new(design, "Design rules", format!("{}, {} under the project's own rules", counted(errors, "error"), counted(warnings, "warning"))));
+    checks.push(Check::new(design, "Design rules", format!("{}, {} {rules}", counted(errors, "error"), counted(warnings, "warning"))));
     checks
 }
 
@@ -501,7 +504,10 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
             checks.push(Check::new(Level::Info, "Rotations", format!("{} turned by the JLCPCB table: {}", counted(assembly.rotated.len(), "part"), listed(&assembly.rotated))));
         }
         if !assembly.rotation_unchecked.is_empty() {
-            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("check these in the assembler's 3D preview: {}. To turn one, put the degrees to add in its symbol field ft_rotation_offset", listed(&assembly.rotation_unchecked))));
+            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("Check {} in JLCPCB's 3D preview. If a part needs turning, set ft_rotation_offset on its symbol to the degrees to add and check the new export.", assembly.rotation_unchecked.join(", "))));
+        }
+        if !assembly.rotation_by_name.is_empty() {
+            checks.push(Check::new(Level::Warn, "Rotation by package name", format!("Check {} in JLCPCB's 3D preview. Parts with the same package can face different ways. Leave correct placements unchanged. For kelvin-parts imports, ft_rotation_offset replaces the table rotation. Add any adjustment to the value shown above. For other libraries, enter just the adjustment. Recheck the preview after any change.", assembly.rotation_by_name.join(", "))));
         }
     }
     if !house.assembles() {

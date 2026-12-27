@@ -73,3 +73,28 @@ const opens = kelvin.board.opens({{limit: 0}}).total; const r = kelvin.converge(
     assert!(reply["opens"].as_u64().unwrap() > 0 && reply["after"] == json!(0) && reply["r"]["converged"] == json!(true), "{reply}");
     assert_eq!(reply["zones"], before, "converge puts the zone back as it was");
 }
+
+#[test]
+fn moving_a_connector_reroutes_the_pad_instead_of_passing_a_pour_to_the_router() {
+    let file = crate::testing::scratch("move-beside-pour").join("t.kicad_pcb");
+    std::fs::write(&file, r#"
+    (kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0") (general (thickness 1.6)) (paper "A4")
+    (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user "F.Silkscreen") (25 "Edge.Cuts" user))
+    (net 0 "") (net 1 "GND")
+    (gr_rect (start 100 100) (end 140 130) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "33333333-0000-4000-8000-000000000001"))
+    (footprint "Pad" (layer "F.Cu") (uuid "33333333-0000-4000-8000-00000000000a") (at 131 115) (property "Reference" "J1" (at 0 2) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-00000000000b")) (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask") (net "GND") (uuid "33333333-0000-4000-8000-00000000000c")))
+    (footprint "Pad" (layer "F.Cu") (uuid "33333333-0000-4000-8000-000000000014") (at 115 115) (property "Reference" "J2" (at 0 2) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-000000000015")) (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask") (net "GND") (uuid "33333333-0000-4000-8000-000000000016")))
+    (footprint "Pad" (layer "F.Cu") (uuid "33333333-0000-4000-8000-00000000001e") (at 111 115) (property "Reference" "J3" (at 0 2) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-00000000001f")) (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu" "*.Mask") (net "GND") (uuid "33333333-0000-4000-8000-000000000020")))
+    (segment (start 115 115) (end 111 115) (width 0.25) (layer "F.Cu") (net "GND") (uuid "33333333-0000-4000-8000-000000000002"))
+    (zone (net "GND") (layer "F.Cu") (uuid "33333333-0000-4000-8000-000000000003") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3) (island_removal_mode 1)) (polygon (pts (xy 138 106) (xy 119 106) (xy 119 124) (xy 138 124))))
+    )
+"#).unwrap();
+    let mut engine = kelvin_engine::core::Engine::open(&file).unwrap();
+    let moved = value(go(&mut engine, r#"
+        kelvin.apply("zone.fill", {});
+        kelvin.patch([{ref: "J2", pos: [106, 122]}]);
+        const part = kelvin.find({kind: "part", ref: "J2", fields: ["x", "y"]})[0];
+        return [part.x, part.y, kelvin.find({kind: "zone", fields: ["id"]})[0].id];
+    "#, Mode::Apply));
+    assert_eq!(moved, json!([106, 122, "33333333-0000-4000-8000-000000000003"]));
+}

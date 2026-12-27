@@ -187,6 +187,7 @@ impl State {
                 dock::set_open(self, dock::Side::Left, true, dock::Via::Key);
                 if self.ui.view == View::Footprint {
                     self.footprint_editor.focus = true;
+                    self.footprint_editor.layers_shown = false;
                 } else {
                     self.symbol_editor.focus = true;
                 }
@@ -515,8 +516,8 @@ impl State {
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
-                if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
-                    self.doc.active_layer = layer;
+                if self.active_layer() != layer && self.copper().len() >= usize::from(n) + 2 {
+                    self.set_active_layer(layer);
                     self.layer_changed();
                 }
             }
@@ -526,15 +527,22 @@ impl State {
                 match a {
                     Action::LayerNext => self.step_layer(1),
                     Action::LayerPrev => self.step_layer(-1),
-                    Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
-                    Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
+                    Action::LayerTop => self.set_active_layer(LayerId::F_CU),
+                    Action::LayerBottom => self.set_active_layer(LayerId::B_CU),
                     _ => {
                         let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
                         let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
-                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                        self.set_active_layer(if self.active_layer() == top { bottom } else { top });
                     }
                 }
                 self.layer_changed();
+            }
+            Action::OpacityUp | Action::OpacityDown if self.ui.view == View::Footprint => {
+                let layer = i32::from(self.active_layer().0);
+                if let Some(pcb) = self.footprint_editor.pcb.as_mut() {
+                    pcb.step_layer_alpha(&mut self.canvases[FOOTPRINT].scene, layer, a == Action::OpacityUp);
+                }
+                self.read_footprint_alphas();
             }
             Action::OpacityUp | Action::OpacityDown => {
                 if self.rebuilding.is_some() {
@@ -672,7 +680,7 @@ impl State {
             Action::AppearanceDark => self.set_appearance_of_app(crate::theme::Appearance::Cold),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
-            Action::FlipBoard => self.flip_board(),
+            Action::FlipBoard => self.flip_shown(),
             Action::SketchPads
             | Action::SketchVias
             | Action::SketchTracks

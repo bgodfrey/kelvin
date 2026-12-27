@@ -31,7 +31,7 @@ def locked_item(item):
 class TRACK_VIEW:
     def ViewBBox(self):
         box = self.GetBoundingBox()
-        board = self._board
+        board = self.GetBoard()
         if board is not None and board._session is not None:
             return inflated(box, 2 * clearances(board)["biggest"])
         return inflated(box, self.GetWidth() if not hasattr(self, "GetWidthFor") else self.GetWidth())
@@ -68,7 +68,7 @@ class TRACK_VIEW:
 class VIA_VIEW(TRACK_VIEW):
     def ViewBBox(self):
         box = self.GetBoundingBox()
-        board = self._board
+        board = self.GetBoard()
         if board is not None and board._session is not None:
             return inflated(box, 2 * clearances(board)["biggest"])
         return inflated(box, self.GetWidth(C.F_Cu))
@@ -80,7 +80,7 @@ class VIA_VIEW(TRACK_VIEW):
         self._flip_end_offset(aFlipDirection)
 
     def LayerMaskDescribe(self):
-        board = self._board
+        board = self.GetBoard()
         return board.GetLayerName(self.TopLayer()) + " - " + board.GetLayerName(self.BottomLayer())
 
     def SetLayerSet(self, aLayerSet):
@@ -107,9 +107,9 @@ class VIA_VIEW(TRACK_VIEW):
 
     def ViewGetLayers(self):
         layers = [C.LAYER_VIA_HOLES, C.LAYER_VIA_HOLEWALLS, C.LAYER_VIA_NETNAMES]
-        enabled = {int(layer) for layer in self._board.GetEnabledLayers().Seq()} if self._board is not None else None
+        enabled = {int(layer) for layer in self.GetBoard().GetEnabledLayers().Seq()} if self.GetBoard() is not None else None
         covered = {int(layer) for layer in self.GetLayerSet().Seq()}
-        for layer in copper_layers_in_order(self._board.GetCopperLayerCount() if self._board is not None else 2):
+        for layer in copper_layers_in_order(self.GetBoard().GetCopperLayerCount() if self.GetBoard() is not None else 2):
             if layer in covered and (enabled is None or layer in enabled):
                 layers.append(C.LAYER_VIA_COPPER_START + layer)
                 layers.append(C.LAYER_CLEARANCE_START + layer)
@@ -133,7 +133,7 @@ class PAD_VIEW:
 
     def ViewBBox(self):
         box = self.GetBoundingBox()
-        board = self._board
+        board = self.GetBoard()
         if board is None or board._session is None:
             return box
         board._flush()
@@ -149,7 +149,7 @@ class PAD_VIEW:
             layers.append(C.LAYER_NON_PLATEDHOLES)
         if locked_item(self):
             layers.append(C.LAYER_LOCKED_ITEM_SHADOW)
-        board = self._board
+        board = self.GetBoard()
         covered = [int(layer) for layer in self.GetLayerSet().Seq() if int(layer) in STACK_ORDER]
         if board is not None:
             enabled = {int(layer) for layer in board.GetEnabledLayers().Seq()}
@@ -176,7 +176,7 @@ class PAD_VIEW:
 class FOOTPRINT_VIEW:
     def ViewBBox(self):
         box = self.GetBoundingBox(True)
-        board = self._board
+        board = self.GetBoard()
         if board is not None and board._session is not None:
             return inflated(box, clearances(board)["max"])
         return box

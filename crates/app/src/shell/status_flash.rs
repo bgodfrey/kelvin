@@ -31,7 +31,7 @@ pub fn words(s: &State, field: Field) -> String {
             let (grid, unit) = length(s.grid(), s.doc.cursor.units);
             format!("{grid} {unit}")
         }
-        Field::Layer => s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default(),
+        Field::Layer => s.shown_layer(s.active_layer()).map(|l| l.name.clone()).unwrap_or_default(),
         Field::Lines => match (s.ui.view, if s.ui.view == View::Schematic { s.ui.eeschema.drawing_line_mode } else { s.angle_snap_mode() }) {
             (View::Schematic, 1) | (View::Board | View::Footprint, 2) => "Lines: 90°".to_owned(),
             (View::Schematic, 2) | (View::Board | View::Footprint, 1) => "Lines: 45°".to_owned(),
@@ -39,7 +39,7 @@ pub fn words(s: &State, field: Field) -> String {
             _ => String::new(),
         },
         Field::Snap if board_like(s) => if s.snap_all_layers() { "Snap: all layers" } else { "Snap: active layer" }.to_owned(),
-        Field::Contrast if board_like(s) => match s.appearance.high_contrast {
+        Field::Contrast if board_like(s) => match s.shown_appearance().high_contrast {
             HighContrastMode::Normal => "Other layers: normal",
             HighContrastMode::Dimmed => "Other layers: dimmed",
             HighContrastMode::Hidden => "Other layers: hidden",
