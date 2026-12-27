@@ -28,6 +28,7 @@ pub struct RouteRequest<'a> {
     pub items: BTreeSet<Kiid>,
     pub guide: ShapeLineChain,
     pub preferred_layer: Option<PcbLayerId>,
+    pub layers: Vec<PcbLayerId>,
     pub corner_mode: CornerMode,
     pub allow_vias: bool,
     pub time_limit: Option<Duration>,
@@ -144,6 +145,7 @@ fn route<'a>(iface: &'a KicadIface<'a>, router: &mut Router<'a>, connectivity: &
         track_width: request.track_width,
         min_track_width: request.min_track_width,
         preferred_layer: request.preferred_layer.map(|layer| iface.get_pns_layer_from_board_layer(layer.0)),
+        layers: request.layers.iter().map(|layer| iface.get_pns_layer_from_board_layer(layer.0)).collect(),
         ..SketchOptions::default()
     };
     if let Some(limit) = request.time_limit {

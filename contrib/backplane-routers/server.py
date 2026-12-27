@@ -125,6 +125,8 @@ def sketch(ask, base, job, report):
                 body[field] = {"value_nm": round(ask[key] * 1e6)}
         if ask.get("layer"):
             body["preferred_layer"] = "BL_" + ask["layer"].replace(".", "_")
+        if ask.get("layers"):
+            body["layers"] = ["BL_" + layer.replace(".", "_") for layer in ask["layers"]]
         answer = kicad.call("kiapi.backplane.SketchRoute", **body)
         kicad.call(CC + "SaveDocument", document=kicad.document)
     report["routing"] = {key: answer[key] for key in ("connections", "routed", "failed", "vias", "timed_out", "narrowed")}
@@ -132,6 +134,7 @@ def sketch(ask, base, job, report):
     return board
 
 
+COUNTED = 499
 NARROWED = "below the requested size"
 UNEVEN = re.compile(r"NOT matched|total copper differs by")
 UNMET = re.compile(rf"{UNEVEN.pattern}|{NARROWED}")
@@ -146,13 +149,16 @@ def krt(ask, base, job, report):
         raise Refused("the KiCad 10 copy failed: " + tail(job / "downgrade.log"))
     alone = ["bwrap", "--unshare-net", "--unshare-pid", "--die-with-parent", "--dev-bind", "/", "/", "--proc", "/proc"]
     until, board, steps, missed, failed = time.time() + ask["seconds"], ten / base.name, [], [], []
-    common = ["--escalation", "board", "--no-fix-drc-settings"] + (["--layers", *ask["layers"]] if ask.get("layers") else [])
+    common = ["--escalation", "board", "--no-fix-drc-settings"]
+    only = ["--layers", *ask["layers"]] if ask.get("layers") else []
+    order, _, planes = copper(base)
+    open_layers = ["--layers", *[layer for layer in order if layer not in planes]] if planes else []
     if ask.get("pairs"):
         extra = (["--impedance", ask["pair_ohm"]] if ask.get("pair_ohm") else []) + (["--diff-pair-gap", ask["pair_gap_mm"]] if ask.get("pair_gap_mm") else [])
-        steps.append(["route_diff.py", ["--nets", *ask["pairs"], "--diff-pair-intra-match", *extra, *common]])
+        steps.append(["route_diff.py", ["--nets", *ask["pairs"], "--diff-pair-intra-match", *extra, *common, *only]])
     if ask.get("nets"):
         extra = ["--impedance", ask["single_ohm"]] if ask.get("single_ohm") else []
-        steps.append(["route.py", ["--nets", *ask["nets"], *extra, *common]])
+        steps.append(["route.py", ["--nets", *ask["nets"], *extra, *common, *(only or open_layers)]])
     for number, (script, options) in enumerate(steps or [["autoroute.py", ["--board-rules", "--keep-placement"]]]):
         folder = job / f"step{number}"
         folder.mkdir()
@@ -246,6 +252,32 @@ def lengths(board, patterns):
     return {net: round(length, 3) for net, length in sorted(total.items())}
 
 
+def copper(board):
+    """The copper layers in order, the tracks on each, and the inner ones that have a pour and next to no track: SketchRoute's planes."""
+    text = board.read_text()
+    order = re.findall(r'\n\t\t\(\d+ "([^"]+\.Cu)"', text)
+    tracks = collections.Counter(re.findall(r'\n\t\((?:segment|arc)\n(?:\t\t.*\n)*?\t\t\(layer "([^"]+)"\)', text))
+    poured = set()
+    for zone in re.findall(r"\n\t\(zone\n((?:\t\t.*\n)*)\t\)", text):
+        if re.search(r'^\t\t\(net (?:\d+ )?"[^"]', zone, re.M) and not re.search(r"^\t\t\(keepout", zone, re.M):
+            named = re.findall(r'"([^"]+)"', re.search(r"^\t\t\(layers? (.*)\)$", zone, re.M)[1])
+            poured |= {layer for layer in order[1:-1] if {layer, "*.Cu"} & set(named)}
+    few = sum(tracks.values())
+    return order, tracks, [layer for layer in order if layer in poured and (not few or tracks[layer] * 50 < few)]
+
+
+def layers_used(base, final, ask, report):
+    order, old, planes = copper(base)
+    new = copper(final)[1]
+    report["new_tracks_by_layer"] = {layer: new[layer] - old[layer] for layer in order if new[layer] > old[layer]}
+    if cut := [layer for layer in planes if new[layer] > old[layer] and layer not in [*ask.get("layers", []), ask.get("layer")]]:
+        report.setdefault("notes", []).append(f"New tracks on {', '.join(cut)}: a layer with a pour and next to no other track, so probably a plane, which tracks cut up. Tell the person, or route again by net names, which keeps off planes.")
+    if not ask.get("layers") and (ask["router"] == "sketch" or ask.get("nets")):
+        report["kept_free"] = [layer for layer in planes if new[layer] <= old[layer]]
+        if ask.get("layer") in report["kept_free"]:
+            report.setdefault("notes", []).append(f"{ask['layer']} was not used: it has a pour and next to no track, so it counts as a plane. `layers` allows it.")
+
+
 def work(job):
     ask, report = json.loads((job / "ask.json").read_text()), {}
 
@@ -261,6 +293,9 @@ def work(job):
         say("routing", pid=os.getpid())
         try:
             base = copy_board(Path(ask["board"]), job / "base")
+            has = copper(base)[0]
+            if wrong := [layer for layer in [*ask.get("layers", []), *([ask["layer"]] if ask.get("layer") else [])] if layer not in has]:
+                raise Refused(f"no copper layer of this board: {', '.join(wrong)}. It has {', '.join(has)}")
             routed = {"sketch": sketch, "krt": krt}[ask["router"]](ask, base, job, report) if ask["router"] != "lengths" else None
             report["routing_s"] = round(time.time() - started, 1)
             if ask.get("length_groups"):
@@ -279,6 +314,7 @@ def work(job):
                 report["pours"] = {"added": [pour(new[key]) for key in new.keys() - old.keys()], "removed": [pour(old[key]) for key in old.keys() - new.keys()]}
                 kicad.call("kiapi.board.commands.RefillZones", board=kicad.document)
                 kicad.call(CC + "SaveDocument", document=kicad.document)
+            layers_used(base, final, ask, report)
             before, after = check(base, job / "before.json"), check(final, job / "after.json")
             known = collections.Counter(json.dumps(told(found)) for found in before["violations"])
             fresh = []
@@ -289,6 +325,8 @@ def work(job):
                 else:
                     fresh.append(told(found))
             report["open_connections"] = {"before": len(before["unconnected_items"]), "after": len(after["unconnected_items"])}
+            if len(after["unconnected_items"]) >= COUNTED:
+                report.setdefault("notes", []).append(f"KiCad's check stops counting at {COUNTED} open connections, so there may be more.")
             report["still_open"] = [told(found)["what"] for found in after["unconnected_items"][:10]]
             report["new_errors"] = dict(collections.Counter(found["type"] for found in fresh))
             report["new_error_examples"] = fresh[:8]
@@ -321,13 +359,14 @@ TOOLS = [
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Net names or * patterns. A pattern leaves out nets with a copper pour; a name does not."}, "parts": {**LIST, "description": "Reference designators or * patterns, instead of nets: every open connection at these parts, power nets too."},
          "width_mm": {**NUMBER, "description": "Track width. Default: each net's class."}, "min_width_mm": {**NUMBER, "description": "A connection with no way at its width may go this narrow where the board's rules allow it."},
-         "layer": {**TEXT, "description": "Copper layer to prefer, such as F.Cu or In2.Cu."}, "no_vias": {"type": "boolean"}, "length_groups": GROUPS, **LENGTHS, "seconds": {**SECONDS, "default": 60}}}},
+         "layer": {**TEXT, "description": "Copper layer to prefer, such as F.Cu or In2.Cu."},
+         "layers": {**LIST, "description": "The only copper layers tracks may run on; vias may pass the others. Default: all but the planes, which are inner layers with a pour and next to no track (kept_free in the answer). Name them when an inner layer carries signals as well as a pour, or to leave a layer out."}, "no_vias": {"type": "boolean"}, "length_groups": GROUPS, **LENGTHS, "seconds": {**SECONDS, "default": 60}}}},
     {"name": "krt_route", "description": "Route on a copy of a board with KiCadRoutingTools. Without nets and pairs: the whole board, power nets included, which can take several minutes. With them: only those nets, with differential pairs, matched lengths and impedance from the stackup. It may take up and re-route unlocked tracks that are in the way, `changes` in the answer counts them. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors and the pairs, lengths and widths are as asked for, the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Single-ended nets: names or * patterns."}, "pairs": {**LIST, "description": "Differential pair nets, both sides: names or * patterns."},
          "pair_ohm": {**NUMBER, "description": "Differential impedance: the width of each layer comes from the stackup."}, "pair_gap_mm": NUMBER, "single_ohm": {**NUMBER, "description": "Impedance of the single-ended nets."},
          "length_groups": GROUPS, **LENGTHS, "change_pours": {"type": "boolean", "description": "Let a whole-board run add and redraw copper pours, for a board without power planes. Default: the pours stay as they are and only tracks and vias change."},
-         "layers": {**LIST, "description": "Copper layers to use. Default for pairs: F.Cu and B.Cu. Default for nets: all."}, "seconds": {**SECONDS, "default": 600}}}},
+         "layers": {**LIST, "description": "Copper layers to use. Default for pairs: F.Cu and B.Cu. Default for nets: all but the planes, as for sketch_route."}, "seconds": {**SECONDS, "default": 600}}}},
     {"name": "match_lengths", "description": "Measure and match the lengths of nets that are routed already, on a copy of a board. Meanders go into the tracks that are there, long nets are shortened where they can be, and no net gets a new design rule error. Without length_mm the target is the longest net of a group, or a shorter length that brings all closer together when not all can reach it. The answer has each net's length before and after, vias included, and why a net fell short. The length of a net marked branched is that of all its branches together, so do not match it by this number. Look with report_only first. When a net has no room, re-route it with more space beside it and match again. The open board is not changed: a good result comes with the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board", "length_groups"], "properties": {
          "board": BOARD, "length_groups": {**GROUPS, "description": "Groups of nets, names or * patterns. Both nets of a pair belong in the group."}, "length_mm": {**NUMBER, "description": "One length for every net, instead of the longest."}, **LENGTHS,
@@ -386,6 +425,8 @@ def start(router, ask):
         raise Refused("board is the absolute path of a .kicad_pcb file that has its .kicad_pro beside it")
     if router == "sketch" and bool(ask.get("nets")) == bool(ask.get("parts")):
         raise Refused("give nets or parts")
+    if router == "krt" and ask.get("layers") and not (ask.get("nets") or ask.get("pairs")):
+        raise Refused("a whole-board run chooses its own layers: give nets or pairs with layers")
     if ask.get("chip_ps") and ask.get("chip_mm"):
         raise Refused("give chip_ps or chip_mm")
     if "length_groups" not in ask and any(ask.get(key) for key in LENGTHS):

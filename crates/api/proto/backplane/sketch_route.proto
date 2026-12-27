@@ -78,6 +78,10 @@ message SketchRoute
   // rules allow it (between the pads of a fine-pitch part, as its designer would neck a track
   // down).  Unset (or 0): no track is narrower than its net asks.
   kiapi.common.types.Distance min_track_width = 9;
+
+  // Kelvin only.  The copper layers tracks may run on, planes included; vias may pass the others.
+  // Empty: the router decides, and keeps off inner layers that have a pour and next to no track.
+  repeated kiapi.board.types.BoardLayer layers = 100;
 }
 
 

@@ -201,7 +201,10 @@ each change is one undo step. Only the person approves: a client named `agent:..
 
 `SketchRoute` routes the unrouted connections of the named items, `RoutePlan` the approved corridors of the plan, a few nets per
 call, and then pours the approved planes. Both use the fork's sketch router, ported in `router/sketch/` of the engine, with the
-rules of the board. `SketchRoute` joins an open commit; each step of `RoutePlan` is an undo step for the copper and one for the
+rules of the board. The fork's router takes an inner layer for a plane when it has a pour and under 2 % of the board's tracks, so on a
+board without any track it routes signals through the planes. Here such a layer is a plane there too, unless it is the preferred
+layer. Tracks between two through-hole pads keep off planes as well, which the fork's shortcut for direct tracks forgets. `layers`
+(Kelvin only) names the layers that may carry tracks. `SketchRoute` joins an open commit; each step of `RoutePlan` is an undo step for the copper and one for the
 progress. `BACKPLANE_SKETCH_TRACE=1` prints each search, as in the fork; `BACKPLANE_SKETCH_OFF` is not ported.
 
 With the switch the interactive router also takes over two changes of the fork: a via that is still being placed counts as a

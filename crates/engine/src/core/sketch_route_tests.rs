@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
 use super::pcb_tests::board;
+use super::Engine;
 use crate::backplane::compatible;
 use crate::geom::direction45::CornerMode;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::kiid::Kiid;
-use crate::pcb::layer::{B_CU, F_CU};
+use crate::pcb::layer::{Lset, B_CU, F_CU, IN1_CU};
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_item::{ItemRef, NetHandle, SOLID_T};
 use crate::router::pns_kicad_iface::{net_handle, KicadIface};
@@ -30,14 +31,12 @@ fn wall(from: i32, to: i32) -> String {
     format!("(segment (start 20 {from}) (end 20 {to}) (width 0.5) (layer \"F.Cu\") (net \"W\") (uuid \"aaaaaaaa-3000-4000-8000-000000000001\"))")
 }
 
-fn route(name: &str, extra: &str, change: impl FnOnce(&mut RouteRequest<'_>)) -> RouteResult {
-    let outline = "(gr_rect (start 0 0) (end 40 30) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"aaaaaaaa-4000-4000-8000-000000000001\"))";
-    let engine = board(name, &format!("{outline}\n{}\n{}\n{extra}", part(1, (10, 10)), part(2, (30, 10))));
-    let design = engine.design();
-    let mut request = RouteRequest {
+fn request() -> RouteRequest<'static> {
+    RouteRequest {
         items: PADS.iter().map(|id| Kiid::parse(id).unwrap()).collect::<BTreeSet<_>>(),
         guide: ShapeLineChain::new(),
         preferred_layer: None,
+        layers: Vec::new(),
         corner_mode: CornerMode::Mitered45,
         allow_vias: true,
         time_limit: None,
@@ -45,7 +44,22 @@ fn route(name: &str, extra: &str, change: impl FnOnce(&mut RouteRequest<'_>)) ->
         min_track_width: 0,
         connected_track_width: true,
         progress: None,
-    };
+    }
+}
+
+fn opened(name: &str, through: bool, extra: &str) -> Engine {
+    let outline = "(gr_rect (start 0 0) (end 40 30) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"aaaaaaaa-4000-4000-8000-000000000001\"))";
+    let mut parts = format!("{}\n{}", part(1, (10, 10)), part(2, (30, 10)));
+    if through {
+        parts = parts.replace("smd rect", "thru_hole circle").replace("(layers \"F.Cu\")", "(drill 0.5) (layers \"*.Cu\")");
+    }
+    board(name, &format!("{outline}\n{parts}\n{extra}"))
+}
+
+fn route(name: &str, extra: &str, change: impl FnOnce(&mut RouteRequest<'_>)) -> RouteResult {
+    let engine = opened(name, false, extra);
+    let design = engine.design();
+    let mut request = request();
     change(&mut request);
     route_on_board(design.pcb(), None, Some(&design.rules_source().to_owned()), request).unwrap()
 }
@@ -86,6 +100,28 @@ fn a_wall_across_the_board_without_vias_is_reported_with_its_reason() {
     assert_eq!(shape(&result), (0, 0, 0));
     let failure = &result.failures[0];
     assert_eq!((failure.net.as_str(), failure.reason), ("N", "no path keeps every clearance on one layer (vias not allowed)"));
+}
+
+#[test]
+fn a_poured_inner_layer_of_a_board_without_tracks_is_used_only_when_asked_for() {
+    let wall = |number: u32, layer: &str| {
+        format!("(gr_line (start 20 0) (end 20 30) (stroke (width 0.5) (type solid)) (layer \"{layer}\") (uuid \"aaaaaaaa-5000-4000-8000-00000000000{number}\"))")
+    };
+    let plane = "(zone (net \"GND\") (layer \"In1.Cu\") (uuid \"aaaaaaaa-6000-4000-8000-000000000001\") (hatch edge 0.5) (connect_pads (clearance 0.2)) \
+                 (min_thickness 0.2) (fill yes) (polygon (pts (xy 1 1) (xy 39 1) (xy 39 29) (xy 1 29))))";
+    for through in [false, true] {
+        let engine = opened("sketch-plane", through, &format!("{}\n{}\n{plane}", wall(1, "F.Cu"), wall(2, "B.Cu")));
+        let mut pcb = engine.design().pcb().clone();
+        pcb.copper_layer_count = 3;
+        pcb.enabled_layers = pcb.enabled_layers.or(Lset::of(&[IN1_CU]));
+        let inside = |request| {
+            let result = route_on_board(&pcb, None, None, request).unwrap();
+            (result.stats.routed, result.added.iter().any(|item| matches!(item, BoardTrack::Track(track) if track.layer == IN1_CU)))
+        };
+        assert_eq!(inside(request()), (0, false));
+        assert_eq!(inside(RouteRequest { layers: vec![F_CU, IN1_CU], ..request() }), (1, true));
+        assert_eq!(inside(RouteRequest { preferred_layer: Some(IN1_CU), ..request() }), (1, true));
+    }
 }
 
 #[test]

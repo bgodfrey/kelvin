@@ -109,7 +109,8 @@ impl SketchRouter<'_> {
         layers.extend(&transit);
         layers.sort_unstable();
         let local = |layer: i32| layers.iter().position(|known| *known == layer);
-        let mask = |wanted: &[i32]| layers.iter().map(|layer| wanted.contains(layer)).collect::<Vec<bool>>();
+        let no_tracks: Vec<bool> = layers.iter().map(|layer| transit.contains(layer)).collect();
+        let mask = |wanted: &[i32]| layers.iter().map(|layer| wanted.contains(layer) && !transit.contains(layer)).collect::<Vec<bool>>();
         let single = |layers: &[i32]| if let [only] = layers { local(*only) } else { None };
         let preferred = self.options.preferred_layer.and_then(local).or_else(|| single(&start_layers)).or_else(|| single(&end_layers));
 
@@ -124,7 +125,7 @@ impl SketchRouter<'_> {
             relaxed: exits(false),
             start_radius: reach_radius(world, conn.start, start_layers[0], conn.start_pos, spacing),
             end_radius: reach_radius(world, conn.end, end_layers[0], conn.end_pos, spacing),
-            no_tracks: mask(&transit),
+            no_tracks,
             start_layers: mask(&start_layers),
             end_layers: mask(&end_layers),
             preferred,

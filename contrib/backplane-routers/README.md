@@ -19,6 +19,12 @@ A job never writes to the board it is asked about:
 
 `KelvinApplyRouting` refuses when the pads, tracks, vias or zones of the open board have changed since the copy was made.
 
+Planes: the routers keep tracks off inner layers that have a pour and next to no track, whatever the stackup calls them. On a board without
+tracks that is every inner layer with a pour. `layers` names the layers to use instead, for inner layers that carry signals as well as a pour. The
+answer says what was kept free (`kept_free`) and where the new tracks are (`new_tracks_by_layer`). `krt_route` does the same for single nets; its
+pairs use F.Cu and B.Cu by default. A whole-board run chooses for itself and may use planes; the answer notes it, and routing by net names
+instead keeps off them.
+
 Memory and FPGA buses: the makers give the delay inside the package for each ball, and the tracks have to differ by it. `chip_ps` (or `chip_mm`)
 takes those numbers. The tool then matches delay: a track on an outer layer counts less than one inside, and stacked microvias count with their
 whole height, which KiCad's own length leaves out. Without them equal tracks are wrong for such a bus. A net with more than two pads counts all its branches together, so a

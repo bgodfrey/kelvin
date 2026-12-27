@@ -69,6 +69,7 @@ pub(super) fn route_request(items: BTreeSet<Kiid>, time_limit_ms: u32) -> RouteR
         items,
         guide: ShapeLineChain::new(),
         preferred_layer: None,
+        layers: Vec::new(),
         corner_mode: CornerMode::Mitered45,
         allow_vias: true,
         time_limit: (time_limit_ms > 0).then(|| Duration::from_millis(time_limit_ms.into())),
@@ -144,6 +145,13 @@ impl PcbHandler {
                 return Err(bad_request("the preferred layer is not an enabled copper layer"));
             }
             wanted.preferred_layer = Some(preferred);
+        }
+        wanted.layers = request.layers.iter().map(|layer| layer_from_proto(*layer)).collect();
+        if let Some(wrong) = request.layers.iter().zip(&wanted.layers).find(|(_, layer)| !is_routable_layer(&board, **layer)) {
+            return Err(bad_request(format!("layer {} of `layers` is not an enabled copper layer", wrong.0)));
+        }
+        if !wanted.layers.is_empty() && wanted.preferred_layer.is_some_and(|layer| !wanted.layers.contains(&layer)) {
+            return Err(bad_request("the preferred layer is not one of `layers`"));
         }
 
         let RouteResult { stats, connections, added, failures } = route(engine, &board, &rules, wanted)?;

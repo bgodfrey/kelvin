@@ -104,11 +104,17 @@ pub fn board_conventions(board: &Board, iface: &KicadIface<'_>, options: &mut Sk
     }
 
     let poured = board.zones.iter().filter(|zone| !zone.is_rule_area && zone.net > 0).fold(Lset::EMPTY, |all, zone| all.or(zone.layers));
+    let preferred = options.preferred_layer;
     let is_plane = |layer: &i32| {
         let id = PcbLayerId(iface.get_board_layer_from_pns_layer(*layer));
-        id != F_CU && id != B_CU && poured.contains(id) && tracks_on.get(&id).copied().unwrap_or(0) * 50 < tracks
+        let hardly_routed = if tracks == 0 { preferred != Some(*layer) } else { tracks_on.get(&id).copied().unwrap_or(0) * 50 < tracks };
+        id != F_CU && id != B_CU && poured.contains(id) && hardly_routed
     };
-    let (planes, routable): (Vec<i32>, Vec<i32>) = routable_layers(board, iface).into_iter().partition(is_plane);
+    let (planes, routable): (Vec<i32>, Vec<i32>) = if options.layers.is_empty() {
+        routable_layers(board, iface).into_iter().partition(is_plane)
+    } else {
+        (0..board.copper_layer_count).partition(|layer| !options.layers.contains(layer))
+    };
     (options.layers, options.transit_layers) = if routable.is_empty() { (planes, Vec::new()) } else { (routable, planes) };
 
     options.via_kinds.clear();
