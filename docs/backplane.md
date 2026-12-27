@@ -227,6 +227,20 @@ letters.
 Different on purpose: a plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan`
 and then saves over the file.
 
+## Placement
+
+`board.arrange` (`kelvin.layout.arrange`) gives upstream's result with the switch off. With it (`core/pcb_arrange/`):
+
+- up to three times as many attempts on boards with more than 30 parts; crossings of nets with more than 64 pads are not counted,
+  which pays for them;
+- two of the four starts begin with the placement as it is, if the parts are on the board;
+- every start is repaired before the best one is chosen, so one part without room no longer costs the whole placement;
+- at least 0.5 mm of room between courtyards, and pads of the two sides keep apart so that a via fits beside them.
+
+On 20 public test boards the wires are about 5 % shorter than upstream's with a third fewer crossings.
+On both sides of the switch the second search for boards with connectors to place at an edge is skipped where there are none: its
+result was always the same.
+
 ## Embedded editor
 
 `kelvin-app --embedded [--parent-window N] [--toplevel-window N] --api-socket PATH [--parent-pid PID] [--theme light|dark] PROJECT`

@@ -12,6 +12,9 @@ const FLUSH: f64 = 0.3;
 pub(super) const SEAT_GRID: f64 = 0.5;
 const ROUNDING: f64 = 1e-7;
 const LARGE_NET: usize = 24;
+const MOST_CROSSED: usize = 64;
+const BACK_TO_BACK: f64 = 10.0;
+const VIA_ROOM: f64 = 0.3;
 pub(super) const TIE: f64 = 1e-6;
 
 pub(super) struct Shape {
@@ -283,7 +286,7 @@ impl<'a> Table<'a> {
     }
 
     fn counted(&self, net: usize) -> bool {
-        self.problem.weights[net] >= 0.5
+        self.problem.weights[net] >= 0.5 && (!self.problem.thorough || self.nets[net].len() <= MOST_CROSSED)
     }
 
     fn cross(&self, trees: &[Tree], spans: &[Rect], net: usize, hits: &mut Vec<(usize, u32)>) {
@@ -417,6 +420,9 @@ impl<'a> Table<'a> {
             cost += hard * (deep + if deep > 0.0 { 0.2 } else { 0.0 }) + SOFT * soft * soft;
             true
         });
+        if self.problem.thorough {
+            cost += BACK_TO_BACK * self.stacked(state, index);
+        }
         cost += hard * self.outside(index, seat);
         if let (Some(copper), Some(rect)) = (&self.problem.copper, self.shape(index, seat).rects.first()) {
             cost += ON_COPPER * copper.under(&rect.at(seat.at), block.sides);
@@ -425,6 +431,18 @@ impl<'a> Table<'a> {
             cost += self.edge(index, seat);
         }
         cost
+    }
+
+    fn stacked(&self, state: &State, index: usize) -> f64 {
+        let (block, seat, hull) = (&self.problem.blocks[index], state.seats[index], state.hulls[index]);
+        if block.sides[0] == block.sides[1] {
+            return 0.0;
+        }
+        let across = state.hulls.iter().zip(&self.problem.blocks).zip(&state.seats).enumerate().filter(|(_, ((around, other), _))| touch(&hull, around) && other.sides[0] != other.sides[1] && other.sides != block.sides);
+        across.map(|(other, (_, held))| {
+            let pads = &self.shape(other, *held).copper;
+            self.shape(index, seat).copper.iter().map(|a| a.at(seat.at)).map(|a| pads.iter().map(|b| a.overlap(&b.at(held.at), VIA_ROOM)).sum::<f64>()).sum::<f64>()
+        }).sum()
     }
 
     pub fn floor_cost(&self, state: &State, index: usize) -> f64 {

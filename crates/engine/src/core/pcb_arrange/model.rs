@@ -76,6 +76,7 @@ pub(super) struct Problem {
     pub margin: f64,
     pub gap: f64,
     pub copper: Option<Copper>,
+    pub thorough: bool,
 }
 
 #[derive(Debug, Clone)]

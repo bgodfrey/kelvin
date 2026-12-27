@@ -32,6 +32,8 @@ mod drawn;
 mod fit;
 mod model;
 mod solve;
+#[cfg(test)]
+mod solve_tests;
 mod span;
 
 use model::{Block, Copper, Edge, Near, Problem, Rect};
@@ -52,6 +54,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
 
 const MARGIN_MM: f64 = 0.5;
 const BUSY_PADS: usize = 8;
+const ROOM_TO_ROUTE_MM: f64 = 0.5;
 
 fn mm(value: i32) -> f64 {
     f64::from(value) / 1e6
@@ -199,16 +202,18 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) 
             Block { rects: vec![area], body: area, copper: Vec::new(), printed: false, sides: [zone.layers.contains(F_CU), zone.layers.contains(B_CU)], edge: Edge::None, pads: Vec::new(), busy: false, movable: false, at: [0.0; 2] }
         }));
     }
+    let thorough = crate::backplane::compatible();
     let gap = gap.map(mm).unwrap_or_else(|| {
         let ring = |points: &Vec<[f64; 2]>| points.iter().zip(points.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs() / 2.0;
         let area: f64 = outline.iter().map(ring).sum();
         let padded = |gap: f64| blocks.iter().map(|block| block.rects.iter().map(|one| (one.x2 - one.x1 + gap) * (one.y2 - one.y1 + gap)).sum::<f64>()).sum::<f64>();
-        [1.5, 1.0, 0.5, 0.25].into_iter().find(|&gap| padded(gap) < 0.6 * area).unwrap_or(0.1)
+        let chosen = [1.5, 1.0, 0.5, 0.25].into_iter().find(|&gap| padded(gap) < 0.6 * area).unwrap_or(0.1);
+        if thorough { chosen.max(ROOM_TO_ROUTE_MM) } else { chosen }
     });
     let drawings = drawn::drawn(board, chosen, &blocks);
     blocks.extend(drawings);
     let copper = laid_copper(board, chosen, &outline);
-    Ok(Problem { blocks, weights, near, outline, margin: MARGIN_MM, gap, copper })
+    Ok(Problem { blocks, weights, near, outline, margin: MARGIN_MM, gap, copper, thorough })
 }
 
 fn laid_copper(board: &Board, chosen: &[bool], outline: &[Vec<[f64; 2]>]) -> Option<Copper> {
