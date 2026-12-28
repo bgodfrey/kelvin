@@ -103,6 +103,20 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
 }
 
 #[test]
+fn a_short_power_link_between_fine_pins_may_be_a_quarter_of_the_class_width_with_the_switch() {
+    let pins = [smd(1, (104.0, 102.0), (1.45, 0.5), "A"), smd(2, (104.0, 102.65), (1.45, 0.5), "X"), smd(3, (104.0, 103.3), (1.45, 0.5), "Y")].concat();
+    let routed = |name: &str, other: (f64, f64)| {
+        let items = [outline((96.0, 96.0), (120.0, 112.0)), pins.clone(), smd(4, other, (1.45, 0.5), "A")].concat();
+        let (mut engine, _) = on_disk(name, &items, "", &project(0.8, 0.25, 0.15));
+        let output = run(&mut engine, json!({"nets":["A"]}));
+        (output["routed"].as_u64(), laid(&engine).0.iter().map(|&(_, width)| width).min())
+    };
+    let short = if crate::backplane::compatible() { (Some(1), Some(250_000)) } else { (Some(0), None) };
+    assert_eq!(routed("inputs-fine-pins", (104.0, 103.95)), short, "0.8 mm wide by its class, 0.3 mm fit");
+    assert_eq!(routed("inputs-fine-pins-far", (116.0, 103.95)), (Some(0), None), "a long line keeps at least half of its width");
+}
+
+#[test]
 fn read_back_removes_a_dangling_stub_and_reports_an_unjoined_connection() {
     let items = [outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 104.0), (1.0, 1.0), "A"), smd(2, (116.0, 104.0), (1.0, 1.0), "A")].concat();
     let (engine, file) = on_disk("inputs-read-back", &items, "", "{}");

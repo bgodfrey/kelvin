@@ -22,6 +22,7 @@ const END_TRIM: i64 = 400_000;
 const EXIT_PROBE: i32 = 1_000;
 const EXIT_MARGIN: i32 = 10_000;
 const WIDTH_STEP: i32 = 50_000;
+const SHORT_LINK: f64 = 5_000_000.0;
 const PINCH_ROUNDS: usize = 4;
 
 fn in_the_way(nets: &[String], failure: &crate::router::router_tool::RouteFailure) -> String {
@@ -524,7 +525,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     stats.widened |= class_width > base_width;
     let floor = intent.map_or(board_min, |i| i.width(board_min)).max(board_min);
     let crossing_width = crossing.map(|c| c.width);
-    let narrow = if crossing_width.is_some() { None } else { exit_width(&mut worlds.tool, connection, layers, &route_layers, class_width, floor.max(class_width / 2)) };
+    let narrow = if crossing_width.is_some() { None } else { exit_width(&mut worlds.tool, connection, layers, &route_layers, class_width, floor.max(class_width / most_narrowed(connection))) };
     let width = crossing_width.or(narrow.map(|(width, _)| width)).unwrap_or(class_width);
     let sizes = ((width, diameter, drill) != at_source).then_some((width, diameter, drill));
     let pad_of = |item: ItemRef| match board.item(item) {
@@ -788,6 +789,10 @@ fn target_sizes(tool: &mut RouterTool, connection: &Connection, layers: &Layers,
     let sizes = tool.route_sizes();
     tool.abort();
     started.ok().map(|()| sizes)
+}
+
+fn most_narrowed(connection: &Connection) -> i32 {
+    if crate::backplane::compatible() && apart(connection.from, connection.to) <= SHORT_LINK { 4 } else { 2 }
 }
 
 fn exit_width(tool: &mut RouterTool, connection: &Connection, layers: &Layers, route_layers: &[PcbLayerId], class_width: i32, floor: i32) -> Option<(i32, ItemRef)> {
