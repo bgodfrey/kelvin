@@ -145,6 +145,9 @@ impl Plan {
 
     pub(super) fn set_intent(&mut self, board: &Board, intent: Option<std::sync::Arc<super::pcb_route_intent::DesignIntent>>) {
         let Some(intent) = intent else { return };
+        if self.plane_cost && crate::backplane::compatible() {
+            self.map = std::sync::Arc::new(super::pcb_route_auto::planes::PlaneMap::shaded(board, &intent));
+        }
         let mut kept = Vec::new();
         for (index, connection) in self.connections.iter().enumerate() {
             if intent.get(connection.net).is_some_and(|net| net.skip) {

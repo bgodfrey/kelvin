@@ -539,3 +539,14 @@ fn a_single_power_input_is_a_soft_supply_only_when_an_inductor_feeds_it_from_a_r
     assert_eq!(row("ZQ")["role"], "signal");
     assert_eq!(row("FILT")["role"], "signal");
 }
+
+#[test]
+fn a_net_class_named_after_clocks_makes_its_nets_clocks_with_the_switch() {
+    let text = part(1, "J1", 100, &[("PPS_GEN", "passive"), ("OTHER", "passive")]);
+    let settings = r#"{"net_settings":{"classes":[{"name":"Default","track_width":0.25},{"name":"CLK","track_width":0.15}],"netclass_patterns":[{"netclass":"CLK","pattern":"PPS_*"}]}}"#;
+    let (engine, _) = crate::core::route_critic_tests::on_disk("intent-clock-class", &text, "(version 1)", settings);
+    let found = engine.query("board.autoroute_intent", &json!({"only_non_signal":false})).unwrap();
+    let role = |net: &str| found["nets"].as_array().unwrap().iter().find(|row| row["net"] == net).unwrap()["role"].clone();
+    assert_eq!(role("PPS_GEN"), if crate::backplane::compatible() { "clock" } else { "signal" });
+    assert_eq!(role("OTHER"), "signal");
+}

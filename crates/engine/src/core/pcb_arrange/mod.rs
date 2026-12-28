@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -25,6 +26,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::job::Job;
 use super::pcb_item::{BoardItem, move_footprint};
 
 mod cost;
@@ -37,7 +39,7 @@ mod solve;
 mod solve_tests;
 mod span;
 
-use model::{Block, Copper, Edge, Near, Problem, Rect};
+use model::{Block, Copper, Edge, Near, Problem, Rect, Solved};
 use rules::Rules;
 
 pub(super) const ARRANGE: CommandDef = CommandDef {
@@ -50,6 +52,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
         ArgDef::new("poured", ArgKind::Texts, "Nets that get a copper pour: their connections do not pull footprints together. Nets with a zone count by themselves."),
         ArgDef::new("gap", ArgKind::Length, "Room between courtyards that the placement aims for. Omit to choose it from the free area."),
         ArgDef::new("rules", ArgKind::Json, "What the placement has to keep, in mm: {\"areas\":[{\"refs\":[\"U1\",\"L1\"],\"box\":[x1,y1,x2,y2]}],\"together\":[[\"U1\",\"L1\",\"C1\"]],\"nets\":{\"CLK\":3}}. Footprints with an area stay inside it or are reported in no_room, groups stay close to each other, and nets set how much a length counts: 1 is usual, 0 not at all."),
+        ArgDef::new("attempt", ArgKind::Integer, "Another number from 0 to 99 starts the search elsewhere and gives another placement, to compare how several of them route. 0 is the placement without it; four numbers in a row share one calculation."),
     ],
     kicad_actions: &[],
     run: arrange,
@@ -58,6 +61,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
 const MARGIN_MM: f64 = 0.5;
 const BUSY_PADS: usize = 8;
 const ROOM_TO_ROUTE_MM: f64 = 0.5;
+const MOST_ATTEMPTS: i64 = 99;
 
 fn mm(value: i32) -> f64 {
     f64::from(value) / 1e6
@@ -140,12 +144,17 @@ fn block(board: &Board, footprint: &Footprint, codes: &HashMap<i32, usize>, mova
     }
 }
 
+struct Bypass {
+    part: usize,
+    live: usize,
+    pins: Vec<(usize, usize)>,
+}
+
 fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>) -> Vec<Near> {
     let position = |footprint: &Footprint, wanted: usize| footprint.pads[..wanted].iter().filter(|pad| codes.contains_key(&pad.net)).count();
-    let mut served: HashMap<(usize, usize), usize> = HashMap::new();
-    let mut found = Vec::new();
-    for (index, cap) in board.footprints.iter().enumerate() {
-        if !chosen[index] || letters(cap) != "C" || cap.pads.len() != 2 {
+    let mut caps = Vec::new();
+    for (part, cap) in board.footprints.iter().enumerate() {
+        if !chosen[part] || letters(cap) != "C" || cap.pads.len() != 2 {
             continue;
         }
         let ground = cap.pads.iter().position(|pad| is_ground(board.net_name(pad.net)));
@@ -157,12 +166,49 @@ fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>) -> Vec<
             .filter(|(_, host)| matches!(letters(host).as_str(), "U" | "IC") && host.pads.len() > 2)
             .flat_map(|(at, host)| host.pads.iter().enumerate().filter(|(_, pad)| pad.net == cap.pads[live].net).map(move |(pad, _)| (at, pad)))
             .collect();
-        let supply = |&(at, pad): &(usize, usize)| board.footprints[at].pads[pad].pin_type.starts_with("power");
-        let Some(&(host, pad)) = pins.iter().min_by_key(|pin| (served.get(*pin).copied().unwrap_or(0), !supply(pin))) else { continue };
-        *served.entry((host, pad)).or_insert(0) += 1;
-        found.push(Near { block: index, pad: position(cap, live), host, host_pad: position(&board.footprints[host], pad) });
+        if !pins.is_empty() {
+            caps.push(Bypass { part, live, pins });
+        }
     }
-    found
+    let given = if crate::backplane::compatible() { by_sheet_and_part(board, caps) } else { pin_by_pin(board, caps) };
+    let near = |(Bypass { part, live, .. }, (host, pad)): (Bypass, (usize, usize))| Near { block: part, pad: position(&board.footprints[part], live), host, host_pad: position(&board.footprints[host], pad) };
+    given.into_iter().map(near).collect()
+}
+
+fn supplies(board: &Board, (part, pad): (usize, usize)) -> bool {
+    board.footprints[part].pads[pad].pin_type.starts_with("power")
+}
+
+fn pin_by_pin(board: &Board, caps: Vec<Bypass>) -> Vec<(Bypass, (usize, usize))> {
+    let mut served: HashMap<(usize, usize), usize> = HashMap::new();
+    caps.into_iter().filter_map(|cap| {
+        let pin = *cap.pins.iter().min_by_key(|pin| (served.get(*pin).copied().unwrap_or(0), !supplies(board, **pin)))?;
+        *served.entry(pin).or_insert(0) += 1;
+        Some((cap, pin))
+    }).collect()
+}
+
+fn by_sheet_and_part(board: &Board, caps: Vec<Bypass>) -> Vec<(Bypass, (usize, usize))> {
+    let sheet = |part: usize| board.footprints[part].path.rsplit_once('/').map_or("", |(sheet, _)| sheet);
+    let mut nets: BTreeMap<i32, Vec<Bypass>> = BTreeMap::new();
+    for cap in caps {
+        nets.entry(board.footprints[cap.part].pads[cap.live].net).or_default().push(cap);
+    }
+    let mut given = Vec::new();
+    for mut left in nets.into_values() {
+        let mut served: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut hosts: HashSet<usize> = HashSet::new();
+        let rank = |cap: &Bypass, pin: (usize, usize), served: &HashMap<(usize, usize), usize>, hosts: &HashSet<usize>| {
+            let away = board.footprints[pin.0].pads[pin.1].pos - board.footprints[cap.part].pads[cap.live].pos;
+            (sheet(cap.part) != sheet(pin.0), hosts.contains(&pin.0), served.get(&pin).copied().unwrap_or(0), !supplies(board, pin), away.squared_euclidean_norm())
+        };
+        while let Some((at, pin)) = left.iter().enumerate().flat_map(|(at, cap)| cap.pins.iter().map(move |pin| (at, *pin))).min_by_key(|&(at, pin)| rank(&left[at], pin, &served, &hosts)) {
+            *served.entry(pin).or_insert(0) += 1;
+            hosts.insert(pin.0);
+            given.push((left.remove(at), pin));
+        }
+    }
+    given
 }
 
 fn series_parts(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, pads: &HashMap<i32, usize>) -> Vec<Near> {
@@ -219,7 +265,7 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>, 
     let copper = laid_copper(board, chosen, &outline);
     let connections = weights.len();
     Rules::read(board, &codes, asked)?.apply(&codes, &mut blocks, &mut weights);
-    Ok(Problem { blocks, weights, connections, near, outline, margin: MARGIN_MM, gap, copper, thorough })
+    Ok(Problem { blocks, weights, connections, near, outline, margin: MARGIN_MM, gap, copper, thorough, batch: 0 })
 }
 
 fn laid_copper(board: &Board, chosen: &[bool], outline: &[Vec<[f64; 2]>]) -> Option<Copper> {
@@ -252,6 +298,23 @@ fn laid_copper(board: &Board, chosen: &[bool], outline: &[Vec<[f64; 2]>]) -> Opt
     Some(Copper::new(outline, &strips))
 }
 
+type Tried = Option<(Problem, HashMap<u64, Vec<Solved>>)>;
+static TRIED: Mutex<Tried> = Mutex::new(None);
+
+fn tried(problem: &Problem, attempt: u64, stop: &(dyn Fn() -> bool + Sync)) -> Option<Solved> {
+    let (batch, rank) = (attempt / solve::STARTS, (attempt % solve::STARTS) as usize);
+    let mut known = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+    if known.as_ref().is_none_or(|(same, _)| same != problem) {
+        *known = Some((problem.clone(), HashMap::new()));
+    }
+    let (_, batches) = known.as_mut()?;
+    if !batches.contains_key(&batch) {
+        batches.insert(batch, solve::solve(&Problem { batch, ..problem.clone() }, solve::STARTS as usize, stop)?);
+    }
+    let found = &batches[&batch];
+    found.get(rank).or(found.last()).cloned()
+}
+
 fn arrange(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (_, shared) = commit.design().board.as_ref().ok_or_else(|| CommandError::Refused("No board is open.".into()))?;
     let shared = shared.clone();
@@ -275,10 +338,15 @@ fn arrange(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("refs", format!("{} is locked; unlock it with board_item.lock, or leave it out", locked.join(", "))));
     }
     let poured = args.opt_texts("poured").unwrap_or_default().to_vec();
+    let attempt = args.opt_int("attempt");
+    if let Some(attempt) = attempt.filter(|attempt| !(0..=MOST_ATTEMPTS).contains(attempt)) {
+        return Err(CommandError::argument("attempt", format!("{attempt} is outside 0 to {MOST_ATTEMPTS}")));
+    }
     let problem = problem(board, &chosen, &poured, args.opt_length("gap"), args.opt_json("rules"))?;
     let (job, interrupt) = (commit.run_job_arc(), commit.interrupt());
-    let stop = move || job.cancelled() || interrupt.as_ref().is_some_and(|reporter| reporter.is_cancelled());
-    let solved = solve::solve(&problem, &stop).ok_or_else(|| CommandError::Refused("The placement was stopped; nothing moved.".into()))?;
+    let ended_route = |job: &Job| job.stopped_because() == Some("time_limit") && job.time_left().is_none_or(|left| !left.is_zero());
+    let stop = move || job.cancelled() && !ended_route(&job) || interrupt.as_ref().is_some_and(|reporter| reporter.is_cancelled());
+    let solved = attempt.map_or_else(|| solve::solve(&problem, 1, &stop)?.pop(), |attempt| tried(&problem, attempt.unsigned_abs(), &stop)).ok_or_else(|| CommandError::Refused("The placement was stopped; nothing moved.".into()))?;
     let seats: Vec<(Kiid, V2, u8)> = board.footprints.iter().enumerate().filter(|(index, _)| chosen[*index] && !solved.left.contains(index)).map(|(index, footprint)| {
         let seat = solved.seats[index];
         (footprint.uuid, V2::new(mm_to_iu(seat.at[0]), mm_to_iu(seat.at[1])), seat.turns)

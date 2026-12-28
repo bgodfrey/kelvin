@@ -11,9 +11,10 @@ use crate::router::router_tool::RouterTool;
 use super::super::CommandError;
 use super::super::job::Job;
 use super::super::pcb_route::RouterInputs;
-use super::super::pcb_route_auto::Plan;
+use super::super::pcb_route_auto::{Plan, planes::CUTS_A_RETURN_PATH};
 use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
+use super::ground::fill_rows;
 use super::lattice::{self, Lattice, SIDE, TILE_NODES};
 use super::negotiate::{Mesh, THREADS};
 use super::nets::Net;
@@ -33,6 +34,7 @@ const FINEST: i32 = 25_000;
 const COARSEST: i32 = 200_000;
 const PLANE_COST: u32 = 6 * search::STEP;
 const OPENING: u16 = 3_000;
+const CUT: u16 = CUTS_A_RETURN_PATH as u16 * search::STEP as u16;
 
 #[derive(Default)]
 pub(super) struct Styles {
@@ -118,6 +120,11 @@ impl Survey<'_> {
         let room = [|style: &Style| style.width[0], |style: &Style| style.via.0].map(|size| styles.all.iter().map(size).max().unwrap_or(0) / 2);
         let mut mesh = Mesh::new(lattice, styles.all, walls, nets, self.layer_costs(lattice), via_costs, &Gaps::of(base, inputs.project_file()), job);
         openings::price_openings(base, lattice, room, OPENING, &mut mesh.history);
+        for (index, &layer) in lattice.layers.iter().enumerate().filter(|_| plan.plane_cost) {
+            for square in plan.map.return_paths(layer) {
+                fill_rows(lattice, &square, |cells| mesh.history[index * lattice.flat..][cells].iter_mut().for_each(|price| *price = CUT.max(*price)));
+            }
+        }
         mesh.calm = mesh.history.clone();
         mesh.coupled = coupled > 0;
         mesh

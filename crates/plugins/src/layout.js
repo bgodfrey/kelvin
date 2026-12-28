@@ -159,7 +159,9 @@
     }), target);
   };
 
-  const ARRANGE_HINT = 'kelvin.layout.arrange() or {parts: ["U1", "C1"]}, {parts: "all", fixed: ["U1"], areas: [{parts: ["U2", "C2"], box: [x1, y1, x2, y2]}], together: [["U2", "C2"]], nets: {CLK: 3}}';
+  const ARRANGE_HINT = 'kelvin.layout.arrange() or {parts: ["U1", "C1"]}, {parts: "all", fixed: ["U1"], areas: [{parts: ["U2", "C2"], box: [x1, y1, x2, y2]}], together: [["U2", "C2"]], nets: {CLK: 3}}, {parts: "all", tries: 6}';
+  const MOST_TRIES = 20;
+  const PLACED_AT_ONCE = 4;
   const arrangeRules = (target, o) => {
     const rules = {};
     const lists = (key) => {
@@ -180,8 +182,44 @@
   };
   const arrange = (given = {}, rewire = true) => {
     const target = "kelvin.layout.arrange";
+    if (!isObject(given) || ["tries", "from", "route_seconds", "max_seconds"].every((key) => given[key] === undefined)) return arrangeOnce(given, rewire);
+    const { tries = 1, from = 0, max_seconds = 100, route_seconds = Math.min(40, Math.max(5, Math.floor(max_seconds / (tries + 1)))), ...o } = given;
+    for (const [key, value, least, most] of [["tries", tries, 1, MOST_TRIES], ["from", from, 0, 99], ["max_seconds", max_seconds, 1, 86400], ["route_seconds", route_seconds, 1, 86400]]) {
+      if (!Number.isInteger(value) || value < least || value > most) throw refuse(target, `${key} is ${shown(value)}; expected a whole number from ${least} to ${most}`, ARRANGE_HINT);
+    }
+    if (from + tries > 100) throw refuse(target, `from ${from} and tries ${tries} go past the last try, 99`, ARRANGE_HINT);
+    const began = Date.now();
+    const route = (attempt, place) => {
+      let row;
+      const trial = k.attempt(() => {
+        const done = place();
+        const routed = autoroute({ max_seconds: route_seconds, check: "fast" });
+        row = { attempt, open: routed.board_opens ?? 0, no_room: done?.no_room?.length ?? 0, vias: routed.vias ?? 0, ...(done ? { wire_mm: done.wire_mm[1], crossings: done.crossings[1] } : {}) };
+        return false;
+      });
+      if (trial.error) throw trial.error;
+      return row;
+    };
+    const tried = from ? [route("now", () => undefined)] : [];
+    const longest = [0, route_seconds * 1000];
+    const kind = (attempt) => Number(attempt % PLACED_AT_ONCE !== 0);
+    let next = from;
+    while (next < from + tries && (next === from || Date.now() - began + longest[kind(next)] < max_seconds * 1000)) {
+      const start = Date.now();
+      const attempt = next;
+      tried.push(route(attempt, () => arrangeOnce(o, rewire, attempt)));
+      const group = attempt === from ? 0 : kind(attempt);
+      longest[group] = Math.max(longest[group], Date.now() - start);
+      next += 1;
+    }
+    const [best] = [...tried].sort((a, b) => a.no_room - b.no_room || a.open - b.open || a.vias - b.vias);
+    const more = next < from + tries ? { stopped: "max_seconds", continue: `the same call with from: ${next}, tries: ${from + tries - next}; the placement that is there now takes part` } : {};
+    return { ...(best.attempt === "now" ? { placed: 0 } : arrangeOnce(o, rewire, best.attempt)), chosen: best.attempt, tried, ...more };
+  };
+  const arrangeOnce = (given, rewire, attempt) => {
+    const target = "kelvin.layout.arrange";
     const o = options(target, given, ["parts", "gap_mm", "fixed", "areas", "together", "nets"], ARRANGE_HINT);
-    const args = arrangeRules(target, o);
+    const args = { ...arrangeRules(target, o), ...(attempt === undefined ? {} : { attempt }) };
     const fixed = o.fixed === undefined ? [] : names(target, "fixed", o.fixed, ARRANGE_HINT);
     if (fixed.length && o.parts === undefined) throw refuse(target, 'fixed needs parts: name the parts to place, or "all"', ARRANGE_HINT);
     if (o.gap_mm !== undefined) args.gap = mm(number(target, "gap_mm", o.gap_mm, ARRANGE_HINT));

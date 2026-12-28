@@ -134,6 +134,30 @@ fn a_plane_retry_keeps_the_callers_plane_settings_and_plane_split_bans() {
 }
 
 #[test]
+fn a_track_under_a_clock_line_costs_more_unless_it_belongs_to_the_pour() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e1";
+    let extra = format!(
+        "(segment (start 10 10) (end 40 10) (width 0.2) (layer \"F.Cu\") (net \"NA\") (uuid \"dddddddd-0000-4000-8000-000000000601\")) \
+         (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000e2\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 49 1) (xy 49 39) (xy 1 39))))"
+    );
+    let mut engine = lanes("route-under-clock", &extra);
+    engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ground] }))]).unwrap();
+    let step = |role: &str, net: &str, y: i32| {
+        let input = engine.autoroute_input(&json!({"intent_overrides":[{"net":"NA","role":role}]})).unwrap();
+        let (base, plan) = input.prepare(&Job::default()).unwrap();
+        let net = base.find_net_by_name(net).unwrap();
+        plan.map.penalty(&plan, net, false, None).unwrap().step(crate::pcb::layer::B_CU, V2::new(25_000_000, y), V2::new(25_300_000, y))
+    };
+    let dear = Some(if crate::backplane::compatible() { crate::core::pcb_route_auto::planes::CUTS_A_RETURN_PATH * 5 } else { 0 });
+    assert_eq!(step("clock", "NB", 10_000_000), dear, "along the clock line");
+    assert_eq!(step("clock", "GND", 10_000_000), Some(0), "the pour's own net cuts nothing");
+    assert_eq!(step("clock", "NB", 12_000_000), Some(0), "2 mm beside it");
+    assert_eq!(step("signal", "NB", 10_000_000), Some(0), "under a slow line");
+}
+
+#[test]
 fn the_best_attempt_wins_a_tie_goes_to_the_earlier_one_and_a_full_result_ends_the_search() {
     let run = |gains: [Result<usize, &str>; 4], wanted| {
         let rungs = STRATEGIES.into_iter().zip(gains);

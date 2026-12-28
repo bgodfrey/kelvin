@@ -45,7 +45,7 @@ pub(super) enum Edge {
     Faces(u8),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Block {
     pub rects: Vec<Rect>,
     pub body: Rect,
@@ -60,7 +60,7 @@ pub(super) struct Block {
     pub area: Option<Rect>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Near {
     pub block: usize,
     pub pad: usize,
@@ -68,7 +68,7 @@ pub(super) struct Near {
     pub host_pad: usize,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Problem {
     pub blocks: Vec<Block>,
     pub weights: Vec<f64>,
@@ -79,9 +79,10 @@ pub(super) struct Problem {
     pub gap: f64,
     pub copper: Option<Copper>,
     pub thorough: bool,
+    pub batch: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Copper {
     origin: [f64; 2],
     size: [usize; 2],

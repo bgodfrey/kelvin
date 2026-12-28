@@ -100,6 +100,27 @@ fn moving_a_connector_reroutes_the_pad_instead_of_passing_a_pour_to_the_router()
 }
 
 #[test]
+fn arrange_keeps_the_try_that_routes_best_and_leaves_no_trial_copper() {
+    let (_dir, mut engine) = project("layout-tries");
+    value(go(&mut engine, &format!("{}return built.placed", spec("")), Mode::Apply));
+    let script = r#"const done = kelvin.layout.arrange({parts: "all", tries: 3, route_seconds: 5});
+const why = (tries) => { try { kelvin.layout.arrange({parts: "all", tries}); return "accepted"; } catch (error) { return String(error.message + " " + (error.cause ?? "")); } };
+const more = kelvin.layout.arrange({parts: "all", tries: 2, from: 3, route_seconds: 5, max_seconds: 1});
+return {done, more, tracks: [...kelvin.find({kind: "track", fields: ["id"], limit: 1000})].length, none: why(0), half: why(1.5)};"#;
+    let reply = value(go(&mut engine, script, Mode::Apply));
+    let tried = reply["done"]["tried"].as_array().unwrap();
+    assert_eq!(tried.len(), 3, "{reply}");
+    let chosen = &tried[reply["done"]["chosen"].as_u64().unwrap() as usize];
+    assert!(tried.iter().all(|one| chosen["open"].as_u64() <= one["open"].as_u64()), "the best one is kept: {reply}");
+    assert_eq!(reply["done"]["wire_mm"][1], chosen["wire_mm"], "the board has the placement that was chosen: {reply}");
+    let went_on: Vec<_> = reply["more"]["tried"].as_array().unwrap().iter().map(|one| one["attempt"].clone()).collect();
+    assert_eq!(went_on, [serde_json::json!("now"), serde_json::json!(3)], "{reply}");
+    assert!(reply["more"]["continue"].as_str().unwrap().contains("from: 4, tries: 1"), "{reply}");
+    assert_eq!(reply["tracks"], 0, "{reply}");
+    assert!(reply["none"].as_str().unwrap().contains("tries is 0") && reply["half"].as_str().unwrap().contains("tries is 1.5"), "{reply}");
+}
+
+#[test]
 fn arrange_keeps_fixed_parts_and_areas_and_names_what_a_rule_gets_wrong() {
     let (_dir, mut engine) = project("layout-rules");
     value(go(&mut engine, &format!("{}return built.placed", spec("")), Mode::Apply));

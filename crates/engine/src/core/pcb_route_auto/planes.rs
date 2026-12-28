@@ -12,12 +12,15 @@ use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::zone_fill::fill_board_zones_subset_with_progress;
 
 use super::{Connection, Job, Plan, RouterInputs, Stop};
-use crate::core::pcb_route_intent::NetRole;
+use crate::core::pcb_route_field::PITCH;
+use crate::core::pcb_route_intent::{DesignIntent, NetRole};
 
 mod drops;
+mod shade;
 pub(in crate::core::pcb_route_auto) use drops::drop_to_plane;
 
 const CELL: i32 = 250_000;
+pub(in crate::core) const CUTS_A_RETURN_PATH: u32 = 10;
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE) as usize;
 
@@ -89,6 +92,7 @@ impl Copper {
 pub(in crate::core) struct PlaneMap {
     copper: BTreeMap<PcbLayerId, Copper>,
     adjacent: BTreeMap<PcbLayerId, Vec<PcbLayerId>>,
+    shade: shade::Shade,
     pub(super) planes: Vec<PcbLayerId>,
 }
 
@@ -150,13 +154,23 @@ impl PlaneMap {
         map
     }
 
+    pub(in crate::core) fn shaded(board: &Board, intent: &DesignIntent) -> Self {
+        let map = Self::new(board);
+        let shade = shade::Shade::of(&map, board, intent);
+        Self { shade, ..map }
+    }
+
+    pub(in crate::core) fn return_paths(&self, layer: PcbLayerId) -> impl Iterator<Item = [V2; 4]> {
+        self.shade.squares(layer)
+    }
+
     pub(in crate::core) fn reference(&self, layer: PcbLayerId, at: V2) -> i32 {
         let Some(planes) = self.adjacent.get(&layer) else { return 0 };
         planes.iter().map(|key| self.copper[key].covers(at)).find(|&net| net > 0).unwrap_or(-1)
     }
 
     pub(in crate::core) fn penalty<'p>(self: &'p Arc<Self>, plan: &Plan, net: i32, relaxed: bool, avoid: Option<(PcbLayerId, i32)>) -> Option<Penalty<'p>> {
-        if !plan.plane_cost || self.adjacent.is_empty() && avoid.is_none() {
+        if !plan.plane_cost || self.adjacent.is_empty() && self.shade.is_empty() && avoid.is_none() {
             return None;
         }
         let intent = plan.net_intent(net);
@@ -168,7 +182,7 @@ impl PlaneMap {
         } else {
             Some(4)
         };
-        Some(Penalty { map: self, cost, avoid })
+        Some(Penalty { map: self, cost, avoid, net })
     }
 }
 
@@ -176,6 +190,7 @@ pub(in crate::core) struct Penalty<'a> {
     map: &'a Arc<PlaneMap>,
     cost: Option<u32>,
     avoid: Option<(PcbLayerId, i32)>,
+    net: i32,
 }
 
 impl Penalty<'_> {
@@ -217,7 +232,9 @@ impl Penalty<'_> {
         if from.x.div_euclid(CELL) == to.x.div_euclid(CELL) && from.y.div_euclid(CELL) == to.y.div_euclid(CELL) {
             return Some(0);
         }
-        if self.map.reference(layer, from) == self.map.reference(layer, to) { Some(0) } else { self.cost }
+        let gap = if self.map.reference(layer, from) == self.map.reference(layer, to) { 0 } else { self.cost? };
+        let cuts = self.map.shade.covers(layer, to) && self.map.copper[&layer].covers(to) != self.net;
+        Some(gap + if cuts { CUTS_A_RETURN_PATH * (CELL / PITCH) as u32 } else { 0 })
     }
 }
 

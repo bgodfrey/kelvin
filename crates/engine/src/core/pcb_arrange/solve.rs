@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::cost::{HARD, SEAT_GRID as GRID, State, Table, Work};
 use super::model::{Edge, Problem, Seat, Solved};
 
-const STARTS: u64 = 4;
+pub(super) const STARTS: u64 = 4;
 const WARM_STARTS: [(u64, f64); 2] = [(2, 0.3), (3, 0.1)];
 const STEPS_PER_PART: usize = 14_000;
 const MOST_STEPS: usize = 420_000;
@@ -34,7 +34,7 @@ impl Table<'_> {
     }
 
     fn anneal(&self, seed: u64, movable: &[usize], stop: &(dyn Fn() -> bool + Sync)) -> (f64, State) {
-        let mut work = Work::new(0x9e37_79b9_7f4a_7c15 ^ (seed + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9), stop);
+        let mut work = Work::new(0x9e37_79b9_7f4a_7c15 ^ (seed + 1 + STARTS * self.problem.batch).wrapping_mul(0xbf58_476d_1ce4_e5b9), stop);
         let mut seats: Vec<Seat> = self.problem.blocks.iter().map(|block| Seat { at: block.at, turns: 0 }).collect();
         let (wide, high) = (self.bounds.x2 - self.bounds.x1, self.bounds.y2 - self.bounds.y1);
         let placed = self.problem.thorough && movable.iter().all(|&index| self.outside(index, seats[index]) <= 2.0 * self.problem.margin);
@@ -95,17 +95,17 @@ impl Table<'_> {
     }
 }
 
-pub(super) fn solve(problem: &Problem, stop: &(dyn Fn() -> bool + Sync)) -> Option<Solved> {
+pub(super) fn solve(problem: &Problem, most: usize, stop: &(dyn Fn() -> bool + Sync)) -> Option<Vec<Solved>> {
     let settled = AtomicBool::new(false);
     let spare = || settled.load(Ordering::Relaxed) || stop();
     let solved = std::thread::scope(|scope| {
         let edged = problem.blocks.iter().any(|block| block.movable && block.edge != Edge::None);
-        let plain = (edged && Table::new(problem, true).short_sides).then(|| scope.spawn(|| attempt(problem, false, &spare)));
-        let mut solved = attempt(problem, true, stop);
-        settled.store(solved.left.is_empty(), Ordering::Relaxed);
+        let plain = (edged && Table::new(problem, true).short_sides).then(|| scope.spawn(|| attempt(problem, false, most, &spare)));
+        let mut solved = attempt(problem, true, most, stop);
+        settled.store(solved[0].left.is_empty(), Ordering::Relaxed);
         if let Some(plain) = plain {
             let plain = plain.join().expect("a placement run does not panic");
-            if !solved.left.is_empty() && plain.left.len() < solved.left.len() {
+            if !solved[0].left.is_empty() && plain[0].left.len() < solved[0].left.len() {
                 solved = plain;
             }
         }
@@ -114,14 +114,14 @@ pub(super) fn solve(problem: &Problem, stop: &(dyn Fn() -> bool + Sync)) -> Opti
     (!stop()).then_some(solved)
 }
 
-fn attempt(problem: &Problem, favour_short_sides: bool, stop: &(dyn Fn() -> bool + Sync)) -> Solved {
+fn attempt(problem: &Problem, favour_short_sides: bool, most: usize, stop: &(dyn Fn() -> bool + Sync)) -> Vec<Solved> {
     let table = Table::new(problem, favour_short_sides);
     let movable: Vec<usize> = (0..problem.blocks.len()).filter(|&index| problem.blocks[index].movable).collect();
     let mut work = Work::new(1, stop);
     let start = table.state(problem.blocks.iter().map(|block| Seat { at: block.at, turns: 0 }).collect(), &mut work);
     let before = table.measure(&start);
     if movable.is_empty() {
-        return Solved { seats: start.seats, left: Vec::new(), wire: [before.0; 2], crossings: [before.1; 2] };
+        return vec![Solved { seats: start.seats, left: Vec::new(), wire: [before.0; 2], crossings: [before.1; 2] }];
     }
     let runs: Vec<(f64, State)> = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..STARTS).map(|seed| scope.spawn({ let (table, movable) = (&table, &movable); move || table.anneal(seed, movable, stop) })).collect();
@@ -133,38 +133,45 @@ fn attempt(problem: &Problem, favour_short_sides: bool, stop: &(dyn Fn() -> bool
         area(b).total_cmp(&area(a))
     });
     let mut polish = Work::new(1, stop);
-    let mut repair = |state: &mut State| {
+    let repair = |state: &mut State, work: &mut Work| {
         for _ in 0..2 {
             for &index in &order {
                 if table.violates(state, index) {
-                    table.rescue(state, index, None, &mut work);
+                    table.rescue(state, index, None, work);
                 }
             }
         }
     };
-    let mut state = if problem.thorough {
-        let repaired = runs.into_iter().map(|(_, mut state)| {
-            repair(&mut state);
+    let states: Vec<State> = if problem.thorough {
+        let mut repaired: Vec<_> = runs.into_iter().map(|(_, mut state)| {
+            repair(&mut state, &mut work);
             table.settle(&mut state, &movable, &mut polish);
             (table.left(&state, &order).len(), table.total(&state, HARD), state)
-        });
-        repaired.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).expect("there is one run at least").2
+        }).collect();
+        repaired.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        repaired.into_iter().map(|(_, _, state)| state).collect()
     } else {
-        let mut state = runs.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).expect("there is one run at least").1;
-        repair(&mut state);
-        state
+        let mut runs = runs;
+        runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        runs.into_iter().map(|(_, state)| state).collect()
     };
-    let mut left = table.left(&state, &order);
-    if !left.is_empty() {
-        let packed = table.repack(&state, &order, &mut work);
-        let rest = table.left(&packed, &order);
-        if rest.len() < left.len() {
-            (state, left) = (packed, rest);
+    let finished = |mut state: State| {
+        if !problem.thorough {
+            repair(&mut state, &mut work);
         }
-    }
-    if left.is_empty() {
-        state = table.beside(state, &mut work);
-    }
-    let after = table.measure(&state);
-    Solved { seats: state.seats, left, wire: [before.0, after.0], crossings: [before.1, after.1] }
+        let mut left = table.left(&state, &order);
+        if !left.is_empty() {
+            let packed = table.repack(&state, &order, &mut work);
+            let rest = table.left(&packed, &order);
+            if rest.len() < left.len() {
+                (state, left) = (packed, rest);
+            }
+        }
+        if left.is_empty() {
+            state = table.beside(state, &mut work);
+        }
+        let after = table.measure(&state);
+        Solved { seats: state.seats, left, wire: [before.0, after.0], crossings: [before.1, after.1] }
+    };
+    states.into_iter().take(most).map(finished).collect()
 }

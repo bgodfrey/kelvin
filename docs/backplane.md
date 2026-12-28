@@ -235,14 +235,34 @@ and then saves over the file.
   which pays for them;
 - two of the four starts begin with the placement as it is, if the parts are on the board;
 - every start is repaired before the best one is chosen, so one part without room no longer costs the whole placement;
-- at least 0.5 mm of room between courtyards, and pads of the two sides keep apart so that a via fits beside them.
+- at least 0.5 mm of room between courtyards, and pads of the two sides keep apart so that a via fits beside them;
+- a bypass capacitor goes to a part on its own schematic sheet, first to one that has none on that supply yet, and the closest pairs
+  are made first. Upstream takes the capacitors in file order and goes round the pins, so a regulator whose enable pin is on the
+  supply too takes two and another one none. On 598 capacitors of five finished boards this names the part the layout has beside the
+  capacitor in 90 % of the cases (64 % without the positions), upstream's way in 43 %.
 
 On 20 public test boards the wires are about 5 % shorter than upstream's with a third fewer crossings.
 `rules` (script: `fixed`, `areas`, `together`, `nets`) says what a placement has to keep, with the switch on or off: parts that stay,
 parts that stay inside a box, groups that stay close, and how much the length of a net counts. Without rules nothing changes.
 
+`tries` (script only) makes several placements with other random starts (`attempt` of `board.arrange`), routes each one briefly on
+trial and keeps the one with the fewest open connections. Wire length and crossings do not tell which placement routes: 13 placements
+of one dense board with nearly the same score left between 0 and 5 connections open after two minutes of routing. `attempt` 0 is
+the placement without it; one calculation gives four numbers (0 to 3, 4 to 7, …) and is remembered while the board stays the same.
+All tries share `max_seconds`; a call with `from` goes on with later numbers, and the placement that is there then competes with
+the new ones. A route that used up its own time limit does not stop the placement after it.
+
 On both sides of the switch the second search for boards with connectors to place at an edge is skipped where there are none: its
 result was always the same.
+
+## Kelvin's own router
+
+`board.autoroute` (`pcb autoroute`, `kelvin.route`) is upstream's with the switch off. With it:
+
+- a new track that would cut a copper pour under or above an existing clock line, differential pair or RF line costs more
+  (`pcb_route_auto/planes/shade.rs`): the return current of that line flows in the pour. The strip is 0.5 mm wide on each side; the
+  pour's own net is free. `plane_cost: false` turns it off. Upstream only looks at the gaps that exist before the run.
+- nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
 
 ## Embedded editor
 

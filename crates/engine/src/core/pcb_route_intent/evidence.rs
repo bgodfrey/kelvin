@@ -537,6 +537,8 @@ pub(super) fn infer(design: &Design, inputs: &RouterInputs, board: &Board, rails
             } else {
                 (DiffPair, 0.75, "pin_type", complement)
             }
+        } else if crate::backplane::compatible() && !effective.is_default() && class_name.split(|c: char| !c.is_ascii_alphanumeric()).any(|token| token.starts_with("clk") || token.starts_with("clock")) {
+            (Clock, 0.80, "netclass", class.clone())
         } else if crystals.contains(&net) {
             (Clock, 0.90, "crystal", leaf.into())
         } else if ["CLK", "CLOCK", "SCK", "XTAL"].iter().any(|word| upper.contains(word)) {
