@@ -262,8 +262,10 @@ result was always the same.
 - a new track that would cut a copper pour under or above an existing clock line, differential pair or RF line costs more
   (`pcb_route_auto/planes/shade.rs`): the return current of that line flows in the pour. The strip is 0.5 mm wide on each side; the
   pour's own net is free. `plane_cost: false` turns it off. Upstream only looks at the gaps that exist before the run.
-- a connection of up to 5 mm may be narrowed to a quarter of its class width (upstream: half) if a pad leaves no more room, never
-  below the board's minimum: the supply pins of a part with 0.65 mm pitch in a class with 0.8 mm wide tracks stayed open.
+- a pad that leaves no room for the class width gets a thin track only within 2.3 mm of it, down to a quarter of the class width but
+  never below the board's minimum (`pcb_route_connect/exits.rs`); the rest keeps the full width. If that finds no way, the whole
+  connection is narrowed as upstream does, to half, or to a quarter if it is at most 5 mm long. Without this the supply pins of a part
+  with 0.65 mm pitch in a class with 0.8 mm wide tracks stayed open.
 - nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is

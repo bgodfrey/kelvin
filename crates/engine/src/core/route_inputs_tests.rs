@@ -82,7 +82,9 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
     let narrowed = output["narrowed"].as_array().unwrap();
     let width = narrowed.first().and_then(|entry| entry["width_nm"].as_i64()).unwrap_or(0);
     assert!(narrowed.len() == 1 && (250_000..400_000).contains(&width), "{output}");
-    assert!(laid(&engine).0.iter().all(|&(_, track)| i64::from(track) == width), "{output}");
+    let widest = if crate::backplane::compatible() { 500_000 } else { width };
+    let widths: Vec<i64> = laid(&engine).0.iter().map(|&(_, track)| i64::from(track)).collect();
+    assert_eq!((widths.iter().min(), widths.iter().max()), (Some(&width), Some(&widest)), "only the end at the narrow pad is thin with the switch: {output}");
 
     let (mut whole, _) = on_disk("inputs-narrow-whole", &format!("{items}{}", rule_area("gate", "not_allowed", (103.0, 95.0), (105.0, 111.02))), "", &project(0.5, 0.25, 0.25));
     let output = run(&mut whole, json!({}));
@@ -103,17 +105,20 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
 }
 
 #[test]
-fn a_short_power_link_between_fine_pins_may_be_a_quarter_of_the_class_width_with_the_switch() {
+fn a_power_link_may_be_a_quarter_of_the_class_width_beside_a_fine_pin_with_the_switch() {
     let pins = [smd(1, (104.0, 102.0), (1.45, 0.5), "A"), smd(2, (104.0, 102.65), (1.45, 0.5), "X"), smd(3, (104.0, 103.3), (1.45, 0.5), "Y")].concat();
     let routed = |name: &str, other: (f64, f64)| {
         let items = [outline((96.0, 96.0), (120.0, 112.0)), pins.clone(), smd(4, other, (1.45, 0.5), "A")].concat();
         let (mut engine, _) = on_disk(name, &items, "", &project(0.8, 0.25, 0.15));
         let output = run(&mut engine, json!({"nets":["A"]}));
-        (output["routed"].as_u64(), laid(&engine).0.iter().map(|&(_, width)| width).min())
+        let widths: Vec<i32> = laid(&engine).0.iter().map(|&(_, width)| width).collect();
+        (output["routed"].as_u64(), widths.iter().min().copied(), widths.iter().max().copied())
     };
-    let short = if crate::backplane::compatible() { (Some(1), Some(250_000)) } else { (Some(0), None) };
+    let on = crate::backplane::compatible();
+    let short = if on { (Some(1), Some(250_000), Some(250_000)) } else { (Some(0), None, None) };
     assert_eq!(routed("inputs-fine-pins", (104.0, 103.95)), short, "0.8 mm wide by its class, 0.3 mm fit");
-    assert_eq!(routed("inputs-fine-pins-far", (116.0, 103.95)), (Some(0), None), "a long line keeps at least half of its width");
+    let long = if on { (Some(1), Some(250_000), Some(800_000)) } else { (Some(0), None, None) };
+    assert_eq!(routed("inputs-fine-pins-far", (116.0, 103.95)), long, "a long line is thin beside its fine pin only");
 }
 
 #[test]

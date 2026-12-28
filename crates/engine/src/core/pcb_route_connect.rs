@@ -17,12 +17,11 @@ use super::pcb_route_field::{self as field, OwnEnds, Waypoint};
 use super::pcb_route_limits::{Crossing, ViaBan, apart, replaced, written};
 use super::pcb_route_plan::end_name;
 
+mod exits;
+use exits::{ThinEnds, exit_width, most_narrowed};
+
 pub(super) const STOPPED: &str = "stopped";
 const END_TRIM: i64 = 400_000;
-const EXIT_PROBE: i32 = 1_000;
-const EXIT_MARGIN: i32 = 10_000;
-const WIDTH_STEP: i32 = 50_000;
-const SHORT_LINK: f64 = 5_000_000.0;
 const PINCH_ROUNDS: usize = 4;
 
 fn in_the_way(nets: &[String], failure: &crate::router::router_tool::RouteFailure) -> String {
@@ -198,6 +197,8 @@ pub(super) struct FieldStats {
     pub(super) ripped: usize,
     lay_ns: u64,
     widened: bool,
+    thin_ends: bool,
+    thinned: bool,
     rung: u8,
     ladder_ns: u64,
     ladder_attempts: usize,
@@ -242,7 +243,7 @@ pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Conne
     let before = stats.lay_ns;
     stats.widened = false;
     stats.neck = None;
-    let mut result = field_attempt(worlds, board, connection, layers, plan, stats);
+    let mut result = thin_ends_first(worlds, board, connection, layers, plan, stats);
     let split = plan.plane_cost && plan.net_intent(connection.net).is_some_and(|i| i.forbid_plane_split && i.inferred_role());
     let neck = |stats: &FieldStats| stats.neck.as_ref().is_some_and(|n| n["short_nm"].as_i64().is_some_and(|s| s > 0));
     if let Err(why) = &result && (stats.widened && neck(stats) || split) && !worlds.job.cancelled() {
@@ -254,7 +255,7 @@ pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Conne
             worlds.clean()?;
             let start = std::time::Instant::now();
             stats.rung = rung;
-            let retry = field_attempt(worlds, board, connection, layers, plan, stats);
+            let retry = thin_ends_first(worlds, board, connection, layers, plan, stats);
             stats.rung = 0;
             stats.ladder_attempts += 1;
             stats.ladder_ns += start.elapsed().as_nanos() as u64;
@@ -284,6 +285,18 @@ pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Conne
         stats.lay.per_connection.push(stats.lay_ns - before);
     }
     result
+}
+
+fn thin_ends_first(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
+    stats.thin_ends = crate::backplane::compatible();
+    stats.thinned = false;
+    let first = field_attempt(worlds, board, connection, layers, plan, stats);
+    stats.thin_ends = false;
+    if first.is_ok() || !stats.thinned || worlds.job.cancelled() {
+        return first;
+    }
+    worlds.clean()?;
+    field_attempt(worlds, board, connection, layers, plan, stats)
 }
 
 fn field_attempt(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
@@ -525,9 +538,12 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     stats.widened |= class_width > base_width;
     let floor = intent.map_or(board_min, |i| i.width(board_min)).max(board_min);
     let crossing_width = crossing.map(|c| c.width);
-    let narrow = if crossing_width.is_some() { None } else { exit_width(&mut worlds.tool, connection, layers, &route_layers, class_width, floor.max(class_width / most_narrowed(connection))) };
+    let ends = if stats.thin_ends && crossing_width.is_none() { ThinEnds::of(&mut worlds.tool, connection, layers, &route_layers, class_width, floor) } else { None };
+    stats.thinned |= ends.is_some();
+    let narrow = if crossing_width.is_some() || ends.is_some() { None } else { exit_width(&mut worlds.tool, connection, layers, &route_layers, class_width, floor.max(class_width / most_narrowed(connection))) };
     let width = crossing_width.or(narrow.map(|(width, _)| width)).unwrap_or(class_width);
-    let sizes = ((width, diameter, drill) != at_source).then_some((width, diameter, drill));
+    let start_width = ends.as_ref().map_or(width, |ends| ends.width(connection.from, width));
+    let sizes = ((start_width, diameter, drill) != at_source).then_some((start_width, diameter, drill));
     let pad_of = |item: ItemRef| match board.item(item) {
         Item::Pad(pad) => Some(pad.hit_tester(PAD_ERROR)),
         _ => None,
@@ -566,6 +582,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
     let sized = rules.filter(|rules| rules.borrow().sizes_vary()).map(|rules| (rules, rules.borrow_mut().reference(connection.net, first, connection.from)));
     let area = |layer: PcbLayerId, at: V2| {
         let (width, diameter, drill) = sized.map_or((width, diameter, drill), |(rules, reference)| rules.borrow_mut().fit(connection.net, layer, at, reference, (width, diameter, drill)));
+        let width = ends.as_ref().map_or(width, |ends| ends.width(at, width));
         let width = intent.map_or(width, |i| i.width(width)).max(board_min);
         field::Fit { width, diameter, drill, via: (diameter, drill) }
     };
@@ -583,7 +600,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
             board.tracks.iter().filter(move |track| !gone.contains(&track.uuid())).chain(worlds.kept.iter().filter_map(written))
         })
     });
-    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, plane:plan.map.penalty(plan,connection.net,stats.rung == 2 && intent.is_some_and(|i| i.inferred_role()),layers.avoid_pour.map(|net| (first, net))), job, no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end, own: own.as_ref().map(|own| own.probe(&own_free)), area: sized.is_some().then_some(&area), allows: (bridge || banning.is_some()).then_some(&allows), bias: layers.bias.as_ref(), guard: guard.as_ref() };
+    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, plane:plan.map.penalty(plan,connection.net,stats.rung == 2 && intent.is_some_and(|i| i.inferred_role()),layers.avoid_pour.map(|net| (first, net))), job, no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end, own: own.as_ref().map(|own| own.probe(&own_free)), area: (sized.is_some() || ends.is_some()).then_some(&area), allows: (bridge || banning.is_some()).then_some(&allows), bias: layers.bias.as_ref(), guard: guard.as_ref() };
     stats.searched += 1;
     stats.neck = None;
     stats.narrowing = None;
@@ -630,7 +647,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
         let started = std::time::Instant::now();
         let bends = plan.repair.as_ref().filter(|_| !plan.experiment.shove_first && found.vias == 0 && kept - first >= 2)
             .and_then(|_| {
-                if plan.plane_cost && layers.avoid_pour.is_none() && !strict && rounds == 0 && sized.is_none()
+                if plan.plane_cost && layers.avoid_pour.is_none() && !strict && rounds == 0 && sized.is_none() && ends.is_none()
                     && let Some(bends) = repair_pour_bends(board, plan, connection, &mut worlds.tool, width)
                 {
                     return Some(bends);
@@ -661,7 +678,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
             worlds.tool.reset_sizes();
             let shove_first = plan.experiment.shove_first && trim == 0;
             worlds.tool.set_mode(if shove_first { PnsMode::Shove } else { PnsMode::Walkaround });
-            let chosen = (sizes.is_some() || sized.is_some()).then(|| worlds.tool.size_choice());
+            let chosen = (sizes.is_some() || sized.is_some() || ends.is_some()).then(|| worlds.tool.size_choice());
             if let Some((width, diameter, drill)) = sizes {
                 worlds.tool.change_sizes(|choice| {
                     choice.use_custom_sizes(Some(width), Some(diameter), Some(drill));
@@ -738,7 +755,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
                     stats.vias += found.vias;
                     stats.tight += found.tight;
                     stats.lay_ns += started.elapsed().as_nanos() as u64;
-                    stats.narrowing = narrow.map(|(width, because)| {
+                    stats.narrowing = narrow.or_else(|| ends.as_ref().and_then(ThinEnds::narrowest)).map(|(width, because)| {
                         let because = format!("{} has room for {} mm", end_name(board, because), f64::from(width) / 1e6);
                         json!({ "net": board.nets[connection.net as usize], "from": end_name(board, connection.source), "to": end_name(board, connection.target), "width_nm": width, "class_width_nm": class_width, "because": because })
                     });
@@ -789,34 +806,6 @@ fn target_sizes(tool: &mut RouterTool, connection: &Connection, layers: &Layers,
     let sizes = tool.route_sizes();
     tool.abort();
     started.ok().map(|()| sizes)
-}
-
-fn most_narrowed(connection: &Connection) -> i32 {
-    if crate::backplane::compatible() && apart(connection.from, connection.to) <= SHORT_LINK { 4 } else { 2 }
-}
-
-fn exit_width(tool: &mut RouterTool, connection: &Connection, layers: &Layers, route_layers: &[PcbLayerId], class_width: i32, floor: i32) -> Option<(i32, ItemRef)> {
-    let ends = [(connection.from, connection.to, connection.source, &layers.source), (connection.to, connection.from, connection.target, &layers.target)];
-    let floor = ends
-        .iter()
-        .flat_map(|&(at, _, _, end_layers)| end_layers.iter().filter(|layer| route_layers.contains(layer)).map(move |&layer| (at, layer)))
-        .filter_map(|(at, layer)| tool.width_rule_min(at, net_handle(connection.net), layer))
-        .fold(floor, i32::max);
-    let mut narrowest: Option<(i32, ItemRef)> = None;
-    for (at, other, item, end_layers) in ends {
-        let along = f64::from(other.x - at.x).hypot(f64::from(other.y - at.y)).max(1.0);
-        let step = |from: i32, to: i32| (f64::from(to - from) / along * f64::from(EXIT_PROBE)).round() as i32;
-        let toward = V2::new(at.x + step(at.x, other.x), at.y + step(at.y, other.y));
-        for &layer in end_layers.iter().filter(|layer| route_layers.contains(layer)) {
-            let widest = std::iter::successors(Some(class_width), |width| Some(width - WIDTH_STEP))
-                .take_while(|&width| width >= floor)
-                .find(|&width| tool.segment_free(at, toward, layer, net_handle(connection.net), width + EXIT_MARGIN));
-            if let Some(width) = widest.filter(|&width| width < narrowest.map_or(class_width, |(narrow, _)| narrow)) {
-                narrowest = Some((width, item));
-            }
-        }
-    }
-    narrowest
 }
 
 fn neck_report(board: &Board, neck: &field::Neck, (width, diameter, drill): (i32, i32, i32), floor: i32, stats: &mut FieldStats) -> String {
