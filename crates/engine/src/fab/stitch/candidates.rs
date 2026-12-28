@@ -222,6 +222,14 @@ impl<'a> Obstacles<'a> {
         })
     }
 
+    fn has_via(&self, point: V2, reach: i32) -> bool {
+        let own = |(shape, net): &(Copper, i32)| match shape {
+            Copper::Segment(at, _) if at.a == at.b && *net == self.rules.net => Some(at.a),
+            _ => None,
+        };
+        self.copper.iter().filter_map(own).chain(self.accepted.iter().copied()).any(|via| between(point, via) <= f64::from(reach))
+    }
+
     pub fn accept(&mut self, point: V2) -> bool {
         let apart = (self.rules.diameter + self.clearance(0)).max(self.rules.drill + self.rules.design.hole_to_hole_min);
         let fits = self.accepted.iter().all(|other| between(point, *other) >= f64::from(apart)) && self.free(point);
@@ -230,6 +238,67 @@ impl<'a> Obstacles<'a> {
         }
         fits
     }
+}
+
+const RING_STEP: i32 = 100_000;
+const RING_PLACES: i32 = 24;
+const ROW_SHIFTS: [(i32, i32); 12] = [(0, 0), (0, 100_000), (0, -100_000), (0, 200_000), (0, -200_000), (125_000, 0), (125_000, 100_000), (125_000, -100_000), (250_000, 0), (250_000, 100_000), (250_000, -100_000), (0, 300_000)];
+
+fn toward(from: V2, x: f64, y: f64) -> V2 {
+    V2::new(from.x + x.round() as i32, from.y + y.round() as i32)
+}
+
+pub fn beside_vias(obstacles: &mut Obstacles, signals: &[i32], reach: i32) -> Vec<(V2, bool)> {
+    let own = obstacles.rules.diameter / 2;
+    let mut signal_vias: Vec<(V2, i32)> = Vec::new();
+    for item in &obstacles.rules.board.tracks {
+        if let BoardTrack::Via(via) = item && signals.contains(&via.net) && !signal_vias.iter().any(|(at, _)| *at == via.pos) {
+            signal_vias.push((via.pos, via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x / 2));
+        }
+    }
+    let mut places = Vec::new();
+    for (at, radius) in signal_vias {
+        let farthest = radius + own + reach;
+        if obstacles.has_via(at, farthest) {
+            continue;
+        }
+        let rings = (radius + own + RING_STEP..=farthest).step_by(RING_STEP as usize);
+        let spots = rings.flat_map(|ring| (0..RING_PLACES).map(move |turn| (f64::from(turn) * std::f64::consts::TAU / f64::from(RING_PLACES)).sin_cos()).map(move |(sin, cos)| toward(at, f64::from(ring) * cos, f64::from(ring) * sin)));
+        let found = spots.into_iter().find(|spot| obstacles.accept(*spot));
+        places.push((found.unwrap_or(at), found.is_some()));
+    }
+    places
+}
+
+pub fn beside_tracks(obstacles: &mut Obstacles, signals: &[i32], gap: i32, spacing: i32) -> Vec<(V2, bool)> {
+    let own = obstacles.rules.diameter / 2;
+    let outer = |layer: PcbLayerId| layer == crate::pcb::layer::F_CU || layer == crate::pcb::layer::B_CU;
+    let mut lines = Vec::new();
+    for item in &obstacles.rules.board.tracks {
+        if let BoardTrack::Track(track) = item && signals.contains(&track.net) && outer(track.layer) {
+            let middle = track.mid.unwrap_or(track.end);
+            lines.extend([(track.start, middle, track.width / 2), (middle, track.end, track.width / 2)].into_iter().filter(|(a, b, _)| a != b));
+        }
+    }
+    let mut places = Vec::new();
+    for (start, end, half) in lines {
+        let length = between(start, end);
+        let (x, y) = (f64::from(end.x - start.x) / length, f64::from(end.y - start.y) / length);
+        for side in [1.0, -1.0] {
+            for step in 0..=(length / f64::from(spacing)) as i32 {
+                let spot = |(out, on): (i32, i32)| {
+                    let (out, on) = (side * f64::from(half + gap + own + out), f64::from(step * spacing + on));
+                    toward(start, x * on - y * out, y * on + x * out)
+                };
+                if obstacles.has_via(spot(ROW_SHIFTS[0]), spacing / 2) {
+                    continue;
+                }
+                let found = ROW_SHIFTS.into_iter().map(spot).find(|spot| obstacles.accept(*spot));
+                places.push((found.unwrap_or(spot(ROW_SHIFTS[0])), found.is_some()));
+            }
+        }
+    }
+    places
 }
 
 pub fn along(set: &ShapePolySet, offset: i32, spacing: i32, max_error: i32) -> Vec<V2> {

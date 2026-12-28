@@ -28,10 +28,11 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
                   of the net reach on each layer (connected), and the vias reached on fewer than two layers (isolated). removed_for counts, by DRC rule, the violations that took vias out. After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
     args: &[
         ArgDef::new("net", ArgKind::Text, "The net name. Required when along is edge. When along is zone or area, it narrows the zones to choose from and may be left out if zone names one or the board has one copper zone."),
-        ArgDef::new("along", ArgKind::Text, "Where the vias go: a row along the board edge, a row along the outline of a zone, or a grid over the filled copper of a zone (area).").values(&["edge", "zone", "area"]).default("\"edge\""),
+        ArgDef::new("along", ArgKind::Text, "Where the vias go: a row along the board edge, a row along the outline of a zone, a grid over the filled copper of a zone (area), one beside each via of the nets in signals that has none near it (vias), or a row on both sides of their tracks on the outer layers (tracks).").values(&["edge", "zone", "area", "vias", "tracks"]).default("\"edge\""),
+        ArgDef::new("signals", ArgKind::Texts, "The nets or net classes whose vias or tracks get vias of net beside them, such as [\"CLK\", \"RF50\"]. Required when along is vias or tracks."),
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow or fill when along is zone or area. Left out, the only copper zone (of net, if given); several are refused."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
-        ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via."),
+        ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via. For vias, the most room between the edges of the two vias, 1 mm when not given; for tracks, the room between the track and the vias, 0.2 mm when not given."),
         ArgDef::new("diameter", ArgKind::Integer, "The via diameter in nanometres, given with drill. When not given: the via size of the net's class if it meets the board's minimum via diameter, annular width and drill, else the first predefined via size that does, else the class size raised to them."),
         ArgDef::new("drill", ArgKind::Integer, "The drill diameter in nanometres, given with diameter. Left out with diameter, the via size is chosen as diameter describes."),
         ArgDef::new("fill_gaps", ArgKind::Bool, "Where a place is blocked, try spots up to 1 mm nearer to or further from the edge and between the places (for area, spots between the grid points), keeping 0.8 of the spacing, so that no gap that has room is left. Left out, false."),
@@ -104,9 +105,14 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
     let (net, along) = match args.text("along") {
-        "edge" => {
+        row @ ("edge" | "vias" | "tracks") => {
             let name = args.opt_text("net").ok_or_else(|| CommandError::bad_argument("net", "name the net of the vias"))?;
-            (stitch::net_code(board, name).map_err(refused)?, Along::Edge)
+            let along = match row {
+                "vias" => Along::Vias,
+                "tracks" => Along::Tracks,
+                _ => Along::Edge,
+            };
+            (stitch::net_code(board, name).map_err(refused)?, along)
         }
         followed => {
             let (net, zone) = stitch::zone_for(board, args.opt_text("net"), args.opt_id("zone")).map_err(refused)?;
@@ -116,7 +122,16 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let keep_away = keep_away(board, args, net)?;
     let rules_file = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
     let setting = Setting { path, project: commit.project_file().ok(), rules: design.drc_rules.as_deref(), rules_file: &rules_file, teardrops: !design.keep_nets_on_commit };
-    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away }).map_err(refused)?;
+    let beside = matches!(along, Along::Vias | Along::Tracks);
+    let signals = match args.opt_texts("signals") {
+        Some(names) if beside => stitch::signal_nets(board, &setting, names).map_err(refused)?,
+        None if beside => return Err(CommandError::bad_argument("signals", "name the nets or net classes that get vias beside them")),
+        _ => Vec::new(),
+    };
+    if signals.contains(&net) {
+        return Err(CommandError::argument("signals", format!("{:?} is the net of the vias", board.net_name(net))));
+    }
+    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away, signals }).map_err(refused)?;
     let mut report = json!({
         "net": board.net_name(net),
         "diameter": stitched.diameter,
@@ -144,6 +159,8 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             format!("gave up after {} rounds: a new violation kept taking vias out", counts.rounds)
         } else if !counts.removed_for.is_empty() {
             format!("every candidate via was taken out by DRC ({})", counts.removed_for.keys().copied().collect::<Vec<_>>().join(", "))
+        } else if counts.candidates == 0 && beside {
+            format!("nothing to add: every place beside these signals has a via of {} already, or they have no such copper", board.net_name(net))
         } else if counts.candidates == 0 {
             "no place along the edge or zone outline, or in the filled copper, had room for a via".to_string()
         } else {
@@ -302,4 +319,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn signals_get_a_ground_via_beside_each_of_their_vias_and_rows_beside_their_tracks() {
+        let mut engine = stitched_board();
+        let lone = "(via (at 10 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-000000000004\"))";
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": lone }))]).unwrap();
+        let ground = |engine: &Engine| vias(engine).into_iter().filter(|via| engine.design().pcb().net_name(via.net) == "GND").map(|via| via.pos).collect::<Vec<_>>();
+        let beside = |along: &str, signals: Value| call("board.stitch_vias", json!({ "net": "GND", "along": along, "signals": signals, "spacing": 1_000_000, "diameter": 600_000, "drill": 300_000 }));
+        let unknown = engine.apply_batch(&[beside("vias", json!(["CLOCK"]))]).unwrap_err();
+        assert!(unknown.error.to_string().contains("CLOCK"), "{}", unknown.error);
+        let report = engine.apply_batch(&[beside("vias", json!(["SIG"]))]).unwrap().output[0].clone();
+        let placed = ground(&engine);
+        assert_eq!((placed.len(), &report["violations_after"]), (1, &report["violations_before"]), "{report}");
+        let apart = f64::from(placed[0].x - 10_000_000).hypot(f64::from(placed[0].y - 5_000_000));
+        assert!((800_000.0..=1_600_000.0).contains(&apart), "{apart}");
+        let again = engine.apply_batch(&[beside("vias", json!(["SIG"]))]).unwrap().output[0].clone();
+        assert_eq!((&again["places_tried"], ground(&engine).len()), (&json!(0), 1), "{again}");
+        let report = engine.apply_batch(&[beside("tracks", json!(["SIG"]))]).unwrap().output[0].clone();
+        let row: Vec<V2> = ground(&engine).into_iter().filter(|at| *at != placed[0]).collect();
+        assert!(row.len() >= 15, "{report}");
+        assert!(row.iter().all(|at| (1_699_000..=1_951_000).contains(&at.y)), "{row:?}");
+        assert_eq!(report["violations_after"], report["violations_before"], "{report}");
+    }
 }

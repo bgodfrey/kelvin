@@ -266,6 +266,11 @@ result was always the same.
   below the board's minimum: the supply pins of a part with 0.65 mm pitch in a class with 0.8 mm wide tracks stayed open.
 - nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
 
+On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
+routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and
+`along: "tracks"` rows on both sides of their tracks on the outer layers. As with the other choices, a place that breaks a rule is
+left out and the board is checked with the full DRC.
+
 ## Embedded editor
 
 `kelvin-app --embedded [--parent-window N] [--toplevel-window N] --api-socket PATH [--parent-pid PID] [--theme light|dark] PROJECT`

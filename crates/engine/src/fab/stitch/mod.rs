@@ -26,6 +26,8 @@ use candidates::Obstacles;
 pub const DEFAULT_SPACING: i32 = 2_000_000;
 const DEFAULT_SIZE: (i32, i32) = (600_000, 300_000);
 const OFFSET_MARGIN: i32 = 250_000;
+const BESIDE_VIAS: i32 = 1_000_000;
+const BESIDE_TRACKS: i32 = 200_000;
 const BLAME_MARGIN: i32 = 1_000_000;
 const GAP_SHIFTS: [i32; 5] = [0, -500_000, 500_000, -1_000_000, 1_000_000];
 pub const MAX_ROUNDS: usize = 8;
@@ -35,6 +37,8 @@ pub enum Along {
     Edge,
     Zone(Kiid),
     Area(Kiid),
+    Vias,
+    Tracks,
 }
 
 pub struct Request {
@@ -45,6 +49,7 @@ pub struct Request {
     pub size: Option<(i32, i32)>,
     pub fill_gaps: bool,
     pub keep_away: Vec<(i32, i32)>,
+    pub signals: Vec<i32>,
 }
 
 pub struct Setting<'a> {
@@ -88,6 +93,21 @@ pub fn zone_for(board: &Board, net: Option<&str>, zone: Option<Kiid>) -> Result<
             Err(FabError::Invalid(format!("several zones match, name one with its uuid: {}", listed.join(", "))))
         }
     }
+}
+
+pub fn signal_nets(board: &Board, setting: &Setting, names: &[String]) -> Result<Vec<i32>, FabError> {
+    let nets = NetSettings::load(setting.project, &board.legacy);
+    let classes: Vec<_> = (0..board.nets.len() as i32).map(|net| nets.effective_net_class(board.net_name(net))).collect();
+    let mut signals = Vec::new();
+    for name in names {
+        let named = |net: &i32| board.net_name(*net) == name || classes[*net as usize].constituent_names().iter().any(|class| class == name);
+        let found: Vec<i32> = (1..board.nets.len() as i32).filter(named).collect();
+        if found.is_empty() {
+            return Err(FabError::Invalid(format!("the board has no net or net class {name:?}")));
+        }
+        signals.extend(found);
+    }
+    Ok(signals)
 }
 
 pub fn net_code(board: &Board, name: &str) -> Result<i32, FabError> {
@@ -287,6 +307,8 @@ impl Shaped {
                 }
                 (request.offset.unwrap_or(design.copper_edge_clearance.max(0) + diameter / 2 + OFFSET_MARGIN), outline)
             }
+            Along::Vias => (request.offset.unwrap_or(BESIDE_VIAS), ShapePolySet::new()),
+            Along::Tracks => (request.offset.unwrap_or(BESIDE_TRACKS), ShapePolySet::new()),
             Along::Zone(id) | Along::Area(id) => {
                 let zone = board.zones.iter().find(|zone| zone.uuid == id).ok_or_else(|| FabError::Invalid(format!("the board has no zone {id}")))?;
                 if zone.net != request.net {
@@ -307,7 +329,7 @@ impl Shaped {
     fn places(&self, board: &Board, request: &Request) -> (Vec<(V2, bool)>, i32) {
         let filled = match request.along {
             Along::Area(zone) => Some(candidates::filled(board, zone, self.offset, self.design.max_error)),
-            Along::Edge | Along::Zone(_) => None,
+            _ => None,
         };
         let mut pad_gap = candidates::SAME_NET_PAD_GAP;
         if filled.is_some() {
@@ -318,6 +340,11 @@ impl Shaped {
         let rules = candidates::Rules { board, design: &self.design, nets: &self.nets, net: request.net, diameter: self.diameter, drill: self.drill, pad_gap, keep_away: &request.keep_away };
         let clearance = rules.own_clearance();
         let mut obstacles = Obstacles::new(rules);
+        match request.along {
+            Along::Vias => return (candidates::beside_vias(&mut obstacles, &request.signals, self.offset), clearance),
+            Along::Tracks => return (candidates::beside_tracks(&mut obstacles, &request.signals, self.offset, request.spacing), clearance),
+            _ => {}
+        }
         let spots = |shift: i32, spacing: i32| match &filled {
             Some(filled) => candidates::grid(filled, spacing),
             None => candidates::along(&self.area, self.offset + shift, spacing, self.design.max_error),
