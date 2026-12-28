@@ -3,7 +3,7 @@
 
   order_check.py BOARD.kicad_pcb [--files FOLDER|GERBERS.zip] [--mate J3=other.kicad_pcb:J5 ...] [--system FILE.kicad_mbsch]
                  [--boards N] [--stock] [--json]
-  order_check.py --mcp          the same as the tool `order_check` for Backplane's agents, on stdin and stdout
+  order_check.py --mcp          the same as the tool `order_check` for Backplane's agents, on stdin and stdout, with `order_files` beside it
 
 Nothing is written into the project, nothing is ordered or uploaded. --stock sends the part numbers of the parts list, and nothing else,
 to the parts service. Exit code 0: nothing failed, 1: something failed, 2: the check could not run.
@@ -407,7 +407,7 @@ def schematic_parts(board, tmp):
     sheet = board.with_suffix(".kicad_sch")
     if not sheet.exists():
         return {}
-    fields = "Reference,Value,Footprint,MPN,LCSC,DNP,EXCLUDE_FROM_BOM"
+    fields = "Reference,Value,Footprint,MPN,Manufacturer,LCSC,DNP,EXCLUDE_FROM_BOM"
     kicad("sch", "export", "bom", "--fields", fields, "--labels", fields, "--ref-range-delimiter", "", "-o", tmp / "parts.csv", sheet)
     return {r["Reference"]: r for r in csv.DictReader(open(tmp / "parts.csv", encoding="utf-8"))}
 
@@ -528,6 +528,12 @@ def service(url, name, arguments):
     return result.get("structuredContent") or json.loads(result["content"][0]["text"])
 
 
+def listings(answer, mpn):
+    """The parts of the fab's stock with exactly this maker's number, the best stocked first."""
+    some = answer["results"] if isinstance(answer.get("results"), list) else [answer]
+    return sorted((p for p in some if p.get("lcsc") and plain(p.get("model") or "") == plain(mpn)), key=lambda p: -(p.get("stock") or 0))
+
+
 def stock(bom, boards):
     if not bom:
         return
@@ -538,6 +544,8 @@ def stock(bom, boards):
         answers += service(PARTS_URL, "jlc_get_parts", {"parts": asked})["results"]
     bad, tight, old, unknown = [], [], [], []
     for row, part in zip(lines, answers):
+        if not row["lcsc"]:
+            part = next(iter(listings(part, row["mpn"])), {})
         need, what = len(split_refs(row["refs"])) * boards, f"{names(split_refs(row['refs']))} ({row['mpn'] or row['lcsc']})"
         if (part.get("not_found") or part.get("gone") or part.get("stock", 0) < 5 * need) and row["lcsc"]:
             try:
@@ -560,7 +568,7 @@ def stock(bom, boards):
         yield Finding("stock", "fail", f"Too few in stock, or another part than the fab's number stands for: {count(bad, 'part')}", few(bad))
     if unknown:
         yield Finding("stock", "warn", f"To be sourced or sent in: {count(unknown, 'part')}", few(unknown))
-    if not bad:
+    if not bad and len(unknown) < len(lines):
         yield Finding("stock", "pass", f"{len(lines) - len(unknown)} of {len(lines)} parts are in the fab's stock for {boards} boards")
     if tight:
         yield Finding("stock", "warn", "Little stock left: order soon", few(tight))
@@ -733,7 +741,15 @@ TOOL = {
 }
 
 
+def call(a):
+    return text_of(check(a["board"], a.get("files"), a.get("mate") or (), a.get("system"), a.get("boards"), bool(a.get("stock"))))
+
+
 def serve():
+    tools = {TOOL["name"]: (TOOL, call)}
+    if Path(__file__).with_name("order_files.py").exists():
+        import order_files
+        tools[order_files.TOOL["name"]] = order_files.TOOL, order_files.call
     for line in sys.stdin:
         try:
             asked = json.loads(line)
@@ -745,15 +761,15 @@ def serve():
         if method == "initialize":
             result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "backplane-order", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": [TOOL]}
+            result = {"tools": [tool for tool, _ in tools.values()]}
         elif method == "tools/call":
             a = params.get("arguments") or {}
             try:
-                if params.get("name") != TOOL["name"] or not a.get("board"):
-                    raise Refused("order_check needs a board")
-                result = {"content": [{"type": "text", "text": text_of(check(a["board"], a.get("files"), a.get("mate") or (), a.get("system"), a.get("boards"), bool(a.get("stock"))))}]}
+                if params.get("name") not in tools or not a.get("board"):
+                    raise Refused(f"{params.get('name')} needs a board" if params.get("name") in tools else f"no tool {params.get('name')}")
+                result = {"content": [{"type": "text", "text": tools[params["name"]][1](a)}]}
             except Exception as error:
-                result = {"content": [{"type": "text", "text": f"The check could not run: {error}"}], "isError": True}
+                result = {"content": [{"type": "text", "text": f"It could not run: {error}"}], "isError": True}
         elif method != "ping":
             print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "error": {"code": -32601, "message": f"no {method}"}}), flush=True)
             continue

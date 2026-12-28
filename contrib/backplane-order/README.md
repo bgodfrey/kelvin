@@ -1,6 +1,6 @@
 # Ready to order?
 
-`order_check.py` (one file, only Python's standard library) says in one list whether a board and its order files can go to the fab. It works on
+`order_check.py` (only Python's standard library) says in one list whether a board and its order files can go to the fab. It works on
 the command line and as the tool `order_check` for Backplane's agents.
 
     order_check.py BOARD.kicad_pcb [--files FOLDER|GERBERS.zip] [--mate J3=other.kicad_pcb:J5 ...] [--system FILE.kicad_mbsch]
@@ -26,6 +26,35 @@ the boards on the other side of the connectors.
 
 It cannot tell whether the angles in a placement file suit the fab's part drawings, so look at them in the fab's preview. The order of the
 layers and the stackup are not compared either.
+
+## Ordering with your own account
+
+`order_files.py` makes everything for one order from JLCPCB, for a person who orders there themselves. Agents have it as the tool
+`order_files`, from the same entry as `order_check`.
+
+    order_files.py BOARD.kicad_pcb [--out FOLDER] [--boards N] [--assemble N] [--hand-soldered-too] [--find-parts]
+                   [--like EARLIER_FOLDER] [--open] [--json]
+
+It writes a new folder, `mfg/<date>-<board>` unless `--out` names one:
+
+| File | What it is |
+|---|---|
+| `ORDER.md` | the steps, the settings to choose on the quote form and why, the text for the remarks, the layer stack, parts to choose by hand |
+| `CHECK.txt` | what `order_check` says about these files |
+| `*-gerbers.zip`, `*-bom.csv`, `*-cpl.csv` | what to upload; the two tables only when boards are assembled |
+| `*.png` | pictures of both sides and of every layer |
+
+The files come from `kicad-cli pcb fab --preset jlcpcb` of Kelvin, without filling the zones again, so they are the saved board. Added to that:
+
+- the fab's part number and the maker's in columns of their own. With `--find-parts` the fab's number is looked up. If the schematic names a
+  maker, only that maker's part counts; if it does not and several makers use the number, the choice is left to you.
+- the kind of HDI board, laser and buried vias, and the published stackup that is the same as the board's, if there is one;
+- what the design leaves open (`you decide`), and where board and fab file disagree.
+
+The angles in the placement file come from a table and can be wrong: compare them with the fab's preview. `--like` takes over the part numbers,
+angles and small shifts of an earlier order for which that was done. Without it, parts that differ from the newest earlier order are named.
+
+Nothing is uploaded or ordered and no account is used. `--open` opens the quote page, and only if nothing failed.
 
 ## Setting up
 
