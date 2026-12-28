@@ -292,6 +292,8 @@ fn pick_routed(s: &mut State) {
     s.signal.open = true;
 }
 
+pub(super) const WHILE_ROUTING_H: f32 = space::BUTTON_H + 2.0 * step::S1;
+
 pub(super) fn while_routing(s: &State) -> El {
     let button = chrome::button(&s.theme.kit, "signal-route", "Signal Type\u{2026}", Weight::Secondary).help("Stops routing, selects the net and sets what it carries");
     row().py(step::S1).child(button.on_press(pick_routed))

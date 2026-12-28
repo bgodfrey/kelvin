@@ -52,15 +52,10 @@ struct Seen {
 }
 
 impl Seen {
-    fn key(&self, trial: Trial) -> Key {
+    fn key(&self) -> Key {
         let mut uuids = self.spot.uuids.clone();
         uuids.sort();
-        let marker = if trial == Trial::Labels && self.rule == "silk_overlap" && uuids.len() == 2 && uuids[0] != uuids[1] {
-            (0, 0)
-        } else {
-            (self.spot.x.to_bits(), self.spot.y.to_bits())
-        };
-        (self.rule, self.severity, marker.0, marker.1, uuids, self.spot.detail.clone())
+        (self.rule, self.severity, self.spot.x.to_bits(), self.spot.y.to_bits(), uuids, self.spot.detail.clone())
     }
 
     fn report(&self, added: &HashSet<&str>) -> Value {
@@ -126,14 +121,14 @@ fn at(point: V2) -> [f64; 2] {
     [mm(point.x.into()), mm(point.y.into())]
 }
 
-fn new_since<'a>(before: &[Seen], after: &'a [Seen], trial: Trial) -> Vec<&'a Seen> {
+fn new_since<'a>(before: &[Seen], after: &'a [Seen]) -> Vec<&'a Seen> {
     let mut held: HashMap<Key, usize> = HashMap::new();
     for seen in before {
-        *held.entry(seen.key(trial)).or_default() += 1;
+        *held.entry(seen.key()).or_default() += 1;
     }
     after
         .iter()
-        .filter(|seen| match held.get_mut(&seen.key(trial)) {
+        .filter(|seen| match held.get_mut(&seen.key()) {
             Some(count) if *count > 0 => {
                 *count -= 1;
                 false
@@ -374,13 +369,16 @@ impl Host<'_> {
         if !after.capped.is_empty() {
             return Ok(Err(("report_limit", json!({ "rules": after.capped }))));
         }
-        let violations = new_since(&before.violations, &after.violations, trial);
+        let added: HashSet<&str> = applied.diff.added.iter().map(|change| change.id.as_str()).collect();
+        let mut violations = new_since(&before.violations, &after.violations);
+        if trial == Trial::Labels {
+            violations.retain(|seen| seen.spot.uuids.iter().any(|id| added.contains(id.as_str())));
+        }
         let split = disconnected(self.engine.design().pcb(), &before.joins, &after.joins);
-        let unconnected = if after.unconnected.len() > before.unconnected.len() { new_since(&before.unconnected, &after.unconnected, trial) } else { Vec::new() };
+        let unconnected = if after.unconnected.len() > before.unconnected.len() { new_since(&before.unconnected, &after.unconnected) } else { Vec::new() };
         if violations.is_empty() && split.is_empty() && unconnected.is_empty() {
             return Ok(Ok(applied));
         }
-        let added: HashSet<&str> = applied.diff.added.iter().map(|change| change.id.as_str()).collect();
         let listed = |seen: &[&Seen]| seen.iter().take(LISTED).map(|seen| seen.report(&added)).collect::<Vec<_>>();
         Ok(Err((
             "checks_failed",

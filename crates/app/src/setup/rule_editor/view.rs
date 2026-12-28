@@ -187,7 +187,7 @@ fn custom_editor(c: &Colors, e: &RuleEditor, d: &Draft, edit: &TextEdit, problem
         .label("Rule text")
         .color(c.ink)
         .spans(spans)
-        .caret(c.ink, c.active)
+        .caret(c.ink, c.text_selection)
         .wrap_anywhere()
         .w_full()
         .min_h(ty::MONO.line_px() * 4.0)

@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::pcb::board::Board;
+use crate::pcb::pad::PadAttrib;
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct PinRef {
@@ -91,6 +94,8 @@ pub struct Supply {
 pub struct Load {
     pub pin: PinRef,
     pub amps: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_amps: Option<f64>,
     #[serde(flatten, with = "guess_fields")]
     pub guessed: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -146,6 +151,25 @@ impl Default for MeshOptions {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Cooling {
+    pub airflow_m_per_s: f64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PartThermal {
+    pub part: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watts: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heatsink_k_per_w: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Setup {
     pub supplies: Vec<Supply>,
     pub loads: Vec<Load>,
@@ -153,8 +177,43 @@ pub struct Setup {
     pub copper: Copper,
     pub mesh: MeshOptions,
     pub limit_percent: LimitPercent,
+    pub cooling: Cooling,
+    pub parts: Vec<PartThermal>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<Question>,
+}
+
+impl Setup {
+    pub(super) fn check(&self, board: &Board) -> Result<(), String> {
+        let airflow = self.cooling.airflow_m_per_s;
+        if !(airflow.is_finite() && airflow >= 0.0) {
+            return Err(format!("airflow_m_per_s is a speed of 0 or more, not {airflow}"));
+        }
+        for load in &self.loads {
+            if let Some(peak) = load.peak_amps
+                && !(peak.is_finite() && load.amps >= 0.0 && peak >= load.amps)
+            {
+                return Err(format!("peak_amps of {} is {peak} A, which is not at or above its steady {} A", load.pin, load.amps));
+            }
+        }
+        for thermal in &self.parts {
+            let part = &thermal.part;
+            let footprint = board.footprints.iter().find(|footprint| footprint.reference() == part).ok_or_else(|| format!("parts: the board has no part {part}"))?;
+            if footprint.pads.iter().all(|pad| pad.attribute == PadAttrib::Npth) {
+                return Err(format!("parts: {part} has no copper pad to put heat into"));
+            }
+            if thermal.watts.is_some_and(|watts| !(watts.is_finite() && watts >= 0.0)) {
+                return Err(format!("watts of {part} is 0 or more"));
+            }
+            if thermal.heatsink_k_per_w.is_some_and(|resistance| !(resistance.is_finite() && resistance > 0.0)) {
+                return Err(format!("heatsink_k_per_w of {part} is above 0"));
+            }
+            if self.parts.iter().filter(|other| &other.part == part).count() > 1 {
+                return Err(format!("parts: {part} is listed twice"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

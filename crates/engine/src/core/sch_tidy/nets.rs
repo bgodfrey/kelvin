@@ -3,19 +3,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::bounding_box::{shape_bbox, symbol_body_bbox, text_bbox};
+use crate::sch::common::Color;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::items::{ItemType, is_point_on_segment};
 use crate::sch::field::FieldId;
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind, LabelShape};
-use crate::sch::lib_symbol::{LibSymbol, PinType, PowerKind};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, PinType, PowerKind};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::wires;
 
 use super::GRID;
+use super::hues::{Hue, hue};
 use super::beside::{Read, Surroundings};
-use super::layout::{Net, NetKind, Part, Role};
+use super::layout::{self, Net, NetKind, Part, Role};
 use super::shapes::{Turned, Turner};
 use super::world::Pt;
 use crate::core::CommandError;
@@ -23,8 +25,7 @@ use crate::core::commit::Commit;
 use crate::core::design::{Design, DocId, Item};
 use crate::core::sch_connection::recalculate;
 use crate::core::sch_create::shown_reference;
-use crate::core::sch_edit::autoplace_placed_symbol;
-use crate::core::sch_pin_connect::{add_power, power_template};
+use crate::core::sch_pin_connect::{add_power, power_template, seat_power_text};
 
 const WIRED_PINS: usize = 6;
 
@@ -42,7 +43,7 @@ fn auto_named(net: &str) -> bool {
     bare.starts_with("Net-(") || bare.starts_with("unconnected-(") || net.contains("Net-(") || net.contains("unconnected-(")
 }
 
-fn power_lib<'a>(screen: &'a Screen, symbol: &Symbol) -> Option<&'a LibSymbol> {
+pub(super) fn power_lib<'a>(screen: &'a Screen, symbol: &Symbol) -> Option<&'a LibSymbol> {
     screen.lib_symbols.get(&symbol.sch_symbol_library_name()).filter(|lib| lib.power != PowerKind::Normal)
 }
 
@@ -103,6 +104,7 @@ pub(super) struct Name {
 
 #[derive(Debug, Clone)]
 struct NetData {
+    net: String,
     name: Name,
     power: Option<(Symbol, LibSymbol)>,
     angles: [i64; 4],
@@ -117,6 +119,13 @@ pub(super) struct Anchor {
 }
 
 struct PartData {
+    unit: Option<i32>,
+    pins: Vec<Vec<String>>,
+    library: String,
+    inputs: Vec<usize>,
+    symbol_name: String,
+    reference: Option<String>,
+    value: String,
     symbol: Option<Kiid>,
     flag: Option<(Symbol, LibSymbol)>,
     turned: Vec<Turned>,
@@ -156,6 +165,13 @@ enum Spot {
     Fixed,
 }
 
+pub(super) type Turns = BTreeMap<String, (i64, String)>;
+
+pub(super) fn unit_name(reference: &str, unit: Option<i32>) -> String {
+    let letter = unit.and_then(|unit| u8::try_from(unit - 1).ok()).filter(|unit| *unit < 26).map(|unit| char::from(b'A' + unit));
+    letter.map_or_else(|| reference.to_owned(), |letter| format!("{reference}{letter}"))
+}
+
 fn natural(reference: &str) -> (String, u64) {
     let stem = reference.trim_end_matches(|c: char| c.is_ascii_digit());
     (stem.to_owned(), reference[stem.len()..].parse().unwrap_or(0))
@@ -181,7 +197,7 @@ fn place_power(commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, at: V2, h
         field.text.pos += moved;
     }
     symbol.transform = transform;
-    autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    seat_power_text(commit.design(), doc, &mut symbol, lib);
     commit.replace(doc, id, Item::Sch(SchItem::Symbol(symbol)))
 }
 
@@ -193,6 +209,10 @@ fn ground(name: &str) -> bool {
 fn supply(name: &str) -> bool {
     let upper = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
     upper.starts_with('+') || ["VCC", "VDD", "VBUS", "VBAT", "VIN"].iter().any(|word| upper == *word)
+}
+
+fn feeds_in(pin: &str) -> bool {
+    matches!(pin.to_ascii_uppercase().trim_end_matches(|c: char| c.is_ascii_digit()), "IN" | "VIN" | "VI" | "PVIN" | "AVIN" | "VCC" | "VBAT" | "VSUP" | "SUP")
 }
 
 fn port(reference: &str, symbol: &Symbol) -> bool {
@@ -302,7 +322,7 @@ pub(super) fn clusters(commit: &Commit, doc: DocId, refs: Option<&BTreeSet<Strin
 }
 
 impl Sheetwork {
-    pub(super) fn read(commit: &Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added: &BTreeSet<Kiid>) -> Result<Sheetwork, CommandError> {
+    pub(super) fn read(commit: &Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added: &BTreeSet<Kiid>, asked: &Turns) -> Result<Sheetwork, CommandError> {
         let design = commit.design();
         let screen = design.screen(doc);
         let DocId::Screen(screen_index) = doc else { return Err(CommandError::argument("document", "give a schematic document".to_owned())) };
@@ -606,9 +626,9 @@ impl Sheetwork {
             let tagged = power.is_some() || kind != NetKind::Signal || moving > WIRED_PINS;
             let named = external || !auto || carried.iter().any(|name| name.kind != LabelKind::Directive);
             let negative = net.rsplit('/').next().is_some_and(|name| name.starts_with('-'));
-            nets.push(Net { kind, tagged, named, negative, driven: powered.contains(net.as_str()), marks });
-            index_of.insert(net, nets.len() - 1);
-            net_data.push(NetData { name: primary, power, angles, extra });
+            nets.push(Net { kind, tagged, named, crosses: external, negative, driven: powered.contains(net.as_str()), marks });
+            index_of.insert(net.clone(), nets.len() - 1);
+            net_data.push(NetData { net, name: primary, power, angles, extra });
         }
 
         let mut parts = Vec::new();
@@ -617,17 +637,34 @@ impl Sheetwork {
             let mut order: Vec<Kiid> = Vec::new();
             let mut nets_of = Vec::new();
             let mut opened = Vec::new();
+            let mut spelled: Vec<Vec<String>> = Vec::new();
+            let mut index_at: BTreeMap<(i32, i32), usize> = BTreeMap::new();
             let mut seen: BTreeSet<(i32, i32)> = BTreeSet::new();
             for pin in &one.pins {
+                let number = one.symbol.pins.iter().find(|held| held.uuid == pin.uuid).map(|held| held.number.clone()).unwrap_or_default();
+                let name = one.lib.items.iter().find_map(|item| match item {
+                    LibItem::Pin(own) if own.number == number => Some(own.name.clone()),
+                    _ => None,
+                });
+                let words = std::iter::once(number).chain(name);
                 if !seen.insert((pin.at.x, pin.at.y)) {
+                    spelled[index_at[&(pin.at.x, pin.at.y)]].extend(words);
                     continue;
                 }
+                index_at.insert((pin.at.x, pin.at.y), spelled.len());
+                spelled.push(words.collect());
                 if open.contains(&(pin.at.x, pin.at.y)) {
                     opened.push(order.len());
                 }
                 order.push(pin.uuid);
                 nets_of.push(pin.net.as_ref().and_then(|net| index_of.get(net).copied()));
             }
+            let inputs = one
+                .pins
+                .iter()
+                .filter(|pin| one.symbol.pins.iter().find(|held| held.uuid == pin.uuid).is_some_and(|held| one.lib.items.iter().any(|item| matches!(item, LibItem::Pin(own) if own.number == held.number && feeds_in(&own.name)))))
+                .filter_map(|pin| index_of.get(pin.net.as_ref()?).copied())
+                .collect();
             let is_port = port(&one.reference, &one.symbol);
             let unit = one.lib.unit_count > 1;
             let role = if is_port { Role::Port } else if order.len() >= 3 || unit { Role::Chip } else { Role::Small };
@@ -643,9 +680,12 @@ impl Sheetwork {
                 Role::Chip if order.len() == 3 => &[(0, "", 0), (0, "y", 6), (0, "x", 7)],
                 Role::Chip => &[(0, "", 0)],
             };
+            let own_unit = unit.then_some(one.symbol.unit);
+            let chosen = asked.get(&unit_name(&one.reference, own_unit)).or_else(|| asked.get(&one.reference).filter(|_| own_unit.is_none_or(|unit| unit == 1)));
+            let turns: Vec<(i64, &str, i32)> = chosen.map_or_else(|| turns.to_vec(), |(angle, mirror)| vec![(*angle, mirror.as_str(), 0)]);
             let turned: Vec<Turned> = turns
-                .iter()
-                .filter_map(|&(angle, mirror, penalty)| {
+                .into_iter()
+                .filter_map(|(angle, mirror, penalty)| {
                     let mut turned = turner.shape(&one.symbol, &one.lib, angle, mirror, &one.reference, &order, penalty)?;
                     turned.open = opened.clone();
                     Some(turned)
@@ -655,7 +695,7 @@ impl Sheetwork {
                 return Err(CommandError::Refused(format!("{} has pins that no orientation puts on the grid", one.reference)));
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: nets_of, role, input, series });
-            data.push(PartData { symbol: Some(one.symbol.uuid), flag: None, turned });
+            data.push(PartData { unit: own_unit, pins: spelled, library: one.symbol.lib_id.lib_nickname.as_str().to_owned(), inputs, symbol_name: one.symbol.lib_id.item_name.as_str().to_owned(), reference: Some(one.reference.clone()), value: value_of(&one.symbol), symbol: Some(one.symbol.uuid), flag: None, turned });
         }
         let mut added_parts = 0;
         for (net, (symbol, lib)) in flags {
@@ -669,7 +709,7 @@ impl Sheetwork {
                 continue;
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: vec![Some(index)], role: Role::Small, input: false, series: false });
-            data.push(PartData { symbol: None, flag: Some((symbol, lib)), turned });
+            data.push(PartData { unit: None, pins: Vec::new(), library: String::new(), inputs: Vec::new(), symbol_name: String::new(), reference: None, value: value_of(&symbol), symbol: None, flag: Some((symbol, lib)), turned });
             added_parts += 1;
         }
 
@@ -716,6 +756,79 @@ impl Sheetwork {
         Ok(Sheetwork { parts, nets, added_parts, removed, reused, anchors, around, fixed_bottom, left, data, net_data, texts })
     }
 
+    pub(super) fn reference(&self, part: usize) -> Option<&str> {
+        self.data[part].reference.as_deref()
+    }
+
+    pub(super) fn unit_name(&self, part: usize) -> String {
+        unit_name(self.reference(part).unwrap_or("PWR_FLAG"), self.data[part].unit)
+    }
+
+    pub(super) fn answers(&self, part: usize, name: &str) -> bool {
+        self.unit_name(part) == name || (self.reference(part) == Some(name) && self.data[part].unit.is_none_or(|unit| unit == 1))
+    }
+
+    pub(super) fn pin_number(&self, part: usize, index: usize) -> &str {
+        self.data[part].pins.get(index).and_then(|words| words.first()).map_or("1", String::as_str)
+    }
+
+    pub(super) fn find_pin(&self, name: &str) -> Option<(usize, usize)> {
+        let (owner, pin) = name.split_once('.')?;
+        let held = || (0..self.parts.len()).filter(|&part| self.reference(part) == Some(owner) || self.unit_name(part) == owner);
+        let by_number = held().find_map(|part| self.data[part].pins.iter().position(|words| words.iter().step_by(2).any(|word| word == pin)).map(|index| (part, index)));
+        by_number.or_else(|| {
+            let named: Vec<(usize, usize)> = held().flat_map(|part| self.data[part].pins.iter().enumerate().filter(|(_, words)| words.iter().any(|word| word == pin)).map(move |(index, _)| (part, index))).collect();
+            named.first().copied().filter(|_| named.len() == 1)
+        })
+    }
+
+    pub(super) fn value(&self, part: usize) -> String {
+        self.data[part].value.clone()
+    }
+
+    pub(super) fn library(&self, part: usize) -> &str {
+        &self.data[part].library
+    }
+
+    pub(super) fn is_crystal(&self, part: usize) -> bool {
+        ["Crystal", "Resonator"].iter().any(|word| self.data[part].symbol_name.starts_with(word))
+    }
+
+    pub(super) fn makes(&self, part: usize) -> Option<usize> {
+        let supplies = |part: usize| self.parts[part].nets.iter().flatten().copied().filter(|&net| self.nets[net].kind == NetKind::Supply);
+        if layout::is_feeder(&self.parts[part], &self.nets) {
+            return supplies(part).find(|&net| self.nets[net].driven);
+        }
+        if !self.library(part).starts_with("Regulator_") {
+            return None;
+        }
+        let switched = |other: usize| self.parts[other].series && self.parts[other].nets.iter().flatten().any(|net| self.nets[*net].kind == NetKind::Signal && self.parts[part].nets.contains(&Some(*net)));
+        let made: BTreeSet<usize> = supplies(part).chain((0..self.parts.len()).filter(|&other| switched(other)).flat_map(supplies)).filter(|net| !self.data[part].inputs.contains(net)).collect();
+        made.first().copied().filter(|_| made.len() == 1)
+    }
+
+    pub(super) fn is_led(&self, part: usize) -> bool {
+        self.parts[part].nets.len() == 2 && self.data[part].symbol_name.contains("LED")
+    }
+
+    pub(super) fn is_input(&self, part: usize) -> bool {
+        let held = &self.parts[part];
+        held.role == Role::Port && (self.data[part].symbol_name.contains("USB") || held.nets.iter().flatten().all(|&net| self.nets[net].kind != NetKind::Signal))
+    }
+
+    pub(super) fn is_button(&self, part: usize) -> bool {
+        self.reference(part).is_some_and(|reference| natural(reference).0 == "SW")
+    }
+
+    pub(super) fn hues(&self) -> Vec<Option<Hue>> {
+        self.nets.iter().zip(&self.net_data).map(|(net, held)| hue(&held.net, net.kind)).collect()
+    }
+
+    pub(super) fn net_name(&self, net: usize) -> &str {
+        let name = &self.net_data[net].net;
+        name.rsplit('/').next().unwrap_or(name)
+    }
+
     pub(super) fn open_pins(&self, part: usize, shape: usize) -> Vec<(Pt, usize)> {
         let turned = &self.data[part].turned[shape];
         turned.open.iter().map(|&pin| (turned.shape.pins[pin].0, pin)).collect()
@@ -754,7 +867,7 @@ impl Sheetwork {
         }
     }
 
-    pub(super) fn put_mark(&self, commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, net: usize, side: usize, at: V2) -> Result<bool, CommandError> {
+    pub(super) fn put_mark(&self, commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, net: usize, side: usize, at: V2, tint: Color) -> Result<bool, CommandError> {
         let held = &self.net_data[net];
         if let Some((symbol, lib)) = &held.power {
             let mut transform = symbol.transform;
@@ -762,7 +875,8 @@ impl Sheetwork {
             place_power(commit, doc, spare, at, symbol, lib, transform)?;
             return Ok(true);
         }
-        let label = self.label_at(commit, doc, held.name.kind, &held.name.text, held.name.shape, side, at);
+        let mut label = self.label_at(commit, doc, held.name.kind, &held.name.text, held.name.shape, side, at);
+        label.text.color = tint;
         self.put_label(commit, doc, spare, label)?;
         Ok(false)
     }

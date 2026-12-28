@@ -338,7 +338,7 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         board._edited = True
         self._proto.CopyFrom(message)
         self._adopt_server_state()
-        board._refresh()
+        board._refresh_after(self)
         return True
 
     def _adopt_server_state(self):

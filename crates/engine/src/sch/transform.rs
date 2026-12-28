@@ -608,9 +608,8 @@ pub fn symbol_field_toggle_angle(symbol: &mut Symbol, index: usize) {
 }
 
 pub fn symbol_field_rotate(symbol: &mut Symbol, index: usize, centre: V2, ccw: bool, parent_selected: bool) {
-    let Some(drawn) = symbol.fields.get(index).map(|field| field_drawn_pos(symbol, field.text.pos)) else { return };
-    let pos = field_text_pos(symbol, rotated(drawn, centre, ccw));
-    let field = &mut symbol.fields[index];
+    let Some(field) = symbol.fields.get_mut(index) else { return };
+    let pos = rotated(field.text.pos, centre, ccw);
     let text = &mut field.text;
     if is_vertical(text.angle) {
         if ccw {
@@ -640,8 +639,7 @@ pub fn symbol_field_mirror(symbol: &mut Symbol, index: usize, vertical: bool) {
 }
 
 pub fn symbol_field_move(symbol: &mut Symbol, index: usize, delta: V2) {
-    let inverse = field_text_pos(symbol, symbol.position + delta) - symbol.position;
     let Some(field) = symbol.fields.get_mut(index) else { return };
-    field.text.pos += inverse;
+    field.text.pos += delta;
     symbol.fields_autoplaced = false;
 }

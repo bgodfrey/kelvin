@@ -100,7 +100,7 @@ fn cell_box(draft: &TableDraft, at: usize, weight: f32, height: f32, c: &Colors)
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().and_then(|form| form.table.as_mut()) {
             Some(draft) => &mut draft.cells[at],
             None => &mut s.palette.spare,

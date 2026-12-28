@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+getrandom.workspace = true
 kelvin-api.workspace = true
 kelvin-engine.workspace = true
 kelvin-plugins.workspace = true
@@ -15,7 +16,14 @@ kelvin-render.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 toml_edit = "0.20"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 regex.workspace = true

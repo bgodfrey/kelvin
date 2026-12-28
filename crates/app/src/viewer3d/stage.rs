@@ -193,7 +193,7 @@ fn failed(s: &State, message: &str) -> El {
 
 fn ground(s: &State) -> rune::Color {
     let viewer = &s.viewer3d;
-    if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.look.preset) } else { s.theme.c.ground }
+    if viewer.studio_shown() && viewer.built.is_some() { super::look_bar::backdrop(viewer.display_preset()) } else { s.theme.c.ground }
 }
 
 pub fn pane(s: &State) -> El {

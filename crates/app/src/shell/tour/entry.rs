@@ -312,6 +312,7 @@ impl State {
         self.ui.toasts.is_empty()
             && matches!(self.opening, open::Opening::Ready)
             && !self.manager.shown
+            && self.tutorial_row() == 0.0
             && matches!(self.ui.view, super::super::View::Board | super::super::View::Schematic)
             && self.first_run.is_none()
             && !self.ui.palette_open

@@ -410,7 +410,8 @@ pub fn recovered_file_name(source: &Path, stamp: &str) -> PathBuf {
     let candidate = |suffix: String| source.with_file_name(format!("{name}.recovered.{stamp}{suffix}{extension}"));
     let mut recovered = candidate(String::new());
     let mut sequence = 1;
-    while recovered.exists() {
+    while recovered.exists() || (source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))
+        && kelvin_engine::vcs::distance_sidecar(&recovered).is_some_and(|path| path.exists())) {
         recovered = candidate(format!(".{sequence}"));
         sequence += 1;
     }
@@ -422,7 +423,12 @@ fn file_stamp(path: &Path) -> String {
 }
 
 pub fn keep_current(stale: &[(PathBuf, PathBuf)]) {
-    for (autosave, _) in stale {
+    for (autosave, source) in stale {
+        if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))
+            && let Some(locks) = kelvin_engine::vcs::distance_sidecar(autosave)
+            && locks.parent().is_some_and(|parent| !parent.is_symlink()) {
+            let _ = std::fs::remove_file(locks);
+        }
         let _ = std::fs::remove_file(autosave);
     }
 }
@@ -431,12 +437,13 @@ pub fn keep_both(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
         let target = recovered_file_name(source, &file_stamp(autosave));
-        match kelvin_engine::atomic_file::copy(autosave, &target) {
-            Ok(_) => {
-                let _ = std::fs::remove_file(autosave);
-            }
-            Err(_) => failures.push(format!("Failed to write recovered file '{}'.", target.display())),
+        if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))
+            && kelvin_engine::vcs::distance_sidecar(source).is_some_and(|file| file.exists())
+            && !kelvin_engine::vcs::distance_sidecar(autosave).is_some_and(|file| file.exists()) {
+            failures.push(format!("Missing distance recovery copy for '{}'.", source.display()));
+            continue;
         }
+        failures.extend(restore(&[(autosave.clone(), target)]));
     }
     failures
 }

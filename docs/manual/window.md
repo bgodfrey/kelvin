@@ -4,11 +4,17 @@ This page explains how Kelvin's single window is arranged so you can open projec
 
 Kelvin puts all of its editors in one window. The title bar holds the project name and the view switch, the canvas fills the center, editing tools sit in a strip at the bottom of the canvas, and **Checks** opens on the right.
 
-![The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.](images/window-board.png)
+![The Board view of a demo project: the appearance panel at the left, the Schematic, Board, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.](images/window-board.png)
+
+## Build your first board
+
+Choose **Build your first board** on the welcome screen or in the Help menu. Kelvin opens a small LED project of its own and guides you through nine steps, from placing three parts to exporting Gerber and drill files. A step completes when your design shows that the work is done.
+
+Choose **Pause** to save and hide the guide. Choose **Build your first board** again to continue where you left off, even after closing Kelvin. **Start the first board tutorial again** in the Help menu makes a new copy and keeps your earlier one.
 
 ## Projects and tabs
 
-When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file.
+When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file. For a tool that needs no project, such as the calculator, the image converter or the plugin manager, search for it with `Ctrl+K` (`Cmd+K` on macOS).
 
 Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use **Open Recent**, **Open Project...**, **New Project...**, **Editors**, **Show in Finder** (**Show in File Manager** on Windows and Linux), and **Close Project**. If the project is under version control, the menu also shows **Edit history** and the current git **Branch**.
 
@@ -32,14 +38,14 @@ Use the view switch in the title bar to pick one of six editors for the open pro
 
 | View | What it edits |
 | --- | --- |
-| **Board** | The PCB (`.kicad_pcb`) |
 | **Schematic** | The schematic sheets (`.kicad_sch`) |
+| **Board** | The PCB (`.kicad_pcb`) |
 | **3D** | The board in 3D |
 | **Gerber** | Gerber and drill files, for inspecting fabrication output |
 | **Footprint** | Library footprints |
 | **Symbol** | Library symbols |
 
-Press `Ctrl+1` to switch from the schematic to the board, and `Ctrl+2` to switch from the board to the schematic. Press `Alt+3` to open the **3D** view and `Ctrl+3` to open the **Gerber** viewer. To open the **Footprint** or **Symbol** view, run **Footprint Editor** or **Symbol Editor** from the command palette. In a narrow window, the view switch collapses into a **Views** menu.
+Press `Ctrl+1` for **Schematic** or `Ctrl+2` for **Board**. On a Mac, use `⌘1` and `⌘2`. These shortcuts switched places in 0.2.7 to match the tabs. Press `Alt+3` to open the **3D** view and `Ctrl+3` to open the **Gerber** viewer. To open the **Footprint** or **Symbol** view, run **Footprint Editor** or **Symbol Editor** from the command palette. In a narrow window, the view switch collapses into a **Views** menu.
 
 ## Split view
 
@@ -110,15 +116,16 @@ The **Help** menu gives you direct links and references:
 
 Kelvin can look for a newer release on GitHub and install it for you. The first-run setup asks once whether it may check. Change the answer later in **Preferences**, on the **Packages and Updates** page, under **Updates**:
 
-- **Check for Kelvin updates on startup** turns the check on or off.
+- **Check for Kelvin updates** turns the check on or off. Kelvin checks each time it starts and every hour while it is open.
 - **Install Kelvin updates automatically** lets Kelvin download a new version in the background and install it when you restart. With it off, Kelvin waits until you press **Download update**.
 
-When a newer version exists, an item in the status bar reads **Kelvin 0.2.1 is available** (your version number will differ). Click it to open a card with the release notes and the choices:
+When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.2.8**. Click it to open or close the card:
 
 | State | Choices |
 | --- | --- |
 | A version is available | **Download update**, **Remind me later** |
 | Downloading | **Close** (Kelvin installs it when you restart) |
+| The download did not finish | **Try again**, **Remind me later** |
 | Ready | **Restart now**, **Later**. Unsaved changes get the usual save prompt first |
 | Kelvin cannot update this copy, for example because its folder is not writable | **Open release page**, **Remind me later** |
 
@@ -146,7 +153,7 @@ Kelvin never sends file names, folder names, designs, prompts, error messages or
 
 After an update, choose **See what's new** above the canvas. The notice appears once and goes away when you start working. You can reopen it from **Help > What's new** or [Search](#search-and-the-command-palette).
 
-The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.6, for example, **Edit selection** needs a selected item on a board. Press `Esc` or click the close button to dismiss the panel.
+The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.7, for example, **Open parts panel** needs an open schematic. Press `Esc` or click the close button to dismiss the panel.
 
 ## View controls
 

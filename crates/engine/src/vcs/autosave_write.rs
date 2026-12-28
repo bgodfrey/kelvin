@@ -62,7 +62,7 @@ impl Content {
 pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
     let mut kept_back = false;
-    let files: Vec<(String, PathBuf, Content)> = engine
+    let mut files: Vec<(String, PathBuf, Content)> = engine
         .modified()
         .iter()
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
@@ -85,6 +85,10 @@ pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
             Some((relative, file, content))
         })
         .collect();
+    if engine.modified().contains(&DocId::Board) && let Some((file, text)) = design.distance_file()
+        && let Some(relative) = relative_to_project(&design.dir, &file) {
+        files.push((relative, file, Content::Later(Box::new(move || text))));
+    }
     let moved = engine.disk_changes().iter().filter_map(|file| relative_to_project(&design.dir, file)).collect();
     let stamps = files.iter().map(|(relative, file, _)| (relative.clone(), file.clone(), stamp(file))).collect();
     Snapshot { dir: design.dir.clone(), files, kept_back, route_candidate: false, moved, stamps }
@@ -137,7 +141,7 @@ pub fn commit_save_under_draft(manager: &mut HistoryManager, tags: &[(&str, &str
     committed
 }
 
-pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AutosaveBlobs>, files_at_open: &[String]) -> bool {
+pub fn autosave_write(mut snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AutosaveBlobs>, files_at_open: &[String]) -> bool {
     if snapshot.files.is_empty() {
         return snapshot.kept_back;
     }
@@ -152,6 +156,31 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
             history.drop_kept_baseline();
         }
     }
+    if !config.enabled {
+        let root = super::autosave_root(config, &snapshot.dir);
+        let mut extra = Vec::new();
+        for (name, board, _) in &snapshot.files {
+            if !board.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb")) {
+                continue;
+            }
+            let copy = super::history_savers::resolve_autosave_destination(&root, name, config.location);
+            let (Some(file), Some(locks)) = (super::distance_sidecar(board), super::distance_sidecar(&copy)) else { return false };
+            if snapshot.files.iter().any(|(_, path, _)| path == &file) {
+                continue;
+            }
+            let bytes = match crate::core::distances::recovery_bytes(board, &file) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && locks.exists() => b"[]".to_vec(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return false,
+            };
+            let Ok(text) = String::from_utf8(bytes) else { return false };
+            let Some(relative) = relative_to_project(&snapshot.dir, &file) else { return false };
+            snapshot.stamps.push((relative.clone(), file.clone(), stamp(&file)));
+            extra.push((relative, file, Content::Later(Box::new(move || text))));
+        }
+        snapshot.files.extend(extra);
+    }
     let (dir, files, note) = drafted(snapshot);
     let config = config.clone();
     let mut manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
@@ -164,6 +193,9 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
         true => manager.run_registered_savers_and_commit("Autosave", "") && manager.wait_for_pending_save(),
         false => manager.run_registered_savers_as_autosave_files(),
     };
+    if !written && !config.enabled {
+        return false;
+    }
     let note = note();
     let noted = match config.enabled {
         true => manager.history().note_the_files_under_the_autosave(files_at_open, &note),
@@ -172,9 +204,44 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
     written && noted
 }
 
+fn restore_board(copy: &Path, board: &Path, stale: &[(PathBuf, PathBuf)]) -> Result<bool, String> {
+    use crate::core::distances;
+    let Some(file) = distances::sidecar(board) else { return Ok(false) };
+    let explicit = stale.iter().find(|(_, source)| source == &file);
+    let Some(lock_copy) = explicit.map(|(copy, _)| copy.clone()).or_else(|| distances::sidecar(copy)) else { return Ok(false) };
+    if copy == board || lock_copy == file || lock_copy == board || copy == file {
+        return Err(format!("Recovery copies must be separate from '{}'.", board.display()));
+    }
+    if explicit.is_none() && !lock_copy.try_exists().map_err(|e| e.to_string())? {
+        if file.try_exists().map_err(|e| e.to_string())? {
+            return Err(format!("Missing distance recovery copy for '{}'.", board.display()));
+        }
+        return Ok(false);
+    }
+    let check_newer = explicit.is_none() && !super::history_savers::newer_or_equal(&lock_copy, &file);
+    distances::restore(board, copy, &file, &lock_copy, check_newer).map_err(|error| error.to_string())?;
+    for path in [copy, lock_copy.as_path()] {
+        std::fs::remove_file(path).map_err(|error| format!("Recovered '{}', but could not remove '{}': {error}", board.display(), path.display()))?;
+    }
+    Ok(true)
+}
+
 pub fn restore_autosave_files(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
+        if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb")) {
+            match restore_board(autosave, source, stale) {
+                Ok(true) => continue,
+                Err(error) => { failures.push(error); continue; }
+                Ok(false) => {}
+            }
+        } else if source.parent().and_then(Path::file_name).is_some_and(|dir| dir == ".kelvin")
+            && source.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".distances.json")) {
+            if !stale.iter().any(|(_, board)| crate::core::distances::sidecar(board).as_ref() == Some(source)) {
+                failures.push(format!("Missing board recovery copy for '{}'.", source.display()));
+            }
+            continue;
+        }
         match crate::atomic_file::copy(autosave, source) {
             Ok(_) => {
                 let _ = std::fs::remove_file(autosave);

@@ -56,6 +56,22 @@ fn an_idle_attached_agent_follows_the_tab_in_front_and_a_working_one_stays_and_i
     assert!(netlist["text"].as_str().unwrap().contains("agent-4k7"), "the edit lands in the agent's project");
     assert!(activate(&mut s, 1));
     assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth);
+
+    s.open_preferences();
+    s.preferences.as_mut().unwrap().outside_review = crate::shell::model::AgentMode::ApplyThenReview;
+    let settings = crate::test_ref::scratch("workspace-agent-review-mode");
+    s.preferences_ok_in(Some(&settings));
+    assert!(s.preferences.is_none(), "the preferences were saved");
+    for (value, new_tab_first) in [("agent-10k", false), ("agent-22k", true)] {
+        if new_tab_first {
+            assert!(activate(&mut s, 0));
+            park_and_add(&mut s);
+        }
+        let edit = json!({ "calls": [{ "command": "symbol.set_fields", "args": { "edits": [{ "reference": "R1", "field": "Value", "value": value }] } }] });
+        let answer = agent_ask(&mut s, &agent, "apply_batch", edit);
+        answer.try_recv().expect("the tab behind follows the saved review setting and waits for nobody").unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&settings);
 }
 
 #[test]

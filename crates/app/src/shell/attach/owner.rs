@@ -100,7 +100,7 @@ struct Held {
 pub(crate) struct Owner {
     pub(crate) session: u64,
     pub(crate) asked: Option<Level>,
-    run: Option<String>,
+    pub(super) run: Option<String>,
     held: Mutex<Held>,
     pub(super) entered: Mutex<Option<(PathBuf, Access)>>,
     news: Mutex<Vec<String>>,

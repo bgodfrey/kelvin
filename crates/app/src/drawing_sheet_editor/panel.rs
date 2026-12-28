@@ -317,7 +317,7 @@ fn control(s: &State, tab: Tab, i: usize, field: &Field, open: bool) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .color(if field.row.writable { c.ink } else { c.ink_muted })
-                .caret(c.accent, c.accent_wash)
+                .caret(c.accent, c.text_selection)
                 .on_edit(edit_access(move |s: &mut State| &mut s.ds.as_mut().expect("the editor is open").rows[tab as usize].fields[i].edit))
                 .on_submit(move |s: &mut State, tx| {
                     tx.instant();
@@ -601,7 +601,7 @@ fn append_rows(s: &State) -> Vec<El> {
         .min_w(0.0)
         .color(c.ink)
         .placeholder("Path of a .kicad_wks file", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.ds.as_mut().expect("the editor is open").append_path))
         .on_submit(|s: &mut State, tx| {
             tx.instant();

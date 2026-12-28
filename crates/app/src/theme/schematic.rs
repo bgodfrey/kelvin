@@ -83,6 +83,7 @@ fn kelvin(c: &Colors) -> Vec<(i32, Color4d)> {
     let muted = if c.appearance == Appearance::Cold { oklch(0.715, 0.014, 258.0) } else { c.ink_muted };
     let overrides = [
         (LAYER_SCHEMATIC_BACKGROUND, if c.appearance == Appearance::Cold { oklch(0.20, 0.013, 258.0) } else { c.ground }),
+        (LAYER_SCHEMATIC_CURSOR, c.ink),
         (LAYER_WIRE, c.wire),
         (LAYER_JUNCTION, c.wire),
         (LAYER_BUS, c.bus),

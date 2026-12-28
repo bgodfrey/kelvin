@@ -20,7 +20,7 @@ use crate::pcb::text::FieldId;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::design::{Design, DocId, LibraryTarget};
+use super::super::design::{Design, DocId, LibraryFootprint, LibraryTarget};
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 use super::{footprint_document, modify_footprint};
@@ -252,6 +252,25 @@ fn lib_id(design: &Design, text: &str) -> Result<(String, PathBuf, String), Comm
     Ok((id.library.clone(), library_dir(design, &id.library)?, id.item))
 }
 
+fn as_opened(saved: &Footprint) -> Footprint {
+    let mut footprint = saved.clone();
+    if footprint.reference().is_empty() {
+        set_field_text(&mut footprint, FieldId::Reference, "Ref**");
+    }
+    if footprint.value().is_empty() {
+        set_field_text(&mut footprint, FieldId::Value, "Val**");
+    }
+    footprint
+}
+
+pub(in super::super) fn unchanged(entry: &LibraryFootprint) -> bool {
+    match (&entry.footprint, &entry.on_disk) {
+        (None, _) => entry.target.in_library,
+        (Some(footprint), Some((file, saved))) => entry.target.in_library && *file == entry.file() && as_opened(saved) == *footprint,
+        (Some(_), None) => false,
+    }
+}
+
 fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> Result<DocId, CommandError> {
     if let Some(doc) = open_document(commit.design(), nickname, name) {
         return Ok(doc);
@@ -260,14 +279,8 @@ fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> 
     if !footprint_exists(commit.design(), nickname, dir, name) {
         return Err(CommandError::argument("footprint", format!("library {nickname:?} holds no footprint {name:?}")));
     }
-    let mut footprint = read_footprint(&file, nickname, name)?;
-    let saved = footprint.clone();
-    if footprint.reference().is_empty() {
-        set_field_text(&mut footprint, FieldId::Reference, "Ref**");
-    }
-    if footprint.value().is_empty() {
-        set_field_text(&mut footprint, FieldId::Value, "Val**");
-    }
+    let saved = read_footprint(&file, nickname, name)?;
+    let footprint = as_opened(&saved);
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
     commit.open_library_footprint(target, footprint, Some((file, saved)), None)
 }

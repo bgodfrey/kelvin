@@ -379,8 +379,8 @@
       return { checked: after.checked, fixed: [...wrong, ...fields], wrong: after.wrong, ...(after.missing ? { missing: after.missing } : {}), ...(after.unlisted ? { unlisted: after.unlisted } : {}), ...(apart?.length ? { symbols_moved_apart: apart } : {}), ...(routes ? { routes } : {}) };
     };
 
-    const TIDY = 'kelvin.tidy_schematic({refs: ["U1", "C3"]}) or kelvin.tidy_schematic({sheet: "/Power/"})';
-    const tidy_schematic = ({ sheet, refs, ...rest } = {}) => {
+    const TIDY = 'kelvin.tidy_schematic({refs: ["U1", "C3"]}) or kelvin.tidy_schematic({sheet: "/Power/", sections: {"3.3 V supply": ["U2", "C1"]}})';
+    const tidy_schematic = ({ sheet, refs, sections, notes, ...rest } = {}) => {
       if (Object.keys(rest).length) throw bad("kelvin.tidy_schematic", `${Object.keys(rest)[0]} is not an option`, TIDY);
       let document;
       if (sheet !== undefined) {
@@ -388,7 +388,9 @@
         const at = [...call("find", { kind: "sheet", fields: ["sheet"], limit: 1000 }).sheets].findIndex((row) => row.sheet.toLowerCase() === want);
         document = k.query("summary").sheets[at]?.document ?? String(sheet);
       }
-      return k.apply("schematic.tidy", { ...(document === undefined ? {} : { document }), ...(refs === undefined ? {} : { refs }) }).output.at(-1);
+      const titled = sections && typeof sections === "object" && !Array.isArray(sections) ? Object.entries(sections).map(([title, held]) => (Array.isArray(held) ? { title, refs: held } : { title, ...held })) : sections;
+      const given = Object.entries({ document, refs, sections: titled, notes }).filter(([, value]) => value !== undefined);
+      return k.apply("schematic.tidy", Object.fromEntries(given)).output.at(-1);
     };
 
     const cell = (value) => {

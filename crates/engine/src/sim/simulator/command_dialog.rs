@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
+use crate::sch::eeschema_helpers::LoadedSchematic;
 use crate::sch::netlist::spice::SpiceExporter;
 use crate::sch::netlist::with_loaded;
 use crate::sim::generator::SpiceGenerator;
@@ -120,10 +121,12 @@ fn parse_command(command: &str, fields: &mut Value) {
 }
 
 pub fn sim_command_form(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let command = args.text("command");
-    let loaded = loaded_schematic(engine)?;
+    command_form(&loaded_schematic(engine)?, args.text("command"))
+}
+
+pub fn command_form(loaded: &LoadedSchematic, command: &str) -> Result<Value, CommandError> {
     let (mut nets, mut sources, mut noise_sources, mut directives) = (Vec::new(), [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()], Vec::new(), String::new());
-    with_loaded(&loaded, |netlist| {
+    with_loaded(loaded, |netlist| {
         let mut exporter = SpiceExporter::new(netlist, false);
         exporter.circuit_netlist(".op", 0);
         nets = exporter.nets().iter().cloned().collect();

@@ -16,6 +16,8 @@ use crate::sch::variants::SchematicVariants;
 use crate::pcb::footprint::Footprint;
 
 mod plan;
+mod project;
+use project::{damaged_project_file, no_project};
 mod range;
 pub(super) use range::{Extremes, board_item_extremes, check_extremes};
 
@@ -47,6 +49,7 @@ pub(super) enum Picker {
     PadMaster { index: usize, other: Box<crate::pcb::pad::Pad> },
     SchVariants { other: SchematicVariants },
     BusAliases { other: Vec<crate::sch::items::BusAlias> },
+    Distances { other: Vec<super::distances::Distance> },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
     BoardMarkers { other: Vec<crate::pcb::marker::PcbMarker> },
@@ -61,7 +64,7 @@ impl Picker {
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
-            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::BoardMarkers { .. } | Picker::BoardPlan { .. } => Some(DocId::Board),
+            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::Distances { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::BoardMarkers { .. } | Picker::BoardPlan { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } | Picker::SchEmbeddedFiles { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
@@ -123,6 +126,7 @@ impl Picker {
             }
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BusAliases { other } => Picker::BusAliases { other: design.swap_bus_aliases(other) },
+            Picker::Distances { other } => Picker::Distances { other: std::mem::replace(&mut design.distances, other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::BoardEmbeddedFiles { other } => Picker::BoardEmbeddedFiles { other: design.swap_board_embedded_files(other) },
             Picker::BoardMarkers { other } => Picker::BoardMarkers { other: design.swap_board_markers(other) },
@@ -597,6 +601,11 @@ impl<'a> Commit<'a> {
         }
     }
 
+    pub(super) fn set_distances(&mut self, distances: Vec<super::distances::Distance>) {
+        let other = std::mem::replace(&mut self.design.distances, distances);
+        self.pickers.push(Picker::Distances { other });
+    }
+
     pub fn set_board_variants(&mut self, variants: Vec<BoardVariant>, current: String) {
         let board = self.design.pcb();
         if variants != board.variants || current != board.current_variant {
@@ -798,19 +807,6 @@ impl<'a> Commit<'a> {
     }
 }
 
-fn damaged_project_file(design: &Design) -> Option<std::path::PathBuf> {
-    let root = design.board.as_ref().map(|(path, _)| path.clone()).or_else(|| design.schematic.as_ref().map(|schematic| schematic.screens[schematic.top_levels[0].screen].file.clone()))?;
-    let file = root.with_extension("kicad_pro");
-    file.is_file().then_some(file)
-}
-
-fn no_project(damaged: Option<std::path::PathBuf>) -> CommandError {
-    match damaged {
-        Some(file) => CommandError::Refused(format!("the design's project file {} could not be read, so it has no project settings", file.display())),
-        None => CommandError::Refused("the design has no project file (.kicad_pro), so it has no project settings".to_string()),
-    }
-}
-
 struct Before {
     kind: &'static str,
     lib: Option<String>,
@@ -945,6 +941,7 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     }
     for picker in pickers {
         let (doc, id) = match picker {
+            Picker::Distances { .. } => (DocId::Board, "distances"),
             Picker::BoardVariants { .. } => (DocId::Board, "variants"),
             Picker::BoardPlan { .. } => (DocId::Board, "plan"),
             Picker::BoardEmbeddedFiles { .. } => (DocId::Board, "embedded_files"),

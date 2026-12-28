@@ -58,7 +58,7 @@ impl Datasheets {
 }
 
 pub(in crate::shell) fn open(s: &mut State) {
-    if s.agent_bar.running.is_none() {
+    if !s.agent_bar.busy() {
         s.agent_bar.scan();
     }
     show(s);
@@ -388,7 +388,7 @@ fn stored(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let button = Button::new("Clear datasheets")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .disabled(s.agent_bar.running.is_some())
+        .disabled(s.agent_bar.busy())
         .on_press(clear)
         .build(k)
         .key("datasheet-clear");
@@ -396,8 +396,8 @@ fn stored(s: &State, k: &Kit, c: &Colors) -> Option<El> {
 }
 
 fn last_turn(s: &State) -> Option<(&Outcome, &str)> {
-    let turn = s.agent_bar.conversation.turns.iter().rev().find(|turn| turn.prompt == ASKED)?;
-    let ended = turn.outcome == Outcome::Running && s.agent_bar.running.is_none();
+    let turn = s.agent_bar.history.active.turns.iter().rev().find(|turn| turn.prompt == ASKED)?;
+    let ended = turn.outcome == Outcome::Running && !s.agent_bar.busy();
     Some((if ended { &Outcome::Stopped } else { &turn.outcome }, turn.reply.as_str()))
 }
 
@@ -451,7 +451,7 @@ fn footer(s: &State, k: &Kit, c: &Colors) -> El {
     }
     let why = if s.engine.is_none() {
         Some("Open a project first.")
-    } else if s.agent_bar.running.is_some() {
+    } else if s.agent_bar.busy() {
         Some("The agent is busy with something else. Stop it or wait.")
     } else {
         None

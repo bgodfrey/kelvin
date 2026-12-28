@@ -1,0 +1,1 @@
+Saved from partreel.com on 2026-12-27. `cern_ne555d` comes from the CERN KiCad library (CERN-OHL-P-2.0, (c) CERN), imported by PartReel. `parts.json` is the registry index cut to five parts. The STEP file is a stub.

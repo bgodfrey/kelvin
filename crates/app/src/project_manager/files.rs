@@ -162,7 +162,7 @@ pub fn open_in_system(target: &std::ffi::OsStr) -> bool {
 }
 
 pub fn launch(path: &Path) {
-    if rune::is_headless() {
+    if rune::is_headless() || cfg!(test) {
         return;
     }
     open_in_system(path.as_os_str());

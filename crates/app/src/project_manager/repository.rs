@@ -223,7 +223,7 @@ pub fn take(s: &mut State) -> bool {
 }
 
 fn input(edit: &TextEdit, key: &str, label: &str, placeholder: &str, c: &Colors) -> El {
-    text_input(edit, ty::BODY).color(c.ink).key(key).label(label).single_line().grow(1.0).shrink().min_w(0.0).placeholder(placeholder, c.ink_muted).caret(c.accent, c.accent_wash)
+    text_input(edit, ty::BODY).color(c.ink).key(key).label(label).single_line().grow(1.0).shrink().min_w(0.0).placeholder(placeholder, c.ink_muted).caret(c.accent, c.text_selection)
 }
 
 fn sign_in(s: &State, c: &Colors) -> El {

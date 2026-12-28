@@ -75,6 +75,12 @@ impl AltiumPcb<'_> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = APolygon6::read(reader, &mut self.log)?;
             self.drain_log();
+            self.apply_polygon6(&elem)?;
+        }
+        reader.expect_fully_parsed("Polygons6")
+    }
+
+    pub(super) fn apply_polygon6(&mut self, elem: &APolygon6) -> Result<(), IoError> {
             if elem.discarded_vertices > 0 {
                 let layer_name = self.board.layer_name(self.get_kicad_layer(elem.layer));
                 self.report(
@@ -88,7 +94,7 @@ impl AltiumPcb<'_> {
             let linechain = shape_line_chain_from_altium_vertices(&elem.vertices);
             if linechain.point_count() < 3 {
                 self.polygons.push(None);
-                continue;
+                return Ok(());
             }
             let mut outline = ShapePolySet::from_outline(&linechain);
             if elem.hatchstyle != AltiumPolygonHatchstyle::Solid {
@@ -98,7 +104,7 @@ impl AltiumPcb<'_> {
                 self.report(format!("Polygon outline count is {}, expected 1.", outline.outline_count()), Severity::Error);
             }
             if outline.outline_count() == 0 {
-                continue;
+                return Ok(());
             }
             let mut zone = Zone::new();
             self.helper_set_zone_layers(&mut zone, elem.layer);
@@ -168,8 +174,7 @@ impl AltiumPcb<'_> {
             }
             self.polygons.push(Some(index));
             self.board.zones.push(zone.into());
-        }
-        reader.expect_fully_parsed("Polygons6")
+            Ok(())
     }
 
     pub(super) fn parse_shape_based_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
@@ -177,6 +182,13 @@ impl AltiumPcb<'_> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ARegion6::read(reader, true, &mut self.log)?;
             self.drain_log();
+            self.apply_shape_region6(&elem, primitive_index)?;
+            primitive_index += 1;
+        }
+        reader.expect_fully_parsed("ShapeBasedRegions6")
+    }
+
+    pub(super) fn apply_shape_region6(&mut self, elem: &ARegion6, primitive_index: i32) -> Result<(), IoError> {
             if elem.component == ALTIUM_COMPONENT_NONE || elem.kind == AltiumRegionKind::BoardCutout {
                 self.convert_shape_based_regions6_to_board_item(&elem, primitive_index)?;
             } else if elem.kind == AltiumRegionKind::Copper
@@ -199,9 +211,7 @@ impl AltiumPcb<'_> {
                 let footprint = self.helper_get_footprint(elem.component)?;
                 self.convert_shape_based_regions6_to_footprint_item(footprint, &elem, primitive_index)?;
             }
-            primitive_index += 1;
-        }
-        reader.expect_fully_parsed("ShapeBasedRegions6")
+            Ok(())
     }
 
     fn region_keepout_zone(&mut self, elem: &ARegion6) -> Option<Zone> {
@@ -435,8 +445,14 @@ impl AltiumPcb<'_> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ARegion6::read(reader, false, &mut self.log)?;
             self.drain_log();
+            self.apply_region6(&elem)?;
+        }
+        reader.expect_fully_parsed("Regions6")
+    }
+
+    pub(super) fn apply_region6(&mut self, elem: &ARegion6) -> Result<(), IoError> {
             if elem.polygon == ALTIUM_POLYGON_NONE {
-                continue;
+                return Ok(());
             }
             if self.polygons.len() <= elem.polygon as usize {
                 return Err(IoError::new(format!(
@@ -445,17 +461,19 @@ impl AltiumPcb<'_> {
                     self.polygons.len()
                 )));
             }
-            let Some(zone) = self.polygons[elem.polygon as usize] else { continue };
+            let Some(zone) = self.polygons[elem.polygon as usize] else { return Ok(()) };
             let klayer = self.get_kicad_layer(elem.layer);
             if klayer == UNDEFINED_LAYER {
-                continue;
+                return Ok(());
             }
             let closed_chain = |vertices: &[AltiumVertice]| {
                 let mut chain = ShapeLineChain::new();
                 for vertex in vertices {
                     chain.append(vertex.position, false);
                 }
-                chain.append(vertices[0].position, false);
+                if let Some(first) = vertices.first() {
+                    chain.append(first.position, false);
+                }
                 chain.set_closed(true);
                 chain
             };
@@ -470,8 +488,7 @@ impl AltiumPcb<'_> {
             fill.fracture(true);
             self.polygon_fills.insert((zone, klayer), fill);
             self.board.zones[zone].is_filled = true;
-        }
-        reader.expect_fully_parsed("Regions6")
+            Ok(())
     }
 }
 

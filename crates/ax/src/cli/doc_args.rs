@@ -107,6 +107,12 @@ fn kelvin_arguments(name: &str) -> Vec<Arg> {
             Arg::string(&["-o", "--output"], "", "OUTPUT_FILE", "Output file, else standard output"),
             Arg::int(&["--timeout"], 600, "SECONDS", "Seconds to wait for ngspice"),
         ],
+        "circuit-json" => vec![
+            Arg::positional("command", "import|export", "Circuit JSON to a KiCad board, or a board to Circuit JSON"),
+            Arg::positional("source", "SOURCE", "The .circuit.json file or the .kicad_pcb"),
+            Arg::string(&["--to"], "", "DEST", "Destination, which must not exist. Default: beside SOURCE"),
+            Arg::flag(&["--json"], "Print the destination and the full list of what was not carried as JSON"),
+        ],
         "fab check" => vec![
             Arg::positional("project", "PROJECT", "Project folder, .kicad_pro or .kicad_pcb"),
             Arg::positional("folder", "FOLDER", "Fab folder, relative to the project folder"),

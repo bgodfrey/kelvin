@@ -885,7 +885,7 @@ impl Row {
             Row::Adapter => Some("Graphics adapter"),
             Row::Appearance => Some("Appearance"),
             Row::PointerHints => Some("Show hints beside the pointer"),
-            Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
+            Row::KelvinUpdates => Some("Check for Kelvin updates"),
             Row::KelvinInstall => Some("Install Kelvin updates automatically"),
             Row::KelvinUsage => Some("Share anonymous usage data"),
             Row::KelvinImprove => Some("Help improve Kelvin"),

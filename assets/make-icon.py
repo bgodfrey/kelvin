@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Builds assets/icon.svg and assets/Kelvin.icns: the k of the Kelvin wordmark, ink on a porcelain tile.
+"""Builds the app icon, the k of the Kelvin wordmark, ink on a porcelain tile: assets/icon.svg,
+assets/Kelvin.ico, assets/Kelvin.res (the same images as a resource for the Windows linker) and,
+on macOS, assets/Kelvin.icns.
 
-Run from the repository root on macOS: python3 assets/make-icon.py
-Needs Pillow, numpy and iconutil. The k comes from the traced wordmark in
+Run from the repository root: python3 assets/make-icon.py
+Needs Pillow and numpy, and iconutil for the .icns. The k comes from the traced wordmark in
 crates/app/src/project_manager/wordmark.rs, so the icon follows the wordmark.
 """
+import io
 import math
 import re
+import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -25,6 +30,8 @@ GLYPH_SHIFT = (-0.012, 0.004)
 K_RIGHT_EDGE = 240.0
 SHADOW = dict(rise=12, blur=14, alpha=0.26, colour=(40, 32, 22))
 RIM_ALPHA = 0.12
+WINDOWS_SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+RT_ICON, RT_GROUP_ICON = 3, 14
 
 
 def oklch(l, c, h):
@@ -91,7 +98,7 @@ def placement(subpaths):
     return scale, dx, dy
 
 
-def raster(subpaths):
+def raster(subpaths, shadow_alpha=SHADOW["alpha"]):
     side = CANVAS * SUPER
     mid = side / 2
     mask = lambda points: (lambda m: (ImageDraw.Draw(m).polygon(points, fill=255), m)[1])(Image.new("L", (side, side), 0))
@@ -100,7 +107,7 @@ def raster(subpaths):
     out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     shadow = Image.new("L", (side, side), 0)
     shadow.paste(tile, (0, SHADOW["rise"] * SUPER))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(SHADOW["blur"] * SUPER)).point(lambda v: int(v * SHADOW["alpha"]))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(SHADOW["blur"] * SUPER)).point(lambda v: int(v * shadow_alpha))
     out = Image.composite(Image.new("RGBA", (side, side), SHADOW["colour"] + (255,)), out, shadow)
     edge = (side - TILE * SUPER) / 2 / side
     t = np.clip((np.linspace(0, 1, side)[:, None] - edge) / (1 - 2 * edge), 0, 1) ** 1.15
@@ -140,9 +147,42 @@ def svg(subpaths):
 """
 
 
+def windows_image(tile, size):
+    single = io.BytesIO()
+    png = size > 128
+    tile.resize((size, size), Image.LANCZOS).save(single, "ICO", sizes=[(size, size)], bitmap_format="png" if png else "bmp")
+    mask = b"" if png else bytes((size + 31) // 32 * 4 * size)  # Pillow leaves out the mask that the ICO format requires
+    return single.getvalue()[22:] + mask
+
+
+def resource(kind, name, flags, data):
+    header = struct.pack("<IIHHHHIHHII", len(data), 32, 0xFFFF, kind, 0xFFFF, name, 0, flags, 0x409 if kind else 0, 0, 0)
+    return header + data + b"\0" * (-len(data) % 4)
+
+
+def windows_icon(tile):
+    images = [windows_image(tile, size) for size in WINDOWS_SIZES]
+    count = struct.pack("<HHH", 0, 1, len(images))
+    ico = group = count
+    offset = len(count) + 16 * len(images)
+    for name, (size, image) in enumerate(zip(WINDOWS_SIZES, images), 1):
+        entry = struct.pack("<BBBBHHI", size % 256, size % 256, 0, 0, 1, 32, len(image))
+        ico += entry + struct.pack("<I", offset)
+        group += entry + struct.pack("<H", name)
+        offset += len(image)
+    res = resource(0, 0, 0, b"") + b"".join(resource(RT_ICON, name, 0x1010, image) for name, image in enumerate(images, 1))
+    return ico + b"".join(images), res + resource(RT_GROUP_ICON, 1, 0x1030, group)
+
+
 def main():
     subpaths = k_subpaths()
-    (ROOT / "assets/icon.svg").write_text(svg(subpaths))
+    (ROOT / "assets/icon.svg").write_text(svg(subpaths), newline="\n")
+    edge = (CANVAS - TILE) // 2
+    ico, res = windows_icon(raster(subpaths, 0).crop((edge, edge, CANVAS - edge, CANVAS - edge)))
+    (ROOT / "assets/Kelvin.ico").write_bytes(ico)
+    (ROOT / "assets/Kelvin.res").write_bytes(res)
+    if sys.platform != "darwin":
+        return
     master = raster(subpaths)
     with tempfile.TemporaryDirectory() as scratch:
         iconset = Path(scratch) / "Kelvin.iconset"

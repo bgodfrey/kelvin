@@ -54,7 +54,7 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
     let name = draft.map_or(name.as_str(), |edit| edit.text.as_str());
     let title = if let Some(edit) = draft.filter(|_| selected) {
         rune::text_input(edit, ty::LABEL).key(format!("zone-name-{index}")).label("Zone name")
-            .single_line().placeholder("Unnamed zone", c.ink_muted).color(c.ink).caret(c.accent, c.accent_wash)
+            .single_line().placeholder("Unnamed zone", c.ink_muted).color(c.ink).caret(c.accent, c.text_selection)
             .fill(c.hover).radius(radius::ROW).px(crate::theme::space::ROW_PAD).h(crate::theme::space::FIELD_H).min_w(0.0).grow(1.0)
             .on_edit(move |s: &mut State| match s.palette.form.as_mut().and_then(|form| form.zone_names.get_mut(&index)) {
                 Some((_, edit)) => edit,

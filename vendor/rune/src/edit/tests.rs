@@ -1025,3 +1025,12 @@ fn assert_invariants(e: &TextEdit, ctx: &str) {
 
 
 include!("rich_tests.rs");
+
+#[test]
+fn copy_and_cut_with_nothing_selected_leave_the_clipboard_alone() {
+    let mut e = TextEdit::new("abc");
+    for command in ['c', 'x'] {
+        assert_eq!(e.key(&k(Key::Command(command)), None).copy, None);
+        assert_eq!(e.text, "abc");
+    }
+}

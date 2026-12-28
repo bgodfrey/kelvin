@@ -6,7 +6,7 @@ use rune::{AppHandle, Key, KeyEvent, Tx};
 
 use super::keymap::Action;
 use super::open::Opening;
-use super::{State, bell, confirm, modal_open, palette, plot};
+use super::{State, View, bell, confirm, modal_open, palette, plot};
 use crate::project_manager::jobset;
 use crate::shell::feedback::Kind;
 
@@ -49,8 +49,21 @@ fn a_command_is_not_done(s: &State) -> bool {
     super::holds(s) || super::holds_input(s)
 }
 
+impl State {
+    fn commit_footprint_text_to_leave(&mut self) -> bool {
+        if self.commit_footprint_text() {
+            return true;
+        }
+        if self.ui.view != View::Footprint && self.footprint_editor.draft.as_ref().is_some_and(|draft| draft.refused()) {
+            self.show_footprint_editor();
+            self.show_refused_footprint_text();
+        }
+        false
+    }
+}
+
 pub fn holds(s: &State) -> bool {
-    s.tour_holds() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -174,12 +187,24 @@ fn ask_about_dialog_edits(s: &mut State) -> Option<&'static str> {
 }
 
 fn ask(s: &mut State) {
+    if s.order.sending() {
+        s.say(Kind::Refusal { near: None }, "Still sending to PCBWay", "Wait for the upload to finish, then quit again.");
+        return;
+    }
     s.tour_give_up();
     if a_command_is_not_done(s) {
         s.leaving.after_command = true;
         return;
     }
     if s.confirm.is_open() {
+        return;
+    }
+    if !s.commit_footprint_text_to_leave() {
+        bell::ring();
+        return;
+    }
+    if a_command_is_not_done(s) {
+        s.leaving.after_command = true;
         return;
     }
     if let Some((title, detail)) = close_settings_dialogs(s) {
@@ -304,6 +329,9 @@ impl State {
             return;
         }
         self.finish_saving();
+        if !self.commit_footprint_text_to_leave() {
+            return;
+        }
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
             return self.can_close_symbol_from_schematic(move |s| s.ask_to_save(doing, save, leave));
         }

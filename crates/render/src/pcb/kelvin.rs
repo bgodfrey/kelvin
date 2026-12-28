@@ -78,6 +78,7 @@ pub fn theme() -> HashMap<i32, Color4d> {
         theme.insert(l, board_layer(l));
     }
     theme.insert(LAYER_PCB_BACKGROUND, ground());
+    theme.insert(LAYER_CURSOR, oklch(0.935, 0.006, HUE));
     theme.insert(LAYER_DRC_ERROR, oklch(0.7, 0.16, 22.0));
     theme.insert(LAYER_DRC_WARNING, oklch(0.82, 0.13, 82.0));
     theme.insert(LAYER_PAD_PLATEDHOLES, oklch(0.17, 0.012, HUE));
@@ -139,6 +140,7 @@ pub fn porcelain_theme() -> HashMap<i32, Color4d> {
     }
     let ink = |alpha: f64| oklcha(0.26, 0.008, PORCELAIN_HUE, alpha);
     theme.insert(LAYER_PCB_BACKGROUND, porcelain_ground());
+    theme.insert(LAYER_CURSOR, oklch(0.215, 0.006, PORCELAIN_HUE));
     theme.insert(LAYER_PAD_PLATEDHOLES, porcelain_ground());
     theme.insert(LAYER_VIA_HOLES, porcelain_ground());
     theme.insert(LAYER_VIA_HOLEWALLS, oklch(0.5, 0.008, PORCELAIN_HUE));

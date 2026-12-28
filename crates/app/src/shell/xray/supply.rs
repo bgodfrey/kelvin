@@ -195,7 +195,7 @@ pub(super) fn add_loads(board: &Board, setup: &mut Setup) {
             }
             let amps = GUESSED_AMPS / pins.len() as f64;
             let reason = format!("no current is stated on {net}");
-            setup.loads.extend(pins.into_iter().map(|pin| Load { pin, amps, guessed: Some(reason.clone()), source: String::new() }));
+            setup.loads.extend(pins.into_iter().map(|pin| Load { pin, amps, peak_amps: None, guessed: Some(reason.clone()), source: String::new() }));
         }
     }
 }

@@ -77,6 +77,7 @@ pub struct Preferences {
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
     pub hints_on: bool,
+    pub outside_review: crate::shell::model::AgentMode,
     pub can_remove_import: bool,
     pub updates: bool,
     pub updates_before: bool,
@@ -619,6 +620,7 @@ impl State {
             installs, installs_before: installs,
             usage, usage_before: usage,
             hints_on: self.ui.hints_on,
+            outside_review: self.ui.outside_review,
             can_remove_import: !session_only() && user_settings_dir().is_some_and(|dir| dir.join("carry-over.json").is_file()),
             updates_before: updates,
             stock_models: kelvin_engine::pcb::model3d::stock::cache_dir().map_or(0, |dir| kelvin_engine::pcb::model3d::stock::cache_size(&dir)),
@@ -918,9 +920,7 @@ impl State {
                 preferences.habits.save(&dir);
             }
         }
-        if failures.is_empty() && let Some(dir) = dir && self.ui.hints_on != preferences.hints_on
-            && let Err(error) = crate::ledger::save_hints(dir, preferences.hints_on)
-        {
+        if failures.is_empty() && let Err(error) = self.save_ledger_preferences(&preferences, dir) {
             failures.push(error);
         }
         if let Some(first) = failures.first() {
@@ -946,6 +946,7 @@ impl State {
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
         self.ui.hints_on = preferences.hints_on;
+        self.set_outside_review_mode(preferences.outside_review);
         if preferences.work_like.is_none() {
             self.ui.habits = preferences.habits;
             self.apply_habits();

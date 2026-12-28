@@ -48,7 +48,7 @@ fn join_destination(root: &Path, relative: &str) -> PathBuf {
     relative.split(['/', '\\']).filter(|part| !part.is_empty()).fold(root.to_path_buf(), |path, part| path.join(part))
 }
 
-fn resolve_autosave_destination(root: &Path, relative: &str, location: BackupLocation) -> PathBuf {
+pub(super) fn resolve_autosave_destination(root: &Path, relative: &str, location: BackupLocation) -> PathBuf {
     let path = join_destination(root, relative);
     match location {
         BackupLocation::ProjectDir => {
@@ -75,6 +75,19 @@ fn files_content_equal(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+fn newer(copy: &Path, source: &Path) -> bool {
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    match (modified(source), modified(copy)) {
+        (None, Some(_)) => true,
+        (Some(saved), Some(draft)) => draft > saved,
+        _ => false,
+    }
+}
+
+pub(super) fn newer_or_equal(copy: &Path, source: &Path) -> bool {
+    newer(copy, source) || files_content_equal(copy, source)
 }
 
 fn payload(entry: &HistoryFileData) -> Option<Vec<u8>> {
@@ -397,21 +410,33 @@ impl HistoryManager {
             return false;
         }
         self.prune_expired_savers();
-        let mut any_written = false;
+        let mut pending = BTreeMap::new();
         for entry in self.collect() {
             if invalid_path(&entry.relative_path) {
-                continue;
+                return false;
             }
             let destination = resolve_autosave_destination(&root, &entry.relative_path, location);
-            if destination.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_err()) {
-                continue;
-            }
-            let Some(bytes) = payload(&entry) else { continue };
-            if crate::atomic_file::write(&destination, bytes.as_ref()).is_ok() {
-                any_written = true;
+            let Some(bytes) = payload(&entry) else { return false };
+            pending.insert(destination, bytes);
+        }
+        if pending.is_empty() {
+            return false;
+        }
+        let boards: Vec<_> = pending.keys().filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))).cloned().collect();
+        for board in boards {
+            let Some(file) = crate::core::distances::sidecar(&board) else { return false };
+            if let Some(locks) = pending.remove(&file) {
+                if crate::core::distances::autosave(&board, &pending.remove(&board).unwrap(), &file, &locks).is_err() {
+                    return false;
+                }
+            } else if file.exists() {
+                return false;
             }
         }
-        any_written
+        pending.into_iter().all(|(destination, bytes)| {
+            destination.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
+                && crate::atomic_file::write(&destination, &bytes).is_ok()
+        })
     }
 
     pub(super) fn autosave_pairs(&self) -> Vec<(PathBuf, PathBuf)> {
@@ -430,12 +455,14 @@ impl HistoryManager {
                 if !extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(&extension)) {
                     return false;
                 }
-                let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
-                match (modified(source), modified(autosave)) {
-                    (None, _) => true,
-                    (Some(source_time), Some(autosave_time)) => autosave_time > source_time && !files_content_equal(autosave, source),
-                    (Some(_), None) => false,
+                if newer(autosave, source) && !files_content_equal(autosave, source) {
+                    return true;
                 }
+                if extension.eq_ignore_ascii_case("kicad_pcb")
+                    && let (Some(copy), Some(file)) = (crate::core::distances::sidecar(autosave), crate::core::distances::sidecar(source)) {
+                    return newer(&copy, &file) && !files_content_equal(&copy, &file) && files_content_equal(autosave, source);
+                }
+                false
             })
             .collect()
     }

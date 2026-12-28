@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kelvin_engine::xray::{Path as Route, PieceKind, PinRole, Report};
 use rune::{Cursor, El, col, el, row, text};
 use rune_kit::{Kit, SegmentedControl};
@@ -6,6 +8,7 @@ use super::super::State;
 use super::super::chrome::{Cut, cut};
 use super::super::datasheet::Document;
 use super::answers::{amps_of, current_given};
+use super::emc;
 use super::heat;
 use super::numbers::{LIMIT, percent_of, too_little};
 use super::paint::ramp_at;
@@ -256,6 +259,9 @@ fn details(s: &State, k: &Kit, c: &Colors, base: &Base, index: usize, route: &Ro
         let asked = if given { format!("Change the current of {} (now {})", route.part, current(amps_of(&base.setup, route))) } else { format!("How much current does {} draw from {}?", route.part, short_net(&route.net)) };
         body = body.child(question(s, k, c, asked, format!("amps-{index}"), format!("amps-source-{index}"), "", "mA", move |s| s.answer_current(index)));
     }
+    if given {
+        body = body.child(peak_details(s, k, c, base, index, route));
+    }
     if let Some(url) = datasheet_of(s, &route.part) {
         body = body.child(row().child(plain_button(k, "xray-datasheet", "Open datasheet", move |s| open_web(s, url.clone()))));
     }
@@ -270,6 +276,42 @@ fn details(s: &State, k: &Kit, c: &Colors, base: &Base, index: usize, route: &Ro
         body = body.child(text(refused).font(ty::LABEL).color(c.error).wrap().role("alert"));
     }
     body
+}
+
+fn peak_drop(base: &Base, route: &Route) -> Option<f64> {
+    let peak = base.report.peak.as_ref()?;
+    peak.pins.iter().filter(|pin| route.pins.contains(&pin.pin)).filter_map(|pin| pin.drop).map(f64::abs).reduce(f64::max)
+}
+
+fn has_peak(base: &Base, route: &Route) -> Option<f64> {
+    let loads = base.setup.loads.iter().filter(|load| route.pins.contains(&load.pin));
+    loads.clone().any(|load| load.peak_amps.is_some()).then(|| loads.map(|load| load.peak_amps.unwrap_or(load.amps)).sum())
+}
+
+fn peak_verdict(base: &Base) -> Option<String> {
+    base.report.peak.as_ref().filter(|_| base.report.measured)?;
+    let short: BTreeSet<&str> = base.report.paths.iter().filter(|path| peak_drop(base, path).is_some_and(|drop| too_little(drop, base.volts_of(&path.net)))).map(|path| path.part.as_str()).collect();
+    let limit = rounded(LIMIT * 100.0, 0);
+    Some(match short.iter().next() {
+        None => format!("With every peak at once, each part still loses an estimated less than {limit} %."),
+        Some(first) if short.len() == 1 => format!("With every peak at once, {first} loses an estimated more than {limit} %."),
+        Some(first) => format!("With every peak at once, {first} and {} more lose an estimated {limit} % or more.", short.len() - 1),
+    })
+}
+
+fn peak_details(s: &State, k: &Kit, c: &Colors, base: &Base, index: usize, route: &Route) -> El {
+    let mut body = col().key("xray-peak").gap(step::S2);
+    let given = has_peak(base, route);
+    if let (Some(amps), Some(drop)) = (given, peak_drop(base, route)) {
+        let percent = rounded(percent_of(drop, base.volts_of(&route.net)), 1);
+        let said = format!("Estimate: at its {} peak, with every other peak at the same instant, {} loses about {}, {percent} % of its supply. Copper resistance only: capacitors and inductance are not modelled.", current(amps), route.part, Unit::Millivolts.say(drop * 1e3));
+        body = body.child(line(said, c));
+    }
+    let asked = match given {
+        Some(amps) => format!("Change the peak current of {} (now {})", route.part, current(amps)),
+        None => format!("Does {} draw bursts? Its peak current", route.part),
+    };
+    body.child(question(s, k, c, asked, format!("peak-{index}"), format!("peak-source-{index}"), "", "mA", move |s| s.answer_peak(index)))
 }
 
 fn part_row(s: &State, c: &Colors, base: &Base, index: usize, route: &Route) -> El {
@@ -316,7 +358,7 @@ pub(super) fn legend(s: &State, c: &Colors) -> Option<El> {
     }
     let ramp = c.appearance.ramp();
     let (caption, low, middle, high) = match picture.unit {
-        Unit::Celsius => ("Temperature of the board".to_string(), "25 \u{b0}C", "", "100 \u{b0}C or more"),
+        Unit::Celsius => ("Estimated temperature of the board".to_string(), "25 \u{b0}C", "", "100 \u{b0}C or more"),
         Unit::Millivolts if s.xray.measured() => ("Voltage lost on the way, as a share of the supply".to_string(), "0", "2.5 %", "5 % or more"),
         Unit::Millivolts => {
             let route = s.xray.route()?;
@@ -415,7 +457,8 @@ pub(super) fn results(s: &State, k: &Kit, c: &Colors) -> El {
     let report = &base.report;
     if report.paths.is_empty() {
         let found = "X-ray found a supply but nothing that takes current from it, so there is no path to show.".to_string();
-        return message(k, c, "No part draws current", report.incomplete.as_ref().map_or_else(|| found.clone(), |incomplete| format!("{found} {incomplete}")), None);
+        let said = message(k, c, "No part draws current", report.incomplete.as_ref().map_or_else(|| found.clone(), |incomplete| format!("{found} {incomplete}")), None);
+        return col().child(said).child(emc::section(s, k, c));
     }
     let mut head = col().gap(step::S3).px(step::S4).py(step::S3).children(notices(s, k, c));
     let heat_shown = report.measured && s.xray.heat;
@@ -434,6 +477,7 @@ pub(super) fn results(s: &State, k: &Kit, c: &Colors) -> El {
             }
         }
         body = body.children(reasons.into_iter().filter(|reason| !reason.is_empty()).map(|reason| line(reason, c)));
+        body = body.children(peak_verdict(base).map(|said| line(said, c)));
         if report.measured {
             body = body.child(row().child(plain_button(k, "xray-show-worst", &show_label(base, first), move |s| show_biggest(s, first))));
         }
@@ -452,7 +496,7 @@ pub(super) fn results(s: &State, k: &Kit, c: &Colors) -> El {
     }
     head = head.children(legend(s, c));
     if heat_shown {
-        return col().child(head).child(heat::rows(c, base)).child(supplies(k, c, base).px(step::S4).py(step::S3));
+        return col().child(head).child(heat::rows(s, k, c, base)).child(heat::cooling(s, k, c, base)).child(emc::section(s, k, c)).child(supplies(k, c, base).px(step::S4).py(step::S3));
     }
     if s.xray.chip_job.is_some() {
         head = head.child(state_line(c, hollow(c), "Working out this path\u{2026}"));
@@ -479,5 +523,5 @@ pub(super) fn results(s: &State, k: &Kit, c: &Colors) -> El {
         }
     }
     let foot = line("Counts the copper from each supply to each part, not the way back through ground.".to_string(), c).px(step::S4).py(step::S3);
-    col().child(head).child(title).child(rows).child(supplies(k, c, base).px(step::S4).pt(step::S3)).child(foot)
+    col().child(head).child(title).child(rows).child(emc::section(s, k, c)).child(supplies(k, c, base).px(step::S4).pt(step::S3)).child(foot)
 }

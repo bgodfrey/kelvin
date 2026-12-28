@@ -136,7 +136,7 @@
           }
           rows.push((row = old ?? {}));
         }
-        for (const [nm, mm] of CLASS_MM) if (mm in change) delete row[nm];
+        for (const [nm, mm] of CLASS_MM) if (mm in change || `${nm}_mm` in change) delete row[nm];
         Object.assign(row, change);
       }
       if (keep) {

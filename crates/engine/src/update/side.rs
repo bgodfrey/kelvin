@@ -67,7 +67,7 @@ fn private(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-const STAGED_FROM: &str = "staged-from";
+pub(super) const STAGED_FROM: &str = "staged-from";
 
 pub(super) fn staged(folder: &Path, expected: &str, version: &str) -> bool {
     let unit = folder.join("unit");

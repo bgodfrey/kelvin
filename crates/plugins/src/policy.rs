@@ -89,7 +89,7 @@ impl Level {
         if self >= Level::All {
             list.extend([Network, ProgramsOpen]);
         }
-        Permissions { list, level: Some(self) }
+        Permissions { list, level: Some(self), task: None, task_output: None }
     }
 
     pub fn require(self, needed: Level, target: &str) -> Result<(), Failure> {
@@ -111,10 +111,83 @@ impl Level {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    Read,
+    Brief,
+    Schematic,
+    Parts,
+    Layout,
+    Case,
+    Firmware,
+    Design,
+    Whole,
+}
+
+impl Job {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Brief => "brief",
+            Self::Schematic => "schematic",
+            Self::Parts => "parts",
+            Self::Layout => "layout",
+            Self::Case => "case",
+            Self::Firmware => "firmware",
+            Self::Design => "design",
+            Self::Whole => "whole",
+        }
+    }
+
+    pub fn parse(word: &str) -> Result<Self, String> {
+        Self::deserialize(Value::String(word.to_owned())).map_err(|error| format!("invalid job: {error}"))
+    }
+
+    pub fn narrow(self, helper: Self) -> Self {
+        match (self, helper) {
+            (Self::Whole, _) => helper,
+            (_, Self::Whole) => self,
+            (Self::Design, Self::Schematic | Self::Layout) => helper,
+            (Self::Schematic | Self::Layout, Self::Design) => self,
+            _ if self == helper => self,
+            _ => Self::Read,
+        }
+    }
+
+    pub fn folder(self) -> Option<&'static str> {
+        match self {
+            Self::Parts => Some(".kelvin/parts"),
+            Self::Brief | Self::Whole => Some(".kelvin/brief"),
+            Self::Case => Some("case"),
+            Self::Firmware => Some("firmware"),
+            _ => None,
+        }
+    }
+
+    pub fn allows_document(self, doc: kelvin_engine::core::DocId) -> bool {
+        use kelvin_engine::core::DocId;
+        match doc {
+            DocId::Board => matches!(self, Self::Layout | Self::Design | Self::Whole),
+            DocId::Screen(_) => matches!(self, Self::Schematic | Self::Design | Self::Whole),
+            _ => false,
+        }
+    }
+
+    pub fn sets_project(self) -> bool {
+        matches!(self, Self::Layout | Self::Schematic | Self::Design | Self::Whole)
+    }
+
+    pub fn ceiling(self) -> Level {
+        if self == Self::Read { Level::Read } else { Level::Project }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
     User,
     Server(Level),
+    Task(Level, Job),
     Attached(Level),
 }
 
@@ -122,6 +195,7 @@ impl Caller {
     pub fn level(self) -> Level {
         match self {
             Caller::User => Level::All,
+            Caller::Task(level, job) => level.min(job.ceiling()),
             Caller::Server(level) | Caller::Attached(level) => level,
         }
     }
@@ -129,11 +203,30 @@ impl Caller {
     pub fn permissions(self) -> Permissions {
         match self {
             Caller::User => Permissions::all(),
+            Caller::Task(_, job) => {
+                let mut permissions = self.level().permissions();
+                if self.level() == Level::Design && job.sets_project() {
+                    permissions.list.push(Permission::ProjectWrite);
+                }
+                permissions.task = Some(job);
+                permissions.task_output = job.folder();
+                permissions.list.retain(|permission| match permission {
+                    Permission::BoardWrite => matches!(job, Job::Layout | Job::Design | Job::Whole),
+                    Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design | Job::Whole),
+                    Permission::ProjectWrite => job.sets_project(),
+                    Permission::FilesWrite => matches!(job, Job::Design | Job::Whole),
+                    _ => true,
+                });
+                permissions
+            }
             Caller::Server(level) | Caller::Attached(level) => level.permissions(),
         }
     }
 
     pub(crate) fn plugin_permissions(self, listed: &[Permission]) -> Permissions {
+        if matches!(self, Caller::Task(..)) {
+            return Permissions::of(listed).within(&self.permissions());
+        }
         match self.level() {
             Level::All => Permissions::of(listed),
             level => Permissions::of(listed).within(&level.permissions()),
@@ -153,6 +246,8 @@ pub fn level_for(op: &Operation, args: &Value) -> Level {
 pub struct Permissions {
     list: Vec<Permission>,
     level: Option<Level>,
+    pub(crate) task: Option<Job>,
+    pub(crate) task_output: Option<&'static str>,
 }
 
 impl Permissions {
@@ -162,7 +257,7 @@ impl Permissions {
     }
 
     pub fn of(list: &[Permission]) -> Permissions {
-        Permissions { list: list.to_vec(), level: None }
+        Permissions { list: list.to_vec(), level: None, task: None, task_output: None }
     }
 
     pub fn level(&self) -> Option<Level> {
@@ -174,7 +269,14 @@ impl Permissions {
     }
 
     pub fn within(&self, outer: &Permissions) -> Permissions {
-        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level: outer.level.or(self.level) }
+        let task = match (self.task, outer.task) {
+            (Some(inside), Some(outside)) => Some(outside.narrow(inside)),
+            _ => self.task.or(outer.task),
+        };
+        let level = self.level.into_iter().chain(outer.level).min();
+        let allowed = |scope: &Self, folder| scope.task_output == Some(folder) || scope.has(Permission::FilesWrite);
+        let task_output = task.and_then(Job::folder).filter(|folder| allowed(self, *folder) && allowed(outer, *folder));
+        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level, task, task_output }
     }
 
     pub fn has(&self, wanted: Permission) -> bool {
@@ -213,6 +315,9 @@ impl Permissions {
     }
 
     fn denied(&self, target: &str, needed: Permission) -> Failure {
+        if let Some(job) = self.task {
+            return Failure::new("permission denied", target, format!("{} job lacks {}", job.name(), needed.name()), "stay within the assigned job and level");
+        }
         let by_level = self.level.and_then(|level| {
             let lowest = Level::EVERY.into_iter().find(|lowest| lowest.permissions().has(needed))?;
             level.require(lowest, target).err()

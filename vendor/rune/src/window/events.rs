@@ -460,7 +460,7 @@ impl<S: 'static> Host<S> {
                 let phase = gesture_phase(phase);
                 match rt.pointer() {
                     // Off macOS a trackpad pinch is a Ctrl + wheel.
-                    Some((x, y)) if !cfg!(target_os = "macos") && self.mods.control_key() && rt.pinch_wheel(x, y, dy) => {}
+                    Some((x, y)) if !cfg!(target_os = "macos") && self.mods.control_key() && precise && rt.pinch_wheel(x, y, dy) => {}
                     Some((x, y)) => rt.wheel_event(crate::WheelEvent::new(dx / rt.zoom(), dy / rt.zoom()).at(x, y).mods(map_mods(self.mods))
                         .phase(phase).precise(precise)),
                     None if phase == crate::GesturePhase::Began => rt.wheel_began(),

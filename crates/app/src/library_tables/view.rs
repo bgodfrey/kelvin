@@ -134,7 +134,7 @@ fn cell(p: &LibraryTables, c: &Colors, tab: usize, row_index: usize, column: usi
             .single_line()
             .grow(1.0)
             .min_w(0.0)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(edit_access(move |s: &mut State| edit_of(s, row_index, column)))
             .on_input_change(move |s: &mut State, _| s.library_tables_select(row_index));
         row()

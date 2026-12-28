@@ -30,10 +30,10 @@ fn facts(s: &State) -> Facts {
         first_run: s.first_run.is_some(),
         proposal: s.doc.agent.proposal.is_some(),
         open: s.agent_bar.open,
-        project: s.engine.is_some() || s.first_run.is_some(),
+        project: s.engine.is_some() || s.first_run.is_some() || super::tasks::shown(s),
         loading: matches!(s.opening, Opening::Loading { .. }),
         agents: !s.agent_bar.agents.is_empty(),
-        running: s.agent_bar.running.is_some(),
+        running: s.agent_bar.busy(),
     }
 }
 

@@ -24,7 +24,7 @@ use kelvin_engine::gerber::{DrawItem, GerberImage, Shape};
 use kelvin_engine::settings::builtin_color_themes::default_theme;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
-use kelvin_engine::settings::layer_ids::{B_ADHES, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, GERBVIEW_LAYER_ID_START, IN1_CU, IN30_CU, LAYER_GERBVIEW_BACKGROUND, LAYER_NEGATIVE_OBJECTS, LAYER_VIA_HOLEWALLS};
+use kelvin_engine::settings::layer_ids::{B_ADHES, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_ADHES, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, GERBVIEW_LAYER_ID_START, IN1_CU, IN30_CU, LAYER_CURSOR, LAYER_GERBVIEW_BACKGROUND, LAYER_NEGATIVE_OBJECTS, LAYER_VIA_HOLEWALLS};
 use kelvin_render::gerber::{DisplayOptions, Gerbers, Look, Page};
 use kelvin_render::pcb::kelvin::{ground, porcelain_ground};
 use kelvin_render::{Rgb, Scene};
@@ -33,6 +33,7 @@ use rune::{FileDialogOptions, Tx};
 use super::keymap::Action;
 use super::{GERBER, State, View};
 use crate::dialogs::app_settings;
+use crate::theme::schematic::to_color4d;
 use crate::theme::{Appearance, LayerPalette};
 
 #[cfg(windows)]
@@ -159,7 +160,7 @@ pub fn is_gerber_set(paths: &[PathBuf]) -> bool {
     !paths.is_empty()
         && paths.iter().all(|p| {
             let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            !p.is_dir() && !ext.starts_with("kicad_")
+            !p.is_dir() && !ext.starts_with("kicad_") && !crate::shell::os_open::is_altium(p)
         })
 }
 
@@ -232,6 +233,9 @@ pub fn board_colors(classic: bool, palette: LayerPalette, appearance: Appearance
 
 pub fn shown_theme(classic: bool, palette: LayerPalette, appearance: Appearance, user: Option<&HashMap<i32, Color4d>>) -> HashMap<i32, Color4d> {
     let mut theme = effective_theme(classic, palette, user);
+    if (palette, classic) == (LayerPalette::Kelvin, false) {
+        theme.insert(LAYER_CURSOR, to_color4d(appearance.colors().ink));
+    }
     if (palette, classic, appearance) == (LayerPalette::Kelvin, false, Appearance::Porcelain) {
         for layer in crate::shell::layers_panel::colors::valid_gerber_layers().filter(|layer| *layer != LAYER_GERBVIEW_BACKGROUND) {
             let slot = layer - GERBVIEW_LAYER_ID_START;

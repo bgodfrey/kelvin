@@ -99,6 +99,17 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2</code></pre
 <li><code>kelvin pcb stitch BOARD --net NAME</code> places stitching vias along the board edge, along a zone outline or in a grid over the filled copper of a zone (<code>--along edge|zone|area</code>), spaced 2 mm apart by default (<code>--spacing MM</code>). Any via that would break a design rule is skipped. <code>--keep-away NET=MM</code> (repeatable) keeps the vias at least that far from the copper of a net on every layer, for example from an antenna feed.</li>
 </ul>
 <p>These commands exit with <code>1</code> without saving if Kelvin&#39;s checks hold the change back (new DRC or ERC errors, changed rules, or pads off their nets). Pass <code>--force</code> to save anyway.</p>
+<h2 id="circuit-json">Circuit JSON</h2>
+<div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin circuit-json import design.circuit.json --to board.kicad_pcb
+kelvin circuit-json export board.kicad_pcb --to design.circuit.json</code></pre></div>
+<p><a href="https://github.com/tscircuit/circuit-json" rel="noopener">Circuit JSON</a> is the interchange format of tscircuit. KiCad&#39;s files stay Kelvin&#39;s own format: these commands convert a copy and never write over an existing file.</p>
+<p>Only the board is converted, not the schematic. The two formats do not hold the same things, so each run lists what it left out, which fields it did not carry and what it approximated. Pass <code>--json</code> for the full list with the ID of each element. Read it before you rely on the result:</p>
+<ul class="dots">
+<li>Design rules, net classes, the stack-up and zone settings are not carried. Run DRC with your own rules after an import.</li>
+<li>An export keeps the filled copper of a zone, not its outline and fill rules. Fill the zones first.</li>
+<li>Arc tracks become straight segments. A pad shape that Circuit JSON lacks becomes a polygon, or is listed as not converted.</li>
+<li>Circuit JSON names copper layers up to <code>inner8</code>. Items on further layers are left out and listed.</li>
+</ul>
 <h2 id="update-kelvin">Update Kelvin</h2>
 <p><code>kelvin update [--check] [--install] [--relaunch] [--launch-arg ARG]...</code> looks for a newer release on GitHub, downloads it, checks its signature and checksum, and unpacks it next to this install.</p>
 <ul class="dots">

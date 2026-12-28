@@ -154,11 +154,11 @@ fn write_at(part: &Path, from: u64, bytes: &[u8]) -> Result<(), String> {
     file.set_len(from).and_then(|()| file.seek(SeekFrom::Start(from))).and_then(|_| file.write_all(bytes)).and_then(|()| file.flush()).map_err(|error| format!("{}: {error}", part.display()))
 }
 
-pub(super) fn download(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, pauses: &[Duration]) -> Result<(), String> {
-    download_up_to(asset, target, stop, chunk, pauses, MAX_ARCHIVE)
+pub(super) fn download(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, pauses: &[Duration], heard: &dyn Fn(u64, u64)) -> Result<(), String> {
+    download_up_to(asset, target, stop, chunk, pauses, MAX_ARCHIVE, heard)
 }
 
-fn download_up_to(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, pauses: &[Duration], max: u64) -> Result<(), String> {
+fn download_up_to(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, pauses: &[Duration], max: u64, heard: &dyn Fn(u64, u64)) -> Result<(), String> {
     let mut part_name = target.file_name().ok_or("the download has no file name")?.to_os_string();
     part_name.push(".part");
     let part = target.with_file_name(part_name);
@@ -190,6 +190,7 @@ fn download_up_to(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, p
                 write_at(&part, have, &body)?;
                 have += body.len() as u64;
                 total = Some(size);
+                heard(have, size);
             }
             Reply::Whole(body) => {
                 if body.len() as u64 > max {
@@ -297,7 +298,7 @@ pub(in crate::update) mod tests {
     }
 
     fn fetch(server: &Server, directory: &Path, stop: &AtomicBool, max: u64) -> Result<(), String> {
-        download_up_to(&asset(server), &directory.join("Kelvin-test.bin"), stop, 1_000, &[], max)
+        download_up_to(&asset(server), &directory.join("Kelvin-test.bin"), stop, 1_000, &[], max, &|_, _| {})
     }
 
     #[test]
@@ -305,7 +306,7 @@ pub(in crate::update) mod tests {
         let (directory, file) = (folder("resume"), bytes(3_200));
         let server = serve(file.clone(), false);
         std::fs::write(directory.join("Kelvin-test.bin.part"), &file[..2_000]).unwrap();
-        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[]).unwrap();
+        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[], &|_, _| {}).unwrap();
         assert_eq!(std::fs::read(directory.join("Kelvin-test.bin")).unwrap(), file);
         assert_eq!(*server.requests.lock().unwrap(), ["2000-2999", "3000-3999"]);
         let _ = std::fs::remove_dir_all(&directory);
@@ -316,7 +317,7 @@ pub(in crate::update) mod tests {
         let (directory, file) = (folder("longer"), bytes(1_500));
         let server = serve(file.clone(), false);
         std::fs::write(directory.join("Kelvin-test.bin.part"), vec![9u8; 4_000]).unwrap();
-        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[]).unwrap();
+        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[], &|_, _| {}).unwrap();
         assert_eq!(std::fs::read(directory.join("Kelvin-test.bin")).unwrap(), file);
         let _ = std::fs::remove_dir_all(&directory);
     }

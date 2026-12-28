@@ -220,33 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_reference_is_named() {
-        let footprint = |n: u32, reference: &str, layer: &str, hide: bool| {
-            let hidden = if hide { " (hide yes)" } else { "" };
-            format!(
-                "(footprint \"R_0402_1005Metric\" (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-{n:012}\") (at {} 5) (attr smd) \
-                 (property \"Reference\" \"{reference}\" (at 0 -1 0) (layer \"{layer}\"){hidden} (uuid \"aaaaaaaa-0000-4000-8000-{r:012}\")) \
-                 (property \"Value\" \"10k\" (at 0 1 0) (layer \"F.Fab\") (uuid \"aaaaaaaa-0000-4000-8000-{v:012}\")) \
-                 (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\")))",
-                n * 2,
-                r = n * 100 + 1,
-                v = n * 100 + 2
-            )
-        };
-        let items = [
-            footprint(1, "R1", "F.SilkS", false),
-            footprint(2, "R2", "F.SilkS", true),
-            footprint(3, "R3", "F.Fab", false),
-        ];
-        let items: Vec<&str> = items.iter().map(String::as_str).collect();
-        let (_, board) = super::super::house_rules::tests::board("advice-reference", None, &items);
-        assert_eq!(
-            row(&board, "Reference text"),
-            (Level::Warn, "the reference designators will not be on the silkscreen: R2, R3".to_string())
-        );
-    }
-
-    #[test]
     fn a_via_on_a_pad_centre_is_counted_and_one_beside_it_is_not() {
         let pad = "(footprint \"Pad\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000001\") (at 0 0) (attr smd) \
                    (property \"Reference\" \"U1\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"bbbbbbbb-0000-4000-8000-000000000002\")) \

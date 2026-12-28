@@ -266,7 +266,7 @@ pub fn view(s: &State) -> Option<rune::El> {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| match s.tools.rotate.as_mut() {
             Some(card) => &mut card.input,
             None => &mut s.palette.spare,

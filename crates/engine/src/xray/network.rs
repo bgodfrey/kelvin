@@ -18,7 +18,7 @@ use crate::pcb::track::BoardTrack;
 use super::{Stop, XrayError};
 use super::copper::{Barrel, barrels_of, net_copper};
 use super::mesh::{Mesh, corners_of, rounded, triangulate};
-use super::setup::{Link, MeshOptions, PinRef, Setup, Supply, is_connector};
+use super::setup::{Link, MeshOptions, PinRef, Setup, Supply, is_connector, PartThermal};
 
 mod pieces;
 mod solve;
@@ -411,6 +411,7 @@ impl Network {
     if setup.supplies.is_empty() {
         return Err(XrayError::NoSupply);
     }
+    setup.check(board).map_err(XrayError::Setup)?;
     let mut notes = Vec::new();
     let mut terminals: Vec<Found> = Vec::new();
     let mut known: BTreeMap<&PinRef, usize> = BTreeMap::new();
@@ -620,8 +621,38 @@ impl Network {
     }
 
     pub(super) fn result(&self, factored: &Factored, celsius: &Celsius) -> Result<DcResult, XrayError> {
+        self.result_of(factored, celsius, &self.loads)
+    }
+
+    pub(super) fn at_peaks(&self, factored: &Factored, celsius: &Celsius) -> Result<Option<(f64, DcResult)>, XrayError> {
+        if self.setup.loads.iter().all(|load| load.peak_amps.is_none()) {
+            return Ok(None);
+        }
+        let sum = |part: &str, peaks: bool| -> f64 {
+            let own = self.setup.loads.iter().filter(|load| load.pin.reference == part && load.amps >= 0.0);
+            own.map(|load| if peaks { load.peak_amps.unwrap_or(load.amps) } else { load.amps }).sum()
+        };
+        let loads: Vec<(usize, f64)> = self
+            .loads
+            .iter()
+            .zip(&self.setup.loads)
+            .map(|(&(terminal, amps), load)| {
+                let steady = sum(&load.pin.reference, false);
+                let peak = match load.peak_amps {
+                    Some(peak) => peak,
+                    None if amps < 0.0 && steady > 0.0 => amps * sum(&load.pin.reference, true) / steady,
+                    None => amps,
+                };
+                (terminal, peak)
+            })
+            .collect();
+        let total = loads.iter().map(|load| load.1.max(0.0)).sum();
+        Ok(Some((total, self.result_of(factored, celsius, &loads)?)))
+    }
+
+    fn result_of(&self, factored: &Factored, celsius: &Celsius, loads: &[(usize, f64)]) -> Result<DcResult, XrayError> {
     let mut notes = self.notes.clone();
-    let injected = self.injected(&self.loads);
+    let injected = self.injected(loads);
     let (volts, reference) = self.volts_of(factored, &injected, &mut notes);
     let mut flow = PerUnknown::filled(self.count, 0.0);
     for &(i, j, value) in &factored.stamps {
@@ -645,7 +676,7 @@ impl Network {
         let drop = value.zip(reference.get(&factored.component[*unknown])).map(|(value, &(low, high))| if amps < 0.0 { low - value } else { high - value });
         pins.push(PinResult { pin: pin.clone(), net: self.names[net].clone(), role, at: [at.x, at.y], volts: value, amps, drop });
     };
-    for &(terminal, amps) in &self.loads {
+    for &(terminal, amps) in loads {
         report(terminal, PinRole::Load, amps);
     }
     for entry in &self.supplies {
@@ -779,6 +810,33 @@ impl Network {
                     .filter_map(|pad| Some(PadPlace { layer: layer(pad)?, at: pad.pos, size: pad.padstack.copper_layer(layer(pad)?).shape.size }))
                     .collect();
                 (link.part.clone(), places)
+            })
+            .collect()
+    }
+
+    pub(super) fn heat_sources(&self, board: &Board, dc: &DcResult, estimate: bool) -> Vec<(String, f64, Vec<PadPlace>)> {
+        let stated: Vec<&PartThermal> = self.setup.parts.iter().filter(|thermal| thermal.watts.is_some()).collect();
+        let mut sources = if estimate { self.part_heat(dc) } else { Vec::new() };
+        sources.retain(|(part, _, _)| stated.iter().all(|thermal| &thermal.part != part));
+        for thermal in stated {
+            sources.push((thermal.part.clone(), thermal.watts.unwrap_or_default(), self.pads_of(board, &thermal.part)));
+        }
+        sources
+    }
+
+    fn pads_of(&self, board: &Board, part: &str) -> Vec<PadPlace> {
+        let layers: Vec<PcbLayerId> = self.stack.layers.keys().copied().collect();
+        board
+            .footprints
+            .iter()
+            .filter(|footprint| footprint.reference() == part)
+            .flat_map(|footprint| {
+                let layers = &layers;
+                footprint.pads.iter().filter(|pad| pad.attribute != PadAttrib::Npth).filter_map(move |pad| {
+                    let on = |layer: &PcbLayerId| pad.is_on_layer(*layer);
+                    let layer = Some(footprint.layer).filter(|layer| on(layer)).or_else(|| layers.iter().copied().find(on))?;
+                    Some(PadPlace { layer, at: pad.pos, size: pad.padstack.copper_layer(layer).shape.size })
+                })
             })
             .collect()
     }

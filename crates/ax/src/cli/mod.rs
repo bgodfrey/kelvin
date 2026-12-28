@@ -4,6 +4,7 @@
 pub mod api;
 pub mod argparse;
 pub mod bounded;
+mod circuit_json;
 pub mod common;
 mod doc_args;
 mod export3d;
@@ -42,6 +43,7 @@ pub const KELVIN_COMMANDS: &[(&str, &str)] = &[
     ("do", "run one script on one project without MCP, preview or checked save: kelvin do PROJECT CODE [--save] [--json] [--discard-draft]"),
     ("ax", "run agent tool calls from the shell"),
     ("api", "KiCad IPC API server: kelvin api serve FILE"),
+    ("circuit-json", "Circuit JSON interchange for a board: kelvin circuit-json import|export SOURCE [--to DEST] [--json]"),
     ("check", "the datasheet check: parts, findings, allow downloads, dismiss. See kelvin check --help"),
     ("lib", "deprecated alias for kelvin parts. Use kelvin parts --help"),
     ("parts", "check and create local parts or search and import LCSC parts. See kelvin parts --help"),
@@ -64,6 +66,7 @@ pub const KELVIN_COMMANDS: &[(&str, &str)] = &[
     ("pcb vrml", "export VRML: kelvin pcb vrml BOARD"),
     ("pcb jobfile", "write a Gerber job file: kelvin pcb jobfile BOARD"),
     ("pcb drill", "drill export with an offset: kelvin pcb drill BOARD"),
+    ("pcb export factory-drawing", "dimensioned PDF with drill and layer tables: kelvin pcb export factory-drawing BOARD -o DRAWING.pdf"),
     ("pcb export pcb3d", "export for the pcb2blender Blender importer: kelvin pcb export pcb3d BOARD"),
     ("pcb export glb --studio", "glb with studio materials and synthesized parts: kelvin pcb export glb --studio BOARD"),
     ("pcb render --studio", "studio-lit board picture or turntable: kelvin pcb render --studio BOARD"),
@@ -355,6 +358,9 @@ pub fn execute(argv: &[String]) -> Outcome {
     if argv.get(1).is_some_and(|group| group == "sch") && argv.get(2).is_some_and(|command| command == "sim") {
         return sim::run(&argv[3..]);
     }
+    if argv.get(1..4).is_some_and(|words| words == ["pcb", "export", "factory-drawing"]) {
+        return crate::factory_drawing::run(&argv[4..]);
+    }
     if argv.get(1..3).is_some_and(|words| words == ["fab", "check"]) {
         return fab_check::run(&argv[3..]);
     }
@@ -363,6 +369,9 @@ pub fn execute(argv: &[String]) -> Outcome {
     }
     if argv.get(1).is_some_and(|group| group == "sim") {
         return sim_netlist::run(&argv[2..]);
+    }
+    if argv.get(1).is_some_and(|group| group == "circuit-json") {
+        return circuit_json::run(&argv[2..]);
     }
     let (outcome, job) = execute_to_job(argv);
     match job {

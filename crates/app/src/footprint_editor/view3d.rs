@@ -14,6 +14,9 @@ impl State {
             self.say(Kind::Refusal { near: None }, "3D view", "Open a footprint first.");
             return;
         }
+        if !self.commit_footprint_text() {
+            return;
+        }
         self.footprint_editor.show_3d = !self.footprint_editor.show_3d;
         if self.footprint_editor.show_3d {
             crate::shell::tools::end_active(self);

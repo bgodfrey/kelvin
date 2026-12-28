@@ -108,6 +108,7 @@ impl<S: 'static> Runtime<S> {
             menu,
             anchor: PopupAnchor::Point(at.0, at.1),
             on_pick: Box::new(|_, _, _| {}),
+            text: true,
             field: Some(Box::new(FieldMenu { path, word, suggestions, toggle, languages })),
         });
         true

@@ -296,6 +296,7 @@ impl<S: 'static> Runtime<S> {
             self.read_requests.push(self.next_clipboard_read);
         }
         self.popups.extend(tx.popups.drain(..).filter_map(|call| call.take()));
+        self.text_picks.append(&mut tx.text_picks);
         for request in tx.file_dialogs.drain(..).filter_map(|call| call.take()) {
             self.request_file_dialog(request);
         }

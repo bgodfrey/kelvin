@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use kelvin_engine::core::{FolderImport, free_folder, import_folder, projects_in};
+use kelvin_engine::core::{FolderImport, altium_design, free_folder, import_any, import_folder, projects_in};
 use kelvin_engine::import::check::{FactoryCheck, Verdict, check_board, check_import, old_files_in};
 use rune::{Cursor, El, FileDialogOptions, Tx, row, text};
 
@@ -15,6 +15,7 @@ pub type Running = Receiver<Done>;
 pub enum Done {
     Report(Report),
     Compared(PathBuf, Box<FactoryCheck>),
+    Converted(PathBuf, Report),
 }
 
 fn plain(text: &str) -> String {
@@ -81,6 +82,9 @@ fn start(s: &mut State, title: &'static str, said: String, work: impl FnOnce() -
 
 pub fn take(s: &mut State) -> bool {
     let Some(done) = &s.manager.old_files else { return false };
+    if super::workspace::busy(s) || s.tour.is_some() || s.first_run_working() {
+        return false;
+    }
     let done = match done.try_recv() {
         Ok(done) => done,
         Err(TryRecvError::Empty) => return false,
@@ -91,8 +95,63 @@ pub fn take(s: &mut State) -> bool {
         Done::Report(report) => s.show_report(report),
         Done::Compared(board, check) if open_board(s).as_ref() == Some(&board) => super::checks::old_files::show(s, *check),
         Done::Compared(..) => s.say(Kind::Info, "Check old factory files", "Another board is open now, so the result was dropped."),
+        Done::Converted(project, report) => {
+            s.manager.converted = Some((project.clone(), report));
+            crate::project_manager::open(s, &project, false);
+            s.first_run_take_project(project);
+        }
     }
     true
+}
+
+pub fn offer_altium(s: &mut State, source: &Path) {
+    const TITLE: &str = "Convert Altium design";
+    let source = std::path::absolute(source).unwrap_or_else(|_| source.to_path_buf());
+    let opened = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let Some(source) = altium_design(&source) else {
+        s.say(Kind::Refusal { near: None }, TITLE, format!("{opened} is not a file."));
+        return;
+    };
+    let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let what = if name == opened {
+        name
+    } else {
+        format!("{name}, the project that holds {opened},")
+    };
+    let into = free_folder(&source.with_extension(""));
+    let question = format!("Convert {what} into a new KiCad project in {}? Kelvin edits the KiCad copy and does not write Altium files. The Altium files stay as they are.", into.display());
+    super::confirm::show(s, super::confirm::Dialog::new(TITLE, &question, move |s, answer| {
+        if answer.reply == super::confirm::Reply::Ok {
+            convert_altium(s, source.clone(), into.clone());
+        }
+    }).icon(super::confirm::Icon::Question).buttons(&[(super::confirm::Reply::Ok, "Convert"), (super::confirm::Reply::Cancel, "Cancel")], Some(super::confirm::Reply::Ok)));
+}
+
+fn convert_altium(s: &mut State, source: PathBuf, into: PathBuf) {
+    let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    start(s, "Convert Altium design", format!("Converting {name}."), move || {
+        let project = into.join(source.file_name().unwrap_or_default()).with_extension("kicad_pro");
+        match import_any(&source, &project, None, false, false) {
+            Ok(imported) => {
+                let folder = into.file_name().unwrap_or_default().to_string_lossy();
+                let mut lines = vec![
+                    format!("Converted {} into a KiCad project in {}.", plain(&name), plain(&folder)),
+                    "Kelvin does not write Altium files. Your changes stay in the KiCad project.".to_owned(),
+                    format!("{} was not changed. Check the design and its rules against it.", plain(&name)),
+                ];
+                lines.extend(imported["notes"].as_array().into_iter().flatten().filter_map(|note| note.as_str()).map(plain));
+                Done::Converted(project, Report::html("Converted from Altium", lines))
+            }
+            Err(error) => Done::Report(Report::html("Convert Altium design", vec![plain(&error.to_string()), format!("{} was not changed.", plain(&name))])),
+        }
+    });
+}
+
+pub fn report_converted(s: &mut State) {
+    let opened = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.path.clone());
+    if let Some((_, report)) = s.manager.converted.take_if(|(project, _)| opened.as_ref() == Some(project)) {
+        s.show_report(report);
+    }
 }
 
 pub fn offer_folder(s: &mut State, folder: &Path) -> bool {

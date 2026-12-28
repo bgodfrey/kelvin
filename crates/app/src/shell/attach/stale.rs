@@ -59,7 +59,7 @@ impl State {
             }
             return None;
         }
-        let guarding = self.doc.agent.mode == AgentMode::TrustedLive;
+        let guarding = self.mode_of(session) == AgentMode::TrustedLive;
         let refusal = if (guarding || asked.is_some()) && crate::shell::tools::gesture_active(self) {
             Some(dragging())
         } else if let Some(saw) = asked {

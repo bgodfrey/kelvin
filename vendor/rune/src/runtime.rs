@@ -492,6 +492,8 @@ pub struct Runtime<S: 'static> {
     pub(crate) test_clock: Option<crate::Clock>,
     /// Called for keys unhandled by the focused control; return true to consume it.
     pub on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// `AppSpec::on_text_menu`.
+    pub on_text_menu: Option<fn(&mut S, crate::TextMenu, &mut Tx)>,
     /// `AppSpec::hold`.
     pub hold: Option<fn(&S) -> bool>,
     /// `AppSpec::hold_input`.
@@ -795,6 +797,8 @@ pub struct Runtime<S: 'static> {
     pub(crate) open_urls_natively: bool,
     /// Pop-up menus asked for (`Tx::popup_menu`) and not yet answered, oldest first.
     pub(crate) popups: popup_dispatch::Popups,
+    /// Picks from text menus the app drew (`Tx::pick_text_menu`), not yet acted on.
+    pub(crate) text_picks: Vec<(crate::popup_menu::Call, String)>,
     /// The file dialog asked for (`Tx::open_file`, `Tx::save_file`) and not yet answered.
     pub(crate) file_dialog: crate::file_dialog::DialogState,
     /// File dialog callbacks, by id, until their answer runs.
@@ -950,6 +954,7 @@ impl<S: 'static> Runtime<S> {
             #[cfg(test)]
             test_clock: None,
             on_key: None,
+            on_text_menu: None,
             hold: None,
             hold_input: None,
             held_since: None,
@@ -1123,6 +1128,7 @@ impl<S: 'static> Runtime<S> {
             url_requests: Vec::new(),
             open_urls_natively: false,
             popups: Default::default(),
+            text_picks: Vec::new(),
             file_dialog: Default::default(),
             file_dialog_answers: Vec::new(),
             next_file_dialog: 0,

@@ -65,6 +65,10 @@
 <li>Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library <code>kelvin-parts</code> and starts placing it. It asks before it replaces a different part.</li>
 <li>Type an LCSC number such as <code>C6186</code> in the command palette to add that part and place it. Stock and price show with the date they were read.</li>
 </ul>
+<h3 id="online-parts">Online parts</h3>
+<p>Open the parts panel with <code>\</code> to search LCSC Mall. <strong>All</strong> searches LCSC Mall and PartReel together and alternates their results. <strong>LCEDA</strong> and <strong>PartReel</strong> search one library each.</p>
+<p>PartReel is a community registry of KiCad parts. Its rows show &quot;PartReel&quot; in the Number column, have no price or stock, and say &quot;Unverified&quot; when PartReel hasn&#39;t checked them. Check such a part against its datasheet.</p>
+<p><strong>Place</strong> imports the selected part into <code>libs/kelvin-parts</code> in your project and starts placing its symbol. Save any open edits to that library first.</p>
 <h2 id="check-the-schematic">Check the schematic</h2>
 <p>Before moving to layout, run <strong>Inspect &gt; Electrical Rules Checker</strong> or click <strong>Run ERC</strong> in the <strong>Checks</strong> panel. Use <strong>Next Marker</strong> and <strong>Previous Marker</strong> in the <strong>Inspect</strong> menu to step through findings. See <a href="/manual/checks/">Checks</a>.</p>
 <h2 id="send-the-schematic-to-the-board">Send the schematic to the board</h2>
@@ -73,6 +77,16 @@
 <p>To reuse a circuit together with its PCB layout, select it in the schematic and run <strong>Copy the selected circuit with its board layout</strong> (<code>Ctrl+Alt+C</code>). Then run <strong>Paste the copied circuit with its board layout</strong> (<code>Ctrl+Alt+V</code>) inside a project that has both a schematic and a board.</p>
 <h2 id="simulate">Simulate</h2>
 <p>Open <strong>Inspect &gt; Simulator</strong> to run SPICE simulations with ngspice. Use <strong>Probe Schematic...</strong> (<code>Shift+P</code>) and <strong>Add Tuned Value...</strong> (<code>Shift+T</code>) directly on the schematic. The Windows, macOS and Linux packages include ngspice.</p>
+<p>The first time the simulator opens, a guide takes you through the setup:</p>
+<ol>
+<li><strong>A source.</strong> Place a voltage source (<strong>Add voltage source</strong>) and wire it into the circuit.</li>
+<li><strong>Ground.</strong> Every circuit needs a GND symbol. <strong>Add ground</strong> places one.</li>
+<li><strong>Analysis.</strong> Choose <strong>Over time (transient)</strong>, <strong>Over frequency (AC)</strong>, <strong>Sweep a source (DC)</strong> or <strong>Steady values (operating point)</strong>. AC needs a source with an AC value, such as <code>ac=1</code>. If the schematic holds a SPICE directive such as <code>.tran 5u 5m</code>, <strong>As the schematic says</strong> uses it.</li>
+<li><strong>Signals.</strong> Pick the net voltages to plot. If you pick none, Kelvin plots the first two.</li>
+<li><strong>Run simulation.</strong></li>
+</ol>
+<p>Press <strong>Guide</strong> in the simulator header to show or hide these steps.</p>
+<p>To try a circuit that already works, choose <strong>Open example circuit</strong>. Kelvin copies an RC low-pass filter (1 kΩ, 159 nF, corner at 1 kHz) into <code>Kelvin demos</code> in your projects folder, opens it and runs it. The output is about 71 % of the input and 45° behind it.</p>
 <h2 id="bill-of-materials">Bill of materials</h2>
 <p>Press <code>Alt+B</code> to hide or show the bill of materials. Run <strong>Tools &gt; Generate Bill of Materials...</strong> to open KiCad&#39;s BOM generator from the schematic, or run <strong>Fabrication Outputs &gt; Bill of Materials...</strong> from the board editor to generate a BOM from the board. See <a href="/manual/fabrication/">Fabrication output</a>.</p>
     </main>

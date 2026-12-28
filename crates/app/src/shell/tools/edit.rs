@@ -55,6 +55,7 @@ pub struct Move {
     pub(super) shade_label: String,
     pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
+    keyboard: Option<V2>,
     api_client: Option<String>,
     api_connection: u64,
     pub(super) net_collision: super::net_collision::NetCollision,
@@ -87,6 +88,14 @@ struct AxisLock {
 }
 
 impl AxisLock {
+    fn constrain(&self, previous: V2, free: V2) -> V2 {
+        match self.axis {
+            Axis::Free => free,
+            Axis::Horizontal => V2::new(free.x, previous.y),
+            Axis::Vertical => V2::new(previous.x, free.y),
+        }
+    }
+
     fn arrow(&mut self, dx: i8, dy: i8, fast: bool) {
         let (wanted, opposite) = if dy == 0 { (Axis::Horizontal, (-dx, 0)) } else { (Axis::Vertical, (0, -dy)) };
         if !fast {
@@ -99,13 +108,21 @@ impl AxisLock {
     }
 }
 
-pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool) {
-    if s.ui.view != View::Schematic {
-        return;
+pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool, step: V2) -> Option<V2> {
+    let exact = matches!(s.ui.view, View::Board | View::Footprint);
+    let Some(Active::Move(m)) = &mut s.tools.active else { return None };
+    m.axis.arrow(dx, dy, fast);
+    if !exact {
+        return None;
     }
-    if let Some(Active::Move(m)) = &mut s.tools.active {
-        m.axis.arrow(dx, dy, fast);
-    }
+    let from = m.origin + m.shown;
+    let target = m.axis.constrain(from, from + step);
+    m.keyboard = Some(target);
+    Some(target - m.grip)
+}
+
+fn keyed(s: &State, point: [f32; 2]) -> bool {
+    s.tools.keyed.is_some_and(|[keyed_x, keyed_y]| (keyed_x - point[0]).abs() < 0.5 && (keyed_y - point[1]).abs() < 0.5)
 }
 
 enum Placing {
@@ -340,6 +357,7 @@ impl Move {
             shade_label: String::new(),
             dynamic_ratsnest: Vec::new(),
             axis: AxisLock::default(),
+            keyboard: None,
             api_client: None,
             api_connection: 0,
             net_collision: Default::default(),
@@ -414,7 +432,7 @@ pub fn skip(s: &mut State) {
 }
 
 fn next_item(s: &mut State, m: Move) {
-    let (cursor, held, Some(mut each)) = (m.cursor, m.held, m.individually) else { return };
+    let (cursor, held, axis, Some(mut each)) = (m.cursor, m.held, m.axis, m.individually) else { return };
     each.index += 1;
     let Some(&item) = each.items.get(each.index) else { return };
     s.set_selection([item].into_iter().collect());
@@ -423,6 +441,7 @@ fn next_item(s: &mut State, m: Move) {
     s.tools.active = Some(Active::Move(Move {
         individually: Some(each),
         held,
+        axis,
         ..Move::new(moving.ids, moving.handles, origin)
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
@@ -497,17 +516,13 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             snapper.lines.set_snap_line_origin(m.origin);
         }
     }
+    let keyboard = m.keyboard.filter(|_| keyed(s, point));
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
-    let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
+    let (cursor, anchor) = keyboard.map(|at| (at, None)).or(sheet).unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     let previous = m.origin + m.shown;
-    let locked = |free: V2| match m.axis.axis {
-        Axis::Free => free,
-        Axis::Horizontal => V2::new(free.x, previous.y),
-        Axis::Vertical => V2::new(previous.x, free.y),
-    };
-    let (cursor, raw) = (locked(cursor), locked(at));
-    let line_snapped = s.ui.view != View::Schematic && snapper.lines.get_snap_line_end().is_some();
+    let (cursor, raw) = (m.axis.constrain(previous, cursor), m.axis.constrain(previous, at));
+    let line_snapped = s.ui.view != View::Schematic && keyboard.is_none() && snapper.lines.get_snap_line_end().is_some();
     m.snapper = snapper;
     let (cursor, anchor) = guide(s, point, mods, raw, cursor, anchor, line_snapped);
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
@@ -539,7 +554,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 }
 
 fn guide(s: &mut State, point: [f32; 2], mods: Mods, raw: V2, snapped: V2, anchor: Option<Anchor>, line_snapped: bool) -> (V2, Option<Anchor>) {
-    let keyed = s.tools.keyed.is_some_and(|[keyed_x, keyed_y]| (keyed_x - point[0]).abs() < 0.5 && (keyed_y - point[1]).abs() < 0.5);
+    let keyed = keyed(s, point);
     let Some(Active::Move(m)) = &mut s.tools.active else { return (snapped, anchor) };
     m.guides.shown = Guided::default();
     if !mods.alt && let Some(smart) = &mut m.guides.smart {

@@ -78,6 +78,18 @@ Pass `--no-refill` to skip zone refilling and `--no-drc` to skip checks. The com
 
 To check an existing fabrication folder (including one exported from another tool), run `kelvin fab check PROJECT FOLDER`. It reads the saved board and the folder without writing any files. It reports Gerbers that claim the same layer, copper layers that disagree with the board stack, drill coordinates that do not use the board origin, and missing files listed in the job file. Pass `--bare-board` for orders without paste layers, and `--json` for machine-readable output. It exits with `0` for no problems, `5` when it finds at least one problem, and `3` when it cannot read the project or folder.
 
+## Order from JLCPCB or PCBWay
+
+After a Fab Bundle run for JLCPCB or PCBWay, the panel shows **Order from JLCPCB** or **Order from PCBWay**. Save the board first. Kelvin refuses when the board, its settings or the Gerber ZIP changed since the run. Nothing leaves your computer until you choose the send button, and Kelvin never places or pays for an order.
+
+**PCBWay.** The dialog names the ZIP and what goes with it: the Gerber and drill ZIP, the board width and height, and the copper layer count. After you choose **Send to PCBWay**, your browser opens the page PCBWay answers with. Choose thickness, copper weight, finish and the other options there, and upload the BOM and placement CSV yourself for assembly. The dialog lists the values from your board.
+
+PCBWay made this upload for its own [KiCad plugin](https://github.com/pcbway/PCBWay-Plug-in-for-KiCad) and does not document it for other programs, so it can change or stop without notice. If it fails, upload the ZIP on the PCBWay site.
+
+**JLCPCB.** JLCPCB has no upload that Kelvin can use. Its [API](https://api.jlcpcb.com) needs an approved developer account. Kelvin sends nothing: it opens the quote page and the folder with your files, and the dialog lists the values to choose.
+
+There is no command line or agent form of ordering.
+
 ## Inspect Gerbers
 
 Switch to the **Gerber** viewer before ordering to check the generated files. Use **File > Open Autodetected File(s)...**, **Open Gerber Job File...**, or **Open Zip Archive File...** to load them, and **Export to PCB Editor...** to send loaded layers to a board. The Gerber viewer's shortcuts are listed in [Keyboard shortcuts](keyboard-shortcuts.md).

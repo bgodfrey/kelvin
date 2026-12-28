@@ -1,6 +1,5 @@
 use crate::shell::chrome::Cut;
 use std::collections::HashSet;
-use std::thread::JoinHandle;
 
 use kelvin_engine::core::Engine;
 use rune::{Cursor, El, col, el, row, text};
@@ -9,6 +8,7 @@ use serde_json::{Map, Value};
 
 use super::super::keymap::Action;
 use super::super::open::Opening;
+use super::super::work::Work;
 use super::super::{State, View, chrome};
 use crate::theme::{Colors, motion, radius, size, space, text as ty};
 
@@ -22,7 +22,7 @@ const AUTO_OFF: &str = "When off, Kelvin compares the board with the schematic o
 pub(super) struct Running {
     revision: u64,
     since: f64,
-    job: JoinHandle<Result<Value, String>>,
+    job: Work<Result<Value, String>>,
 }
 
 #[derive(Default)]
@@ -188,11 +188,7 @@ fn start(s: &mut State, revision: u64, now: f64) {
         s.sync.checked = Some(revision);
         return take_result(s, result);
     };
-    let job = std::thread::Builder::new().name("kelvin-update-check".into()).spawn(move || {
-        let result = check.run(&args).map_err(|error| error.to_string());
-        waker();
-        result
-    });
+    let job = Work::start(std::thread::Builder::new().name("kelvin-update-check".into()), Some(waker), move || check.run(&args).map_err(|error| error.to_string()));
     match job {
         Ok(job) => s.sync.running = Some(Running { revision, since: now, job }),
         Err(error) => take_result(s, Err(error.to_string())),

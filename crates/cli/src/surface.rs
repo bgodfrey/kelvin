@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use kelvin_ax::access::Level;
 use kelvin_ax::ax::object;
 use kelvin_ax::ax::Syntax;
 use kelvin_ax::do_tool::{self, Answer};
@@ -115,6 +116,9 @@ pub(crate) fn attached() -> Vec<Tool<Remote>> {
 
 fn local_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
+    if session.plugins.job.is_some() && tool == "render" && !args["save"].is_null() {
+        return Err("task renders cannot write files".to_owned());
+    }
     if tool == "search" && let Some(text) = kelvin_ax::ax::session_search(&args, false) {
         return Ok(ToolOutput { text, png_base64: Vec::new() });
     }
@@ -171,7 +175,7 @@ pub(crate) fn save_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "accept": { "type": "array", "items": { "enum": ["rules", "capped", "no_check", "unconnected"] }, "description": "Held reasons a save refusal names." },
+            "accept": { "type": "array", "items": { "type": "string" }, "description": "Held reasons a save refusal names: rules, capped, no_check, unconnected, error:RULE." },
             "expected_rules": { "type": ["string", "array"], "description": "After review, send rule_id or exact rule_diff." }
         },
         "additionalProperties": false,
@@ -191,6 +195,7 @@ pub(crate) fn full_save(session: &mut Session, _: &str, mut args: Value) -> Resu
     engine(session)?;
     let checked = checked_to_save(session, &mut args)?;
     let checked: kelvin_engine::ax::CheckedSave = serde_json::from_value(checked).map_err(|error| error.to_string())?;
+    let _held = session.hold_crew()?;
     let engine = engine(session)?;
     engine.checked_save_holds(&checked).map_err(|why| format!("nothing was written: {why}"))?;
     let written = engine.save().map_err(|error| error.to_string())?;
@@ -255,6 +260,14 @@ fn deleted_project(session: &Session, asked: &Path) -> bool {
 
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
+    if session.plugins.job.is_some() {
+        if !args["path"].is_null() && !args["path"].as_str().is_some_and(|path| is_open(session, path)) {
+            return Err("a job cannot open another design".to_owned());
+        }
+        if args["discard"] != true {
+            return local_call(session, "summary", json!({}));
+        }
+    }
     let discard = args["discard"] == true;
     let same = !discard && args["path"].as_str().is_some_and(|asked| is_open(session, asked));
     let unsaved = session.has_unsaved();
@@ -389,6 +402,25 @@ fn apply_setup(session: &mut Session, mut args: Value) -> Result<ToolOutput, Str
 fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
     do_tool::settle(&mut args)?;
+    if let Some(job) = session.plugins.job {
+        if !args["path"].is_null() && args["path"].as_str().is_some_and(|path| is_open(session, path)) {
+            args.as_object_mut().expect("path has an object").remove("path");
+        }
+        if let Some(key) = args.as_object().into_iter().flat_map(|map| map.keys()).find(|key| {
+            !matches!(key.as_str(), "code" | "setup" | "undo" | "dsl" | "plan" | "preview" | "verify" | "look" | "why" | "save" | "limit" | "wait" | "if_revision" | "accept" | "expected_rules" | "checkpoint" | "key" | "snapshot" | "job" | "from" | "select" | "stop" | "discard" | "drop_copper")
+        }) {
+            return Err(match key.as_str() {
+                "create" => "The project is made and open already. Leave out create and path, and work in it.".to_owned(),
+                _ => format!("{} job does not support {key}", job.name()),
+            });
+        }
+        if args["save"] == true {
+            if session.access.level() < Level::Design || !job.sets_project() {
+                return Err(format!("{} job cannot save the design at this level", job.name()));
+            }
+            drop(session.hold_crew()?);
+        }
+    }
     let (replace_missing, deprecated) = do_tool::renamed_flag(&args, "replace_missing", "discard")?;
     if args["create"] == true {
         if let Some(given) = args.as_object_mut() {
@@ -398,7 +430,14 @@ fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutpu
     } else {
         do_tool::refuse_misplaced_flags(&args)?;
     }
-    noted(do_request(session, args, replace_missing, false), deprecated)
+    let watch = session.engine.as_ref().filter(|_| session.plugins.job.is_some()).map(|e| e.revision());
+    let output = do_request(session, args, replace_missing, false);
+    if let (Some(since), Some(engine)) = (watch, session.engine.as_ref())
+        && let Err(error) = kelvin_ax::attach::activity::publish(engine, since)
+    {
+        eprintln!("Kelvin could not show this edit in Follow. {error}");
+    }
+    noted(output, deprecated)
 }
 
 pub(crate) fn do_once(session: &mut Session, args: Value) -> Result<ToolOutput, String> {
@@ -533,6 +572,13 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
             map.remove("why");
         }
         let session = &mut *standalone.session;
+        if session.plugins.job.is_some() {
+            return match tool {
+                "summary" | "check" | "execute" | "save" | "render" | "undo" => local_call(session, tool, args),
+                "setup" => apply_setup(session, args),
+                _ => Err(format!("task does not support {tool}")),
+            }.map(answer_of);
+        }
         match tool {
             "query" => agent_query(session, args),
             "vcs" => agent_vcs(session, args),
@@ -603,6 +649,11 @@ mod tests {
         assert!(!std::fs::read_to_string(&board).unwrap().contains("agent"), "the undo reached back past the second open");
         let fresh = call("open", json!({ "path": board, "discard": true })).unwrap();
         assert!(!fresh.starts_with("note:"), "{fresh}");
+        session.plugins.job = Some(kelvin_ax::access::Job::Whole);
+        let mut call = |name: &str, args: Value| (tools.iter().find(|tool| tool.name == name).unwrap().call)(&mut session, name, args).map(|out| out.text);
+        call("do", json!({ "code": "kelvin.apply(\"board.set_page_settings\", {title: \"job\"})", "verify": "none" })).unwrap();
+        call("open", json!({ "path": board, "discard": true })).unwrap();
+        assert!(session.plugins.job.is_some() && !session.has_unsaved(), "a job's discard kept its changes");
         drop(session);
         std::fs::remove_dir_all(dir).unwrap();
     }

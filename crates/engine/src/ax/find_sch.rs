@@ -445,7 +445,7 @@ pub(super) fn field_rows(engine: &Engine, names: &Names, query: &Query) -> Resul
                     SchItem::Symbol(symbol) if !notes_only => {
                         let designator = designator_of(symbol, &path.path);
                         for field in &symbol.fields {
-                            push(FieldRow { id: symbol.uuid, part: None, reference: designator, field: &field.display_name(), text: &field.text.text, sheet, at: at(crate::sch::bounding_box::field_drawn_pos(symbol, field.text.pos)), layer: None, shown: field.text.visible, size: sch_mm(i64::from(field.text.size.y)), angle: field.text.angle, thickness: sch_mm(i64::from(field.text.thickness)), bold: field.text.bold, italic: field.text.italic, locked: false });
+                            push(FieldRow { id: symbol.uuid, part: None, reference: designator, field: &field.display_name(), text: &field.text.text, sheet, at: at(field.text.pos), layer: None, shown: field.text.visible, size: sch_mm(i64::from(field.text.size.y)), angle: field.text.angle, thickness: sch_mm(i64::from(field.text.thickness)), bold: field.text.bold, italic: field.text.italic, locked: false });
                         }
                     }
                     SchItem::Text(note) => push(FieldRow { id: note.uuid, part: None, reference: "", field: "note", text: &note.text.text, sheet, at: at(note.text.pos), layer: None, shown: note.text.visible, size: sch_mm(i64::from(note.text.size.y)), angle: note.text.angle, thickness: sch_mm(i64::from(note.text.thickness)), bold: note.text.bold, italic: note.text.italic, locked: false }),

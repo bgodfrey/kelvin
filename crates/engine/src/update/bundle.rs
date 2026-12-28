@@ -10,26 +10,75 @@ use super::target::{self, Install};
 use super::{Failure, Ready, side, trust, unpack};
 use crate::update_check;
 
-fn verified_archive(folder: &Path, stage: &Path, key: &PublicKey) -> Result<PathBuf, Stop> {
-    let (keep, bad) = (|reason: String| Stop { refuse: false, reason }, |reason: String| Stop { refuse: true, reason });
-    let name = unpack::ASSET.ok_or_else(|| keep("there is no automatic update for this computer".to_owned()))?;
-    let read = |file: &str| std::fs::read(folder.join(file)).map_err(|error| keep(format!("{}: {error}", folder.join(file).display())));
-    let (sums, signature) = (read(trust::SUMS)?, read(trust::SIGNATURE)?);
+fn read(folder: &Path, file: &str) -> Result<Vec<u8>, Stop> {
+    std::fs::read(folder.join(file)).map_err(|error| Stop { refuse: false, reason: format!("{}: {error}", folder.join(file).display()) })
+}
+
+fn signed_hash(folder: &Path, name: &str, key: &PublicKey) -> Result<String, Stop> {
+    let bad = |reason: String| Stop { refuse: true, reason };
+    let (sums, signature) = (read(folder, trust::SUMS)?, read(folder, trust::SIGNATURE)?);
     trust::verify_sums(&sums, &signature, key).map_err(bad)?;
-    let expected = trust::expected_hash(&String::from_utf8_lossy(&sums), name).map_err(bad)?;
+    trust::expected_hash(&String::from_utf8_lossy(&sums), name).map_err(bad)
+}
+
+fn verified_archive(folder: &Path, stage: &Path, name: &str, expected: &str) -> Result<PathBuf, Stop> {
     let copy = stage.join("archive");
-    if trust::copy_hashed(&folder.join(name), &copy).map_err(keep)? != expected {
-        return Err(bad(format!("{name} does not match its checksum in SHA256SUMS")));
+    if trust::copy_hashed(&folder.join(name), &copy).map_err(|reason| Stop { refuse: false, reason })? != expected {
+        return Err(Stop { refuse: true, reason: format!("{name} does not match its checksum in SHA256SUMS") });
     }
     Ok(copy)
 }
 
+const EARLY: &str = "Kelvin.app";
+
 type Extract = fn(&Path, &Path, &std::ffi::OsStr, &str, &Path) -> Result<PathBuf, unpack::Fault>;
+
+fn unpacked_from(folder: &Path, expected: &str) -> bool {
+    std::fs::read_to_string(folder.join(side::STAGED_FROM)).is_ok_and(|from| from == expected)
+}
+
+pub(super) fn unpack_early(folder: &Path, archive: &Path, expected: &str, version: &str, scratch: &Path, extract: Extract) -> Result<(), String> {
+    let unit = folder.join("unit");
+    if unpacked_from(folder, expected) && unit.join(EARLY).is_dir() {
+        return Ok(());
+    }
+    swap::remove(&folder.join(side::STAGED_FROM))?;
+    swap::remove(&unit)?;
+    std::fs::create_dir(&unit).map_err(|error| format!("{}: {error}", unit.display()))?;
+    let done = extract(archive, &unit, EARLY.as_ref(), version, scratch)
+        .map_err(|fault| fault.to_string())
+        .and_then(|app: PathBuf| side::sync_tree(&app))
+        .and_then(|()| journal::sync_dir(&unit))
+        .and_then(|()| super::write_file(&folder.join(side::STAGED_FROM), expected.as_bytes()).map_err(|failure| failure.to_string()));
+    if done.is_err() {
+        super::forget(&unit);
+    }
+    done
+}
+
+fn take_early(folder: &Path, expected: &str, txn: &Txn) -> bool {
+    let staged = txn.staged();
+    if !unpacked_from(folder, expected) || std::fs::rename(folder.join("unit").join(EARLY), &staged).is_err() {
+        return false;
+    }
+    let checked = unpack::check_tree(&staged, true).and_then(|()| unpack::check_package(&staged)).and_then(|()| unpack::check_signature(&staged)).and_then(|()| unpack::staged_version(&staged));
+    if checked.is_ok_and(|version| version == txn.version) {
+        return true;
+    }
+    super::forget(&staged);
+    false
+}
 
 fn fill(work: &Work, key: &PublicKey, txn: &Txn, extract: Extract) -> Result<(), Stop> {
     let keep = |reason: String| Stop { refuse: false, reason };
     let fault = |fault: unpack::Fault| Stop { refuse: fault.refuses(), reason: fault.to_string() };
-    let archive = verified_archive(&work.0.join(&txn.version), &txn.stage(), key)?;
+    let folder = work.0.join(&txn.version);
+    let asset = unpack::ASSET.ok_or_else(|| keep("there is no automatic update for this computer".to_owned()))?;
+    let expected = signed_hash(&folder, asset, key)?;
+    if take_early(&folder, &expected, txn) {
+        return Ok(());
+    }
+    let archive = verified_archive(&folder, &txn.stage(), asset, &expected)?;
     let name = txn.root.file_name().ok_or_else(|| keep("the install folder has no name".to_owned()))?;
     let staged = extract(&archive, &txn.stage(), name, &txn.version, &work.0).map_err(fault)?;
     if staged != txn.staged() {

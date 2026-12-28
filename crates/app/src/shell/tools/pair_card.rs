@@ -269,7 +269,7 @@ fn preset_row(s: &State, layers: &[(PcbLayerId, String)], index: usize, info: &L
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(move |s: &mut State| match s.tools.pair_names.get_mut(index) {
             Some(edit) => edit,
             None => &mut s.palette.spare,

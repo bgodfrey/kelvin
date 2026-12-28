@@ -19,7 +19,8 @@ mkdir -p "$out" "$scratch"
 t package cargo run -q --release --locked --bin xtask -- package "$out/Kelvin" --stock-from C:/kelvin-build/kicad-stock/share/kicad
 cd "$out"
 echo "Windows package is unsigned"
-t archive "$sevenzip" a -bso0 -bsp0 -t7z -mx=5 -mmt=8 -sfx7z.sfx "$exe" Kelvin
+# The updater unpacks with Windows' own tar.exe. On Windows Server 2022 it reads only Deflate, and only a plain index (-mhc=off).
+t archive "$sevenzip" a -bso0 -bsp0 -t7z -m0=Deflate -mx=5 -mhc=off -mmt=8 -sfx7z.sfx "$exe" Kelvin
 t unpack-check "$sevenzip" x -bso0 -bsp0 -y "-o$scratch/checked" "$exe"
 t package-check bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/checked/Kelvin"
 t unpack-shots "$sevenzip" x -bso0 -bsp0 -y "-o$scratch/shots" "$exe"

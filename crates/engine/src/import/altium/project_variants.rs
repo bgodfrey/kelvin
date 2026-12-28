@@ -138,7 +138,7 @@ pub(super) fn read_ini(text: &str) -> Vec<IniGroup> {
 pub fn parse_altium_project_variants(project_file: &Path) -> Vec<ProjectVariant> {
     let Ok(bytes) = std::fs::read(project_file) else { return Vec::new() };
     let mut variants = Vec::new();
-    for group in read_ini(&String::from_utf8_lossy(&bytes)) {
+    for group in read_ini(&super::project_files::decode_ini_bytes(&bytes)) {
         let Some(number) = group.name.strip_prefix("ProjectVariant") else { continue };
         if number.parse::<i64>().is_err() {
             continue;

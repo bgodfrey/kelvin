@@ -129,6 +129,8 @@ const COMMANDS: &[&str] = &[
     "board_item.offset",
     "board_item.outset",
     "board_item.pack_footprints",
+    "board.set_distance",
+    "board.release_distance",
     "board_item.position_relative",
     "board_item.remove_from_group",
     "board_item.set_track_via_properties",
@@ -149,7 +151,7 @@ const COMMANDS: &[&str] = &[
     "zone.unfill",
 ];
 
-const QUERIES: &[&str] = &["board.multichannel_areas", "board.netclass_assignment", "board.route_selected_anchors", "board.rule_area_sources", "board.snap", "board.unresolved_wrl_references", "pcb.courtyard_conflicts"];
+const QUERIES: &[&str] = &["board.distances", "board.multichannel_areas", "board.netclass_assignment", "board.route_selected_anchors", "board.rule_area_sources", "board.snap", "board.unresolved_wrl_references", "pcb.courtyard_conflicts"];
 
 pub(super) fn command(design: &Design, name: &str, args: &serde_json::Value) -> Result<(), CommandError> {
     let on_a_footprint = args.get("document").is_some_and(|document| !document.is_null());

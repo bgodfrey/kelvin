@@ -240,8 +240,8 @@ fn parse_request(args: &Value, create: bool) -> Result<Request, String> {
         None => Vec::new(),
         Some(value) => value
             .as_array()
-            .and_then(|words| words.iter().map(|word| word.as_str().filter(|word| Held::ACCEPTED.iter().any(|held| held.accept_word() == Some(*word))).map(str::to_owned)).collect::<Option<Vec<_>>>())
-            .ok_or_else(|| format!("do: accept takes a list of any of \"rules\", \"capped\", \"no_check\" and \"unconnected\", not {value}; other new DRC errors cannot be accepted: fix them, or take the edit back with do {{undo: \"undo\"}}"))?,
+            .and_then(|words| words.iter().map(|word| word.as_str().filter(|word| word.strip_prefix(super::saving::ERROR_WORD).is_some_and(|rule| !rule.is_empty()) || Held::ACCEPTED.iter().any(|held| held.accept_word() == Some(*word))).map(str::to_owned)).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| format!("do: accept takes a list of any of \"rules\", \"capped\", \"no_check\", \"unconnected\" and \"error:RULE\", not {value}. Fix a new error, or take the edit back with do {{undo: \"undo\"}}. Accept it by its rule only when the person asked for exactly this"))?,
     };
     let key = key_of(given)?;
     let if_revision = match given.get("if_revision").filter(|value| !value.is_null()) {

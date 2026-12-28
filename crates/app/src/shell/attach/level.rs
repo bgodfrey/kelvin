@@ -8,9 +8,28 @@ use kelvin_plugins::Failure;
 use serde_json::{Value, json};
 
 use super::owner::Answer;
-use super::{State, calls_of};
+use super::{AgentMode, State, calls_of};
 
 impl State {
+    pub(crate) fn set_outside_review_mode(&mut self, mode: AgentMode) {
+        self.ui.outside_review = mode;
+        for parked in self.workspace.parked_mut() {
+            parked.ui.outside_review = mode;
+        }
+    }
+
+    pub(in crate::shell) fn mode_of(&self, session: u64) -> AgentMode {
+        match self.agents.owners.get(session) {
+            Some(_) if crate::shell::agentbar::serves_run(self, session) => self.doc.agent.mode,
+            Some(owner) if owner.run.is_none() => self.ui.outside_review,
+            _ => AgentMode::Review,
+        }
+    }
+
+    pub(in crate::shell) fn outside_agent(&self, session: u64) -> bool {
+        self.agents.owners.get(session).is_some() && !crate::shell::agentbar::serves_run(self, session)
+    }
+
     pub(in crate::shell) fn level_of(&mut self, session: u64) -> Level {
         self.access_of(session).map_or(Level::Read, |access| access.level())
     }
@@ -24,7 +43,7 @@ impl State {
         {
             return Ok(access.clone());
         }
-        let configured = self.agent_bar.home.as_ref().map(|home| crate::shell::agentbar::agents::level(&home.config)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        let configured = self.agent_bar.home.as_ref().map(|home| kelvin_ax::programs::agents::level(&home.config)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
         let level = owner.asked.map_or(configured, |asked| asked.min(configured));
         let access = Access::new(level).entering(&dir).map_err(|failure| failure.to_string())?;
         *entered = Some((dir, access.clone()));
@@ -50,7 +69,7 @@ impl State {
         if !failure.error.starts_with("needs level") {
             return failure.to_string();
         }
-        let configured = self.agent_bar.home.as_ref().and_then(|home| crate::shell::agentbar::agents::level(&home.config).ok()).unwrap_or_default();
+        let configured = self.agent_bar.home.as_ref().and_then(|home| kelvin_ax::programs::agents::level(&home.config).ok()).unwrap_or_default();
         let asked = self.agents.owners.get(session).and_then(|owner| owner.asked);
         let pin = self.engine.as_ref().and_then(|engine| kelvin_ax::access::pinned_level(&engine.design().dir));
         let below_session_access = configured.min(asked.unwrap_or(configured));
@@ -110,7 +129,7 @@ impl State {
             "vcs" => kelvin_plugins::operation(&name).is_some_and(|op| op.command),
             _ => !matches!(name.as_str(), "project.templates" | "project.import_board_layers" | "project.tree" | "project.recent" | "project.lock" | "pcm.repositories" | "pcm.packages" | "pcm.installed"),
         };
-        if writes && !reviewed && self.doc.agent.mode.applies_at_once() {
+        if writes && !reviewed && self.mode_of(session).applies_at_once() {
             return self.propose_file_call(session, tool, args.clone(), reply);
         }
         let answer = {

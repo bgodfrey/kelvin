@@ -20,6 +20,7 @@ pub struct Said {
     pub cancelled: bool,
     pub files: Vec<PathBuf>,
     pub picture: Option<Pixels>,
+    pub(in crate::shell) export: Option<crate::shell::order::Export>,
 }
 
 impl Said {

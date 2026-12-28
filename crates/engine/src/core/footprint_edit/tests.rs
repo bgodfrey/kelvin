@@ -291,10 +291,17 @@ fn checker_reports_shorting_pads_and_type_mismatch() {
 fn an_opened_footprint_is_not_modified_until_an_edit_and_saves_alone() {
     let (mut engine, library) = project("modified");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    engine.undo().unwrap();
+    assert!(engine.modified().is_empty(), "a footprint that was only read is a change after an undo");
+    engine.redo().unwrap();
     let opened = doc(&engine, "Test:R");
     assert!(!engine.modified().contains(&opened));
     apply(&mut engine, "footprint_item.delete", json!({ "ids": [PAD_2] }));
     assert!(engine.modified().contains(&opened));
+    apply(&mut engine, "footprint.close", json!({ "document": "Test:R" }));
+    assert!(engine.modified().is_empty(), "a closed footprint is still a change");
+    engine.undo().unwrap();
+    assert!(engine.modified().contains(&opened), "the edit that came back with the document is not a change");
     assert_eq!(engine.save_footprint(opened).unwrap(), [library.join("R.kicad_mod")]);
     assert!(!engine.modified().contains(&opened));
     assert_eq!(read(&library.join("R.kicad_mod")).pads.len(), 1);

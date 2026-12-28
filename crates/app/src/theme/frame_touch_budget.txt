@@ -1,5 +1,5 @@
 ai_switch.rs	file	2
-autosave.rs	file	5
+autosave.rs	file	4
 autosave.rs	settings	3
 autosave.rs	wait	6
 board_statistics/mod.rs	whole design	1
@@ -104,11 +104,7 @@ setup/profiles.rs	whole design	1
 setup/rule_editor/mod.rs	whole design	2
 setup/rules.rs	whole design	1
 setup/stackup.rs	whole design	1
-shell/agentbar/agents.rs	file	2
-shell/agentbar/models.rs	file	1
-shell/agentbar/run.rs	file	4
-shell/agentbar/run.rs	process	2
-shell/agentbar/run.rs	wait	9
+shell/agentbar/jobs/project/saved.rs	file	1
 shell/agentbar/store.rs	file	6
 shell/append_board.rs	whole design	1
 shell/attach.rs	wait	3
@@ -128,6 +124,11 @@ shell/autoplace.rs	whole design	1
 shell/board_display.rs	whole design	1
 shell/board_outputs.rs	file	3
 shell/bom.rs	whole design	2
+shell/bots/programs.rs	file	3
+shell/bots/running.rs	file	1
+shell/bots/running.rs	wait	1
+shell/bots/scenes.rs	file	5
+shell/bots/store.rs	file	17
 shell/checks/datasheets_scene.rs	file	5
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1
@@ -189,6 +190,7 @@ shell/palette/form_export.rs	whole design	2
 shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/palette/report/gh.rs	process	1
+shell/parts_panel.rs	wait	1
 shell/pcb/jobs.rs	wait	1
 shell/pcb/tables.rs	wait	4
 shell/plot.rs	file	4
@@ -254,7 +256,9 @@ shell/tools/unconnected.rs	whole design	1
 shell/tour/entry.rs	wait	1
 shell/tour/facts.rs	whole design	2
 shell/tour/lamp.rs	file	4
+shell/tutorial/files.rs	file	5
 shell/vertex_pane.rs	whole design	2
+shell/work.rs	wait	1
 shell/workspace/bom.rs	file	2
 shell/workspace/bom.rs	whole design	1
 shell/workspace/circuit.rs	whole design	2

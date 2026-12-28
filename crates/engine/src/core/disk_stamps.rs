@@ -49,6 +49,15 @@ impl DiskStamps {
         }
     }
 
+    pub(crate) fn renote_holding(&self, file: &Path, text: &str) {
+        let stamp = DiskStamp::of(file);
+        if std::fs::read(file).is_ok_and(|on_disk| on_disk == text.as_bytes())
+            && let Some(known) = self.held().get_mut(file)
+        {
+            *known = stamp;
+        }
+    }
+
     pub(crate) fn note_known(&self) {
         for (file, known) in self.held().iter_mut() {
             *known = DiskStamp::of(file);

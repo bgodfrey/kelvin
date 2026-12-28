@@ -653,10 +653,6 @@ impl CheckJob {
         if progress.is_some_and(|progress| progress.is_cancelled()) {
             return (did_not_finish(check, "the check was stopped before it finished".to_owned()), None);
         }
-        let mut found = found;
-        if library_checks.as_deref() == Some(NO_TABLE) {
-            found.retain(|f| f.severity & RPT_SEVERITY_ERROR != 0 || !matches!(f.code, "lib_footprint_issues" | "lib_symbol_issues" | "footprint_link_issues"));
-        }
         let mut report = report(check, scope, revision, found, &capped, per_rule, from.map(|from| (from, per_rule)), &names, &handles, identity.is_some(), started);
         report.library_checks = library_checks;
         report.incomplete = incomplete;

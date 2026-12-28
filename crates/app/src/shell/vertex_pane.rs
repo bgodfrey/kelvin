@@ -233,7 +233,7 @@ fn cell(s: &State, p: &VertexPane, at: usize, column: usize) -> El {
             .single_line()
             .grow(1.0)
             .min_w(0.0)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(|s: &mut State| &mut open_pane(s).edit)
             .on_input_key(|s: &mut State, ev, tx| {
                 match ev.key {

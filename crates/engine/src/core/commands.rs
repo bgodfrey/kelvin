@@ -599,6 +599,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_optimize_tracks::OPTIMIZE_TRACKS,
     super::pcb_associations::FOOTPRINT_ASSOCIATIONS,
     super::pcb_reannotate::REANNOTATE,
+    super::distances::SET,
+    super::distances::RELEASE,
     super::pcb_position_relative::POSITION_RELATIVE,
     super::pcb_position_relative::OFFSET,
     super::pcb_tidy_silk::TIDY,
@@ -719,6 +721,9 @@ pub static COMMANDS: &[CommandDef] = &[
     design_block::APPLY_LAYOUT,
     design_block::PLACE_AS_SHEET,
     super::parts_library::PART_IMPORT,
+    super::lceda::DEVICE_IMPORT,
+    super::partreel::IMPORT,
+    super::lceda::FOOTPRINT_IMPORT,
 ];
 
 #[cfg(debug_assertions)]

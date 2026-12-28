@@ -426,7 +426,7 @@ pub(super) fn view(s: &State) -> Option<El> {
             .radius(radius::CHIP)
             .fill(c.hover)
             .border(0.5, c.rule)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(|s: &mut State| &mut s.native.assembly.as_mut().expect("the assembly view is shown").query)
             .on_input_change(|s: &mut State, _| s.typed())
             .on_input_key(search_key),

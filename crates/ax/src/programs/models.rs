@@ -11,7 +11,7 @@ pub struct Choice {
     pub effort: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Model {
     slug: String,
     display_name: String,
@@ -20,7 +20,7 @@ struct Model {
     supported_reasoning_levels: Vec<Level>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 struct Level {
     effort: String,
 }
@@ -31,8 +31,8 @@ struct Listed {
     variants: serde_json::Map<String, serde_json::Value>,
 }
 
-#[derive(Deserialize, Default)]
-pub(super) struct Catalog {
+#[derive(Clone, Debug, Deserialize, Default, PartialEq)]
+pub struct Catalog {
     models: Vec<Model>,
 }
 
@@ -75,6 +75,11 @@ impl Catalog {
         Catalog { models }
     }
 
+    pub(super) fn offered(models: Vec<(String, String)>, efforts: &[String]) -> Self {
+        let levels: Vec<Level> = efforts.iter().map(|effort| Level { effort: effort.clone() }).collect();
+        Catalog { models: models.into_iter().map(|(slug, display_name)| Model { slug, display_name, visibility: "list".to_owned(), supported_reasoning_levels: levels.clone() }).collect() }
+    }
+
     pub fn read(agent: &Agent) -> Self {
         if agent.like != Like::Codex {
             return Self::default();
@@ -90,12 +95,12 @@ impl Catalog {
             Like::Claude => CLAUDE.to_vec(),
             Like::Codex => self.models.iter().filter(|m| m.visibility == "list" && valid_slug(&m.slug)).map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
             Like::Droid => Vec::new(),
-            Like::OpenCode => self.models.iter().map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
+            Like::OpenCode | Like::Acp => self.models.iter().map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
         }
     }
 
     pub fn efforts(&self, like: Like, model: &str) -> Vec<(&'static str, &'static str)> {
-        if like == Like::OpenCode {
+        if matches!(like, Like::OpenCode | Like::Acp) {
             let selected = self.models.iter().find(|m| m.slug == model);
             return VARIANTS.iter().copied().filter(|(id, _)| selected.is_some_and(|model| model.supported_reasoning_levels.iter().any(|l| l.effort == *id))).collect();
         }
@@ -108,7 +113,7 @@ impl Catalog {
 
 impl Choice {
     pub(super) fn append(&self, like: Like, args: &mut Vec<String>) {
-        if like == Like::Droid {
+        if matches!(like, Like::Droid | Like::Acp) {
             return;
         }
         if like == Like::OpenCode {
@@ -127,15 +132,16 @@ impl Choice {
             match like {
                 Like::Codex => args.extend(["-c".into(), format!("model_reasoning_effort=\"{}\"", self.effort)]),
                 Like::Claude => args.extend(["--effort".into(), self.effort.clone()]),
-                Like::Droid | Like::OpenCode => {}
+                Like::Droid | Like::OpenCode | Like::Acp => {}
             }
         }
     }
 
-    pub(super) fn title(&self, field: super::Menu) -> String {
-        if field == super::Menu::Effort {
-            return EFFORTS.iter().chain(VARIANTS).find(|(id, _)| *id == self.effort).map_or("Default", |(_, label)| label).to_string();
-        }
+    pub fn effort_title(&self) -> String {
+        EFFORTS.iter().chain(VARIANTS).find(|(id, _)| *id == self.effort).map_or("Default", |(_, label)| label).to_string()
+    }
+
+    pub fn model_title(&self) -> String {
         match self.model.as_str() {
             "" => "Default".into(),
             id if id.contains('/') => id.rsplit('/').next().unwrap_or(id).to_owned(),

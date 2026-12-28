@@ -3,6 +3,7 @@ use rune_kit::Kit;
 
 use super::super::State;
 use super::super::chrome::{Cut, cut};
+use super::emc;
 use super::supply::names_a_connector;
 use super::panel::{line, net_said, plain_button, question};
 use crate::theme::{Colors, radius, space, step, text as ty};
@@ -81,5 +82,5 @@ pub(super) fn supply_question(s: &State, k: &Kit, c: &Colors) -> El {
     if s.xray.base.as_ref().is_some_and(|base| !base.report.paths.is_empty()) {
         buttons = buttons.child(plain_button(k, "xray-back", "Back", |s| s.xray_stop_asking()));
     }
-    col().child(head).child(rows).child(buttons)
+    col().child(head).child(rows).child(buttons).child(emc::section(s, k, c))
 }

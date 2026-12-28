@@ -9,7 +9,7 @@ pub const FONTS: &[&[u8]] = &[
 
 pub const FAMILIES: (&str, &str) = ("Inter", "IBM Plex Mono");
 
-const TNUM: &str = "'tnum' 1";
+pub const TNUM: &str = "'tnum' 1";
 
 pub const BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
 pub const BODY_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
@@ -28,3 +28,6 @@ pub const HEADING: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);
 pub const QUERY: TextStyle = TextStyle::new(15.0, 400.0).lh(22.0);
 pub const SPECIMEN: TextStyle = TextStyle::new(11.0, 400.0).lh(14.0).mono();
 pub const TITLE: TextStyle = TextStyle::new(22.0, 600.0).lh(28.0).tracking(-0.45);
+
+pub const MESSAGE: TextStyle = TextStyle::new(14.0, 400.0).lh(21.0);
+pub const CONTACT: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);

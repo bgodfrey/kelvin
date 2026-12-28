@@ -327,7 +327,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
                 .autofocus()
                 .grow(1.0)
                 .min_w(0.0)
-                .caret(c.accent, c.accent_wash)
+                .caret(c.accent, c.text_selection)
                 .on_edit(|s: &mut State| &mut s.manager.entry)
                 .on_input_change(|s: &mut State, _| s.manager.entry_error = None)
                 .on_input_key(|s: &mut State, ev, _| {

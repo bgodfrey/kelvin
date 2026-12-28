@@ -133,7 +133,8 @@ impl Scroll {
         let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
         let modifiers = held.iter().filter(|(down, _)| *down).count();
         let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
-        let dy = f64::from(e.dy);
+        let swapped = e.mods.shift && self.zoom_modifier != SHIFT && e.dy == 0.0 && e.dx != 0.0;
+        let dy = f64::from(if swapped { e.dx } else { e.dy });
         let touchpad = cfg!(target_os = "macos") && e.precise && self.touchpad_pans && self.zoom_modifier == 0;
         if touchpad && modifiers == 0 {
             if e.dx != 0.0 || e.dy != 0.0 {
@@ -142,11 +143,11 @@ impl Scroll {
             return gestures;
         }
         let zoom_key = if touchpad { CONTROL } else { self.zoom_modifier };
-        let zooms = e.dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
-        if e.dx != 0.0 && self.horizontal_pan && !(zooms && self.steady.is_some()) {
+        let zooms = dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
+        if e.dx != 0.0 && self.horizontal_pan && !swapped && !(zooms && self.steady.is_some()) {
             gestures.push(Gesture::Pan(f64::from(e.dx), 0.0));
         }
-        if e.dy == 0.0 || modifiers > 1 {
+        if dy == 0.0 || modifiers > 1 {
             return gestures;
         }
         gestures.push(if zooms {
@@ -163,5 +164,20 @@ impl Scroll {
             Gesture::Pan(0.0, dy)
         });
         gestures
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::Mods;
+
+    use super::*;
+
+    #[test]
+    fn shift_wheel_that_the_platform_turned_sideways_pans_vertically_or_reversed_horizontally_as_set() {
+        let sideways = WheelEvent::new(10.0, 0.0).mods(Mods { shift: true, ..Mods::default() });
+        assert_eq!(Scroll::MOUSE.gestures(&sideways), [Gesture::Pan(0.0, 10.0)]);
+        let reversed = Scroll { pan_horizontal_modifier: SHIFT, reverse_pan_horizontal: true, horizontal_pan: true, ..Scroll::MOUSE };
+        assert_eq!(reversed.gestures(&sideways), [Gesture::Pan(-10.0, 0.0)]);
     }
 }

@@ -122,7 +122,7 @@ fn field_input(s: &State, name: &str) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.symbol_editor.field_text))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {

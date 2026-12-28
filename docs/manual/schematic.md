@@ -69,6 +69,14 @@ Kelvin includes KiCad's stock symbol and footprint libraries.
 - Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library `kelvin-parts` and starts placing it. It asks before it replaces a different part.
 - Type an LCSC number such as `C6186` in the command palette to add that part and place it. Stock and price show with the date they were read.
 
+### Online parts
+
+Open the parts panel with `\` to search LCSC Mall. **All** searches LCSC Mall and PartReel together and alternates their results. **LCEDA** and **PartReel** search one library each.
+
+PartReel is a community registry of KiCad parts. Its rows show "PartReel" in the Number column, have no price or stock, and say "Unverified" when PartReel hasn't checked them. Check such a part against its datasheet.
+
+**Place** imports the selected part into `libs/kelvin-parts` in your project and starts placing its symbol. Save any open edits to that library first.
+
 ## Check the schematic
 
 Before moving to layout, run **Inspect > Electrical Rules Checker** or click **Run ERC** in the **Checks** panel. Use **Next Marker** and **Previous Marker** in the **Inspect** menu to step through findings. See [Checks](checks.md).
@@ -84,6 +92,18 @@ To reuse a circuit together with its PCB layout, select it in the schematic and 
 ## Simulate
 
 Open **Inspect > Simulator** to run SPICE simulations with ngspice. Use **Probe Schematic...** (`Shift+P`) and **Add Tuned Value...** (`Shift+T`) directly on the schematic. The Windows, macOS and Linux packages include ngspice.
+
+The first time the simulator opens, a guide takes you through the setup:
+
+1. **A source.** Place a voltage source (**Add voltage source**) and wire it into the circuit.
+2. **Ground.** Every circuit needs a GND symbol. **Add ground** places one.
+3. **Analysis.** Choose **Over time (transient)**, **Over frequency (AC)**, **Sweep a source (DC)** or **Steady values (operating point)**. AC needs a source with an AC value, such as `ac=1`. If the schematic holds a SPICE directive such as `.tran 5u 5m`, **As the schematic says** uses it.
+4. **Signals.** Pick the net voltages to plot. If you pick none, Kelvin plots the first two.
+5. **Run simulation.**
+
+Press **Guide** in the simulator header to show or hide these steps.
+
+To try a circuit that already works, choose **Open example circuit**. Kelvin copies an RC low-pass filter (1 kΩ, 159 nF, corner at 1 kHz) into `Kelvin demos` in your projects folder, opens it and runs it. The output is about 71 % of the input and 45° behind it.
 
 ## Bill of materials
 

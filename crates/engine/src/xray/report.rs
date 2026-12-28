@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::pcb::board::Board;
 
 use super::XrayError;
+use super::emc::{Emc, return_paths};
 use super::guess::is_ground;
 use super::network::{DcResult, Narrow, Network, Piece, PieceKind, PinResult, PinRole, Probe, Shapes, ViaResult};
 use super::setup::{Question, PinRef, Setup, is_connector};
@@ -17,6 +18,7 @@ const GUESS_ERROR: f64 = 0.5;
 const SHOWN: usize = 5;
 const NEAR_IU: f64 = 3e6;
 const HEAT_LOW: f64 = 0.1;
+const HEAT_ROUGH: f64 = 0.3;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Guess {
@@ -64,6 +66,13 @@ pub struct Seconds {
     pub heat: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Peak {
+    pub total_amps: f64,
+    pub worst: Option<PinResult>,
+    pub pins: Vec<PinResult>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,6 +100,10 @@ pub struct Report {
     pub pins: Vec<PinResult>,
     pub vias: Vec<ViaResult>,
     pub notes: Vec<String>,
+    pub airflow_m_per_s: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peak: Option<Peak>,
+    pub emc: Emc,
     pub triangles: usize,
     pub unknowns: usize,
     pub seconds: Seconds,
@@ -271,13 +284,18 @@ fn heat_basis(board: &Board, setup: &Setup, heated: &[String]) -> HeatBasis {
         live.any(|pad| !["power_in", "input", "no_connect"].iter().any(|kind| pad.pin_type.starts_with(kind)))
     };
     let included: Vec<&str> = heated.iter().map(String::as_str).collect();
-    let overstated: Vec<&str> = included.iter().copied().filter(|part| passes_on(part)).collect();
+    let overstated: Vec<&str> = included.iter().copied().filter(|part| !setup.parts.iter().any(|thermal| thermal.part == *part && thermal.watts.is_some()) && passes_on(part)).collect();
     let left_out: Vec<&str> = drawing.iter().copied().filter(|part| !included.contains(part)).collect();
-    let mut out = if included.is_empty() {
-        "Chip heat is not included: the temperature is from copper and series parts only.".to_string()
+    let stated: Vec<&str> = setup.parts.iter().filter(|thermal| thermal.watts.is_some()).map(|thermal| thermal.part.as_str()).collect();
+    let estimated: Vec<&str> = included.iter().copied().filter(|part| !stated.contains(part)).collect();
+    let mut out = if estimated.is_empty() {
+        if stated.is_empty() { "Chip heat is not included: the temperature is from copper and series parts only.".to_string() } else { String::new() }
     } else {
-        format!("Chip heat included, as all the power each takes in: {}.", named(&included))
+        format!("Chip heat included, estimated as all the power each takes in: {}.", named(&estimated))
     };
+    if !stated.is_empty() {
+        let _ = write!(out, "{}Part heat as you stated it: {}.", if out.is_empty() { "" } else { " " }, named(&stated));
+    }
     if !overstated.is_empty() {
         let _ = write!(out, " May be overstated, because power can leave through their other pins: {}.", named(&overstated));
     }
@@ -318,6 +336,7 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>, shapes: &mut
     };
     let heat_seconds = started.elapsed().as_secs_f64();
 
+    let peak = network.at_peaks(factored, &|_, _| celsius)?.map(|(total_amps, at_peak)| Peak { total_amps, worst: worst_of(&at_peak).cloned(), pins: at_peak.pins });
     let worst = worst_of(&dc).cloned();
     let guesses = worst
         .as_ref()
@@ -325,7 +344,7 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>, shapes: &mut
         .map_or_else(Vec::new, |chip| rank_guesses(network, setup, &dc, &probes[chip]));
     let hot_part = thermal.as_ref().and_then(|thermal| {
         let series = network.link_places().into_iter().zip(&dc.link_watts).map(|((part, places), (_, watts))| (part, *watts, places));
-        let chips = if heat.is_some_and(|options| options.part_heat) { network.part_heat(&dc) } else { Vec::new() };
+        let chips = heat.map_or_else(Vec::new, |options| network.heat_sources(xray.board(), &dc, options.part_heat));
         series
             .chain(chips)
             .filter(|(_, _, places)| places.iter().any(|place| distance([place.at.x, place.at.y], thermal.peak.at) <= NEAR_IU))
@@ -348,7 +367,13 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>, shapes: &mut
         heat_watts: thermal.as_ref().map(|thermal| thermal.heat_watts),
         part_watts: thermal.as_ref().map_or(0.0, |thermal| thermal.part_watts),
         hottest: thermal.as_ref().map(|thermal| thermal.peak.clone()),
-        hottest_high_c: heat.zip(thermal.as_ref()).map(|(options, thermal)| thermal.peak.celsius + (thermal.peak.celsius - options.ambient_c) * HEAT_LOW),
+        hottest_high_c: heat.zip(thermal.as_ref()).map(|(options, thermal)| {
+            let rough = thermal.airflow_m_per_s > 0.0 || !thermal.heatsinks.is_empty();
+            thermal.peak.celsius + (thermal.peak.celsius - options.ambient_c) * if rough { HEAT_ROUGH } else { HEAT_LOW }
+        }),
+        airflow_m_per_s: setup.cooling.airflow_m_per_s,
+        peak,
+        emc: return_paths(xray.board()),
         hot_part,
         heat_basis,
         heat_overstated,
@@ -409,6 +434,7 @@ impl Report {
         for note in &self.notes {
             let _ = writeln!(out, "Note: {note}");
         }
+        self.emc.say(&mut out);
         out
     }
 
@@ -467,19 +493,29 @@ impl Report {
             }
             None => out.push_str("No part draws current, so there is no voltage drop to report.\n"),
         }
+        if let Some(peak) = &self.peak {
+            match &peak.worst {
+                Some(pin) => {
+                    let _ = writeln!(out, "At peak currents, all at the same instant ({:.2} A in all), an estimated {:.1} mV is lost at pin {} on {}. Copper resistance only: capacitors and inductance are not modelled, so a fast edge can dip more or less than this.", peak.total_amps, pin.drop.unwrap_or(0.0).abs() * 1e3, pin.pin, pin.net);
+                }
+                None => out.push_str("At peak currents: no load is joined to a supply.\n"),
+            }
+        }
         if let Some(spot) = &self.hottest {
             let high = self.hottest_high_c.unwrap_or(spot.celsius);
-            let _ = writeln!(out, "Hottest spot: {:.1} to {high:.1} °C on {} at {} ({}, still air).", spot.celsius, spot.layer, millimetres(spot.at), if self.part_watts > 0.0 { "copper, series parts and the chips whose current is stated" } else { "copper and series parts only" });
+            let air = if self.airflow_m_per_s > 0.0 { format!("{} m/s of air along the board", self.airflow_m_per_s) } else { "still air".to_string() };
+            let _ = writeln!(out, "Hottest spot, estimated: {:.1} to {high:.1} °C on {} at {} ({}, {air}, 25 °C room).", spot.celsius, spot.layer, millimetres(spot.at), if self.part_watts > 0.0 { "copper, series parts and the parts whose power is known" } else { "copper and series parts only" });
+            out.push_str("  This is the temperature of the board copper, not of a chip's junction. A steady estimate: peaks are not heated.\n");
             let milliwatts = self.heat_watts.unwrap_or(0.0) * 1e3;
             match (&self.hot_part, &self.densest) {
                 (Some(part), _) => {
-                    let _ = writeln!(out, "  Why: {part} next to it turns current into heat; the board makes {milliwatts:.0} mW of heat in all.");
+                    let _ = writeln!(out, "  Why: {part} next to it turns current into heat; the board makes about {milliwatts:.0} mW of heat in all.");
                 }
                 (None, Some(dense)) if distance(dense.at, spot.at) <= NEAR_IU => {
-                    let _ = writeln!(out, "  Why: the most crowded copper is right there; the board makes {milliwatts:.0} mW of heat in all.");
+                    let _ = writeln!(out, "  Why: the most crowded copper is right there; the board makes about {milliwatts:.0} mW of heat in all.");
                 }
                 _ => {
-                    let _ = writeln!(out, "  Why: no single part or trace explains it; the {milliwatts:.0} mW of heat spreads over the board.");
+                    let _ = writeln!(out, "  Why: no single part or trace explains it; the roughly {milliwatts:.0} mW of heat spreads over the board.");
                 }
             }
         }

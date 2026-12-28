@@ -6,7 +6,7 @@ use kelvin_ax::access::Level;
 use serde_json::{Value, json};
 
 use super::owner::{Ending, End};
-use super::{Running, Seat, State};
+use super::{Running, Seat, State, Work};
 use crate::shell::attach::level::allow_every_level;
 use crate::shell::open;
 
@@ -324,10 +324,11 @@ fn contract_a_plugin_test_ends_with_its_agent_at_once_and_starts_no_next_phase()
     assert!(s.release_session(3, 1e9).is_none(), "an agent whose test runs stays with its project");
 
     let (let_go, held) = channel::<()>();
-    let job = std::thread::spawn(move || {
+    let job = Work::start(std::thread::Builder::new(), None, move || {
         let _ = held.recv();
         Default::default()
-    });
+    })
+    .unwrap();
     s.agents.running = Some(Running { session: 9, ending: std::sync::Arc::<Ending>::default(), job });
     drop(two);
     s.agent_events();

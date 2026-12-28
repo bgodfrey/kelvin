@@ -7,7 +7,8 @@ use rune::{Cursor, Drag, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Checkbox, glyphs};
 
 use super::boards::{self, Board, Plate, Source};
-use super::{Blocked, FirstRun, Step, rows};
+use super::{Blocked, FirstRun, Step, rows, talk};
+use crate::ai_switch::Use;
 use crate::project_manager::wordmark::wordmark;
 use crate::shell::{BOARD, State, agentbar, canvases};
 use crate::theme::{Colors, motion, radius, space, step, stroke, text as ty};
@@ -68,7 +69,7 @@ fn radio(c: &Colors, on: bool) -> El {
     if on { mark.border(MARK_RING, c.ink) } else { mark.border(stroke::RING, c.edge) }
 }
 
-fn choice(c: &Colors, key: &str, title: &str, words: &str, on: bool) -> El {
+pub(super) fn choice(c: &Colors, key: &str, title: &str, words: &str, on: bool) -> El {
     let face = col().key(key)
         .padding(step::S4)
         .radius(radius::CHOICE)
@@ -105,12 +106,18 @@ fn agent_lines(open: &FirstRun, c: &Colors) -> El {
 }
 
 fn ai_step(open: &FirstRun, c: &Colors) -> El {
-    let here = if cfg!(target_os = "macos") { "this Mac" } else { "this computer" };
-    let with = choice(c, "first-run-ai-on", "Use AI agents", &format!("When you open a board, Kelvin adds itself to the agents on {here} listed below, so they can read your designs and propose edits."), open.ai)
-        .child(agent_lines(open, c))
-        .on_press(|s: &mut State| s.first_run_ai(true));
-    let without = choice(c, "first-run-ai-off", "No AI", "No agent bar, no agent commands, no MCP. You can turn it on later in Preferences.", !open.ai).on_press(|s: &mut State| s.first_run_ai(false));
-    col().gap(step::S2H).role("radiogroup").label("AI in Kelvin").child(with).child(without)
+    let chosen = Use::of(open.ai, open.agent_mode);
+    let choices = Use::ALL.map(|wanted| {
+        let key = match wanted {
+            Use::Agents => "first-run-ai-agents",
+            Use::Editor => "first-run-ai-editor",
+            Use::Off => "first-run-ai-off",
+        };
+        choice(c, key, wanted.title(), wanted.words(), chosen == wanted)
+            .children((chosen == wanted && wanted != Use::Off).then(|| agent_lines(open, c)))
+            .on_press(move |s: &mut State| s.first_run_use(wanted))
+    });
+    col().gap(step::S2H).role("radiogroup").label("AI in Kelvin").children(choices)
 }
 
 fn tray(c: &Colors, board: &Board) -> El {
@@ -344,6 +351,7 @@ fn step_column(s: &State, open: &FirstRun, shown: Step, which: Step) -> El {
         Step::Kicad if open.again => ("Bring in your KiCad settings again.", "Kelvin keeps a copy of what it replaces, so you can undo this.", rows::view(s, open)),
         Step::Kicad => ("We found your KiCad.", "All of this comes with you. Kelvin only reads your KiCad folder and never changes it.", rows::view(s, open)),
         Step::Ai => ("Use AI in Kelvin?", "Agents can read your design, run the checks and propose edits. Kelvin works the same without them.", ai_step(open, c)),
+        Step::Talk => ("How much electronics do you know?", "Bots explain and ask to suit you. The design and the checks are the same.", talk::step(open, c)),
         Step::Boards => {
             let lead = if !open.has_recent_board { "Kelvin found no recent board." } else { "Your last boards from KiCad. Pick one." };
             ("Open a board.", lead, boards_step(open, c))
@@ -401,7 +409,7 @@ fn footer(s: &State, open: &FirstRun) -> El {
     let board = open.board().map(|board| middle(&board.name));
     let slow = open.bringing_slowly(s.ui.now);
     let label = match open.step {
-        Step::Kicad | Step::Ai => "Continue".to_owned(),
+        Step::Kicad | Step::Ai | Step::Talk => "Continue".to_owned(),
         Step::Boards | Step::Failed if slow => "Bringing it over\u{2026}".to_owned(),
         Step::Boards if open.again => "Bring it over".to_owned(),
         Step::Boards => board.map_or_else(|| "Bring it over".to_owned(), |name| format!("Open {name}")),
@@ -417,6 +425,7 @@ fn footer(s: &State, open: &FirstRun) -> El {
     let (left, right): (Option<El>, Option<El>) = match open.step {
         Step::Kicad => ((open.again && open.has_ledger).then(remove).flatten(), fresh_or_cancel()),
         Step::Ai => ((open.first_step() < Step::Ai).then(back).flatten(), None),
+        Step::Talk => (back(), None),
         Step::Boards => (back(), Some(link(c, "first-run-other", "Open another project").on_press_tx(|s: &mut State, tx| s.first_run_browse_project(tx)))),
         Step::Failed => ((!open.everything_failed).then(|| link(c, "first-run-retry", "Try again").on_press(|s: &mut State| s.first_run_retry(true))), fresh_or_cancel()),
     };
@@ -428,22 +437,25 @@ fn footer(s: &State, open: &FirstRun) -> El {
         .child(row().h(space::BUTTON_H).mx(ALT_BLEED).items_center().children(left).child(spacer()).children(right))
 }
 
-fn masthead(c: &Colors, step: Option<Step>) -> El {
-    let marks = step.map(|step| {
+fn masthead(c: &Colors, step: Option<(Step, bool)>) -> El {
+    let marks = step.map(|(step, talks)| {
+        let total = if talks { 4 } else { 3 };
         let lit = match step {
             Step::Kicad => 1,
             Step::Ai => 2,
-            Step::Boards | Step::Failed => 3,
+            Step::Talk => 3,
+            Step::Boards | Step::Failed => total,
         };
-        row().gap(DOT_GAP).role("img").label(format!("Step {lit} of 3")).children((0..3).map(move |at| el().key(format!("first-run-dot-{at}")).size(DOT[0], DOT[1]).radius(radius::MARK).fill(if at < lit { c.ink } else { c.pressed }).motion(motion::MODERATE)))
+        row().gap(DOT_GAP).role("img").label(format!("Step {lit} of {total}")).children((0..total).map(move |at| el().key(format!("first-run-dot-{at}")).size(DOT[0], DOT[1]).radius(radius::MARK).fill(if at < lit { c.ink } else { c.pressed }).motion(motion::MODERATE)))
     });
     row().key("first-run-masthead").items_center().child(wordmark(BRAND_W, c.ink)).child(spacer()).children(marks)
 }
 
 fn panel(s: &State, open: &FirstRun) -> El {
     let c = &s.theme.c;
-    let steps = [Step::Kicad, Step::Ai, Step::Boards, Step::Failed].into_iter().filter(|which| match which {
+    let steps = [Step::Kicad, Step::Ai, Step::Talk, Step::Boards, Step::Failed].into_iter().filter(|which| match which {
         Step::Kicad => open.source().is_some(),
+        Step::Talk => open.ai,
         Step::Failed => open.step == Step::Failed,
         _ => true,
     });
@@ -462,7 +474,7 @@ fn panel(s: &State, open: &FirstRun) -> El {
         .role("region")
         .label("Set up Kelvin")
         .child(el().pin(Some(0.0), Some(0.0), Some(0.0), None).h(PAD_TOP).window_drag())
-        .child(masthead(c, open.report.is_none().then_some(open.step)))
+        .child(masthead(c, open.report.is_none().then_some((open.step, open.ai))))
         .children(open.report.as_ref().map(|ledger| el().key("first-run-report-area").grow(1.0).min_h(0.0).mt(CONTENT_TOP).child(report_column(s, ledger))))
         .children((open.report.is_none() && open.blocked.is_some()).then(|| el().key("first-run-gate-area").grow(1.0).min_h(0.0).mt(CONTENT_TOP).child(gate_column(s, open, open.blocked.as_ref().expect("blocked")))))
         .children((open.report.is_none() && open.blocked.is_none()).then(move || el().grow(1.0).min_h(0.0).mt(CONTENT_TOP).children(steps.map(|which| step_column(s, open, open.step, which)))))
@@ -486,6 +498,10 @@ fn stage(s: &State, open: &FirstRun) -> Vec<El> {
     if open.step == Step::Ai && open.ai && s.agent_bar.open {
         let bar = col().key("first-run-agent").pin(Some(PANEL_W), None, Some(0.0), Some(BAR_BOTTOM)).inert().transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT));
         layers.push(bar.items_center().children(agentbar::onboarding_preview(s, s.ui.window_size[0] - PANEL_W - 2.0 * space::EDGE)));
+    }
+    if open.step == Step::Talk && open.blocked.is_none() && open.report.is_none() {
+        layers.push(area("first-run-talk-ground").fill(c.ground).transition(motion::fade(motion::FAST, motion::MODERATE_EXIT)));
+        layers.extend(talk::stage(s, open.talk, s.ui.window_size[0] - PANEL_W).map(|shown| area("first-run-talk").center().child(shown)));
     }
     layers
 }

@@ -55,6 +55,48 @@ fn library_text(engine: &Engine, relative: &str, extension: &str, text: &str) ->
     footprint_text(engine.design(), &name, text).map_err(|error| failed(error.to_string()))
 }
 
+fn task_path(engine: &Engine, op: &str, folder: &str, name: &str) -> Result<PathBuf, Failure> {
+    let refused = || Failure::new("outside job folder", op, name, format!("choose a file under {folder}/"));
+    let relative = Path::new(name);
+    let rest = relative.strip_prefix(folder).map_err(|_| refused())?;
+    if rest.as_os_str().is_empty() || hidden(rest) || name.contains([':', '\\']) {
+        return Err(refused());
+    }
+    let mut path = outputs::project_dir(engine, op)?;
+    for part in relative.components() {
+        let std::path::Component::Normal(name) = part else { return Err(refused()) };
+        path.push(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() => return Err(refused()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(refused()),
+            _ => {}
+        }
+    }
+    Ok(path)
+}
+
+pub(crate) fn task_write(engine: &Engine, reach: &Reach, out: &mut Outputs, folder: &str, args: WriteArgs) -> Result<Value, Failure> {
+    let path = task_path(engine, WRITE, folder, &args.path)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    if INSTRUCTIONS.contains(&name.as_str()) {
+        return Err(Failure::new("unsupported job file", WRITE, &args.path, "choose a data file"));
+    }
+    let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    let source = match folder {
+        "firmware" => matches!(extension, "c" | "cpp" | "h" | "hpp" | "ino" | "rs" | "toml" | "py" | "ini"),
+        "case" => matches!(extension, "scad" | "step" | "stl" | "svg" | "dxf"),
+        _ => false,
+    };
+    if !source && !WRITES.contains(&extension) {
+        return Err(Failure::new("unsupported job file", WRITE, &args.path, format!("name a .{} file", WRITES.join(", ."))));
+    }
+    outputs::replaceable(engine, WRITE, &path, extension)?;
+    if !reach.dry {
+        out.write(WRITE, &path, args.text.as_bytes())?;
+    }
+    Ok(json!({"file": args.path, "written": !reach.dry, "lines": args.text.lines().count()}))
+}
+
 pub(crate) fn write(engine: &Engine, reach: &Reach, out: &mut Outputs, args: WriteArgs) -> Result<Value, Failure> {
     let relative = relative(engine, WRITE, &args.path)?;
     let name = Path::new(&relative).file_name().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -85,9 +127,12 @@ pub(crate) fn write(engine: &Engine, reach: &Reach, out: &mut Outputs, args: Wri
     Ok(reply)
 }
 
-pub(crate) fn read(engine: &Engine, args: PathOf) -> Result<Value, Failure> {
+pub(crate) fn read(engine: &Engine, folder: Option<&str>, args: PathOf) -> Result<Value, Failure> {
     let named = args.path.unwrap_or_default();
-    let path = outputs::inside(engine, READ, &relative(engine, READ, &named)?)?;
+    let path = match folder {
+        Some(folder) if Path::new(&named).starts_with(folder) => task_path(engine, READ, folder, &named)?,
+        _ => outputs::inside(engine, READ, &relative(engine, READ, &named)?)?,
+    };
     let failed = |cause: String| Failure::new("cannot read the file", READ, format!("{named:?} {cause}"), "kelvin.files() lists the project's files");
     let size = std::fs::metadata(&path).map_err(|error| failed(error.to_string()))?.len();
     if size > READ_BYTES {

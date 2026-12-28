@@ -117,7 +117,7 @@ impl State {
     }
 }
 
-pub(super) fn rows(board: &Board, before: &[LayerRow]) -> Vec<LayerRow> {
+pub(super) fn rows(board: &Board, before: &[LayerRow], bits: Option<u128>) -> Vec<LayerRow> {
     let mut rows: Vec<LayerRow> = board
         .enabled_layers
         .ui_order()
@@ -125,7 +125,7 @@ pub(super) fn rows(board: &Board, before: &[LayerRow]) -> Vec<LayerRow> {
         .map(|layer| {
             let id = LayerId(layer.0 as u8);
             let name = board.layer_name(layer);
-            let visible = before.iter().find(|row| row.id == id).is_none_or(|row| row.visible);
+            let visible = before.iter().find(|row| row.id == id).map_or_else(|| bits.is_none_or(|bits| bits >> id.0 & 1 == 1), |row| row.visible);
             LayerRow { id, name, visible, opacity: 100 }
         })
         .collect();
@@ -156,16 +156,16 @@ pub fn sidebar(s: &State, room: f32) -> El {
         .child(tab(s, None, s.tr("Libraries")))
         .child(tab(s, Some(Tab::Layers), s.tr("Layers")))
         .child(tab(s, Some(Tab::Objects), s.tr("Objects")));
-    let room = room - space::CONTROL;
-    let body = if s.footprint_editor.layers_shown { appearance(s, room) } else { super::panel(s, room) };
+    let body = if s.footprint_editor.layers_shown { appearance(s, room) } else { super::panel(s, room - space::CONTROL) };
     col().h_full().min_h(0.0).child(header).child(col().grow(1.0).min_h(0.0).child(body))
 }
 
 fn appearance(s: &State, room: f32) -> El {
+    let (upper, foot) = layers_panel::split(s, room);
     let objects = s.footprint_editor.appearance.tab == Tab::Objects;
     let body = if objects { layers_panel::object_rows(s) } else { layers_panel::flat_rows(s) };
     let list = col().key(if objects { "fp-objects-list" } else { "fp-layers-list" }).px(4.0).pb(4.0).preserve_focus_on_press(true).child(body);
-    let list = crate::shell::chrome::scrolled(list.max_h((room - layers_panel::options_height(s)).max(space::ROW_H)));
+    let list = crate::shell::chrome::scrolled(list.max_h((upper - space::CONTROL).max(space::ROW_H)));
     let list = if objects { list } else { list.on_secondary_press(|s: &mut State, at, _| layers_panel::layer_menu::open(s, [at.x, at.y])) };
-    col().key("fp-layers").h_full().min_h(0.0).child(list).child(col().grow(1.0)).child(layers_panel::options(s))
+    col().key("fp-layers").h_full().min_h(0.0).child(list).child(col().grow(1.0)).child(layers_panel::foot(s, foot))
 }

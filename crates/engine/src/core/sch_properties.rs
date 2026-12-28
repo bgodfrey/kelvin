@@ -9,7 +9,6 @@ use serde_json::json;
 use crate::kiid::Kiid;
 use crate::properties::symbol_view::Owner;
 use crate::sch::annotate::{Reference, SymbolFilter, set_ref, set_unit_selection, sheet_symbols, symbol_ref};
-use crate::sch::bounding_box::{field_drawn_pos, field_text_pos};
 use crate::sch::connectivity::design::Design as TextResolver;
 use crate::sch::field::{Field, FieldId, FieldParent};
 use crate::sch::hierarchy::SheetPath;
@@ -452,8 +451,8 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 symbol.fields[index].set_text(&text);
             }
             if let Some(at) = at {
-                positioning_modified = field_drawn_pos(symbol, symbol.fields[index].text.pos) != at;
-                symbol.fields[index].text.pos = field_text_pos(symbol, at);
+                positioning_modified = symbol.fields[index].text.pos != at;
+                symbol.fields[index].text.pos = at;
             }
             if let Some(unit) = unit {
                 let count = design.screen(doc).lib_symbols.get(&symbol.sch_symbol_library_name()).map_or(1, |lib| lib.unit_count);

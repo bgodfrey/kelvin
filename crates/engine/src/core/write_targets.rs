@@ -30,12 +30,15 @@ impl Engine {
 
     pub(super) fn write_targets(&self, pickers: &[Picker], design_files: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         let only_loaded = |picker: &Picker| matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some());
-        let targets: BTreeSet<PathBuf> = pickers
+        let mut targets: BTreeSet<PathBuf> = pickers
             .iter()
             .filter(|picker| !only_loaded(picker))
             .filter_map(Picker::doc)
             .filter_map(|doc| file_of(&self.design, doc).filter(|file| matches!(doc, DocId::Footprint(_) | DocId::SymbolLib(_)) || !design_files.contains(file)))
             .collect();
+        if pickers.iter().any(|picker| matches!(picker, Picker::Distances { .. })) {
+            targets.extend(super::distances::path(&self.design));
+        }
         targets.into_iter().collect()
     }
 

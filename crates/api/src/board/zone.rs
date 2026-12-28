@@ -223,6 +223,7 @@ pub fn unpack_zone(msg: bt::Zone, in_footprint: bool, nets: &mut Nets) -> Result
         zone.layer_properties.retain(|layer, _| layers.contains(*layer));
         zone.layers = layers;
     }
+    zone.locked = is_locked(msg.locked);
     zone.priority = msg.priority;
     if msg.r#type() == bt::ZoneType::ZtRuleArea {
         zone.is_rule_area = true;

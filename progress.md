@@ -1,5 +1,15 @@
 # Progress
 
+[Check a board before ordering](docs/progress/041-agent-mode.md) · A bot lists faults, short stock and cheaper parts, you tick what to change, and Kelvin makes the order files and a panel. Proven in native Windows scenes, not yet with a live model or a live LCSC lookup.
+
+[Bot permissions and the finished sheet](docs/progress/041-agent-mode.md) · The access menu draws where a bot stops for you, every prompt says who asks, and the result is one sheet with decisions, your own checks and the actions. Proven in native Windows scenes, not yet with a live model.
+
+[Agent work you can watch](docs/progress/041-agent-mode.md) · The bots chat shows each run as a trace, the board while it is built, a replay, and each decision on its part. Proven in native Windows scenes, not yet with a live model.
+
+[Agent keyboard navigation](docs/progress/041-agent-mode.md) · The plan keeps focus when its facts expand. The Files menu stays visible when navigating by keyboard. All 16 focus checks passed in native Linux scenes.
+
+[Agent mode and bots](docs/progress/041-agent-mode.md) · Chief built a new 32 × 22 mm indicator. Kelvin received the live answer and saved the project on the first attempt. KiCad independently checked the wiring, layout and schematic with no findings under the project rules.
+
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
 ## 2026-12-20 · Tour and What’s New on main for 0.2.1

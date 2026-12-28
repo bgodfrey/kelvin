@@ -165,7 +165,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
             .radius(radius::ROW)
             .fill(c.well)
             .placeholder("Filter", c.ink_muted)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(|s: &mut State| match &mut s.ui.inspect.popup {
                 Some(Popup::Choice { search, .. }) => search,
                 _ => &mut s.ui.inspect.field,

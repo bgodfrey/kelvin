@@ -236,6 +236,10 @@ impl Names {
         })
     }
 
+    pub fn symbol_names(&self) -> impl Iterator<Item = &str> {
+        self.symbols.keys().map(String::as_str)
+    }
+
     pub fn net(&self, name: &str) -> Result<i32, AxError> {
         if let Some(&code) = self.nets.get(name) {
             return Ok(code);

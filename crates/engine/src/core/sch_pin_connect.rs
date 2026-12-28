@@ -19,7 +19,7 @@ use super::CommandError;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{Design, DocId, Item};
 use super::sch_connection::recalculate;
 use super::sch_item::move_item;
 use super::sch_create::{PinAt, find_pins, new_symbol, orientation, pin_outward, set_reference_on_paths, sheet_paths, spin_for};
@@ -273,8 +273,28 @@ pub(super) fn add_power(commit: &mut Commit, doc: DocId, position: V2, name: &st
     set_reference_on_paths(&mut symbol, &paths, &reference, &project);
     let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
     commit.set_refdes_tracker(tracker);
-    super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    seat_power_text(commit.design(), doc, &mut symbol, &lib);
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))
+}
+
+const SIDEWAYS_LIFT: i32 = 6_350;
+
+pub(super) fn seat_power_text(design: &Design, doc: DocId, symbol: &mut Symbol, lib: &LibSymbol) {
+    if symbol.transform != Transform::IDENTITY {
+        super::sch_edit::autoplace_placed_symbol(design, doc, symbol);
+        if symbol.transform.x1 == 0 {
+            for field in symbol.fields.iter_mut().filter(|field| field.id == FieldId::Value) {
+                field.text.pos.y -= SIDEWAYS_LIFT;
+            }
+        }
+        return;
+    }
+    let fresh = power_template(symbol, lib, symbol.position, "");
+    for field in &mut symbol.fields {
+        if let Some(own) = fresh.fields.iter().find(|own| own.id == field.id) {
+            (field.text.pos, field.text.angle, field.text.h_align, field.text.v_align) = (own.text.pos, own.text.angle, own.text.h_align, own.text.v_align);
+        }
+    }
 }
 
 fn places_of(commit: &Commit, name: &str) -> Result<Vec<PinAt>, CommandError> {

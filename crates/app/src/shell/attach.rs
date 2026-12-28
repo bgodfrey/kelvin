@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 use kelvin_ax::access::Level;
 use kelvin_ax::attach::tool_name;
@@ -17,10 +16,12 @@ use serde_json::{Value, json};
 
 use super::model::{AgentMode, AgentSession, Proposal};
 use super::plugins::Change;
+use super::work::Work;
 use super::{BoardChange, State, View};
 use crate::shell::feedback::Kind;
 
 mod bound;
+pub(super) mod cursor;
 pub(super) mod benchmark;
 #[cfg(test)]
 mod do_tests;
@@ -96,12 +97,14 @@ pub struct Agents {
     seen: stale::SeenBy,
     pub(super) told: here::Told,
     pub(super) pointing: Option<show::Pointing>,
+    pub(super) cursors: BTreeMap<u64, cursor::AgentCursor>,
+    follow: cursor::Follow,
 }
 
 struct Running {
     session: u64,
     ending: Arc<owner::Ending>,
-    job: JoinHandle<Views>,
+    job: Work<Views>,
 }
 
 pub(super) struct Proposing {
@@ -111,13 +114,13 @@ pub(super) struct Proposing {
     named: Option<Out>,
     reply: Answer,
     revision: u64,
-    preview: JoinHandle<Previewed>,
+    preview: Work<Previewed>,
 }
 
 pub(super) struct GhostJob {
     revision: u64,
     frame: bool,
-    handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
+    handle: Work<Option<super::ghost_diff::Ghost>>,
 }
 
 impl Agents {
@@ -270,7 +273,9 @@ impl State {
         let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
         let any = !fresh.is_empty();
         for event in fresh {
-            if let Some(event) = super::workspace::route_agent_event(self, event) {
+            if matches!(event, Event::Window { .. }) {
+                self.agent_event(event);
+            } else if let Some(event) = super::workspace::route_agent_event(self, event) {
                 self.agent_event(event);
             }
         }
@@ -295,6 +300,10 @@ impl State {
             Event::Call(asked) => self.agents.queued.push_back(asked),
             Event::Connected { session, name, run } => self.agent_arrived(session, name, run.as_deref()),
             Event::Disconnected { session } => self.agent_left(session),
+            Event::Window { chat, args, reply } => {
+                let said = super::bots::window::answer(self, &chat, args);
+                let _ = reply.send(said);
+            }
         }
     }
 
@@ -349,6 +358,10 @@ impl State {
     }
 
     pub(super) fn stop_agent(&mut self) {
+        if self.agent_bar.private_run() {
+            super::agentbar::stop(self);
+            return;
+        }
         if let Some(working) = self.agents_at_work() {
             self.retire_agents(|owner| working.contains(&owner.session), End::Stopped);
             self.dismiss_agents(&working);
@@ -373,6 +386,7 @@ impl State {
         self.agents.bound.remove(&session);
         self.agents.seen.remove(&session);
         self.agents.told.forget(session);
+        self.forget_cursor(session);
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
@@ -380,13 +394,15 @@ impl State {
             self.agent_arrivals();
         }
         self.agents.run_card = None;
-        super::agentbar::stop(self);
+        super::agentbar::stop_all(self);
         if let Some(running) = self.agents.running.take() {
             running.ending.end(End::Project);
         }
         self.agents.views = Views::default();
         self.agents.seen.clear();
         self.agents.pointing = None;
+        self.agents.cursors.clear();
+        self.agents.follow = Default::default();
         for asked in self.agents.queued.drain(..) {
             asked.reply.ending.end(End::Project);
             asked.reply.refused();
@@ -461,8 +477,9 @@ impl State {
         if tool == "render" && args["to"] == "window" {
             return self.show_in_window(args, reply);
         }
-        if self.doc.agent.mode.applies_at_once() {
-            let trusted = self.doc.agent.mode.saves_unasked();
+        let mode = self.mode_of(session);
+        if mode.applies_at_once() {
+            let trusted = mode.saves_unasked();
             let hold = match tool {
                 "render" => args["save"].is_string() && !trusted,
                 "plugin" if args["action"] == "scaffold" => self.level_of(session) >= Level::Project && !trusted,
@@ -508,6 +525,7 @@ impl State {
             },
             "redo" => match facade::undo(engine, true, Some(&author), true) {
                 Ok((_, applied)) => {
+                    self.agent_touched(session, &applied.diff);
                     let board = self.board_change(&applied.diff);
                     self.refresh(board);
                     Ok(to_value(&applied))
@@ -561,6 +579,7 @@ impl State {
                             Ok((edited, applied)) => {
                                 self.sync_run_history();
                                 let text = out.text(&edited, &edited.next);
+                                self.agent_touched(session, &applied.diff);
                                 let board = self.board_change(&applied.diff);
                                 self.refresh(board);
                                 Ok(json!({ "text": text }))
@@ -570,7 +589,7 @@ impl State {
                     }
                 }
             }
-            "save" if self.doc.agent.mode.applies_at_once() && !self.doc.agent.mode.saves_unasked() => return self.propose_file_call(session, "save", args, reply),
+            "save" if self.mode_of(session).applies_at_once() && !self.mode_of(session).saves_unasked() => return self.propose_file_call(session, "save", args, reply),
             "save" => return self.agent_save_now(session, args, reply),
             "summary" if args["of"].is_null() => self.digest_seen(args).map(reply_value),
             _ => return self.agent_start(session, tool, args, reply),
@@ -667,6 +686,7 @@ impl State {
                 let answer = if applied.diff.is_empty() { outside::unchanged_reply(applied.revision, described, named, applied.diff.clone()) } else { answer };
                 let _ = reply.send(Ok(answer));
                 self.record_run_step(session, &author, &applied.description, &applied.diff);
+                self.agent_touched(session, &applied.diff);
                 self.refresh(board);
             }
             Err((answer, cause)) => {
@@ -695,19 +715,14 @@ impl State {
         let mut views = std::mem::take(&mut self.agents.views);
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let ending = reply.ending.clone();
-        let job = std::thread::Builder::new()
-            .name("kelvin-agent-call".into())
-            .spawn(move || {
-                let answer = job(&mut views, &|| reply.ended());
-                if !reply.refused() {
-                    let _ = reply.send(answer);
-                }
-                if let Some(wake) = waker {
-                    wake();
-                }
-                views
-            })
-            .expect("the agent call thread starts");
+        let job = Work::start(std::thread::Builder::new().name("kelvin-agent-call".into()), waker, move || {
+            let answer = job(&mut views, &|| reply.ended());
+            if !reply.refused() {
+                let _ = reply.send(answer);
+            }
+            views
+        })
+        .expect("the agent call thread starts");
         self.agents.running = Some(Running { session, ending, job });
     }
 
@@ -731,16 +746,10 @@ impl State {
         }
         let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let preview = std::thread::Builder::new()
-            .name("kelvin-proposal".into())
-            .spawn(move || {
-                let preview = aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
-                if let Some(wake) = waker {
-                    wake();
-                }
-                preview
-            })
-            .expect("the proposal thread starts");
+        let preview = Work::start(std::thread::Builder::new().name("kelvin-proposal".into()), waker, move || {
+            aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>())
+        })
+        .expect("the proposal thread starts");
         self.agents.proposing = Some(Proposing { session, calls, asked, named, reply, revision, preview });
     }
 
@@ -780,7 +789,7 @@ impl State {
                     let _ = reply.send(Err(outside::said(&failure, named)));
                     return;
                 }
-                if diff.is_empty() && !(self.doc.agent.mode.applies_at_once() && kelvin_plugins::runs_alone(&calls)) {
+                if diff.is_empty() && !(self.mode_of(session).applies_at_once() && kelvin_plugins::runs_alone(&calls)) {
                     return self.nothing_to_review(session, calls, named, reply, diff);
                 }
                 (diff, seen)
@@ -833,15 +842,7 @@ impl State {
         let (Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (self.agents.pending.as_ref(), self.engine.as_ref()) else { return };
         let (calls, asked, mut aside, revision) = (calls.clone(), asked.clone(), engine.aside(), engine.revision());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let handle = std::thread::Builder::new()
-            .name("kelvin-ghost".into())
-            .spawn(move || {
-                let ghost = super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker.clone());
-                if let Some(wake) = waker {
-                    wake();
-                }
-                ghost
-            })
+        let handle = Work::start(std::thread::Builder::new().name("kelvin-ghost".into()), waker.clone(), move || super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker))
             .expect("the ghost thread starts");
         self.agents.ghost_job = Some(GhostJob { revision, frame, handle });
     }
@@ -885,6 +886,10 @@ impl State {
 
     pub fn settle_proposal(&mut self, accept: bool) {
         self.settle_ended();
+        if accept && let Some(session) = self.agents.pending.as_ref().map(|pending| pending.session)
+            && !super::bots::accept::before_accept(self, session) {
+            return self.settle_proposal(false);
+        }
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
         if pending.project != self.project_key() {
@@ -935,6 +940,7 @@ impl State {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
                 crate::usage::settled(self, author.clone(), true);
+                self.agent_touched(session, &applied.diff);
                 if self.tour.is_none() {
                     crate::ledger::record(crate::ledger::Event::Agent { stage: "first_accepted".into() });
                     self.say(Kind::HiddenEdit { undo: !applied.diff.is_empty() }, "Proposal accepted", format!("{title}, by {author}."));

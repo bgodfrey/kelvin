@@ -252,3 +252,39 @@ pub(super) fn fit_page(commit: &mut Commit, doc: DocId) -> Result<(), CommandErr
         Ok(())
     })
 }
+
+pub(super) fn centre(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
+    let design = commit.design();
+    let screen = design.screen(doc);
+    let pieces = pieces(design, doc);
+    if pieces.len() != screen.items.len() {
+        return Ok(());
+    }
+    let Some(all) = pieces.iter().map(|piece| piece.area).reduce(Area::merge) else { return Ok(()) };
+    let (width, height) = (screen.page.width_mm() as i32 * MM, screen.page.height_mm() as i32 * MM);
+    let spare = |room: i32, used: i32| (room - 2 * MARGIN - used).div_euclid(2);
+    let above = spare(height - TITLE.1 + MARGIN, all.y1 - all.y0);
+    let across = spare(width, all.x1 - all.x0);
+    let beside = spare(width - TITLE.0 + MARGIN, all.x1 - all.x0);
+    let down = spare(height, all.y1 - all.y0);
+    let (left, top) = if above >= 0 && across >= 0 {
+        (across, above)
+    } else if beside >= 0 && down >= 0 {
+        (beside, down)
+    } else {
+        return Ok(());
+    };
+    let whole = |length: i32| (length + GRID / 2).div_euclid(GRID) * GRID;
+    let by = V2::new(whole(MARGIN + left - all.x0), whole(MARGIN + top - all.y0));
+    if by == V2::ZERO {
+        return Ok(());
+    }
+    for id in pieces.into_iter().map(|piece| piece.id) {
+        commit.modify(doc, id, |item| {
+            if let Item::Sch(item) = item {
+                move_item(item, by);
+            }
+        })?;
+    }
+    Ok(())
+}

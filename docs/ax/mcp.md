@@ -32,6 +32,22 @@ To register Kelvin in an agent program, run `kelvin ax setup --install CLIENT`. 
 
 An attached reply can start with two lines. `here:` gives the view, and the selected parts with value, footprint, place, pins and nets. `person:` gives what the person moved, changed, added or removed since this session's last call, with the `kelvin.board.reroute` call when moved parts left connections open. Each line is sent only when it is new.
 
+A bot's job may also change the project's own settings: net classes, design rules, text variables and the title block. They arrive in the chat as changes to accept, like any edit.
+
+A save that would add a design rule error is refused, and the reply names the rule. If the person asked for exactly that, save again with `accept: ["error:hole_to_hole"]` and tell them what it breaks. Every other new error still stops the save.
+
+## Drawing a schematic in sections
+
+`kelvin.build` draws a new schematic of eight parts or more in titled frames. Pass `sections` to choose them and `notes` to print short facts beside them:
+
+```js
+kelvin.build({parts, nets,
+  sections: {"USB-C input": ["J1", "R1", "R2"], "3.3 V supply": ["U2", "C1", "C2"]},
+  notes: ["Hold BOOT and tap RESET to load firmware."]})
+```
+
+Without `sections`, Kelvin groups the parts by the chip or connector that they serve. `kelvin.tidy_schematic({sections, notes})` redraws a whole sheet in the same way. If a frame would change a net or add a finding to the electrical rules check, the sheet is drawn without frames and `no_sections` says why.
+
 ## Cancelling a call
 
 A client sends `notifications/cancelled` with the `requestId` of the running call. The server discards the call's job and sends no reply for that request. Discarding is not stopping: nothing of the call is kept where the command checks its job between steps.
@@ -63,6 +79,7 @@ Each message is one JSON object on one line, ended by a line feed. A line that a
 | `token` | first | the token, a string |
 | `run` | first | the run ID that the app gave an agent it started (`KELVIN_AGENT_RUN`); `null` or absent otherwise |
 | `level` | first | `read`, `design`, `project` or `all`; lowers the level the person set and never raises it. A value that is not a string counts as none |
+| `chat` | first | the chat of a bot that Kelvin started; the connection then carries one window call, below |
 | `tool` | call | a name from the lists below |
 | `args` | call | the tool's arguments, an object. `args.why` is shown to the person as the activity |
 | `cancel` | cancel | `true` |
@@ -105,6 +122,23 @@ The app answers more names than `tools/list` shows. They are part of the wire, a
 `observe` takes `{calls: [{tool, args}]}`, 1 to 8 calls of `summary` or `check`, and answers `{replies: [{ok} or {error}]}` in the same order. The app reads all of them from the design at one moment. Each call passes the session level on its own; any other tool refuses the whole batch before a call runs. A `summary` that fails ends the batch. A cancel stops the calls that have not started. `--attach` uses it for the checks of one `do` and for `open` with `focus` or `check`; against an app that does not know it, the client sends the calls one by one.
 
 `render` with `to: "window"` shows in the person's open Kelvin window instead of making a picture. The attached surface lists the argument; an unattached `kelvin mcp` refuses it. It takes `view` (board or schematic), `focus`, `sheet`, `box`, `violation` and `marks`, and frames the window to the same box a picture of those arguments would show. The window switches to the board or the sheet, flies to that box, and draws each mark (point, line or box with its label) as a temporary overlay. The overlay is not saved, is not in undo and is in no file. It goes when the person presses Esc or its Clear control, when `render {to: "window", marks: []}` runs, when the next show replaces it, or when another project opens. A show needs only the `read` level and no review: nothing in the design changes, and the reply is `{view, sheet, box_mm, marks, outside}` with no picture. `outside` names the marks that lie beyond the framed box.
+
+### The window call of a bot
+
+The first bot of a chat has the tool `app`. Each call is a connection of its own: a first line with `token` and `chat`, one line with the arguments, one reply line. It works only while the person has that chat on screen and no dialog open. `show` points at parts of the bot's saved copy beside the chat. `find` lists commands. `run` starts one of these commands:
+
+| Command | Effect |
+| --- | --- |
+| `AppearanceLight` | light window |
+| `AppearanceDark` | dark window |
+| `ToggleUnits` | next unit |
+| `InchUnits` | inches |
+| `MilUnits` | mils |
+| `MetricUnits` | millimetres |
+| `OpenPreferences` | opens Preferences |
+| `Hotkeys` | opens the shortcut list |
+
+Every other command becomes a button in the chat. Nothing runs until the person presses it, and the bot reads what they chose in the reply to its next call.
 
 `kelvin.sim.run` in a script and the queries `sim.run`, `sim.signals` and `sim.trace` simulate the schematic that is open, unsaved edits included. `kelvin.sim.run` also takes SPICE text as `netlist`, with no schematic. It needs level `project`, and at that level every line of the text that the simulator gets must be on a list of safe commands, so a command that reads a file outside the project or runs a program is refused, and the refusal names the line. The other `sim.*` operations need level `all`. The app hands the schematic to a separate `kelvin` process that gives up its access to files, programs and the network before it reads the circuit, so a command in the circuit cannot use them. The rules for an attached agent:
 

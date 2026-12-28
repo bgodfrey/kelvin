@@ -289,6 +289,7 @@ impl Session {
                             match done {
                                 Ok(Some(check::Prepared::Fetched(fetched))) => self.state.datasheets.fetched = Some(fetched),
                                 Ok(Some(check::Prepared::Simulated(simulated))) => self.state.simulated = Some(simulated),
+                                Ok(Some(check::Prepared::Ordered(ordered))) => self.state.datasheets.ordered = Some(ordered),
                                 Ok(Some(check::Prepared::Read(path, Some(pages)))) => {
                                     self.state.datasheets.pages.insert(path, pages);
                                 }

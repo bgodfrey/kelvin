@@ -24,7 +24,7 @@ Rejected: reusing the live session for the same path (not KiCad: boards must be 
 
 ## Test
 
-`crates/cli/tests/api_serve.rs::a_script_loads_one_board_twice_while_a_window_on_it_is_still_refused`: the real `pcbnew` package against the real `kelvin`: a separate server (the window) makes `LoadBoard` refuse; then `LoadBoard` twice; the lock stays after the first board closes and is gone after both close.
+`crates/cli/tests/api_serve.rs::a_script_loads_one_board_twice_and_saves_it_twice_while_a_window_on_it_is_still_refused`: the real `pcbnew` package against the real `kelvin`: a separate server (the window) makes `LoadBoard` refuse; then `LoadBoard` twice; the lock stays after the first board closes and is gone after both close.
 - PC, seat-app2: `api_serve` 5 passed.
 - Break 1 (`joined = False`): fails, the second `LoadBoard` is refused (the original bug).
 - Break 2 (holder not kept): fails, `first closed, lock kept: False`.

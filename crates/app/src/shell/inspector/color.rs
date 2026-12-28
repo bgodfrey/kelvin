@@ -224,7 +224,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
         .px(space::ROW_PAD).h(space::FIELD_H)
         .radius(radius::ROW)
         .fill(c.hover)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(move |s: &mut State| {
             let open = match host {
                 Host::Inspector => match &mut s.ui.inspect.popup {

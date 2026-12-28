@@ -18,3 +18,23 @@ pub fn claude_mark() -> Color {
 pub fn agent_mark_halo() -> Color {
     oklch(0.1, 0.0, 0.0).alpha(0.55)
 }
+
+pub fn bot(index: usize) -> Color {
+    match index {
+        0 => oklch(0.55, 0.105, 163.0),
+        1 => oklch(0.57, 0.125, 255.0),
+        2 => oklch(0.66, 0.125, 78.0),
+        3 => oklch(0.63, 0.15, 44.0),
+        4 => oklch(0.55, 0.123, 302.0),
+        5 => oklch(0.57, 0.1, 206.0),
+        _ => oklch(0.46, 0.048, 262.0),
+    }
+}
+
+pub fn silkscreen() -> Color {
+    Color::WHITE
+}
+
+pub fn copper() -> Color {
+    oklch(0.64, 0.12, 50.0)
+}

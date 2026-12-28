@@ -101,13 +101,43 @@ pub fn replace_entry(path: &Path, contents: &[u8]) -> io::Result<()> {
 }
 
 fn write_to(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    stage(target, fill)?.commit()
+}
+
+pub(crate) struct Staged {
+    temp: Option<PathBuf>,
+    target: PathBuf,
+}
+
+impl Staged {
+    pub(crate) fn commit(mut self) -> io::Result<()> {
+        let result = commit_temp(self.temp.as_ref().unwrap(), &self.target);
+        if result.is_ok() {
+            self.temp = None;
+        }
+        result
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if let Some(temp) = &self.temp {
+            let _ = fs::remove_file(temp);
+        }
+    }
+}
+
+pub(crate) fn stage_bytes(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
+    stage(&resolve_symlink_target(path), |file| file.write_all(bytes))
+}
+
+fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Staged> {
     refuse_read_only(target)?;
     let (mut file, temp) = open_unique_sibling_temp(target)?;
-    let written = fill(&mut file).and_then(|()| flush_to_disk(&file));
+    let staged = Staged { temp: Some(temp), target: target.to_owned() };
+    let result = fill(&mut file).and_then(|()| flush_to_disk(&file));
     drop(file);
-    written.and_then(|()| commit_temp(&temp, target)).inspect_err(|_| {
-        let _ = fs::remove_file(&temp);
-    })
+    result.map(|()| staged)
 }
 
 pub fn copy(source: &Path, target: &Path) -> io::Result<()> {

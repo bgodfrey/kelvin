@@ -2,12 +2,14 @@ use std::io::BufReader;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kelvin_ax::access::{Access, Level};
 use kelvin_ax::attach::{DEFAULT_PORT, TOKEN_VAR, token_file, tool_name};
 use kelvin_ax::ax::{self, Reply, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_ax::claim::{self, Claim};
 use kelvin_ax::codemode;
+use kelvin_ax::crew::{self, Caller, Journal};
 use kelvin_ax::do_tool;
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::project::find_project_op;
@@ -42,6 +44,14 @@ pub struct Session {
     run_job: Arc<Job>,
     pub(crate) recovery: Recovery,
     pub(crate) checked: Option<Value>,
+    pub(crate) crew: Option<InCrew>,
+}
+
+pub(crate) struct InCrew {
+    journal: Journal,
+    caller: Caller,
+    dir: PathBuf,
+    told: Option<Instant>,
 }
 
 pub struct Extension {
@@ -55,7 +65,7 @@ impl Session {
         if let Some(engine) = &mut engine {
             engine.set_agent_run(Some(RUN));
         }
-        Session { engine, views: Views::default(), docs: Default::default(), local_tools: Default::default(), plugins: Default::default(), keys: kelvin_ax::do_keys::Keys::local(), access: Default::default(), opened: None, claim: None, syntax: Syntax::Mcp, late_note: None, run_job: Default::default(), recovery: Default::default(), checked: None }
+        Session { engine, views: Views::default(), docs: Default::default(), local_tools: Default::default(), plugins: Default::default(), keys: kelvin_ax::do_keys::Keys::local(), access: Default::default(), opened: None, claim: None, syntax: Syntax::Mcp, late_note: None, run_job: Default::default(), recovery: Default::default(), checked: None, crew: None }
     }
 
     pub(crate) fn for_project(engine: Option<Engine>, project: Option<&str>) -> Session {
@@ -73,7 +83,7 @@ impl Session {
         self.engine = Some(engine);
         self.opened = path;
         self.views = Views::default();
-        self.plugins = Default::default();
+        self.plugins.reset_project();
         self.keys.leave_project();
     }
 
@@ -93,9 +103,16 @@ impl Session {
 
     pub(crate) fn admit(&mut self, tool: &str, args: &mut Value) -> Result<(), String> {
         if tool == "save" || matches!(tool, "edit" | "undo" | "redo") && args["preview"] != true {
+            drop(self.hold_crew()?);
             self.recovery.before_write()?;
         }
         if tool == "save" {
+            if let (Some(job), Some(engine)) = (self.plugins.job, self.engine.as_ref()) {
+                if !job.sets_project() && engine.settings_modified() || engine.modified().iter().any(|doc| !job.allows_document(*doc)) {
+                    return Err(format!("{} job cannot save these changes", job.name()));
+                }
+                check_task_documents(engine)?;
+            }
             if let Some(why) = &self.recovery.held {
                 return Err(why.clone());
             }
@@ -110,6 +127,16 @@ impl Session {
         self.access.level().require(needed, target).map_err(|failure| failure.to_string())
     }
 
+    pub(crate) fn hold_crew(&mut self) -> Result<Option<crew::Guard>, String> {
+        self.crew.as_mut().map(|member| crew::hold(&mut member.journal, &member.caller)).transpose()
+    }
+
+    pub(crate) fn chat(&self) -> Option<String> {
+        let InCrew { journal, caller, dir, .. } = self.crew.as_ref()?;
+        let leads = caller.attempt.is_some() && journal.crew().member(&caller.name)?.parent.is_none();
+        leads.then(|| Some(dir.file_name()?.to_string_lossy().into_owned()))?
+    }
+
     pub(crate) fn has_unsaved(&self) -> bool {
         self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified())
     }
@@ -120,20 +147,55 @@ impl Session {
             self.engine = None;
             format!("the files were rewritten and cannot be read again: {error}")
         })?;
+        if self.plugins.job.is_some() {
+            check_task_documents(&engine)?;
+        }
         self.adopt(engine, Some(path));
         Ok(())
     }
 }
 
-pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> i32 {
-    exit_code(serve_project(project, full_tools, level, source))
+fn check_task_documents(engine: &Engine) -> Result<(), String> {
+    use kelvin_engine::core::DocId;
+    let design = engine.design();
+    let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
+    for doc in design.documents() {
+        if matches!(doc, DocId::Board | DocId::Screen(_)) {
+            let file = design.file(doc);
+            if !file.canonicalize().is_ok_and(|path| path.starts_with(&root)) {
+                return Err(format!("{} is not a file in the task copy", file.display()));
+            }
+        }
+    }
+    Ok(())
 }
 
-fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> Result<(), String> {
+pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>, member: Option<(PathBuf, Caller)>) -> i32 {
+    exit_code(serve_project(project, full_tools, level, source, task, member))
+}
+
+fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>, member: Option<(PathBuf, Caller)>) -> Result<(), String> {
+    let member = member.map(|(dir, caller)| Journal::open(&dir).map(|journal| InCrew { journal, caller, dir, told: None }).map_err(|error| error.to_string())).transpose()?;
+    let _runner = member.as_ref().filter(|member| member.caller.attempt.is_none()).and_then(external_runner);
+    let level = if let Some(job) = task {
+        let file = Path::new(project.unwrap_or_default());
+        let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
+        if !file.is_absolute() || !file.is_file() || file.is_symlink() || file.canonicalize().ok().as_deref().and_then(Path::parent) != Some(root.as_path())
+            || !matches!(file.extension().and_then(|ext| ext.to_str()), Some("kicad_pro" | "kicad_sch" | "kicad_pcb"))
+        {
+            return Err("a job needs an absolute KiCad project or design file in the task working directory".to_owned());
+        }
+        level.min(job.ceiling())
+    } else {
+        level
+    };
     let path = project.map(|project| ax::design_file(Path::new(project)).unwrap_or_else(|| project.into()));
-    let access = Session { access: Access::new(level), ..Session::new(None) }.entering(path.as_deref())?;
+    let access = Session { access: Access::new(level).for_job(task), ..Session::new(None) }.entering(path.as_deref())?;
     let claim = path.as_deref().map(claim::take).transpose()?;
     let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
+    if task.is_some() && let Some(engine) = &engine {
+        check_task_documents(engine)?;
+    }
     if !full_tools && let Some(engine) = &engine {
         engine.ax().prepare_check();
     }
@@ -142,12 +204,88 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
     session.recovery = recovery;
     session.claim = claim;
     session.access = access;
-    let tools = if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
+    session.plugins.job = task;
+    let mut tools = if task.is_some() { crate::surface::tools() } else if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
+    if member.is_some() {
+        tools.push(crew_tool());
+        session.crew = member;
+        if session.chat().is_some() {
+            tools.push(crate::window::tool());
+        }
+    }
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if full_tools || legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(false) + &start_folder(session.engine.as_ref().map_or(Path::new("."), |engine| &engine.design().dir)) };
     let source = if level != session.access.level() { "project restriction" } else { source };
-    let instructions = announce(instructions, session.access.level(), source, false);
+    let mut instructions = announce(instructions, session.access.level(), source, false);
+    if let Some(job) = task {
+        instructions.push_str(&format!("\nJob {}. The task project is already open. Use do with code.", job.name()));
+        if let Some(folder) = job.folder() {
+            instructions.push_str(&format!(" Write text with kelvin.write under {folder}/ only."));
+        }
+    }
     recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
+}
+
+fn external_runner(member: &InCrew) -> Option<crew::Runner> {
+    let work = member.dir.parent()?.parent()?.to_path_buf();
+    let kelvin = std::env::current_exe().ok()?;
+    let setup = crew::Setup::of_this_computer(&work.with_file_name("agents.json"), kelvin, Arc::new(|| {})).ok()?;
+    crew::Runner::start(work, setup).ok()
+}
+
+const TOLD_EVERY: Duration = Duration::from_secs(1);
+
+fn deed(tool: &str, args: &Value) -> String {
+    if let Some(why) = args["why"].as_str().filter(|why| !why.trim().is_empty()) {
+        return why.trim().chars().take(kelvin_ax::do_tool::WHY_MAX).collect();
+    }
+    match tool {
+        "do" if args["save"] == true => "Saved the design",
+        "do" => "Worked on the design",
+        "render" => "Looked at the design",
+        "search" => "Looked something up",
+        "app" => "Used your Kelvin window",
+        "open" => "Opened the design",
+        _ => "Used Kelvin",
+    }
+    .to_owned()
+}
+
+impl InCrew {
+    fn report(&mut self, words: String) {
+        if self.told.is_some_and(|told| told.elapsed() < TOLD_EVERY) {
+            return;
+        }
+        let (name, attempt) = (self.caller.name.clone(), self.caller.attempt);
+        let written = self.journal.write(|crew| {
+            let working = crew.member(&name).is_some_and(|member| member.phase == crew::Phase::Working && member.on.is_empty() && member.launch.as_ref().map(|launch| launch.attempt) == attempt);
+            Ok(if working { vec![crew::Event::Doing { name: name.clone(), words }] } else { Vec::new() })
+        });
+        if written.is_ok() {
+            self.told = Some(Instant::now());
+        }
+    }
+}
+
+fn crew_tool() -> Tool<Session> {
+    Tool { name: "crew".to_owned(), title: "Crew", description: crew::DESCRIPTION.to_owned(), input_schema: crew::schema(), hints: Hints { read_only: false, destructive: false, idempotent: false, open_world: false }, call: call_crew }
+}
+
+fn call_crew(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    let job = session.run_job.clone();
+    if !args["take"].is_null() {
+        session.require(Level::Design, "take")?;
+        if session.has_unsaved() {
+            return Err("crew: take merges into the saved files, and this design has unsaved changes. Save or undo them first.".to_owned());
+        }
+    }
+    let member = session.crew.as_mut().ok_or("crew: this session is in no crew")?;
+    let here = crew::Here { engine: session.engine.as_ref(), project: session.opened.as_deref() };
+    let reply = crew::call(&mut member.journal, &member.caller, args, &here, &|| job.cancelled())?;
+    if reply["reloaded"] == true {
+        session.reload()?;
+    }
+    Ok(ToolOutput::json(reply))
 }
 
 pub(crate) fn agent_tools() -> Vec<Tool<Session>> {
@@ -172,6 +310,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, mut args: Value) -> 
         args["author"] = Value::String(codemode::agent_name());
     }
     session.admit(tool, &mut args)?;
+    let _held = if tool == "save" { session.hold_crew()? } else { None };
     ax::call(session.engine.as_mut(), &mut session.views, if tool == "search" { session.docs.get_or_init(codemode::docs) } else { &[] }, tool, args, session.syntax).map(output_of)
 }
 
@@ -220,7 +359,7 @@ impl mcp::Recover for Session {
         self.opened = None;
         self.claim = None;
         self.views = Views::default();
-        self.plugins = Default::default();
+        self.plugins.reset_project();
         self.keys = kelvin_ax::do_keys::Keys::local();
         self.late_note = None;
     }
@@ -247,6 +386,22 @@ impl mcp::Recover for Session {
 
     fn take_late_note(&mut self) -> Option<String> {
         self.late_note.take()
+    }
+
+    fn entered(&mut self, tool: &str, args: &Value) -> Option<mcp::Inside> {
+        let member = self.crew.as_ref()?;
+        let alive = crew::Alive::during_a_call(member.dir.join("calls").join(&member.caller.name));
+        Some(mcp::Inside { _alive: alive, words: (tool != "crew").then(|| deed(tool, args)) })
+    }
+
+    fn left(&mut self, inside: mcp::Inside, ok: bool) {
+        if let (Some(member), Some(words), true) = (self.crew.as_mut(), inside.words, ok) {
+            member.report(words);
+        }
+    }
+
+    fn news(&mut self) -> Option<String> {
+        self.crew.as_mut().and_then(|member| crew::news(&mut member.journal, &member.caller))
     }
 }
 
@@ -342,7 +497,7 @@ pub(crate) fn for_attached(tool: Tool<Session>, call: fn(&mut Remote, &str, Valu
     Tool { description: format!("{}{}", tool.description, attached_note(&tool.name)), name: tool.name, title: tool.title, input_schema: tool.input_schema, hints: tool.hints, call }
 }
 
-fn attach_token(port: u16) -> Result<String, String> {
+pub(crate) fn attach_token(port: u16) -> Result<String, String> {
     if let Some(token) = std::env::var(TOKEN_VAR).ok().filter(|token| !token.is_empty()) {
         return Ok(token);
     }

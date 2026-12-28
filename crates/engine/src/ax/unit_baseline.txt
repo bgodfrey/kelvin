@@ -60,6 +60,7 @@ Nm board.select_box box
 Nm board.select_lasso points
 Nm board.select_point point viewport
 Nm board.set_footprint_properties x y
+Nm board.set_distance distance
 Nm board.set_origin point
 Nm board.set_signal_type gap
 Nm text.extents position size thickness

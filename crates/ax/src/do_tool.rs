@@ -522,9 +522,7 @@ fn run_request<S>(state: &mut S, keys: &mut Keys, inner: Inner<S>, args: Value, 
     if !expected.is_null() && !approved {
         holds.entry(Held::RuleMismatch).or_default();
     }
-    let blocked = holds.keys().any(|held| {
-        !(*held == Held::RulesChanged && approved) && held.accept_word().is_none_or(|word| !accept.iter().any(|accepted| accepted == word))
-    });
+    let blocked = holds.iter().any(|(held, differs)| !(*held == Held::RulesChanged && approved) && !saving::accepted(*held, differs, &accept));
     if let Some(diff) = rule_diff.filter(Value::is_array) {
         if let Some(id) = &offer {
             reply["rule_id"] = json!(id);
@@ -563,7 +561,7 @@ fn run_request<S>(state: &mut S, keys: &mut Keys, inner: Inner<S>, args: Value, 
         };
         (Some(refusal(&holds, review, offer.as_deref())), false)
     } else {
-        let accepted: Vec<&str> = holds.keys().filter_map(|held| held.accept_word()).collect();
+        let accepted: Vec<String> = holds.iter().flat_map(|(held, differs)| saving::accept_words(*held, differs)).collect();
         let (revision, project) = seen.pop().unwrap_or_default();
         let checked = if clean { json!({ "clean": true }) } else { json!({ "revision": revision.unwrap_or_default(), "project": project, "uncovered": holds.contains_key(&Held::NoCheck) }) };
         let args = json!({ "checked": checked });

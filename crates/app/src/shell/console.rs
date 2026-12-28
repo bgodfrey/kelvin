@@ -325,7 +325,7 @@ pub fn view(s: &State) -> Option<El> {
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| match s.console.as_mut().map(|console| &mut console.edit) {
             Some(edit) => edit,
             None => &mut s.palette.spare,

@@ -83,7 +83,7 @@ pub fn input(s: &State, form: &Form, field: usize) -> El {
         .radius(radius::ROW)
         .border(alert_edge(form, field, c).0, alert_edge(form, field, c).1)
         .focus_ring(1.5, 0.0, c.accent)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(move |s: &mut State| &mut calc(s).current_mut().fields[field].edit)
         .on_input_change(move |s: &mut State, _| calc(s).edited(field))
 }

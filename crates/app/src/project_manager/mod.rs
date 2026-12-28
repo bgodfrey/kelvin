@@ -92,6 +92,7 @@ enum Ask {
 classified! {
 pub struct Manager {
     Window pub shown: bool,
+    Tab pub run_example_when_loaded: Option<PathBuf>,
     Window pub pane: Pane,
     Window pub recent: Vec<Recent>,
     Window pub templates: Vec<ProjectTemplate>,
@@ -117,6 +118,7 @@ pub struct Manager {
     Window pub prompt: Option<Prompt>,
     Window jobs: Option<jobs::Run>,
     Tab pub(crate) old_files: Option<crate::shell::old_files::Running>,
+    Window pub(crate) converted: Option<(std::path::PathBuf, crate::report_dialog::Report)>,
     Window pub run_logs: Vec<(PathBuf, kelvin_ax::cli::jobset_run::DestinationRunLog)>,
     Tab pub editor: Option<Box<jobset::Editor>>,
     Window pub scene_dir: Option<crate::shell::scene_dir::SceneDir>,
@@ -133,6 +135,7 @@ impl Default for Manager {
         Manager {
             shown: false,
             pane: Pane::New,
+            run_example_when_loaded: None,
             recent: Vec::new(),
             templates: Vec::new(),
             template: None,
@@ -157,6 +160,7 @@ impl Default for Manager {
             prompt: None,
             jobs: None,
             old_files: None,
+            converted: None,
             run_logs: Vec::new(),
             editor: None,
             scene_dir: None,
@@ -298,6 +302,9 @@ pub(crate) fn close_current(s: &mut State) {
 pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
     if s.tour_closed() {
         return;
+    }
+    if crate::shell::os_open::is_altium(path) {
+        return crate::shell::old_files::offer_altium(s, path);
     }
     demo::prepare(s, path.to_owned(), move |s, file| open_prepared(s, file, override_foreign));
 }
@@ -511,7 +518,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         Ask::OpenProject | Ask::OpenDemo => {
             let directory = open_directory(ask, project.as_deref(), kelvin_engine::project::env_vars::stock_data_dir());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
-            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]);
+            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]).filter("Altium Files", &["PrjPcb", "PcbDoc", "SchDoc", "prjpcb", "pcbdoc", "schdoc"]);
             tx.open_file(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     open(s, &path, false);

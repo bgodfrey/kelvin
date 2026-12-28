@@ -248,6 +248,9 @@ board.remove_footprint_embedded_file	detach a file from one placed component
 board.set_footprint_embedded_fonts	carry fonts inside one placed component
 board.add_barcode	print a QR or data matrix code on the board|serial number marking
 board.edit_barcode	change what a printed code encodes
+board.distances	list which parts are held a fixed gap apart|show the locked spacings on the layout
+board.release_distance	let two parts move freely again|remove the fixed spacing between holes or footprints
+board.set_distance	keep two mounting holes exactly 23 mm apart|fix the spacing between two footprints so it survives edits|place a part a precise offset from another
 board.add_reference_image	underlay a photo to copy a layout|tracing picture behind the PCB
 board.import_graphics	load a DXF mechanical outline or SVG logo onto a board layer
 board.add_track	place a raw straight copper segment without routing checks
@@ -617,6 +620,13 @@ design_block.list	what reusable circuits do I have
 design_block.info	details of a saved module
 design_block.layout	size footprint of a module before placing
 part.search	look up LCSC stock price and manufacturer number|source a component to buy
+lceda.device_search	search the LCSC marketplace or LCEDA library for a component|find a part by manufacturer number or keywords
+lceda.footprint_search	search LCEDA footprints or land patterns by name|find a pcb library footprint
+lceda.block_search	search LCEDA reuse blocks or circuit modules|find a reusable schematic block
+lceda.device_import	download an LCEDA or LCSC component into the project library|import a part with its symbol footprint and 3d model
+lceda.footprint_import	download an LCEDA pcb footprint into the project library|import a footprint from the online library
+part.search_online	search several online part libraries at once|find a symbol and footprint on LCSC or PartReel
+partreel.import	download a PartReel community part into the project library|import a KiCad symbol and footprint from an online registry
 vcs.repository	is this project under git and what is HEAD
 vcs.status	which files are modified or untracked
 vcs.log	past commits and authors

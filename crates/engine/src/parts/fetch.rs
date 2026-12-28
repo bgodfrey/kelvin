@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use crate::io_error::IoError;
 use super::PartError;
 use crate::atomic_file::write as atomic_write;
-use crate::http_lib::transport::{get_bytes, post_bytes};
+use crate::http_lib::transport::{get_bytes_public, post_bytes_public};
 
 pub const CACHE_VARIABLE: &str = "KELVIN_PARTS_CACHE";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -132,9 +132,9 @@ fn send(request: Request, what: &str) -> Result<Vec<u8>, PartError> {
         extra.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
     };
     let (status, body) = match request {
-        Request::Get(url) => get_bytes(&url, &headers(&[("Accept", "*/*")])).map_err(network)?,
+        Request::Get(url) => get_bytes_public(&url, &headers(&[("Accept", "*/*")])).map_err(network)?,
         Request::PostJson(url, body) => {
-            post_bytes(url, &headers(&[("Accept", "application/json"), ("Content-Type", "application/json")]), body.as_bytes()).map_err(network)?
+            post_bytes_public(url, &headers(&[("Accept", "application/json"), ("Content-Type", "application/json")]), body.as_bytes()).map_err(network)?
         }
     };
     match status {

@@ -123,7 +123,7 @@ pub(in crate::shell) fn overlay(s: &State) -> Vec<El> {
     if s.xray.heat {
         if let Some(hot) = base.hot.first().filter(|hot| hot.celsius >= WARM_C) {
             let at = [(hot.bounds[0] + hot.bounds[2]) / 2, (hot.bounds[1] + hot.bounds[3]) / 2];
-            out.extend(mark(s, "xray-warmest", format!("{}: {} \u{b0}C", hot.part, rounded(hot.celsius, 0)), at, false));
+            out.extend(mark(s, "xray-warmest", format!("{}: about {} \u{b0}C", hot.part, rounded(hot.celsius, 0)), at, false));
         }
     } else if let Some(route) = s.xray.route() {
         if let Some(at) = s.supply_place() {

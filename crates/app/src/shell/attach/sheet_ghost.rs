@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::thread::JoinHandle;
 
 use kelvin_engine::core::{Call, Design, Engine};
 use kelvin_engine::geom::V2;
@@ -11,6 +10,7 @@ use kelvin_render::{Emphasis, Handle, Scene};
 
 use super::super::plugins::Change;
 use super::super::sheets::{Sheets, box_of};
+use super::super::work::Work;
 use super::super::{SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
@@ -35,7 +35,7 @@ struct Of {
 struct Job {
     of: Of,
     frame: bool,
-    run: JoinHandle<Option<Built>>,
+    run: Work<Option<Built>>,
 }
 
 struct Built {
@@ -148,16 +148,7 @@ impl State {
         };
         let (sheets, eeschema, changed, first) = (sheets.detached(), self.ui.eeschema.clone(), pending.changed.clone(), pending.was.is_none());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let run = std::thread::Builder::new()
-            .name("kelvin-sheet-ghost".into())
-            .stack_size(STACK)
-            .spawn(move || {
-                let built = build(&sheets, proposed, colors, &eeschema, &changed, first);
-                if let Some(wake) = waker {
-                    wake();
-                }
-                built
-            })
+        let run = Work::start(std::thread::Builder::new().name("kelvin-sheet-ghost".into()).stack_size(STACK), waker, move || build(&sheets, proposed, colors, &eeschema, &changed, first))
             .expect("the sheet ghost thread starts");
         self.agents.sheet_ghost.job = Some(Job { of, frame, run });
     }

@@ -17,6 +17,7 @@ use super::panel;
 use crate::dialogs::{app_settings, session_only};
 use crate::shell::State;
 use crate::shell::feedback::Kind;
+use crate::shell::model::AgentMode;
 
 fn settings_dir() -> Option<PathBuf> {
     if session_only() { None } else { user_settings_dir() }
@@ -122,7 +123,11 @@ impl State {
         if let Some(dir) = settings_dir() {
             self.ui.habits = crate::shell::habits::Habits::defaults(Some(&dir));
             self.ui.habits.save(&dir);
+            if let Err(reason) = crate::ledger::forget_outside_review(&dir) {
+                self.say(Kind::Refusal { near: None }, "Review for agents outside Kelvin not reset", reason);
+            }
         }
+        self.set_outside_review_mode(AgentMode::default());
         self.open_preferences();
         let mut fresh = self.preferences.take().expect("Preferences was just opened");
         fresh.page = page;

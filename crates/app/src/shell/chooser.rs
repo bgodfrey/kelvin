@@ -876,7 +876,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         .grow(1.0)
         .min_w(0.0)
         .placeholder(if chooser.unfold.is_some() { "Filter members" } else if chooser.blocks.is_some() { "Search design blocks" } else if chooser.footprints { "Search footprints or paste an LCSC number" } else if chooser.power { "Search symbols" } else { "Search symbols or paste an LCSC number" }, c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.chooser.as_mut().expect("the chooser is open while its input shows").filter))
         .on_input_change(|s: &mut State, _| search_again(s))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {

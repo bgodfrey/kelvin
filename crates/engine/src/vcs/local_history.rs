@@ -453,6 +453,19 @@ impl LocalHistory {
         self.commit_snapshot_for_project(&files, title)
     }
 
+    pub fn checkpoint_project(&self, title: &str) -> bool {
+        if !is_project_directory(&self.project) || !self.config.enabled || !self.init() {
+            return false;
+        }
+        let Ok(_lock) = HistoryLock::acquire(&self.history) else { return false };
+        let files = collect_project_files(&self.project);
+        if files.is_empty() { return false; }
+        match self.stage_changes(&files, &[], title, None) {
+            Ok(_) => Repo::commit_index(&self.git, title, AUTHOR_NAME, AUTHOR_EMAIL, false).is_ok(),
+            Err(()) => false,
+        }
+    }
+
     pub fn head_hash(&self) -> String {
         self.git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string()).unwrap_or_default()
     }

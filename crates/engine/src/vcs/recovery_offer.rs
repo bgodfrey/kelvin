@@ -362,8 +362,26 @@ impl LocalHistory {
     pub fn autosave_file_draft(&self, stale: &[(PathBuf, PathBuf)]) -> Result<(DraftState, BTreeMap<PathBuf, Vec<u8>>), String> {
         let record = std::fs::read_to_string(self.autosave_bases()).unwrap_or_default();
         let (mut state, mut files) = (DraftState::default(), BTreeMap::new());
+        let mut paired = stale.to_vec();
+        let mut boards = BTreeMap::new();
         for (copy, source) in stale {
-            let bytes = std::fs::read(copy).map_err(|error| format!("{}: {error}", copy.display()))?;
+            if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))
+                && let (Some(locks), Some(file)) = (super::distance_sidecar(copy), super::distance_sidecar(source)) {
+                if !stale.iter().any(|(_, target)| target == &file) {
+                    if locks.try_exists().map_err(|error| error.to_string())? {
+                        paired.push((locks, file.clone()));
+                    } else if file.try_exists().map_err(|error| error.to_string())? {
+                        return Err(format!("Missing distance recovery copy for '{}'.", source.display()));
+                    }
+                }
+                boards.insert(file, copy);
+            }
+        }
+        for (copy, source) in &paired {
+            let bytes = match boards.get(source) {
+                Some(board) => crate::core::distances::recovery_bytes(board, copy),
+                None => std::fs::read(copy),
+            }.map_err(|error| format!("{}: {error}", copy.display()))?;
             let relative = super::relative_to_project(&self.project, source).unwrap_or_else(|| source.to_string_lossy().into_owned());
             let key = source.to_string_lossy();
             let about: Vec<&str> = record.lines().filter_map(|line| line.rsplit_once('\t')).find(|(_, known)| *known == key).map(|(about, _)| about.split('\t').collect()).unwrap_or_default();

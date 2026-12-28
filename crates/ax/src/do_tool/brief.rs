@@ -141,9 +141,8 @@ fn delivered(delivery: &Value) -> Option<Value> {
     if export["status"] != "published" {
         line["export"] = export["status"].clone();
     }
-    let others: Vec<&Value> = export["warnings"].as_array().into_iter().flatten().filter(|row| row["check"] != "drc" && row["check"] != "erc").collect();
-    if !others.is_empty() {
-        line["warnings"] = json!(others);
+    if export["warnings"].as_array().is_some_and(|warnings| !warnings.is_empty()) {
+        line["warnings"] = export["warnings"].clone();
     }
     Some(line)
 }

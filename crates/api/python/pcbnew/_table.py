@@ -1,3 +1,5 @@
+import uuid
+
 from . import _constants as C
 from ._color import COLOR4D
 from ._containers import BOARD_ITEM_CONTAINER
@@ -16,6 +18,24 @@ def _integer(value, method, position):
     if isinstance(value, bool) or not isinstance(value, int):
         raise _wrong(method, position, "int")
     return value
+
+
+def give_copied_tables_ids_of_their_own(board, item):
+    incoming = [child for child in (item._graphics if hasattr(item, "_graphics") else [item]) if isinstance(child, PCB_TABLE)]
+    if not incoming:
+        return
+    others = [*board._drawings(), *(child for footprint in board._footprints() if footprint is not item for child in footprint._graphics)]
+    held = {
+        holder.id.value
+        for table in others
+        if isinstance(table, PCB_TABLE) and table is not item
+        for holder in (table._proto, *(cell.text_box for cell in table._proto.cells))
+    }
+    for table in incoming:
+        for holder in (table._proto, *(cell.text_box for cell in table._proto.cells)):
+            if holder.id.value in held:
+                holder.id.value = str(uuid.uuid4())
+            held.add(holder.id.value)
 
 
 class PCB_TABLE(BOARD_ITEM_CONTAINER):

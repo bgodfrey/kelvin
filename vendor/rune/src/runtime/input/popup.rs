@@ -79,6 +79,11 @@ impl<S: 'static> Runtime<S> {
             if !item.enabled { return Err(PopupMenuError::Disabled(id.into())); }
         }
         let Some(request) = self.popups.answer_first() else { return Err(PopupMenuError::NotOpen) };
+        self.answer_request(request, picked);
+        Ok(())
+    }
+
+    fn answer_request(&mut self, request: Request, picked: Option<&str>) {
         match picked {
             Some(id) => self.trace_event(format_args!("popup-menu:pick:{id}")),
             None => self.trace_event("popup-menu:cancel"),
@@ -91,7 +96,30 @@ impl<S: 'static> Runtime<S> {
         self.latch_requests(&mut one);
         merge(&mut self.pending, one);
         self.dirty = true;
-        Ok(())
+    }
+
+    /// Without native menus: acts on the picks from text menus the app drew, then hands it the
+    /// text menus asked for since (`AppSpec::on_text_menu`). True when either ran.
+    pub(crate) fn hand_over_text_menus(&mut self) -> bool {
+        let Some(draw) = self.on_text_menu.filter(|_| !crate::popup_menu_supported()) else { return false };
+        let mut ran = false;
+        for (call, id) in std::mem::take(&mut self.text_picks) {
+            let Some(request) = call.take() else { continue };
+            let picked = request.menu.find(&id).filter(|item| item.enabled).map(|_| id.as_str());
+            self.answer_request(request, picked);
+            ran = true;
+        }
+        while !self.popups.is_open() && self.popups.front().is_some_and(|r| r.text) {
+            let Some(menu) = self.popups.answer_first().and_then(crate::TextMenu::new) else { continue };
+            self.trace_event("popup-menu:app");
+            let mut one = self.transaction();
+            app_call!(draw, &mut self.state, menu, &mut one);
+            self.latch_requests(&mut one);
+            merge(&mut self.pending, one);
+            self.dirty = true;
+            ran = true;
+        }
+        ran
     }
 
     /// The next menu for the shell to open, marked open. `Some(None)` is a request that can't
@@ -151,6 +179,7 @@ impl<S: 'static> Runtime<S> {
     /// A headless run's stand-in for the window's menu: the next menu opens and waits for
     /// [`Runtime::resolve_popup`], and one that can't open answers `None` now.
     pub(crate) fn open_popup_headless(&mut self) {
+        self.hand_over_text_menus();
         while let Some(None) = self.take_popup() {
             let _ = self.resolve_popup(None);
         }

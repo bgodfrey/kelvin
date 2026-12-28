@@ -32,7 +32,7 @@ pub fn save_row(c: &Colors, edit: &TextEdit, exists: impl FnOnce(&str) -> bool, 
         .radius(radius::KEYCAP)
         .fill(c.well)
         .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(of.edit)
         .on_input_key(move |s: &mut State, ev, _| match ev.key {
             Key::Enter => {

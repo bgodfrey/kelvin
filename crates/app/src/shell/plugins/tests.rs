@@ -149,7 +149,7 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
     let written = attached(&mut s, "execute", json!({ "code": "return kelvin.export.ibom().file" })).unwrap();
     assert!(written["text"].as_str().unwrap().contains("t-bom.html") && bom.is_file(), "{written}");
 
-    s.doc.agent.mode = crate::shell::model::AgentMode::ApplyThenReview;
+    s.ui.outside_review = crate::shell::model::AgentMode::ApplyThenReview;
     let (reply, answer) = channel();
     s.plugin_agent_call(1, "execute", &json!({ "code": MOVE_THEN_BOM }), reply.into());
     while s.native.running() && s.agents.pending.is_none() {
@@ -161,7 +161,7 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
     let (mut s, plugin) = opened("review-export", &format!("kelvin.export.ibom(); {MOVE}"));
     let bom = writes_files(&mut s, &plugin);
     s.agents.seat(1, "Probe");
-    s.doc.agent.mode = crate::shell::model::AgentMode::ApplyThenReview;
+    s.ui.outside_review = crate::shell::model::AgentMode::ApplyThenReview;
     let args = json!({ "action": "run", "id": "mover", "params": { "refs": "R1" } });
     for accept in [false, true] {
         let (reply, answer) = channel();

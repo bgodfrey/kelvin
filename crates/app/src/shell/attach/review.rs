@@ -1,4 +1,3 @@
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kelvin_engine::ax::{Compared, changes};
@@ -8,6 +7,7 @@ use rune::Pixels;
 
 use super::{State, facade};
 use crate::shell::feedback::Kind;
+use crate::shell::work::Work;
 use crate::theme::Appearance;
 
 pub(in crate::shell) struct RunCard {
@@ -19,7 +19,7 @@ pub(in crate::shell) struct RunCard {
     pub latest: String,
     pub review: Option<Result<Review, String>>,
     requested: Option<(u64, bool, bool)>,
-    worker: Option<JoinHandle<Result<Review, String>>>,
+    worker: Option<Work<Result<Review, String>>>,
     stepped_at: Instant,
     wake_at: Option<Instant>,
 }
@@ -80,7 +80,7 @@ fn compare(engine: Engine, dark: bool) -> Result<Review, String> {
 
 impl State {
     pub(in crate::shell) fn auto_review(&self, session: u64) -> bool {
-        self.doc.agent.mode.applies_at_once() && self.agents.run_card.as_ref().is_none_or(|card| card.session == session)
+        self.mode_of(session).applies_at_once() && self.agents.run_card.as_ref().is_none_or(|card| card.session == session)
     }
 
     pub(in crate::shell) fn start_run_step(&mut self, session: u64) {
@@ -163,13 +163,7 @@ impl State {
         card.requested = Some(key);
         let snapshot = engine.aside_for_changes();
         let wake = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        card.worker = Some(std::thread::Builder::new().name("kelvin-run-review".into()).stack_size(8 << 20).spawn(move || {
-            let result = compare(snapshot, dark);
-            if let Some(wake) = wake {
-                wake();
-            }
-            result
-        }).expect("the review thread starts"));
+        card.worker = Some(Work::start(std::thread::Builder::new().name("kelvin-run-review".into()).stack_size(8 << 20), wake, move || compare(snapshot, dark)).expect("the review thread starts"));
         self.sync_run_history();
         true
     }

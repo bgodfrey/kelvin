@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::xray::{Path as Route, Schematic, Setup, to_file};
+use kelvin_engine::xray::{PartThermal, Path as Route, Schematic, Setup, to_file};
 
 use super::supply::without_added_loads;
 
@@ -16,6 +16,34 @@ pub(super) fn number(text: &str) -> Option<f64> {
     (value.is_finite() && value > 0.0).then_some(value)
 }
 
+pub(super) fn zero_or_more(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().replace(',', ".").parse().ok()?;
+    (value.is_finite() && value >= 0.0).then_some(value)
+}
+
+pub(super) fn set_peak(setup: &mut Setup, route: &Route, amps: f64, source: &str) {
+    let each = amps / route.pins.len().max(1) as f64;
+    let source = source.trim();
+    for load in setup.loads.iter_mut().filter(|load| route.pins.contains(&load.pin)) {
+        load.peak_amps = Some(each.max(load.amps));
+        if !source.is_empty() {
+            load.source = source.to_string();
+        }
+    }
+}
+
+pub(super) fn set_part(setup: &mut Setup, part: &str, source: &str, change: impl FnOnce(&mut PartThermal)) {
+    if setup.parts.iter().all(|thermal| thermal.part != part) {
+        setup.parts.push(PartThermal { part: part.to_string(), ..PartThermal::default() });
+    }
+    if let Some(thermal) = setup.parts.iter_mut().find(|thermal| thermal.part == part) {
+        change(thermal);
+        if !source.is_empty() && !thermal.source.contains(source) {
+            thermal.source = if thermal.source.is_empty() { source.to_string() } else { format!("{}; {source}", thermal.source) };
+        }
+    }
+}
+
 pub(super) fn current_given(setup: &Setup, route: &Route) -> bool {
     setup.loads.iter().filter(|load| route.pins.contains(&load.pin)).all(|load| load.guessed.is_none())
 }
@@ -28,6 +56,7 @@ pub(super) fn set_current(setup: &mut Setup, route: &Route, amps: f64, source: &
     let each = amps / route.pins.len().max(1) as f64;
     for load in setup.loads.iter_mut().filter(|load| route.pins.contains(&load.pin)) {
         load.amps = each;
+        load.peak_amps = load.peak_amps.filter(|&peak| peak >= each);
         load.guessed = None;
         load.source = source.trim().to_string();
     }

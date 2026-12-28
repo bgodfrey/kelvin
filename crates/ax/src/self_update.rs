@@ -52,7 +52,7 @@ pub fn run(args: &[String]) -> Outcome {
     if check {
         return said(0, format!("Kelvin {} is available (this copy is {running}): {}\n", release.version, release.page), String::new());
     }
-    let ready = match update::prepare(&release, &AtomicBool::new(false)) {
+    let ready = match update::prepare(&release, &AtomicBool::new(false), &|_, _| {}) {
         Ok(ready) => ready,
         Err(Failure::Manual(reason)) => return said(3, String::new(), format!("Kelvin cannot update this copy by itself: {reason}.\nThe release page is {}\n", release.page)),
         Err(failure) => return said(1, String::new(), format!("kelvin update: {failure}\n")),

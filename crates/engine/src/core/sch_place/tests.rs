@@ -148,7 +148,7 @@ fn a_field_moves_turns_mirrors_and_hides_alone_as_kicad_does_and_the_symbol_stay
         edit(&mut engine, "item.move", json!({ "ids": [reference.clone()], "dx": nm(2 * G), "dy": 0 }));
         let moved = the_symbol(&engine);
         assert_eq!((moved.position, moved.transform), (before.position, before.transform), "the symbol stays");
-        let drawn = |symbol: &crate::sch::symbol::Symbol, at: usize| crate::sch::bounding_box::field_drawn_pos(symbol, symbol.fields[at].text.pos);
+        let drawn = |symbol: &crate::sch::symbol::Symbol, at: usize| symbol.fields[at].text.pos;
         assert_eq!(drawn(&moved, 0), drawn(&before, 0) + V2::new(2 * G, 0), "the field follows the move in the drawing ({orientation})");
         assert_eq!(moved.fields[1].text.pos, before.fields[1].text.pos, "the other field stays");
         assert!(!moved.fields_autoplaced, "a moved field is placed by hand");

@@ -63,7 +63,7 @@ pub(crate) fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     match block {
         Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
         Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(radius::FULL).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),
-        Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap(),
+        Block::Text(line) => text(line.clone()).font(ty::LABEL).color(c.ink).wrap_anywhere(),
         Block::Link { before, label, target } => {
             if let Some((name, state)) = label.split_once('|') {
                 return super::old_files::project_row(c, name, state, target);

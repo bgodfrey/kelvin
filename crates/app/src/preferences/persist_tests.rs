@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::pages::{File, PAGES, Row};
 use crate::shell::State;
+use crate::shell::model::AgentMode;
 
 const FILES: [File; 9] = [File::Common, File::Pcbnew, File::Eeschema, File::SymbolEditor, File::Viewer3d, File::Gerbview, File::Kicad, File::FootprintEditor, File::DrawingSheetEditor];
 
@@ -93,5 +94,27 @@ fn issue_23_a_checkbox_changed_in_preferences_is_written_over_an_existing_settin
 
     let missing: Vec<String> = expected.iter().filter(|(file, path, want)| read(&dir, *file, path) != Some(*want)).map(|(file, path, _)| format!("{}: {path}", file_name(*file))).collect();
     assert!(missing.is_empty(), "not written over the existing file: {missing:?}");
+
+    let saved = || crate::ledger::read_in(&dir).outside_review;
+    s.open_preferences();
+    s.set_outside_review(AgentMode::TrustedLive);
+    s.close_preferences();
+    assert_eq!((s.ui.outside_review, saved()), (AgentMode::Review, None), "Cancel keeps Review");
+
+    let lock = crate::kelvin_json::lock_for_tests(&dir);
+    s.open_preferences();
+    s.set_outside_review(AgentMode::TrustedLive);
+    s.preferences_ok_in(Some(&dir));
+    assert_eq!((s.ui.outside_review, saved()), (AgentMode::Review, None), "a failed write keeps Review");
+    assert!(s.preferences.is_some(), "a failed write keeps Preferences open");
+    lock.unlock().unwrap();
+
+    s.preferences_ok_in(Some(&dir));
+    assert_eq!((s.ui.outside_review, saved()), (AgentMode::TrustedLive, Some(AgentMode::TrustedLive)), "Save applies and persists");
+
+    crate::ledger::forget_outside_review(&dir).expect("the reset is written");
+    s.open_preferences();
+    s.preferences_reset_all();
+    assert_eq!((s.ui.outside_review, saved()), (AgentMode::Review, None), "a reset of all settings returns to Review");
     let _ = std::fs::remove_dir_all(&dir);
 }

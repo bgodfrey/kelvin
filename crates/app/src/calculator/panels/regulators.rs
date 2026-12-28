@@ -330,7 +330,7 @@ fn list_card(s: &State, calculator: &Calculator, form: &Form) -> El {
         .radius(radius::ROW)
         .border(0.5, c.edge)
         .focus_ring(1.5, 0.0, c.accent)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut calc(s).current_mut().regulators.file);
     let file_row = row()
         .h(space::ROW_H)

@@ -606,7 +606,7 @@ fn list_view(s: &State, list: &List) -> El {
         .grow(1.0)
         .min_w(0.0)
         .placeholder("Filter", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()).expect("the list is open while its filter shows").filter))
         .on_input_change(|s: &mut State, _| {
             if let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) {
@@ -799,7 +799,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
                 .autofocus()
                 .grow(1.0)
                 .min_w(0.0)
-                .caret(c.accent, c.accent_wash)
+                .caret(c.accent, c.text_selection)
                 .on_edit(edit_access(|s: &mut State| &mut s.confirm.open.as_mut().and_then(|dialog| dialog.entry.as_mut()).expect("the entry is open while its input shows").edit))
                 .on_input_key(|s: &mut State, ev, tx| match ev.key {
                     Key::Enter | Key::Escape => on_key(s, ev, tx),

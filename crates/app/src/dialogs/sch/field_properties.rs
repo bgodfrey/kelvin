@@ -6,7 +6,6 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::field_justify::{effective_horiz, effective_vert};
 use kelvin_engine::properties::symbol_view::{Owner, SymbolView};
 use kelvin_engine::sch::annotate::symbol_ref;
-use kelvin_engine::sch::bounding_box::field_drawn_pos;
 use kelvin_engine::sch::common::{Color, HAlign, KiidPath, VAlign, unescape_string};
 use kelvin_engine::sch::field::{Field, FieldId, FieldParent, is_generated_field};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
@@ -146,7 +145,7 @@ fn rows(item: &SchItem, path: &KiidPath, lib: Option<&LibSymbol>) -> Vec<Value> 
                 .iter()
                 .map(|field| {
                     let text = if field.id == FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
-                    let mut row = row(field, FieldParent::Symbol, text, &owner, field_drawn_pos(symbol, field.text.pos));
+                    let mut row = row(field, FieldParent::Symbol, text, &owner, field.text.pos);
                     if let (FieldId::Reference, Some(view)) = (field.id, &view) {
                         let unit = symbol.instance(path).map_or(symbol.unit, |instance| instance.unit);
                         row["units"] = (1..=view.unit_count).map(|unit| view.unit_display_name(unit)).collect();

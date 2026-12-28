@@ -153,7 +153,7 @@ fn a_kill_at_each_step_of_a_cleanup_keeps_a_version_that_starts_and_the_users_fi
 fn prepare_actor(fixture: &super::super::tests::Fixture) -> gate::Actor<Result<Ready, Failure>> {
     let (release, install, work, key) = (fixture.release.clone(), fixture.install.clone(), fixture.work.clone(), fixture.key);
     gate::run(move || {
-        let context = Context { running: OLD, install: &install, work: &work, key: &key, stop: &AtomicBool::new(false), chunk: fetch::CHUNK, pauses: &[] };
+        let context = Context { running: OLD, install: &install, work: &work, key: &key, stop: &AtomicBool::new(false), chunk: fetch::CHUNK, pauses: &[], heard: &|_, _| {} };
         prepare_in(&release, &context)
     })
 }

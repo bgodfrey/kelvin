@@ -224,7 +224,6 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     let (mut errors, mut unconnected, mut warnings, mut first) = (0usize, 0usize, BTreeMap::<&str, usize>::new(), None::<String>);
     let (mut parity_errors, mut parity_warnings, mut parity_first) = (0usize, 0usize, None::<String>);
     let mut first_warning = None;
-    let unlisted = without_libraries(engine);
     for violation in &violations {
         let severity = violation.severity(design);
         let parity = violation.marker_type() == MarkerType::Parity;
@@ -239,9 +238,7 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
             }
             DrcSeverity::Warning => {
                 let rule = violation.code.settings_key();
-                if !(unlisted && about_libraries(rule)) {
-                    *warnings.entry(rule).or_default() += 1;
-                }
+                *warnings.entry(rule).or_default() += 1;
                 continue;
             }
             _ => continue,
@@ -273,24 +270,20 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     Ok((drc_row, parity_row))
 }
 
-fn without_libraries(engine: &Engine) -> bool {
-    library_line(engine).starts_with("skipped")
-}
-
 fn erc_row(engine: &Engine) -> Value {
     match reads::report(engine, Check::Erc, json!({})) {
         Ok(report) => {
             let errors = report["errors"].as_u64().unwrap_or(0);
-            let unlisted = without_libraries(engine);
-            let about_library = |row: &&Value| unlisted && row["severity"] == "warning" && row["rule"].as_str().is_some_and(about_libraries);
-            let library_rows = report["violations"].as_array().map_or(0, |rows| rows.iter().filter(about_library).count());
-            let warnings = report["warnings"].as_u64().unwrap_or(0).saturating_sub(library_rows as u64);
+            let warnings = report["warnings"].as_u64().unwrap_or(0);
             let first = report["violations"].as_array().and_then(|list| list.first()).and_then(|one| one["text"].as_str()).unwrap_or_default();
             if errors > 0 {
                 let detail = if first.is_empty() { format!("{errors} errors") } else { format!("{errors} errors (first: {first})") };
                 row("erc", "FAIL", detail)
             } else if warnings > 0 {
-                row("erc", "warn", format!("0 errors, {warnings} warnings"))
+                let library = report["violations"].as_array().into_iter().flatten()
+                    .filter(|one| one["severity"] == "warning" && one["rule"].as_str().is_some_and(about_libraries)).count();
+                let detail = if library == 0 { String::new() } else { format!(" ({library} library warnings)") };
+                row("erc", "warn", format!("0 errors, {warnings} warnings{detail}"))
             } else {
                 row("erc", "pass", "0 errors")
             }
@@ -327,6 +320,12 @@ fn core_preflight(engine: &Engine, snapshot: &Snapshot, refill: bool, drc: bool)
         rows.push(erc_row(engine));
     } else if snapshot.schematic.is_some() {
         rows.push(row("erc", "FAIL", "not checked: the schematic beside the board is not open"));
+    }
+    if library_line(engine).starts_with("skipped") && !engine.design().pcb().footprints.is_empty() {
+        rows.push(row("libraries", "warn", "No library tables. Check the symbols and footprints against their libraries before ordering."));
+    }
+    if let Some(reason) = kelvin_engine::kicad11::length::warning(engine.design().pcb()) {
+        rows.push(row("distances", "warn", reason));
     }
     rows.push(parity_row);
     rows.push(outline_row(engine));

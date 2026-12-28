@@ -18,7 +18,8 @@ pub(super) fn from_millimetres(nm: Option<i64>, mm: f64, name: &str, arg: &str) 
 pub(super) fn fold_millimetres(entry: &mut Value, names: &[(&str, &str)], at: &str) -> Result<(), CommandError> {
     let Some(fields) = entry.as_object_mut() else { return Ok(()) };
     for &(name, alias) in names {
-        let Some(mm) = fields.remove(alias).filter(|mm| !mm.is_null()) else { continue };
+        let spelled = format!("{name}_mm");
+        let Some(mm) = fields.remove(alias).into_iter().chain(fields.remove(&spelled)).find(|mm| !mm.is_null()) else { continue };
         let arg = format!("{at}.{alias}");
         let mm = mm.as_f64().ok_or_else(|| CommandError::bad_argument(&arg, "the value is a number in millimetres"))?;
         let nm = match fields.get(name).filter(|value| !value.is_null()) {

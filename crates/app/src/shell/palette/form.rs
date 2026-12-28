@@ -1186,7 +1186,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
         .grow(1.0)
         .min_w(0.0)
         .placeholder(field.hint.clone().unwrap_or_else(|| field.placeholder(units)), c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(move |s: &mut State| match s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
             Some(Input::Text(edit)) => edit,
             _ => &mut s.palette.spare,

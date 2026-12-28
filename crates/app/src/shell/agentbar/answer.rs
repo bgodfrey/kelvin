@@ -50,7 +50,7 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
 pub(super) fn history(s: &State, width: f32, room: f32) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let turns = &bar.conversation.turns;
+    let turns = &bar.history.active.turns;
     let earlier = turns.len().saturating_sub(SHOWN_TURNS);
     let failed_last = turns.last().is_some_and(|turn| matches!(turn.outcome, Outcome::Failed(_) | Outcome::Stopped));
     let header = row()
@@ -61,7 +61,7 @@ pub(super) fn history(s: &State, width: f32, room: f32) -> El {
             .child(text("Full chat").font(ty::LABEL_STRONG).color(c.ink))
             .on_press(|s: &mut State| super::chat::move_to(s, true)))
         .child(spacer())
-        .children((failed_last && bar.running.is_none()).then(|| soft(c, "agent-retry", "Ask the last request again").px(8.0).h(24.0).child(text("Try again").font(ty::LABEL).color(c.ink_muted)).on_press(retry)))
+        .children((failed_last && !bar.busy()).then(|| soft(c, "agent-retry", "Ask the last request again").px(8.0).h(24.0).child(text("Try again").font(ty::LABEL).color(c.ink_muted)).on_press(retry)))
         .children((bar.running.is_none() && !turns.is_empty()).then(|| soft(c, "agent-new", "Start a new conversation").px(8.0).h(24.0).child(text("New conversation").font(ty::LABEL).color(c.ink_muted)).on_press(new_conversation)));
     let body = if turns.is_empty() {
         col().key("agent-turns").child(text("Nothing asked in this project yet.").font(ty::LABEL).color(c.ink_muted))
@@ -86,7 +86,8 @@ pub(super) fn history(s: &State, width: f32, room: f32) -> El {
 pub(super) fn problem(s: &State, width: f32) -> Option<El> {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let words = bar.problem.as_ref().filter(|why| s.engine.is_some() && (why.as_str() != super::agents::CODEX_UNFENCED_ON_WINDOWS || !bar.agents.is_empty()))?;
+    let retry = bar.journal.problem.is_some();
+    let words = bar.journal.problem.as_ref().or(bar.problem.as_ref()).filter(|why| (s.engine.is_some() || super::tasks::shown(s)) && (why.as_str() != kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS || !bar.agents.is_empty()))?;
     Some(
         card(c, "agent-problem-card", width.min(HISTORY_W))
             .w(width.min(HISTORY_W))
@@ -98,7 +99,9 @@ pub(super) fn problem(s: &State, width: f32) -> Option<El> {
                     .py(crate::theme::step::S1H)
                     .child(icon(&glyphs::CIRCLE_X, 14.0).color(c.warning).mt(crate::theme::step::HAIR))
                     .child(text(words).font(ty::LABEL).color(c.ink).wrap().max_lines(4).shrink())
-                    .child(button_caps(&s.theme.kit, c, "agent-problem-dismiss", "Dismiss", Vec::new(), Weight::Secondary).on_press(|s: &mut State| s.agent_bar.problem = None)),
+                    .child(button_caps(&s.theme.kit, c, "agent-problem-dismiss", if retry { "Retry" } else { "Dismiss" }, Vec::new(), Weight::Secondary).on_press(move |s: &mut State| {
+                        if retry { s.agent_bar.journal.retry(true); } else { s.agent_bar.problem = None; }
+                    })),
             )
             .radius(radius::PANEL),
     )

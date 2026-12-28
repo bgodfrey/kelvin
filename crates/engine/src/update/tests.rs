@@ -57,7 +57,7 @@ pub(super) fn build_with(name: &str, package_version: &str, tweak: impl FnOnce(&
 
 impl Fixture {
     pub fn prepare(&self, key: &PublicKey) -> Result<Ready, Failure> {
-        let context = Context { running: OLD, install: &self.install, work: &self.work, key, stop: &AtomicBool::new(false), chunk: fetch::CHUNK, pauses: &[] };
+        let context = Context { running: OLD, install: &self.install, work: &self.work, key, stop: &AtomicBool::new(false), chunk: fetch::CHUNK, pauses: &[], heard: &|_, _| {} };
         prepare_in(&self.release, &context)
     }
 

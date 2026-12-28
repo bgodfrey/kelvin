@@ -3,6 +3,8 @@
 // drawBacksideTicks), DimensionLabel and DrawTextNextToCursor of common/preview_items/preview_utils.cpp, and
 // TWO_POINT_GEOMETRY_MANAGER's 45-degree end.
 
+pub(super) mod hold;
+
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::geometry_utils::get_vector_snapped45;
 use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
@@ -30,6 +32,7 @@ pub struct Measure {
     origin: V2,
     end: V2,
     visible: bool,
+    pair: Option<hold::Pair>,
     snapper: Snapper,
     offset: Option<Offset>,
     pub cursor: Option<(V2, Option<Anchor>)>,
@@ -73,11 +76,13 @@ impl Measure {
     }
 
     pub fn cancel(&mut self) {
+        self.pair = None;
         self.visible = false;
         self.origin_set = false;
     }
 
     fn start(&mut self, at: V2) {
+        self.pair = None;
         self.origin = at;
         self.end = at;
         self.origin_set = true;
@@ -153,6 +158,10 @@ fn finish_click(s: &mut State, at: V2, mods: Mods) {
     m.pose();
     if m.pending().is_some() {
         crate::dialogs::open(s, &crate::dialogs::pcb::OFFSET_ITEM);
+    } else {
+        let (a, b) = (m.origin, m.end);
+        let pair = hold::Pair::capture(s, a, b);
+        if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() { m.pair = pair; }
     }
 }
 
@@ -264,6 +273,7 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
         shape = shape.line(o, [o[0] - along_x * lead, o[1] - along_y * lead], 1.0, LineCap::Butt, color);
     }
     out.push(canvas(shape).key("ruler").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    if m.pair.as_ref().is_some_and(|pair| pair.current(s)) { return out; }
     for (k, (label, at)) in labels.into_iter().enumerate() {
         out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0] - 2.0), Some(at[1] - 7.0), None, None));
     }
@@ -296,4 +306,16 @@ pub(super) fn readout(s: &State, strings: Vec<String>, origin: V2, end: V2, [at_
         .px(8.0)
         .py(4.0)
         .child(col().children(strings.into_iter().map(|line| text(line).font(ty::MONO).color(c.ink))))
+}
+pub(crate) fn scene(s: &mut State) {
+    s.set_view(crate::shell::View::Board);
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+    let mut items = board.footprints.iter().filter(|fp| !fp.reference().is_empty());
+    let (Some(a), Some(b)) = (items.next(), items.next()) else { return };
+    let (a, b, ids) = (a.pos, b.pos, [a.uuid, b.uuid]);
+    s.set_selection(ids.into_iter().collect());
+    s.zoom_to_selection(false);
+    s.set_selection(Default::default());
+    super::start_measure(s);
+    for at in [a, b] { finish_click(s, at, Mods::default()); }
 }

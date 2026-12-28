@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use rune::{Cursor, Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Tx, WheelEvent, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, TextInput, glyphs};
 
-use super::{analysis_view, failure, readout};
+use super::{analysis, analysis_view, failure, guide, readout};
 use crate::shell::keymap::Action;
 use super::tuner::{ESeries, TunerField};
 use super::plot::{self, Look, plot, trace_color};
@@ -118,7 +118,7 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     let command = TextInput::new(&simulator.command)
         .width(None)
         .label("Simulation command")
-        .placeholder(if compact { ".tran 1u 10m" } else { "Use the schematic directive or enter a command, such as .tran 1u 10m" })
+        .placeholder(if compact { "Schematic directive" } else { "Use the schematic directive or enter a command, such as .tran 1u 10m" })
         .on_edit(|s: &mut State| &mut sim(s).command)
         .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let enter = ev.key == Key::Enter;
@@ -138,7 +138,7 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     } else {
         Button::new(if compact { "Run" } else { "Run simulation" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
     };
-    let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(run.analysis.clone()).font(ty::LABEL).color(c.ink_muted));
+    let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(analysis::plain_name(analysis::page_of_command(&run.command))).font(ty::LABEL).color(c.ink_muted));
     let edit = Button::new("Edit analysis").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(edit).child(run)
 }
@@ -751,7 +751,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
             .child(text("Nothing could be plotted").font(ty::BODY_STRONG).color(c.ink))
             .children(run.problems.iter().map(|problem| text(problem).font(ty::LABEL).color(c.ink_muted).wrap())),
         Some(_) => col().w(w).h(h).center().gap(4.0).child(text("No signal is plotted").font(ty::BODY_STRONG).color(c.ink)).child(text("Open Signals and choose a trace to plot.").font(ty::LABEL).color(c.ink_muted)),
-        None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Enter a command or use the schematic directive.").font(ty::LABEL).color(c.ink_muted)),
+        None => col().w(w).h(h).center().gap(4.0).child(text("Run the simulation").font(ty::BODY_STRONG).color(c.ink)).child(text("Press Guide to set it up step by step, or enter a command.").font(ty::LABEL).color(c.ink_muted)),
     }
 }
 
@@ -811,7 +811,9 @@ pub(super) fn header_actions(s: &State, expanded: bool) -> El {
     } else {
         ("sim-view-expand", &icons::ZOOM_FIT, "Expand simulator")
     };
+    let guided = s.simulator.as_ref().is_some_and(|simulator| simulator.guide.is_some());
     row().items_center().gap(4.0)
+        .child(pill(c, "guide", "Guide", guided, |s: &mut State| s.simulator_guide_toggle()).checked(guided))
         .child(tool("tune", "Tune", s.tuning(), Action::SimTune))
         .child(tool("probe", "Probe", s.probing(), Action::SimProbe))
         .children((!crate::embed::on()).then(|| chrome::icon_button(c, key.into(), icon, space::ICON_BUTTON, false).label(label).help(label)
@@ -823,6 +825,9 @@ pub(super) fn content(s: &State, w: f32, h: f32) -> El {
     let c = &s.theme.c;
     let room = (h - TOOLBAR_H - STRIP_H).max(0.0);
     let stacked = w < STACK_BELOW;
+    if simulator.guide.is_some() && simulator.analysis.is_none() && simulator.missing.is_none() {
+        return col().w_full().h_full().min_h(0.0).child(guide::panel(s, c, w, h));
+    }
     let top = col().w_full().h_full().min_h(0.0).child(toolbar(s, c, stacked)).child(analysis_tabs(s, c, stacked));
     if simulator.analysis.is_some() {
         return top.child(analysis_view::panel(s, c, w, room, simulator.expanded));

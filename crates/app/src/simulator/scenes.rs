@@ -21,6 +21,13 @@ pub fn open(s: &mut State) {
     opened(s);
 }
 
+pub fn guide_dock(s: &mut State) {
+    opened(s);
+    if s.simulator.is_some() {
+        s.simulator_expand(false);
+    }
+}
+
 pub fn run(s: &mut State) {
     opened(s);
     if s.simulator.is_some() {

@@ -3,6 +3,7 @@ mod boards;
 pub(crate) mod newer;
 pub(crate) mod report;
 mod rows;
+pub(crate) mod talk;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use kelvin_ax::ax::Client;
+use kelvin_ax::talk::Talk;
 use kelvin_engine::project::carry_over::{self, Found, Ledger, Part, Parts, Problem, Report, Scan};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::project::library_table::LibraryTableType;
@@ -21,6 +23,7 @@ use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::settings_manager::Platform;
 use rune::{El, FileDialogOptions, Key, KeyEvent, Tx, col};
 
+use crate::ai_switch::Use;
 use crate::dialogs::session_only;
 use crate::preferences::appearance::{Choice, save_choice};
 use crate::connect_agents::Agents;
@@ -37,6 +40,7 @@ const SLOW_BRING: f64 = 0.3;
 pub enum Step {
     Kicad,
     Ai,
+    Talk,
     Boards,
     Failed,
 }
@@ -87,6 +91,8 @@ pub struct FirstRun {
     pub see_missing: bool,
     pub folder_error: bool,
     pub ai: bool,
+    pub agent_mode: bool,
+    pub talk: Talk,
     pub improve: bool,
     pub agents: Agents,
     pub step: Step,
@@ -151,6 +157,8 @@ impl FirstRun {
             see_missing: false,
             folder_error: false,
             ai: true,
+            agent_mode: true,
+            talk: Talk::default(),
             improve,
             agents,
             step: Step::Kicad,
@@ -271,7 +279,10 @@ impl State {
         ledger::record(ledger::Event::Session);
         let onboarding = ledger::read();
         self.ui.ai = onboarding.ai.unwrap_or(true);
+        self.ui.outside_review = onboarding.outside_review.unwrap_or_default();
         self.ui.hints_on = onboarding.hints_on.unwrap_or(true);
+        self.ui.agent_mode = onboarding.agent_mode.unwrap_or(true);
+        self.ui.talk = onboarding.talk.unwrap_or_default();
         self.palette.saw_kicad_keys = onboarding.reopened.contains_key("coming_from_kicad");
         if session_only() || crate::embed::on() {
             return;
@@ -329,6 +340,8 @@ impl State {
     pub fn open_first_run(&mut self, mut open: FirstRun) {
         self.set_view(View::Board);
         open.ai = self.ui.ai;
+        open.agent_mode = self.ui.agent_mode;
+        open.talk = self.ui.talk;
         open.held_bar = std::mem::take(&mut self.agent_bar);
         self.first_run = Some(Box::new(open));
     }
@@ -340,7 +353,8 @@ impl State {
         }
         match open.step {
             Step::Kicad => open.step = Step::Ai,
-            Step::Ai => open.step = Step::Boards,
+            Step::Ai => open.step = if open.ai { Step::Talk } else { Step::Boards },
+            Step::Talk => open.step = Step::Boards,
             Step::Boards => self.first_run_bring(animate),
             Step::Failed if open.everything_failed => self.first_run_retry(animate),
             Step::Failed => self.first_run_open(animate),
@@ -355,7 +369,8 @@ impl State {
         }
         let first = open.first_step();
         open.step = match open.step {
-            Step::Boards => Step::Ai,
+            Step::Boards if open.ai => Step::Talk,
+            Step::Boards | Step::Talk => Step::Ai,
             Step::Ai => first,
             step => step,
         };
@@ -418,9 +433,17 @@ impl State {
         });
     }
 
-    pub fn first_run_ai(&mut self, on: bool) {
-        run(self).ai = on;
+    pub fn first_run_use(&mut self, wanted: Use) {
+        let open = run(self);
+        open.ai = wanted != Use::Off;
+        if open.ai {
+            open.agent_mode = wanted == Use::Agents;
+        }
         sample_agents(self);
+    }
+
+    pub fn first_run_talk(&mut self, level: Talk) {
+        run(self).talk = level;
     }
 
     pub fn first_run_improve(&mut self) {
@@ -464,6 +487,8 @@ impl State {
         if !open.ai && self.ui.ai && !crate::ai_switch::apply(self, false) {
             return;
         }
+        let (agent_mode, talk) = (run(self).agent_mode, run(self).talk);
+        crate::ai_switch::keep(self, agent_mode, talk);
         apply_settings_defaults(&dir);
         let failures = if tables { apply_library_defaults(&dir, &environment) } else { Vec::new() };
         if !failures.is_empty() {
@@ -476,7 +501,9 @@ impl State {
         ledger::record(Event::StartedFresh);
         follow_system_by_default(self, &dir);
         self.load_app_settings();
+        let initial = !run(self).again;
         self.close_first_run();
+        if initial { crate::shell::agentbar::after_setup(self); }
     }
 
     pub fn first_run_cancel(&mut self) {
@@ -568,6 +595,18 @@ impl State {
         }
     }
 
+    pub(crate) fn first_run_working(&self) -> bool {
+        self.first_run.as_ref().is_some_and(|open| open.busy() || open.scanning.is_some())
+    }
+
+    pub(crate) fn first_run_take_project(&mut self, project: PathBuf) {
+        match self.first_run.as_ref().map(|open| open.blocked.as_ref()) {
+            Some(Some(Blocked::NoKicad | Blocked::TooNew)) => self.finish_gate(),
+            Some(None) => self.first_run_add_project(project),
+            _ => {}
+        }
+    }
+
     pub fn first_run_gate_primary(&mut self, tx: &mut Tx) {
         match run(self).blocked {
             Some(Blocked::Unreadable) => self.first_run_browse_folder(tx),
@@ -606,6 +645,8 @@ impl State {
         if !crate::ai_switch::apply(self, enabled) {
             return;
         }
+        let (agent_mode, talk) = (run(self).agent_mode, run(self).talk);
+        crate::ai_switch::keep(self, agent_mode, talk);
         let open = run(self);
         open.pressed = Some(Instant::now());
         let source = open.source().map(|found| found.path.clone());
@@ -719,6 +760,7 @@ impl State {
             };
             let imported = !open.imported.is_empty();
             self.close_first_run();
+            if !again { crate::shell::agentbar::after_setup(self); }
             if keys {
                 self.say_with_action(format!("Brought over from {name}"), format!("Keys, scroll and motion now follow KiCad. {agents}").trim_end(), ("See what differs", Action::ComingFromKicad));
             } else if imported {
@@ -777,9 +819,15 @@ pub fn root(s: &State, window: [f32; 2], reduced_motion: bool) -> El {
         .children(crate::intro::view(s, reduced_motion))
 }
 
+fn neighbour<T: Copy + PartialEq>(all: &[T; 3], now: T, forward: bool) -> T {
+    let at = all.iter().position(|known| *known == now).unwrap_or_default();
+    all[(at + if forward { 1 } else { all.len() - 1 }) % all.len()]
+}
+
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(open) = s.first_run.as_ref() else { return false };
-    let (step, chosen, boards, ai, blocked, again_first, report) = (open.step, open.chosen, open.boards.len(), open.ai, open.blocked.is_some(), open.again && (open.blocked.is_some() || open.step == open.first_step()), open.report.is_some());
+    let (level, wanted) = (open.talk, Use::of(open.ai, open.agent_mode));
+    let (step, chosen, boards, blocked, again_first, report) = (open.step, open.chosen, open.boards.len(), open.blocked.is_some(), open.again && (open.blocked.is_some() || open.step == open.first_step()), open.report.is_some());
     match ev.key {
         Key::Enter => {
             tx.instant();
@@ -803,7 +851,15 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Up | Key::Down if step == Step::Ai => {
             tx.instant();
-            s.first_run_ai(!ai);
+            s.first_run_use(neighbour(&Use::ALL, wanted, ev.key == Key::Down));
+        }
+        Key::Up | Key::Down if step == Step::Talk => {
+            s.first_run_talk(neighbour(&talk::LEVELS, level, ev.key == Key::Down));
+            if crate::theme::motion::reduced() {
+                tx.instant();
+            } else {
+                tx.animated();
+            }
         }
         Key::Up | Key::Down if step == Step::Boards && boards > 0 => {
             tx.instant();

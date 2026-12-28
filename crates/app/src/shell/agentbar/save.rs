@@ -51,7 +51,7 @@ fn suggested(prompt: &str) -> String {
 }
 
 pub(super) fn begin(s: &mut State, turn: usize) {
-    let Some(prompt) = s.agent_bar.conversation.turns.get(turn).map(|turn| &turn.prompt) else { return };
+    let Some(prompt) = s.agent_bar.history.active.turns.get(turn).map(|turn| &turn.prompt) else { return };
     let mut name = TextEdit::new(suggested(&prompt));
     name.set_selection(0, name.text.len());
     name.focused = true;
@@ -75,7 +75,7 @@ pub(super) fn commit(s: &mut State) {
     if name.chars().count() > LONGEST_NAME {
         return problem(s, format!("Use at most {LONGEST_NAME} characters."));
     }
-    let Some((scripts, prompt)) = s.agent_bar.conversation.turns.get(turn).map(|turn| (&turn.scripts, &turn.prompt)) else { return };
+    let Some((scripts, prompt)) = s.agent_bar.history.active.turns.get(turn).map(|turn| (&turn.scripts, &turn.prompt)) else { return };
     let Some(folder) = s.engine.as_ref().map(|engine| &engine.design().dir).filter(|dir| !dir.as_os_str().is_empty()) else {
         return problem(s, "Save the project first. A command is kept in its .kelvin/plugins folder.".to_owned());
     };
@@ -114,7 +114,7 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
 pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
     let c = &s.theme.c;
     let save = &s.agent_bar.save;
-    if turn.outcome != Outcome::Answered || turn.scripts.is_empty() || s.agent_bar.running.is_some() {
+    if turn.outcome != Outcome::Answered || turn.scripts.is_empty() || s.agent_bar.busy() {
         return None;
     }
     if let Some((_, name)) = save.saved.as_ref().filter(|(saved, _)| *saved == k) {
@@ -132,7 +132,7 @@ pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
             .label("Command name")
             .autofocus()
             .placeholder("Name this command", c.ink_muted)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.save.name))
             .on_input_key(on_key);
         let line = row().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).h(28.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(field.grow(1.0).min_w(0.0)))

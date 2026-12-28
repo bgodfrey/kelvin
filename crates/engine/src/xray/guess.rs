@@ -193,7 +193,7 @@ pub(super) fn spread(from: &BTreeSet<i32>, bridges: &[Bridge], reached: &mut BTr
     }
 }
 
-fn supply_name(name: &str) -> bool {
+pub(super) fn supply_name(name: &str) -> bool {
     let short = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
     volts_in_name(name).is_some() || short.starts_with('+') || ["VCC", "VDD", "VBUS", "VIN", "VBAT"].iter().any(|word| short.starts_with(word))
 }
@@ -417,7 +417,7 @@ fn guess(board: &Board, schematic: &Schematic, powers: &[Power]) -> Result<Setup
         let part = &parts[index];
         let into = part.numbers(|pin| pin.net == net && part.draws_through(pin, &supply, &ground, &given));
         for pin in &into {
-            setup.loads.push(Load { pin: pin.clone(), amps: amps / into.len() as f64, guessed: reason.clone(), source: String::new() });
+            setup.loads.push(Load { pin: pin.clone(), amps: amps / into.len() as f64, peak_amps: None, guessed: reason.clone(), source: String::new() });
         }
         let back = part.numbers(on_earth);
         if !regulators.contains(&index) {
@@ -480,7 +480,7 @@ fn guess(board: &Board, schematic: &Schematic, powers: &[Power]) -> Result<Setup
     }
     for (pin, amps) in returns {
         let guessed = return_reason.remove(&pin);
-        setup.loads.push(Load { pin, amps, guessed, source: String::new() });
+        setup.loads.push(Load { pin, amps, peak_amps: None, guessed, source: String::new() });
     }
     for &index in &used {
         let bridge = &bridges[index];

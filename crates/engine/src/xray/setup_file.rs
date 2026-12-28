@@ -71,7 +71,7 @@ fn add_returns(setup: &mut Setup, guess: &Setup) {
         let pins = returns.iter().filter(|other| &other.pin.reference == part).count();
         let drawn: f64 = setup.loads.iter().filter(|load| &load.pin.reference == part && load.amps > 0.0).map(|load| load.amps).sum();
         if drawn > 0.0 {
-            added.push(Load { pin: back.pin.clone(), amps: -drawn / pins as f64, guessed: None, source: "the current that came in goes back out through ground".to_string() });
+            added.push(Load { pin: back.pin.clone(), amps: -drawn / pins as f64, peak_amps: None, guessed: None, source: "the current that came in goes back out through ground".to_string() });
         }
     }
     setup.loads.extend(added);

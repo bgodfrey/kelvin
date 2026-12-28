@@ -54,12 +54,17 @@ pub fn load_board_with(
     reporter: &mut Reporter,
 ) -> Result<Board, IoError> {
     let mut board = Board::default();
-    let mut file = AltiumPcbCompoundFile::open(path)?;
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
     pcb.has_reporter = has_reporter;
     pcb.layer_mapping = std::mem::take(layer_mapping);
     pcb.map_schematic_net_names(schematics);
-    let result = pcb.parse(&mut file, mapping);
+    let result = match std::fs::read(path) {
+        Ok(bytes) if super::pcb_ascii::is_ascii_pcb(&bytes) => super::pcb_ascii::parse_ascii_pcb(&bytes, &mut pcb),
+        _ => {
+            let mut file = AltiumPcbCompoundFile::open(path)?;
+            pcb.parse(&mut file, mapping)
+        }
+    };
     *layer_mapping = std::mem::take(&mut pcb.layer_mapping);
     reporter.messages.append(&mut pcb.reporter.messages);
     let loaded_net_settings = pcb.net_classes_loaded.then(|| pcb.net_settings.loaded());
@@ -79,8 +84,17 @@ fn check_file_header(path: &Path) -> bool {
         && header == super::pcb_board::COMPOUND_FILE_HEADER
 }
 
+fn check_ascii_header(path: &Path) -> bool {
+    let mut header = [0u8; 64];
+    match std::fs::File::open(path).and_then(|mut file| std::io::Read::read(&mut file, &mut header)) {
+        Ok(count) => super::pcb_ascii::is_ascii_pcb(&header[..count]),
+        Err(_) => false,
+    }
+}
+
 pub fn can_read_board_with(path: &Path, extension: &str) -> bool {
-    path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case(extension)) && check_file_header(path)
+    path.extension().is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case(extension))
+        && (check_file_header(path) || check_ascii_header(path))
 }
 
 pub fn can_read_board(path: &Path) -> bool {

@@ -11,6 +11,7 @@ pub mod parser_sch;
 pub mod parser_sch_items;
 pub mod parser_utils;
 pub mod pcb;
+pub mod pcb_ascii;
 pub mod pcb_board;
 pub mod pcb_compound_file;
 pub mod pcb_dimensions;

@@ -2001,3 +2001,62 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: `save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_leaves_it_and_its_project_opens_the_new_sheet` (`crates/engine/src/core/incomplete_sheet_tests.rs`).
 - Outputs: only that list entry of the new `.kicad_pro` differs. The sheets, the `.kicad_prl` and the files of the board's Save As are the same.
 - Decided: orchestrator, 2026-12-25.
+
+### A ZIP archive exported by LiChuang EDA: entry names are decoded as GB18030 when they are not UTF-8
+
+- Lane: lceda
+- Reason class: loses or corrupts work
+- KiCad source: `common/project/project_archiver.cpp` (the entry name is used as the archive stores it).
+- KiCad does: reads a name that is not valid UTF-8 as CP437, so a Chinese file name from a LiChuang EDA export reaches the user's folder under a different name.
+- Kelvin does: decodes the name as GB18030 before it is used as a path, in `crates/engine/src/project/zip.rs` (`decode_entry_name`, note `// Forced by LiChuang EDA exports:`).
+- Why: the archives LCEDA exports carry GB18030 names without the UTF-8 flag; CP437 turns them into a different name, and the project then names files the design refers to by the original name.
+- Outputs: archives Kelvin writes are unchanged; only names read from such an archive differ, and they are the ones the export meant.
+- Test: none; a zip of the eDP project with a sheet named in Chinese, stored as GB18030, was imported by hand on 2026-12-27: all 428 pads, and the sheet kept its name.
+- Decided: 2026-12-27, written by the audit repair, ratified by the orchestrator.
+
+### A `.PrjPcb` exported by LiChuang EDA: the ini text is decoded as GB18030 when it is not UTF-8
+
+- Lane: lceda
+- Reason class: loses or corrupts work
+- KiCad source: `common/settings/settings_manager.cpp` and the Altium project reader (`wxFileConfig`, which decodes as UTF-8).
+- KiCad does: reads the `.PrjPcb` text as UTF-8; a Chinese document path becomes replacement characters and the document is not found.
+- Kelvin does: decodes the bytes as GB18030 before parsing, in `crates/engine/src/import/altium/project_files.rs` (`decode_ini_bytes`, note `// Forced by LiChuang EDA exports:`).
+- Why: without it the Altium project import finds no schematic and no board for an export whose paths are Chinese.
+- Outputs: only which documents the import opens. Nothing Kelvin writes changes.
+- Test: none; the eDP project with its sheet path in GB18030 was imported by hand on 2026-12-27 and gave the same board and sheets as the original.
+- Decided: 2026-12-27, written by the audit repair, ratified by the orchestrator.
+
+### An Altium project imported from a ZIP: its libraries are copied into the project
+
+- Lane: lceda
+- Reason class: cannot exist outside KiCad's own program
+- KiCad source: none. KiCad's project import takes no ZIP; for a project on disk it links a library outside the project folder by its path.
+- Kelvin does: copies each library that the ZIP holds into the new project and links it with `${KIPRJMOD}`. A second library with the same file name gets a number (`Parts_2`). A library that the project names but the ZIP lacks is left out with a warning. See `add_local_libraries` in `crates/engine/src/core/project_import_libs.rs`.
+- Why: the ZIP is unpacked in a temporary folder that is deleted after the import, so a link to it would name a file that no longer exists.
+- Outputs: only projects imported from a ZIP. The import of a project folder is unchanged.
+- Test: `an_altium_project_or_its_zip_imports_the_board` (`crates/engine/src/core/project_import_altium_tests.rs`), case `libraries_beside_the_project_folder_in_a_zip_are_copied_and_no_temporary_path_is_written`.
+- Decided: orchestrator, 2026-12-27.
+
+### A board exported by LiChuang EDA as ASCII PcbDoc: Kelvin reads a format KiCad cannot read
+
+- Lane: lceda
+- Reason class: cannot exist outside KiCad's own program
+- KiCad source: none. KiCad's Altium reader takes the binary compound document only.
+- KiCad does: refuses an ASCII PcbDoc, so the user's exported board cannot be opened at all.
+- Kelvin does: reads it (`crates/engine/src/import/altium/pcb_ascii.rs`) into the same board model the binary reader fills.
+- Why: the export a user gets from LCEDA for a board they own is otherwise unreadable, which loses the work.
+- Outputs: no file Kelvin writes changes. Only `project.import` of such a file succeeds where it used to be refused.
+- Test: none. Unverified: one exported board was tried; records it does not handle are dropped (see docs/progress/lceda.md).
+- Decided: 2026-12-27, written by the audit repair, ratified by the orchestrator.
+
+### An Altium project that names a document in another letter case finds the file
+
+- Lane: altium-143
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_io/altium/sch_io_altium.cpp` and `kicad/import_proj.cpp`, which open the path that the `.PrjPcb` lists.
+- KiCad does: on a file system that tells letter case apart, a project that lists `power.SchDoc` beside a file `Power.SchDoc` imports without that sheet.
+- Kelvin does: `on_disk` (`crates/engine/src/import/altium/project_files.rs`) takes the file whose name differs only in case, when there is exactly one. With two candidates it refuses, as for a missing file.
+- Why: Altium writes its projects on Windows, where the two names are one file. Without this a sheet is lost on Linux.
+- Outputs: only which documents the import opens. A project whose names match imports as in KiCad.
+- Test: none; `board.v2` and case-changed copies of the eDP project were imported by hand on Linux.
+- Decided: orchestrator, 2026-12-27.

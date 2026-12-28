@@ -21,5 +21,16 @@ fn a_footprint_edited_in_the_library_counts_as_unsaved_work() {
     s.toggle_footprint_3d();
     s.run_command("footprint_item.move", json!({ "ids": [pad.to_string()], "dx": -1_270_000 }));
     assert_ne!(placed(&s), before, "2D edits again");
+
+    let width = |s: &mut crate::shell::State, text: &str| {
+        s.set_selection([pad].into_iter().collect());
+        s.begin_edit("Size X", &mut rune::Tx::default());
+        s.ui.inspect.field.text = text.into();
+        let taken = s.commit_edit(&mut rune::Tx::default());
+        (taken, s.footprint_editor.board.as_ref().unwrap().footprints[0].pads[1].size(kelvin_engine::pcb::layer::F_CU).x)
+    };
+    assert_eq!(width(&mut s, "3.21"), (true, 3_210_000), "the inspector writes a property of a pad of the open footprint");
+    s.toggle_footprint_3d();
+    assert_eq!(width(&mut s, "1.5"), (false, 3_210_000), "and refuses it in 3D");
 }
 

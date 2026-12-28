@@ -25,6 +25,7 @@
   };
   const byClass = (a, b) => rankOf(a.ref) - rankOf(b.ref) || natural(a.ref, b.ref);
   const TIDY_PARTS = 250;
+  const SECTION_PARTS = 8;
   const PAPERS = [["A4", 297, 210], ["A3", 420, 297], ["A2", 594, 420], ["A1", 841, 594], ["A0", 1189, 841]];
   const textMm = (text) => String(text).length * 1.1;
   const grid = (mm) => mm100(Math.round(mm / 1.27) * 1.27);
@@ -303,12 +304,12 @@
 
   const KIND_OF = { R: "resistor", C: "capacitor", L: "inductor", D: "diode", LED: "led", F: "fuse", FB: "ferrite", Y: "crystal", X: "crystal", RV: "potentiometer", TP: "test point", H: "mounting", SW: "switch", TH: "thermistor" };
   const HOLE_SYMBOL = "Mechanical:MountingHole";
-  const BOARD_KEYS = ["place", "size_mm", "origin_mm", "radius_mm", "holes", "labels", "anchors_mm", "preferred_mm", "preferred_max_shift_mm", "keepouts"];
+  const BOARD_KEYS = ["place", "size_mm", "origin_mm", "radius_mm", "holes", "labels", "title", "anchors_mm", "preferred_mm", "preferred_max_shift_mm", "keepouts"];
   const BOARD_ADVICE = [
     [/width|height|^size|dimension/i, "write size_mm: [width, height]"],
     [/origin|offset|top.?left/i, "write origin_mm: [x, y], the board point of the top left corner"],
     [/radius|round|corner/i, "write radius_mm: 3 for rounded corners"],
-    [/label|silk|text|legend/i, 'write labels: [{text: "5V", near: "J1.1"}]'],
+    [/label|silk|text|legend/i, 'write labels: {"J1.1": "5V", J1: "DC IN"}'],
     [/outline|shape|polygon/i, "draw it with kelvin.board.setOutline before build"],
     [/keep.?out|rule.?area|antenna/i, "write keepouts: [{name, box_mm, layers, forbids}]"],
     [/prefer|near|approx|close/i, "write preferred_mm: {U1: [x, y]} for a soft point, or anchors_mm for an exact one"],
@@ -319,6 +320,21 @@
     [/route|finish/i, "use the top-level finish: true"],
     [/layer|stackup|thick/i, "set up the board before build"],
   ];
+  const CORNER_MM = 2;
+  const FAR_MM = 5;
+  const STRAY_MM = 3;
+  const STITCH_MM = 6;
+  const POUR_GAP_MM = 0.25;
+  const REF_MM = 0.8;
+  const FRONT_VIA_MM = 25;
+  const TWINS = [[/P$/, "N"], [/P$/, "M"], [/\+$/, "-"], [/H$/, "L"]];
+  const RAIL_MM = 0.25;
+  const HEAT_PAD_MM = 2.2;
+  const ROUTE_TRIALS = [[true, { shove: false, retry: false }], ["again"], [true, { shove: false }], ["again"], [false, { shove: true }], ["again"], ["front", { shove: false }]];
+  const HEAT_TAB_MM = 1.5;
+  const HEAT_REACH_MM = 6;
+  const HEAT_PITCH_MM = 1;
+  const RETURN_MM = 1.2;
   const KEEPOUT_KEYS = ["name", "box_mm", "layers", "forbids"];
   const FORBIDS = { tracks: "keepout_tracks", vias: "keepout_vias", pads: "keepout_pads", copperpour: "keepout_zone_fills", footprints: "keepout_footprints" };
   const sexpr = (text) => {
@@ -420,7 +436,7 @@
     args: { selection: [move.ref], x: Math.round(move.x * 1e6), y: Math.round(move.y * 1e6), orientation: move.angle },
   });
 
-  const build = (spec, pourForBuild, copperState, layouts, hideReferences, traced) => {
+  const build = (spec, pourForBuild, copperState, layouts, showReferences, traced) => {
     const problems = [];
     const problem = (entry) => {
       if (problems.length < 100) problems.push(entry);
@@ -438,7 +454,7 @@
         problem({ part, field, why: `${at}.${field} is not supported`, fix });
       }
     };
-    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "sheet", "board", "finish", "dry_run"]);
+    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "sheet", "board", "finish", "dry_run", "sections", "notes"]);
     const cards = new Map();
     const cardOf = (symbol) => {
       if (cards.has(symbol)) return cards.get(symbol);
@@ -673,6 +689,30 @@
       problem({ part: "spec", why: `unused is ${shown(spec.unused)}`, fix: 'write unused: "no_connect" (the default) or unused: "leave"' });
     }
     const ignoreResolved = new Set();
+    const sectionOf = new Map();
+    const partOf = (name) => partsByRef.has(name) ? name : String(name).replace(/(\d)[A-Z]$/, "$1");
+    const sections = [];
+    if (spec.sections !== undefined && spec.sections !== null) {
+      const fix = 'write sections: {"3.3 V supply": ["U2", "C1", "C2"], "Indicators": {at: {R7: [0, 0, 90], D1: [8, 0, 180]}}}';
+      if (!isObject(spec.sections)) problem({ part: "spec", field: "sections", why: `sections is ${shown(spec.sections)}`, fix });
+      else for (const [title, held] of Object.entries(spec.sections)) {
+        const drawn = isObject(held) && isObject(held.at) && Object.keys(held).every((key) => key === "at" || key === "wires");
+        if (!title.trim() || !Array.isArray(held) && !drawn) {
+          problem({ part: "spec", field: "sections", why: `section ${shown(title)} is ${shown(held)}`, fix });
+          continue;
+        }
+        const refs = drawn ? Object.keys(held.at) : held;
+        sections.push({ title, refs, ...(drawn ? held : {}) });
+        for (const ref of refs) {
+          if (!partsByRef.has(partOf(ref))) problem({ part: "spec", field: "sections", why: `${shown(ref)} in section ${shown(title)} is not one of the parts`, fix: "list references of this spec" });
+          else if (sectionOf.has(ref)) problem({ part: "spec", field: "sections", why: `${ref} is in the sections ${shown(sectionOf.get(ref))} and ${shown(title)}`, fix: `keep ${ref} in one section` });
+          else sectionOf.set(ref, title);
+        }
+      }
+    }
+    if (spec.notes !== undefined && spec.notes !== null && !(Array.isArray(spec.notes) && spec.notes.every((note) => typeof note === "string" && note.trim()))) {
+      problem({ part: "spec", field: "notes", why: `notes is ${shown(spec.notes)}`, fix: 'write notes: ["The sensor answers at I2C address 0x44."]' });
+    }
     if (spec.ignore !== undefined && spec.ignore !== null) {
       if (!Array.isArray(spec.ignore)) {
         problem({ part: "spec", why: `ignore is ${shown(spec.ignore)}`, fix: 'write ignore: ["U1.12"]' });
@@ -813,8 +853,7 @@
     const holeNeed = `hole ${typeof holeSpec.size === "number" ? `M${holeSpec.size}` : holeSpec.size ?? "M2"}`;
     const holeInset = holeSpec.inset_mm ?? 3.5;
     const boardHoles = !isObject(boardSpec) ? 0 : isObject(boardSpec.holes) ? holePoints?.length ?? holeSpec.count ?? 4 : boardSpec.holes ?? 0;
-    const boardRadius = isObject(boardSpec) ? boardSpec.radius_mm ?? 0 : 0;
-    const boardLabels = isObject(boardSpec) ? boardSpec.labels ?? [] : [];
+    const boardLabels = isObject(boardSpec) ? isObject(boardSpec.labels) ? Object.entries(boardSpec.labels).map(([near, text]) => ({ text, near })) : boardSpec.labels ?? [] : [];
     const anchors = new Map();
     const preferred = new Map();
     let preferredLimit = Infinity;
@@ -822,6 +861,7 @@
     let keepouts = [];
     const drawn = isObject(boardSpec) ? k.board.outline() : null;
     const polygons = (drawn?.polygons || []).filter(one => one.outline?.length >= 3);
+    const boardRadius = !isObject(boardSpec) ? 0 : boardSpec.radius_mm ?? (polygons.length || !Array.isArray(boardSize) ? 0 : Math.min(CORNER_MM, Math.min(...boardSize) / 10));
     if (isObject(boardSpec)) {
       const packages = new Map();
       for (const part of parts) {
@@ -882,9 +922,12 @@
       } else if (boardRadius && polygons.length) {
         problem({ part: "board", why: "board.radius_mm does nothing: the board already has an outline", fix: "leave radius_mm out, or draw the outline with kelvin.board.setOutline({rect, radius})" });
       }
-      const pinNamed = (near) => typeof near === "string" && near.includes(".") && partsByRef.get(near.slice(0, near.indexOf(".")))?.footprint;
+      const pinNamed = (near) => typeof near === "string" && partsByRef.get(near.split(".")[0])?.footprint;
       if (!Array.isArray(boardLabels) || !boardLabels.every((label) => isObject(label) && typeof label.text === "string" && label.text && pinNamed(label.near) && Object.keys(label).every((key) => ["text", "near", "size_mm"].includes(key)))) {
-        problem({ part: "board", why: `board.labels is ${shown(boardLabels)}`, fix: 'write labels: [{text: "5V", near: "J1.1"}, {text: "GND", near: "J1.2"}]; near is a part of this spec and its pad number' });
+        problem({ part: "board", why: `board.labels is ${shown(boardLabels)}`, fix: 'write labels: {"J1.1": "5V", "J1.2": "GND", J1: "DC IN"}: a part of this spec, with its pad number or alone' });
+      }
+      if (boardSpec.title !== undefined && (typeof boardSpec.title !== "string" || !boardSpec.title.trim())) {
+        problem({ part: "board", why: `board.title is ${shown(boardSpec.title)}`, fix: 'write title: "FAN CONTROLLER REV A"' });
       }
       if (polygons.length) {
         const limits = [Infinity, Infinity, -Infinity, -Infinity];
@@ -942,6 +985,12 @@
     }
 
     const homeOf = (net) => partsByRef.get(net.pins[0]?.ref)?.home ?? top;
+    const drawnIn = (pin) => sectionOf.get(`${pin.ref}${String.fromCharCode(64 + Number(pin.unit))}`) ?? sectionOf.get(pin.ref);
+    for (const net of nets) {
+      if (net.rail || net.held || ports.some((one) => one.name === net.name)) continue;
+      const seen = new Set(net.pins.map(drawnIn));
+      if (seen.size > 1 && net.pins.every((pin) => !partsByRef.get(pin.ref).kept && partsByRef.get(pin.ref).home.document === top.document)) net.wide = true;
+    }
     const targetNet = (net) => net.wide ? net.name : net.held ?? (net.rail ? net.name : `${homeOf(net).sheet}${net.name}`);
     let finishing = null;
     if (spec.finish !== undefined && spec.finish !== null && spec.finish !== false) {
@@ -1213,7 +1262,8 @@
       let powerSymbols = 0;
       for (const net of nets) {
         const target = targetNet(net);
-        const powerId = net.rail ? powerOf(net.name) : null;
+        const named = net.rail ? powerOf(net.name) : null;
+        const powerId = named ?? (net.rail ? powerOf(/GND|VSS/i.test(net.name) ? "GND" : /^-|VEE/i.test(net.name) ? "VEE" : "VCC") : null);
         const powered = new Set();
         const unflagged = supplied(net) && !net.held && !drivers.has(target) && !net.pins.some((pin) => pin.kind === "power_out" || pin.kind === "output" || rowFor(rows, pin)?.net === target);
         const first = net.rail ? flagPin(net) : unflagged && net.pins.filter((pin) => !partsByRef.get(pin.ref).kept).find((pin, _, own) => pin === flagPin({ pins: own }));
@@ -1233,7 +1283,7 @@
           const card = partsByRef.get(pin.ref).card;
           const side = card.pins?.find((one) => one.n === pin.number && (!one.unit || one.unit === pin.unit))?.side;
           if (powerId) {
-            connect.push({ command: "symbol.place", args: { document, lib_id: powerId, at: point, angle: powerAngle(net.name, side) ?? 0 } });
+            connect.push({ command: "symbol.place", args: { document, lib_id: powerId, ...(named ? {} : { value: net.name }), at: point, angle: powerAngle(net.name, side) ?? 0 } });
             powerSymbols += 1;
           }
           if (unflagged && !powered.size) {
@@ -1299,19 +1349,28 @@
         if (twins.length) repeats[ref] = twins;
       }
       const undrawn = [];
+      const drawingFaults = [];
+      const seatedAt = {};
+      const drawing = (refs, plain) => {
+        if (plain || refs.size < SECTION_PARTS && !spec.sections) return {};
+        const titled = sections.map((one) => ({ ...one, refs: one.refs.filter((ref) => refs.has(partOf(ref))) })).filter((one) => one.refs.length);
+        return { sections: titled.length ? titled : "auto", ...(spec.notes?.length ? { notes: spec.notes } : {}) };
+      };
       const fromBuild = [...drawnIds()].filter((id) => !had.has(id));
       for (const sheet of new Set(addedRows.map((row) => row.sheet))) {
         const rows = addedRows.filter((row) => row.sheet === sheet);
         const document = placeOf(sheet).document;
         const tidied = traced && rows.length > TIDY_PARTS
           ? { error: new Error(`${rows.length} parts are more than the ${TIDY_PARTS} that are laid out from a board`) }
-          : k.attempt(() => k.apply("schematic.tidy", { document, refs: [...new Set(rows.map((row) => row.ref))], added: fromBuild }));
+          : k.attempt(() => k.apply("schematic.tidy", { document, refs: [...new Set(rows.map((row) => row.ref))], added: fromBuild, ...drawing(new Set(rows.map((row) => row.ref)), traced) }));
         if (tidied.error) {
           if (pages.has(document)) k.apply("schematic.set_page_settings", { document, paper: pages.get(document) });
           undrawn.push(`The new parts on ${sheet} stay in rows with labels: ${causeOf(tidied.error)}`);
           k.apply("item.autoplace_fields", { ids: rows.map((row) => row.id) });
           k.attempt(() => k.apply("schematic.tidy", { document, refs: [], added: fromBuild }));
-        }
+        } else if (spec.sections && tidied.value?.output.at(-1).no_sections) undrawn.push(`${sheet} has no titled sections: ${tidied.value.output.at(-1).no_sections}`);
+        drawingFaults.push(...(tidied.value?.output.at(-1).look ?? []));
+        Object.assign(seatedAt, tidied.value?.output.at(-1).at);
       }
       const holeIds = addedRows.filter((row) => holeSymbols.has(row.ref)).map((row) => row.id);
       if (holeIds.length) k.apply("item.set_attribute", { ids: holeIds, attribute: "exclude_from_pos_files", value: true });
@@ -1555,6 +1614,7 @@
             return roomy && (!tight || roomy.shift <= tight.shift + channel + 0.01) && (within(roomy) || !within(tight)) ? roomy : tight;
           };
           const settled = [];
+          const released = [];
           const footprintArea = ({ ref }) => bounds.get(ref).w * bounds.get(ref).h;
           for (const part of wishing.sort((a, b) => footprintArea(b) - footprintArea(a) || byClass(a, b))) {
             const want = preferred.get(part.ref);
@@ -1563,16 +1623,19 @@
               refuse(part.ref, `no clear slot for ${part.ref} near its preferred point ${shown(want.slice(0, 2))}: the board has no room that clears the courtyards, keepouts and outline`, "raise board.size_mm, remove a keepout, or drop it from board.preferred_mm");
             } else if (slot.shift > preferredLimit + 1e-9) {
               refuse(part.ref, `no clear slot for ${part.ref} within ${preferredLimit} mm of its preferred point ${shown(want.slice(0, 2))}: the nearest is ${slot.shift.toFixed(2)} mm away at ${shown(slot.origin.map((v) => Math.round(v * 100) / 100))}`, "raise board.preferred_max_shift_mm, move the blocking part, or use a different point");
-            } else {
+            } else if (preferredLimit === Infinity && slot.shift > STRAY_MM && part.card?.pins?.length === 2 && slot.w * slot.h < STRAY_MM ** 2 * 2) released.push(part);
+            else {
               placeAt(part, slot.x, slot.y, slot.w, slot.h, 0);
               settled.push({ ref: part.ref, wanted_mm: want.slice(0, 2), at_mm: slot.origin.map((v) => Math.round(v * 100) / 100), shift_mm: Math.round(slot.shift * 100) / 100 });
             }
           }
           if (refused.length) return { error: "spec", problems: refused.slice(0, 20) };
+          arriving.push(...released);
           if (preferred.size) {
             const worst = settled.filter((row) => row.shift_mm > 0.005).sort((a, b) => b.shift_mm - a.shift_mm);
             boardReport.preferred = { placed: settled.length, exact: settled.length - worst.length };
             if (worst.length) boardReport.preferred.shifted = worst.slice(0, 8);
+            if (released.length) boardReport.preferred.auto = released.map((part) => part.ref);
             if (worst.length > 8) boardReport.preferred.shifted_more = worst.length - 8;
             const kept = [...preferred.keys()].filter((ref) => boardBefore.has(ref));
             if (kept.length) boardReport.preferred.kept = kept;
@@ -1584,11 +1647,18 @@
             moveCalls.push({ command: "board.set_footprint_properties", args: { selection, board_only: true, exclude_from_position_files: true, exclude_from_bom: true } });
           }
           const newHoles = [...holeCalls.map((call) => call.args.reference), ...[...holeSymbols].filter((ref) => !boardBefore.has(ref) && boardByRef.has(ref))];
-          if (newHoles.length) moveCalls.push(hideReferences(newHoles));
+          if (newHoles.length) moveCalls.push(showReferences(newHoles, false));
           moveCalls.push(...moves.map(movePart));
           if (moveCalls.length) k.apply(moveCalls);
           if (arriving.length) {
-            const arranged = k.apply("board.arrange", { refs: arriving.map(({ ref }) => ref), poured: finishing?.pour ? [finishing.pour.net] : [] }).output[0];
+            const words = (row) => String(row.text).length * (row.size_mm ?? 1) * 0.95 + 0.4;
+            const rooms = [...new Set(boardLabels.map((row) => row.near.split(".")[0]))].filter((ref) => boardByRef.has(ref)).map((ref) => {
+              const pins = boardLabels.filter((row) => row.near.startsWith(`${ref}.`));
+              const name = boardLabels.some((row) => row.near === ref);
+              const wide = Math.max(0, ...(pins.length ? pins : boardLabels.filter((row) => row.near === ref)).map(words));
+              return `${ref}:${wide.toFixed(2)}x${((pins.length ? 1.4 : 0) + (name ? 1.4 : 0)).toFixed(2)}`;
+            });
+            const arranged = k.apply("board.arrange", { refs: arriving.map(({ ref }) => ref), ...(rooms.length ? { rooms } : {}), ...(sections.length ? { groups: sections.map(({ refs }) => [...new Set(refs.map(partOf))].join(",")) } : {}), poured: finishing?.pour ? [finishing.pour.net] : [] }).output[0];
             outside.push(...(arranged.no_room ?? []));
           }
           boardReport.outside_outline = outside;
@@ -1634,6 +1704,8 @@
         kept: parts.filter((part) => part.kept).length,
         labels,
         power_symbols: powerSymbols,
+        ...(Object.keys(seatedAt).length ? { schematic_at: seatedAt } : {}),
+        ...(drawingFaults.length ? { drawing: drawingFaults } : {}),
         no_connects: noConnects,
         nets: nets.length,
         rails: nets.filter((net) => net.rail).map((net) => net.name),
@@ -1656,18 +1728,29 @@
     };
 
     const placeLabels = () => {
-      const held = new Set(k.find({ kind: "text", fields: ["text", "layer"], limit: 1000000 }).filter((row) => row.layer === "F.SilkS").map((row) => row.text));
+      const held = new Set(k.find({ kind: "text", fields: ["text", "layer"], limit: 1000000 }).filter((row) => /^F\.Silk/.test(row.layer)).map((row) => row.text));
+      const names = [...k.find({ kind: "field", fields: ["on", "shown", "layer", "text", "size", "angle", "x", "y"], limit: 1000000 })]
+        .filter((row) => row.on === "board" && row.shown && /^F\.Silk/.test(row.layer))
+        .map(({ text, size, angle, x, y }) => ({ x, y, w: size * (angle % 180 ? 1.2 : text.length * 0.95), h: size * (angle % 180 ? text.length * 0.95 : 1.2) }));
+      const bodies = [...k.find({ kind: "part", fields: ["ref", "x1", "y1", "x2", "y2", "side"], limit: 1000000 })].filter((row) => row.side === "front")
+        .map((row) => ({ ref: row.ref, x: (row.x1 + row.x2) / 2, y: (row.y1 + row.y2) / 2, w: row.x2 - row.x1, h: row.y2 - row.y1 }));
+      const apart = (a, [ax, ay], b, [bx, by], gap) => Math.abs(ax - bx) > (a.w + b.w) / 2 + gap || Math.abs(ay - by) > (a.h + b.h) / 2 + gap;
       const left = [];
       const groups = new Map();
       for (const { text, near, size_mm: size = 1 } of boardLabels) {
         if (held.has(text)) continue;
-        const [ref, number] = [near.slice(0, near.indexOf(".")), near.slice(near.indexOf(".") + 1)];
-        const pad = k.pads([ref]).find((one) => String(one.number) === number);
-        if (!pad) left.push({ text, why: `no pad ${near} on the board` });
-        else groups.set(ref, [...(groups.get(ref) ?? []), { text, near, size, x: pad.x / 1e6, y: pad.y / 1e6, w: text.length * size * 0.95, h: size * 1.2 }]);
+        const [ref] = near.split("."), number = near.slice(ref.length + 1);
+        const pads = k.pads([ref]).filter((one) => !number || String(one.number) === number);
+        const middle = (key) => (Math.min(...pads.map((pad) => pad[key])) + Math.max(...pads.map((pad) => pad[key]))) / 2e6;
+        if (!pads.length) left.push({ text, why: `no pad ${near} on the board` });
+        else {
+          const group = number ? ref : `${ref}.`;
+          groups.set(group, [...(groups.get(group) ?? []), { text, near, size, x: number ? pads[0].x / 1e6 : middle("x"), y: number ? pads[0].y / 1e6 : middle("y"), w: text.length * size * 0.95, h: size * 1.2 }]);
+        }
       }
       const at = (x, y) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
-      for (const [ref, group] of groups) {
+      for (const [name, group] of [...groups].sort(([a], [b]) => a.endsWith(".") - b.endsWith("."))) {
+        const [ref] = name.split(".");
         const [part] = k.find({ kind: "part", ref, fields: ["ref", "x1", "y1", "x2", "y2", "courtyard"], limit: 1000000 });
         const [x1, y1, x2, y2] = part.courtyard ? part.courtyard.split(",").map(Number) : [part.x1, part.y1, part.x2, part.y2];
         const sidesOf = (rows) => [0.2, 0.6, 1.1, 1.8, 2.6].flatMap((gap) => {
@@ -1675,22 +1758,85 @@
           return [
             rows.map((row) => at(row.x, y1 - gap - h / 2)), rows.map((row) => at(row.x, y2 + gap + h / 2)),
             rows.map((row) => at(x1 - gap - w / 2, row.y)), rows.map((row) => at(x2 + gap + w / 2, row.y)),
+            ...(rows.length > 2 ? [rows.map((row, i) => at(row.x, y1 - gap - h / 2 - (i % 2) * h * 1.25)), rows.map((row, i) => at(row.x, y2 + gap + h / 2 + (i % 2) * h * 1.25))] : []),
           ];
         }).filter((spots) => !outlineMm || rows.every((a, i) => spots[i][0] - a.w / 2 > outlineMm[0] + 0.4 && spots[i][0] + a.w / 2 < outlineMm[2] - 0.4 && spots[i][1] - a.h / 2 > outlineMm[1] + 0.4 && spots[i][1] + a.h / 2 < outlineMm[3] - 0.4))
-          .filter((spots) => rows.every((a, i) => rows.every((b, j) => j <= i || Math.abs(spots[i][0] - spots[j][0]) > (a.w + b.w) / 2 || Math.abs(spots[i][1] - spots[j][1]) > (a.h + b.h) / 2)));
-        const settle = (rows) => {
-          const away = (spots) => spots.reduce((sum, [x, y], i) => sum + Math.hypot(x - rows[i].x, y - rows[i].y), 0);
-          const layouts = sidesOf(rows).sort((a, b) => away(a) - away(b));
+          .filter((spots) => rows.every((a, i) => rows.every((b, j) => j <= i || apart(a, spots[i], b, spots[j], 0)) && names.every((name) => apart(a, spots[i], name, [name.x, name.y], 0.25))));
+        const settle = (wanted, scale, fits = () => true) => {
+          const rows = wanted.map((row) => ({ ...row, size: row.size * scale, w: row.w * scale, h: row.h * scale }));
+          const covered = (row, spot) => bodies.some((body) => body.ref !== ref && !apart(row, spot, body, [body.x, body.y], 0));
+          const away = (spots) => spots.reduce((sum, [x, y], i) => sum + Math.hypot(x - rows[i].x, y - rows[i].y) + (covered(rows[i], [x, y]) ? 100 : 0), 0);
+          const layouts = sidesOf(rows).filter((spots) => rows.every((row, i) => fits(row, spots[i]))).sort((a, b) => away(a) - away(b));
           for (let from = 0; from < layouts.length; from += 8) {
             const candidates = layouts.slice(from, from + 8).map((spots) => spots.map((spot, i) => ({ text: rows[i].text, centered: true, layer: "F.SilkS", size: [k.mm(rows[i].size), k.mm(rows[i].size)], at: spot.map(k.mm) })));
-            if (k.tryLabels({ candidates }).accepted != null) return true;
+            const { accepted } = k.tryLabels({ candidates });
+            if (accepted == null) continue;
+            names.push(...rows.map(({ w, h }, i) => ({ x: layouts[from + accepted][i][0], y: layouts[from + accepted][i][1], w, h })));
+            return true;
           }
           return false;
         };
-        if (group.length <= 64 && settle(group)) continue;
-        for (const row of group) if (group.length < 2 || !settle([row])) left.push({ text: row.text, why: `no free silkscreen within reach of ${row.near}` });
+        if (group.length <= 64 && (settle(group, 1) || settle(group, 0.8))) continue;
+        const others = k.pads([ref]).map((pad) => [pad.x / 1e6, pad.y / 1e6]);
+        const nearest = (row, [x, y]) => group.length < 2 || others.every(([px, py]) => Math.hypot(x - px, y - py) > Math.hypot(x - row.x, y - row.y) - 0.01);
+        for (const row of group) if (group.length < 2 || !settle([row], 1, nearest) && !settle([row], 0.8, nearest)) left.push({ text: row.text, why: `no free silkscreen within reach of ${row.near}` });
       }
       return left;
+    };
+
+    const placeTitle = () => {
+      for (const size of [1.8, 1.4, 1]) {
+        if (!layouts().text({ text: boardSpec.title, size_mm: size }).left) return [];
+      }
+      return [{ text: boardSpec.title, why: "no free silkscreen wide enough" }];
+    };
+
+    const frontNets = (open) => {
+      const rails = new Set([...nets.filter((net) => net.rail).map(targetNet), finishing.pour?.net]);
+      const twin = (net) => TWINS.map(([end, other]) => end.test(net) && net.replace(end, other)).find((name) => name && open.includes(name));
+      const tuned = k.pads([...partRefs()].filter((ref) => /^[LY]\d/.test(ref))).map((pad) => pad.net);
+      const paired = open.flatMap((net) => (twin(net) ? [net, twin(net)] : []));
+      return [...new Set([...paired, ...tuned])].filter((net) => open.includes(net) && !rails.has(net));
+    };
+
+    const stitch = (net) => {
+      const [zone] = k.find({ kind: "zone", fields: ["id", "net", "layers", "keepout", "teardrop"], limit: 1000000 }).filter((one) => one.net === net && !one.keepout && !one.teardrop);
+      const count = () => k.find({ kind: "via", fields: ["id"], limit: 1 }).matches;
+      const before = count();
+      return zone && k.attempt(() => k.apply("board.stitch_vias", { net, along: "area", zone: zone.id, spacing: k.mm(STITCH_MM) })).ok ? count() - before : 0;
+    };
+
+    const heatVias = (net, refs) => {
+      const pads = [...k.find({ kind: "pad", fields: ["ref", "pad", "net", "x", "y", "w", "h", "drill"], limit: 1000000 })];
+      let made = 0;
+      for (const pad of pads.filter((one) => refs.has(one.ref) && one.net === net && !one.drill && Math.min(one.w, one.h) >= HEAT_PAD_MM)) {
+        if (pads.some((one) => one.ref === pad.ref && one.drill && Math.abs(one.x - pad.x) < pad.w / 2 && Math.abs(one.y - pad.y) < pad.h / 2)) continue;
+        const along = (length) => Array.from({ length: Math.min(3, Math.floor(length / HEAT_PITCH_MM)) }, (_, i, count = Math.min(3, Math.floor(length / HEAT_PITCH_MM))) => (i - (count - 1) / 2) * HEAT_PITCH_MM);
+        for (const dx of along(pad.w)) for (const dy of along(pad.h)) {
+          if (k.attempt(() => { k.apply("board.add_via", { at: [k.mm(pad.x + dx), k.mm(pad.y + dy)], net }); return true; }).ok) made += 1;
+        }
+      }
+      return made;
+    };
+
+    const heatPours = (ground, refs) => {
+      const pads = [...k.find({ kind: "pad", fields: ["ref", "net", "x", "y", "w", "h", "drill"], limit: 1000000 })];
+      const makes = (ref, net) => partsByRef.get(ref)?.card?.pins?.some((pin) => pin.kind === "power_out") && nets.some((one) => one.rail && targetNet(one) === net);
+      const tabs = pads.filter((pad) => refs.has(pad.ref) && !pad.drill && pad.net !== ground && Math.min(pad.w, pad.h) >= HEAT_TAB_MM && pad.w * pad.h >= HEAT_TAB_MM * 4 && makes(pad.ref, pad.net));
+      let before = tabs.length && copperState();
+      return tabs.filter((pad) => k.attempt(() => {
+        const inside = (value, least, most) => Math.min(most - 1, Math.max(least + 1, value));
+        const [x1, y1, x2, y2] = outlineMm ?? [-Infinity, -Infinity, Infinity, Infinity];
+        const [left, right] = [-1, 1].map((way) => k.mm(inside(pad.x + way * HEAT_REACH_MM, x1, x2)));
+        const [top, bottom] = [-1, 1].map((way) => k.mm(inside(pad.y + way * HEAT_REACH_MM, y1, y2)));
+        k.apply("board.add_zone", { net: pad.net, layer: "F.Cu", points: [[left, top], [right, top], [right, bottom], [left, bottom]], settings: { pad_connection: "solid" } });
+        const fill = k.apply("zone.fill", {}).output[0];
+        if (fill.refused.length || !fill.refill_converged) return false;
+        const now = copperState();
+        if (!before.accepts(now)) return false;
+        before = now;
+        return true;
+      }).ok).length;
     };
 
     const noCopper = () => ["track", "via"].every(kind => !k.find({ kind, fields: ["id"], limit: 1 }).matches);
@@ -1749,10 +1895,73 @@
       return removed;
     };
 
+    const inHalves = (rows, seconds, act) => {
+      const faults = k.drc().errors;
+      const until = Date.now() + Math.min(seconds, 20) * 1000;
+      const queue = rows.length ? [rows] : [];
+      let longest = 0;
+      let made = 0;
+      for (let tries = 0; queue.length && tries < 48 && Date.now() + longest < until; tries += 1) {
+        const began = Date.now();
+        const group = queue.shift();
+        let count = 0;
+        const trial = k.attempt(() => {
+          count = act(group);
+          if (finishing.pour) k.apply("zone.fill", {});
+          return k.drc().errors <= faults;
+        });
+        if (trial.ok) made += count;
+        else if (group.length > 1) queue.push(group.slice(0, group.length >> 1), group.slice(group.length >> 1));
+        longest = Math.max(longest, Date.now() - began);
+      }
+      return made;
+    };
+
+    const widen = (kept, seconds) => {
+      const classes = new Map(k.rules().classes.map((one) => [one.name, one.track_mm]));
+      const wide = new Map([...k.find({ kind: "net", fields: ["net", "class"], limit: 1000000 })].map((row) => [row.net, String(row.class).split(",").map((name) => classes.get(name)).find((width) => width > 0) ?? 0]));
+      const thin = [...k.find({ kind: "track", fields: ["id", "net", "width"], limit: 1000000 })].filter((row) => !kept.has(row.id) && row.net !== finishing.pour?.net && row.width < wide.get(row.net) - 0.001);
+      if (!thin.length) return 0;
+      return inHalves(thin, seconds, (group) => {
+        k.apply(group.map((row) => ({ command: "item.set", args: { id: row.id, property: "Width", value: Math.round(wide.get(row.net) * 1e6) } })));
+        return group.length;
+      });
+    };
+
+    const groundCaps = (net, refs, seconds) => {
+      const vias = [...k.find({ kind: "via", fields: ["net", "x", "y"], limit: 1000000 })].filter((row) => row.net === net);
+      const pads = [...k.find({ kind: "pad", fields: ["ref", "net", "x", "y"], limit: 1000000 })].filter((pad) => pad.net === net && /^C\d/.test(pad.ref) && refs.has(pad.ref));
+      const far = pads.filter((pad) => !vias.some((via) => Math.hypot(via.x - pad.x, via.y - pad.y) < RETURN_MM)).map((pad) => pad.ref);
+      return inHalves(far, seconds, (group) => layouts().fanout(group).made.length);
+    };
+
     const placement = () => {
       const near = (v) => String(Math.round(v * 100) / 100);
       const rows = [...k.find({ kind: "part", fields: ["ref", "x", "y", "angle", "side"], limit: 1000000 })];
       return rows.length > 60 ? undefined : rows.map(({ ref, x, y, angle, side }) => `${ref} ${near(x)},${near(y)}${angle ? ` ${near(angle)}deg` : ""}${side === "back" ? " back" : ""}`).join("; ");
+    };
+
+    const measured = () => {
+      const mm = (value) => Math.round(value * 100) / 100;
+      const pads = [...k.find({ kind: "pad", fields: ["ref", "pad", "net", "x", "y"], limit: 1000000 })];
+      const tracks = [...k.find({ kind: "track", fields: ["net", "layer", "width", "x1", "y1", "x2", "y2"], limit: 1000000 })];
+      const long = (rows) => Math.round(rows.reduce((sum, row) => sum + Math.hypot(row.x2 - row.x1, row.y2 - row.y1), 0));
+      const chips = new Set(parts.filter((part) => part.card?.pins?.some((pin) => pin.kind === "power_in")).map((part) => part.ref));
+      const grounds = new Set(nets.filter((net) => /GND|VSS/i.test(net.name)).map(targetNet));
+      const far = [];
+      for (const ref of new Set(pads.map((pad) => pad.ref).filter((name) => /^C\d/.test(name) && !/:CP_/.test(partsByRef.get(name)?.footprint)))) {
+        const own = pads.filter((pad) => pad.ref === ref);
+        const live = own.filter((pad) => !grounds.has(pad.net));
+        if (own.length !== 2 || live.length !== 1) continue;
+        const [near] = pads.filter((pad) => pad.net === live[0].net && pad.ref !== ref && (chips.has(pad.ref) || /^L\d/.test(pad.ref)))
+          .map((pad) => ({ pin: pad.pad, mm: mm(Math.hypot(pad.x - live[0].x, pad.y - live[0].y)) })).sort((a, b) => a.mm - b.mm);
+        if (near && near.mm > FAR_MM) far.push(`${ref} ${near.mm} mm from ${near.pin}`);
+      }
+      const thin = nets.filter((net) => net.rail && !grounds.has(targetNet(net))).flatMap((net) => {
+        const narrow = tracks.filter((row) => row.net === targetNet(net) && row.width < RAIL_MM);
+        return long(narrow) > 5 ? [`${net.name} ${long(narrow)} mm under ${RAIL_MM} mm wide`] : [];
+      });
+      return { track_mm: long(tracks), back_mm: long(tracks.filter((row) => row.layer === "B.Cu" && !grounds.has(row.net))), far_capacitors: far, thin_rails: thin };
     };
 
     const finish = (report, seconds) => {
@@ -1777,27 +1986,51 @@
       const added = [...onBoard].filter((ref) => !before.refs.has(ref));
       const fitted = added.length ? k.apply("constraints.set", { fit_parts: true }).output[0] : [];
       if (fitted.length) done.rules_fitted = fitted.map((row) => `${row.rule} ${row.from_mm} to ${row.to_mm} mm for ${row.for_parts.join(", ")}`);
+      const blank = noCopper();
+      const laidOut = new Set(blank ? onBoard : added);
+      if (spec.dry_run !== true && finishing.pour && finishing.pour.layers.length > 1) {
+        const made = heatVias(finishing.pour.net, laidOut);
+        if (made) done.heat_vias = made;
+      }
+      const classed = k.query("setup", { page: "net_classes" }).patterns;
+      const local = classed.flatMap(({ pattern, netclass }) => nets.filter((net) => net.name === pattern && targetNet(net) !== pattern && !classed.some((one) => one.pattern === targetNet(net))).map((net) => ({ pattern: targetNet(net), netclass })));
+      if (local.length) k.setup({ net_classes: { patterns: local } });
       const wanted = new Set(nets.map(targetNet));
       const open = Object.keys(k.board.opens({ limit: 0 }).nets).filter((net) => wanted.has(net));
       let routed = 0;
       let poured = false;
       let zones;
-      const lay = (planeFirst) => {
-        const shove = noCopper();
-        const held = finishing.pour && new Set(shove ? [] : copperRows().map(row => row.id));
+      const zonesBefore = new Set(k.find({ kind: "zone", fields: ["id"], limit: 1000000 }).map((zone) => zone.id));
+      const front = blank ? frontNets(open) : [];
+      const routeLength = () => {
+        const rows = copperRows(true).filter((row) => row.net !== finishing.pour?.net);
+        const jumps = rows.filter((row) => row.x1 === undefined && front.includes(row.net)).length;
+        const long = (some) => some.reduce((sum, row) => sum + (row.x1 === undefined ? 0 : Math.hypot(row.x2 - row.x1, row.y2 - row.y1)), 0);
+        return long(rows) + 2 * long(rows.filter((row) => row.layer !== "F.Cu")) + 3 * rows.filter((row) => row.x1 === undefined).length + FRONT_VIA_MM * jumps;
+      };
+      const standing = new Set(copperRows().map((row) => row.id));
+      const lay = (planeFirst, { shove, ...extra } = {}, most = Infinity, early = []) => {
+        const held = finishing.pour && standing;
         const vias = planeFirst ? layouts().plane_vias(finishing.pour.net, finishing.pour.layers) : 0;
         const signals = planeFirst ? open.filter((net) => net !== finishing.pour.net) : open;
         routed = 0;
         poured = false;
         if (signals.length && spec.dry_run !== true) {
-          const options = { nets: signals, retry: true, shove, max_seconds: seconds, check: "fast" };
-          const result = layouts().autoroute(options);
+          const options = { nets: signals, retry: true, shove, check: "fast", ...extra };
+          const ahead = early.length ? layouts().autoroute({ ...options, nets: early, layers: ["F.Cu"], vias: false }, {}) : { routed: 0, vias: 0 };
+          const result = layouts().autoroute(options, {});
+          if (ahead.routed) Object.assign(result, { routed: result.routed + ahead.routed, connections: result.connections + ahead.routed });
           routed = result.routed;
           done.route = { routed, of: result.connections, vias: result.vias + vias, shove };
+          if (result.connections - result.routed > most) {
+            done.route.beaten = true;
+            return;
+          }
           if (result.high_voltage) done.route.high_voltage = result.high_voltage;
           if (result.stopped) done.route.stopped = result.stopped;
           if (result.open_by?.next) done.route.next = result.open_by.next;
         }
+        const unfinished = blank && done.route && done.route.routed < done.route.of;
         zones = k.find({ kind: "zone", fields: ["net", "layers", "keepout", "teardrop"], limit: 1000000 }).filter((zone) => !zone.teardrop && !zone.keepout);
         if (!finishing.pour) return;
         const { net, layers, settings } = finishing.pour;
@@ -1807,7 +2040,7 @@
         done.pour = { net, added: missingLayers, kept };
         if (vias) done.pour.plane_vias = vias;
         if (missingLayers.length) {
-          const result = pourForBuild({ bridge: true, ...(settings.pad_connection || settings.thermal ? {} : { thermal: "auto" }), ...settings, net, layers: missingLayers });
+          const result = pourForBuild({ bridge: true, ...(settings.thermal ? {} : { thermal: "auto" }), ...(blank ? { clearance_mm: POUR_GAP_MM } : {}), ...settings, net, layers: missingLayers }, undefined, !unfinished);
           if (result.plane_vias) done.pour.plane_vias = vias + result.plane_vias;
           if (result.bridges) done.pour.bridges = result.bridges;
           if (result.starved_thermal) done.pour.starved_thermal = result.starved_thermal;
@@ -1829,26 +2062,80 @@
           const nets = k.board.opens({ limit: 0 }).nets;
           return Object.keys(nets).reduce((sum, net) => sum + (wanted.has(net) ? nets[net] : 0), 0);
         };
-        let planed = Infinity;
-        const planeFirst = (good) => k.attempt(() => {
-          lay(true);
-          planed = gaps();
-          return good();
-        }).ok;
         const again = () => {
           delete done.route;
           delete done.pour;
-          return true;
         };
         const plane = finishing.pour && open.includes(finishing.pour.net) && k.board.opens({ limit: 0 }).total <= layouts().PLANE_FIRST_MOST;
-        if (!(plane && planeFirst(() => !planed && !done.pour?.starved_thermal)) && again()) {
-          const kept = k.attempt(() => {
-            lay(false);
-            return gaps() <= planed;
+        const until = Date.now() + seconds * 1000;
+        const faultsBefore = k.drc().errors - gaps();
+        const mine = (kinds = copperRows()) => kinds.filter((row) => !standing.has(row.id));
+        const jumps = (rows, net) => rows.some((row) => row.net === net && (row.x1 === undefined || row.layer !== "F.Cu"));
+        const smooth = (left, held = []) => {
+          const rows = copperRows(true);
+          const settled = held.filter((net) => rows.some((row) => row.net === net) && !jumps(rows, net));
+          const loose = [...new Set([...rows.map((row) => row.net), ...open])].filter((net) => net && !settled.includes(net));
+          if (layouts().reroute({ ...(settled.length ? { nets: loose } : { all: true }), max_seconds: left }, { copperState }).rolled_back) return false;
+          const { net, layers } = finishing.pour ?? {};
+          if (net) {
+            if (layers.length > 1) heatVias(net, laidOut);
+            leaveToPour(net, mine(copperRows(true)).filter((row) => row.net === net && row.x1 !== undefined));
+            layouts().join_plane(net);
+          }
+          done.route = { ...done.route, routed: done.route.of, vias: mine(copperRows(true)).filter((row) => row.x1 === undefined).length };
+          return true;
+        };
+        let best;
+        let longest = 0;
+        for (const [first, extra] of open.length ? ROUTE_TRIALS : [[false, {}]]) {
+          const started = Date.now();
+          const refine = first === "again";
+          const ahead = first === "front";
+          if (ahead && (!best || !front.some((net) => jumps(copperRows(true), net)) || started + longest > until)) continue;
+          if (first === true && !plane || refine && (!blank || !best)) continue;
+          if (best && !ahead && ((refine ? best.refined : best.faults <= faultsBefore) || started + (refine && best.faults > faultsBefore ? 0 : longest) > until)) continue;
+          const left = Math.max(refine ? 30 : 1, Math.ceil((until - started) / 1000));
+          const before = [{ ...done }, routed, poured, zones];
+          const trial = k.attempt(() => {
+            if (refine) {
+              if (!smooth(left)) return false;
+            } else {
+              const poursHere = k.find({ kind: "zone", fields: ["id", "keepout"], limit: 1000000 }).filter((zone) => !zone.keepout && !zonesBefore.has(zone.id));
+              const ids = [...mine(), ...poursHere].map((row) => row.id);
+              if (ids.length) k.apply("item.delete", { ids });
+              again();
+              lay(first, { ...extra, ...(blank ? {} : { shove: false, retry: true }), max_seconds: left }, best?.faults, ahead ? front : []);
+              if (done.route?.beaten || ahead && !smooth(left, front)) return false;
+            }
+            const faults = k.drc().errors;
+            const cost = 1000 * faults + routeLength();
+            if (best && (done.route?.stopped && !refine || (refine ? cost > best.cost : cost >= best.cost))) return false;
+            best = { faults, cost, refined: refine || ahead };
+            return true;
           });
-          if (kept.error) throw kept.error;
-          if (!kept.ok && again()) planeFirst(() => true);
+          if (refine && best && !trial.ok) best.refined = true;
+          longest = Math.max(longest, Date.now() - started);
+          if (trial.error && !best) throw trial.error;
+          if (!trial.ok) {
+            again();
+            Object.assign(done, before[0]);
+            [, routed, poured, zones] = before;
+          }
         }
+      }
+      if (routed && spec.dry_run !== true) {
+        const made = widen(standing, seconds);
+        if (made) done.widened = made;
+      }
+      if (poured && spec.dry_run !== true && finishing.pour.layers.includes("F.Cu")) {
+        const made = heatPours(finishing.pour.net, laidOut);
+        if (made) done.heat_pours = made;
+      }
+      if (blank && spec.dry_run !== true && finishing.pour?.layers.length > 1) {
+        const near = groundCaps(finishing.pour.net, laidOut, seconds);
+        if (near) done.capacitor_vias = near;
+        const made = stitch(finishing.pour.net);
+        if (made) done.stitched = made;
       }
       if (!poured && !routed && added.length && zones.length) {
         const fill = k.apply("zone.fill", {}).output[0];
@@ -1857,20 +2144,25 @@
         }
       }
       if (added.length) {
-        const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, apply: true }).output[0];
-        let tidy = tidyUp();
-        if (boardLabels.length) {
-          const left = placeLabels();
-          done.labels = { placed: boardLabels.length - left.length, ...(left.length ? { left } : {}) };
-          tidy = tidyUp();
+        if (blank) k.apply([{ command: "board.edit_text_and_graphics", args: { ...showReferences(added, true).args, visible: undefined, text_width: REF_MM * 1e6, text_height: REF_MM * 1e6, thickness: REF_MM * 125e3 } }]);
+        const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, clear_of_parts: true, hide_crowded: true, apply: true }).output[0];
+        if (boardLabels.length || boardSpec?.title && outlineMm) {
+          const named = k.find({ kind: "field", fields: ["on", "ref", "field", "shown"], limit: 1000000 }).filter((row) => row.on === "board" && row.shown && row.field === "Reference" && added.includes(row.ref)).map((row) => row.ref);
+          if (named.length) k.apply([showReferences(named, false)]);
+          const left = [...placeLabels(), ...(boardSpec.title && outlineMm ? placeTitle() : [])];
+          done.labels = { placed: boardLabels.length + (boardSpec.title && outlineMm ? 1 : 0) - left.length, ...(left.length ? { left } : {}) };
+          if (named.length) k.apply([showReferences(named, true)]);
         }
-        done.silk = { moved: tidy.moves.length, left: tidy.stays.slice(0, 8) };
-        if (tidy.stays.length > done.silk.left.length) done.silk.left_more = tidy.stays.length - done.silk.left.length;
+        const tidy = tidyUp();
+        const crowded = tidy.stays.filter((row) => row.why === "no free place").map((row) => row.reference);
+        done.silk = { moved: tidy.moves.length, ...(crowded.length ? { hidden: crowded.join(", ") } : {}), left: tidy.stays.filter((row) => !crowded.includes(row.reference)).slice(0, 8) };
+        if (tidy.stays.length - crowded.length > done.silk.left.length) done.silk.left_more = tidy.stays.length - crowded.length - done.silk.left.length;
         const turned = tidy.moves.filter(m => m.turn_degrees).length;
         if (turned) done.silk.turned = turned;
       }
       const { total, nets: byNet } = k.board.opens({ limit: 0 });
       done.unconnected = { total, nets: Object.keys(byNet).slice(0, 8) };
+      if (done.route?.routed) done.measured = measured();
       if (spec.dry_run === true) report.next.push("Run the same build without dry_run to route it.");
       else if (total && !done.route?.next) report.next.push("Inspect the remaining endpoints with kelvin.board.opens(). Keep the connected tracks.");
       return done;
@@ -1888,7 +2180,7 @@
         if (report.finish.applied) report.board.at = placement();
       } else if (report.board?.placed === "auto") {
         const added = [...partRefs()].filter((ref) => !before.refs.has(ref));
-        if (added.length) k.attempt(() => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, apply: true }));
+        if (added.length) k.attempt(() => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, clear_of_parts: true, apply: true }));
       }
       return spec.dry_run !== true && report.finish?.applied !== false;
     });

@@ -166,14 +166,14 @@ fn field_unit(s: &State) -> Option<String> {
 fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
     let refused = s.ui.inspect.error.is_some();
     let keys_for = name.to_owned();
-    let face = if s.ui.inspect.display == Some(Display::Coord) { ty::MONO } else { ty::FIGURE };
+    let face = if matches!(s.ui.inspect.display, Some(Display::Size | Display::Coord | Display::Area | Display::Time)) { ty::FIGURE } else { ty::LABEL };
     let input = text_input(&s.ui.inspect.field, face).color(c.ink)
         .key(FIELD)
         .label(name.to_owned())
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
         .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
         .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));

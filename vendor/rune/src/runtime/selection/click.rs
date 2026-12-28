@@ -65,6 +65,11 @@ impl InputClick {
         self.cancel_drag_steps();
     }
 
+    /// A press at `point` on the field at `path`, just before it counts: see [`press_run::PressRun::carry_on`].
+    pub(super) fn carry_on(&mut self, run: &press_run::PressRun, path: &str, now: f64, point: (f32, f32), interval: f64) {
+        self.presses.carry_on(run, path, now, point, interval);
+    }
+
     pub(super) fn clear_last(&mut self) {
         self.presses.clear();
     }

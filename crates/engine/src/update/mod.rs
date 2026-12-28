@@ -118,12 +118,18 @@ struct Context<'a> {
     stop: &'a AtomicBool,
     chunk: u64,
     pauses: &'a [Duration],
+    heard: &'a dyn Fn(u64, u64),
 }
 
 #[cfg(target_os = "macos")]
-fn unpack_download(folder: &Path, file: &Path, _expected: &str, release: &Release, work: &Work) -> Result<(), Failure> {
+fn unpack_download(folder: &Path, file: &Path, expected: &str, release: &Release, work: &Work) -> Result<(), Failure> {
     match unpack::inspect(file, &work.0) {
-        Ok(version) if version == release.version => Ok(()),
+        Ok(version) if version == release.version => {
+            if let Err(error) = bundle::unpack_early(folder, file, expected, &version, &work.0, unpack::extract) {
+                eprintln!("kelvin: the update unpacks when it installs: {error}");
+            }
+            Ok(())
+        }
         Ok(version) => {
             forget(folder);
             Err(Failure::Rejected(format!("the package says it is version {version}, not {}", release.version)))
@@ -149,7 +155,7 @@ fn unpack_download(folder: &Path, file: &Path, expected: &str, release: &Release
 }
 
 fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
-    let Context { running, install, work, key, stop, chunk, pauses } = *context;
+    let Context { running, install, work, key, stop, chunk, pauses, heard } = *context;
     if !valid_version(&release.version) {
         return Err(Failure::Rejected(format!("{} is not a version number", release.version)));
     }
@@ -181,7 +187,7 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
         let incoming = folder.join("incoming");
         let resumed = folder.join("incoming.part").exists();
         let fetched = || {
-            fetch::download(archive, &incoming, stop, chunk, pauses).map_err(Failure::Interrupted)?;
+            fetch::download(archive, &incoming, stop, chunk, pauses, heard).map_err(Failure::Interrupted)?;
             side::failpoint("downloaded");
             trust::hash_of(&incoming).map_err(Failure::Interrupted)
         };
@@ -198,6 +204,7 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
         side::failpoint("archive-verified");
     }
     if !staged {
+        heard(1, 1);
         unpack_download(&folder, &file, &expected, release, work)?;
     }
     let ready = Ready { version: release.version.clone(), root: install.root.clone() };
@@ -207,7 +214,7 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
     Ok(ready)
 }
 
-pub fn prepare(release: &Release, stop: &AtomicBool) -> Result<Ready, Failure> {
+pub fn prepare(release: &Release, stop: &AtomicBool, heard: &dyn Fn(u64, u64)) -> Result<Ready, Failure> {
     let exe = std::env::current_exe().map_err(|error| Failure::Manual(error.to_string()))?;
     if target::appimage_of(&exe).is_some() {
         return Err(Failure::Manual("it runs from an AppImage. Download the new AppImage from the release page and use it in place of this one".to_owned()));
@@ -217,7 +224,7 @@ pub fn prepare(release: &Release, stop: &AtomicBool) -> Result<Ready, Failure> {
     let work = Work(install.state.clone());
     let key = trusted_key().map_err(Failure::Rejected)?;
     let running = update_check::running();
-    let result = prepare_in(release, &Context { running: &running, install: &install, work: &work, key: &key, stop, chunk: fetch::CHUNK, pauses: &fetch::PAUSES });
+    let result = prepare_in(release, &Context { running: &running, install: &install, work: &work, key: &key, stop, chunk: fetch::CHUNK, pauses: &fetch::PAUSES, heard });
     if let Err(Failure::Rejected(reason)) = &result {
         swap::refuse(&work.refused(), &release.version, reason);
     }

@@ -479,6 +479,10 @@ impl<'a> AltiumPcb<'a> {
                 None => {}
             }
         }
+        self.finish_parse()
+    }
+
+    pub(super) fn finish_parse(&mut self) -> Result<(), IoError> {
         self.helper_set_footprint_mounting_styles();
         self.helper_fold_component_copper_into_pads()?;
         self.helper_create_tuning_patterns();

@@ -398,22 +398,32 @@ pub fn get(url: &str, token: &str) -> Result<(u16, String), IoError> {
 }
 
 pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), IoError> {
-    let (status, _, body) = request(url, request_headers, None, true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {})?;
+    let (status, _, body) = request(url, request_headers, None, true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {}, false)?;
     Ok((status, status_before_size(status, body, DEFAULT_BODY_LIMIT)?))
 }
 
+pub fn get_bytes_public(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), IoError> {
+    let (status, _, body) = request(url, request_headers, None, true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {}, true)?;
+    Ok((status, status_before_size(status, body, DEFAULT_BODY_LIMIT)?))
+}
+
+pub fn post_bytes_public(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), IoError> {
+    let (status, _, reply) = request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {}, true)?;
+    Ok((status, status_before_size(status, reply, DEFAULT_BODY_LIMIT)?))
+}
+
 pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<u8>), IoError> {
-    let (status, _, body) = request(url, request_headers, None, true, limit, stop, progress)?;
+    let (status, _, body) = request(url, request_headers, None, true, limit, stop, progress, false)?;
     Ok((status, body.ok_or_else(|| too_large(limit))?))
 }
 
 pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), IoError> {
-    let (status, _, reply) = request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {})?;
+    let (status, _, reply) = request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {}, false)?;
     Ok((status, status_before_size(status, reply, DEFAULT_BODY_LIMIT)?))
 }
 
 pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<Reply, IoError> {
-    request(url, request_headers, None, follow_redirects, limit, None, &mut |_, _| {})
+    request(url, request_headers, None, follow_redirects, limit, None, &mut |_, _| {}, false)
 }
 
 pub fn get_public_hop(url: &str, limit: u64, stop: &AtomicBool) -> Result<Reply, IoError> {
@@ -448,12 +458,14 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
     Err(IoError::new("Maximum (30) redirects followed"))
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, IoError> {
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, stop: Option<&AtomicBool>, progress: Progress, public_only: bool) -> Result<Reply, IoError> {
     let mut current = url.to_string();
-    let first = Url::parse(url)?;
+    let mut first = Url::parse(url)?;
+    first.public_only = public_only;
     let mut sent = request_headers.to_vec();
     for _ in 0..=MAX_REDIRECTS {
-        let parsed = Url::parse(&current)?;
+        let mut parsed = Url::parse(&current)?;
+        parsed.public_only = first.public_only;
         if parsed.origin() != first.origin() {
             if post.is_some() {
                 return Err(IoError::new(format!("refused to resend the request body from {} to {}", first.base(), parsed.base())));

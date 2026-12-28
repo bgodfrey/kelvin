@@ -7,7 +7,7 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use super::draft::issue_number_url;
-use crate::shell::agentbar::agents::find_program;
+use kelvin_ax::programs::agents::find_program;
 
 pub const LOGIN_WAIT: Duration = Duration::from_secs(20);
 pub const CREATE_WAIT: Duration = Duration::from_secs(60);

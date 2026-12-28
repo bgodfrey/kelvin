@@ -32,15 +32,10 @@ impl Tab {
 
 pub fn label(command: &str, run: Option<&Run>, number: usize) -> String {
     let command = run.map_or(command, |run| run.command.as_str());
-    let name = match command.split_whitespace().next().unwrap_or_default().to_lowercase().as_str() {
-        ".tran" => "Transient",
-        ".ac" => "AC",
-        ".dc" => "DC sweep",
-        ".op" => "Operating point",
-        ".noise" => "Noise",
-        ".sp" => "S-parameters",
-        "" => "Schematic",
-        _ => "Analysis",
+    let name = match super::analysis::page_of_command(command) {
+        _ if command.trim().is_empty() => "Schematic",
+        "custom" => "Analysis",
+        page => super::analysis::plain_name(page),
     };
     format!("{number} {name}")
 }

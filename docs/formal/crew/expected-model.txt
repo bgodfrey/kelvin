@@ -1,0 +1,10 @@
+ok   nofence: StoppedStaysSilent
+ok   norepeat: SaidOnce
+ok   nocircle: NobodySleepsForever
+ok   one-slot: holds
+ok   closeunread: NothingUnreadAtTheEnd
+ok   readearly: ReadMeansRead
+ok   noroundcall: NobodySleepsForever
+ok   openends: NothingUnreadAtTheEnd
+ok   two-questions: holds
+ok   one-death: holds

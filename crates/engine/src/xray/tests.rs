@@ -48,7 +48,7 @@ fn via(x: f64, y: f64, size: f64, drill: f64) -> String {
 fn one_amp(arc_error_mm: f64) -> Setup {
     Setup {
         supplies: vec![Supply { pins: vec![PinRef::new("IN", "1")], volts: 1.0, return_pins: Vec::new(), sense: None, guessed: None, source: String::new() }],
-        loads: vec![Load { pin: PinRef::new("OUT", "1"), amps: 1.0, guessed: None, source: String::new() }],
+        loads: vec![Load { pin: PinRef::new("OUT", "1"), amps: 1.0, peak_amps: None, guessed: None, source: String::new() }],
         mesh: MeshOptions { arc_error_mm, ..MeshOptions::default() },
         ..Setup::default()
     }
@@ -194,22 +194,9 @@ fn a_switch_carries_current_from_its_supply_pin_to_its_output_and_not_through_en
     assert_eq!((link.part.as_str(), &link.a, &link.b), ("U1", &vec![PinRef::new("U1", "3")], &vec![PinRef::new("U1", "4")]));
 }
 
-#[test]
-fn a_saved_setup_marks_each_guess_and_reads_back_the_same() {
-    let setup = Setup {
-        loads: vec![Load { pin: PinRef::new("U1", "3"), amps: 0.5, guessed: Some("no current is written on it".to_string()), source: String::new() }, Load { pin: PinRef::new("U2", "1"), amps: 0.1, guessed: None, source: String::new() }],
-        ..Setup::default()
-    };
-    let value = serde_json::to_value(&setup).unwrap();
-    assert_eq!(value["loads"][0]["guessed"], true);
-    assert_eq!(value["loads"][0]["reason"], "no current is written on it");
-    assert!(value["loads"][1].get("guessed").is_none());
-    assert_eq!(serde_json::from_value::<Setup>(value).unwrap(), setup);
-}
-
 fn guessed_one_amp(amps: f64) -> Setup {
     let mut setup = one_amp(0.005);
-    setup.loads[0] = Load { pin: PinRef::new("OUT", "1"), amps, guessed: Some("made up".to_string()), source: String::new() };
+    setup.loads[0] = Load { pin: PinRef::new("OUT", "1"), amps, peak_amps: None, guessed: Some("made up".to_string()), source: String::new() };
     setup
 }
 
@@ -230,6 +217,10 @@ fn a_guessed_current_is_never_the_headline_and_the_copper_resistance_needs_none(
     }
     let given = analyze(&strip_board(), &one_amp(0.005), None).expect("solves");
     assert!(given.text().starts_with("Worst voltage drop"), "{}", given.text());
+
+    let saved = serde_json::to_value(guessed_one_amp(0.5)).unwrap();
+    assert_eq!((&saved["loads"][0]["guessed"], &saved["loads"][0]["reason"]), (&serde_json::json!(true), &serde_json::json!("made up")));
+    assert_eq!(serde_json::from_value::<Setup>(saved).unwrap(), guessed_one_amp(0.5));
 }
 
 #[test]
@@ -297,6 +288,18 @@ fn a_path_through_two_tracks_and_a_resistor_is_split_and_allowed_as_worked_out_b
     near(path.pieces[2].millivolts, by_hand(1.0) * 1e3, 0.08);
     near(path.copper_limit_amps.unwrap(), 0.05 / (by_hand(1.0) + by_hand(0.5)), 0.08);
     near(path.limit_amps.unwrap(), 0.05 / (by_hand(1.0) + 0.05 + by_hand(0.5)), 0.05);
+
+    assert!(report.peak.is_none());
+    setup.loads[0].peak_amps = Some(3.0);
+    let burst = analyze(&board(2, &items.concat()), &setup, None).unwrap();
+    let peak = burst.peak.as_ref().expect("a peak is stated");
+    let drop = |pins: &[PinResult]| pins.iter().find(|pin| pin.role == PinRole::Load).and_then(|pin| pin.drop).unwrap();
+    near(peak.total_amps, 3.0, 1e-9);
+    near(drop(&peak.pins), 3.0 * drop(&burst.pins), 1e-6);
+    near(drop(&burst.pins), path.ohms, 0.01);
+    near(drop(&peak.pins), 3.0 * (by_hand(1.0) + 0.05 + by_hand(0.5)), 0.05);
+    setup.loads[0].peak_amps = Some(0.5);
+    assert!(matches!(analyze(&board(2, &items.concat()), &setup, None), Err(XrayError::Setup(_))), "a peak under the steady current is refused");
 }
 
 #[test]
@@ -315,6 +318,48 @@ fn a_chip_with_a_stated_current_heats_with_the_power_it_takes_in_and_a_guessed_o
     assert!((known - 1.0).abs() < 0.002, "all 1 W from the source ends as heat, not {known}");
     setup.loads[0].guessed = Some("a guess".to_string());
     assert!(watts(&setup) < 0.01);
+
+    stated_heat_balances_on_a_small_plate();
+}
+
+fn stated_heat_balances_on_a_small_plate() {
+    let items = [
+        "(gr_rect (start 0 0) (end 20 20) (layer \"Edge.Cuts\") (stroke (width 0.1)))".to_string(),
+        rect("F.Cu", 0.0, 0.0, 20.0, 20.0),
+        rect("B.Cu", 0.0, 0.0, 20.0, 20.0),
+        smd("IN", 1.0, 1.0, 1.0, 1.0, "F.Cu"),
+        smd("OUT", 2.0, 1.0, 1.0, 1.0, "F.Cu"),
+        smd("U1", 10.0, 10.0, 19.8, 19.8, "F.Cu"),
+    ];
+    let board = board(2, &items.concat());
+    let mut setup = guessed_one_amp(0.001);
+    setup.parts = vec![PartThermal { part: "U1".to_string(), watts: Some(0.5), heatsink_k_per_w: None, source: String::new() }];
+    let mean_rise = |setup: &Setup| {
+        let result = solve_thermal(&board, setup, &ThermalOptions { cell_mm: 1.0, far_cell_mm: 2.0, ..ThermalOptions::default() }).unwrap();
+        assert!((result.heat_watts - 0.5).abs() < 0.001, "{} W", result.heat_watts);
+        let cells: Vec<f64> = result.layers.iter().flat_map(|layer| layer.celsius.iter().flatten()).map(|&celsius| f64::from(celsius) - 25.0).collect();
+        cells.iter().sum::<f64>() / cells.len() as f64
+    };
+    let balanced = |forced_h: f64, sink_w_per_k: f64| {
+        let (mut low, mut high) = (0.0, 500.0);
+        for _ in 0..60 {
+            let rise: f64 = (low + high) / 2.0;
+            let natural = 1.42 * (rise / 0.02).powf(0.25);
+            let air = (natural.powi(3) + forced_h.powi(3)).cbrt() * rise;
+            let radiation = 0.9 * 5.67e-8 * ((298.15 + rise).powi(4) - 298.15f64.powi(4));
+            let out = 2.0 * 0.02 * 0.02 * (air + radiation) + sink_w_per_k * rise;
+            if out < 0.5 { low = rise } else { high = rise }
+        }
+        low
+    };
+    let near = |found: f64, expected: f64| assert!((found - expected).abs() < 0.05 * expected, "found {found} K, by hand {expected} K");
+    let still = mean_rise(&setup);
+    near(still, balanced(0.0, 0.0));
+    setup.cooling.airflow_m_per_s = 2.0;
+    near(mean_rise(&setup), balanced(38.6, 0.0));
+    setup.cooling.airflow_m_per_s = 0.0;
+    setup.parts[0].heatsink_k_per_w = Some(10.0);
+    near(mean_rise(&setup), balanced(0.0, 0.1));
 }
 
 #[test]
@@ -385,4 +430,30 @@ fn a_chain_of_rebuilds_over_random_edits_answers_bit_for_bit_as_a_fresh_build_do
         assert!(answers(&chain) == answers(&Xray::build(&board, &setup, &stop).unwrap()), "step {step} differs from a fresh build");
     }
     assert!(reused > 30 && carried > 30, "the chain reused {reused} factorisations and {carried} paths");
+}
+
+#[test]
+fn a_signal_that_loses_its_plane_is_listed_where_it_does() {
+    let zone_of = |net: u32, name: &str, layer: &str, from: f64, to: f64| {
+        rect(layer, from, -5.0, to, 5.0).replace("(net 1) (net_name \"A\")", &format!("(net {net}) (net_name \"{name}\")"))
+    };
+    let track = |layer: &str, from: f64, to: f64| format!("(segment (start {from} 0) (end {to} 0) (width 0.2) (layer \"{layer}\") (net 1))");
+    let nets = "(net 2 \"GND\") (net 3 \"+3V3\")".to_string();
+    let found = |items: &[String], layers: usize| return_paths(&board(layers, &items.concat())).findings;
+
+    let hole = [nets.clone(), zone_of(2, "GND", "B.Cu", 0.0, 10.0), zone_of(2, "GND", "B.Cu", 14.0, 30.0), track("F.Cu", 1.0, 29.0)];
+    let gap = found(&hole, 2);
+    assert_eq!((gap.len(), gap[0].kind, gap[0].at[1]), (1, EmcKind::Gap, 0), "{gap:?}");
+    assert!((gap[0].length_mm - 4.0).abs() <= 0.5 && (gap[0].at[0] - 12_000_000).abs() <= 500_000, "{gap:?}");
+
+    let split = [nets.clone(), zone_of(2, "GND", "B.Cu", 0.0, 10.0), zone_of(3, "+3V3", "B.Cu", 12.0, 30.0), track("F.Cu", 1.0, 29.0)];
+    assert_eq!(found(&split, 2).iter().map(|finding| finding.kind).collect::<Vec<_>>(), [EmcKind::Split]);
+
+    let mut change = vec![nets.clone(), zone_of(2, "GND", "In1.Cu", 0.0, 30.0), zone_of(2, "GND", "In2.Cu", 0.0, 30.0), track("F.Cu", 1.0, 15.0), track("B.Cu", 15.0, 29.0), via(15.0, 0.0, 0.6, 0.3)];
+    assert_eq!(found(&change, 4).iter().map(|finding| finding.kind).collect::<Vec<_>>(), [EmcKind::LayerChange]);
+    change.push(via(16.0, 0.0, 0.6, 0.3).replace("(net 1)", "(net 2)"));
+    assert!(found(&change, 4).is_empty(), "a ground via 1 mm away carries the return across");
+
+    let bare = return_paths(&board(2, &[nets, track("F.Cu", 1.0, 29.0)].concat()));
+    assert_eq!((bare.nets_checked, bare.findings.len(), bare.not_checked.len()), (0, 0, 1));
 }

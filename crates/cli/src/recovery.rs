@@ -55,7 +55,8 @@ fn history(engine: &Engine) -> (LocalHistory, HistoryConfig) {
 fn documents(engine: &Engine) -> Vec<PathBuf> {
     let design = engine.design();
     let screens = design.schematic.iter().flat_map(|schematic| (0..schematic.screens.len()).map(DocId::Screen));
-    screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf()).collect()
+    screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf())
+        .chain(design.board.iter().filter_map(|(file, _)| kelvin_engine::vcs::distance_sidecar(file))).collect()
 }
 
 fn stamp(time: SystemTime) -> String {

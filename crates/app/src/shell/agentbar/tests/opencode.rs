@@ -22,7 +22,7 @@ fn tool_file(folder: &Path, mark: &Path) {
 
 fn finish(s: &mut State) -> store::Turn {
     until(s, "OpenCode's answer", |s| s.agent_bar.running.is_none());
-    s.agent_bar.conversation.turns.last().unwrap().clone()
+    s.agent_bar.history.active.turns.last().unwrap().clone()
 }
 
 #[test]
@@ -100,11 +100,11 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
     let names = offered();
     assert!(!names.is_empty() && names.iter().all(|name| name.starts_with("kelvin_")), "only Kelvin's tools are offered: {names:?}");
     held("chat");
-    let session = s.agent_bar.conversation.sessions.get("OpenCode").expect("the session id is read").clone();
+    let session = s.agent_bar.history.active.sessions.get("OpenCode").expect("the session id is read").clone();
 
     ask(&mut s, "Again.");
     assert_eq!(finish(&mut s).outcome, Outcome::Answered);
-    assert_eq!(s.agent_bar.conversation.sessions.get("OpenCode"), Some(&session), "a second message stays in the session");
+    assert_eq!(s.agent_bar.history.active.sessions.get("OpenCode"), Some(&session), "a second message stays in the session");
     held("second message");
 
     assert!(send(&mut s, "Look it up.", "Look it up.", Sending::Check { search: true }), "{:?}", s.agent_bar.problem);

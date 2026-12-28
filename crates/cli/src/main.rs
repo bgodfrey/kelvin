@@ -2,6 +2,7 @@
 mod allocator;
 #[cfg(test)]
 mod board_only_tests;
+mod crew;
 mod delivery;
 mod help;
 mod jobs;
@@ -14,10 +15,13 @@ mod replay;
 mod render;
 mod session;
 mod surface;
+mod window;
 
 use std::io::Write;
+use std::path::PathBuf;
 
-use kelvin_ax::access::{Level, asked_level};
+use kelvin_ax::access::{Job, Level, asked_level};
+use kelvin_ax::crew::Caller;
 
 #[cfg(feature = "mem-probe")]
 #[global_allocator]
@@ -27,11 +31,22 @@ static ALLOCATOR: kelvin_engine::kprobe::Counting = kelvin_engine::kprobe::Count
 #[global_allocator]
 static ALLOCATOR: allocator::Allocator = allocator::Allocator;
 
-fn leveled(given: &[String]) -> (Vec<String>, Option<Level>, String) {
+fn leveled(given: &[String]) -> (Vec<String>, Option<Level>, String, Option<Job>) {
     let (mut words, mut flag) = (Vec::new(), None);
+    let mut job = None;
     let mut rest = given.iter();
     while let Some(word) = rest.next() {
-        if word == "--level" || word.starts_with("--level=") {
+        if word == "--job" || word.starts_with("--job=") {
+            if job.is_some() {
+                eprintln!("kelvin mcp: --job is given twice");
+                std::process::exit(2);
+            }
+            let name = word.strip_prefix("--job=").or_else(|| rest.next().map(String::as_str)).unwrap_or_default();
+            job = Some(Job::parse(name).unwrap_or_else(|error| {
+                eprintln!("kelvin mcp: {error}");
+                std::process::exit(2);
+            }));
+        } else if word == "--level" || word.starts_with("--level=") {
             if flag.is_some() {
                 eprintln!("kelvin mcp: --level is given twice");
                 std::process::exit(2);
@@ -52,12 +67,34 @@ fn leveled(given: &[String]) -> (Vec<String>, Option<Level>, String) {
                 (None, Some(v)) => format!("KELVIN_LEVEL={v}"),
                 _ => String::new(),
             };
-            (words, level, source)
+            (words, level, source, job)
         }
         Err(error) => {
             eprintln!("{error}");
             std::process::exit(2);
         }
+    }
+}
+
+fn crewed(given: Vec<String>) -> (Vec<String>, Option<(PathBuf, Caller)>) {
+    let usage = || -> ! {
+        eprintln!("usage: kelvin mcp [PROJECT] --crew DIR --as NAME [--attempt N]");
+        std::process::exit(2);
+    };
+    let (mut words, mut dir, mut name, mut attempt) = (Vec::new(), None, None, None);
+    let mut rest = given.into_iter();
+    while let Some(word) = rest.next() {
+        match word.as_str() {
+            "--crew" => dir = Some(PathBuf::from(rest.next().unwrap_or_else(|| usage()))),
+            "--as" => name = Some(rest.next().unwrap_or_else(|| usage())),
+            "--attempt" => attempt = Some(rest.next().and_then(|number| number.parse().ok()).unwrap_or_else(|| usage())),
+            _ => words.push(word),
+        }
+    }
+    match (dir, name) {
+        (Some(dir), Some(name)) => (words, Some((dir, Caller { name, attempt }))),
+        (None, None) if attempt.is_none() => (words, None),
+        _ => usage(),
     }
 }
 
@@ -89,8 +126,17 @@ fn main() {
         leave(once::run(&argv[2..]));
     }
     if command == "mcp" {
-        let (words, level, source) = leveled(&argv[2..]);
+        let (words, level, source, job) = leveled(&argv[2..]);
+        let (words, member) = crewed(words);
+        if member.is_some() && words.iter().any(|word| word == "--attach") {
+            eprintln!("kelvin mcp --crew needs its own session, not --attach");
+            std::process::exit(2);
+        }
         let full_tools = words.iter().any(|word| word == "--full-tools") || std::env::var("KELVIN_MCP_TOOLS").is_ok_and(|mode| mode == "full");
+        if job.is_some() && (full_tools || level.is_none() || words.len() != 1 || !std::path::Path::new(&words[0]).is_absolute()) {
+            eprintln!("usage: kelvin mcp --job JOB --level LEVEL /absolute/task/project.kicad_pro");
+            std::process::exit(2);
+        }
         if words.first().is_some_and(|flag| flag == "--attach") {
             if full_tools {
                 eprintln!("--full-tools serves the old tool list over stdio only; an attached app serves the v2 tools");
@@ -111,7 +157,10 @@ fn main() {
         if full_tools {
             eprintln!("Full MCP lists 32 tools per page. Follow nextCursor or pass a prefix in _meta[\"{}\"] to tools/list.", mcp::PAGE_KEY);
         }
-        leave(session::serve(project, full_tools, level.unwrap_or_default(), &source));
+        leave(session::serve(project, full_tools, level.unwrap_or_default(), &source, job, member));
+    }
+    if command == "crew" {
+        leave(crew::run(&argv[2..]));
     }
     if command == "ax" {
         leave(kelvin_ax::ax::shell::run(&argv[2..]));

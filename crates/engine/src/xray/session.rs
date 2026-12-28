@@ -8,6 +8,7 @@ use crate::pcb::board::Board;
 use crate::progress_reporter::ProgressReporter;
 
 use super::XrayError;
+use super::emc::return_paths;
 use super::network::{DcResult, Factored, LayerField, Network, Shapes};
 use super::report::{Chip, Path, Report, chips, one_amp_into, path_of, ranked, report_on};
 use super::setup::{Load, Setup};
@@ -119,7 +120,7 @@ impl Xray {
     pub fn field(&self, path: &Path, amps: f64) -> Result<Vec<LayerField>, XrayError> {
         let each = amps / path.pins.len().max(1) as f64;
         let mut one = self.network.setup.clone();
-        one.loads = path.pins.iter().map(|pin| Load { pin: pin.clone(), amps: each, guessed: None, source: String::new() }).collect();
+        one.loads = path.pins.iter().map(|pin| Load { pin: pin.clone(), amps: each, peak_amps: None, guessed: None, source: String::new() }).collect();
         let celsius = one.copper.temperature_c;
         let injections = one
             .loads
@@ -160,6 +161,7 @@ pub fn analyze(board: &Board, setup: &Setup, heat: Option<&ThermalOptions>) -> R
         report.nothing = Some(why_nothing(board, setup));
     }
     report.questions = setup.questions.clone();
+    report.emc = return_paths(board);
     report.incomplete = incomplete_copper(&board.unread());
     Ok(report)
 }

@@ -2,6 +2,7 @@
 // with parsePinType of pad.cpp.
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::{Footprint, LibId, Model3d, UnitInfo};
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::shape::{EdaShape, PolySet, ShapeType};
@@ -440,7 +441,42 @@ fn adopt_closing_points(poly: &mut PolySet, stored: &PolySet) {
     }
 }
 
+fn item_ids(footprint: &Footprint) -> Vec<Kiid> {
+    let mut ids: Vec<Kiid> = footprint.fields.iter().map(|field| field.text.uuid).collect();
+    ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
+    ids.extend(footprint.drawings.iter().map(Drawing::uuid));
+    ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
+    ids.extend(footprint.points.iter().map(|point| point.uuid));
+    ids
+}
+
+pub fn adopt_stored_groups(footprint: &mut Footprint, stored: &Footprint) {
+    let (own, theirs) = (item_ids(footprint), item_ids(stored));
+    let renamed = |member: &Kiid| {
+        let at = theirs.iter().position(|id| id == member).filter(|_| own.len() == theirs.len())?;
+        Some(own[at]).filter(|id| !theirs.contains(id))
+    };
+    footprint.groups = stored
+        .groups
+        .iter()
+        .map(|group| {
+            let mut group = group.clone();
+            group.members = group
+                .members
+                .iter()
+                .filter_map(|member| {
+                    let kept = own.contains(member) || stored.groups.iter().any(|other| other.uuid == *member);
+                    if kept { Some(*member) } else { renamed(member) }
+                })
+                .collect();
+            group
+        })
+        .filter(|group| !group.members.is_empty())
+        .collect();
+}
+
 pub fn adopt_stored_unpacked_details(footprint: &mut Footprint, stored: &Footprint) {
+    adopt_stored_groups(footprint, stored);
     for (model, old) in footprint.models.iter_mut().zip(&stored.models).filter(|(model, old)| model.filename == old.filename) {
         let kept = old.offset.iter().chain(&old.rotation).chain(&old.scale);
         for (value, kept) in model.offset.iter_mut().chain(&mut model.rotation).chain(&mut model.scale).zip(kept) {

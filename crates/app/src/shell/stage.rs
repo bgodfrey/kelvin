@@ -488,7 +488,7 @@ impl State {
         let [left, fit_top, right, fit_bottom] = fit_margins();
         let top = f64::from(fit_top.max(super::agentbar::covered_above(self)));
         let bottom = f64::from(fit_bottom.max(super::agentbar::covered_below(self) + super::frame::PALETTE_BOTTOM));
-        [f64::from(left), top, f64::from(right), bottom]
+        [f64::from(left), top, f64::from(right).max(self.follow_room()), bottom]
     }
 
     pub fn view_extent(&self, view: View) -> Option<(V2, V2)> {

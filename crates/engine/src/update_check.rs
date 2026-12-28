@@ -5,7 +5,6 @@ use kelvin_launcher::version::{Version, valid_version};
 const LATEST: &str = "https://api.github.com/repos/hridaya423/kelvin/releases/latest";
 const PAGES: &str = "https://github.com/hridaya423/kelvin/";
 pub const DOWNLOADS: &str = "https://github.com/hridaya423/kelvin/releases/download/";
-const DAY: u64 = 24 * 60 * 60;
 
 pub const RUNNING: &str = env!("CARGO_PKG_VERSION");
 
@@ -30,10 +29,6 @@ pub struct Release {
     pub assets: Vec<Asset>,
 }
 
-pub fn due(last: Option<u64>, now: u64) -> bool {
-    last.is_none_or(|last| now < last || now - last >= DAY)
-}
-
 pub fn is_later(version: &str, than: &str) -> bool {
     matches!((Version::parse(version), Version::parse(than)), (Some(version), Some(than)) if version > than)
 }
@@ -43,8 +38,11 @@ pub fn is_newer(release: &Release, current: &str) -> bool {
 }
 
 fn notes_of(body: &str) -> Vec<String> {
-    body.lines()
-        .map(|line| line.trim().trim_start_matches(['#', '-', '*', '>']).trim().to_owned())
+    let listed = body.split_once("## release notes").map_or(body, |(_, listed)| listed);
+    listed
+        .lines()
+        .map(|line| line.trim().trim_start_matches(['#', '-', '*', '>']).trim())
+        .map(|line| line.split_once(". ").map_or(line, |(sentence, _)| sentence).replace("**", "").replace('`', ""))
         .filter(|line| !line.is_empty())
         .take(2)
         .collect()
@@ -111,9 +109,10 @@ mod tests {
     }
 
     #[test]
-    fn the_assets_of_a_real_github_reply_are_read_by_name_and_a_download_from_another_site_or_a_name_with_a_path_is_dropped() {
-        let reply = br#"{"tag_name":"v0.2.0","html_url":"https://github.com/hridaya423/kelvin/releases/tag/v0.2.0","draft":false,"assets":[{"url":"https://api.github.com/repos/hridaya423/kelvin/releases/assets/898237595","id":898237595,"name":"Kelvin-macos-arm64.dmg","label":"","content_type":"application/x-apple-diskimage","state":"uploaded","size":139488891,"digest":"sha256:0eba7a82a9e953b2b187a92b816e0aa2a885a8a40968aca479646bbe37731e5f","download_count":151,"browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/Kelvin-macos-arm64.dmg"},{"url":"https://api.github.com/repos/hridaya423/kelvin/releases/assets/898237594","id":898237594,"name":"SHA256SUMS","label":"","content_type":"application/octet-stream","state":"uploaded","size":271,"digest":"sha256:c3344c4994a0baaee6380e96aeb047c56a3f4c31ce6f27da6b9d357184ae2b9d","download_count":64,"browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/SHA256SUMS"},{"name":"Kelvin-windows-x64.exe","browser_download_url":"https://downloads.example/Kelvin-windows-x64.exe"},{"name":"..\\Kelvin.dmg","browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/SHA256SUMS"}],"body":""}"#;
+    fn the_notes_and_assets_of_a_real_github_reply_are_read_and_a_download_from_another_site_or_a_name_with_a_path_is_dropped() {
+        let reply = br##"{"tag_name":"v0.2.0","html_url":"https://github.com/hridaya423/kelvin/releases/tag/v0.2.0","draft":false,"assets":[{"url":"https://api.github.com/repos/hridaya423/kelvin/releases/assets/898237595","id":898237595,"name":"Kelvin-macos-arm64.dmg","label":"","content_type":"application/x-apple-diskimage","state":"uploaded","size":139488891,"digest":"sha256:0eba7a82a9e953b2b187a92b816e0aa2a885a8a40968aca479646bbe37731e5f","download_count":151,"browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/Kelvin-macos-arm64.dmg"},{"url":"https://api.github.com/repos/hridaya423/kelvin/releases/assets/898237594","id":898237594,"name":"SHA256SUMS","label":"","content_type":"application/octet-stream","state":"uploaded","size":271,"digest":"sha256:c3344c4994a0baaee6380e96aeb047c56a3f4c31ce6f27da6b9d357184ae2b9d","download_count":64,"browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/SHA256SUMS"},{"name":"Kelvin-windows-x64.exe","browser_download_url":"https://downloads.example/Kelvin-windows-x64.exe"},{"name":"..\\Kelvin.dmg","browser_download_url":"https://github.com/hridaya423/kelvin/releases/download/v0.2.0/SHA256SUMS"}],"body":"# a title\n\nclick **Kelvin 0.2.0 is available**\n\n## release notes\n\n- a tutorial in nine steps. each step ticks itself off (#151)\n- press **Fab Bundle** or run `kelvin fab`\n- a third note"}"##;
         let release = release_of(reply).unwrap();
+        assert_eq!(release.notes, ["a tutorial in nine steps", "press Fab Bundle or run kelvin fab"], "the card shows the first two notes, one sentence each and without marks");
         let listed: Vec<(&str, &str)> = release.assets.iter().map(|asset| (asset.name.as_str(), asset.url.as_str())).collect();
         assert_eq!(
             listed,
@@ -132,13 +131,5 @@ mod tests {
         }
         let reply = format!(r#"{{"tag_name":"v1.2.3-rc.1","html_url":"{PAGES}releases/tag/v1.2.3-rc.1"}}"#);
         assert_eq!(release_of(reply.as_bytes()).unwrap().version, "1.2.3-rc.1");
-    }
-
-    #[test]
-    fn one_check_a_day_and_again_when_the_clock_went_back() {
-        assert!(due(None, 5));
-        assert!(!due(Some(1_000), 1_000 + DAY - 1));
-        assert!(due(Some(1_000), 1_000 + DAY));
-        assert!(due(Some(1_000), 999));
     }
 }

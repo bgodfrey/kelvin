@@ -52,7 +52,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             message, board = copied, message._board
         elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
+        new = message is None and board is not None
         super().__init__(message, board)
+        if new:
+            self._detached = True
         self._pads = []
         self._load_children()
         if self._source is not None:
@@ -350,6 +353,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         taken = {child._proto.id.value for child in (*self._pads, *self._graphics, *self._zones) if child is not item and hasattr(child._proto, "id")}
         if hasattr(item._proto, "id") and (not item._proto.id.value or item._proto.id.value in taken):
             item._proto.id.value = str(uuid.uuid4())
+        if self._board is not None:
+            from ._table import give_copied_tables_ids_of_their_own
+
+            give_copied_tables_ids_of_their_own(self._board, item)
         if isinstance(item, PAD):
             self._pads.append(item)
         elif isinstance(item, ZONE):
@@ -567,7 +574,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self.Flip(self.GetPosition(), C.FLIP_DIRECTION_LEFT_RIGHT)
 
     def _apply(self):
-        if self._board is not None:
+        if self._board is not None and not self.__dict__.get("_detached"):
             self._board._flush()
 
     def IsFlipped(self):

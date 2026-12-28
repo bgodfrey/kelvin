@@ -184,7 +184,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .grow(1.0)
         .min_w(0.0)
         .placeholder("Filter labels, or type a new name", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.sheet_pin.as_mut().expect("the prompt is open while its input shows").filter))
         .on_input_change(|s: &mut State, _| {
             if let Some(prompt) = s.sheet_pin.as_mut() {

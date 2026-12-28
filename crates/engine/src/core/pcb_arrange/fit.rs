@@ -230,6 +230,8 @@ impl Table<'_> {
         let area = |index: usize| { let body = self.problem.blocks[index].body; (body.x2 - body.x1) * (body.y2 - body.y1) };
         let mut pairs = self.problem.near.clone();
         pairs.sort_by(|a, b| area(a.block).total_cmp(&area(b.block)));
+        let mut paired = std::collections::HashSet::new();
+        pairs.retain(|near| paired.insert((near.block, near.host)));
         let mut seated: Vec<usize> = Vec::new();
         for Near { block, pad, host, host_pad } in pairs {
             if !self.problem.blocks[block].movable {
@@ -239,6 +241,7 @@ impl Table<'_> {
                 break;
             }
             let pin = self.pad(&state.seats, (host, host_pad));
+            let back = self.problem.near.iter().find(|near| near.block == block && near.host == host && near.pad != pad).map(|near| (near.pad, self.pad(&state.seats, (host, near.host_pad))));
             let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
             let now = apart(self.pad(&state.seats, (block, pad)), pin);
             let reach = (now - BESIDE_GAIN).min(BESIDE_REACH);
@@ -260,8 +263,12 @@ impl Table<'_> {
                         }
                         self.put(&mut state, block, seat);
                         let Some(over) = self.over(&state, block, host, &seated) else { continue };
-                        let behind = pads.iter().map(|other| apart([other[0] + seat.at[0], other[1] + seat.at[1]], pin)).fold(0.0, f64::max) - near;
-                        found.push((near - 0.3 * behind + 1.5 * over.len() as f64, over, seat));
+                        let placed = |at: usize| [pads[at][0] + seat.at[0], pads[at][1] + seat.at[1]];
+                        let far = match back {
+                            Some((other, home)) => apart(placed(other), home) / 2.0,
+                            None => 0.3 * (near - (0..pads.len()).map(|other| apart(placed(other), pin)).fold(0.0, f64::max)),
+                        };
+                        found.push((near + far + 1.5 * over.len() as f64, over, seat));
                     }
                 }
             }

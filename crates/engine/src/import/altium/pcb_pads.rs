@@ -191,14 +191,18 @@ impl AltiumPcb<'_> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = APad6::read(reader, &mut self.log)?;
             self.drain_log();
-            if elem.component == ALTIUM_COMPONENT_NONE {
-                self.convert_pads6_to_board_item(&elem)?;
-            } else {
-                let footprint = self.helper_get_footprint(elem.component)?;
-                self.convert_pads6_to_footprint_item(footprint, &elem)?;
-            }
+            self.apply_pad6(&elem)?;
         }
         reader.expect_fully_parsed("Pads6")
+    }
+
+    pub(super) fn apply_pad6(&mut self, elem: &APad6) -> Result<(), IoError> {
+        if elem.component == ALTIUM_COMPONENT_NONE {
+            self.convert_pads6_to_board_item(elem)
+        } else {
+            let footprint = self.helper_get_footprint(elem.component)?;
+            self.convert_pads6_to_footprint_item(footprint, elem)
+        }
     }
 
     fn convert_pads6_to_board_item(&mut self, elem: &APad6) -> Result<(), IoError> {
@@ -395,18 +399,23 @@ impl AltiumPcb<'_> {
     pub(super) fn parse_vias6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AVia6::read(reader)?;
-            let component = elem.component as usize;
-            if is_through_via(&elem)
-                && elem.net != ALTIUM_NET_UNCONNECTED
-                && elem.component != ALTIUM_COMPONENT_NONE
-                && component < self.components.len()
-            {
-                self.pending_component_vias.push((self.components[component], elem));
-            } else {
-                self.convert_vias6_to_board_item(&elem)?;
-            }
+            self.apply_via6(elem)?;
         }
         reader.expect_fully_parsed("Vias6")
+    }
+
+    pub(super) fn apply_via6(&mut self, elem: AVia6) -> Result<(), IoError> {
+        let component = elem.component as usize;
+        if is_through_via(&elem)
+            && elem.net != ALTIUM_NET_UNCONNECTED
+            && elem.component != ALTIUM_COMPONENT_NONE
+            && component < self.components.len()
+        {
+            self.pending_component_vias.push((self.components[component], elem));
+        } else {
+            self.convert_vias6_to_board_item(&elem)?;
+        }
+        Ok(())
     }
 
     pub(super) fn convert_vias6_to_board_item(&mut self, elem: &AVia6) -> Result<(), IoError> {

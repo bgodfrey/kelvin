@@ -1,0 +1,59 @@
+version = "0.2.7"
+
+[[item]]
+id = "first-board"
+title = "Build your first board"
+sentence = "New to PCB design? Go from an empty schematic to files a factory can use, in nine guided steps. Stop at any time and carry on later."
+button = "Start the tutorial"
+action = "kelvin.Shell.firstBoard"
+
+[[item]]
+id = "order-board"
+title = "Order your board"
+sentence = "Run Fab Bundle, look through what it made, then open PCBWay or JLCPCB with the values to choose. Kelvin never places or pays for an order."
+button = "Open Fab Bundle"
+action = "fab-bundle"
+view = "board"
+
+[[item]]
+id = "online-parts"
+title = "Find parts online"
+sentence = "Search LCSC, LCEDA and PartReel next to your schematic. Place adds the symbol and footprint to your project."
+button = "Open parts panel"
+action = "kelvin.Shell.partsPanel"
+
+[[item]]
+id = "board-physics"
+title = "Heat and return paths"
+sentence = "Give X-ray a part's current and it estimates how warm the board gets, with a fan or heatsink too. It also marks where a signal crosses a gap in the ground."
+button = "Open X-ray"
+action = "kelvin.View.xray"
+view = "board"
+
+[[item]]
+id = "agent-outside"
+title = "Follow an agent"
+sentence = "A named cursor shows where an agent is working. Agents from outside Kelvin have their own review setting in Preferences, so they no longer wait on you by surprise."
+button = "Connect an agent"
+action = "kelvin.Shell.connectAgentOutside"
+
+[[item]]
+id = "simulator-guide"
+title = "Your first simulation"
+sentence = "The simulator now guides you from a source to a finished plot, and opens a ready-made filter if you want to try one first."
+button = "Open Simulator"
+action = "eeschema.EditorControl.showSimulator"
+
+[[item]]
+id = "open-altium"
+title = "Open Altium and LCEDA designs"
+sentence = "Double-click an Altium project, board or sheet, or drop it on Kelvin. You get a KiCad copy and your originals stay as they are. An LCEDA project exported for Altium works too."
+button = "Open a project"
+action = "kicad.Control.openProject"
+
+[[item]]
+id = "footprint-properties"
+title = "Footprint properties in view"
+sentence = "The Footprint editor has its own layers, objects and properties beside the drawing."
+button = "Open Footprint editor"
+action = "common.Control.showFootprintEditor"

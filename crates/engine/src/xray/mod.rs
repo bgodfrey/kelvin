@@ -1,4 +1,5 @@
 mod copper;
+mod emc;
 mod grid;
 mod guess;
 mod mesh;
@@ -18,10 +19,11 @@ pub use thermal::{HotSpot, ThermalLayer, ThermalOptions, ThermalResult, solve_th
 pub use guess::{guess_setup, guess_setup_with};
 pub use schematic::Schematic;
 pub use source::Power;
-pub use report::{Densest, Guess, Path, Report, Seconds, Through};
+pub use report::{Densest, Guess, Path, Peak, Report, Seconds, Through};
 pub use session::{Stop, Xray, analyze};
 pub use setup_file::{from_file, to_file};
-pub use setup::{Copper, Link, Load, MeshOptions, PinRef, LimitPercent, Question, Setup, Supply};
+pub use emc::{Emc, EmcFinding, EmcKind, return_paths};
+pub use setup::{Cooling, PartThermal, Copper, Link, Load, MeshOptions, PinRef, LimitPercent, Question, Setup, Supply};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum XrayError {
@@ -32,6 +34,7 @@ pub enum XrayError {
     Stopped,
     Mesh { net: String, layer: String, reason: String },
     Solve(String),
+    Setup(String),
 }
 
 impl std::fmt::Display for XrayError {
@@ -44,6 +47,7 @@ impl std::fmt::Display for XrayError {
             XrayError::Stopped => write!(out, "stopped"),
             XrayError::Mesh { net, layer, reason } => write!(out, "cannot mesh net {net} on {layer}: {reason}"),
             XrayError::Solve(reason) => write!(out, "the solver failed: {reason}"),
+            XrayError::Setup(reason) => write!(out, "{reason}"),
         }
     }
 }

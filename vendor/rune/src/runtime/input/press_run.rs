@@ -44,6 +44,19 @@ impl PressRun {
         }
     }
 
+    /// The run's last press was on `path`.
+    pub(super) fn is_on(&self, path: &str) -> bool { self.last.as_ref().is_some_and(|l| l.path == path) }
+
+    /// Carries on `run` when its last press was around `path` and a press at `point` at `now`
+    /// [`follows`] it: that press opened the element at `path` under the pointer.
+    pub(super) fn carry_on(&mut self, run: &PressRun, path: &str, now: f64, point: (f32, f32), interval: f64) {
+        let Some(last) = &run.last else { return };
+        let around = path.strip_prefix(last.path.as_str()).is_some_and(|rest| rest.starts_with('/'));
+        if around && follows(last.at, last.point, now, point, interval) {
+            self.last = Some(Last { path: path.to_owned(), at: last.at, point: last.point, count: last.count });
+        }
+    }
+
     /// A press that dragged, another button's press, a press elsewhere or a reset ends the run.
     pub(super) fn clear(&mut self) { self.last = None; }
 

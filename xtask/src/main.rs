@@ -40,6 +40,7 @@ mod scenes;
 mod scene_honesty;
 mod readme_claims;
 mod dead_pub;
+mod crew;
 mod dup_fn;
 mod theme_scan;
 mod source_tree;
@@ -179,6 +180,17 @@ fn main() -> ExitCode {
         && command == "sign-update"
     {
         return update_sign::run(file);
+    }
+    if let Some(root) = env::var_os(crew::STAND_IN)
+        && args.first().is_some_and(|word| word == "-p")
+    {
+        return crew::stand_in(root.into(), &args);
+    }
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["crew"] => return crew::run(None),
+        ["crew", only] => return crew::run(Some(only)),
+        ["crew-runner", root, quiet] => return crew::runner(root, quiet),
+        _ => {}
     }
     keep_kicad_cli_out_of_the_user_settings();
     zones::memo_from_env();

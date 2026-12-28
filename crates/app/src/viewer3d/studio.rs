@@ -316,6 +316,10 @@ impl Viewer3d {
         self.capture.is_some()
     }
 
+    pub(super) fn display_preset(&self) -> Preset {
+        if !self.case_models.is_empty() && self.look.preset == Preset::Auto { Preset::Porcelain } else { self.look.preset }
+    }
+
     pub fn studio_shown(&self) -> bool {
         self.look.studio && self.cfg.render_engine == 0
     }

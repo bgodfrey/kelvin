@@ -123,6 +123,19 @@ pub struct FieldEdit {
 }
 
 impl State {
+    pub(in crate::shell) fn symbol_palette(&self) -> (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>) {
+        let symbol_prefs = &self.ui.symbol_editor;
+        match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
+            (true, _) => (self.ui.layer_colors, self.ui.user_theme.clone()),
+            (false, "_builtin_classic") => (LayerPalette::KiCadClassic, None),
+            (false, "_builtin_default") => (LayerPalette::KiCad, None),
+            (false, file) => match self.theme_file(file) {
+                Some(theme) => (LayerPalette::User, Some(theme.colors.clone())),
+                None => (LayerPalette::KiCad, None),
+            },
+        }
+    }
+
     pub fn show_symbol_editor(&mut self) {
         if self.ui.view == View::Symbol {
             let back = self.symbol_editor.back.take().unwrap_or(View::Schematic);
@@ -769,16 +782,8 @@ impl State {
             LibItem::Pin(pin) => pin.number.parse::<u32>().ok(),
             _ => None,
         }).max().map_or(1, |largest| largest + 1).to_string();
+        let (palette, user_theme) = self.symbol_palette();
         let symbol_prefs = &self.ui.symbol_editor;
-        let (palette, user_theme) = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
-            (true, _) => (self.ui.layer_colors, self.ui.user_theme.clone()),
-            (false, "_builtin_classic") => (LayerPalette::KiCadClassic, None),
-            (false, "_builtin_default") => (LayerPalette::KiCad, None),
-            (false, file) => match self.theme_file(file) {
-                Some(theme) => (LayerPalette::User, Some(theme.colors.clone())),
-                None => (LayerPalette::KiCad, None),
-            },
-        };
         let overriding = self.override_item_colors();
         let colors = sheet_colors(palette, &self.theme.c, user_theme.as_deref());
         let appearance = &self.ui.eeschema;

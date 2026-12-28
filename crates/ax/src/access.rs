@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use kelvin_engine::core::{Call, Engine};
-pub use kelvin_plugins::Level;
+pub use kelvin_plugins::{Job, Level};
 pub use kelvin_plugins::project_needs;
 pub use kelvin_plugins::conflicts::note as conflict_note;
 use kelvin_plugins::{Failure, level_for, operation};
@@ -14,6 +14,7 @@ const PIN: &str = ".kelvin/agent-level";
 pub struct Access {
     level: Level,
     root: Option<PathBuf>,
+    settings: bool,
 }
 
 pub fn asked_level(flag: Option<&str>, variable: Option<&str>) -> Result<Option<Level>, String> {
@@ -31,7 +32,11 @@ pub fn shell_allows_programs(target: &str) -> Result<(), String> {
 
 impl Access {
     pub fn new(level: Level) -> Access {
-        Access { level, root: None }
+        Access { level, root: None, settings: false }
+    }
+
+    pub fn for_job(self, job: Option<Job>) -> Access {
+        Access { settings: job.is_some_and(Job::sets_project), ..self }
     }
 
     pub fn level(&self) -> Level {
@@ -47,7 +52,7 @@ impl Access {
         }
         let level = pinned(&folder)?.map_or(self.level, |pin| pin.min(self.level));
         let root = self.root.clone().or_else(|| start_folder().filter(|start| folder.starts_with(start)));
-        Ok(Access { level, root: Some(root.unwrap_or(folder)) })
+        Ok(Access { level, root: Some(root.unwrap_or(folder)), settings: self.settings })
     }
 
     pub fn operation(&self, name: &str, args: &Value) -> Result<(), Failure> {
@@ -77,7 +82,7 @@ impl Access {
     }
 
     pub fn save(&self, engine: Option<&Engine>) -> Result<(), Failure> {
-        let project = engine.is_some_and(|engine| engine.project_modified() || engine.drc_rules_modified());
+        let project = !self.settings && engine.is_some_and(|engine| engine.project_modified() || engine.drc_rules_modified());
         self.level.require(if project { Level::Project } else { Level::Design }, "save")
     }
 

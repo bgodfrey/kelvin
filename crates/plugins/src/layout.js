@@ -127,13 +127,19 @@
       const along = Math.abs(ground.x - other.x) >= Math.abs(ground.y - other.y);
       const sign = (along ? ground.x - other.x : ground.y - other.y) >= 0 ? 1 : -1;
       const reach = (along ? ground.w : ground.h) / 2 + 0.6;
-      const at = along ? [ground.x + sign * reach, ground.y] : [ground.x, ground.y + sign * reach];
+      const beside = (along ? ground.h : ground.w) / 2 + 0.6;
+      const spots = [[sign * reach, 0], [0, beside], [0, -beside], [sign * (reach + 0.4), 0], [0, beside + 0.4], [0, -beside - 0.4]].map(([ahead, aside]) => (along ? [ground.x + ahead, ground.y + aside] : [ground.x + aside, ground.y + ahead]));
       const layer = String(ground.layers).split(" ")[0];
-      const done = k.attempt(() => {
-        k.apply("board.add_via", { at: at.map(mm), net: ground.net });
-        k.apply("board.add_track", { layer, start: [mm(ground.x), mm(ground.y)], end: at.map(mm) });
-        return true;
-      });
+      let done;
+      let at;
+      for (at of spots) {
+        done = k.attempt(() => {
+          k.apply("board.add_via", { at: at.map(mm), net: ground.net });
+          k.apply("board.add_track", { layer, start: [mm(ground.x), mm(ground.y)], end: at.map(mm) });
+          return true;
+        });
+        if (done.ok) break;
+      }
       (done.ok ? made : left).push(done.ok ? { cap: ref, at_mm: at } : { cap: ref, why: String(done.error?.cause ?? "a via does not fit beside the ground pad") });
     }
     return { made, left };
@@ -952,5 +958,5 @@
     return lines.join("\n");
   };
 
-  return { place_group, arrange, decouple, reroute, autoroute, spacing, converge, read, follow, padRows, text, plane_vias, join_plane, PLANE_FIRST_MOST };
+  return { place_group, arrange, decouple, fanout, reroute, autoroute, spacing, converge, read, follow, padRows, text, plane_vias, join_plane, PLANE_FIRST_MOST };
 })();

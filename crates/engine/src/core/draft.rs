@@ -130,6 +130,12 @@ impl Draft {
         !self.unfilled_edits.is_empty()
     }
 
+    pub(super) fn settings_changed(&mut self, damaged: BTreeSet<Kiid>, pickers: Vec<Picker>) {
+        self.dirty_zones.extend(damaged);
+        self.unfilled_edits.push(self.pickers.len()..self.pickers.len() + pickers.len());
+        self.pickers.extend(pickers);
+    }
+
     pub fn has_route_changes(&self) -> bool {
         !self.held_routes.is_empty()
     }

@@ -95,6 +95,33 @@ fn point(at: V2) -> Point2<f64> {
     Point2::new(f64::from(at.x) * MM, f64::from(at.y) * MM)
 }
 
+fn drop_spikes(cdt: &mut ConstrainedDelaunayTriangulation<Point2<f64>>) {
+    let mut ends: Vec<_> = cdt.fixed_vertices().collect();
+    while let Some(end) = ends.pop() {
+        let mut walls = cdt.vertex(end).out_edges().filter(|edge| edge.is_constraint_edge());
+        if let (Some(spike), None) = (walls.next(), walls.next()) {
+            let (edge, base) = (spike.as_undirected().fix(), spike.to().fix());
+            cdt.remove_constraint_edge(edge);
+            ends.push(base);
+        }
+    }
+}
+
+fn missing_copper(copper: &ShapePolySet, mesh: &Mesh) -> Option<String> {
+    let (mut wanted, mut edge) = (0.0, 0.0);
+    for outline in 0..copper.outline_count() {
+        let holes = (0..copper.hole_count(outline)).map(|hole| (copper.chole(outline, hole), -1.0));
+        for (chain, sign) in std::iter::once((copper.coutline(outline), 1.0)).chain(holes) {
+            wanted += sign * chain.area(true) * MM * MM;
+            let points = chain.cpoints();
+            edge += points.iter().zip(points.iter().cycle().skip(1)).map(|(&a, &b)| (b - a).to_v2d()).map(|side| side.x.hypot(side.y)).sum::<f64>() * MM;
+        }
+    }
+    let made = mesh.triangles.iter().map(|&triangle| mesh.corners(triangle)).map(|[a, b, c]| ((b - a).cross(c - a) / 2.0).abs()).sum::<f64>() * MM * MM;
+    let slack = edge * OFF_OUTLINE_IU * MM + 1e-3;
+    ((made - wanted).abs() > slack).then(|| format!("the mesh covers {made:.3} mm² of {wanted:.3} mm² of copper"))
+}
+
 pub fn triangulate(copper: &ShapePolySet, seeds: &[V2], options: &MeshOptions) -> Result<Mesh, String> {
     let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
     for outline in 0..copper.outline_count() {
@@ -126,6 +153,7 @@ pub fn triangulate(copper: &ShapePolySet, seeds: &[V2], options: &MeshOptions) -
     if cdt.num_vertices() < 3 {
         return Ok(Mesh::default());
     }
+    drop_spikes(&mut cdt);
     let max_area = options.max_edge_mm * options.max_edge_mm * 3f64.sqrt() / 4.0;
     let parameters = RefinementParameters::<f64>::new()
         .exclude_outer_faces(true)
@@ -155,5 +183,5 @@ pub fn triangulate(copper: &ShapePolySet, seeds: &[V2], options: &MeshOptions) -
         });
         mesh.triangles.push(corners);
     }
-    Ok(mesh)
+    missing_copper(copper, &mesh).map_or(Ok(mesh), Err)
 }

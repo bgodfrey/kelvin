@@ -119,6 +119,7 @@ simulator-dark	extra	dark
 simulator-missing	design	sim-rc	
 simulator-focus	design	sim-rc	
 simulator-dock	needs	ngspice	
+simulator-guide-dock	needs	ngspice
 simulator-dock	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-op	design	sim-rc	
 simulator-failed	needs	ngspice	
@@ -153,6 +154,7 @@ simulator-tune	design	sim-rc
 simulator-run	needs	ngspice	
 simulator-run	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-dock	design	sim-rc	
+simulator-guide-dock	design	sim-rc
 simulator-signal-menu	needs	ngspice	
 simulator-signal-menu	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-format	design	sim-rc	
@@ -161,7 +163,7 @@ simulator-tabs	differs	simulator-ac 0.05,0.15,0.7,0.5 5
 simulator-cursors	design	sim-rc	
 simulator-tran	needs	ngspice	
 simulator-tran	differs	simulator-ac 0.05,0.15,0.7,0.5 4	
-simulator-tran	shows	Transient Analysis	
+simulator-tran	shows	Over time (transient)	
 simulator-power	design	sim-rc	
 simulator-tune	needs	ngspice	
 simulator-tune	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
@@ -482,7 +484,7 @@ symbol-fields-table-preset-name	differs	symbol-fields-table-grouped 0.05,0.10,0.
 symbol-fields-table-export-name	differs	symbol-fields-table-export 0.05,0.10,0.90,0.85 0.5	the missing output file error
 footprint-assignment-pins	differs	footprint-assignment-open 0.05,0.10,0.90,0.85 1	the matching result list and the preview with pin functions
 simulator-failed	shows	unimplemented dot command '.bogus'	
-simulator-ac	shows	Small-Signal Analysis	
+simulator-ac	shows	Over frequency (AC)	
 simulator-missing	shows	ngspice was not found	Explain the missing dependency and the next step.
 vcs-changes	design	pic_programmer+git	
 vcs-ready	design	pic_programmer+git	
@@ -823,3 +825,5 @@ simulator-failed-ground	needs	ngspice
 simulator-split	differs	simulator-power 0.05,0.15,0.7,0.5 5	
 simulator-failed-model	shows	Choose model	
 simulator-failed-ground	shows	Add ground	
+plugin-order-pcbway	extra	matrix	U5 dialog
+plugin-order-jlcpcb	extra	matrix	U5 dialog

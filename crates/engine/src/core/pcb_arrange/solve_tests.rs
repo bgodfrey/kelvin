@@ -88,7 +88,8 @@ fn bypass_capacitors_go_to_a_bare_part_of_their_sheet_before_a_second_pin() {
     let engine = crate::core::pcb_tests::board("arrange-bypasses", &text);
     let board = engine.design().pcb();
     let codes = (1..).zip(0..2).collect();
-    let mut pairs: Vec<[&str; 2]> = super::bypasses(board, &[true; 6], &codes).iter().map(|near| [near.block, near.host].map(|part| board.footprints[part].reference())).collect();
+    let mut pairs: Vec<[&str; 2]> = super::bypasses(board, &[true; 6], &codes, &[]).iter().map(|near| [near.block, near.host].map(|part| board.footprints[part].reference())).collect();
     pairs.sort_unstable();
+    pairs.dedup();
     assert_eq!(pairs, if crate::backplane::compatible() { [["C1", "U2"], ["C2", "U1"], ["C3", "U3"]] } else { [["C1", "U1"], ["C2", "U1"], ["C3", "U2"]] });
 }

@@ -81,8 +81,26 @@ const SYNONYMS: [(&str, &str); 21] = [
 pub fn external_docs() -> Vec<Doc> {
     let mut docs = crate::cli::shell_docs();
     docs.push(crate::cli::bounded::doc());
+    docs.push(Doc { name: "hardware".to_owned(), via: "guide", about: include_str!("hardware.md").trim().to_owned(), args: Vec::new() });
     docs.extend(crate::ax::ipc_docs::docs());
     docs
+}
+
+const RAW: [&str; 9] = ["documents", "footprint", "footprints", "item", "items", "near", "nets", "pads", "symbols"];
+
+pub fn unlisted_functions() -> &'static str {
+    static NAMES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut groups: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for doc in kelvin_plugins::reference::docs() {
+            let Some((group, name)) = doc.name.rsplit_once('.') else { continue };
+            if !group.starts_with("kelvin") || RAW.contains(&name) || crate::do_tool::SCRIPT.contains(&format!("{name}(")) {
+                continue;
+            }
+            groups.entry(group.to_owned()).or_default().push(name.to_owned());
+        }
+        groups.into_iter().map(|(group, names)| format!("{group}: {}", names.join(" "))).collect::<Vec<_>>().join("\n")
+    });
+    &NAMES
 }
 
 pub fn docs() -> Vec<Doc> {
@@ -328,12 +346,17 @@ pub fn test(runner: &Runner, found: &Plugin, board: &Path, unsaved: bool, args: 
 
 #[derive(Default)]
 pub struct Plugins {
+    pub job: Option<crate::access::Job>,
     pub folder: Option<PathBuf>,
     pub imported: Option<PathBuf>,
     known: Option<(Option<PathBuf>, Registry)>,
 }
 
 impl Plugins {
+    pub fn reset_project(&mut self) {
+        *self = Self { job: self.job, ..Self::default() };
+    }
+
     pub fn refresh(&mut self, project: Option<PathBuf>) -> &Registry {
         if self.known.as_ref().is_none_or(|(known, _)| *known != project) {
             let registry = Registry::new(project.as_deref());
@@ -358,11 +381,15 @@ const REPORTING: std::time::Duration = std::time::Duration::from_secs(15);
 pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value, level: Level) -> Result<Reply, String> {
     let (args, mut out): (ExecuteArgs, Out) = parse("execute", args)?;
     if args.keep_build { out.syntax = Syntax::Do; }
-    let callable = callable(plugins.refresh(project_folder(engine.as_deref())));
+    let callable = if plugins.job.is_some() { Vec::new() } else { callable(plugins.refresh(project_folder(engine.as_deref()))) };
     let nothing_open = engine.is_none();
     let mut unopened = nothing_open.then(Engine::empty);
     let engine = engine.or(unopened.as_mut()).expect("one of the two exists");
-    let mut script = Script::agent(args.code, Caller::Server(level));
+    let caller = plugins.job.map_or(Caller::Server(level), |job| Caller::Task(level, job));
+    let mut script = Script::agent(args.code, caller);
+    if !script.permissions.has(kelvin_plugins::Permission::BoardWrite) && plugins.job.is_some() {
+        script.refill = false;
+    }
     script.nothing_open = nothing_open;
     script.folder = plugins.folder.take();
     script.shell_docs = Some(external_docs);

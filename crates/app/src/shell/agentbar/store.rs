@@ -3,10 +3,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::agents::session_id_ok;
+use kelvin_ax::programs::agents::session_id_ok;
 use super::super::model::AgentMode;
-
-const KEPT_TURNS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,21 +24,47 @@ pub struct Turn {
     pub outcome: Outcome,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) points: Vec<super::points::Point>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Conversation {
-    pub project: String,
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub(in crate::shell) bot: super::tasks::Bot,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub draft: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) task: Option<super::jobs::Record>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) project_run: Option<super::jobs::Project>,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) override_account: bool,
     #[serde(default)]
     pub sessions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub choices: BTreeMap<String, super::models::Choice>,
+    pub choices: BTreeMap<String, kelvin_ax::programs::models::Choice>,
     #[serde(default)]
     pub turns: Vec<Turn>,
     #[serde(default)]
     pub mode: AgentMode,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct History {
+    pub project: String,
+    #[serde(flatten)]
+    pub active: Conversation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved: Vec<Conversation>,
+    #[serde(skip)]
+    blocked: Option<String>,
 }
 
 fn fnv(text: &str) -> u64 {
@@ -57,48 +81,137 @@ pub fn file_for(store: &Path, project: &Path) -> PathBuf {
     store.join(format!("{}.json", key_of(project)))
 }
 
-pub fn carry(store: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn carry(store: &Path, from: &Path, to: &Path, source: Option<&History>) -> std::io::Result<()> {
     let old = file_for(store, from);
-    if !old.is_file() {
+    let mut history = if let Some(history) = source {
+        history.clone()
+    } else if old.try_exists()? {
+        let (history, problem) = History::load(&old, from);
+        if let Some(problem) = problem {
+            return Err(std::io::Error::other(problem));
+        }
+        history
+    } else {
+        return Ok(());
+    };
+    let target = file_for(store, to);
+    if target == old {
         return Ok(());
     }
-    let (mut conversation, problem) = Conversation::load(&old, from);
-    if let Some(problem) = problem {
-        return Err(std::io::Error::other(problem));
-    }
-    conversation.project = to.to_string_lossy().into_owned();
-    conversation.save(&file_for(store, to))
+    history.project = to.to_string_lossy().into_owned();
+    let staging = store.join(format!("{}.copy", super::run_id()));
+    history.save(&staging)?;
+    let result = std::fs::hard_link(&staging, &target);
+    kelvin_engine::fs_retry::remove_file(&staging)?;
+    result.map_err(|error| std::io::Error::other(format!("Kept the original conversations. Could not copy them to {}. {error}", target.display())))
 }
 
-impl Conversation {
-    pub fn load(file: &Path, project: &Path) -> (Conversation, Option<String>) {
-        let fresh = || Conversation { project: project.to_string_lossy().into_owned(), ..Conversation::default() };
-        let Ok(text) = std::fs::read_to_string(file) else { return (fresh(), None) };
-        match serde_json::from_str::<Conversation>(&text) {
-            Ok(mut conversation) => {
-                conversation.sessions.retain(|_, id| session_id_ok(id));
-                (conversation, None)
+#[derive(Default)]
+pub(super) struct Journal {
+    pub loaded: bool,
+    pub due: Option<f64>,
+    pub unsaved: BTreeMap<PathBuf, History>,
+    pub problem: Option<String>,
+    retry: Option<std::time::Instant>,
+}
+
+impl Journal {
+    pub fn save(&mut self, file: PathBuf, history: &History) {
+        match history.save(&file) {
+            Ok(()) => {
+                self.unsaved.remove(&file);
+                if self.unsaved.is_empty() {
+                    self.problem = None;
+                    self.retry = None;
+                }
             }
             Err(error) => {
-                let kept = file.with_extension("json.unreadable");
-                let problem = match std::fs::rename(file, &kept) {
-                    Ok(()) => format!("The saved conversation could not be read ({error}); Kelvin kept it as {} and starts a new one.", kept.display()),
-                    Err(moved) => format!("The saved conversation {} could not be read ({error}) or kept aside ({moved}); Kelvin starts a new one.", file.display()),
-                };
-                (fresh(), Some(problem))
+                self.problem = Some(format!("Chats are in memory. Could not save {}. {error}", file.display()));
+                self.unsaved.insert(file, history.clone());
+                self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
             }
         }
     }
 
-    pub fn save(&mut self, file: &Path) -> std::io::Result<()> {
-        if self.turns.len() > KEPT_TURNS {
-            self.turns.drain(..self.turns.len() - KEPT_TURNS);
+    pub fn retry(&mut self, force: bool) -> bool {
+        if self.unsaved.is_empty() || !force && self.retry.is_some_and(|when| when > std::time::Instant::now()) {
+            return false;
+        }
+        let failed = std::mem::take(&mut self.unsaved);
+        self.problem = None;
+        self.retry = None;
+        for (file, history) in failed {
+            self.save(file, &history);
+        }
+        true
+    }
+}
+
+impl History {
+    pub fn next_id(&self) -> u64 {
+        let mut next = self.chats().map(|chat| chat.id).max().unwrap_or(0).wrapping_add(1);
+        while self.chats().any(|chat| chat.id == next) {
+            next = next.wrapping_add(1);
+        }
+        next
+    }
+
+    pub fn chats(&self) -> impl Iterator<Item = &Conversation> {
+        std::iter::once(&self.active).chain(&self.saved)
+    }
+
+    pub fn load(file: &Path, project: &Path) -> (Self, Option<String>) {
+        let mut fresh = Self { project: project.to_string_lossy().into_owned(), ..Self::default() };
+        let bytes = match std::fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (fresh, None),
+            Err(error) => {
+                let problem = format!("Cannot open {}. Chats will stay in memory. {error}", file.display());
+                fresh.blocked = Some(problem.clone());
+                return (fresh, Some(problem));
+            }
+        };
+        match serde_json::from_slice::<Self>(&bytes) {
+            Ok(mut history) => {
+                for chat in std::iter::once(&mut history.active).chain(&mut history.saved) {
+                    chat.sessions.retain(|_, id| session_id_ok(id));
+                    if let Some(turn) = chat.turns.last_mut().filter(|turn| turn.outcome == Outcome::Running) {
+                        turn.outcome = Outcome::Stopped;
+                        if let Some(task) = &mut chat.task {
+                            task.stage = super::jobs::Stage::Interrupted;
+                            turn.steps.clear();
+                        }
+                    }
+                }
+                (history, None)
+            }
+            Err(error) => {
+                let mut kept = file.with_extension("json.unreadable");
+                if kept.exists() {
+                    kept = file.with_extension(format!("json.{}.unreadable", super::run_id()));
+                }
+                let problem = match std::fs::rename(file, &kept) {
+                    Ok(()) => format!("Could not read the chat history. Kelvin kept it as {}. {error}", kept.display()),
+                    Err(moved) => {
+                        let problem = format!("Cannot keep a copy of {}. Chats will stay in memory. {moved}", file.display());
+                        fresh.blocked = Some(problem.clone());
+                        problem
+                    }
+                };
+                (fresh, Some(problem))
+            }
+        }
+    }
+
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        if let Some(problem) = &self.blocked {
+            return Err(std::io::Error::other(problem.clone()));
         }
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let temporary = file.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&temporary, serde_json::to_string_pretty(self).expect("conversations serialize") + "\n")?;
-        std::fs::rename(&temporary, file)
+        let mut bytes = serde_json::to_vec(self)?;
+        bytes.push(b'\n');
+        kelvin_engine::atomic_file::replace_entry(file, &bytes)
     }
 }

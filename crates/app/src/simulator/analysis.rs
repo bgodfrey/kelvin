@@ -21,6 +21,34 @@ const TEXTS: [&str; 19] = [
 
 pub const OPTION_FLAGS: [(&str, u32); 5] = [("options.paths", 0x10), ("options.voltages", 0x40), ("options.currents", 0x80), ("options.dissipations", 0x100), ("options.events", 0x800)];
 
+pub fn plain_name(page: &str) -> &'static str {
+    match page {
+        "tran" => "Over time (transient)",
+        "ac" => "Over frequency (AC)",
+        "dc" => "Sweep a source (DC)",
+        "op" => "Steady values (operating point)",
+        "noise" => "Noise over frequency",
+        "sp" => "S-parameters",
+        "pz" => "Poles and zeros",
+        "fft" => "Spectrum (FFT)",
+        _ => "Custom commands",
+    }
+}
+
+pub fn page_of_command(command: &str) -> &'static str {
+    match command.split_whitespace().next().unwrap_or_default().to_lowercase().as_str() {
+        ".tran" => "tran",
+        ".ac" => "ac",
+        ".dc" => "dc",
+        ".op" => "op",
+        ".noise" => "noise",
+        ".sp" => "sp",
+        ".pz" => "pz",
+        "fft" | "linearize" => "fft",
+        _ => "custom",
+    }
+}
+
 pub struct Form {
     pub new_tab: bool,
     pub title: String,
@@ -167,6 +195,9 @@ impl State {
         match reply {
             Some(Ok(reply)) => {
                 let mut form = Form::load(&reply, if new_tab { "" } else { &current }, signals);
+                if !form.new_tab {
+                    form.title = plain_name(&form.page).to_owned();
+                }
                 form.settings_from(sim(self));
                 sim(self).analysis = Some(Box::new(form));
             }

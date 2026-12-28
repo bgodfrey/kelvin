@@ -5,7 +5,7 @@ mod stage;
 mod steps;
 pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
     ("console-open", console::scene),
@@ -46,7 +46,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-panel-scored", plugins::scenes::panel_scored),
     ("plugin-panel-written", plugins::scenes::panel_written),
     ("plugin-fab-written", plugins::scenes::fab_written),
-    ("plugin-part-form", plugins::scenes::part_form),
+    ("plugin-part-form", plugins::scenes::part_form), ("plugin-order-pcbway", plugins::scenes::order_pcbway), ("plugin-order-jlcpcb", plugins::scenes::order_jlcpcb),
     ("assembly", plugins::scenes::assembly),
     ("assembly-search", plugins::scenes::assembly_search),
     ("assembly-nothing", plugins::scenes::assembly_nothing),
@@ -110,7 +110,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),
     ("parts-search-dark", stage::parts_search_dark),
     ("parts-offline-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C7777777", false, true))),
-    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))),
+    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))), ("parts-panel", parts_panel::scene_found), ("parts-panel-idle", |s| parts_panel::scene(s, "", parts_panel::Stage::Idle)), ("parts-panel-waiting", |s| parts_panel::scene(s, "AMS1117", parts_panel::Stage::Waiting)), ("parts-panel-dark", parts_panel::scene_dark),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);
         s.run(Action::SelectLibTreeColumns);
@@ -180,6 +180,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("update-notice", crate::update_notice::ready_scene),
     ("update-available", crate::update_notice::manual_scene),
+    ("update-welcome", crate::update_notice::welcome_scene),
+    ("update-downloading", crate::update_notice::downloading_scene),
+    ("update-stopped", crate::update_notice::stopped_scene),
     ("update-notice-dark", |s| stage::dark(s, crate::update_notice::ready_scene)),
     ("update-available-dark", |s| stage::dark(s, crate::update_notice::manual_scene)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
@@ -449,15 +452,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
     ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", stage::propose_move),
-    ("agent-bar-working", agentbar::scenes::working),
-    ("agent-bar-details", agentbar::scenes::details),
-    ("agent-bar-provider-menu", agentbar::scenes::provider_menu),
-    ("agent-bar-mode-menu", agentbar::scenes::mode_menu),
+    ("agent-bar-working", agentbar::scenes::working), ("agent-bar-details", agentbar::scenes::details),
+    ("agent-bar-provider-menu", agentbar::scenes::provider_menu), ("agent-bar-mode-menu", agentbar::scenes::mode_menu),
     ("agent-bar-mode-menu-read-only", agentbar::scenes::mode_menu_read_only),
     ("agent-bar-history", agentbar::scenes::history), ("agent-bar-save-command", agentbar::scenes::save_command), ("agent-bar-save-command-name", agentbar::scenes::save_command_name), ("agent-bar-save-command-done", agentbar::scenes::save_command_done),
+    ("bots-idea", agentbar::scenes::tasks_idea), ("bots-brief", agentbar::scenes::tasks_brief), ("bots-report", agentbar::scenes::tasks_report), ("bots-firmware", agentbar::scenes::tasks_firmware), ("bots-case", agentbar::scenes::tasks_case), ("bots-case-files", agentbar::scenes::tasks_case_files), ("bots-disconnected", agentbar::scenes::tasks_disconnected), ("bots-contacts", agentbar::scenes::tasks_contacts), ("bots-journal", agentbar::scenes::tasks_journal), ("bots-focus", agentbar::scenes::tasks_focus),
     ("agent-bar", agentbar::scenes::bar), ("agent-chat", agentbar::scenes::chat), ("agent-chat-top", agentbar::scenes::chat_top), ("agent-chat-narrow", agentbar::scenes::chat_narrow), ("agent-chat-empty", agentbar::scenes::chat_empty), ("agent-chat-working", agentbar::scenes::chat_working), ("agent-chat-review", agentbar::scenes::chat_review), ("agent-chat-review-narrow", agentbar::scenes::chat_review_narrow), ("agent-chat-review-details", agentbar::scenes::chat_review_details), ("agent-chat-menu", agentbar::scenes::chat_menu), ("agent-chat-mode-menu", agentbar::scenes::chat_mode_menu), ("agent-chat-failed", agentbar::scenes::chat_failed), ("agent-chat-none", agentbar::scenes::chat_none), ("agent-chat-dark", agentbar::scenes::chat_dark),
-    ("agent-bar-empty", agentbar::scenes::empty),
-    ("agent-bar-none", agentbar::scenes::none),
+    ("agent-bar-empty", agentbar::scenes::empty), ("agent-bar-none", agentbar::scenes::none),
     ("agent-bar-first-use", agentbar::scenes::first_use),
     ("agent-offer-toast", agentbar::scenes::offer),
     ("agent-bar-no-project", agentbar::scenes::no_project),
@@ -468,7 +469,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("agent-bar-waiting-stale", agentbar::scenes::waiting_stale),
     ("agent-ghost-added", agentbar::scenes::added),
     ("agent-ghost-removed", agentbar::scenes::removed),
-    ("agent-ghost-stale", agentbar::scenes::stale), ("agent-show-part", attach::show_scenes::part), ("agent-show-net", attach::show_scenes::net), ("agent-show-sheet", attach::show_scenes::sheet), ("agent-show-dismissed", attach::show_scenes::dismissed),
+    ("agent-ghost-stale", agentbar::scenes::stale), ("agent-show-part", attach::show_scenes::part), ("agent-show-net", attach::show_scenes::net), ("agent-show-sheet", attach::show_scenes::sheet), ("agent-show-dismissed", attach::show_scenes::dismissed), ("agent-cursor", attach::show_scenes::cursor), ("agent-cursor-follow", attach::show_scenes::cursor_follow), ("agent-cursor-sheet", attach::show_scenes::cursor_sheet), ("agent-outside-proposal", attach::show_scenes::outside_proposal),
     ("agent-ghost-stale-unplaced", agentbar::scenes::stale_before_the_ghost),
     ("agent-presence", agentbar::scenes::presence_why),
     ("agent-run", agentbar::scenes::run_card),
@@ -557,10 +558,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::HighlightNetSelection);
     }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
-    ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
-    ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
+    ("route-sizes-error", |s| tools::sizes_scene(s, "error")), ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
     ("route-via-layer", tools::via_scene),
-    ("rotate-angle", |s| tools::rotate_scene(s, "U1", "45")),
+    ("hold-distance", tools::measure::scene), ("rotate-angle", |s| tools::rotate_scene(s, "U1", "45")),
     ("rotate-angle-invalid", |s| tools::rotate_scene(s, "U1", "4x")),
     ("break-track-locked", tools::break_scene),
     ("inspect-pick-clearance", tools::inspect_pick_scene),
@@ -814,7 +814,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("compare-symbol", stage::compare_symbol),
     ("compare-footprint", stage::compare_footprint),
     ("compare-footprint-blend", |s| {
-        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        OWN.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
         s.set_visual_blend(25);
     }),
     ("bare", |s| s.ui.panels = false),
@@ -1757,7 +1757,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("first-run-1-choose-parts", crate::first_run::scenes::choose_parts),
     ("first-run-1-two-versions", crate::first_run::scenes::two_versions),
     ("first-run-1-old-format", crate::first_run::scenes::old_format),
-    ("first-run-2", crate::first_run::scenes::ai),
+    ("first-run-2", crate::first_run::scenes::ai), ("first-run-2-editor-only", crate::first_run::scenes::editor_only), ("first-run-talk-new", crate::first_run::scenes::talk_new), ("first-run-talk", crate::first_run::scenes::talk), ("first-run-talk-expert", crate::first_run::scenes::talk_expert),
     ("first-run-2-no-ai", crate::first_run::scenes::no_ai),
     ("first-run-3", crate::first_run::scenes::board_list),
     ("first-run-3-second-board", crate::first_run::scenes::second_board),
@@ -1799,7 +1799,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-assignment-pins", crate::footprint_assignment::scenes::pin_functions),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
-    ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-dock", crate::simulator::scenes::dock), ("simulator-guide-dock", crate::simulator::scenes::guide_dock),
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-op-pins", crate::simulator::scenes::op_pins),

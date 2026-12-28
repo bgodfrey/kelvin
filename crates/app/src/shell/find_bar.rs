@@ -513,7 +513,7 @@ pub fn view(s: &State, frame: &super::frame::Frame) -> Option<El> {
         .grow(1.0)
         .min_w(if compact { width - 2.0 * BUTTON } else { 0.0 })
         .placeholder(if sheet { " Find in the schematic" } else { " Find on the board" }, c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| match s.find_bar.as_mut().map(|bar| &mut bar.edit) {
             Some(edit) => edit,
             None => &mut s.palette.spare,
@@ -644,7 +644,7 @@ pub fn view(s: &State, frame: &super::frame::Frame) -> Option<El> {
             .grow(1.0)
             .min_w(120.0)
             .placeholder(" Replace with", c.ink_muted)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(edit_access(|s: &mut State| match s.find_bar.as_mut().map(|bar| &mut bar.replace) {
                 Some(edit) => edit,
                 None => &mut s.palette.spare,

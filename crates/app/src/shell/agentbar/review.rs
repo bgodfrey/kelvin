@@ -11,7 +11,7 @@ use super::super::ghost_diff::{Drc, Ghost};
 use super::super::icons;
 use super::super::keymap::Action;
 use super::super::plugins::Change;
-use super::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use super::menus::card;
 use super::view::{action_button, action_button_if, divider, mark_icon, pill, soft, SEG_H};
 use super::{Menu, toggle_menu, waiting};
@@ -38,7 +38,7 @@ enum Tone {
 
 pub(super) fn kind(s: &State) -> Kind {
     match s.agents.pending.as_ref().map(|pending| &pending.change) {
-        Some(Change::Parked(_)) => Kind::Plugin,
+        Some(Change::Parked(_)) if !s.agent_bar.reviewing() => Kind::Plugin,
         Some(Change::File(..) | Change::Write) => Kind::Operation,
         _ => Kind::Edits,
     }
@@ -235,6 +235,10 @@ fn field_rows(c: &Colors, ghost: &Ghost, at: usize, count: usize) -> Vec<El> {
     out
 }
 
+fn outside(s: &State) -> bool {
+    s.agents.pending.as_ref().is_some_and(|pending| pending.reply.is_some() && s.outside_agent(pending.session))
+}
+
 pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
     let c = &s.theme.c;
     let proposal = s.doc.agent.proposal.as_ref()?;
@@ -295,6 +299,56 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
             .child(body)
             .children(nothing.then(|| text("No preview for this change. The list is what will be written.").font(ty::LABEL).color(c.ink_muted).wrap().px(8.0)))
             .child(text(note(s, count)).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0).py(crate::theme::step::HALF))
+            .children(outside(s).then(|| row().px(8.0).pb(4.0).child(action_button(s, "agent-outside-review", "Review settings for outside agents\u{2026}", Action::ConnectAgentOutside, false, false))))
             .children(stopping.then(|| row().px(8.0).pb(4.0).child(spacer()).child(action_button(s, "agent-stop-run", "Stop agent", Action::StopAgent, false, false)))),
     )
+}
+
+fn moved_part(ghost: &Ghost) -> Option<String> {
+    let [(was, now)] = ghost.moved.as_slice() else { return None };
+    if !now.footprint || !ghost.added.is_empty() || !ghost.removed.is_empty() || !ghost.changed.is_empty() {
+        return None;
+    }
+    let dx = i64::from(now.anchor.x) - i64::from(was.anchor.x);
+    let dy = i64::from(now.anchor.y) - i64::from(was.anchor.y);
+    let direction = match (dx, dy) {
+        (0, 1..) => "down",
+        (0, ..=-1) => "up",
+        (1.., 0) => "right",
+        (..=-1, 0) => "left",
+        _ => return None,
+    };
+    let distance = super::super::model::field_length((dx + dy).abs(), super::super::model::Units::Mm);
+    Some(format!("Move {} {distance} mm {direction}", now.label))
+}
+
+pub(super) fn result(s: &State) -> El {
+    use crate::theme::step;
+    use super::tasks;
+    let c = &s.theme.c;
+    let Some(proposal) = &s.doc.agent.proposal else { return el() };
+    if kind(s) == Kind::Operation { return chat_card(s, 360.0); }
+    let stale = stale_words(s);
+    let title = stale.clone().or_else(|| s.agents.ghost.as_ref().and_then(moved_part)).unwrap_or_else(|| proposal.title.clone());
+    let (status, tone) = check(s).unwrap_or_else(|| ("Review changes".into(), Tone::Quiet));
+    let bad = tone == Tone::Bad;
+    let status_line = soft(c, "agent-summary", format!("Show details. {status}")).px(step::S1H).ml(-step::S1H).gap(step::S1H)
+        .child(icon(&icons::CHECKS, 14.0).color(tone_color(c, tone)))
+        .child(text(&status).font(ty::BODY_MEDIUM).color(tone_color(c, tone)))
+        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
+        .on_press(|s: &mut State| toggle_menu(s, Menu::Edits));
+    let inspect_label = if tasks::inspecting(s) { "Close design" } else { "Show change" };
+    let inspect = soft(c, "agent-preview", inspect_label).gap(step::S1H).px(step::S2).ml(-step::S2).help(inspect_label)
+        .child(icon(&icons::LAYERS, 16.0).color(c.ink))
+        .child(text(inspect_label).font(ty::BODY_MEDIUM).color(c.ink)).on_press(tasks::inspect);
+    let controls = row().items_center().flex_wrap().gap(step::S2)
+        .child(inspect)
+        .child(spacer())
+        .child(action_button(s, "agent-reject", if stale.is_some() { "Dismiss" } else { "Reject" }, Action::RejectProposal, bad || stale.is_some(), true))
+        .children(stale.is_none().then(|| action_button(s, "agent-accept", "Accept", Action::AcceptProposal, !bad, true)));
+    row().key("bot-proposal").role("region").label("Proposed change")
+        .child(col().min_w(0.0).max_w(472.0).grow(1.0).radius(radius::PANEL).border(1.0, c.edge).padding(step::S4).gap(step::HALF)
+            .child(text(title).font(ty::CONTACT).color(c.ink).wrap_anywhere())
+            .child(row().child(status_line))
+            .child(controls.mt(step::S2)))
 }

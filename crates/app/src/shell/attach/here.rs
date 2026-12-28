@@ -136,7 +136,7 @@ impl State {
         Some(line)
     }
 
-    fn here_line(&self) -> String {
+    pub(in crate::shell) fn here_line(&self) -> String {
         let mut line = match self.ui.view {
             View::Board => "board".to_owned(),
             View::Schematic => {

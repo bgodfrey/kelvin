@@ -46,7 +46,7 @@ pub fn view(s: &State, p: &DestinationDialog, window: [f32; 2]) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(dest_path))
         .on_input_change(|s: &mut State, _| s.destination_set(|p| p.relative = None));
     let kind = if p.destination.destination_type == DestinationType::Folder { PathKind::Folder } else { PathKind::Save };

@@ -198,7 +198,7 @@ pub fn panel(s: &State) -> Option<El> {
         .radius(radius::KEYCAP)
         .fill(c.well)
         .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.gerbview.print.as_mut().expect("the card is open").custom)
         .on_input_key(|s: &mut State, ev, _| match ev.key {
             Key::Enter => {
@@ -214,7 +214,7 @@ pub fn panel(s: &State) -> Option<El> {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(print_output);
     let output_row = col().px(12.0).gap(4.0)
         .child(text("Output file").font(ty::LABEL).color(c.ink_muted))

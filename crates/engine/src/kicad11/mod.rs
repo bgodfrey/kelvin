@@ -1,4 +1,5 @@
 mod bold;
+pub mod length;
 mod merge;
 mod scaled;
 mod untouched;

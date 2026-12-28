@@ -166,6 +166,28 @@ impl World {
         }
     }
 
+    pub(super) fn cut_path(&mut self, net: usize, path: &[Pt]) {
+        for pair in path.windows(2) {
+            let (at, next) = (pair[0], pair[1]);
+            self.edges.remove(&(at.min(next), at.max(next)));
+            for (cell, toward) in [(at, sub(next, at)), (next, sub(at, next))] {
+                if let Some(list) = self.wires.get_mut(&cell) {
+                    for (_, mask) in list.iter_mut().filter(|(held, _)| *held == net) {
+                        *mask &= !(1u8 << dir_index(toward));
+                    }
+                    list.retain(|(_, mask)| *mask != 0);
+                    if list.is_empty() {
+                        self.wires.remove(&cell);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn nets_at(&self, at: Pt) -> Vec<usize> {
+        self.wires.get(&at).into_iter().flatten().map(|(net, _)| *net).collect()
+    }
+
     pub(super) fn wire_cells(&self, net: usize) -> Vec<Pt> {
         let mut cells: Vec<Pt> = self.wires.iter().filter(|(_, list)| list.iter().any(|(held, _)| *held == net)).map(|(at, _)| *at).collect();
         cells.sort_unstable();
@@ -174,6 +196,18 @@ impl World {
 
     pub(super) fn mask(&self, at: Pt, net: usize) -> u8 {
         self.wires.get(&at).and_then(|list| list.iter().find(|(held, _)| *held == net)).map_or(0, |(_, mask)| *mask)
+    }
+
+    pub(super) fn solid_at(&self, half: Pt) -> bool {
+        self.blocked.contains(&half)
+    }
+
+    pub(super) fn open_to(&self, at: Pt, net: usize) -> bool {
+        self.wires.get(&at).is_none_or(|list| list.iter().all(|(held, _)| *held == net)) && self.reserved.get(&at).is_none_or(|held| *held == net)
+    }
+
+    pub(super) fn text_fits(&self, rect: Rect, net: usize) -> bool {
+        !buckets(rect).any(|bucket| self.near.get(&bucket).is_some_and(|held| held.iter().any(|held| held.overlaps(rect)))) && rect.cells().all(|cell| self.open_to(cell, net) && !self.pins.contains_key(&cell))
     }
 
     fn has_wire(&self, at: Pt) -> bool {

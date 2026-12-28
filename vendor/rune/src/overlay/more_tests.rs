@@ -42,7 +42,7 @@ fn overlay_input_switch_waits_for_owned_drag_release() {
     }
     let app = AppSpec {
         title: "input switch", size: (100.0, 100.0), min_size: None, init: Vec::new, view,
-        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, hold: None, hold_input: None,
+        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, on_text_menu: None, hold: None, hold_input: None,
     };
     let spec = OverlaySpec::new("input switch", app.size, view).options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
     let (mut overlay, handle) = Overlay::new(spec, Vec::new(), &app);
@@ -71,7 +71,7 @@ fn lost_release_overlay() -> Overlay<Vec<(crate::Phase, bool)>> {
     }
     let app = AppSpec {
         title: "lost release", size: (100.0, 100.0), min_size: None, init: Vec::new, view,
-        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, hold: None, hold_input: None,
+        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, on_text_menu: None, hold: None, hold_input: None,
     };
     let spec = OverlaySpec::new("lost release", app.size, view).options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
     let (mut overlay, _) = Overlay::new(spec, Vec::new(), &app);
@@ -132,7 +132,7 @@ fn drag_out_overlay() -> Overlay<DragOutCount> {
     }
     let app = AppSpec {
         title: "drag out", size: (200.0, 100.0), min_size: None, init: DragOutCount::default, view,
-        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, hold: None, hold_input: None,
+        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, on_text_menu: None, hold: None, hold_input: None,
     };
     let spec = OverlaySpec::new("drag out", app.size, view).options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
     let (mut overlay, _) = Overlay::new(spec, DragOutCount::default(), &app);

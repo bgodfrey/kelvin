@@ -17,7 +17,7 @@ pub fn answer(args: &[String]) -> Option<String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let studio_flag = words.contains(&"--studio");
     let text = match words.as_slice() {
-        ["ax" | "sim", ..]
+        ["ax" | "sim" | "circuit-json", ..]
         | ["sch", "sim" | "diff", ..]
         | ["fab", "check", ..]
         | ["pcb", "fab" | "ibom" | "stitch" | "optimize-tracks" | "autoroute" | "models" | "stackup" | "diff" | "xray", ..] => return None,

@@ -171,6 +171,7 @@ HMkStage ==
     /\ hp' = [hp EXCEPT !.pc = "fill"]
     /\ UNCHANGED <<root, jr, jyoung, prev, dl, wl, bl, ip, rp, ap, g>>
 
+\* bundle.rs fill: the app that unpack_early left in the download folder is moved in, or the image is unpacked; both are one fill of the stage
 HFill ==
     /\ hp.pc = "fill"
     /\ \/ /\ stage' = [stage EXCEPT !.c = "part"] /\ hp' = [hp EXCEPT !.pc = "filled"]

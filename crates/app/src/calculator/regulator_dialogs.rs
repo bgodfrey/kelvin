@@ -40,7 +40,7 @@ fn entry(s: &State, edit: &TextEdit, key: String, width: f32, access: fn(&mut St
         .radius(radius::ROW)
         .border(0.5, c.edge)
         .focus_ring(1.5, 0.0, c.accent)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(move |s: &mut State| access(s))
 }
 

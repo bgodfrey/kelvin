@@ -87,6 +87,8 @@ kelvin.check.withdraw	take back a datasheet finding that turned out wrong	remove
 kelvin.check.findings	list the datasheet check findings and the dismissed ones
 kelvin.check.datasheets	download the datasheets of the chips on the board|check my board before ordering
 kelvin.check.unchecked	say which parts the datasheet check could not look at|list the chips left out of the check with a reason
+kelvin.order.check	is every part in stock for this many boards and what do they cost|stock and price of the whole parts list for an order|is my board ready to order
+kelvin.order.swap	offer a cheaper or available replacement for a part of the order|propose a drop-in alternative for an out of stock part
 kelvin.datasheet	search the text pages and headings of a datasheet PDF|find thermal resistance or pin configuration in the document
 kelvin.sim.schematic	draw a schematic from a SPICE netlist deck cir file|turn a .cir file into a KiCad schematic with models and analysis commands
 kelvin.sim.run	spice simulate the circuit transient AC or DC|measure voltage waveforms while tuning component values

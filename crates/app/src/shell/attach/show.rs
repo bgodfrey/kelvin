@@ -1,5 +1,5 @@
 
-use kelvin_ax::ax::{Framed, MarkDraw, MarkKind, Out, Reply, Syntax, format_of, show_in_window, syntax_of};
+use kelvin_ax::ax::{MarkDraw, MarkKind, Out, Reply, Syntax, format_of, show_in_window, syntax_of};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use rune::{El, Key, KeyEvent, LineCap, Shape, Tx, canvas, el, row, text};
@@ -19,6 +19,7 @@ const HALO: f32 = 2.5;
 const LINE: f32 = 2.5;
 const RING: f32 = 14.0;
 const RING_STEPS: usize = 24;
+const BOX_GAP: f32 = 6.0;
 const TAG_GAP: f32 = 2.0;
 const TAG_EDGE: f32 = 8.0;
 const TAG_HEIGHT: f32 = 20.0;
@@ -53,27 +54,27 @@ impl State {
             return;
         };
         let answer = show_in_window(engine, &mut self.agents.views, args).map(|(framed, out)| {
-            self.point(&framed);
+            self.point(framed.index, framed.frame, framed.drawn.clone());
             reply_value(Reply { text: out.text(&framed, &[]), images: Vec::new() })
         });
         let _ = reply.send(answer);
     }
 
-    fn point(&mut self, framed: &Framed) {
-        if framed.index.is_some() {
+    pub(in crate::shell) fn point(&mut self, sheet: Option<usize>, frame: Box2I, marks: Vec<MarkDraw>) {
+        if sheet.is_some() {
             self.set_view(View::Schematic);
         } else {
             self.set_view(View::Board);
         }
-        if let Some(sheet) = framed.index.filter(|&sheet| self.sheets.as_ref().is_some_and(|sheets| sheets.current != sheet)) {
+        if let Some(sheet) = sheet.filter(|&sheet| self.sheets.as_ref().is_some_and(|sheets| sheets.current != sheet)) {
             self.go_to_sheet(sheet);
         }
-        let (lo, hi) = self.frame_in_canvas(framed.frame);
+        let (lo, hi) = self.frame_in_canvas(frame);
         self.zoom_to_area(lo, hi);
-        self.agents.pointing = Some(Pointing { sheet: framed.index, marks: framed.drawn.clone() });
+        self.agents.pointing = Some(Pointing { sheet, marks });
     }
 
-    fn frame_in_canvas(&self, frame: Box2I) -> (V2, V2) {
+    pub(super) fn frame_in_canvas(&self, frame: Box2I) -> (V2, V2) {
         let (lo, hi) = (V2::new(frame.left(), frame.top()), V2::new(frame.right(), frame.bottom()));
         if self.ui.view != View::Board {
             return (lo, hi);
@@ -105,7 +106,7 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
     true
 }
 
-fn stroke(shape: Shape, points: &[[f32; 2]], closed: bool, color: rune::Color) -> Shape {
+pub(super) fn stroke(shape: Shape, points: &[[f32; 2]], closed: bool, color: rune::Color) -> Shape {
     let halo = marks::agent_mark_halo();
     shape.stroke_with(points.to_vec(), closed, LINE + 2.0 * HALO, LineCap::Round, halo).stroke_with(points.to_vec(), closed, LINE, LineCap::Round, color)
 }
@@ -119,17 +120,16 @@ fn ring(at: [f32; 2]) -> Vec<[f32; 2]> {
         .collect()
 }
 
-struct Placed {
+pub(super) struct Placed {
     rect: [f32; 4],
 }
 
-fn tag(s: &State, placed: &mut Vec<Placed>, key: String, [anchor_x, anchor_y]: [f32; 2], [away_x, away_y]: [f32; 2], label: &str, color: rune::Color) -> El {
+pub(super) fn tag(s: &State, [width, height]: [f32; 2], placed: &mut Vec<Placed>, key: String, [anchor_x, anchor_y]: [f32; 2], [away_x, away_y]: [f32; 2], label: &str, color: rune::Color) -> El {
     let c = &s.theme.c;
-    let [width, height] = s.canvases[s.ui.view.canvas()].viewport();
     let [_, _, w, h] = rune::memo::layout(&key).unwrap_or([0.0, 0.0, TAG_CHAR * label.chars().count() as f32 + 12.0, TAG_HEIGHT]);
     let (w, h) = (w.max(1.0), h.max(1.0));
-    let x = (anchor_x + away_x - if away_x < 0.0 { w } else { 0.0 }).clamp(TAG_EDGE, (width as f32 - w - TAG_EDGE).max(TAG_EDGE));
-    let mut y = (anchor_y + away_y - if away_y < 0.0 { h } else { 0.0 }).clamp(TAG_EDGE, (height as f32 - h - TAG_EDGE).max(TAG_EDGE));
+    let x = (anchor_x + away_x - if away_x < 0.0 { w } else { 0.0 }).clamp(TAG_EDGE, (width - w - TAG_EDGE).max(TAG_EDGE));
+    let mut y = (anchor_y + away_y - if away_y < 0.0 { h } else { 0.0 }).clamp(TAG_EDGE, (height - h - TAG_EDGE).max(TAG_EDGE));
     for _ in 0..placed.len() {
         let hit = placed.iter().find(|other| x < other.rect[0] + other.rect[2] && x + w > other.rect[0] && y < other.rect[1] + other.rect[3] && y + h > other.rect[1]);
         let Some(hit) = hit else { break };
@@ -152,35 +152,50 @@ pub(in crate::shell) fn overlay(s: &State) -> Vec<El> {
         return Vec::new();
     }
     let board = held.sheet.is_none();
-    let to = |at: V2| if board { to_screen(s, at) } else { screen(s, at) };
+    let viewport = s.canvases[s.ui.view.canvas()].viewport().map(|part| part as f32);
+    let mut out = drawn(s, &held.marks, |at| if board { to_screen(s, at) } else { screen(s, at) }, viewport);
+    out.push(closer(s, held.marks.len()));
+    out
+}
+
+fn edges(area: &Box2I, to: &impl Fn(V2) -> [f32; 2]) -> [f32; 4] {
+    let (lo, hi) = (to(V2::new(area.left(), area.top())), to(V2::new(area.right(), area.bottom())));
+    [lo[0].min(hi[0]), lo[1].min(hi[1]), lo[0].max(hi[0]), lo[1].max(hi[1])]
+}
+
+pub(in crate::shell) fn drawn(s: &State, held: &[MarkDraw], to: impl Fn(V2) -> [f32; 2], room: [f32; 2]) -> Vec<El> {
     let mut shape = Shape::new();
     let mut placed = Vec::new();
     let mut tags = Vec::new();
-    for (k, mark) in held.marks.iter().enumerate() {
+    let boxes: Vec<[f32; 4]> = held.iter().filter_map(|mark| match &mark.kind {
+        MarkKind::Box(area) => Some(edges(area, &to)),
+        _ => None,
+    }).collect();
+    for (k, mark) in held.iter().enumerate() {
         let color = marks::agent_mark(mark.color);
         let key = format!("agent-mark-{k}");
         match &mark.kind {
             MarkKind::At(at) => {
                 let at = to(*at);
                 shape = stroke(shape, &ring(at), true, color);
-                tags.push(tag(s, &mut placed, key, at, [RING + 6.0, -(RING + 6.0)], &mark.label, color));
+                tags.push(tag(s, room, &mut placed, key, at, [RING + 6.0, -(RING + 6.0)], &mark.label, color));
             }
             MarkKind::Line(a, b) => {
                 let (a, b) = (to(*a), to(*b));
                 shape = stroke(shape, &[a, b], false, color);
-                tags.push(tag(s, &mut placed, key, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], [8.0, -8.0], &mark.label, color));
+                tags.push(tag(s, room, &mut placed, key, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], [8.0, -8.0], &mark.label, color));
             }
             MarkKind::Box(area) => {
-                let (lo, hi) = (to(V2::new(area.left(), area.top())), to(V2::new(area.right(), area.bottom())));
-                let (left, right, top, bottom) = (lo[0].min(hi[0]), lo[0].max(hi[0]), lo[1].min(hi[1]), lo[1].max(hi[1]));
+                let [left, top, right, bottom] = edges(area, &to);
                 shape = stroke(shape, &[[left, top], [right, top], [right, bottom], [left, bottom]], true, color);
-                tags.push(tag(s, &mut placed, key, [left, top], [0.0, -(TAG_HEIGHT + 4.0)], &mark.label, color));
+                let near = |y: f32| boxes.iter().any(|&[l, t, r, b]| l < right && r > left && y > t && y < b);
+                let (at, away) = if !near(top - TAG_HEIGHT / 2.0) { ([left, top], [0.0, -BOX_GAP]) } else if !near(bottom + TAG_HEIGHT / 2.0) { ([left, bottom], [0.0, BOX_GAP]) } else { ([left, top], [-BOX_GAP, 0.0]) };
+                tags.push(tag(s, room, &mut placed, key, at, away, &mark.label, color));
             }
         }
     }
     let mut out = vec![canvas(shape).key("agent-marks").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())];
     out.extend(tags);
-    out.push(closer(s, held.marks.len()));
     out
 }
 

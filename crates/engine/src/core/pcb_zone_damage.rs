@@ -23,7 +23,6 @@ use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox_with_pads, track_bbox};
 use crate::pcb::layer::{B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, MARGIN, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
-use crate::pcb::netclass::Param;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::mm_to_iu;
@@ -258,14 +257,15 @@ pub(super) fn damaged_within_reach<'a>(design: &Design, project: Option<&Project
     marked
 }
 
-type FillSettings = ([i32; 7], bool, Vec<(String, Param, Param)>, Option<Value>);
+type FillSettings = ([i32; 7], bool, Vec<(Option<String>, i32, Option<i32>)>, Option<Value>);
 
-fn fill_settings(project: Option<&ProjectFile>, board: &Board) -> FillSettings {
+fn fill_settings(project: Option<&ProjectFile>, board: &Board, names_matter: bool) -> FillSettings {
     let design = BoardDesignSettings::load(project, board);
     let nets = NetSettings::load(project, &board.legacy);
-    let classes = board.nets.iter().map(|net| {
+    let poured: BTreeSet<i32> = board.zones.iter().filter(|zone| holds_pour(zone)).map(|zone| zone.net).collect();
+    let classes = board.nets.iter().enumerate().map(|(number, net)| {
         let class = nets.effective_net_class(net);
-        (class.name(), class.clearance, class.diff_pair_gap)
+        (names_matter.then(|| class.name()), class.clearance.get(), poured.contains(&(number as i32)).then(|| class.diff_pair_gap.get()))
     });
     (
         [design.min_clearance, design.min_conn, design.track_min_width, design.copper_edge_clearance, design.hole_clearance, design.min_resolved_spokes, design.max_error],
@@ -292,9 +292,10 @@ pub(super) fn settings_damage<'a>(design: &Design, project: Option<&ProjectFile>
             _ => {}
         }
     }
+    let names_matter = design.rules_source().text.is_some_and(|rules| rules.to_lowercase().contains("netclass"));
     let changed = rules_were.is_some_and(|were| were.as_deref() != design.rules_source().text)
         || board_was.is_some_and(|was| (was.enabled_layers, was.design.max_error, &was.design.zone_layer_properties) != (board.enabled_layers, board.design.max_error, &board.design.zone_layer_properties))
-        || project_was.is_some_and(|was| fill_settings(Some(was), board) != fill_settings(project, board));
+        || project_was.is_some_and(|was| fill_settings(Some(was), board, names_matter) != fill_settings(project, board, names_matter));
     if !changed {
         return BTreeSet::new();
     }

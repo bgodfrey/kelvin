@@ -147,6 +147,10 @@ impl Engine {
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
+    pub fn write_parts(&mut self, writes: Vec<crate::parts::FileWrite>) -> Result<(), String> {
+        self.write_files(&[crate::design_block::FileOp::Parts(writes)])
+    }
+
     pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {
         use crate::design_block::FileOp;
         let parts = files.iter().any(|op| matches!(op, FileOp::Parts(_)));
@@ -367,6 +371,30 @@ impl Engine {
         }
     }
 
+    pub(super) fn draft_settings(&mut self, draft: &mut Draft, settings: Vec<task_merge::Setting>) -> Result<(), String> {
+        use task_merge::Setting;
+        let mut pickers = Vec::new();
+        for setting in settings {
+            pickers.push(match setting {
+                Setting::Project(file) => {
+                    let project = self.project.as_mut().ok_or("The design has no project file for these settings.")?;
+                    Picker::Project { other: std::mem::replace(&mut project.file, file) }
+                }
+                Setting::Rules(text) => Picker::DrcRules { other: std::mem::replace(&mut self.design.drc_rules, text) },
+                Setting::Distances(kept) => Picker::Distances { other: std::mem::replace(&mut self.design.distances, kept) },
+            });
+        }
+        if pickers.is_empty() {
+            return Ok(());
+        }
+        self.drop_route_tool();
+        self.follow_project(pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })), false);
+        let diff = self.diff(&pickers);
+        self.record(&pickers, &diff);
+        draft.settings_changed(pcb_zone_damage::settings_damage(&self.design, self.project.as_ref().map(|project| &project.file), pickers.iter()), pickers);
+        distances::check(&self.design).map_err(|error| error.to_string())
+    }
+
     pub(super) fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         self.put_back_by(pickers, None)
     }
@@ -422,10 +450,9 @@ impl Engine {
     }
 
     pub(super) fn mark_changed(&mut self, pickers: &[Picker]) {
-        let loaded = |picker: &&Picker| {
-            matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
-        };
-        self.modified.extend(pickers.iter().filter(|picker| !loaded(picker)).filter_map(Picker::doc));
+        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        let footprints = &self.design.library_footprints;
+        self.modified.retain(|doc| !matches!(doc, DocId::Footprint(index) if footprint_edit::library::unchanged(&footprints[*index])));
         if pickers.iter().any(|picker| matches!(picker, Picker::Schematic { .. })) {
             self.modified.insert(DocId::Screen(0));
             let design = &self.design;
@@ -470,6 +497,7 @@ pub(super) fn settle_filled(calls: &[Call], output: &[Value], stale: &mut BTreeS
 }
 
 pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> bool) -> Result<(), BatchError> {
+    let constrained = commit.design().board.as_ref().filter(|(_, board)| board.kicad11.is_some()).map(|(_, board)| board.clone());
     for (index, call) in calls.iter().enumerate() {
         commit.current_call = index;
         if stop() {
@@ -500,7 +528,13 @@ pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> 
         };
         result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
     }
-    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).map_err(|error| {
+    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| {
+        super::distances::check(commit.design())?;
+        if let Some(before) = constrained && let Some((_, after)) = &commit.design().board && !std::sync::Arc::ptr_eq(&before, after) {
+            crate::kicad11::length::validate(&before, after).map_err(CommandError::Refused)?;
+        }
+        Ok(())
+    }).map_err(|error| {
         let index = calls.len().saturating_sub(1);
         BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error }
     })

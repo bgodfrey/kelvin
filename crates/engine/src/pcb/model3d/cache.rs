@@ -78,6 +78,11 @@ impl ModelCache {
         self
     }
 
+    pub fn memory_only(mut self) -> ModelCache {
+        self.cache_dir = None;
+        self
+    }
+
     pub fn with_installed_libraries(mut self) -> ModelCache {
         self.installed_dirs = installed_model_dirs(self.resolver.environment());
         match stock::cache_dir() {
@@ -194,7 +199,7 @@ fn locate_in(resolver: &FilenameResolver, installed_dirs: &[PathBuf], stock_name
 }
 
 fn load(plugins: &mut PluginManager, full: &Path, cache_dir: Option<&Path>) -> Option<S3dModel> {
-    let Some((cache_dir, hash)) = cache_dir.filter(|_| loads_alone(full)).zip(get_hash(full)) else {
+    let Some((cache_dir, hash)) = cache_dir.filter(|_| loads_alone(full)).and_then(|dir| get_hash(full).map(|hash| (dir, hash))) else {
         return load_source(plugins, full);
     };
     let header = cache_header(full, &hash);

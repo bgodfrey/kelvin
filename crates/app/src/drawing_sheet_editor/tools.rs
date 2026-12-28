@@ -8,10 +8,11 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::{DrawingSheet, DsItem, DsItemKind, Xy};
 use kelvin_render::sch::{DsLayers, insert_drawing_sheet_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Shape};
-use rune::{Cursor, Drag, El, Phase, TextEdit, Tx};
+use rune::{Color, Cursor, Drag, El, Phase, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use super::{Action, DRAG_SLOP, SHEET, State, apply, call, editor, engine, rebuild, scene, select};
+use crate::theme::LayerPalette;
 use crate::theme::schematic::to_color4d;
 
 const IU_PER_MM: f64 = 1e4;
@@ -128,7 +129,14 @@ pub fn cursor_overlay(s: &State) -> Option<El> {
         return None;
     }
     let [at_x, at_y] = screen(s, snap(s, s.ui.pointer?));
-    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at_x as f32, at_y as f32], s.theme.c.ink, tool_runs))
+    let color = if s.ui.layer_colors == LayerPalette::Kelvin {
+        s.theme.c.ink
+    } else if super::scene::look(s).background.get_brightness() < 0.5 {
+        Color::WHITE
+    } else {
+        Color::BLACK
+    };
+    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at_x as f32, at_y as f32], color, tool_runs))
 }
 
 pub fn grid_overlay(s: &State) -> Option<El> {

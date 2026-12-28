@@ -7,7 +7,7 @@ use super::super::chrome::{Cut, Weight, button_caps, button_caps_if, surface};
 use super::super::icons;
 use super::super::keymap::Action;
 use super::super::model::AgentMode;
-use super::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use super::{Menu, close, close_menu, glyph, submit, toggle_menu};
 use crate::connect_agents::marks;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -20,13 +20,13 @@ pub(super) const PAD: f32 = 4.0;
 const INPUT_LINES: usize = 5;
 
 pub(super) fn mark_of(like: Option<Like>) -> &'static Icon {
-    like.map_or(&glyphs::SPARKLE, marks::of_like)
+    like.and_then(marks::of_like).unwrap_or(&glyphs::SPARKLE)
 }
 
-pub(super) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
+pub(in crate::shell) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
     let color = match like {
         Some(Like::Claude) => crate::theme::marks::claude_mark(),
-        Some(Like::Codex | Like::Droid | Like::OpenCode) => c.ink,
+        Some(Like::Codex | Like::Droid | Like::OpenCode | Like::Acp) => c.ink,
         None => c.ink_muted,
     };
     icon(mark_of(like), size).color(color)
@@ -133,7 +133,7 @@ pub(super) fn send_button(s: &State) -> El {
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let nothing_typed = s.agent_bar.edit.text.is_empty() && !s.agent_bar.edit.has_history();
-    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
+    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::AgentWorkspace | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
     if let Some(action) = passed {
         tx.instant();
         s.run(action);
@@ -142,10 +142,15 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     if s.agent_bar.edit.is_composing() {
         return false;
     }
+    if super::tasks::mention_key(s, ev, tx) { return true; }
     match ev.key {
         Key::Enter if !ev.mods.shift => {
             tx.instant();
-            submit(s);
+            if super::tasks::shown(s) && s.agent_bar.agent().is_none() {
+                super::tasks::logins::open(s);
+            } else {
+                submit(s);
+            }
             true
         }
         Key::Escape => {
@@ -162,6 +167,7 @@ pub(super) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
         tx.return_focus(trigger_key(menu), true);
         return true;
     }
+    if super::tasks::escape(s, tx) { return true; }
     if s.agent_bar.open {
         if !super::chat::shown(s) {
             close(s);
@@ -189,15 +195,21 @@ pub(super) fn input(s: &State) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("the agent", |agent| agent.name.as_str());
-    let field = text_input(&bar.edit, ty::BODY)
+    let bots = super::tasks::shown(s);
+    let hint = if bots && bar.history.active.bot == super::tasks::Bot::Projects && bar.history.active.turns.is_empty() {
+        "Describe your idea in a sentence or two".to_owned()
+    } else if bots {
+        format!("Message {}", bar.history.active.bot.title(bar))
+    } else { "Ask about this design…".to_owned() };
+    let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)
         .key("agent-input")
         .label(format!("Ask {name}"))
-        .placeholder("Ask about this design…", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .placeholder(hint, c.ink_muted)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
-    let field = if bar.docked { field } else { field.autofocus() };
+    let field = if bar.docked || bots { field } else { field.autofocus() };
     col().key("agent-field").grow(1.0).min_w(0.0).min_h(SEG_H).justify_center().child(auto_grow(field, 1, INPUT_LINES))
 }
 
@@ -221,7 +233,7 @@ fn ask_row(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let model = (!compact && s.agent_bar.agent().is_some_and(|agent| agent.like != Like::Droid)).then(|| {
         let choice = s.agent_bar.choice();
-        let name = if choice.model.is_empty() { "Model".to_owned() } else { choice.title(Menu::Model) };
+        let name = if choice.model.is_empty() { "Model".to_owned() } else { choice.model_title() };
         soft(c, "agent-model", format!("Choose model. {name}")).px(crate::theme::step::S1H).gap(crate::theme::step::S1)
             .child(Cut::Tail.text(name).font(ty::LABEL).color(c.ink).max_w(112.0).max_lines(1))
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
@@ -234,7 +246,7 @@ pub(super) fn step_words(s: &State) -> String {
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("The agent", |agent| agent.name.as_str());
     let said = s.doc.agent.session.as_ref().filter(|session| bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()) && session.name == name).map(|session| session.activity.clone()).filter(|words| !words.trim().is_empty());
-    said.or_else(|| bar.conversation.turns.last().and_then(|turn| turn.steps.last().cloned())).unwrap_or_else(|| format!("{name} is reading the design\u{2026}"))
+    said.or_else(|| bar.history.active.turns.last().and_then(|turn| turn.steps.last().cloned())).unwrap_or_else(|| if s.engine.is_none() { format!("{name} is thinking…") } else { format!("{name} is reading the design\u{2026}") })
 }
 
 pub(super) fn elapsed(secs: u32) -> String {
@@ -243,7 +255,7 @@ pub(super) fn elapsed(secs: u32) -> String {
 
 fn working_row(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
-    let started = s.agent_bar.running.as_ref().map_or(s.ui.now, |run| run.started);
+    let started = s.agent_bar.started().unwrap_or(s.ui.now);
     let words = step_words(s);
     row()
         .gap(4.0)
@@ -259,7 +271,7 @@ fn working_row(s: &State, compact: bool) -> El {
 }
 
 fn unfenced(s: &State) -> Option<String> {
-    s.agent_bar.problem.clone().filter(|why| why == super::agents::CODEX_UNFENCED_ON_WINDOWS)
+    s.agent_bar.problem.clone().filter(|why| why == kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS)
 }
 
 pub(super) fn no_agent_words(s: &State) -> String {

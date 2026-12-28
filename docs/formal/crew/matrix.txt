@@ -1,0 +1,11 @@
+# case | overrides of Crew.cfg | what TLC must say
+two-questions   | MaxLog=2 | holds
+one-death       | Bots={"lead","a"} MaxLaunch=3 MaxLog=4 | holds
+one-slot        | MaxLog=2 Slots=1 | holds
+nofence         | MaxLog=2 Break="nofence" | StoppedStaysSilent
+norepeat        | MaxLog=3 Bots={"lead","a"} Break="norepeat" | SaidOnce
+nocircle        | MaxLog=2 Break="nocircle" | NobodySleepsForever
+noroundcall     | MaxLog=2 Break="noroundcall" | NobodySleepsForever
+closeunread     | MaxLog=2 Break="closeunread" | NothingUnreadAtTheEnd
+readearly       | MaxLog=2 Break="readearly" | ReadMeansRead
+openends        | MaxLog=2 Break="openends" | NothingUnreadAtTheEnd

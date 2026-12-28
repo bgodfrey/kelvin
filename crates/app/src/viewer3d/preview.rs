@@ -178,6 +178,10 @@ impl State {
         self.start_preview(lib_id, footprint);
     }
 
+    pub fn start_parts_3d(&mut self, key: &str, footprint: Footprint) {
+        self.start_preview(key, Some(Ok(footprint)));
+    }
+
     pub(crate) fn start_preview(&mut self, key: &str, footprint: Option<Result<Footprint, String>>) {
         let viewer = &mut self.viewer3d;
         viewer.preview.running = None;

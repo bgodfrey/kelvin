@@ -55,6 +55,8 @@ fn parse(args: &[&str]) -> Result<Options, String> {
 
 const NGSPICE_NAMES: &[&str] = if cfg!(target_os = "macos") { &["libngspice.dylib"] } else if cfg!(windows) { &["ngspice.dll"] } else { &["libngspice.so.0", "libngspice.so"] };
 
+const NGSPICE_WINDOWS_RUNTIME: &[&str] = &["sndfile.dll", "samplerate.dll", "vorbisenc.dll", "FLAC.dll", "opus.dll", "mpg123.dll", "libmp3lame.DLL", "vorbis.dll", "ogg.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+
 fn ngspice_files(install: &Path, from: Option<&Path>) -> Option<(PathBuf, Option<PathBuf>)> {
     let own = if cfg!(target_os = "macos") { "lib" } else if cfg!(windows) { "bin" } else { "lib/x86_64-linux-gnu" };
     let system = if cfg!(target_os = "linux") { ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/local/lib", "/usr/lib"].map(PathBuf::from).to_vec() } else { Vec::new() };
@@ -217,6 +219,16 @@ fn stage_unit(options: &Options) -> Result<(), String> {
                 fs::copy(&runtime, bin.join("libgomp.so.1")).map_err(io("copy libgomp"))?;
             }
         }
+        if cfg!(windows) {
+            if let Some(folder) = library.parent() {
+                for name in NGSPICE_WINDOWS_RUNTIME {
+                    let source = folder.join(name);
+                    if source.is_file() {
+                        fs::copy(&source, bin.join(name)).map_err(io("copy ngspice runtime"))?;
+                    }
+                }
+            }
+        }
         println!("ngspice library {} and {} KB of code models", library.display(), bytes / 1000);
     } else {
         println!("ngspice not packaged: no {} in the install folder", NGSPICE_NAMES.join(" or "));
@@ -284,7 +296,7 @@ fn stage_python(install: &Path, bin: &Path) -> Result<(), String> {
     let mut bytes = 0;
     for entry in fs::read_dir(&source).map_err(io("read the KiCad bin folder"))?.flatten() {
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        let wanted = name == "python.exe" || name == "python3.dll" || name.starts_with("python3") && name.ends_with(".dll") || name.starts_with("vcruntime") || name.starts_with("api-ms-win-") || name == "ucrtbase.dll" || name == "zlib1.dll";
+        let wanted = name == "python.exe" || name == "python3.dll" || name.starts_with("python3") && name.ends_with(".dll") || name.starts_with("vcruntime") || name.starts_with("api-ms-win-") || name == "ucrtbase.dll" || name == "zlib1.dll" || name == "z.dll";
         if wanted && entry.path().is_file() {
             bytes += fs::copy(entry.path(), runtime.join(entry.file_name())).map_err(io("copy python"))?;
         }

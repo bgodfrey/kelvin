@@ -241,7 +241,7 @@ impl Draft {
                                 .label("Custom rules")
                                 .no_wrap()
                                 .color(c.ink)
-                                .caret(c.accent, c.accent_wash)
+                                .caret(c.accent, c.text_selection)
                                 .spans(brace_spans(&self.edit.text, self.edit.focus, (c.ink, c.ink.alpha(0.2)), c.error))
                                 .on_edit(|s: &mut State| &mut draft(s).edit)
                                 .on_input_change(|s: &mut State, _| typed(s))

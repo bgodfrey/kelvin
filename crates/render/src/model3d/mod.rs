@@ -5,6 +5,7 @@ pub mod canvas;
 mod circle_texture;
 pub mod create_scene;
 mod extruded;
+pub mod fit;
 pub mod glm;
 pub mod gpu;
 pub mod grid;

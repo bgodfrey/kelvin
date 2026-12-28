@@ -188,8 +188,8 @@ pub fn panel(s: &State, c: &Colors, w: f32, h: f32, step_footer: bool) -> El {
     let f = form(s);
     let k = &s.simulator.as_ref().expect("the simulator is open").kit;
     let kinds = f.new_tab.then(|| {
-        row().gap(4.0).flex_wrap().children(f.types.iter().map(|(kind, label)| {
-            let (pressed, shown) = (kind.clone(), label.split("  ").next().unwrap_or(label).to_owned());
+        row().gap(4.0).flex_wrap().children(f.types.iter().map(|(kind, _)| {
+            let (pressed, shown) = (kind.clone(), super::analysis::plain_name(kind).to_owned());
             pill(c, &format!("an-page-{kind}"), &shown, f.page == *kind, move |s: &mut State| s.simulator_analysis_page(&pressed))
         }))
     });

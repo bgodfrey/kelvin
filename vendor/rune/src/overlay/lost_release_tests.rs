@@ -318,7 +318,7 @@ fn overlay() -> Overlay<u32> {
     }
     let app = AppSpec {
         title: "sequences", size: (1000.0, 100.0), min_size: None, init: || 0, view,
-        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None,
+        scenes: &[], fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: None, on_text_menu: None,
     };
     let spec = OverlaySpec::new("sequences", app.size, view).options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
     let (mut overlay, _) = Overlay::new(spec, 0, &app);

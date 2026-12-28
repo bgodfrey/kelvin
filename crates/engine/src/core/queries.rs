@@ -600,6 +600,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_select::SELECT_NET,
     super::pcb_generators::GENERATORS,
     super::pcb_select::SELECT_SHEET,
+    super::distances::LIST,
     super::pcb_snap::SNAP,
     super::pcb_inspect::STATISTICS,
     super::pcb_inspect::HYPERLYNX,
@@ -652,6 +653,10 @@ pub static QUERIES: &[QueryDef] = &[
     super::design_block::INFO,
     super::design_block::LAYOUT,
     super::parts_library::PART_SEARCH,
+    super::partreel::ONLINE_SEARCH,
+    super::lceda::DEVICE_SEARCH,
+    super::lceda::FOOTPRINT_SEARCH,
+    super::lceda::BLOCK_SEARCH,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

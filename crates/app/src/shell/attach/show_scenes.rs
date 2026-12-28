@@ -49,3 +49,36 @@ pub(in crate::shell) fn dismissed(s: &mut State) {
     part(s);
     s.agents.pointing = None;
 }
+
+fn attached_edit(s: &mut State, args: Value) {
+    s.agents.seat(1, "Claude");
+    let (tx, _answer) = channel();
+    s.agent_call(1, "edit", &args, tx.into());
+}
+
+fn auto_move(s: &mut State, id: &str) {
+    s.ui.outside_review = super::AgentMode::ApplyThenReview;
+    attached_edit(s, json!({ "calls": [{ "command": "item.move", "args": { "ids": [id], "dx": "1mm" } }] }));
+}
+
+pub(in crate::shell) fn cursor(s: &mut State) {
+    s.set_view(View::Board);
+    auto_move(s, "pcb:U1");
+}
+
+pub(in crate::shell) fn cursor_follow(s: &mut State) {
+    cursor(s);
+    s.follow_agent(1);
+}
+
+pub(in crate::shell) fn cursor_sheet(s: &mut State) {
+    s.set_view(View::Board);
+    auto_move(s, "sch:U1");
+    s.follow_agent(1);
+}
+
+pub(in crate::shell) fn outside_proposal(s: &mut State) {
+    s.set_view(View::Board);
+    attached_edit(s, json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "3mm" } }] }));
+    crate::shell::agentbar::scenes::show_edits(s);
+}

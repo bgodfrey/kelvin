@@ -1,6 +1,5 @@
 use kelvin_ax::ax::{Client, Link, Machine, disconnect};
-use rune::{El, col, row, text};
-use rune_kit::Checkbox;
+use kelvin_ax::talk::Talk;
 
 #[cfg(test)]
 use crate::ledger;
@@ -10,10 +9,81 @@ use crate::shell::End;
 use crate::shell::confirm::{self, Dialog, Reply};
 use crate::shell::feedback::Kind;
 use crate::shell::keymap::Action;
-use crate::theme::{step, text as ty};
 
 pub fn on(s: &State) -> bool {
     s.ui.ai && s.tour.is_none()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    Agents,
+    Editor,
+    Off,
+}
+
+impl Use {
+    pub const ALL: [Use; 3] = [Use::Agents, Use::Editor, Use::Off];
+
+    pub fn of(ai: bool, agent_mode: bool) -> Use {
+        match (ai, agent_mode) {
+            (false, _) => Use::Off,
+            (true, true) => Use::Agents,
+            (true, false) => Use::Editor,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Use::Agents => "Agent mode",
+            Use::Editor => "Only in the editor",
+            Use::Off => "No AI",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Use::Agents => "Bots plan, draw, lay out and check boards with you. Kelvin opens with them.",
+            Use::Editor => "A chat beside your board. You ask, it proposes edits.",
+            Use::Off => "No agent bar, no agent commands, no MCP. You can turn it on later in Preferences.",
+        }
+    }
+}
+
+pub fn agent_mode(s: &State) -> bool {
+    on(s) && s.ui.agent_mode
+}
+
+fn save(s: &mut State, values: &[(&str, serde_json::Value)]) -> bool {
+    if crate::dialogs::session_only() {
+        return true;
+    }
+    let Some(dir) = kelvin_engine::project::user_settings_dir() else {
+        s.say(Kind::SaveFailed, "AI setting was not saved", "The settings folder is missing.");
+        return false;
+    };
+    if let Err(error) = crate::ledger::update(&dir, |settings| {
+        for (key, value) in values {
+            settings[*key] = value.clone();
+        }
+    }) {
+        s.say(Kind::SaveFailed, "AI setting was not saved", error);
+        return false;
+    }
+    true
+}
+
+pub fn keep(s: &mut State, agent_mode: bool, talk: Talk) {
+    if save(s, &[("agent_mode", serde_json::json!(if agent_mode { "on" } else { "off" })), ("talk", serde_json::json!(talk))]) {
+        s.ui.agent_mode = agent_mode;
+        s.ui.talk = talk;
+    }
+}
+
+pub fn choose(s: &mut State, wanted: Use) {
+    if wanted != Use::Off {
+        keep(s, wanted == Use::Agents, s.ui.talk);
+    }
+    set(s, wanted != Use::Off);
 }
 
 pub fn visible(s: &State, action: Action) -> bool {
@@ -21,7 +91,8 @@ pub fn visible(s: &State, action: Action) -> bool {
         Action::AgentBar if s.tour_agent_intro() => true,
         Action::AcceptProposal | Action::RejectProposal if s.reviewing_sample() => true,
         Action::TurnAiOn => !on(s) && s.tour.is_none(),
-        Action::TurnAiOff | Action::AgentBar | Action::AgentMode | Action::StopAgent | Action::ConnectAgentOutside | Action::AcceptProposal | Action::RejectProposal => on(s),
+        Action::AgentWorkspace => agent_mode(s),
+        Action::TurnAiOff | Action::AgentBar | Action::AgentMode | Action::StopAgent | Action::FollowAgent | Action::ConnectAgentOutside | Action::AcceptProposal | Action::RejectProposal => on(s),
         _ => true,
     }
 }
@@ -38,17 +109,8 @@ fn stop(s: &mut State) {
 }
 
 pub fn apply(s: &mut State, enabled: bool) -> bool {
-    if !crate::dialogs::session_only() {
-        let Some(dir) = kelvin_engine::project::user_settings_dir() else {
-            s.say(Kind::SaveFailed, "AI setting was not saved", "The settings folder is missing.");
-            return false;
-        };
-        if let Err(error) = crate::ledger::update(&dir, |settings| {
-            settings["ai"] = serde_json::json!(if enabled { "on" } else { "off" });
-        }) {
-            s.say(Kind::SaveFailed, "AI setting was not saved", error);
-            return false;
-        }
+    if !save(s, &[("ai", serde_json::json!(if enabled { "on" } else { "off" }))]) {
+        return false;
     }
     if enabled {
         s.ui.ai = true;
@@ -94,14 +156,6 @@ fn confirm_removal(s: &mut State, machine: Machine, exe: String) {
         }
     }).buttons(&[(Reply::No, "Keep them"), (Reply::Yes, "Remove")], Some(Reply::No)).destructive(Reply::Yes);
     confirm::show(s, dialog);
-}
-
-pub fn switch(s: &State) -> El {
-    let c = &s.theme.c;
-    let busy = s.connect_agents.as_ref().is_some_and(|open| open.agents.busy());
-    let toggle = Checkbox::new(on(s)).disabled(busy).on_toggle(|s: &mut State| { let enable = !on(s); set(s, enable); }).build(&s.theme.kit).key("ai-switch").label("AI agents");
-    col().gap(step::S2).child(row().items_center().gap(step::S2).child(toggle).child(text("AI agents").font(ty::BODY_STRONG).color(c.ink)))
-        .child(text("Off: no agent bar, no agent commands, and Kelvin accepts no connection from an agent.").font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
 pub fn off_scene(s: &mut State) {

@@ -144,7 +144,7 @@ pub fn filter_input(edit: &TextEdit, key: &'static str, label: &'static str, c: 
         .grow(1.0)
         .min_w(0.0)
         .placeholder("Filter", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
 }
 
 pub fn filter_box(tree: &Tree, input: El, c: &Colors) -> El {

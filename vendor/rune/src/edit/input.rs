@@ -297,6 +297,8 @@ impl TextEdit {
                         self.toggle_mark(mark);
                     }
                 }
+                // Nothing selected leaves the clipboard as it was.
+                Some('c' | 'x') if self.selected().is_empty() => {}
                 Some('c') if !self.secure => out.copy = Some(self.selected().to_owned()),
                 Some('x') if !self.secure => {
                     out.copy = Some(self.selected().to_owned());

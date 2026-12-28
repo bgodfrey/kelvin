@@ -335,23 +335,6 @@ pub fn object_rows_height(s: &State) -> f32 {
     shown_settings(s).map(|o| if o.is_some() { space::ROW_H } else { SPACER_H }).sum()
 }
 
-pub fn options_height(s: &State) -> f32 {
-    let open = if s.shown_appearance().options_open { 2.0 * space::ROW_H + 4.0 + CHECK_ROW_H } else { 0.0 };
-    space::ROW_H + open + FOOT_PAD
-}
-
-pub fn options(s: &State) -> El {
-    let c = &s.theme.c;
-    let open = s.shown_appearance().options_open;
-    let header = disclosure(s, "display-options", "Layer Display Options", None, open, |s| {
-        let appearance = s.shown_appearance_mut();
-        appearance.options_open = !appearance.options_open;
-    });
-    col().px(4.0).pt(4.0).pb(4.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-        .child(header)
-        .children(open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))))
-}
-
 pub fn object_rows(s: &State) -> El {
     col().children(shown_settings(s).map(|o| match o {
         Some(o) => object_row(s, o),
@@ -362,8 +345,12 @@ pub fn object_rows(s: &State) -> El {
 const FOOT_PAD: f32 = 8.0;
 const FOOT_ROWS_CLOSED: f32 = 3.0;
 const LIST_ROWS_MIN: f32 = 4.0;
+const LIST_H_MIN: f32 = 96.0;
 
 fn display_options_height(s: &State) -> f32 {
+    if s.ui.view == View::Footprint {
+        return 2.0 * space::ROW_H + 4.0 + CHECK_ROW_H;
+    }
     let new_theme = f32::from(u8::from(s.ui.user_theme.is_none()));
     (4.0 + new_theme) * space::ROW_H + 4.0 + CHECK_ROW_H
 }
@@ -372,23 +359,23 @@ const CHECK_ROW_H: f32 = space::ROW_H + 4.0;
 
 pub fn foot_height(s: &State) -> f32 {
     let rows = |open: bool, count: usize| if open { count as f32 * space::ROW_H } else { 0.0 };
-    let presets = space::ROW_H + rows(s.appearance.presets_open, presets::count(s) + 1);
-    let options = space::ROW_H + if s.appearance.options_open { display_options_height(s) } else { 0.0 };
-    FOOT_PAD + presets + viewports::height(s) + options
+    let presets = space::ROW_H + rows(s.shown_appearance().presets_open, presets::count(s) + 1);
+    let options = space::ROW_H + if s.shown_appearance().options_open { display_options_height(s) } else { 0.0 };
+    FOOT_PAD + presets + if s.ui.view == View::Footprint { 0.0 } else { viewports::height(s) } + options
 }
 
 pub fn split(s: &State, upper: f32) -> (f32, f32) {
     let closed = FOOT_PAD + FOOT_ROWS_CLOSED * space::ROW_H;
     let list_min = space::CONTROL + LIST_ROWS_MIN * space::ROW_H + 4.0;
     let shown = foot_height(s).min((upper - list_min).max(closed));
-    ((upper - shown).max(list_min), shown)
+    ((upper - shown).max(LIST_H_MIN), shown)
 }
 
 pub fn foot(s: &State, cap: f32) -> El {
     let c = &s.theme.c;
-    let presets = disclosure(s, "layer-presets", "Layer Presets", Some(presets::count(s)), s.appearance.presets_open, |s| s.appearance.presets_open = !s.appearance.presets_open);
-    let options = disclosure(s, "display-options", "Layer Display Options", None, s.appearance.options_open, |s| {
-        s.appearance.options_open = !s.appearance.options_open
+    let presets = disclosure(s, "layer-presets", "Layer Presets", Some(presets::count(s)), s.shown_appearance().presets_open, |s| s.shown_appearance_mut().presets_open ^= true);
+    let options = disclosure(s, "display-options", "Layer Display Options", None, s.shown_appearance().options_open, |s| {
+        s.shown_appearance_mut().options_open ^= true
     });
     let body = col()
         .key("layers-foot")
@@ -397,10 +384,10 @@ pub fn foot(s: &State, cap: f32) -> El {
         .pb(4.0)
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(presets)
-        .children(s.appearance.presets_open.then(|| col().key("layer-presets-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(presets::rows(s))))
-        .child(viewports::section(s))
+        .children(s.shown_appearance().presets_open.then(|| col().key("layer-presets-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(presets::rows(s))))
+        .children((s.ui.view != View::Footprint).then(|| viewports::section(s)))
         .child(options)
-        .children(s.appearance.options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))));
+        .children(s.shown_appearance().options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))));
     if foot_height(s) > cap { crate::shell::chrome::scrolled(body.h(cap)) } else { body }
 }
 

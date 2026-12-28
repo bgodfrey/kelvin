@@ -20,7 +20,17 @@ fn execute(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, St
     if args["preview"] != true {
         session.recovery.before_write()?;
     }
-    let reply = codemode::execute(&mut session.plugins, session.engine.as_mut(), args, session.access.level()).map(output)?;
+    let blocked = if args["preview"] == true { None } else { session.hold_crew().err() };
+    let job = session.plugins.job;
+    let level = if blocked.is_some() {
+        session.plugins.job = Some(kelvin_ax::access::Job::Read);
+        kelvin_ax::access::Level::Read
+    } else {
+        session.access.level()
+    };
+    let ran = codemode::execute(&mut session.plugins, session.engine.as_mut(), args, level);
+    session.plugins.job = job;
+    let reply = ran.map(output).map_err(|why| blocked.filter(|_| why.contains("permission denied")).unwrap_or(why))?;
     let Some(project) = session.plugins.imported.take() else { return Ok(reply) };
     let syntax = session.syntax;
     session.open_claimed(Some(project.clone()), || kelvin_ax::ax::open(serde_json::json!({ "path": project }), syntax))?;

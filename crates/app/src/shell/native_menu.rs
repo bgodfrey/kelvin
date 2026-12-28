@@ -125,7 +125,12 @@ fn walk(s: &State, rows: &[Row], path: &mut Vec<String>, out: &mut Vec<MenuItem<
                     .enabled(disabled.is_none())
                     .checked(checked.unwrap_or(false))
                     .keys_first()
-                    .with_action(move |s: &mut State, tx| super::palette::menu::pick(s, &pick, tx));
+                    .with_action(move |s: &mut State, tx| {
+                        if let Pick::Run(target) = &pick {
+                            super::bots::leave_for(s, target);
+                        }
+                        super::palette::menu::pick(s, &pick, tx);
+                    });
                 *next += 1;
                 if let Some(shortcut) = shortcut {
                     item = item.key_equivalent(shortcut);

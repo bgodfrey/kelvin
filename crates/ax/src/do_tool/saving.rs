@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::{Counts, counts};
 
 const DIFFERS_SHOWN: usize = 5;
+pub(super) const ERROR_WORD: &str = "error:";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Held {
@@ -38,7 +39,7 @@ impl Held {
 
     fn why(self) -> &'static str {
         match self {
-            Held::NewError => "an error is new; fix what verify names and save again",
+            Held::NewError => "an error is new; fix what verify names and save again. Accept it only when the person asked for exactly this, and tell them what it breaks",
             Held::Unconnected => "connections are open that are not open in the saved files; route them, or accept them to save a partly routed board",
             Held::Capped => "a rule has more errors than are listed, so a new one cannot be ruled out",
             Held::RulesChanged => "the design rules differ from the saved files",
@@ -62,6 +63,22 @@ impl Held {
 }
 
 pub(super) type Holds = BTreeMap<Held, Vec<String>>;
+
+pub(super) fn accept_words(held: Held, differs: &[String]) -> Vec<String> {
+    match held {
+        Held::NewError => differs
+            .iter()
+            .filter_map(|line| line.split_once(": "))
+            .map(|(rule, _)| if rule == "unconnected_items" { "unconnected".to_owned() } else { format!("{ERROR_WORD}{rule}") })
+            .collect(),
+        _ => held.accept_word().map(str::to_owned).into_iter().collect(),
+    }
+}
+
+pub(super) fn accepted(held: Held, differs: &[String], accept: &[String]) -> bool {
+    let words = accept_words(held, differs);
+    !words.is_empty() && words.iter().all(|word| accept.contains(word))
+}
 
 pub(super) fn only_rules_changed(only_rules: bool, unsaved: &[String]) -> bool {
     only_rules || !unsaved.iter().any(|file| file.ends_with(".kicad_pcb") || file.ends_with(".kicad_sch"))
@@ -98,7 +115,7 @@ pub(super) fn gate_holds(holds: &mut Holds, before: &Value, after: &Value, verdi
 }
 
 pub(super) fn refusal(holds: &Holds, review: Option<&str>, rule_id: Option<&str>) -> Value {
-    let accept: Vec<String> = holds.keys().filter(|held| **held != Held::RulesChanged).filter_map(|held| held.accept_word()).map(|word| format!("\"{word}\"")).collect();
+    let accept: Vec<String> = holds.iter().filter(|(held, _)| **held != Held::RulesChanged).flat_map(|(held, differs)| accept_words(*held, differs)).map(|word| format!("\"{word}\"")).collect();
     let blocks: Vec<Value> = holds
         .iter()
         .map(|(held, differs)| {
@@ -115,7 +132,7 @@ pub(super) fn refusal(holds: &Holds, review: Option<&str>, rule_id: Option<&str>
                     let id = rule_id.unwrap_or("<rule_id>");
                     block["next"] = json!(format!("{review} If every change is intended, send do {{save: true, expected_rules: \"{id}\"{}}}. Do not repeat the edit.", if accept.is_empty() { String::new() } else { format!(", accept: [{}]", accept.join(", ")) }));
                 }
-            } else if held.accept_word().is_some() && !holds.contains_key(&Held::RuleMismatch) && !holds.contains_key(&Held::RulesChanged) {
+            } else if !accept_words(*held, differs).is_empty() && !holds.contains_key(&Held::RuleMismatch) && !holds.contains_key(&Held::RulesChanged) {
                 block["accept"] = json!(format!("do {{save: true, accept: [{}]}}", accept.join(", ")));
             }
             block
@@ -337,13 +354,18 @@ mod tests {
     }
 
     #[test]
-    fn open_connections_save_only_when_accepted_and_never_carry_another_new_error() {
+    fn open_connections_and_new_errors_save_only_when_each_is_accepted_by_name() {
         let mut session = Session { actual: json!([]), open: true, ..Default::default() };
         for (accept, violation, held) in [(json!(["rules"]), false, "unconnected_items: 1 more"), (json!(["rules", "unconnected"]), true, "short: 1 more")] {
             session.violation = violation;
             let refused = run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":accept})).unwrap().text;
             assert!(refused.contains(held) && refused.contains("persisted: false") && session.writes.is_empty(), "{refused}");
         }
+        let both = run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":["rules","error:short"]})).unwrap().text;
+        assert!(both.contains("persisted: false") && session.writes.is_empty(), "{both}");
+        run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":["rules","unconnected","error:short"]})).unwrap();
+        assert_eq!(session.writes, ["save"]);
+        session.writes.clear();
         session.violation = false;
         let saved = run(&mut session, &mut Keys::default(), call, json!({"save":true,"accept":["rules","unconnected"]})).unwrap().text;
         assert_eq!(session.writes, ["save"]);

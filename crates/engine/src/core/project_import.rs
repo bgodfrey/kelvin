@@ -79,7 +79,15 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
             existing(input.to_path_buf()).filter(|file| easyeda::pcb::can_read_board(file)),
             "EasyEDA schematic or board",
         ),
-        SchematicFormat::Altium if is_altium_project(input) => (existing(input.to_path_buf()), altium_project_documents(input).board.and_then(existing), ".PrjPcb"),
+        SchematicFormat::Altium if is_altium_project(input) => {
+            let documents = altium_project_documents(input);
+            let has_sheet = documents.schematics.iter().any(|sheet| Path::new(sheet).is_file());
+            let mut board = documents.board.and_then(existing);
+            if !has_sheet && board.is_none() {
+                board = super::import_any::with_any_case(input, "pcbdoc").and_then(existing);
+            }
+            (has_sheet.then(|| input.to_path_buf()), board, ".PrjPcb")
+        }
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
         SchematicFormat::Easyedapro => {
             let readable = easyedapro::pcb::can_read_board(input);
@@ -103,7 +111,79 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     Ok((schematic, board, properties))
 }
 
+fn zip_archive_input(input: &Path) -> bool {
+    input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+}
+
+fn extract_zip_project(input: &Path) -> Result<(PathBuf, PathBuf), CommandError> {
+    let bytes = fs::read(input).map_err(|_| CommandError::Refused(format!("Cannot read file '{}'.", input.display())))?;
+    let entries = crate::project::zip::entries(&bytes)
+        .map_err(|error| CommandError::Refused(format!("Cannot read ZIP archive '{}': {error}.", input.display())))?;
+    const MAX_ENTRIES: usize = 4096;
+    const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+    let total = entries.iter().map(|entry| entry.size).sum::<u64>();
+    if entries.len() > MAX_ENTRIES || total > MAX_TOTAL_BYTES || entries.iter().any(|entry| entry.size > MAX_ENTRY_BYTES) {
+        return Err(CommandError::Refused(format!(
+            "Refusing to extract '{}': {} entries and {total} bytes is past what a project archive may hold.",
+            input.display(),
+            entries.len()
+        )));
+    }
+    let destination = std::env::temp_dir().join(format!("kelvin-lceda-{}", crate::kiid::Kiid::random()));
+    let mut project = None;
+    for entry in &entries {
+        let Some(parts) = crate::project::pcm::split_archive_entry_name(&entry.name) else {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(CommandError::Refused(format!(
+                "Refusing to extract file '{}': the archive entry points outside of the destination directory.",
+                entry.name
+            )));
+        };
+        let mut target = destination.clone();
+        target.extend(&parts);
+        if entry.is_dir() {
+            let _ = fs::create_dir_all(&target);
+            continue;
+        }
+        let folder = target.parent().unwrap_or(&destination).to_path_buf();
+        let _ = fs::create_dir_all(&folder);
+        let data = match crate::project::zip::read(&bytes, entry) {
+            Ok(data) => data,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&destination);
+                return Err(CommandError::Refused(format!("Cannot read ZIP entry '{}': {error}.", entry.name)));
+            }
+        };
+        if fs::write(&target, data).is_err() {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(CommandError::Refused(format!("Cannot extract file '{}'.", entry.name)));
+        }
+        if project.is_none() && target.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prjpcb")) {
+            project = Some(target);
+        }
+    }
+    match project {
+        Some(project) => Ok((destination, project)),
+        None => {
+            let _ = fs::remove_dir_all(&destination);
+            Err(CommandError::Refused(format!("The archive '{}' has no Altium project file (.PrjPcb).", input.display())))
+        }
+    }
+}
+
 pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
+    if format == SchematicFormat::Altium && zip_archive_input(input) {
+        let (root, project) = extract_zip_project(input)?;
+        let result = import_project_files(format, &project, path, create_folder, sch_id, unmapped, Some(&root));
+        let _ = fs::remove_dir_all(&root);
+        result
+    } else {
+        import_project_files(format, input, path, create_folder, sch_id, unmapped, None)
+    }
+}
+
+fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers, archive: Option<&Path>) -> Result<Value, CommandError> {
     let (schematic_input, board_input, properties) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_dir = project_file.parent().unwrap_or(Path::new(""));
@@ -118,13 +198,16 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     if altium_project {
         let documents = altium_project_documents(input);
         let source_dir = input.parent().unwrap_or(Path::new(""));
-        add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, &mut log)?;
-        add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, &mut log)?;
+        add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, archive, &mut log)?;
+        let renamed = add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, archive, &mut log)?;
         source_libs = source_library_nicknames(&documents.footprint_libraries);
-        schematics = documents.schematics.iter().map(PathBuf::from).collect();
+        source_libs.extend(renamed);
+        source_libs.dedup();
+        schematics = documents.schematics.iter().map(PathBuf::from).filter(|file| file.is_file()).collect();
     }
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
+    let library_notes = if schematic_input.is_none() { std::mem::take(&mut log.lines) } else { Vec::new() };
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, &properties, log)).transpose()?;
     let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.into()))?) } else { None };
     let mut board_failure = None;
@@ -137,7 +220,7 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
         Err(error) => return Err(error),
     };
 
-    let mut log: Vec<String> = Vec::new();
+    let mut log = library_notes;
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));
     log.extend(board.iter().flat_map(|result| result.log.clone()));
     log.extend(board_failure);

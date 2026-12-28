@@ -16,7 +16,7 @@ use super::dock::keeping_still;
 use super::keymap::{Action, action_named};
 use super::{State, View, open};
 
-pub(super) use view::{line, list};
+pub(super) use view::{canvas_ground, line, list};
 
 pub(crate) const RUNNING: &str = env!("CARGO_PKG_VERSION");
 pub(super) const ROW: f32 = 36.0;
@@ -24,7 +24,7 @@ pub(super) const BODY: &str = "whats-new-body";
 const SECTION: &str = "whats_new";
 const SEEN: &str = "seen";
 
-const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml"), include_str!("../../../../../docs/release/whats-new/0.2.4.toml"), include_str!("../../../../../docs/release/whats-new/0.2.5.toml"), include_str!("../../../../../docs/release/whats-new/0.2.6.toml")];
+const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml"), include_str!("../../../../../docs/release/whats-new/0.2.4.toml"), include_str!("../../../../../docs/release/whats-new/0.2.5.toml"), include_str!("../../../../../docs/release/whats-new/0.2.6.toml"), include_str!("../../../../../docs/release/whats-new/0.2.7.toml"), include_str!("../../../../../docs/release/whats-new/0.2.8.toml")];
 
 #[derive(Debug, Deserialize)]
 pub struct Item {
@@ -213,7 +213,7 @@ impl State {
     }
 
     pub(super) fn whats_new_row(&self) -> f32 {
-        if self.whats_new.takes_a_row() && !self.manager.shown { ROW } else { 0.0 }
+        if self.whats_new.takes_a_row() && !self.manager.shown && self.tutorial_row() == 0.0 { ROW } else { 0.0 }
     }
 }
 

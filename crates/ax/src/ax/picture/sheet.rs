@@ -1,6 +1,7 @@
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::project::{read_drawing_sheet, user_settings_dir};
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
+use kelvin_engine::settings::color4d::Color4d;
 use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene, sheet_nets};
 
 use super::*;
@@ -107,6 +108,10 @@ pub(super) fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs
 }
 
 pub fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
+    sheet_scene_in(engine, index, Vec::new())
+}
+
+pub(super) fn sheet_scene_in(engine: &Engine, index: usize, colors: Vec<(i32, Color4d)>) -> SheetScene {
     let schematic = engine.design().schematic.as_ref().expect("the caller checked the schematic");
     let project = engine.project.as_ref();
     let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
@@ -120,5 +125,6 @@ pub fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
     let _ = eeschema.load_from_file(user_settings_dir().as_deref());
     let mut render = SchRenderSettings::editor(&settings);
     render.default_font = eeschema.values.appearance_default_font.clone();
+    render.layer_colors.extend(colors);
     build_sheet_scene(&context, &render, &settings, &connectivity)
 }

@@ -3,7 +3,9 @@ use std::process::Command;
 
 fn main() {
     drop_the_pdb_of_debug_builds();
+    link_the_windows_icon();
     println!("cargo:rerun-if-changed=../../build/drop_pdb.rs");
+    println!("cargo:rerun-if-changed=../../build/windows_icon.rs");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=KELVIN_BUILD_GUARD");
     // Forced by Windows: the linker gives the main thread 1 MB of stack unless told otherwise,
@@ -26,3 +28,4 @@ fn refuse_under_the_disk_floor() {
 }
 
 include!("../../build/drop_pdb.rs");
+include!("../../build/windows_icon.rs");

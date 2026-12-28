@@ -15,7 +15,7 @@ mod embedded_tests;
 mod from_board;
 mod items;
 mod libraries;
-mod library;
+pub(super) mod library;
 pub mod pad_edit;
 mod embedded;
 mod field_table;

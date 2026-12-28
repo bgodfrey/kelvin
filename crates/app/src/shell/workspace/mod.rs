@@ -91,6 +91,7 @@ fn hand_app(from: &mut State, to: &mut State, viewports: bool) {
     let kept_by_the_window = [Class::Window, Class::Carried];
     from.swap_fields(to, &kept_by_the_window);
     from.ui.swap_fields(&mut to.ui, &kept_by_the_window);
+    from.ui.outside_review = to.ui.outside_review;
     let (leaving, window): (Vec<_>, Vec<_>) = std::mem::take(&mut to.ui.toasts).into_iter().partition(|toast| toast.undo);
     let mut toasts = window;
     for mut toast in std::mem::take(&mut from.ui.toasts) {

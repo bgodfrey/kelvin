@@ -17,12 +17,36 @@ AI is optional. Designing, checking, and exporting a board need no AI, no accoun
 
 ## Turn AI on or off
 
-The first-run screen asks **Use AI in Kelvin?** with two choices: **Use AI agents** and **No AI**. You can change this setting at any time from the command palette:
+The first-run screen asks **Use AI in Kelvin?** with three choices: **Agent mode** (bots plan, draw, lay out and check boards with you, and Kelvin opens with them), **Only in the editor** (a chat beside your board) and **No AI**. With the first two it then asks how much electronics you know, so that bots choose their words and questions to suit you. **Preferences > Common > AI and agents** changes both. You can also switch AI off and on from the command palette:
 
 - **Turn AI off** closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks **Remove Kelvin from your agents too?** and lists their configuration files. Choose **Remove** or **Keep them**.
 - **Turn AI on** restores them.
 
 Kelvin saves your choice. While AI is off, the agent bar, agent commands, and MCP connections to the app are unavailable.
+
+## Agent mode
+
+When AI is on, starting Kelvin without a project opens **Bots** after setup. Write to **Chief** and describe the board in your own words. You can stay in the conversation. **View design** opens the drawing beside it. Press **F9** to work in the editor, then **F9** again to return to the same chat. **Ctrl+J** opens the agent bar in the editor.
+
+**Accounts** lists the agents Kelvin found. Use the menu below your message to pick an account, model and reasoning effort for the next turn. If you run out of credit, you choose whether to switch accounts. **All conversations** opens earlier work. Search also matches messages and drafts.
+
+### Start a board
+
+Set the dimensions, power source, connections, quantity and parts budget in the brief. Add a case if you need one. Choose **Build it** when you agree with the plan. Projects checks the pin connections and part evidence before drawing. It may ask you for a missing part number or a decision that changes the design.
+
+A board can be available to inspect while checks are still open. Read the unresolved points before you rely on it. The package needs verified checks, a fresh review, current supplier quotes and any requested case. Kelvin never places an order for you.
+
+### Work on an open design
+
+Choose a bot or type **@** in the message box. You can continue working while a bot works on its copy. **Review changes** lets you examine the proposal. If you both changed the same object, resolve the overlap before accepting. Undo reverses the accepted changes together. **Second opinion** gives Reviewer a separate look at the proposed work.
+
+Use **+** above the bot list to create a bot. Start from a job description, a copy of another bot or a conversation. Check the requested tools before granting access to an imported bot. Schedules run while Kelvin is open.
+
+### Try a case or a first program
+
+In **Case**, measure the board and check the mounting holes, openings and missing models. The first build asks to download the case tools. You can also check an existing STEP file that uses the board's origin and orientation. A clean part check still leaves plug access, fasteners and print tolerances to verify.
+
+In **Firmware**, choose **Build a startup test** to check an Uno R3 and a single Adafruit BME280 breakout. This first program uses AVR Clang on Linux or macOS. **Save firmware** creates a new folder beside the project with the pin plan, assembly, binary and instructions. It leaves any existing files alone. Read the instructions and check the actual board and port before choosing **Upload to Uno**. The final confirmation replaces the program on that board using AVRDUDE.
 
 ## The agent bar inside Kelvin
 
@@ -108,6 +132,14 @@ Use the mode button on the right of the bar to choose how edits apply:
 - **Auto-apply** ("Apply edits immediately. Keep or undo the whole run at the end."): Edits apply as the agent works, and the run ends with **Keep** (`Ctrl+Shift+Enter`) or **Undo run** (`Ctrl+Shift+Backspace`). **Undo run** reverts every edit made during the run.
 - **Trusted** ("Apply edits and save inside the project without asking. Undo the run any time."): Choose it when you trust the session. Edits apply as in **Auto-apply**, and the agent can also save the project, render with a save, scaffold a plugin, and let a script write files, all inside the project, without a proposal for each step. Writes outside the project folder are refused as in every mode. Version control actions and project-file writes by an attached agent, and runs of Python plugins, still wait for you. The run keeps its **Undo run** button. The mode menu is unavailable while a proposal is waiting for you, while a run is in progress, with AI off, with no agent set up, or with no project open.
 
+### Agents outside Kelvin
+
+An agent that joins an open project with `kelvin mcp --attach` has its own review setting. It does not follow the mode button in the bar. Open **Preferences > Common > Agents outside Kelvin** and choose **Review** (the default), **Auto-apply** or **Trusted**. The choice applies to every project on this computer after you save the preferences. If an agent waits for your approval and you want it to work on its own, change it here. The access level still limits what the agent may do.
+
+### Follow an agent
+
+When an agent changes the design, a cursor with its name appears on the board or sheet it edited, and the changed items are outlined for a moment. Click **Follow** beside the name to keep the agent's latest change in view. Following stops when you move the canvas or change the view. The command palette has the same command: **Follow or stop following the agent**.
+
 ### Access
 
 The access level limits what an agent can do regardless of the review mode. In the mode menu, this appears as **Session access**:
@@ -133,7 +165,7 @@ Kelvin includes an MCP server that works with any MCP client. Kelvin can configu
 
 ### Connect an agent
 
-In Kelvin, open **Preferences > Common > Agents outside Kelvin** (the first-run screen offers the same list). Click **Connect** next to an agent to add a `kelvin` entry to its configuration file, or **Replace** to update an existing entry (the old file is saved as `<file>.bak`). Connect only the agents you use outside Kelvin.
+In Kelvin, open **Preferences > Common > AI and agents** (the first-run screen offers the same list). Click **Connect** next to an agent to add a `kelvin` entry to its configuration file, or **Replace** to update an existing entry (the old file is saved as `<file>.bak`). Connect only the agents you use outside Kelvin.
 
 From a shell, run `kelvin ax setup --print` to see what Kelvin writes, or install the configuration for one client directly:
 

@@ -9,7 +9,7 @@ use super::facts::{BoardFacts, Facts, Gathered, Identity, ProblemFact};
 use super::{Setup, Stage, begin, gather, gh, poll, with};
 use crate::shell::State;
 use crate::shell::agentbar::Home;
-use crate::shell::agentbar::agents::{Agent, Like};
+use kelvin_ax::programs::agents::{Agent, Like};
 use crate::shell::feedback::{DocId, Kind, Problem};
 
 pub(super) const HOME: &str = "/Users/hridyaagrawal";
@@ -268,7 +268,7 @@ fn drafting_starts_claude_without_user_settings_hooks_a_saved_session_or_a_confi
     let work = dir.join("work");
     for (name, like, drafts) in [("claude", Like::Claude, true), ("codex", Like::Codex, true), ("droid", Like::Droid, false), ("opencode", Like::OpenCode, true)] {
         let program = program(&dir, name, "print('x')\n");
-        let agent = Agent { name: like.shown().to_owned(), like, program, env: Vec::new(), configured: false };
+        let agent = Agent { name: like.shown().to_owned(), like, program, args: Vec::new(), env: Vec::new(), configured: false };
         let launch = agent.launch_text("hello", &work, Some(Path::new("/k/kelvin")), vec![("PATH".to_owned(), "/bin".to_owned()), ("KELVIN_ATTACH_TOKEN".to_owned(), "secret".to_owned())]);
         assert_eq!(launch.is_some(), drafts, "{name}");
         let Some(launch) = launch else { continue };
@@ -288,7 +288,7 @@ fn drafting_starts_claude_without_user_settings_hooks_a_saved_session_or_a_confi
             _ => assert!(at("--ephemeral").is_some() && at("--ignore-user-config").is_some() && launch.args.iter().any(|arg| arg == "hooks")),
         }
     }
-    let configured = Agent { name: "Mine".to_owned(), like: Like::Claude, program: dir.join("claude"), env: vec![("ANTHROPIC_BASE_URL".to_owned(), "https://elsewhere.example".to_owned())], configured: true };
+    let configured = Agent { name: "Mine".to_owned(), like: Like::Claude, program: dir.join("claude"), args: Vec::new(), env: vec![("ANTHROPIC_BASE_URL".to_owned(), "https://elsewhere.example".to_owned())], configured: true };
     assert!(configured.launch_text("hello", &work, None, Vec::new()).is_none(), "an agent from agents.json, with its program and variables, never drafts a report");
     std::fs::remove_dir_all(dir).ok();
 }

@@ -83,6 +83,17 @@ impl Health {
     }
 }
 
+pub(super) fn holds(commit: &mut Commit, doc: DocId, draw: impl Fn(&mut Commit) -> Result<Value, CommandError>) -> Result<Value, CommandError> {
+    let before = Health::read(commit, doc)?;
+    commit.trial(|trial| {
+        let report = draw(trial)?;
+        match before.worse(trial, doc)? {
+            Some(why) => Err(CommandError::Refused(why)),
+            None => Ok(report),
+        }
+    })
+}
+
 type Refs = Option<BTreeSet<String>>;
 
 struct Guard<'a, F> {

@@ -20,6 +20,7 @@ const MAX_CONNECTIONS: usize = 16;
 const MAX_UNAUTHENTICATED: usize = 8;
 const OUTDATED: &str = "this MCP client is older than the Kelvin app: it sent no attach token. Use the kelvin binary that ships with this app";
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
+const WINDOW_TIME: Duration = Duration::from_secs(10);
 const BUSY: &str = "a call is already waiting; cancel it first";
 const HELLO_FIELDS: [&str; 4] = ["hello", "token", "run", "level"];
 const CALL_FIELDS: [&str; 2] = ["tool", "args"];
@@ -36,12 +37,14 @@ pub enum Event {
     Connected { session: u64, name: String, run: Option<String> },
     Call(Asked),
     Disconnected { session: u64 },
+    Window { chat: String, args: Value, reply: Sender<Said> },
 }
 
 impl Event {
     pub(crate) fn session(&self) -> u64 {
         match self {
             Event::Connected { session, .. } | Event::Call(Asked { session, .. }) | Event::Disconnected { session } => *session,
+            Event::Window { .. } => 0,
         }
     }
 }
@@ -295,6 +298,7 @@ fn same(given: &[u8], expected: &[u8]) -> bool {
 }
 
 enum Greeting {
+    Window(String),
     Joined(String, Option<String>, Option<Level>),
     Outdated,
     Refused,
@@ -304,7 +308,9 @@ fn greeting(line: &[u8], expected: &str) -> Greeting {
     let Ok(hello) = serde_json::from_slice::<Value>(line) else { return Greeting::Refused };
     let [name, token, run, level] = HELLO_FIELDS.map(|field| hello.get(field));
     let name = name.and_then(Value::as_str);
+    let chat = hello.get("chat").and_then(Value::as_str);
     match (token, name) {
+        (Some(Value::String(token)), _) if chat.is_some() && same(token.as_bytes(), expected.as_bytes()) => Greeting::Window(chat.unwrap_or_default().to_owned()),
         (Some(Value::String(token)), Some(name)) if same(token.as_bytes(), expected.as_bytes()) => match level.and_then(Value::as_str).map(Level::parse).transpose() {
             Ok(level) => Greeting::Joined(name.to_owned(), run.and_then(Value::as_str).map(str::to_owned), level),
             Err(_) => Greeting::Refused,
@@ -326,6 +332,23 @@ fn turn_away(writer: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
 
 fn is_cancel(message: &Value) -> bool {
     message.get(CANCEL_FIELD) == Some(&Value::Bool(true))
+}
+
+fn window(chat: String, reader: &mut BufReader<TcpStream>, writer: &mut TcpStream, send: &Sender<Event>, waker: &Waker) {
+    let Some(args) = read_line(reader, Some(Instant::now() + HANDSHAKE_TIME)).and_then(|line| serde_json::from_slice(&line).ok()) else { return };
+    let (reply, answer) = channel();
+    if send.send(Event::Window { chat, args, reply }).is_err() {
+        return;
+    }
+    waker();
+    let said = match answer.recv_timeout(WINDOW_TIME) {
+        Ok(Ok(value)) => json!({ "ok": value }),
+        Ok(Err(why)) => json!({ "error": why }),
+        Err(_) => json!({ "error": "the window did not answer; go on without it" }),
+    };
+    if let Err(error) = send_line(writer, &said) {
+        eprintln!("kelvin: a bot did not get the window's answer: {error}");
+    }
 }
 
 enum Poll {
@@ -382,6 +405,12 @@ fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Wai
     let mut reader = BufReader::new(stream);
     let Some(line) = read_line(&mut reader, Some(Instant::now() + HANDSHAKE_TIME)) else { return };
     let hello = match greeting(&line, expected) {
+        Greeting::Window(chat) => {
+            if waiting.leave(session) {
+                window(chat, &mut reader, &mut writer, send, waker);
+            }
+            return;
+        }
         Greeting::Joined(name, run, level) => (name, run, level),
         Greeting::Outdated => return turn_away(&mut writer, &mut reader),
         Greeting::Refused => return,

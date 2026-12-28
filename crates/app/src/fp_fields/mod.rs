@@ -125,13 +125,17 @@ impl FpFields {
     }
 }
 
-fn load(s: &State, document: &str, board: Option<&BoardFootprint>) -> Result<Vec<Draft>, String> {
+pub(crate) fn field_table(s: &State, document: &str, board: Option<&BoardFootprint>) -> Result<Value, String> {
     let engine = s.engine.as_ref().ok_or_else(|| "No project is open.".to_owned())?;
-    let answer = match board {
+    match board {
         Some(held) => engine.query("board.footprint_field_table", &json!({ "footprint": held.id })),
         None => engine.query("footprint.field_table", &json!({ "document": document })),
     }
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())
+}
+
+fn load(s: &State, document: &str, board: Option<&BoardFootprint>) -> Result<Vec<Draft>, String> {
+    let answer = field_table(s, document, board)?;
     let text = |field: &Value, key: &str| field[key].as_str().unwrap_or_default().to_owned();
     let number = |field: &Value, key: &str| field[key].as_i64().map(|value| value.to_string()).unwrap_or_default();
     let flag = |field: &Value, key: &str| field[key].as_bool().unwrap_or(false).to_string();

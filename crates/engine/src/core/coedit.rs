@@ -198,6 +198,7 @@ fn key(picker: &Picker) -> Key<'_> {
         Picker::ScreenSettings { index, .. } => Key::Snapshot("page_settings", *index),
         Picker::Project { .. } => Key::Snapshot("project", 0),
         Picker::BoardSettings { .. } => Key::Snapshot("board_structure", 0),
+        Picker::Distances { .. } => Key::Snapshot("distances", 0),
         Picker::DrcRules { .. } => Key::Snapshot("rules", 0),
         Picker::Target { index, .. } => Key::Snapshot("target", *index),
         Picker::PadMaster { .. } => Key::Snapshot("pad_master", 0),

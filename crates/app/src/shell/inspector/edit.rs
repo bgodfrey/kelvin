@@ -86,6 +86,7 @@ impl State {
                 props::screen_items(sheets.screen(schematic), ids, &schematic.hierarchy[sheets.current].path)
             }
             (View::Board, _, _, Some((_, board))) => props::board_items(board, &ids.iter().copied().collect()),
+            (View::Footprint, ..) => self.footprint_editor.board.as_ref().map(|board| props::board_items(board, &ids.iter().copied().collect())).unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -175,6 +176,9 @@ impl State {
     }
 
     fn send(&mut self, tx: Transaction) -> Result<(), String> {
+        if self.footprint_3d_shown() {
+            return Err("Switch to 2D to edit the footprint.".to_owned());
+        }
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);

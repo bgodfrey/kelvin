@@ -115,6 +115,7 @@ pub struct Viewer3d {
     dragging: bool,
     navigation: navigation::Navigation,
     pub scale: f32,
+    case_models: Vec<PathBuf>,
     model_cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
@@ -178,6 +179,7 @@ impl Default for Viewer3d {
             dragging: false,
             navigation: navigation::Navigation::default(),
             scale: 1.0,
+            case_models: Vec::new(),
             model_cache: None,
             cfg: viewer_settings(),
             gizmo: SpheresGizmo::default(),
@@ -237,6 +239,10 @@ fn viewer_settings() -> Eda3dViewerSettings {
 }
 
 fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, parts: Parts, stage: &AtomicU8) -> Result<Built, String> {
+    build_with_case(board, project, cfg, colors, chrome, cache, parts, stage, &[])
+}
+
+fn build_with_case(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, parts: Parts, stage: &AtomicU8, paths: &[PathBuf]) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -271,6 +277,20 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
         }
         None => Vec::new(),
     };
+    if !paths.is_empty() {
+        use kelvin_engine::pcb::footprint::{Footprint, Model3d};
+
+        let z = -f64::from(adapter.footprint_z_pos(false)) / (adapter.biu_to_3d_units * 1e6);
+        let models = paths.iter().map(|path| Model3d {
+            filename: path.to_string_lossy().into_owned(),
+            offset: [0.0, 0.0, z],
+            scale: [1.0; 3],
+            rotation: [0.0; 3],
+            opacity: 0.34,
+            show: true,
+        }).collect();
+        Arc::make_mut(&mut adapter.board).footprints.push(Footprint { models, ..Footprint::default() }.into());
+    }
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&adapter, &scene);
     let stock = if parts.fill_missing && !missing.is_empty() { stock::plan(&board, &cache, stock::stock_footprint_dir().as_deref()) } else { stock::Plan::default() };
@@ -317,6 +337,16 @@ impl Viewer3d {
 
     pub fn stage(&self) -> &'static str {
         self.running.as_ref().map_or("", |running| STAGES[usize::from(running.stage.load(Ordering::Relaxed)).min(STAGES.len() - 1)])
+    }
+
+    pub(crate) fn set_case_models(&mut self, paths: Vec<PathBuf>) {
+        if self.case_models != paths {
+            self.case_models = paths;
+            self.running = None;
+            self.built = None;
+            self.model_cache = None;
+            self.stale = true;
+        }
     }
 
     pub fn board_changed(&mut self) {
@@ -558,8 +588,9 @@ impl State {
         let stage = Arc::new(AtomicU8::new(0));
         let waker = self.waker.clone();
         let reported = stage.clone();
+        let paths = viewer.case_models.clone();
         let work = move || {
-            let _ = send.send(build(board, project, cfg, colors, chrome, &cache, parts, &reported));
+            let _ = send.send(build_with_case(board, project, cfg, colors, chrome, &cache, parts, &reported, &paths));
             if let Some(waker) = waker {
                 waker();
             }

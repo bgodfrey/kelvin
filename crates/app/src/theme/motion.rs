@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rune::{Anim, Curve, Easing, Spring, SpringPair, Transition};
+use rune::{Anim, Beat, Curve, Easing, Spring, SpringPair, Transition};
 
 pub const AT_ONCE: Spring = Spring::NONE;
 pub const FAST: Spring = Spring::new(0.08, 0.0);
@@ -19,6 +19,9 @@ pub const DISABLED_OPACITY: f32 = 0.45;
 pub const FAST_EXIT: f32 = 0.06;
 pub const MODERATE_EXIT: f32 = 0.12;
 pub const HAND_OVER: f32 = 0.32;
+const GONE: f32 = 0.0;
+pub const LAND: &[Beat] = &[Beat::new(0.0).opacity(GONE).scale(0.9), Beat::new(0.18).opacity(1.0).scale(1.0).easing(Easing::EASE_OUT)];
+pub const GLINT_ONCE: &[Beat] = &[Beat::new(0.0).opacity(GONE), Beat::new(0.12).opacity(1.0), Beat::new(1.4).opacity(1.0), Beat::new(2.0).opacity(GONE)];
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
 

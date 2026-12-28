@@ -7,4 +7,4 @@ Exec=AppRun %F
 Icon=dev.kelvin.Kelvin
 Terminal=false
 Categories=Development;Electronics;
-MimeType=application/x-kicad-project;application/x-kicad-pcb;application/x-kicad-schematic;
+MimeType=application/x-kicad-project;application/x-kicad-pcb;application/x-kicad-schematic;application/x-altium-project;application/x-altium-pcb;application/x-altium-schematic;

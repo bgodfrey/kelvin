@@ -106,6 +106,27 @@ fn the_installer_copies_the_verified_archive_into_the_folder_of_its_own_request_
 }
 
 #[test]
+fn an_app_that_was_unpacked_early_is_installed_without_the_archive_and_a_damaged_one_is_unpacked_again_from_it() {
+    for damaged in [false, true] {
+        let fixture = build("early", NEW);
+        let folder = fixture.work.0.join(NEW);
+        let archive = folder.join(unpack::ASSET.unwrap());
+        let hash = trust::hash_of(&archive).unwrap();
+        unpack_early(&folder, &archive, &hash, NEW, &fixture.work.0, like_ditto).unwrap();
+        if damaged {
+            std::fs::write(folder.join("unit").join(EARLY).join("VERSION"), "9.9.8\n").unwrap();
+        } else {
+            std::fs::remove_file(&archive).unwrap();
+        }
+        let txn = fixture.transaction();
+        fixture.fill(&txn).unwrap_or_else(|stop| panic!("damaged {damaged}: {}", stop.reason));
+        assert_eq!(installed_version(&txn.staged()).unwrap(), NEW, "damaged {damaged}");
+        assert_eq!(txn.stage().join("archive").exists(), damaged, "the archive is read only when the early copy cannot be used");
+        let _ = std::fs::remove_dir_all(&fixture.directory);
+    }
+}
+
+#[test]
 fn an_archive_changed_after_the_download_check_a_changed_sums_file_or_an_unreadable_archive_never_unpacks() {
     let fixture = build("fill-changed", NEW);
     let archive = fixture.work.0.join(NEW).join(unpack::ASSET.unwrap());

@@ -31,6 +31,7 @@ from ._maps import NETCODES_MAP, NETNAMES_MAP
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 from ._shape_engine import _EMPTY_BOARD
+from ._table import give_copied_tables_ids_of_their_own
 
 __all__ = [
     "BOARD",
@@ -790,9 +791,10 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return self._drawings()
 
     def Add(self, item, *_mode):
-        copied = getattr(item, "_unplaced_copy", False) or (isinstance(item, items.FOOTPRINT) and getattr(item, "_detached", False))
+        copied = getattr(item, "_unplaced_copy", False) or isinstance(item, items.FOOTPRINT)
         if copied and any(member is not item and member.m_Uuid.AsString() == item.m_Uuid.AsString() for member in self._pool_for(item)):
             item._proto.id.value = str(uuid.uuid4())
+        give_copied_tables_ids_of_their_own(self, item)
         item._board = self
         if getattr(item, "_home", None) is not None or getattr(item, "_unplaced_copy", False):
             item._placed()
@@ -990,6 +992,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
     def _commit_edits(self, created, changed, removed):
         session = self._session
         response = None
+        created = sorted(created, key=lambda item: isinstance(item, items.FOOTPRINT))
         with session.commit():
             created_ids = {id(item) for item in created}
             for item in changed + created:
@@ -1089,6 +1092,20 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._sync_pool("drawings", DRAWING_KINDS)
         self._sync_pool("zones", [KOT.KOT_PCB_ZONE])
         self._sync_pool("groups", [KOT.KOT_PCB_GROUP])
+        self._drop_derived()
+
+    def _refresh_after(self, item):
+        own = self._session.process is not None
+        if not own or not any(footprint is item for footprint in self._cache.get("footprints", ())):
+            self._refresh()
+            return
+        messages = [message for message in map(Session.unpack, item._proto.definition.items) if isinstance(message, items.proto.Pad)]
+        by_id = {message.id.value: message for message in messages}
+        for pad in item._pads:
+            pad._proto.CopyFrom(by_id[pad.m_Uuid.AsString()])
+        self._drop_derived()
+
+    def _drop_derived(self):
         for key in [key for key in self._cache if isinstance(key, tuple) or key in ("net_classes", "arc_centers")]:
             del self._cache[key]
 
@@ -1267,8 +1284,9 @@ def _save_project_files(board, stem):
     layers, forced = board._visible_layers_hex()
     files = board._session.query("board.project_files", stem=os.path.basename(stem), visible_layers=layers, visible_layers_forced=forced, visible_items=board._changed_visible_items(), design_overrides=legacy_project_overrides(board))
     if files is not None:
-        for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
-            _files.write(f"{stem}.{extension}", files[key], newline="")
+        _files.write(f"{stem}.kicad_pro", files["project"], newline="")
+        board._session.query("board.project_written", text=files["project"])
+        _files.write(f"{stem}.kicad_prl", files["local_settings"], newline="")
 
 
 def Refresh():

@@ -630,6 +630,9 @@ impl Gpu {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = backends;
         descriptor.flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+        // Forced by Vulkan-Loader before 1.4.345: naming objects races with instance creation on Linux.
+        #[cfg(target_os = "linux")]
+        descriptor.flags.remove(wgpu::InstanceFlags::DEBUG);
         descriptor.flags.insert(added);
         // An HWND's DXGI swapchain is opaque only; DirectComposition composites alpha on every GPU.
         descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;

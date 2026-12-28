@@ -179,7 +179,7 @@ fn scan(file: &str, source: &str, banned: &[&str], hits: &mut Hits) {
                 let Some(raw) = literal(token) else { continue };
                 let decoded = token.starts_with('"').then(|| serde_json::from_str::<String>(token).ok()).flatten();
                 let value = decoded.as_deref().unwrap_or(raw);
-                if modifiers && value.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| matches!(word, "Ctrl" | "Alt" | "Cmd" | "Option")) {
+                if modifiers && !value.contains("::") && value.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| matches!(word, "Ctrl" | "Alt" | "Cmd" | "Option")) {
                     add("modifier", value);
                 }
                 let pair = pairs

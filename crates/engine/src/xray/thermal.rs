@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
-use crate::pcb::layer::PcbLayerId;
+use crate::pcb::item_bbox::footprint_bbox;
+use crate::pcb::layer::{B_CU, PcbLayerId};
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 
@@ -26,6 +27,10 @@ const KELVIN_AT_ZERO: f64 = 273.15;
 const VERTICAL_FACE: f64 = 1.42;
 const FACE_UP: f64 = 1.32;
 const FACE_DOWN: f64 = 0.59;
+const AIR_W_PER_MK: f64 = 0.02551;
+const AIR_VISCOSITY_M2_PER_S: f64 = 1.562e-5;
+const AIR_PRANDTL: f64 = 0.7296;
+const TURBULENT_REYNOLDS: f64 = 5e5;
 const SETTLED_KELVIN: f64 = 0.01;
 const ROUNDS: usize = 25;
 
@@ -72,6 +77,8 @@ pub struct ThermalResult {
     pub heated_parts: Vec<String>,
     pub cooled_watts: f64,
     pub rounds: usize,
+    pub airflow_m_per_s: f64,
+    pub heatsinks: Vec<String>,
     pub dc: DcResult,
 }
 
@@ -87,6 +94,35 @@ struct Plate {
     per_gap: usize,
     planes: usize,
     lying_flat: bool,
+    forced: f64,
+    sinks: Vec<(usize, f64)>,
+}
+
+fn forced_convection(speed: f64, length_m: f64) -> f64 {
+    let reynolds = speed * length_m / AIR_VISCOSITY_M2_PER_S;
+    let nusselt = if reynolds <= TURBULENT_REYNOLDS { 0.664 * reynolds.sqrt() } else { 0.037 * reynolds.powf(0.8) - 871.0 };
+    nusselt * AIR_PRANDTL.cbrt() * AIR_W_PER_MK / length_m
+}
+
+fn heatsinks(board: &Board, setup: &Setup, grid: &Grid, areas: &[f64], planes: usize) -> Vec<(usize, f64)> {
+    let mut sinks = Vec::new();
+    for thermal in &setup.parts {
+        let Some(resistance) = thermal.heatsink_k_per_w else { continue };
+        let Some(footprint) = board.footprints.iter().find(|footprint| footprint.reference() == thermal.part) else { continue };
+        let Some(bounds) = footprint_bbox(board, footprint, false) else { continue };
+        let inside = |cell: &usize| {
+            let at = grid.centre(*cell);
+            (f64::from(bounds.left())..=f64::from(bounds.right())).contains(&at.x) && (f64::from(bounds.top())..=f64::from(bounds.bottom())).contains(&at.y)
+        };
+        let mut under: Vec<usize> = (0..grid.cells()).filter(inside).collect();
+        if under.is_empty() {
+            under.push(grid.cell_at(footprint.pos.to_v2d()));
+        }
+        let covered: f64 = under.iter().map(|&cell| areas[cell]).sum();
+        let plane = if footprint.layer == B_CU { planes - 1 } else { 0 };
+        sinks.extend(under.into_iter().map(|cell| (plane * grid.cells() + cell, areas[cell] / covered / resistance)));
+    }
+    sinks
 }
 
 const HOT_SHARE: f64 = 0.95;
@@ -231,7 +267,10 @@ fn plate(board: &Board, setup: &Setup, options: &ThermalOptions, dc: &DcResult) 
             barrel(pad.pos, pad.padstack.drill.size.x, 0, layers.len() - 1);
         }
     }
-    Plate { grid, areas, layers, active, sheet, down, span_m: width.min(height) * 1e-9, side_m: (width + height) / 2.0 * 1e-9, per_gap, planes, lying_flat: options.lying_flat }
+    let speed = setup.cooling.airflow_m_per_s;
+    let forced = if speed > 0.0 { forced_convection(speed, width.max(height) * 1e-9) } else { 0.0 };
+    let sinks = heatsinks(board, setup, &grid, &areas, planes);
+    Plate { forced, sinks, grid, areas, layers, active, sheet, down, span_m: width.min(height) * 1e-9, side_m: (width + height) / 2.0 * 1e-9, per_gap, planes, lying_flat: options.lying_flat }
 }
 
 impl Plate {
@@ -244,7 +283,7 @@ impl Plate {
         &mut nodes[start..start + self.grid.cells()]
     }
 
-    fn deposit(&self, network: &Network, dc: &DcResult, parts: &[(String, f64, Vec<PadPlace>)]) -> Vec<f64> {
+    fn deposit(&self, network: &Network, setup: &Setup, dc: &DcResult, parts: &[(String, f64, Vec<PadPlace>)]) -> Vec<f64> {
         let mut heat = vec![0.0; self.planes * self.grid.cells()];
         let depth = |layer: PcbLayerId| self.layers.iter().position(|&other| other == layer).unwrap_or(0);
         for field in &dc.layers {
@@ -260,7 +299,8 @@ impl Plate {
             }
         }
         let links = network.link_places();
-        let series = links.iter().zip(&dc.link_watts).map(|((_, places), (_, watts))| (places, *watts));
+        let stated = |part: &str| setup.parts.iter().any(|thermal| thermal.part == part && thermal.watts.is_some());
+        let series = links.iter().zip(&dc.link_watts).filter(|((part, _), _)| !stated(part)).map(|((_, places), (_, watts))| (places, *watts));
         for (places, watts) in series.chain(parts.iter().map(|(_, watts, places)| (places, *watts))) {
             for place in places {
                 let side = f64::from(place.size.x.min(place.size.y)) / 2.0;
@@ -308,7 +348,8 @@ impl Plate {
             (true, true) => (FACE_UP, self.side_m),
             (true, false) => (FACE_DOWN, self.side_m),
         };
-        factor * (mean / length).powf(0.25)
+        let natural = factor * (mean / length).powf(0.25);
+        (natural.powi(3) + self.forced.powi(3)).cbrt()
     }
 
     fn settle(&self, heat: &[f64], rise: &[f64], ambient_c: f64, first: &mut Option<Cooling>) -> Result<(Vec<f64>, f64), XrayError> {
@@ -317,6 +358,11 @@ impl Plate {
         let mut active = self.active.clone();
         for plane in heat.chunks_exact(cells) {
             active.iter_mut().zip(plane).for_each(|(active, &heat)| *active |= heat > 0.0);
+        }
+        let mut sunk = vec![0.0; self.planes * cells];
+        for &(node, conductance) in &self.sinks {
+            sunk[node] += conductance;
+            active[node % cells] = true;
         }
         let mut size = 0;
         let row_of: Vec<Option<usize>> = std::iter::repeat_n(&active, self.planes)
@@ -355,7 +401,7 @@ impl Plate {
                 if let (Some(down), Some(&Some(below))) = (self.down.get(plane), row_of.get(node + cells)) {
                     join(&mut entries, here, below, down[cell]);
                 }
-                let mut cooling = 0.0;
+                let mut cooling = sunk[node];
                 for (_, convection) in faces.iter().filter(|(face, _)| *face == plane) {
                     cooling += (convection + self.radiation(rise[node], ambient_c)) * self.areas[cell];
                 }
@@ -455,8 +501,8 @@ pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions
             Some(cold) => cold,
             None => network.solve(&at, stop, shapes)?,
         };
-        let parts = if options.part_heat { network.part_heat(&dc) } else { Vec::new() };
-        let heat = plate.deposit(network, &dc, &parts);
+        let parts = network.heat_sources(board, &dc, options.part_heat);
+        let heat = plate.deposit(network, setup, &dc, &parts);
         let (next, cooled) = plate.settle(&heat, &rise, options.ambient_c, &mut first)?;
         let moved = next.iter().zip(&rise).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
         rise = next;
@@ -492,6 +538,8 @@ pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions
             heated_parts: parts.into_iter().map(|(part, _, _)| part).collect(),
             cooled_watts: cooled,
             rounds,
+            airflow_m_per_s: setup.cooling.airflow_m_per_s,
+            heatsinks: setup.parts.iter().filter(|thermal| thermal.heatsink_k_per_w.is_some()).map(|thermal| thermal.part.clone()).collect(),
             dc,
         });
     }

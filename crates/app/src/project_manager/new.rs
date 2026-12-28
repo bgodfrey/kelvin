@@ -298,7 +298,7 @@ pub fn pane(s: &State, height: f32, layer: &mut Vec<El>) -> El {
         .autofocus()
         .grow(1.0)
         .placeholder("Name, for example my-board", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.manager.name)
         .on_input_change(|s: &mut State, _| s.manager.form_error = None)
         .on_input_key(|s: &mut State, ev, _| {
@@ -315,7 +315,7 @@ pub fn pane(s: &State, height: f32, layer: &mut Vec<El>) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.manager.folder);
     let folder_field = path_field(c, "project-folder", folder, &s.manager.folder, PathKind::Folder, folder_path, browse_folder);
     let error = s.manager.form_error.clone().map(|e| text(e).font(ty::LABEL).color(c.error).wrap());

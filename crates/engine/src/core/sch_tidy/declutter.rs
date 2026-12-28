@@ -27,6 +27,7 @@ const KISS: i32 = 1000;
 const NUMBER: i32 = 14_000;
 const CROSS: i32 = 6_350;
 const EDGE: i32 = 100_000;
+const PASSES: usize = 4;
 
 #[derive(Clone, Copy)]
 struct Area(i32, i32, i32, i32);
@@ -60,12 +61,13 @@ enum Owner {
     Note(Kiid),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Scene {
     texts: Vec<(Owner, String, Area)>,
     shapes: Vec<(String, Area)>,
     wires: Vec<(V2, V2)>,
     pins: Vec<V2>,
+    anchors: Vec<(Owner, V2)>,
 }
 
 impl Scene {
@@ -75,7 +77,10 @@ impl Scene {
         for item in &screen.items {
             match item {
                 SchItem::Symbol(symbol) => scene.symbol(design, doc, symbol),
-                SchItem::Label(label) => scene.texts.push((Owner::Label(label.uuid), format!("label {}", label.text.text), label_area(design, label))),
+                SchItem::Label(label) => {
+                    scene.anchors.push((Owner::Label(label.uuid), label.text.pos));
+                    scene.texts.push((Owner::Label(label.uuid), format!("label {}", label.text.text), label_area(design, label)));
+                }
                 SchItem::Text(text) => scene.texts.push((Owner::Note(text.uuid), "a note".to_owned(), Area::boxed(text_bbox(&text.text, &text.text.text)))),
                 SchItem::Line(line) if line.layer == LineLayer::Wire => scene.wires.push((line.start, line.end)),
                 SchItem::NoConnect(flag) => {
@@ -120,7 +125,9 @@ impl Scene {
         let texts = self.texts.iter().filter(|(owner, _, held)| *owner != own && area.spaced().meets(held.spaced())).map(|(_, name, _)| name.as_str());
         let tight = area.inner(TOUCH);
         let shapes = self.shapes.iter().filter(|(_, held)| tight.meets(*held)).map(|(name, _)| name.as_str());
-        let lines = self.wires.iter().filter(|(a, b)| tight.meets(Area::of(*a, *b))).map(|_| "a wire");
+        let named = self.anchors.iter().find(|(owner, _)| *owner == own).map(|(_, at)| *at);
+        let along = |a: V2, b: V2| named.is_some_and(|at| is_point_on_segment(a, b, at) && if area.2 - area.0 > area.3 - area.1 { a.y == b.y } else { a.x == b.x });
+        let lines = self.wires.iter().filter(|(a, b)| tight.meets(Area::of(*a, *b)) && !along(*a, *b)).map(|_| "a wire");
         texts.chain(shapes).chain(lines).collect()
     }
 
@@ -156,8 +163,7 @@ pub fn crowded_texts(design: &Design, doc: DocId) -> Vec<String> {
         for other in scene.hits(*owner, *area) {
             let text = scene.texts.iter().any(|(_, held, _)| held == other);
             if !text || later.contains(other) {
-                let o = scene.texts.iter().map(|(_, n, a)| (n, a)).chain(scene.shapes.iter().map(|(n, a)| (n, a))).find(|(n, a)| n.as_str() == other && area.spaced().meets(a.spaced())).map(|(_, a)| (a.0, a.1, a.2, a.3));
-                found.push(format!("{name} over {other} @ {:?} {o:?}", (area.0, area.1, area.2, area.3)));
+                found.push(format!("{name} over {other}"));
             }
         }
     }
@@ -171,7 +177,7 @@ fn around(centre: V2) -> Vec<V2> {
     moves
 }
 
-fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Option<Field> {
+fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Field {
     let corner = |field: &Field| symbol_field_bbox(symbol, field, text).origin();
     let start = corner(field);
     let probe = |step: V2| {
@@ -183,26 +189,35 @@ fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Option<Fie
     let along = |axis: V2| ((i64::from(by.x) * i64::from(axis.x) + i64::from(by.y) * i64::from(axis.y)) / i64::from(GRID)) as i32;
     let mut next = field.clone();
     next.text.pos += V2::new(along(right), along(down));
-    Some(next)
+    next
 }
 
 fn move_field(commit: &mut Commit, doc: DocId, scene: &Scene, id: Kiid, index: usize) -> Result<bool, CommandError> {
     let design = commit.design();
     let Some(symbol) = design.screen(doc).items.iter().find_map(|item| match item { SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol), _ => None }) else { return Ok(false) };
     let reference = shown_reference(design, doc, symbol);
-    let field = &symbol.fields[index];
-    let text = shown(field, &reference);
-    let now = Area::boxed(symbol_field_bbox(symbol, field, text));
-    let centre = V2::new((now.0 + now.2) / 2 - symbol.position.x, (now.1 + now.3) / 2 - symbol.position.y);
-    let found = around(centre).into_iter().find_map(|target| {
-        let by = target - centre;
-        let next = field_moved(symbol, field, text, by)?;
-        scene.clear(Owner::Field(id, index), Area::boxed(symbol_field_bbox(symbol, &next, text))).then_some(next)
-    });
-    let Some(next) = found else { return Ok(false) };
+    let area = |field: &Field| Area::boxed(symbol_field_bbox(symbol, field, shown(field, &reference)));
+    let visible: Vec<usize> = scene.texts.iter().filter_map(|(owner, ..)| match owner { Owner::Field(held, index) if *held == id => Some(*index), _ => None }).collect();
+    let others = Scene { texts: scene.texts.iter().filter(|(owner, ..)| !matches!(owner, Owner::Field(held, _) if *held == id)).cloned().collect(), ..scene.clone() };
+    let apart = visible.iter().enumerate().all(|(at, &one)| visible[at + 1..].iter().all(|&other| !area(&symbol.fields[one]).spaced().meets(area(&symbol.fields[other]).spaced())));
+    let moved = |scene: &Scene, indices: &[usize]| {
+        let boxes = indices.iter().map(|&index| area(&symbol.fields[index])).reduce(|a, b| Area(a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+        let centre = V2::new((boxes.0 + boxes.2) / 2 - symbol.position.x, (boxes.1 + boxes.3) / 2 - symbol.position.y);
+        around(centre).into_iter().find_map(|target| {
+            indices.iter().map(|&index| {
+                let field = &symbol.fields[index];
+                let next = field_moved(symbol, field, shown(field, &reference), target - centre);
+                scene.clear(Owner::Field(id, index), area(&next)).then_some((index, next))
+            }).collect::<Option<Vec<(usize, Field)>>>()
+        })
+    };
+    let together = if apart && visible.len() > 1 { moved(&others, &visible) } else { None };
+    let Some(found) = together.or_else(|| moved(scene, &[index])) else { return Ok(false) };
     commit.modify(doc, id, |item| {
         if let Item::Sch(SchItem::Symbol(symbol)) = item {
-            symbol.fields[index] = next;
+            for (index, next) in found {
+                symbol.fields[index] = next;
+            }
         }
     })?;
     Ok(true)
@@ -287,7 +302,7 @@ fn move_label(commit: &mut Commit, doc: DocId, scene: &Scene, id: Kiid) -> Resul
             }
         }
     }
-    let Some((path, next)) = stub else { return Ok(false) };
+    let Some((path, next)) = stub else { return if free_end { off_its_stub(commit, doc, scene, label.clone(), &net) } else { Ok(false) } };
     let from = path[0];
     let branches = scene.wires.iter().filter(|&&(a, b)| a == from || b == from).count() + 2 * scene.wires.iter().filter(|&&(a, b)| a != from && b != from && is_point_on_segment(a, b, from)).count() + usize::from(scene.pins.contains(&from));
     commit.replace(doc, id, Item::Sch(SchItem::Label(next)))?;
@@ -301,9 +316,39 @@ fn move_label(commit: &mut Commit, doc: DocId, scene: &Scene, id: Kiid) -> Resul
     Ok(true)
 }
 
+fn off_its_stub(commit: &mut Commit, doc: DocId, scene: &Scene, label: Label, net: &[(V2, V2)]) -> Result<bool, CommandError> {
+    let (id, home) = (label.uuid, label.text.pos);
+    let Some(&(a, b)) = net.iter().find(|&&(a, b)| a == home || b == home) else { return Ok(false) };
+    let root = if a == home { b } else { a };
+    let rest: Vec<(V2, V2)> = net.iter().copied().filter(|&wire| wire != (a, b) && wire != (b, a)).collect();
+    let mut spots: Vec<V2> = rest.iter().flat_map(|&(a, b)| {
+        let length = (b.x - a.x).abs().max((b.y - a.y).abs()) / GRID;
+        let step = V2::new((b.x - a.x).signum() * GRID, (b.y - a.y).signum() * GRID);
+        (0..=length).map(move |count| a + V2::new(step.x * count, step.y * count))
+    }).collect();
+    spots.sort_by_key(|at| (i64::from(at.x - home.x).pow(2) + i64::from(at.y - home.y).pow(2), at.y, at.x));
+    spots.dedup();
+    let foreign = |at: V2| scene.wires.iter().any(|&(a, b)| !net.contains(&(a, b)) && is_point_on_segment(a, b, at));
+    let design = commit.design();
+    let Some(next) = spots.into_iter().filter(|&at| !foreign(at)).flat_map(|at| (0..4).map(move |spin| (at, spin))).map(|(at, spin)| turned_at(design, doc, &label, at, spin)).find(|next| scene.clear(Owner::Label(id), label_area(design, next))) else {
+        return Ok(false);
+    };
+    let plain = rest.iter().filter(|&&(a, b)| a == root || b == root).count() <= 2 && !rest.iter().any(|&(a, b)| a != root && b != root && is_point_on_segment(a, b, root)) && !scene.pins.contains(&root);
+    let gone: Vec<Kiid> = design.screen(doc).items.iter().filter_map(|item| match item {
+        SchItem::Line(line) if line.layer == LineLayer::Wire && [(a, b), (b, a)].contains(&(line.start, line.end)) => Some(line.uuid),
+        SchItem::Junction(junction) if plain && junction.position == root => Some(junction.uuid),
+        _ => None,
+    }).collect();
+    commit.replace(doc, id, Item::Sch(SchItem::Label(next)))?;
+    for item in gone {
+        commit.remove(doc, item)?;
+    }
+    Ok(true)
+}
+
 pub(super) fn declutter(commit: &mut Commit, doc: DocId, mine: &HashSet<Kiid>) -> Result<(), CommandError> {
     let mut scene = Scene::read(commit.design(), doc);
-    for _ in 0..2 {
+    for _ in 0..PASSES {
         let owners: Vec<Owner> = scene.texts.iter().map(|(owner, ..)| *owner).collect();
         for owner in owners {
             let Some(&(_, _, area)) = scene.texts.iter().find(|(held, ..)| *held == owner) else { continue };

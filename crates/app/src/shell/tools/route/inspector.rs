@@ -22,7 +22,7 @@ fn corner_label(mode: &str) -> &'static str {
     }
 }
 
-pub fn inspector(s: &State) -> Option<El> {
+pub fn inspector(s: &State) -> Option<(El, f32)> {
     let Some(Active::Route(r)) = &s.tools.active else { return None };
     if !r.routing {
         return None;
@@ -56,5 +56,6 @@ pub fn inspector(s: &State) -> Option<El> {
         }
         rows.push(Cut::Middle.text(lines.model.clone()).font(ty::MICRO).color(c.ink_muted).h(ROW));
     }
-    Some(col().key("route-inspector").px(crate::theme::step::S3).gap(crate::theme::step::HALF).children(rows))
+    let height = (rows.len() - 1) as f32 * (ROW + crate::theme::step::HALF) + crate::shell::signals::WHILE_ROUTING_H;
+    Some((col().key("route-inspector").px(crate::theme::step::S3).gap(crate::theme::step::HALF).children(rows), height))
 }

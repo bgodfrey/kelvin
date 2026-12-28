@@ -192,7 +192,7 @@ impl Viewer3dGpu {
         }
         if viewer.studio_shown() {
             let studio = gpu.studio.as_mut().expect("made above");
-            let view = View { effects: viewer.effects, camera: &viewer.camera, preset: viewer.look.preset, key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Studio, selection: viewer.selection_color() };
+            let view = View { effects: viewer.effects, camera: &viewer.camera, preset: viewer.display_preset(), key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Studio, selection: viewer.selection_color() };
             let output = gpu.canvas.studio_target(device, size).clone();
             let make = || viewer.studio_instances(built, &highlighted).1;
             let moving = viewer.mouse_is_moving || viewer.moving.is_some();

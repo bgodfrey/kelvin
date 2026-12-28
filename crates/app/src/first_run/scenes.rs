@@ -5,9 +5,11 @@ use kelvin_engine::project::carry_over::{self, Failed, Ledger, Missing, MissingL
 use kelvin_engine::project::library_table::LibraryTableType;
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::settings::settings_manager::Platform;
+use kelvin_ax::talk::Talk;
 
 use super::boards::{self, Thumbs};
 use super::{Failure, FirstRun, Step, sample_agents};
+use crate::ai_switch::Use;
 use crate::connect_agents::Agents;
 use crate::shell::State;
 
@@ -115,7 +117,30 @@ pub fn ai(s: &mut State) {
 pub fn no_ai(s: &mut State) {
     kicad(s);
     at(s, Step::Ai);
-    s.first_run_ai(false);
+    s.first_run_use(Use::Off);
+}
+
+pub fn editor_only(s: &mut State) {
+    ai(s);
+    s.first_run_use(Use::Editor);
+}
+
+fn talking(s: &mut State, level: Talk) {
+    kicad(s);
+    at(s, Step::Talk);
+    s.first_run_talk(level);
+}
+
+pub fn talk_new(s: &mut State) {
+    talking(s, Talk::New);
+}
+
+pub fn talk(s: &mut State) {
+    talking(s, Talk::Some);
+}
+
+pub fn talk_expert(s: &mut State) {
+    talking(s, Talk::Expert);
 }
 
 pub fn board_list(s: &mut State) {

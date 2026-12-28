@@ -4,7 +4,7 @@ use std::time::Duration;
 use kelvin_ax::ax::Out;
 use kelvin_ax::codemode;
 use kelvin_engine::core::Author;
-use kelvin_plugins::{Caller, Failure, Invocation, Mode, Outcome, Progress, Runner, Session};
+use kelvin_plugins::{Caller, Failure, Invocation, Mode, Outcome, Progress, Runner, Scope, Session};
 
 use super::super::attach::owner::Answer;
 use super::super::engine_away::{Preview, Returned};
@@ -12,6 +12,7 @@ use super::super::{State, tools};
 use super::ghost::{Seen, inspect, result_lines};
 use super::params::{Consent, Said};
 use crate::shell::feedback::Kind;
+use crate::shell::order;
 
 const STEP: Duration = Duration::from_micros(1500);
 const AWAY: Duration = Duration::from_millis(5);
@@ -29,6 +30,7 @@ pub(in crate::shell) struct Run {
     pub(super) started: f64,
     cancel: bool,
     stop: Arc<kelvin_plugins::Clock>,
+    orders: bool,
 }
 
 impl Run {
@@ -73,7 +75,11 @@ impl State {
                 }
                 session.started_by_user();
                 let name = plugin.manifest.name;
+                let orders = plugin.manifest.id == "fab-bundle" && plugin.scope == Scope::BuiltIn;
                 self.run_session(session, Origin::User { id: plugin.manifest.id }, name.clone(), name);
+                if let Some(run) = self.native.run.as_mut() {
+                    run.orders = orders;
+                }
             }
             Err(failure) => {
                 let consent = (failure.error == "plugin not trusted").then(|| Consent::of(&plugin)).flatten();
@@ -91,11 +97,11 @@ impl State {
             panel.said = None;
             panel.listing = None;
         }
-        if matches!(origin, Origin::Agent { .. }) && self.doc.agent.mode.applies_at_once() && !self.doc.agent.mode.saves_unasked() {
+        if let Origin::Agent { session: by, .. } = origin && self.mode_of(by).applies_at_once() && !self.mode_of(by).saves_unasked() {
             session.review_file_writes();
         }
         let stop = session.stop_handle();
-        self.native.run = Some(super::Run { session: Some(Box::new(session)), origin, title, author, started: self.ui.now, cancel: false, stop });
+        self.native.run = Some(super::Run { session: Some(Box::new(session)), origin, title, author, started: self.ui.now, cancel: false, stop, orders: false });
         if let Some(wake) = &self.waker {
             wake();
         }
@@ -223,7 +229,11 @@ impl State {
         match run.origin {
             Origin::User { id } => {
                 if let Some(panel) = self.native.panel.as_mut().filter(|panel| panel.id == id) {
-                    panel.said = Some(if run.cancel { Said::cancelled() } else { Said::of(&ran) });
+                    let mut said = if run.cancel { Said::cancelled() } else { Said::of(&ran) };
+                    if run.orders {
+                        said.export = order::export_of(&said.files);
+                    }
+                    panel.said = Some(said);
                 }
                 match parked {
                     Some(parked) => self.propose_parked(parked, seen, run.title, author, 0, None, None, result_lines(&report), report),

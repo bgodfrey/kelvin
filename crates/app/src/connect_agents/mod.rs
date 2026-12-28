@@ -8,11 +8,12 @@ mod tests;
 use kelvin_ax::ax::{Client, Machine, Preview, preview};
 
 use crate::shell::State;
+use crate::shell::model::AgentMode;
 
 pub use agents::{Agents, poll};
 pub use view_agents::view;
 
-pub const TITLE: &str = "Agents outside Kelvin";
+pub const TITLE: &str = "AI and agents";
 
 #[derive(Default)]
 pub struct ConnectAgents {
@@ -39,6 +40,12 @@ impl State {
         let mut agents = Agents::of_this_computer();
         agents.keep_only(&[]);
         self.connect_agents = Some(Box::new(ConnectAgents { agents, ..Default::default() }));
+    }
+
+    pub(crate) fn set_outside_review(&mut self, mode: AgentMode) {
+        if let Some(preferences) = self.preferences.as_mut() {
+            preferences.outside_review = mode;
+        }
     }
 
     fn show_change(&mut self, client: Client) {

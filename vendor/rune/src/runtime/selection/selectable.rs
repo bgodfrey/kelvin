@@ -740,6 +740,7 @@ impl<S: 'static> Runtime<S> {
                     }
                 }
             }),
+            text: true,
             field: None,
         });
         true

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::io_error::IoError;
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::{ABoard6LayerStackup, ALTIUM_NET_UNCONNECTED, AltiumConnectStyle, AltiumPolygonHatchstyle, AltiumRuleKind, AltiumUnit, AltiumVertice, altium_layer_from_name, altium_parse_polygons, altium_versioned_layer, no_props, parsed, read_altium_stackup_from_properties, unique_layer_names};
-use super::props_utils::{read_bool, read_double, read_int, read_kicad_unit, read_string, read_unicode_string};
+use super::props_utils::{Props, read_bool, read_double, read_int, read_kicad_unit, read_string, read_unicode_string};
 use super::Log;
 use crate::geom::vector2d::V2;
 
@@ -44,17 +44,22 @@ impl ABoard6 {
     pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ABoard6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Board6 stream has no properties!")?;
-        let unit = |key: &str| read_kicad_unit(&props, key, "0mil");
+        let board = ABoard6::from_props(&props, log);
+        parsed(reader, "Board6 stream was not parsed correctly!")?;
+        Ok(board)
+    }
+
+    pub fn from_props(props: &Props, log: &mut Log) -> ABoard6 {
+        let unit = |key: &str| read_kicad_unit(props, key, "0mil");
         let origin = V2::new(unit("ORIGINX"), -unit("ORIGINY"));
         let sheetpos = V2::new(unit("SHEETX"), -unit("SHEETY"));
         let sheetsize = V2::new(unit("SHEETWIDTH"), unit("SHEETHEIGHT"));
-        let layercount = read_int(&props, "LAYERSETSCOUNT", 1) + 1;
-        let mut stackup = read_altium_stackup_from_properties(&props, log);
+        let layercount = read_int(props, "LAYERSETSCOUNT", 1) + 1;
+        let mut stackup = read_altium_stackup_from_properties(props, log);
         let layer_names = unique_layer_names(&mut stackup);
         let mut board_vertices = Vec::new();
-        let discarded_vertices = altium_parse_polygons(&props, &mut board_vertices);
-        parsed(reader, "Board6 stream was not parsed correctly!")?;
-        Ok(ABoard6 { origin, sheetpos, sheetsize, layercount, stackup, layer_names, board_vertices, discarded_vertices })
+        let discarded_vertices = altium_parse_polygons(props, &mut board_vertices);
+        ABoard6 { origin, sheetpos, sheetsize, layercount, stackup, layer_names, board_vertices, discarded_vertices }
     }
 }
 
@@ -111,29 +116,33 @@ impl AComponent6 {
     pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<AComponent6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Components6 stream has no props")?;
-        let mut source_unique_id = read_string(&props, "SOURCEUNIQUEID", "");
+        let component = AComponent6::from_props(&props, log);
+        parsed(reader, "Components6 stream was not parsed correctly")?;
+        Ok(component)
+    }
+
+    pub fn from_props(props: &Props, log: &mut Log) -> AComponent6 {
+        let mut source_unique_id = read_string(props, "SOURCEUNIQUEID", "");
         if let Some(rest) = source_unique_id.strip_prefix('\\') {
             source_unique_id = rest.to_string();
         }
-        let component = AComponent6 {
-            layer: altium_layer_from_name(&read_string(&props, "LAYER", ""), log),
-            position: V2::new(read_kicad_unit(&props, "X", "0mil"), -read_kicad_unit(&props, "Y", "0mil")),
-            rotation: read_double(&props, "ROTATION", 0.0),
-            locked: read_bool(&props, "LOCKED", false),
-            nameon: read_bool(&props, "NAMEON", true),
-            commenton: read_bool(&props, "COMMENTON", false),
-            sourcedesignator: read_string(&props, "SOURCEDESIGNATOR", ""),
+        AComponent6 {
+            layer: altium_layer_from_name(&read_string(props, "LAYER", ""), log),
+            position: V2::new(read_kicad_unit(props, "X", "0mil"), -read_kicad_unit(props, "Y", "0mil")),
+            rotation: read_double(props, "ROTATION", 0.0),
+            locked: read_bool(props, "LOCKED", false),
+            nameon: read_bool(props, "NAMEON", true),
+            commenton: read_bool(props, "COMMENTON", false),
+            sourcedesignator: read_string(props, "SOURCEDESIGNATOR", ""),
             source_unique_id,
-            source_hierachical_path: read_string(&props, "SOURCEHIERARCHICALPATH", ""),
-            sourcefootprintlibrary: read_unicode_string(&props, "SOURCEFOOTPRINTLIBRARY", ""),
-            pattern: read_unicode_string(&props, "PATTERN", ""),
-            sourcecomponentlibrary: read_string(&props, "SOURCECOMPONENTLIBRARY", ""),
-            sourcelibreference: read_string(&props, "SOURCELIBREFERENCE", ""),
-            nameautoposition: read_int(&props, "NAMEAUTOPOSITION", 0),
-            commentautoposition: read_int(&props, "COMMENTAUTOPOSITION", 0),
-        };
-        parsed(reader, "Components6 stream was not parsed correctly")?;
-        Ok(component)
+            source_hierachical_path: read_string(props, "SOURCEHIERARCHICALPATH", ""),
+            sourcefootprintlibrary: read_unicode_string(props, "SOURCEFOOTPRINTLIBRARY", ""),
+            pattern: read_unicode_string(props, "PATTERN", ""),
+            sourcecomponentlibrary: read_string(props, "SOURCECOMPONENTLIBRARY", ""),
+            sourcelibreference: read_string(props, "SOURCELIBREFERENCE", ""),
+            nameautoposition: read_int(props, "NAMEAUTOPOSITION", 0),
+            commentautoposition: read_int(props, "COMMENTAUTOPOSITION", 0),
+        }
     }
 }
 
@@ -253,9 +262,13 @@ impl ANet6 {
     pub fn read(reader: &mut AltiumBinaryParser) -> Result<ANet6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Nets6 stream has no properties")?;
-        let net = ANet6 { name: read_string(&props, "NAME", "") };
+        let net = ANet6::from_props(&props);
         parsed(reader, "Nets6 stream was not parsed correctly")?;
         Ok(net)
+    }
+
+    pub fn from_props(props: &Props) -> ANet6 {
+        ANet6 { name: read_string(props, "NAME", "") }
     }
 }
 
@@ -280,9 +293,15 @@ impl APolygon6 {
     pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<APolygon6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Polygons6 stream has no properties")?;
-        let layer_v6 = altium_layer_from_name(&read_string(&props, "LAYER", ""), log);
-        let layer_v7 = altium_layer_from_name(&read_string(&props, "LAYER_V7", ""), log);
-        let hatchstyle = match read_string(&props, "HATCHSTYLE", "").as_str() {
+        let polygon = APolygon6::from_props(&props, log);
+        parsed(reader, "Polygons6 stream was not parsed correctly")?;
+        Ok(polygon)
+    }
+
+    pub fn from_props(props: &Props, log: &mut Log) -> APolygon6 {
+        let layer_v6 = altium_layer_from_name(&read_string(props, "LAYER", ""), log);
+        let layer_v7 = altium_layer_from_name(&read_string(props, "LAYER_V7", ""), log);
+        let hatchstyle = match read_string(props, "HATCHSTYLE", "").as_str() {
             "Solid" => AltiumPolygonHatchstyle::Solid,
             "45Degree" => AltiumPolygonHatchstyle::Degree45,
             "90Degree" => AltiumPolygonHatchstyle::Degree90,
@@ -292,24 +311,22 @@ impl APolygon6 {
             _ => AltiumPolygonHatchstyle::Unknown,
         };
         let mut vertices = Vec::new();
-        let discarded_vertices = altium_parse_polygons(&props, &mut vertices);
-        let polygon = APolygon6 {
+        let discarded_vertices = altium_parse_polygons(props, &mut vertices);
+        APolygon6 {
             layer_v6,
             layer_v7,
             layer: altium_versioned_layer(layer_v6, layer_v7),
-            net: read_int(&props, "NET", i32::from(ALTIUM_NET_UNCONNECTED)) as u16,
-            locked: read_bool(&props, "LOCKED", false),
+            net: read_int(props, "NET", i32::from(ALTIUM_NET_UNCONNECTED)) as u16,
+            locked: read_bool(props, "LOCKED", false),
             hatchstyle,
-            gridsize: read_kicad_unit(&props, "GRIDSIZE", "0mil"),
-            trackwidth: read_kicad_unit(&props, "TRACKWIDTH", "0mil"),
-            minprimlength: read_kicad_unit(&props, "MINPRIMLENGTH", "0mil"),
-            useoctagons: read_bool(&props, "USEOCTAGONS", false),
-            pourindex: read_int(&props, "POURINDEX", 0),
+            gridsize: read_kicad_unit(props, "GRIDSIZE", "0mil"),
+            trackwidth: read_kicad_unit(props, "TRACKWIDTH", "0mil"),
+            minprimlength: read_kicad_unit(props, "MINPRIMLENGTH", "0mil"),
+            useoctagons: read_bool(props, "USEOCTAGONS", false),
+            pourindex: read_int(props, "POURINDEX", 0),
             vertices,
             discarded_vertices,
-        };
-        parsed(reader, "Polygons6 stream was not parsed correctly")?;
-        Ok(polygon)
+        }
     }
 }
 
@@ -375,16 +392,22 @@ impl ARule6 {
         reader.skip(2);
         let props = reader.read_properties();
         no_props(&props, "Rules6 stream has no props")?;
-        let unit = |key: &str, default: &str| read_kicad_unit(&props, key, default);
+        let rule = ARule6::from_props(&props);
+        parsed(reader, "Rules6 stream was not parsed correctly")?;
+        Ok(rule)
+    }
+
+    pub fn from_props(props: &Props) -> ARule6 {
+        let unit = |key: &str, default: &str| read_kicad_unit(props, key, default);
         let mut rule = ARule6 {
-            name: read_string(&props, "NAME", ""),
-            priority: read_int(&props, "PRIORITY", 1),
-            enabled: read_bool(&props, "ENABLED", true),
-            scope1expr: read_string(&props, "SCOPE1EXPRESSION", ""),
-            scope2expr: read_string(&props, "SCOPE2EXPRESSION", ""),
+            name: read_string(props, "NAME", ""),
+            priority: read_int(props, "PRIORITY", 1),
+            enabled: read_bool(props, "ENABLED", true),
+            scope1expr: read_string(props, "SCOPE1EXPRESSION", ""),
+            scope2expr: read_string(props, "SCOPE2EXPRESSION", ""),
             ..ARule6::default()
         };
-        match read_string(&props, "RULEKIND", "").as_str() {
+        match read_string(props, "RULEKIND", "").as_str() {
             "Clearance" => {
                 rule.kind = AltiumRuleKind::Clearance;
                 rule.clearance_gap = unit("GAP", "10mil");
@@ -417,7 +440,7 @@ impl ARule6 {
                 rule.kind = AltiumRuleKind::Width;
                 rule.min_limit = unit("MINLIMIT", "6mil");
                 rule.max_limit = unit("MAXLIMIT", "40mil");
-                rule.preferred_width = unit("PREFEREDWIDTH", &read_string(&props, "PREFERREDWIDTH", "6mil"));
+                rule.preferred_width = unit("PREFEREDWIDTH", &read_string(props, "PREFERREDWIDTH", "6mil"));
             }
             "PasteMaskExpansion" => {
                 rule.kind = AltiumRuleKind::PasteMaskExpansion;
@@ -435,8 +458,8 @@ impl ARule6 {
                 rule.kind = AltiumRuleKind::PolygonConnect;
                 rule.polygonconnect_airgapwidth = unit("AIRGAPWIDTH", "10mil");
                 rule.polygonconnect_reliefconductorwidth = unit("RELIEFCONDUCTORWIDTH", "10mil");
-                rule.polygonconnect_reliefentries = read_int(&props, "RELIEFENTRIES", 4);
-                rule.polygonconnect_style = match read_string(&props, "CONNECTSTYLE", "").as_str() {
+                rule.polygonconnect_reliefentries = read_int(props, "RELIEFENTRIES", 4);
+                rule.polygonconnect_style = match read_string(props, "CONNECTSTYLE", "").as_str() {
                     "Direct" => AltiumConnectStyle::Direct,
                     "Relief" => AltiumConnectStyle::Relief,
                     "NoConnect" => AltiumConnectStyle::None,
@@ -445,8 +468,7 @@ impl ARule6 {
             }
             _ => rule.kind = AltiumRuleKind::Unknown,
         }
-        parsed(reader, "Rules6 stream was not parsed correctly")?;
-        Ok(rule)
+        rule
     }
 }
 

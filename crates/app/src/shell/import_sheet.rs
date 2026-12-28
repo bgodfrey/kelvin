@@ -41,6 +41,9 @@ impl State {
             }
             return;
         };
+        if super::os_open::is_altium(file) {
+            return crate::project_manager::open(self, file, false);
+        }
         if extension.eq_ignore_ascii_case("zip") {
             return part_zip::dropped(self, file);
         }

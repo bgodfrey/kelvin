@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod look;
+mod reply;
 mod save;
 mod sheet;
 #[cfg(test)]
@@ -10,6 +11,7 @@ mod views;
 mod window;
 
 pub(super) use look::Look;
+pub use reply::{ReplyView, reply_view};
 pub use sheet::sheet_scene;
 use sheet::{SheetFrame, render_sheet, sheet_frame};
 use views::{Side, render_3d, render_library};

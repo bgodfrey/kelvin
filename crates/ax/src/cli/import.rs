@@ -89,7 +89,7 @@ fn default_destination(source: &Path) -> PathBuf {
     let source = std::path::absolute(source).unwrap_or_else(|_| source.to_path_buf());
     let name = format!("{}-kicad", source.file_stem().unwrap_or_default().to_string_lossy());
     let folder = source.with_file_name(&name);
-    if source.is_dir() { folder } else { folder.join(source.file_stem().unwrap_or_default()).with_extension("kicad_pro") }
+    if source.is_dir() { folder } else { folder.join(source.file_name().unwrap_or_default()).with_extension("kicad_pro") }
 }
 
 fn run_folder(request: &Request, out: &mut Outcome) {

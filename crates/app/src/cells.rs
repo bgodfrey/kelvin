@@ -40,7 +40,7 @@ pub(crate) fn editor(edit: &TextEdit, key: &'static str, label: &str, invalid: b
         .radius(radius::TIP)
         .fill(c.well)
         .border(1.0, if invalid { c.error } else { c.accent })
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
 }
 
 pub(crate) fn sized(e: El, width: Option<f32>, least: f32) -> El {

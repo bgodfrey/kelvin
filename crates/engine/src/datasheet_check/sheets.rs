@@ -131,6 +131,14 @@ pub fn allow_downloads(project: &Path) -> Result<(), CheckError> {
     write_json(&consent_file(), &allowed)
 }
 
+pub fn forget_downloads(project: &Path) -> Result<(), CheckError> {
+    let mut allowed = read_json::<Vec<String>>(&consent_file());
+    let (key, before) = (consent_key(project), allowed.len());
+    allowed.retain(|known| *known != key);
+    if allowed.len() == before { return Ok(()); }
+    write_json(&consent_file(), &allowed)
+}
+
 fn downloaded(folder: &Path, project: &Path) -> std::collections::BTreeSet<PathBuf> {
     stored(project).into_iter().map(|sheet| folder.join(sheet.file)).collect()
 }

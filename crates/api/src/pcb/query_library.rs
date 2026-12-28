@@ -17,7 +17,7 @@ use prost::Message;
 use serde_json::{json, Value};
 
 use super::query::{hex_bytes, Arguments};
-use crate::board::{pack_drawing, pack_footprint, pack_zone, unpack_footprint, BoardCtx, Nets};
+use crate::board::{adopt_stored_groups, pack_drawing, pack_footprint, pack_zone, unpack_footprint, BoardCtx, Nets};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::utils::KeepClosingPoint;
@@ -70,15 +70,6 @@ fn load(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Value {
     json!({ "footprint": to_hex(&message.encode_to_vec()), "origin": write_footprint(&footprint) })
 }
 
-fn item_ids(footprint: &Footprint) -> Vec<Kiid> {
-    let mut ids: Vec<Kiid> = footprint.fields.iter().map(|field| field.text.uuid).collect();
-    ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
-    ids.extend(footprint.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid));
-    ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
-    ids.extend(footprint.points.iter().map(|point| point.uuid));
-    ids
-}
-
 fn zone_without_identity(ctx: &BoardCtx, footprint: Kiid, zone: &kelvin_engine::pcb::zone::Zone) -> Vec<u8> {
     let mut message = pack_zone(ctx, zone, Some(footprint));
     message.id = None;
@@ -121,27 +112,7 @@ fn restore_what_the_message_cannot_carry(ctx: &BoardCtx, footprint: &mut Footpri
             *model = original.clone();
         }
     }
-    let (own, theirs) = (item_ids(footprint), item_ids(base));
-    if own.len() != theirs.len() {
-        return;
-    }
-    footprint.groups = base
-        .groups
-        .iter()
-        .map(|group| {
-            let mut group = group.clone();
-            group.members = group
-                .members
-                .iter()
-                .filter_map(|member| match theirs.iter().position(|id| id == member) {
-                    Some(at) => Some(own[at]),
-                    None => base.groups.iter().any(|other| other.uuid == *member).then_some(*member),
-                })
-                .collect();
-            group
-        })
-        .filter(|group| !group.members.is_empty())
-        .collect();
+    adopt_stored_groups(footprint, base);
 }
 
 fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {

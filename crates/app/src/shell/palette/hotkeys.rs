@@ -219,7 +219,7 @@ fn filter(s: &State, e: &Editor, layer: &mut Vec<El>) -> El {
         .autofocus()
         .grow(1.0)
         .placeholder("Type filter text", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(filter_of))
         .on_input_change(|s: &mut State, _| {
             if let Some(e) = editor(s) {

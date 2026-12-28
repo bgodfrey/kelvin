@@ -50,7 +50,7 @@ pub const OBJECT_SETTINGS: [Option<ObjectSetting>; 25] = [
     rr("Grid", LAYER_GRID, "Show the (x,y) grid dots", false, true),
 ];
 
-const FOOTPRINT_EDITOR: [i32; 11] = [LAYER_TRACKS, LAYER_VIAS, LAYER_PADS, LAYER_ZONES, LAYER_FILLED_SHAPES, LAYER_DRAW_BITMAPS, LAYER_FP_VALUES, LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_POINTS, LAYER_GRID];
+pub const FOOTPRINT_EDITOR: [i32; 11] = [LAYER_TRACKS, LAYER_VIAS, LAYER_PADS, LAYER_ZONES, LAYER_FILLED_SHAPES, LAYER_DRAW_BITMAPS, LAYER_FP_VALUES, LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_POINTS, LAYER_GRID];
 
 pub fn shown_settings(s: &State) -> impl Iterator<Item = &'static Option<ObjectSetting>> {
     let footprint = s.ui.view == View::Footprint;

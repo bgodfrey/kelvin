@@ -114,6 +114,22 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2
 
 These commands exit with `1` without saving if Kelvin's checks hold the change back (new DRC or ERC errors, changed rules, or pads off their nets). Pass `--force` to save anyway.
 
+## Circuit JSON
+
+```text
+kelvin circuit-json import design.circuit.json --to board.kicad_pcb
+kelvin circuit-json export board.kicad_pcb --to design.circuit.json
+```
+
+[Circuit JSON](https://github.com/tscircuit/circuit-json) is the interchange format of tscircuit. KiCad's files stay Kelvin's own format: these commands convert a copy and never write over an existing file.
+
+Only the board is converted, not the schematic. The two formats do not hold the same things, so each run lists what it left out, which fields it did not carry and what it approximated. Pass `--json` for the full list with the ID of each element. Read it before you rely on the result:
+
+- Design rules, net classes, the stack-up and zone settings are not carried. Run DRC with your own rules after an import.
+- An export keeps the filled copper of a zone, not its outline and fill rules. Fill the zones first.
+- Arc tracks become straight segments. A pad shape that Circuit JSON lacks becomes a polygon, or is listed as not converted.
+- Circuit JSON names copper layers up to `inner8`. Items on further layers are left out and listed.
+
 ## Update Kelvin
 
 `kelvin update [--check] [--install] [--relaunch] [--launch-arg ARG]...` looks for a newer release on GitHub, downloads it, checks its signature and checksum, and unpacks it next to this install.

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-use kelvin_engine::ax::{about_libraries, toon};
+use kelvin_engine::ax::toon;
 use kelvin_engine::core::{Diff, ItemChange, autoroute_digest};
 use serde_json::{Map, Value, json};
 
@@ -206,7 +206,6 @@ fn slim_reviews(value: &mut Value) {
             }
             for key in ["violations", "unconnected", "parity"] {
                 if let Some(Value::Array(rows)) = map.get_mut(key) {
-                    rows.retain(|row| row["severity"] == "error" || !row["rule"].as_str().is_some_and(about_libraries));
                     *rows = rows.iter().map(review_row).collect();
                 }
             }

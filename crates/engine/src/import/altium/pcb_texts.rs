@@ -215,14 +215,19 @@ impl AltiumPcb<'_> {
     pub(super) fn parse_texts6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AText6::read(reader, &self.unicode_strings)?;
-            if elem.component == super::parser_pcb::ALTIUM_COMPONENT_NONE {
-                self.convert_texts6_to_board_item(&elem);
-            } else {
-                let footprint = self.helper_get_footprint(elem.component)?;
-                self.convert_texts6_to_footprint_item(footprint, &elem);
-            }
+            self.apply_text6(&elem)?;
         }
         reader.expect_fully_parsed("Texts6")
+    }
+
+    pub(super) fn apply_text6(&mut self, elem: &AText6) -> Result<(), IoError> {
+        if elem.component == super::parser_pcb::ALTIUM_COMPONENT_NONE {
+            self.convert_texts6_to_board_item(elem);
+        } else {
+            let footprint = self.helper_get_footprint(elem.component)?;
+            self.convert_texts6_to_footprint_item(footprint, elem);
+        }
+        Ok(())
     }
 
     fn convert_texts6_to_board_item(&mut self, elem: &AText6) {

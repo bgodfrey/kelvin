@@ -241,6 +241,7 @@ pub fn local_settings(engine: &mut Engine, appearance: &Appearance, layers: &[La
 
 impl State {
     pub(crate) fn write_view_settings(&mut self) {
+        self.remember_footprint_preset();
         if rune::is_headless() {
             return;
         }

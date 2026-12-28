@@ -149,7 +149,7 @@ impl State {
                 let waker = self.waker.clone();
                 let documents: Vec<(DocId, PathBuf)> = writes.iter().flat_map(|writes| writes.documents().into_iter().zip(writes.files().map(Path::to_path_buf))).collect();
                 let texts: Vec<(TextKind, PathBuf)> = writes.iter().flat_map(LaterWrites::text_files).collect();
-                let later: Vec<PathBuf> = documents.iter().map(|(_, path)| path.clone()).chain(texts.iter().map(|(_, path)| path.clone())).chain(local.iter().map(|(path, _)| path.clone())).collect();
+                let later: Vec<PathBuf> = writes.iter().flat_map(LaterWrites::all_files).map(Path::to_path_buf).chain(local.iter().map(|(path, _)| path.clone())).collect();
                 let journal = self.save_journal_job(&files, writes.iter().flat_map(LaterWrites::all_files).chain(local.iter().map(|(path, _)| path.as_path())));
                 let writing = self.autosave.writer().queue(move || {
                     let mut journal = journal.and_then(|job| job.start());
@@ -175,7 +175,11 @@ impl State {
                         failure = Some(error.to_string());
                     }
                     if failure.is_some() {
-                        noted.pop();
+                        if let Some(failed) = noted.pop()
+                            && let Some((board, sidecar)) = writes.as_ref().and_then(LaterWrites::distance_pair)
+                            && failed == board && noted.last().is_some_and(|file| file == sidecar) {
+                            noted.pop();
+                        }
                     }
                     if let Some(waker) = waker {
                         waker();
@@ -336,6 +340,9 @@ impl State {
             return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
+            return;
+        }
+        if !self.commit_footprint_text() {
             return;
         }
         let symbols = self.ui.view == View::Symbol;

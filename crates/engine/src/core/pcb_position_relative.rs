@@ -130,7 +130,7 @@ fn offset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     translate(commit, &ids, translation)
 }
 
-fn translate(commit: &mut Commit, ids: &[Kiid], translation: V2) -> Result<(), CommandError> {
+pub(super) fn translate(commit: &mut Commit, ids: &[Kiid], translation: V2) -> Result<(), CommandError> {
     let design = commit.design();
     let mut seen = HashSet::new();
     let moved: Vec<Kiid> = ids.iter().map(|&id| pad_owner(design, id).unwrap_or(id)).filter(|&id| seen.insert(id)).collect();

@@ -1,0 +1,8 @@
+version = "0.2.8"
+
+[[item]]
+id = "search-tools"
+title = "Tools moved to Search"
+sentence = "The start screen keeps the links you need to begin. Find Unarchive, Jobsets, Calculator, Image converter and Plugins in Search."
+button = "Open Search"
+action = "kelvin.Shell.palette"

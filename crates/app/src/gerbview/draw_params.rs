@@ -99,7 +99,7 @@ fn field(s: &State, key: &'static str, label: &'static str, unit: &'static str, 
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(move |s: &mut State| pick(s))
         .on_input_key(|s: &mut State, ev, _| match ev.key {
             Key::Enter => {

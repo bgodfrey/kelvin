@@ -17,7 +17,7 @@ pub fn palette_button(s: &State) -> Option<El> {
     }
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let busy = bar.running.is_some();
+    let busy = bar.busy();
     let label = if busy { "Ask an agent. An agent is working" } else { "Ask an agent" };
     Some(
         soft(c, "agent-ask", label)

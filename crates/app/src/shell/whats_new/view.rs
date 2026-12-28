@@ -35,7 +35,7 @@ pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
     Some(strip.pin(Some(frame.sidebar), Some(frame.below_tabs()), Some(frame.inspector), None))
 }
 
-fn canvas_ground(s: &State) -> Color {
+pub(in crate::shell) fn canvas_ground(s: &State) -> Color {
     if s.ui.view == View::Board3d {
         return s.theme.c.ground;
     }

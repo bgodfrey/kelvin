@@ -170,7 +170,7 @@ fn search_box(s: &State, c: &Colors) -> El {
         .single_line()
         .grow(1.0)
         .placeholder("Search templates", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.manager.template_search)
         .on_input_change(|s: &mut State, _| refilter(s));
     row().px(space::ROW_PAD).pt(8.0).child(well(c).grow(1.0).child(input))

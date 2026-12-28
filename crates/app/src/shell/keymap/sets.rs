@@ -38,7 +38,7 @@ pub(super) const ALTIUM: &[Entry] = &[
     ("pcbnew.Control.flipBoard", None, "ctrl+f"),
     ("pcbnew.Control.showLayersManager", None, "l"),
     ("common.Control.show3DViewer", None, "3; mod+alt+3"),
-    ("eeschema.EditorControl.showPcbNew", None, "mod+1"),
+    ("eeschema.EditorControl.showPcbNew", None, "mod+2"),
     ("common.Control.editGrids", None, "ctrl+g"),
     ("common.Control.gridNext", None, "g"),
     ("common.Control.gridPrev", None, "shift+g"),

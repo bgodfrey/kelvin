@@ -122,6 +122,12 @@ impl Engine {
         self.next_revision();
     }
 
+    pub fn renote_project_written_as(&self, text: &str) {
+        if let Some(project) = &self.project {
+            self.disk.renote_holding(&project.path, text);
+        }
+    }
+
     pub fn accept_disk_changes(&self) {
         self.disk.note_known();
     }
@@ -135,7 +141,7 @@ impl Engine {
         let beside = |extension: &str| self.project.as_ref().map(|project| project.path.with_extension(extension)).filter(|file| file.is_file());
         let unread_board = board.is_none().then(|| beside("kicad_pcb")).flatten();
         let unread_sheet = design.schematic.is_none().then(|| beside("kicad_sch")).flatten();
-        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
+        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(super::distances::path(design)).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
     }
 
     pub(crate) fn files_to_write(&self, editor: Editor) -> Vec<PathBuf> {
@@ -148,6 +154,9 @@ impl Engine {
                 _ => design.file(doc).to_path_buf(),
             })
             .collect();
+        if self.modified.contains(&DocId::Board) {
+            files.extend(super::distances::path(design));
+        }
         if self.writes_every_sheet(editor) && let Some(schematic) = &design.schematic {
             files.extend((0..schematic.screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()));
         }
@@ -277,6 +286,17 @@ impl Engine {
                 continue;
             }
             let path = self.design.file(doc).to_path_buf();
+            if doc == DocId::Board && let Some((file, locks)) = self.design.distance_file() {
+                if board_now {
+                    super::distances::save(&path, &self.design.render(doc), &file, &locks, &self.disk)?;
+                } else {
+                    later.distances = Some((file.clone(), locks));
+                    later.writes.push((doc, path.clone(), LaterWrite::Board(self.design.board_snapshot().unwrap())));
+                }
+                written.extend([path, file]);
+                self.modified.remove(&doc);
+                continue;
+            }
             if !board_now && !path.as_os_str().is_empty() {
                 let write = match doc {
                     DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),
@@ -445,6 +465,7 @@ pub enum TextKind {
 
 #[derive(Default)]
 pub struct LaterWrites {
+    distances: Option<(PathBuf, String)>,
     writes: Vec<(DocId, PathBuf, LaterWrite)>,
     texts: Vec<(TextKind, PathBuf, String)>,
     stamps: DiskStamps,
@@ -463,8 +484,14 @@ impl LaterWrites {
         self.texts.iter().map(|(kind, path, _)| (*kind, path.clone())).collect()
     }
 
+    pub fn distance_pair(&self) -> Option<(&Path, &Path)> {
+        let (sidecar, _) = self.distances.as_ref()?;
+        let (_, board, _) = self.writes.iter().find(|(doc, _, _)| *doc == DocId::Board)?;
+        Some((board, sidecar))
+    }
+
     pub fn all_files(&self) -> impl Iterator<Item = &std::path::Path> {
-        self.files().chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
+        self.files().chain(self.distances.iter().map(|(file, _)| file.as_path())).chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
     }
 
     pub fn drop_text(&mut self, path: &std::path::Path) {
@@ -489,6 +516,12 @@ impl LaterWrites {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
+            if matches!(write, LaterWrite::Board(_)) && let Some((file, locks)) = &self.distances {
+                note(file, locks);
+                note(path, &text);
+                super::distances::save(path, &text, file, locks, &self.stamps)?;
+                continue;
+            }
             note(path, &text);
             crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
             self.stamps.note([path.as_path()]);

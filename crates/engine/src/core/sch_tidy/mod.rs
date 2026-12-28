@@ -2,9 +2,13 @@ mod beside;
 mod declutter;
 mod fit;
 mod guard;
+mod hues;
 mod layout;
 mod nets;
+mod sections;
 mod shapes;
+mod sketch;
+mod titles;
 mod world;
 
 pub use self::declutter::crowded_texts;
@@ -13,7 +17,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 
-use crate::drawing_sheet::{PageInfo, PageSizeType};
+use crate::drawing_sheet::{Clock, PageInfo, PageSizeType};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::common::{Color, LineStyle, Stroke};
@@ -22,9 +26,10 @@ use crate::sch::label::Label;
 use crate::sch::screen::SchItem;
 
 use self::declutter::declutter;
-use self::fit::{fit_page, is_new_sheet};
+use self::fit::{centre, fit_page, is_new_sheet};
 use self::layout::Drawing;
 use self::nets::Sheetwork;
+use self::sections::Wanted;
 use self::world::{Pt, Rect};
 use super::{CommandError, Effect};
 use super::args::{ArgDef, ArgKind, Args, schematic_document_for_commit};
@@ -44,11 +49,13 @@ pub(super) const SCHEMATIC_TIDY: CommandDef = CommandDef {
                   not be drawn so are left as they were (kept_as_drawn says which), and the command refuses, \
                   changing nothing, when none could. With refs, only those symbols move and the rest of the sheet stays as it is. When the other \
                   symbols stay, the named ones go to free room near the pins they connect to, inside the drawing frame. \
-                  Texts move below the circuit when the whole sheet is drawn. With refs as an empty list, no part moves: only the labels and texts of the added items are spaced apart.",
+                  Texts move below the circuit when the whole sheet is drawn, and a sheet without texts or drawings of its own ends centred on its page. With refs as an empty list, no part moves: only the labels and texts of the added items are spaced apart.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it; leave it out when the design has one."),
         ArgDef::new("refs", ArgKind::Json, "References of the symbols to arrange, such as [\"U1\", \"C3\"]. Left out: every symbol of the sheet."),
         ArgDef::new("added", ArgKind::Ids, "Ids of items the caller has just added for these symbols. Such labels on other pins may be drawn anew, and such symbols hide their footprint, datasheet and description fields."),
+        ArgDef::new("sections", ArgKind::Json, "For a whole or new sheet: \"auto\", or titled groups in reading order such as [{\"title\": \"3.3 V supply\", \"refs\": [\"U2\", \"C1\"]}]. Each group is drawn in its own titled frame. A group may carry its own drawing in place of refs: at, such as {\"U2\": [0, 0], \"C1\": [-14, 4], \"R1\": [8, 0, 90]}, gives symbol origins in 1.27 mm steps with y down, then degrees counter-clockwise and a mirror axis; wires, such as [[\"C1.1\", [-14, -2], \"U2.3\"]], gives paths. What it leaves out is drawn for it, and look says what to correct. When the sheet already has a group of that title, at names only the parts to move and every other part and wire stays; the at of the answer has the present places."),
+        ArgDef::new("notes", ArgKind::Json, "Up to a few short design notes to print as a numbered list beside the sections."),
     ],
     kicad_actions: &[],
     run: tidy,
@@ -97,7 +104,7 @@ fn pack(boxes: &[Rect], width: i32, height: i32, top: i32) -> (Vec<Pt>, bool) {
 }
 
 fn packed(sheet: &Sheetwork, current: Option<usize>) -> (usize, Vec<Drawing>) {
-    let mut drawings = layout::draw(&sheet.parts, &sheet.nets);
+    let mut drawings = layout::draw(&sheet.parts, &sheet.nets, &(0..sheet.parts.len()).collect::<Vec<_>>());
     let boxes: Vec<Rect> = drawings.iter().map(|drawing| drawing.bounds.unwrap_or(Rect::point((0, 0)))).collect();
     let mut chosen = (PAPERS.len() - 1, Vec::new());
     let top = sheet.fixed_bottom.map_or(0, |bottom| bottom.div_euclid(GRID) + 8);
@@ -132,12 +139,79 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let alone = BTreeSet::new();
     let alone_refs = BTreeSet::new();
     let new_sheet = is_new_sheet(commit.design(), doc, &added);
-    let report = guard::keep_what_holds(commit, doc, refs, |commit, refs, grow| draw(commit, doc, refs, if grow { &added } else { &alone }, grow), |commit| draw(commit, doc, Some(&alone_refs), &added, false).map(drop))?;
+    let whole = refs.is_none();
+    let wanted = if new_sheet || whole { Wanted::parse(args.opt_json("sections"), args.opt_json("notes"))?.map(|wanted| wanted.with_drawn(commit.design(), doc)).or_else(|| Wanted::redraw(commit.design(), doc)) } else { None };
+    let mut unframed = (wanted.is_none() && args.opt_json("sections").is_some_and(|given| !given.is_null())).then(|| "sections are drawn on a new sheet or for the whole sheet, so leave refs out".to_owned());
+    if let Some(wanted) = wanted {
+        match guard::holds(commit, doc, |commit| draw_sections(commit, doc, &wanted, &added, new_sheet)) {
+            Ok(report) => {
+                commit.output(report);
+                return Ok(());
+            }
+            Err(CommandError::Refused(why)) => unframed = Some(why),
+            Err(error) => return Err(error),
+        }
+    }
+    let mut report = guard::keep_what_holds(commit, doc, refs, |commit, refs, grow| draw(commit, doc, refs, if grow { &added } else { &alone }, grow), |commit| draw(commit, doc, Some(&alone_refs), &added, false).map(drop))?;
     if new_sheet {
         fit_page(commit, doc)?;
     }
+    if new_sheet || whole {
+        centre(commit, doc)?;
+    }
+    if let Some(why) = unframed {
+        report["no_sections"] = json!(why);
+    }
     commit.output(report);
     Ok(())
+}
+
+fn draw_sections(commit: &mut Commit, doc: DocId, wanted: &Wanted, added: &BTreeSet<Kiid>, new_sheet: bool) -> Result<Value, CommandError> {
+    sections::clear(commit, doc, wanted)?;
+    let sheet = Sheetwork::read(commit, doc, None, added, &wanted.turns())?;
+    let plan = sections::plan(&sheet, wanted).ok_or_else(|| CommandError::Refused("the parts do not divide into sections".to_owned()))?;
+    set_paper(commit, doc, plan.paper)?;
+    if new_sheet {
+        date(commit, doc)?;
+    }
+    let mut report = apply(commit, doc, &sheet, &plan.drawings, added, true)?;
+    sections::frame(commit, doc, &plan)?;
+    report["at"] = sections::seats(commit.design(), doc);
+    report["sections"] = json!(plan.titles);
+    if !plan.look.is_empty() {
+        report["look"] = json!(plan.look);
+    }
+    Ok(report)
+}
+
+fn set_paper(commit: &mut Commit, doc: DocId, paper: usize) -> Result<(), CommandError> {
+    let DocId::Screen(index) = doc else { unreachable!("a schematic document is a screen") };
+    let next = PageInfo::standard(PAPERS[paper].0, false);
+    commit.edit_screen_settings(index, |settings| {
+        settings.page = next;
+        Ok(())
+    })
+}
+
+fn date(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
+    let DocId::Screen(index) = doc else { unreachable!("a schematic document is a screen") };
+    let mut title = commit.design().schematic().project_name.replace(['_', '-'], " ");
+    if let Some(first) = title.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    commit.edit_screen_settings(index, |settings| {
+        let block = &mut settings.title_block;
+        if block.title.is_empty() {
+            block.title = title;
+        }
+        if block.date.is_empty() {
+            block.date = Clock::now().date;
+        }
+        if block.revision.is_empty() {
+            block.revision = "A".to_owned();
+        }
+        Ok(())
+    })
 }
 
 fn draw(commit: &mut Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added: &BTreeSet<Kiid>, grow: bool) -> Result<Value, CommandError> {
@@ -146,7 +220,7 @@ fn draw(commit: &mut Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added:
         clean_up(commit, doc)?;
         return Ok(json!({ "arranged": 0 }));
     }
-    let sheet = Sheetwork::read(commit, doc, refs, added)?;
+    let sheet = Sheetwork::read(commit, doc, refs, added, &nets::Turns::new())?;
     if sheet.parts.is_empty() {
         return Ok(json!({ "arranged": 0, "left": sheet.left }));
     }
@@ -157,17 +231,14 @@ fn draw(commit: &mut Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added:
         None => packed(&sheet, current),
     };
     if current.is_some_and(|current| current != paper) {
-        let DocId::Screen(index) = doc else { unreachable!("a schematic document is a screen") };
-        let next = PageInfo::standard(PAPERS[paper].0, false);
-        commit.edit_screen_settings(index, |settings| {
-            settings.page = next;
-            Ok(())
-        })?;
+        set_paper(commit, doc, paper)?;
     }
-    apply(commit, doc, &sheet, &drawings, added)
+    apply(commit, doc, &sheet, &drawings, added, false)
 }
 
-fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing], added: &BTreeSet<Kiid>) -> Result<Value, CommandError> {
+fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing], added: &BTreeSet<Kiid>, neat: bool) -> Result<Value, CommandError> {
+    let hues = if neat { sheet.hues() } else { vec![None; sheet.nets.len()] };
+    let tint = |net: usize| hues[net].as_ref().map_or(Color::UNSPECIFIED, |hue| hue.color);
     let had: HashSet<Kiid> = commit.design().screen(doc).items.iter().map(SchItem::uuid).collect();
     for id in &sheet.removed {
         commit.remove(doc, *id)?;
@@ -190,13 +261,13 @@ fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing
                 commit.add(doc, Item::Sch(SchItem::NoConnect(NoConnect { position, uuid: Kiid::random() })))?;
             }
         }
-        for &(_, start, end) in &drawing.wires {
-            let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(start), end: point(end), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+        for &(net, start, end) in &drawing.wires {
+            let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(start), end: point(end), stroke: Stroke { width: 0, style: LineStyle::Default, color: tint(net) }, uuid: Kiid::random() };
             commit.add(doc, Item::Sch(SchItem::Line(line)))?;
             wires += 1;
         }
-        for &at in &drawing.junctions {
-            let junction = Junction { position: point(at), diameter: 0, color: Color::UNSPECIFIED, uuid: Kiid::random() };
+        for &(net, at) in &drawing.junctions {
+            let junction = Junction { position: point(at), diameter: 0, color: tint(net), uuid: Kiid::random() };
             commit.add(doc, Item::Sch(SchItem::Junction(junction)))?;
         }
         for mark in &drawing.marks {
@@ -206,13 +277,13 @@ fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing
             let mut previous = mark.at;
             for offset in &drawn.path {
                 let next = world::add(mark.at, *offset);
-                let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(previous), end: point(next), stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::random() };
+                let line = Line { endings: Default::default(), layer: LineLayer::Wire, start: point(previous), end: point(next), stroke: Stroke { width: 0, style: LineStyle::Default, color: tint(mark.net) }, uuid: Kiid::random() };
                 commit.add(doc, Item::Sch(SchItem::Line(line)))?;
                 wires += 1;
                 previous = next;
                 at = next;
             }
-            if sheet.put_mark(commit, doc, &mut spare, mark.net, drawn.symbol, point(at))? {
+            if sheet.put_mark(commit, doc, &mut spare, mark.net, drawn.symbol, point(at), tint(mark.net))? {
                 powers += 1;
             } else {
                 labels += 1;

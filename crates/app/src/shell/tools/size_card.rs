@@ -281,7 +281,7 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
     .single_line()
     .grow(1.0)
     .min_w(0.0)
-    .caret(c.accent, c.accent_wash)
+    .caret(c.accent, c.text_selection)
     .on_edit(edit_access(move |s: &mut State| match s.tools.sizes.as_mut() {
         Some(card) => card.edit(field),
         None => &mut s.palette.spare,

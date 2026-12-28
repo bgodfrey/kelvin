@@ -1,6 +1,7 @@
 mod answers;
 mod ask;
 mod copper;
+mod emc;
 mod heat;
 mod numbers;
 mod overlay;
@@ -32,7 +33,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::xray::{Path as Route, PinRole, Schematic, Stop};
+use kelvin_engine::xray::{Cooling, Emc, Path as Route, PinRole, Schematic, Stop, return_paths};
 use kelvin_render::Handle;
 use rune::TextEdit;
 
@@ -43,7 +44,8 @@ use super::{BOARD, State, View, dock};
 use picture::Picture;
 use solve::{Base, Failure};
 
-type Solving = Receiver<Result<Base, Failure>>;
+type Solved = (Emc, Result<Base, Failure>);
+type Solving = Receiver<Solved>;
 type ChipSolving = Receiver<Result<Arc<Picture>, Failure>>;
 
 const DIM_TO: f32 = 0.24;
@@ -83,6 +85,9 @@ pub struct XrayState {
     asking: Option<Asking>,
     refused: Option<String>,
     show_numbers: bool,
+    emc: Emc,
+    show_emc: bool,
+    warm_part: Option<String>,
     frame: Option<(Want, u8)>,
     copper: u64,
     unfilled: usize,
@@ -248,7 +253,11 @@ impl State {
         kelvin_engine::threads::run_on_thread_or_here("kelvin-xray", move || {
             let schematic = board_file.map_or_else(Schematic::default, |path| Schematic::beside(&path).0);
             let solved = answers::stored(project.as_deref(), &board, &schematic, answer).map_err(Failure::Other).and_then(|stored| solve::base(&board, &schematic, stored.as_deref(), earlier.as_deref(), &stop));
-            let _ = send.send(solved);
+            let emc = match &solved {
+                Ok(base) => base.report.emc.clone(),
+                Err(_) => return_paths(&board),
+            };
+            let _ = send.send((emc, solved));
             if let Some(waker) = waker {
                 waker();
             }
@@ -300,7 +309,8 @@ impl State {
         self.xray.chip_job = Some((index, receive));
     }
 
-    fn take_base(&mut self, found: Result<Base, Failure>) {
+    fn take_base(&mut self, (emc, found): Solved) {
+        self.xray.emc = emc;
         match found {
             Ok(mut base) => {
                 self.xray.stale = false;
@@ -664,6 +674,69 @@ impl State {
         };
         let source = self.xray.fields.get(&format!("ohms-source-{part}")).map(|field| field.text.clone()).unwrap_or_default();
         self.answer(|setup, _| answers::set_resistance(setup, part, milliohms / 1e3, &source));
+    }
+
+    pub(super) fn answer_peak(&mut self, index: usize) {
+        let (amount, source) = (format!("peak-{index}"), format!("peak-source-{index}"));
+        let Some(milliamps) = self.xray.fields.get(&amount).and_then(|field| answers::number(&field.text)) else {
+            return self.refuse("Type a current above zero, in mA.");
+        };
+        let Some(base) = self.xray.base.as_ref() else { return };
+        let Some(route) = base.report.paths.get(index) else { return };
+        if milliamps / 1e3 < answers::amps_of(&base.setup, route) * (1.0 - 1e-9) {
+            return self.refuse("A peak is at least the steady current.");
+        }
+        let source = self.xray.fields.get(&source).map(|field| field.text.clone()).unwrap_or_default();
+        self.answer(|setup, routes| {
+            if let Some(route) = routes.get(index) {
+                answers::set_peak(setup, route, milliamps / 1e3, &source);
+            }
+        });
+    }
+
+    fn source_typed(&self, key: &str) -> String {
+        self.xray.fields.get(key).map(|field| field.text.trim().to_owned()).unwrap_or_default()
+    }
+
+    pub(super) fn answer_airflow(&mut self) {
+        let Some(speed) = self.xray.fields.get("airflow").and_then(|field| answers::zero_or_more(&field.text)) else {
+            return self.refuse("Type the air speed in m/s. 0 is still air.");
+        };
+        let source = self.source_typed("airflow-source");
+        self.answer(|setup, _| setup.cooling = Cooling { airflow_m_per_s: speed, source });
+    }
+
+    pub(super) fn answer_part_watts(&mut self, part: &str) {
+        let Some(watts) = self.xray.fields.get(&format!("watts-{part}")).and_then(|field| answers::zero_or_more(&field.text)) else {
+            return self.refuse("Type the heat in watts, 0 or more.");
+        };
+        let source = self.source_typed(&format!("watts-source-{part}"));
+        self.answer(|setup, _| answers::set_part(setup, part, &source, |thermal| thermal.watts = Some(watts)));
+    }
+
+    pub(super) fn answer_heatsink(&mut self, part: &str) {
+        let Some(resistance) = self.xray.fields.get(&format!("sink-{part}")).and_then(|field| answers::number(&field.text)) else {
+            return self.refuse("Type the thermal resistance in K/W, above zero.");
+        };
+        let source = self.source_typed(&format!("sink-source-{part}"));
+        self.answer(|setup, _| answers::set_part(setup, part, &source, |thermal| thermal.heatsink_k_per_w = Some(resistance)));
+    }
+
+    pub(super) fn clear_part(&mut self, part: &str) {
+        for field in ["watts", "watts-source", "sink", "sink-source"] {
+            self.xray.fields.remove(&format!("{field}-{part}"));
+        }
+        self.answer(|setup, _| setup.parts.retain(|thermal| thermal.part != part));
+    }
+
+    pub(super) fn xray_toggle_emc(&mut self) {
+        self.xray.show_emc = !self.xray.show_emc;
+    }
+
+    pub(super) fn xray_warm_part(&mut self, part: String, area: [i32; 4]) {
+        self.xray.warm_part = Some(part);
+        self.xray.refused = None;
+        self.xray_show_area(area);
     }
 
     fn refuse(&mut self, reason: &str) {

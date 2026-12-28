@@ -1,7 +1,6 @@
 use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 use kelvin_engine::core::Engine;
@@ -12,6 +11,7 @@ use rune::{Color, Cursor, El, LineCap, Shape, canvas, col, el, row, text};
 use serde_json::{Map, Value};
 
 use super::super::tools::{self, editor, screen};
+use super::super::work::Work;
 use super::super::{State, View};
 use crate::theme::{Colors, radius, space, text as ty};
 
@@ -54,7 +54,7 @@ struct Job {
     asked: Asked,
     since: f64,
     stop: Stop,
-    run: JoinHandle<Option<Result<Preview, Failure>>>,
+    run: Work<Option<Result<Preview, Failure>>>,
 }
 
 struct Stop(Arc<AtomicBool>);
@@ -141,16 +141,7 @@ impl State {
         let mut aside = engine.aside();
         let stop = Stop(Arc::new(AtomicBool::new(false)));
         let (stopped, waker, selection) = (stop.0.clone(), self.waker.clone(), asked.selection.clone());
-        let run = std::thread::Builder::new()
-            .name("kelvin-preview".into())
-            .stack_size(STACK)
-            .spawn(move || {
-                let found = look(&mut aside, &plugin, &values, &selection, &stopped);
-                if let Some(wake) = waker {
-                    wake();
-                }
-                found
-            })
+        let run = Work::start(std::thread::Builder::new().name("kelvin-preview".into()).stack_size(STACK), waker, move || look(&mut aside, &plugin, &values, &selection, &stopped))
             .expect("the preview thread starts");
         let since = self.ui.now;
         if let Some(panel) = self.native.panel.as_mut() {

@@ -499,8 +499,53 @@ fn a_track_beyond_the_32_bit_range_is_refused() {
 }
 
 #[test]
-fn an_empty_id_makes_a_new_item_each_time() {
+fn a_new_item_never_gets_an_id_that_another_item_holds() {
     let empty = ct::Kiid { value: String::new() };
     let made = || crate::utils::kiid_or_random(Some(&empty));
     assert_ne!(made(), made());
+
+    let directory = pic_programmer_copy("copied-table");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    server.engine.set_keep_nets_on_commit(true);
+    let kiid = |id: &kelvin_engine::kiid::Kiid| Some(ct::Kiid { value: id.to_string() });
+    let cells = [kelvin_engine::kiid::Kiid::random(), kelvin_engine::kiid::Kiid::random()];
+    let copy = || {
+        let cell = |id| bt::TableCell { text_box: Some(bt::BoardTextBox { id: kiid(id), textbox: Some(Default::default()), ..Default::default() }), column_span: 1, row_span: 1 };
+        let table = bt::Table { id: kiid(&kelvin_engine::kiid::Kiid::random()), column_count: 2, cells: cells.iter().map(cell).collect(), ..Default::default() };
+        let definition = bt::Footprint { items: vec![pack_any(&table)], ..Default::default() };
+        pack_any(&bt::FootprintInstance { position: Some(Default::default()), definition: Some(definition), ..Default::default() })
+    };
+    for items in [vec![copy(), copy()], vec![copy()]] {
+        let count = items.len();
+        let response = send(&mut server, &cmd::CreateItems { header: Some(item_header(board_document("pic_programmer.kicad_pcb"))), items, container: None });
+        let created = unpack_any::<cmd::CreateItemsResponse>(&response.message.expect("a message")).expect("a create response");
+        let codes: Vec<i32> = created.created_items.iter().map(|item| item.status.as_ref().expect("a status").code).collect();
+        assert_eq!(codes, vec![cmd::ItemStatusCode::IscOk as i32; count]);
+    }
+    let board = &server.engine.design().board.as_ref().expect("a board").1;
+    let tables: Vec<Vec<_>> = board
+        .footprints
+        .iter()
+        .flat_map(|footprint| &footprint.drawings)
+        .filter_map(|drawing| match drawing {
+            Drawing::Table(table) => Some(table.cells.iter().map(|cell| cell.textbox.uuid).collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tables.len(), 3, "every copy is on the board");
+    assert_eq!(tables.iter().filter(|held| held[..] == cells).count(), 1, "the first copy keeps the free cell ids");
+    let distinct: std::collections::HashSet<_> = tables.iter().flatten().collect();
+    assert_eq!(distinct.len(), 6, "the other copies get their own cell ids");
+
+    let later = kelvin_engine::kiid::Kiid::random();
+    let pad = bt::Pad { id: kiid(&later), pad_stack: Some(Default::default()), position: Some(Default::default()), ..Default::default() };
+    let first = bt::Footprint { items: vec![pack_any(&pad)], ..Default::default() };
+    let items = vec![
+        pack_any(&bt::FootprintInstance { position: Some(Default::default()), definition: Some(first), ..Default::default() }),
+        pack_any(&bt::FootprintInstance { id: kiid(&later), position: Some(Default::default()), definition: Some(Default::default()), ..Default::default() }),
+    ];
+    send(&mut server, &cmd::CreateItems { header: Some(item_header(board_document("pic_programmer.kicad_pcb"))), items, container: None });
+    let board = &server.engine.design().board.as_ref().expect("a board").1;
+    assert!(board.footprints.iter().any(|footprint| footprint.uuid == later), "the later footprint keeps its id and the earlier pad gives way");
+    let _ = fs::remove_dir_all(&directory);
 }

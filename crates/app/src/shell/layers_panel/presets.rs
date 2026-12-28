@@ -1,9 +1,10 @@
-// Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (the built-in layer presets, loadDefaultLayerPresets, SetUserLayerPresets, syncLayerPresetSelection, onLayerPresetChanged, doApplyLayerPreset, the MRU of the presets) and of common/dialogs/eda_view_switcher.cpp (the popup of the presets in the order of use, advanced by Tab) as used by pcbnew/pcb_base_edit_frame.cpp (PCB_BASE_EDIT_FRAME::TryBefore).
+// Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (the built-in layer presets, loadDefaultLayerPresets, SetUserLayerPresets, syncLayerPresetSelection, onLayerPresetChanged, doApplyLayerPreset, the MRU of the presets) and of common/dialogs/eda_view_switcher.cpp (the popup of the presets in the order of use, advanced by Tab) as used by pcbnew/pcb_base_edit_frame.cpp (PCB_BASE_EDIT_FRAME::TryBefore), and of pcbnew/footprint_edit_frame.cpp (the presets and the active preset of the footprint editor, read from its settings when it opens and written when it closes).
 
 use kelvin_engine::core::Call;
 use kelvin_engine::pcb::layer::{PCB_LAYER_ID_COUNT, B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
 use kelvin_engine::project::project_file::LayerPreset;
-use kelvin_engine::settings::layer_ids::{LAYER_BOARD_OUTLINE_AREA, LAYER_DRC_EXCLUSION};
+use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
+use kelvin_engine::settings::layer_ids::{LAYER_BOARD_OUTLINE_AREA, LAYER_DRC_EXCLUSION, LAYER_GRID};
 use kelvin_engine::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
 use rune::{Cursor, El, Key, KeyEvent, Tx, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
@@ -11,7 +12,10 @@ use serde_json::json;
 
 use super::super::chrome::{Cut, icon_button, surface};
 use super::super::model::LayerId;
+use super::super::tools::{grid_shown, toggle_grid};
 use super::super::{State, View};
+use super::objects::FOOTPRINT_EDITOR;
+use crate::dialogs::{app_settings, practice, save_app_settings, session_only};
 use crate::theme::{motion, radius, space, text as ty};
 use crate::shell::feedback::Kind;
 
@@ -61,8 +65,7 @@ fn builtins() -> Vec<Preset> {
 
 pub fn all(s: &State) -> Vec<Preset> {
     let mut presets = builtins();
-    let user = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.layer_presets()).unwrap_or_default();
-    for preset in user {
+    for preset in stored(s) {
         if presets.iter().any(|known| known.name == preset.name) {
             continue;
         }
@@ -96,8 +99,9 @@ fn layer_mask() -> u128 {
 }
 
 fn visible_bits(s: &State) -> u128 {
-    let mut bits = s.appearance.layer_bits.or_else(|| s.engine.as_ref().map(super::appearance::project_layer_bits)).unwrap_or(u128::MAX);
-    for row in &s.doc.layers {
+    let project = || s.engine.as_ref().filter(|_| s.ui.view != View::Footprint).map(super::appearance::project_layer_bits);
+    let mut bits = s.shown_appearance().layer_bits.or_else(project).unwrap_or(u128::MAX);
+    for row in s.shown_layers() {
         let bit = 1u128 << row.id.0;
         if row.visible { bits |= bit } else { bits &= !bit }
     }
@@ -111,65 +115,118 @@ fn preset_bits(preset: &Preset) -> u128 {
     }
 }
 
-fn visible_objects(s: &State) -> Vec<i32> {
-    VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| s.appearance.visible(layer)).collect()
+fn object_visible(s: &State, layer: i32) -> bool {
+    if s.ui.view == View::Footprint && layer == LAYER_GRID { grid_shown(s) } else { s.shown_appearance().visible(layer) }
 }
 
-fn same_objects(preset: &Preset, shown: &[i32]) -> bool {
-    preset.objects.as_ref().is_none_or(|objects| objects.len() == shown.len() && shown.iter().all(|layer| objects.contains(layer)))
+fn visible_objects(s: &State) -> Vec<i32> {
+    VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| object_visible(s, layer)).collect()
+}
+
+fn same_objects(s: &State, objects: Option<&Vec<i32>>, shown: &[i32]) -> bool {
+    let Some(objects) = objects else { return true };
+    if s.ui.view == View::Footprint {
+        return FOOTPRINT_EDITOR.iter().all(|layer| objects.contains(layer) == shown.contains(layer));
+    }
+    objects.len() == shown.len() && shown.iter().all(|layer| objects.contains(layer))
+}
+
+fn compared_layers(s: &State) -> u128 {
+    if s.ui.view != View::Footprint {
+        return layer_mask();
+    }
+    s.shown_layers().iter().fold(0, |bits, row| bits | 1u128 << row.id.0)
 }
 
 pub fn current(s: &State) -> Option<String> {
     let shown = visible_objects(s);
     let presets = all(s);
-    let matches = |preset: &&Preset| preset.flip == s.appearance.flipped && same_objects(preset, &shown) && visible_bits(s) == preset_bits(preset);
-    presets.iter().find(matches).map(|preset| preset.name.clone())
+    let compared = compared_layers(s);
+    let bits = visible_bits(s) & compared;
+    let a = s.shown_appearance();
+    let layers_match = |preset: &Preset| preset.flip == a.flipped && bits == preset_bits(preset) & compared;
+    let exact = presets.iter().find(|preset| layers_match(preset) && same_objects(s, preset.objects.as_ref(), &shown));
+    let chosen = || presets.iter().find(|preset| s.ui.view == View::Footprint && preset.builtin && a.mru.first() == Some(&preset.name) && layers_match(preset) && same_objects(s, a.last_builtin_objects.as_ref(), &shown));
+    exact.or_else(chosen).map(|preset| preset.name.clone())
 }
 
 pub fn mru(s: &State) -> Vec<String> {
     let names: Vec<String> = all(s).into_iter().map(|preset| preset.name).collect();
-    let mut ordered: Vec<String> = s.appearance.mru.iter().filter(|name| names.contains(name)).cloned().collect();
+    let mut ordered: Vec<String> = s.shown_appearance().mru.iter().filter(|name| names.contains(name)).cloned().collect();
     let rest: Vec<String> = names.into_iter().filter(|name| !ordered.contains(name)).collect();
     ordered.extend(rest);
     ordered
 }
 
-pub fn apply(s: &mut State, name: &str) {
+fn show(s: &mut State, name: &str) -> bool {
     let presets = all(s);
-    let Some(preset) = presets.iter().find(|preset| preset.name == name).cloned() else { return };
-    let selected = current(s).or_else(|| s.appearance.mru.first().cloned());
+    let Some(preset) = presets.iter().find(|preset| preset.name == name).cloned() else { return false };
+    let selected = current(s).or_else(|| s.shown_appearance().mru.first().cloned());
     if selected.is_none_or(|selected| presets.iter().any(|known| known.name == selected && known.builtin)) {
-        s.appearance.last_builtin_objects = Some(visible_objects(s));
+        s.shown_appearance_mut().last_builtin_objects = Some(visible_objects(s));
     }
-    let objects = if preset.builtin { s.appearance.last_builtin_objects.clone().or(preset.objects.clone()) } else { preset.objects.clone() };
-    let before = s.doc.active_layer;
-    for layer in &mut s.doc.layers {
+    let objects = if preset.builtin { s.shown_appearance().last_builtin_objects.clone().or(preset.objects.clone()) } else { preset.objects.clone() };
+    let before = s.active_layer();
+    for layer in s.shown_layers_mut() {
         layer.visible = shows(&preset, layer_of(layer.id));
     }
-    let first_visible = s.doc.layers.iter().filter(|layer| layer.visible).map(|layer| layer.id).min_by_key(|id| id.0);
-    let explicit = preset.active.and_then(|wanted| s.doc.layers.iter().find(|layer| layer_of(layer.id) == wanted)).map(|layer| layer.id);
-    let current_visible = s.doc.layers.iter().any(|layer| layer.id == before && layer.visible);
+    let first_visible = s.shown_layers().iter().filter(|layer| layer.visible).map(|layer| layer.id).min_by_key(|id| id.0);
+    let explicit = preset.active.and_then(|wanted| s.shown_layers().iter().find(|layer| layer_of(layer.id) == wanted)).map(|layer| layer.id);
+    let current_visible = s.shown_layers().iter().any(|layer| layer.id == before && layer.visible);
     if let Some(id) = explicit {
-        s.doc.active_layer = id;
+        s.set_active_layer(id);
     } else if !current_visible && let Some(id) = first_visible {
-        s.doc.active_layer = id;
+        s.set_active_layer(id);
     }
-    s.appearance.layer_bits = Some(preset_bits(&preset));
-    s.show_layers();
+    s.shown_appearance_mut().layer_bits = Some(preset_bits(&preset));
+    s.redraw_layers();
     if let Some(objects) = &objects {
+        let hidden = &mut s.shown_appearance_mut().hidden;
         for &(_, layer) in &VISIBILITY_LAYERS {
-            s.appearance.set_visible(layer, objects.contains(&layer));
+            if objects.contains(&layer) { hidden.remove(&layer) } else { hidden.insert(layer) };
         }
-        s.show_appearance();
+        s.show_shown_appearance();
+        if s.ui.view == View::Footprint && grid_shown(s) != objects.contains(&LAYER_GRID) {
+            toggle_grid(s);
+        }
     }
-    if s.appearance.flipped != preset.flip {
-        s.flip_board();
+    if s.shown_appearance().flipped != preset.flip {
+        s.flip_shown();
     }
+    used(s, name);
+    true
+}
+
+fn used(s: &mut State, name: &str) {
     let mut order = mru(s);
     order.retain(|known| known != name);
     order.insert(0, name.to_owned());
-    s.appearance.mru = order;
-    let count = s.doc.layers.iter().filter(|layer| layer.visible).count();
+    s.shown_appearance_mut().mru = order;
+}
+
+impl State {
+    pub(crate) fn restore_footprint_preset(&mut self) {
+        let name = self.ui.footprint_editor.pcb_display_active_layer_preset.clone();
+        show(self, &name);
+    }
+
+    pub(crate) fn remember_footprint_preset(&mut self) {
+        if self.ui.view != View::Footprint || self.footprint_editor.layers.is_empty() {
+            return;
+        }
+        let name = current(self).unwrap_or_default();
+        if self.ui.footprint_editor.pcb_display_active_layer_preset != name {
+            self.ui.footprint_editor.pcb_display_active_layer_preset = name;
+            save_app_settings(new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
+    }
+}
+
+pub fn apply(s: &mut State, name: &str) {
+    if !show(s, name) {
+        return;
+    }
+    let count = s.shown_layers().iter().filter(|layer| layer.visible).count();
     let noun = if count == 1 { "layer" } else { "layers" };
     let show = super::super::keymap::Action::ShowAllBoardLayers;
     s.ui.toasts.retain(|toast| !toast.action.is_some_and(|(_, action)| action == show));
@@ -177,10 +234,29 @@ pub fn apply(s: &mut State, name: &str) {
 }
 
 fn stored(s: &State) -> Vec<LayerPreset> {
+    if s.ui.view == View::Footprint {
+        return serde_json::from_value(s.ui.footprint_editor.pcb_display_layer_presets.clone()).unwrap_or_default();
+    }
     s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.layer_presets()).unwrap_or_default()
 }
 
 fn write(s: &mut State, presets: &[LayerPreset]) -> bool {
+    if s.ui.view == View::Footprint {
+        let mut presets = presets.to_vec();
+        presets.sort_by(|a, b| a.name.cmp(&b.name));
+        for preset in &mut presets {
+            preset.render_layers.sort_by_key(|name| render_layer_from_visibility_string(name));
+        }
+        let wanted = json!(presets);
+        let before = std::mem::replace(&mut s.ui.footprint_editor.pcb_display_layer_presets, wanted.clone());
+        save_app_settings(new_footprint_editor_settings, &s.ui.footprint_editor);
+        if session_only() || practice() || app_settings(new_footprint_editor_settings).pcb_display_layer_presets == wanted {
+            return true;
+        }
+        s.ui.footprint_editor.pcb_display_layer_presets = before;
+        s.say(Kind::Refusal { near: None }, "Layer presets", "The settings of the footprint editor (fpedit.json) could not be written, so nothing was changed.");
+        return false;
+    }
     let call = Call { command: "layer_presets.set".into(), args: json!({ "presets": presets }) };
     match s.engine_apply(call) {
         Ok(_) => true,
@@ -192,7 +268,7 @@ fn write(s: &mut State, presets: &[LayerPreset]) -> bool {
 }
 
 pub fn save_current(s: &mut State) {
-    let name = s.appearance.preset_name.text.trim().to_owned();
+    let name = s.shown_appearance().preset_name.text.trim().to_owned();
     if name.is_empty() || s.engine.is_none() {
         return;
     }
@@ -204,9 +280,9 @@ Please use a different name.");
     let saved = LayerPreset {
         name: name.clone(),
         active_layer: -2,
-        flip_board: s.appearance.flipped,
+        flip_board: s.shown_appearance().flipped,
         layers: (0..PCB_LAYER_ID_COUNT).filter(|&id| visible_bits(s) >> id & 1 == 1).map(i64::from).collect(),
-        render_layers: VISIBILITY_LAYERS.iter().filter(|&&(_, layer)| s.appearance.visible(layer)).map(|&(visibility, _)| visibility.to_owned()).collect(),
+        render_layers: VISIBILITY_LAYERS.iter().filter(|&&(_, layer)| object_visible(s, layer)).map(|&(visibility, _)| visibility.to_owned()).collect(),
     };
     let mut user = stored(s);
     match user.iter_mut().find(|preset| preset.name == name) {
@@ -214,11 +290,8 @@ Please use a different name.");
         None => user.push(saved),
     }
     if write(s, &user) {
-        s.appearance.preset_name = rune::TextEdit::new("");
-        let mut order = mru(s);
-        order.retain(|known| known != &name);
-        order.insert(0, name);
-        s.appearance.mru = order;
+        s.shown_appearance_mut().preset_name = rune::TextEdit::new("");
+        used(s, &name);
     }
 }
 
@@ -226,15 +299,15 @@ pub fn delete(s: &mut State, name: &str) {
     let mut user = stored(s);
     user.retain(|preset| preset.name != name);
     if write(s, &user) {
-        s.appearance.mru.retain(|known| known != name);
+        s.shown_appearance_mut().mru.retain(|known| known != name);
     }
 }
 
 pub fn open_switcher(s: &mut State) {
-    if s.ui.view != View::Board || s.engine.is_none() {
+    if !matches!(s.ui.view, View::Board | View::Footprint) || s.engine.is_none() || s.shown_layers().is_empty() {
         return;
     }
-    if s.appearance.switcher.is_some() {
+    if s.shown_appearance().switcher.is_some() {
         advance(s, true);
         return;
     }
@@ -243,18 +316,18 @@ pub fn open_switcher(s: &mut State) {
         return;
     }
     let selected = current(s).and_then(|name| items.iter().position(|item| *item == name)).unwrap_or(0);
-    s.appearance.switcher = Some(Switcher { viewports: false, items, selected });
+    s.shown_appearance_mut().switcher = Some(Switcher { viewports: false, items, selected });
 }
 
 fn advance(s: &mut State, forward: bool) {
-    if let Some(switcher) = s.appearance.switcher.as_mut() {
+    if let Some(switcher) = s.shown_appearance_mut().switcher.as_mut() {
         let count = switcher.items.len();
         switcher.selected = if forward { (switcher.selected + 1) % count } else { (switcher.selected + count - 1) % count };
     }
 }
 
 fn accept(s: &mut State) {
-    if let Some(switcher) = s.appearance.switcher.take()
+    if let Some(switcher) = s.shown_appearance_mut().switcher.take()
         && let Some(name) = switcher.items.get(switcher.selected)
     {
         if switcher.viewports {
@@ -266,12 +339,12 @@ fn accept(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.appearance.switcher.is_none() {
+    if s.shown_appearance().switcher.is_none() {
         return false;
     }
     tx.instant();
     match ev.key {
-        Key::Escape => s.appearance.switcher = None,
+        Key::Escape => s.shown_appearance_mut().switcher = None,
         Key::Enter => accept(s),
         Key::Tab => advance(s, !ev.mods.shift),
         Key::Down => advance(s, true),
@@ -282,7 +355,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    let switcher = s.appearance.switcher.as_ref().filter(|_| s.ui.view == View::Board)?;
+    let switcher = s.shown_appearance().switcher.as_ref().filter(|_| matches!(s.ui.view, View::Board | View::Footprint))?;
     let c = &s.theme.c;
     let applied = if switcher.viewports { super::viewports::current(s) } else { current(s) };
     let rows = switcher.items.iter().enumerate().map(|(index, name)| {
@@ -301,7 +374,7 @@ pub fn view(s: &State) -> Option<El> {
             .cursor(Cursor::Pointer)
             .role("menuitemradio").checked(lit).label(name)
             .on_press(move |s: &mut State| {
-                if let Some(switcher) = s.appearance.switcher.as_mut() {
+                if let Some(switcher) = s.shown_appearance_mut().switcher.as_mut() {
                     switcher.selected = index;
                 }
                 accept(s);
@@ -323,8 +396,8 @@ pub fn view(s: &State) -> Option<El> {
 }
 
 fn save_row(s: &State) -> El {
-    let exists = all(s).iter().any(|preset| preset.name == s.appearance.preset_name.text.trim());
-    name_row(s, "preset", "Layer preset name", "Save preset", &s.appearance.preset_name, |s| &mut s.appearance.preset_name, exists, save_current)
+    let exists = all(s).iter().any(|preset| preset.name == s.shown_appearance().preset_name.text.trim());
+    name_row(s, "preset", "Layer preset name", "Save preset", &s.shown_appearance().preset_name, |s| &mut s.shown_appearance_mut().preset_name, exists, save_current)
 }
 
 pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, value: &rune::TextEdit, edit: fn(&mut State) -> &mut rune::TextEdit, exists: bool, save: fn(&mut State)) -> El {
@@ -348,7 +421,7 @@ pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, valu
         .radius(radius::KEYCAP)
         .fill(c.well)
         .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit)
         .on_input_key(move |s: &mut State, ev, _| match ev.key {
             Key::Enter => {

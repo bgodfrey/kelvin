@@ -82,17 +82,34 @@ pub trait Recover {
     fn explain(&self, error: String) -> String {
         error
     }
+    fn news(&mut self) -> Option<String> {
+        None
+    }
+    fn entered(&mut self, _tool: &str, _args: &Value) -> Option<Inside> {
+        None
+    }
+    fn left(&mut self, _inside: Inside, _ok: bool) {}
+}
+
+pub struct Inside {
+    pub _alive: kelvin_ax::crew::Alive,
+    pub words: Option<String>,
 }
 
 fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Result<ToolOutput, String> {
     let cut = tool.name == "do" && arguments["why"].as_str().is_some_and(|why| why.chars().nth(kelvin_ax::do_tool::WHY_MAX).is_some());
+    let inside = session.entered(&tool.name, &arguments);
     let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (tool.call)(session, &tool.name, arguments))).unwrap_or_else(|panic| {
         session.recover();
         let cause = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("no message");
         Err(format!("Kelvin failed inside {}: {cause}. The design that this server held was closed without a save; open it again", tool.name))
     });
+    if let Some(inside) = inside {
+        session.left(inside, reply.is_ok());
+    }
     let reply = reply.map_err(|error| session.explain(error));
-    crate::jobs::noted(reply, cut.then(|| format!("why was shortened to {} characters for the activity line", kelvin_ax::do_tool::WHY_MAX)))
+    let reply = crate::jobs::noted(reply, cut.then(|| format!("why was shortened to {} characters for the activity line", kelvin_ax::do_tool::WHY_MAX)));
+    crate::jobs::noted(reply, (tool.name != "crew").then(|| session.news()).flatten())
 }
 
 enum Incoming {

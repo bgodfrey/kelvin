@@ -72,7 +72,7 @@ pub fn write_all(writes: &[FileWrite]) -> Result<Vec<PathBuf>, PartError> {
 }
 
 pub fn identity(symbol: &LibSymbol) -> &str {
-    ["LCSC", "MPN"].iter().find_map(|name| symbol.field_by_name(name).map(|field| field.text.text.as_str()).filter(|text| !text.is_empty())).unwrap_or("")
+    ["LCSC", "PartReel", "MPN"].iter().find_map(|name| symbol.field_by_name(name).map(|field| field.text.text.as_str()).filter(|text| !text.is_empty())).unwrap_or("")
 }
 
 fn land_pattern(footprint: &Footprint) -> Vec<(String, i32, i32, i32, i32, i32, i32)> {
@@ -209,11 +209,15 @@ impl PartLibrary {
     }
 
     pub fn model_file(&self, title: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
+        self.model_file_as(title, "step", bytes)
+    }
+
+    pub fn model_file_as(&self, title: &str, extension: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
         let digest = sha256_hex(bytes);
         let short: String = digest.chars().take(8).collect();
         let tails = [short.clone(), digest].into_iter().chain((2..100).map(|index| format!("{short}-{index}")));
         for tail in tails {
-            let file = format!("{}.step", suffixed_name(title, &tail));
+            let file = format!("{}.{extension}", suffixed_name(title, &tail));
             let path = self.model_dir().join(&file);
             match std::fs::read(&path) {
                 Ok(existing) if existing == bytes => return Ok((file, None)),

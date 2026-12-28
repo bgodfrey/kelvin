@@ -57,11 +57,12 @@ pub(crate) struct Datasheets {
     pub(crate) pages: HashMap<PathBuf, Vec<Page>>,
     pub(crate) fetch: Fetch,
     pub(crate) fetched: Option<Downloaded>,
+    pub(crate) ordered: Option<Result<Value, Failure>>,
 }
 
 impl Default for Datasheets {
     fn default() -> Datasheets {
-        Datasheets { pages: HashMap::new(), fetch: sheets::fetch, fetched: None }
+        Datasheets { pages: HashMap::new(), fetch: sheets::fetch, fetched: None, ordered: None }
     }
 }
 
@@ -69,6 +70,7 @@ pub(crate) enum Prepared {
     Fetched(Downloaded),
     Read(PathBuf, Option<Vec<Page>>),
     Simulated(Result<Value, Failure>),
+    Ordered(Result<Value, Failure>),
 }
 
 pub(crate) struct Aside {
@@ -144,6 +146,9 @@ pub(crate) fn aside(engine: &Engine, state: &HostState, clocks: [Arc<Clock>; 2],
         let (project, urls) = download_asked(engine, &state.permissions, op, args)?;
         let fetch = state.datasheets.fetch;
         return Aside::start(move |stop| Prepared::Fetched(fetch(&project, &urls, stop)));
+    }
+    if let Some(begun) = crate::order::begin(op, engine, &state.permissions, serde_json::from_str(args).ok()?) {
+        return Aside::start(move |stop| Prepared::Ordered(begun.and_then(|work| work(stop))));
     }
     let path = pdf_asked(engine, state, op, args)?;
     Aside::start(move |_| {
@@ -239,6 +244,12 @@ fn datasheets(engine: &Engine, permissions: &Permissions, fetched: Option<Downlo
 }
 
 pub(crate) fn call(op: &str, engine: &Engine, state: &mut HostState, args: Value) -> Option<Result<Value, Failure>> {
+    if let Some(done) = state.datasheets.ordered.take() {
+        return Some(done);
+    }
+    if let Some(begun) = crate::order::begin(op, engine, &state.permissions, args.clone()) {
+        return Some(begun.and_then(|work| work(&AtomicBool::new(false))));
+    }
     let (fetched, fetch) = (state.datasheets.fetched.take(), state.datasheets.fetch);
     let permissions = &state.permissions;
     Some(match op {

@@ -221,6 +221,8 @@ pub(crate) struct Request {
     pub menu: PopupMenu,
     pub anchor: PopupAnchor,
     pub on_pick: PickFn,
+    /// Rune's own menu on text, which `AppSpec::on_text_menu` may draw.
+    pub text: bool,
     /// A text field's own menu, whose picks the runtime acts on.
     pub field: Option<Box<crate::runtime::field_menu::FieldMenu>>,
 }
@@ -237,6 +239,37 @@ impl Call {
     pub(crate) fn take(&self) -> Option<Request> { self.0.borrow_mut().take() }
 }
 
+impl PartialEq for Call {
+    fn eq(&self, other: &Self) -> bool { Rc::ptr_eq(&self.0, &other.0) }
+}
+
+/// Rune's own menu on text (a field's Cut, Copy and Paste, or selected text's Copy) for the app
+/// to draw, where the platform has no native menus: see `AppSpec::on_text_menu`. Answer it with
+/// [`Tx::pick_text_menu`]; dropping it dismisses it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextMenu {
+    menu: PopupMenu,
+    at: (f32, f32),
+    call: Call,
+}
+
+impl TextMenu {
+    pub(crate) fn new(request: Request) -> Option<Self> {
+        let PopupAnchor::Point(x, y) = request.anchor else { return None };
+        Some(Self { menu: request.menu.clone(), at: (x, y), call: Call(Rc::new(RefCell::new(Some(request)))) })
+    }
+    /// Where it opens, in the view's points.
+    pub fn at(&self) -> (f32, f32) { self.at }
+    /// Its top-level items in order; `None` is a separator. Submenus are left out.
+    pub fn items(&self) -> impl Iterator<Item = Option<&PopupItem>> {
+        self.menu.entries.iter().filter_map(|entry| match entry {
+            Entry::Item(item) => Some(Some(item)),
+            Entry::Separator => Some(None),
+            Entry::Submenu(..) => None,
+        })
+    }
+}
+
 impl std::fmt::Debug for Call {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let menu = self.0.borrow();
@@ -245,6 +278,12 @@ impl std::fmt::Debug for Call {
 }
 
 impl Tx {
+    /// Picks item `id` of a text menu the app drew. It acts after this handler's frame, once the
+    /// app's menu has closed and the field has its focus back.
+    pub fn pick_text_menu(&mut self, menu: &TextMenu, id: impl Into<String>) {
+        self.text_picks.push((menu.call.clone(), id.into()));
+    }
+
     /// Open a native pop-up menu once this handler's frame is done. `on_pick` runs, as an
     /// update would, with the picked item's id after the menu closes, or `None` when it's
     /// dismissed or this platform has no native menu ([`popup_menu_supported`]). Exactly one
@@ -268,7 +307,7 @@ impl Tx {
             // None once the playground has dropped the stage that asked.
             if let Some(s) = s.cast::<S>() { on_pick(s, picked, tx); }
         });
-        let request = Request { menu, anchor: anchor.into(), on_pick, field: None };
+        let request = Request { menu, anchor: anchor.into(), on_pick, text: false, field: None };
         self.popups.push(Call(Rc::new(RefCell::new(Some(request)))));
     }
 }
@@ -411,7 +450,7 @@ impl Presenter {
     /// True when the window should draw: a callback ran, the pointer was released, or a menu
     /// waits for that frame.
     pub(crate) fn open<S: 'static>(&mut self, rt: &mut Runtime<S>, window: Option<&Arc<Window>>, paints: bool) -> bool {
-        let mut redraw = false;
+        let mut redraw = rt.hand_over_text_menus();
         loop {
             if window.is_some() && paints && rt.popup_waits_for_layout() { return true; }
             let Some(show) = rt.take_popup() else { return redraw };

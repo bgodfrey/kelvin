@@ -44,6 +44,7 @@ fn fixture() -> Result<(State, bool, person::Person), String> {
     state.install(opened);
     crate::shell::agentbar::follow_project(&mut state);
     crate::shell::agentbar::set_mode(&mut state, mode);
+    state.ui.outside_review = mode;
     let mut person = person::Person::new(&job)?;
     person.act(&mut state, 0)?;
     Ok((state, accept, person))

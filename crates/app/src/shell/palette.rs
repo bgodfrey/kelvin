@@ -92,7 +92,7 @@ pub struct Session {
     Window pub report: Option<Box<report::Report>>,
     Window pub report_drafts: std::collections::HashMap<Option<super::feedback::DocId>, report::Saved>,
     Window pub more: bool,
-    Window pub menu: Option<menu::Menu>,
+    Window pub menu: Option<menu::Menu>, Window pub text_menu: Option<rune::TextMenu>,
     Window pub alt_down: Option<i64>,
     Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     Tab pub import_layers: Option<ImportLayers>,
@@ -118,9 +118,9 @@ impl Session {
 }
 
 #[derive(Clone)]
-struct Runnable {
-    target: Target,
-    label: String,
+pub(super) struct Runnable {
+    pub(super) target: Target,
+    pub(super) label: String,
     name: Option<&'static str>,
     aliases: Vec<&'static str>,
     meta: String,
@@ -130,7 +130,7 @@ fn command_label<'a>(s: &'a State, name: &'a str) -> String {
     super::chrome::ellipsis(s.tr(if name == "Select item(s)" { "Select Items" } else { name }))
 }
 
-fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
+pub(super) fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let binds = &s.keymap.binds;
     let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
     let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);
@@ -685,7 +685,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
-    s.ui.palette_open = false;
+    super::bots::leave_for(s, &hit.target);
     match hit.target {
         Target::Command(a) => {
             s.palette.remember(hit.target);
@@ -873,7 +873,7 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
         .autofocus()
         .grow(1.0)
         .placeholder(if s.tour.is_some() { "Search commands, parts and nets" } else { "Search commands and parts" }, c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, tx| {
             s.ui.palette_index = 0;

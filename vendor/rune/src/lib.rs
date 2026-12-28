@@ -255,6 +255,7 @@ pub use popup_menu::PopupAnchor;
 pub use popup_menu::PopupItem;
 pub use popup_menu::PopupMenu;
 pub use popup_menu::PopupMenuError;
+pub use popup_menu::TextMenu;
 pub use popup_menu::popup_menu_supported;
 pub use quit::fast_exit;
 pub use quit::orderly_exit;

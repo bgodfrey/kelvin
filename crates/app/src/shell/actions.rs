@@ -120,6 +120,7 @@ impl State {
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
+            Action::TogglePartsPanel => parts_panel::toggle(self),
             Action::ToggleLeftDock => dock::toggle(self, dock::Side::Left, dock::via_of(self)),
             Action::ToggleBottomDock => dock::toggle(self, dock::Side::Bottom, dock::via_of(self)),
             Action::ShowAllBoardLayers => layers_panel::layer_menu::pick(self, layers_panel::layer_menu::LayerPick::ShowAll),
@@ -204,6 +205,7 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::ExportFootprint | Action::InsertFootprint | Action::FootprintExportView if self.ui.view == View::Footprint && !self.commit_footprint_text() => {}
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::ImportSheetGraphics => self.open_sheet_import(),
@@ -474,15 +476,17 @@ impl State {
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
             Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
-                tools::arrow_key(self, dx, dy, fast);
                 let step = self.grid() as f64 / tools::editor(self).nm_per_iu() * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
                 let [point_x, point_y] = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
                 let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
                 let from = self.canvases[view].world_at([f64::from(point_x), f64::from(point_y)]);
-                let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
-                self.ui.pointer = Some(tools::screen(self, moved));
-                let to = tools::pointer_snapped(self).unwrap_or(moved);
+                let carried = tools::arrow_key(self, dx, dy, fast, V2::new((mirror * f64::from(dx) * step).round() as i32, (f64::from(dy) * step).round() as i32));
+                let to = carried.unwrap_or_else(|| {
+                    let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
+                    self.ui.pointer = Some(tools::screen(self, moved));
+                    tools::pointer_snapped(self).unwrap_or(moved)
+                });
                 let mut at = tools::screen(self, to);
                 if at[0] < 0.0 || at[1] < 0.0 || f64::from(at[0]) > width || f64::from(at[1]) > height {
                     let canvas = &mut self.canvases[view];
@@ -588,8 +592,10 @@ impl State {
             }
             Action::AcceptProposal if self.proposal_stale() => self.say(feedback::Kind::Refusal { near: None }, "This proposal no longer applies", "Dismiss it, or ask the agent to propose it again."),
             Action::AcceptProposal => self.settle_proposal(true),
+            Action::AgentWorkspace => agentbar::tasks::toggle(self),
             Action::AgentBar => agentbar::toggle(self), Action::AgentMode => agentbar::show_mode_menu(self), Action::WhatsNew => whats_new::open_list(self),
             Action::StopAgent => self.stop_agent(),
+            Action::FollowAgent => self.toggle_follow(),
             Action::KeepAgentRun => self.keep_agent_run(),
             Action::UndoAgentRun => self.undo_agent_run(),
             Action::RejectProposal => self.settle_proposal(false),
@@ -667,7 +673,7 @@ impl State {
             Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
             Action::RemapSymbols => crate::dialogs::sch::open_remap(self),
             Action::DiffSymbol => self.diff_selected_symbol(),
-            Action::ComingFromKicad => palette::hotkeys::open_differs(self), Action::TakeTour => self.start_tour(),
+            Action::ComingFromKicad => palette::hotkeys::open_differs(self), Action::TakeTour => self.start_tour(), Action::FirstBoard => self.start_tutorial(false), Action::RestartFirstBoard => self.start_tutorial(true),
             Action::BringKicadSettingsAgain => self.open_first_run_again(),
             Action::KicadImport => self.open_kicad_import(),
             Action::ShowFirstRun => self.show_first_run(),

@@ -52,6 +52,9 @@ impl<S: 'static> Runtime<S> {
     /// method turning on or off is only the app's to hear.
     pub(super) fn run_ime(&mut self, ev: Ime, one: &mut Tx) -> bool {
         let app = self.app_ime.composing() || matches!(ev, Ime::Enabled | Ime::Disabled) || self.focused_input().is_none();
+        // Wayland's input methods answer a click with an empty preedit: with no composition to
+        // clear, it changes nothing in the field and leaves its click count alone.
+        if !app && !self.composing() && matches!(&ev, Ime::Preedit(s, ..) if s.is_empty()) { return false; }
         let active = self.composing() || matches!(&ev, Ime::Preedit(s, ..) | Ime::Commit(s) if !s.is_empty());
         let ran = if app { self.app_ime_event(&ev, one) } else { self.with_focused(|e| e.ime(&ev), one) };
         // The key that confirmed or cancelled a composition comes back up unheard.

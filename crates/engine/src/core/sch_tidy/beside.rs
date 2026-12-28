@@ -8,6 +8,8 @@ use crate::sch::connectivity::items::is_point_on_segment;
 use crate::sch::field::FieldId;
 use crate::sch::items::LineLayer;
 use crate::sch::lib_symbol::{LibItem, PowerKind};
+use crate::sch::shape::ShapeKind;
+use crate::sch::common::FillType;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 use crate::sch::wires;
@@ -151,6 +153,10 @@ impl Read<'_> {
                 }
                 SchItem::Text(text) => around.solids.push(rect_of(text_bbox(&text.text, &text.text.text))),
                 SchItem::TextBox(held) => around.solids.push(thin(held.start, held.end)),
+                SchItem::Shape(shape) if shape.kind == ShapeKind::Rectangle && shape.fill.kind == FillType::None => {
+                    let (a, b) = (shape.start, shape.end);
+                    around.solids.extend([(a, V2::new(b.x, a.y)), (V2::new(a.x, b.y), b), (a, V2::new(a.x, b.y)), (V2::new(b.x, a.y), b)].map(|(from, to)| thin(from, to)));
+                }
                 SchItem::Shape(shape) => around.solids.push(rect_of(shape_bbox(shape, drawing.max_error))),
                 SchItem::Sheet(sheet) => around.solids.push(thin(sheet.position, sheet.position + sheet.size)),
                 SchItem::Line(line) if line.layer != LineLayer::Wire => around.solids.push(thin(line.start, line.end)),

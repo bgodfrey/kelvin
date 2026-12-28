@@ -180,10 +180,14 @@ impl AltiumPcb<'_> {
     }
 
     pub(super) fn parse_board6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
-        let unexpected = || IoError::new("Board6 stream, unexpected item while parsing stackup");
         let mut elem = ABoard6::read(reader, &mut self.log)?;
         self.drain_log();
         reader.expect_fully_parsed("Board6")?;
+        self.apply_board6(&mut elem)
+    }
+
+    pub(super) fn apply_board6(&mut self, elem: &mut ABoard6) -> Result<(), IoError> {
+        let unexpected = || IoError::new("Board6 stream, unexpected item while parsing stackup");
         self.board.design.aux_origin = elem.origin;
         self.board.design.grid_origin = elem.origin;
 
@@ -506,7 +510,13 @@ impl AltiumPcb<'_> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AComponent6::read(reader, &mut self.log)?;
             self.drain_log();
-            let mut footprint = crate::pcb::footprint::Footprint::new();
+            self.push_component(&elem);
+        }
+        reader.expect_fully_parsed("Components6")
+    }
+
+    pub(super) fn push_component(&mut self, elem: &AComponent6) {
+        let mut footprint = crate::pcb::footprint::Footprint::new();
             let (_, lib_name) = win_file_name(&elem.sourcefootprintlibrary);
             let mut fp_name = elem.pattern.clone();
             if fp_name.contains('\\') || fp_name.contains('/') {
@@ -531,8 +541,6 @@ impl AltiumPcb<'_> {
             footprint.layer = if elem.layer == layer::TOP_LAYER { F_CU } else { B_CU };
             self.components.push(self.board.footprints.len());
             self.board.footprints.push(footprint.into());
-        }
-        reader.expect_fully_parsed("Components6")
     }
 
     pub(super) fn helper_embed_model(footprint: &mut crate::pcb::footprint::Footprint, model_name: &str, compressed: &[u8]) -> String {
@@ -673,18 +681,21 @@ impl AltiumPcb<'_> {
         let mut unnamed_net_count = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = ANet6::read(reader)?;
-            let mut net_name = self.schematic_cased_net_name(&elem.name);
-            if net_name.is_empty() {
-                net_name = altium_unnamed_net_name(self.board, &mut unnamed_net_count);
-                let message =
-                    format!("Altium net {} has no name; imported as '{}'.", self.altium_to_kicad_netcodes.len(), net_name);
-                self.report(message, Severity::Warning);
-            }
-            let netcode = self.board.nets.len() as i32;
-            self.board.nets.push(net_name);
-            self.altium_to_kicad_netcodes.push(netcode);
+            self.push_net(&elem, &mut unnamed_net_count);
         }
         reader.expect_fully_parsed("Nets6")
+    }
+
+    pub(super) fn push_net(&mut self, elem: &ANet6, unnamed_net_count: &mut i32) {
+        let mut net_name = self.schematic_cased_net_name(&elem.name);
+        if net_name.is_empty() {
+            net_name = altium_unnamed_net_name(self.board, unnamed_net_count);
+            let message = format!("Altium net {} has no name; imported as '{}'.", self.altium_to_kicad_netcodes.len(), net_name);
+            self.report(message, Severity::Warning);
+        }
+        let netcode = self.board.nets.len() as i32;
+        self.board.nets.push(net_name);
+        self.altium_to_kicad_netcodes.push(netcode);
     }
 
     pub(super) fn parse_rules6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
@@ -692,6 +703,11 @@ impl AltiumPcb<'_> {
             let elem = ARule6::read(reader)?;
             self.rules.entry(elem.kind).or_default().push(elem);
         }
+        self.apply_rules();
+        reader.expect_fully_parsed("Rules6")
+    }
+
+    pub(super) fn apply_rules(&mut self) {
         for rules in self.rules.values_mut() {
             rules.sort_by_key(|rule| rule.priority);
         }
@@ -734,7 +750,6 @@ impl AltiumPcb<'_> {
         for message in messages {
             self.report(message, Severity::Info);
         }
-        reader.expect_fully_parsed("Rules6")
     }
 
     pub(super) fn parse_board_regions_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {

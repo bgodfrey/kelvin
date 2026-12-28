@@ -70,7 +70,7 @@ impl Gap {
             Gap::StackedPinEscape => "stacked pin numbers with escaped characters",
             Gap::VariantOverride => "symbol replacements in variants",
             Gap::RuleAreaVariant => "rule area variants",
-            Gap::Constraint => "geometric constraints",
+            Gap::Constraint => "geometric constraints beyond supported distance checks",
             Gap::NetChain => "net chain settings",
             Gap::PadSimulation => "pad simulation settings",
             Gap::Dielectric => "frequency-dependent dielectric settings",

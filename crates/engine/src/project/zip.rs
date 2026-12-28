@@ -203,9 +203,10 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
         let name_len = usize::from(get16(bytes, at + 28)?);
         let extra_len = usize::from(get16(bytes, at + 30)?);
         let comment_len = usize::from(get16(bytes, at + 32)?);
+        let flags = get16(bytes, at + 8)?;
         let name = bytes.get(at + 46..at + 46 + name_len).ok_or(ZipError::Truncated)?;
         list.push(ZipEntry {
-            name: String::from_utf8_lossy(name).replace('\\', "/"),
+            name: decode_entry_name(name, flags & UTF8_NAMES != 0).replace('\\', "/"),
             time: LocalTime::from_dos(get16(bytes, at + 14)?, get16(bytes, at + 12)?),
             method: get16(bytes, at + 10)?,
             crc: get32(bytes, at + 16)?,
@@ -217,6 +218,17 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
         at += 46 + name_len + extra_len + comment_len;
     }
     Ok(list)
+}
+
+// Forced by LiChuang EDA exports: their archives carry GB18030 entry names without the UTF-8 flag, and KiCad decodes those as CP437, which would write the wrong names into the user's project.
+fn decode_entry_name(name: &[u8], utf8_flagged: bool) -> String {
+    if utf8_flagged {
+        return String::from_utf8_lossy(name).into_owned();
+    }
+    match std::str::from_utf8(name) {
+        Ok(text) => text.to_string(),
+        Err(_) => encoding_rs::GB18030.decode(name).0.into_owned(),
+    }
 }
 
 pub fn read(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>, ZipError> {

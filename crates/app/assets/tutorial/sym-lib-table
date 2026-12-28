@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "Tutorial")(type "KiCad")(uri "${KIPRJMOD}/Tutorial.kicad_sym")(options "")(descr "Parts of the first board tutorial"))
+)

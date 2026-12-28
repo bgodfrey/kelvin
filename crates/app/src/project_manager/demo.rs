@@ -12,6 +12,29 @@ fn copies() -> Option<PathBuf> {
     Some(default_user_projects_path()?.join("Kelvin demos"))
 }
 
+const EXAMPLE: [(&str, &[u8]); 2] = [
+    ("rc-low-pass.kicad_pro", include_bytes!("../../assets/examples/rc_filter/rc-low-pass.kicad_pro")),
+    ("rc-low-pass.kicad_sch", include_bytes!("../../assets/examples/rc_filter/rc-low-pass.kicad_sch")),
+];
+
+pub(crate) fn write_example() -> io::Result<PathBuf> {
+    let root = copies().ok_or_else(|| io::Error::other("The projects folder is unavailable."))?;
+    fs::create_dir_all(&root)?;
+    let mut folder = root.join("rc-low-pass");
+    let mut number = 1;
+    while let Err(error) = fs::create_dir(&folder) {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error);
+        }
+        number += 1;
+        folder = root.join(format!("rc-low-pass {number}"));
+    }
+    for (name, bytes) in EXAMPLE {
+        fs::write(folder.join(name), bytes)?;
+    }
+    Ok(folder.join(EXAMPLE[0].0))
+}
+
 pub(crate) fn is_copy(file: &Path) -> bool {
     copies().is_some_and(|root| file.starts_with(root))
 }
@@ -180,6 +203,11 @@ pub(crate) fn reopen(s: &mut State, file: PathBuf, reload: impl FnOnce(&mut Stat
 }
 
 pub(crate) fn launch_file(s: &mut State, path: PathBuf) -> Option<PathBuf> {
+    if crate::shell::os_open::is_altium(&path) {
+        super::launch(s);
+        super::open(s, &path, false);
+        return None;
+    }
     match working_file(&path, s.manager.welcome.demo_root.as_deref()) {
         Ok(file) => super::claim_at_launch(s, &file).then_some(file),
         Err(error) => {

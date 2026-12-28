@@ -154,6 +154,14 @@ pub(super) fn classify(message: Option<&str>, log: &[String], netlist: &[String]
     (!netlist.is_empty() && !has_ground(netlist) && lines().any(|line| line.to_ascii_lowercase().contains("singular matrix"))).then(no_ground)
 }
 
+pub(super) fn last_failure(simulator: &Simulator) -> Option<String> {
+    if let Some(message) = simulator.error.as_ref() {
+        return Some(message.clone());
+    }
+    let run = simulator.run.as_ref().filter(|run| run.traces.is_empty() && run.points.is_empty())?;
+    classify(None, &run.log, &run.netlist).map(|failure| failure.title).or_else(|| run.problems.first().cloned())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Fix {
     ChooseModel(String),

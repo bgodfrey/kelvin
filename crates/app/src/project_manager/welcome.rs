@@ -78,7 +78,10 @@ impl Default for Welcome {
 
 pub(crate) fn edited(board: &Path) -> String {
     let age = std::fs::metadata(board).and_then(|data| data.modified()).ok().and_then(|at| SystemTime::now().duration_since(at).ok());
-    let Some(seconds) = age.map(|age| age.as_secs()) else { return String::new() };
+    age.map_or_else(String::new, |age| ago(age.as_secs()))
+}
+
+pub(crate) fn ago(seconds: u64) -> String {
     let count = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
     match seconds {
         0..60 => "Just now".into(),
@@ -415,14 +418,10 @@ fn footer(s: &State, c: &Colors, width: f32, centred: bool) -> El {
         .gap(20.0)
         .items_center()
         .children(centred.then(spacer))
+        .child(link(c, Action::FirstBoard, "Build your first board"))
         .children(s.manager.welcome.demos_installed.then(|| link(c, Action::OpenDemoProject, "Demo projects")))
         .child(link(c, Action::ConvertOldProjects, "Convert old projects"))
-        .child(link(c, Action::UnarchiveProject, "Unarchive"))
-        .child(link(c, Action::OpenJobset, "Jobsets"))
-        .child(link(c, Action::ManagerCalculator, "Calculator"))
-        .child(link(c, Action::ConvertImage, "Image converter"))
         .children(kelvin_engine::backplane::compatible().then(|| link(c, Action::ShowMultiBoard, "Multi-board")))
-        .child(link(c, Action::PluginContentManager, "Plugins"))
         .child(spacer())
         .children(agents(s, c))
 }

@@ -64,7 +64,7 @@ pub mod pad_tool;
 mod pair_fixture;
 mod pick;
 mod reference;
-mod measure;
+pub(super) mod measure;
 mod probe;
 pub(crate) mod route;
 mod route_hud;
@@ -1209,7 +1209,7 @@ pub use bounding_boxes::toggle as toggle_bounding_boxes;
 pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
     out.extend(footprint_place::array_overlay(s));
-    out.extend(super::ghost_diff::overlay(s).into_iter().chain(super::attach::show::overlay(s)));
+    out.extend(super::ghost_diff::overlay(s).into_iter().chain(super::attach::show::overlay(s)).chain(super::attach::cursor::overlay(s)));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
     out.extend(autoroute_card::overlay(s));
@@ -1246,7 +1246,7 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
-    out.extend(rotate_card::view(s));
+    out.extend(rotate_card::view(s).into_iter().chain(measure::hold::view(s)));
     out.extend(pair_card::view(s));
     out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));

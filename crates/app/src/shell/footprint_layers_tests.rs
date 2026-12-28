@@ -1,8 +1,10 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{F_CU, F_FAB, F_SILKS};
+use kelvin_engine::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_PADS};
 
 use super::keymap::Action;
+use super::layers_panel::presets;
 use super::model::LayerId;
 use super::{State, View, tools};
 
@@ -70,4 +72,26 @@ fn the_footprint_editor_keeps_its_layers_apart_from_the_board_and_draws_on_its_o
     s.show_footprint_editor();
     assert!(!s.appearance.flipped, "the board view is not flipped");
     assert_eq!((s.doc.layers.clone(), s.doc.active_layer), board, "the board keeps its visibility and active layer");
+
+    s.show_footprint_editor();
+    presets::apply(&mut s, "Front Layers");
+    s.shown_appearance_mut().set_visible(LAYER_FP_REFERENCES, false);
+    s.shown_appearance_mut().preset_name = rune::TextEdit::new("Mine");
+    presets::save_current(&mut s);
+    s.shown_appearance_mut().set_visible(LAYER_FP_REFERENCES, true);
+    presets::apply(&mut s, "Mine");
+    assert!(!s.shown_appearance().visible(LAYER_FP_REFERENCES) && s.shown_appearance().visible(LAYER_FP_TEXT), "a preset brings back the objects as they were saved");
+    presets::apply(&mut s, "All Layers");
+    s.shown_appearance_mut().set_visible(LAYER_PADS, false);
+    presets::apply(&mut s, "Back Layers");
+    assert_eq!(s.ui.footprint_editor.pcb_display_layer_presets[0]["name"], "Mine", "a preset saved here goes to the settings of the footprint editor");
+    assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty(), "and not to the project");
+    s.show_footprint_editor();
+    assert_eq!((s.doc.layers.clone(), s.doc.active_layer, s.appearance.flipped), (board.0, board.1, false), "the presets of the footprint editor leave the board as it was");
+
+    *s.footprint_editor = Default::default();
+    s.show_footprint_editor();
+    s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+    assert_eq!(presets::current(&s).as_deref(), Some("Back Layers"), "the next session opens with the preset of the last one");
+    assert!(s.shown_appearance().flipped && !s.shown_layer(silk).unwrap().visible);
 }

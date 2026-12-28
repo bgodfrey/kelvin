@@ -65,6 +65,10 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
             Some((project, local)) => json!({ "project": project, "local_settings": local }),
             None => Value::Null,
         },
+        "board.project_written" => {
+            engine.renote_project_written_as(arguments.text("text"));
+            Value::Null
+        }
         "board.properties" => json!({ "properties": board.properties }),
         "board.sorted_pads" => sorted_pads(board, arguments),
         "board.generators" => json!({ "count": board.generators.len() }),

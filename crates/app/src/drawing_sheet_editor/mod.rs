@@ -500,7 +500,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     tx.set_title(window_title(&s.doc.project, s.doc.dirty));
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     auto_layout(s);
-    let blurred = panel::commit_blurred(s);
+    let blurred = !crate::shell::text_menu_keeps_focus(s) && panel::commit_blurred(s);
     let tracked = tools::track(s);
     let canvas = &s.canvases[SHEET];
     let cursor = match s.ui.pointer {
@@ -633,4 +633,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             [left, frame::BAR_H, (window_w - left).max(0.0), window_h - frame::BAR_H - space::STATUS_H]
         }))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(palette::menu::view(s, [window_w, window_h], s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))))
 }

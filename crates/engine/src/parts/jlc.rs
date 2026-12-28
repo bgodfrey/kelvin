@@ -25,6 +25,8 @@ pub struct PartData {
     pub stock: u64,
     pub basic: bool,
     pub price: Option<f64>,
+    #[serde(skip_serializing)]
+    pub prices: Vec<(u64, f64)>,
     pub url: String,
 }
 
@@ -113,13 +115,13 @@ fn part_of(entry: &Value) -> Option<PartData> {
     if text("componentBrandEn") == NO_DRAWING_BRAND || text("componentModelEn").starts_with(NO_DRAWING_MARK) {
         return None;
     }
-    let price = entry["componentPrices"]
+    let mut prices: Vec<(u64, f64)> = entry["componentPrices"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|price| Some((price["startNumber"].as_u64()?, price["productPrice"].as_f64()?)))
-        .min_by_key(|(from, _)| *from)
-        .map(|(_, usd)| usd);
+        .collect();
+    prices.sort_by_key(|(from, _)| *from);
     let datasheet = [text("dataManualUrl"), text("dataManualOfficialLink")].into_iter().find(|url| url.starts_with("http")).unwrap_or_default();
     Some(PartData {
         number,
@@ -131,7 +133,8 @@ fn part_of(entry: &Value) -> Option<PartData> {
         datasheet,
         stock: entry["stockCount"].as_u64().unwrap_or(0),
         basic: entry["componentLibraryType"].as_str() == Some("base"),
-        price,
+        price: prices.first().map(|(_, usd)| *usd),
+        prices,
         url: text("lcscGoodsUrl"),
     })
 }

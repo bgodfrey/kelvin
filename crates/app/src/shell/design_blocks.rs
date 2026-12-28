@@ -402,7 +402,7 @@ pub fn view(s: &State) -> Option<El> {
         .single_line()
         .min_w(0.0)
         .placeholder("Search design blocks", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.design_blocks.as_mut().expect("the panel is open while its input shows").filter));
     Some(
         super::chrome::panel(c)

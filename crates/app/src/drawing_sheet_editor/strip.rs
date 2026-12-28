@@ -66,7 +66,7 @@ fn image_field(s: &State) -> El {
         .min_w(0.0)
         .color(c.ink)
         .placeholder("Path of a PNG file", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.ds.as_mut().expect("the editor is open").tools.image_path))
         .on_submit(|s: &mut State, tx| {
             tx.instant();

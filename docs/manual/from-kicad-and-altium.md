@@ -103,7 +103,9 @@ For PADS Logic, use a `.txt` file. The schematic editor treats `.asc` files as L
 
 ### Open an Altium design
 
-[Import the board and schematic](#import-a-board-or-schematic) from your `.PcbDoc` and `.SchDoc` files. You can also run `kelvin pcb import` from a shell to convert a board. Check your rules after import. Some Altium rules have no KiCad equivalent.
+Open a `.PrjPcb`, `.PcbDoc` or `.SchDoc` file with **Open Project**, drop it on Kelvin, or pass it to the app. Kelvin asks, then converts it into a new KiCad project in a folder beside it and opens that. Kelvin does not write Altium files: your changes stay in the KiCad project, and the Altium files are not changed. Text (ASCII) `.SchDoc` and `.PcbDoc` files are read too, except a text board whose through-hole pads differ from layer to layer.
+
+To bring a board or schematic into a project that is already open, [import it](#import-a-board-or-schematic). You can also run `kelvin pcb import` from a shell to convert a board. Check your rules after import. Some Altium rules have no KiCad equivalent.
 
 ### Terms
 

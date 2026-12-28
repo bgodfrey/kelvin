@@ -19,11 +19,9 @@ const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
 pub(super) mod bar;
-mod edit;
-mod board_tools;
-mod footprint;
-mod view_menus;
-mod view_rows;
+mod edit; mod board_tools;
+mod footprint; pub(crate) mod text_menu;
+mod view_menus; mod view_rows;
 mod sch_tools;
 pub(crate) mod picked;
 mod measure;
@@ -368,6 +366,7 @@ fn below_root_sheet(s: &State) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Run(Target),
+    Text(String),
     Layout(super::super::layouts::Choose),
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
@@ -914,6 +913,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.symbol_editor.actions_open = false;
     match choice {
         Pick::Layout(choice) => super::super::layouts::choose(s, choice),
+        Pick::Text(id) => text_menu::pick(s, id, tx),
         Pick::Run(Target::Command(a)) => super::super::tools::inplace::menu_pick(s, tx.by_keys(), *a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {

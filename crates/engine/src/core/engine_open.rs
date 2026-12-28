@@ -35,7 +35,8 @@ impl Engine {
     pub fn unread_notices(&self) -> Vec<String> {
         let board = self.design.board.iter().filter_map(|(_, board)| notice(&board.unread()));
         let schematic = self.design.schematic.iter().filter_map(|schematic| notice(&schematic.kicad11_unseen()));
-        board.chain(schematic).collect()
+        let distances = self.design.board.iter().filter_map(|(_, board)| crate::kicad11::length::warning(board));
+        distances.chain(board).chain(schematic).collect()
     }
 
     pub fn open(path: &Path) -> Result<Engine, OpenError> {
@@ -48,9 +49,11 @@ impl Engine {
         let screens = design.schematic.iter().flat_map(|s| (0..s.screens.len()).map(DocId::Screen));
         let docs = screens.chain(design.board.iter().map(|_| DocId::Board));
         let dirty: Vec<_> = docs.filter(|doc| draft.contains_key(design.file(*doc))).collect();
-        if dirty.is_empty() || dirty.len() != draft.len() || !engine.load_errors().is_empty() {
+        let sidecar = super::distances::path(design).is_some_and(|file| draft.contains_key(&file));
+        if draft.is_empty() || dirty.len() + usize::from(sidecar) != draft.len() || !engine.load_errors().is_empty() {
             return Err(format!("Cannot load the full draft. The recovery copy is unchanged. {}", engine.load_errors().join(" ")));
         }
+        if sidecar { engine.mark_unsaved(DocId::Board); }
         for doc in dirty {
             engine.mark_unsaved(doc);
         }
@@ -191,6 +194,14 @@ impl Engine {
         let (connectivity, stale) = connectivity.unzip();
         let board = board.zip(connectivity).map(|((file, board), connectivity)| (file, board, connectivity));
         let mut design = Design::new(dir, schematic, board, library_manager);
+        if let Some(path) = super::distances::path(&design) {
+            seen_at_start.note([path.as_path()]);
+            design.distances = super::distances::load(design.file(DocId::Board), &path, draft.get(&path))
+                .map_err(|error| OpenError::Io { path: path.clone(), error })?;
+            if let Err(error) = super::distances::check(&design) {
+                load_errors.push(format!("{}: {error}. Use board.release_distance for the affected pair or restore the matching board.", path.display()));
+            }
+        }
         if let Some(stale) = stale {
             design.rebuild_ratsnest_after_open(stale);
         }

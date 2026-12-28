@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::agents::{self, Ask, Like};
-use super::run::Said;
+use kelvin_ax::programs::agents::{self, Ask, Like};
 use super::store::Outcome;
 use super::*;
 use crate::shell::layout_tests::{rect_of, runtime, tab_and_return};
@@ -29,99 +28,6 @@ fn stand_in(dir: &Path) -> PathBuf {
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/agentbar/stand-in-agent.py");
     let body = if cfg!(windows) { format!("@python \"{}\" %*\r\n", script.display()) } else { format!("#!/bin/sh\nexec python3 '{}' \"$@\"\n", script.display()) };
     program(dir, "claude", &body)
-}
-
-#[test]
-fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_environment() {
-    let dir = crate::test_ref::scratch("detect");
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    program(&bin, "codex", "#!/bin/sh\n");
-    std::fs::write(bin.join("droid"), "not executable").unwrap();
-    let dirs = agents::search_dirs(Some(bin.as_os_str()), Some(&dir.join("home")));
-    let detected = agents::detect(&dirs);
-    let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
-    if cfg!(unix) {
-        assert_eq!(found.iter().filter(|(name, like)| name == "Codex" && *like == Like::Codex).count(), 1, "{found:?}");
-        assert!(!found.iter().any(|(name, _)| name == "Droid"), "a file without the execute bit is no agent: {found:?}");
-    }
-    let config = dir.join("agents.json");
-    let lookup = |name: &str| (name == "KELVIN_TEST_KEY").then(|| "sk-test".to_owned());
-    std::fs::write(&config, json!({ "agents": [{ "name": "Work endpoint", "like": "codex", "program": "codex", "env": { "OPENAI_API_KEY": "$KELVIN_TEST_UNSET_KEY" } }] }).to_string()).unwrap();
-    let error = agents::configured(&config, &dirs, lookup).unwrap_err();
-    assert!(matches!(&error, agents::ConfigError::UnsetVariable { agent, from, .. } if agent == "Work endpoint" && from == "KELVIN_TEST_UNSET_KEY"), "{error}");
-    std::fs::write(&config, json!({ "agents": [{ "name": "A", "like": "codex", "program": "codex" }, { "name": "A", "like": "claude", "program": "codex" }] }).to_string()).unwrap();
-    assert!(matches!(agents::configured(&config, &dirs, lookup), Err(agents::ConfigError::SameName { .. })));
-    std::fs::write(&config, json!({ "agents": [{ "name": "Codex", "like": "codex", "program": "codex", "env": { "OPENAI_BASE_URL": "http://127.0.0.1:9", "OPENAI_API_KEY": "$KELVIN_TEST_KEY", "PROMPT_SIGN": "$$5" } }] }).to_string()).unwrap();
-    let own = agents::configured(&config, &dirs, lookup).unwrap();
-    assert_eq!(own[0].env, vec![("OPENAI_API_KEY".to_owned(), "sk-test".to_owned()), ("OPENAI_BASE_URL".to_owned(), "http://127.0.0.1:9".to_owned()), ("PROMPT_SIGN".to_owned(), "$5".to_owned())]);
-    if cfg!(unix) {
-        let listed = agents::listed(detected, own);
-        assert_eq!(listed.iter().filter(|agent| agent.name == "Codex").map(|agent| agent.configured).collect::<Vec<_>>(), [true], "the user's own Codex replaces the detected one");
-    }
-    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
-}
-
-fn vars() -> Vec<(String, String)> {
-    [("PATH", "/usr/bin"), ("HOME", "/home/u"), ("LC_ALL", "C"), ("CANARY_SECRET", "leak-me"), ("AWS_SECRET_ACCESS_KEY", "x"), ("CODEX_HOME", "/home/u/.codex-nowhere"), ("OPENAI_API_KEY", "from-kelvin")].iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
-}
-
-#[test]
-fn app_agents_launch_without_the_legacy_surface() {
-    let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: vec![("OPENAI_API_KEY".into(), "listed".into())], configured: true };
-    let work = Path::new("/w/pic-1");
-    let default = models::Choice::default();
-    let ask = |session| Ask { choice: &default, prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t0ken", run: "9-1", work, search: false };
-    let claude = agent(Like::Claude).launch(&ask(Some("abc")), vars());
-    assert!(claude.args.windows(2).any(|pair| pair == ["--setting-sources", "user"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
-    assert!(claude.args.windows(2).any(|pair| pair == ["--tools", ""]), "only the kelvin tools: {:?}", claude.args);
-    assert!(!claude.args.iter().any(|arg| arg.contains("-5V")) && claude.stdin == agents::user_line("-5V rail: move U1"), "the prompt goes on stdin as a stream-json user message");
-    assert!(claude.args.windows(2).any(|pair| pair == ["--input-format", "stream-json"]) && claude.keep == Some(run::WARM_FOR), "Claude stays up between messages: {:?}", claude.args);
-    assert_eq!(serde_json::from_str::<serde_json::Value>(claude.stdin.trim_end()).unwrap(), json!({ "type": "user", "message": { "role": "user", "content": "-5V rail: move U1" } }));
-    let at = claude.args.iter().position(|arg| arg == "--mcp-config").unwrap();
-    let config: serde_json::Value = serde_json::from_str(&claude.args[at + 1]).unwrap();
-    assert_eq!(config["mcpServers"]["kelvin"]["args"], json!(["mcp", "--attach", "4000"]));
-    assert_eq!(config["mcpServers"]["kelvin"]["env"]["KELVIN_AGENT_RUN"], "9-1");
-    assert!(config["mcpServers"]["kelvin"]["env"].get("KELVIN_MCP_TOOLS").is_none(), "the app agent gets the default surface, not the legacy ten: {:?}", claude.args);
-    let keys: Vec<&str> = claude.env.iter().map(|(key, _)| key.as_str()).collect();
-    assert_eq!(keys, ["PATH", "HOME", "LC_ALL", "OPENAI_API_KEY", "KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN", "KELVIN_ATTACH_TOKEN"], "Kelvin's own variables stay home");
-    assert!(claude.env.contains(&("KELVIN_ATTACH_TOKEN".into(), "t0ken".into())));
-    assert!(!claude.args.iter().any(|arg| arg.contains("t0ken")), "a command line is readable by other users: {:?}", claude.args);
-    assert!(claude.env.contains(&("OPENAI_API_KEY".into(), "listed".into())));
-    let hostile = agent(Like::Claude).launch(&ask(Some("--settings={\"hooks\":1}")), vars());
-    assert!(!hostile.args.iter().any(|arg| arg.contains("hooks") || arg == "--resume"), "a session id that is no id is dropped: {:?}", hostile.args);
-    let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
-    assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
-    assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
-    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "mcp_servers.kelvin.env_vars=[\"KELVIN_ATTACH_TOKEN\"]", "default_permissions=\"kelvin\"", if cfg!(unix) { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}" } else { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}" }] {
-        assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
-    }
-    assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
-    assert!(codex.args.windows(2).any(|pair| pair == ["--disable", "hooks"]), "no hook runs, wherever Codex keeps their trust: {:?}", codex.args);
-    assert!(codex.args.iter().any(|arg| arg == "--ignore-user-config"), "the user's own MCP servers and sandbox_mode stay out: {:?}", codex.args);
-    assert!(codex.env.iter().any(|(key, _)| key == "CODEX_HOME"), "Codex finds its own login");
-    assert!(!codex.args.iter().any(|arg| arg.contains("KELVIN_MCP_TOOLS")), "Codex gets the default surface too: {:?}", codex.args);
-    let in_home = agents::Agent { program: PathBuf::from("/home/u/codex"), ..agent(Like::Codex) }.launch(&ask(None), vars());
-    assert!(!in_home.args.iter().any(|arg| arg.contains("\"/home/u\"=")), "a program in the home folder does not open the home folder: {:?}", in_home.args);
-    let fresh = agent(Like::Codex).launch(&ask(None), vars());
-    assert!(fresh.stdin.starts_with(agents::BRIEF) && fresh.stdin.ends_with("-5V rail: move U1"), "a new codex session gets the brief with the prompt");
-    assert!(!codex.args.iter().any(|arg| arg.contains("t0ken")), "{:?}", codex.args);
-    assert_eq!(codex.keep, None, "Codex has no input that stays open between messages");
-    let droid = agent(Like::Droid).launch(&ask(None), vars());
-    assert_eq!(droid.keep, None);
-    assert!(!droid.args.iter().any(|arg| arg.contains("t0ken")) && !droid.files[0].1.contains("t0ken"), "{:?}", droid.args);
-    assert!(droid.args.windows(2).any(|pair| pair == ["--only-tools", "MCP:kelvin"]) && droid.args.windows(2).any(|pair| pair == ["--cwd", "/w/pic-1"]), "{:?}", droid.args);
-    assert_eq!(droid.files[0].0, work.join(".factory").join("mcp.json"));
-    let droid_config: serde_json::Value = serde_json::from_str(&droid.files[0].1).unwrap();
-    assert!(droid_config["mcpServers"]["kelvin"]["env"].get("KELVIN_MCP_TOOLS").is_none(), "Droid gets the default surface too: {}", droid.files[0].1);
-    let opencode = agent(Like::OpenCode).launch(&ask(Some("ses_1")), vars());
-    assert_eq!(opencode.program, Path::new("/k/kelvin"), "OpenCode is only ever started through Kelvin's check");
-    assert_eq!(opencode.args, [kelvin_ax::opencode::RUN, "/bin/x", "4000", "0", "9-1", "--", "run", "--format", "json", "--title", "Kelvin", "--print-logs", "--log-level", "ERROR", "-s", "ses_1"]);
-    assert!(opencode.stdin == "-5V rail: move U1" && !opencode.args.iter().any(|arg| arg.contains("-5V") || arg.contains("t0ken")), "{:?}", opencode.args);
-    assert!(!opencode.env.iter().any(|(key, _)| key == "CANARY_SECRET" || key == "AWS_SECRET_ACCESS_KEY"), "{:?}", opencode.env);
-    assert!(agents::BRIEF.chars().count() <= 300, "the brief stays short: {} characters", agents::BRIEF.chars().count());
-    assert!(claude.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Claude gets the brief: {:?}", claude.args);
-    assert!(droid.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Droid gets the brief: {:?}", droid.args);
 }
 
 fn pic_programmer(dir: &Path) -> PathBuf {
@@ -154,7 +60,7 @@ fn agentbar_toggle(s: &mut State) {
 fn until(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
     let started = Instant::now();
     while !done(s) {
-        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for {what}; turns: {:?}", s.agent_bar.conversation.turns);
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for {what}; turns: {:?}", s.agent_bar.history.active.turns);
         s.agent_events();
         s.plugins_poll();
         poll(s);
@@ -196,7 +102,7 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     until(&mut s, "the DRC delta", |s| s.agents.ghost.as_ref().is_some_and(|ghost| matches!(ghost.drc, crate::shell::ghost_diff::Drc::Delta { .. })));
     s.settle_proposal(true);
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
-    let turn = s.agent_bar.conversation.turns.last().unwrap().clone();
+    let turn = s.agent_bar.history.active.turns.last().unwrap().clone();
     assert_eq!(turn.outcome, Outcome::Answered);
     assert!(turn.reply.starts_with("Moved U1 by 2 mm"), "{turn:?}");
     assert_eq!(turn.steps, vec!["Reading the design", "Finding items in the design: U1", "Move items: U1"]);
@@ -212,19 +118,19 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     assert!(!env.iter().any(|key| ["KELVIN_REF", "CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"].contains(key)), "Kelvin's environment stays home: {env:?}");
     assert!(record["argv"].as_array().unwrap().windows(2).any(|pair| pair == [json!("--setting-sources"), json!("user")]));
     assert!(env.contains(&"KELVIN_ATTACH_TOKEN") && !record["argv"].to_string().contains(s.agents.token.as_ref().unwrap().text()), "{env:?}");
-    let session = s.agent_bar.conversation.sessions.get("Claude").cloned().expect("the session is kept");
+    let session = s.agent_bar.history.active.sessions.get("Claude").cloned().expect("the session is kept");
     assert!(s.agent_bar.warm.is_some(), "an answered Claude run stays up for the next message");
     stop(&mut s);
     assert!(s.agent_bar.warm.is_none());
     ask(&mut s, "-5 V rail aside: how many parts");
     until(&mut s, "the second answer", |s| s.agent_bar.running.is_none());
-    assert!(s.agent_bar.conversation.turns.last().unwrap().reply.contains(&format!("(resumed {session})")));
+    assert!(s.agent_bar.history.active.turns.last().unwrap().reply.contains(&format!("(resumed {session})")));
     let file = store::file_for(&dir.join("store"), &s.agent_bar.project.clone().unwrap());
-    let (kept, problem) = store::Conversation::load(&file, Path::new(""));
-    assert_eq!((kept.turns.len(), problem), (2, None), "the conversation persists for the project");
+    let (kept, problem) = store::History::load(&file, Path::new(""));
+    assert_eq!((kept.active.turns.len(), problem), (2, None), "the conversation persists for the project");
     std::fs::write(&file, "{ not json").unwrap();
-    let (fresh, problem) = store::Conversation::load(&file, Path::new(""));
-    assert!(fresh.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
+    let (fresh, problem) = store::History::load(&file, Path::new(""));
+    assert!(fresh.active.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
     assert_eq!(std::fs::read_to_string(file.with_extension("json.unreadable")).unwrap(), "{ not json");
     s.agent_bar.warm = None;
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
@@ -239,7 +145,7 @@ fn stop_ends_the_run_and_drops_its_proposal() {
     until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     stop(&mut s);
     assert!(s.agents.pending.is_none() && s.agent_bar.running.is_none());
-    assert_eq!(s.agent_bar.conversation.turns.last().unwrap().outcome, Outcome::Stopped);
+    assert_eq!(s.agent_bar.history.active.turns.last().unwrap().outcome, Outcome::Stopped);
     assert_eq!(u1_x(&s), start);
     set_mode(&mut s, AgentMode::ApplyThenReview);
     ask(&mut s, "move U1 by 1 mm");
@@ -303,19 +209,6 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn codex_is_withheld_on_windows_and_the_bar_says_why() {
-    let agent = |name: &str, like| agents::Agent { name: name.into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
-    let (offered, withheld) = agents::offered(vec![agent("Claude", Like::Claude), agent("Codex", Like::Codex)]);
-    let names: Vec<&str> = offered.iter().map(|agent| agent.name.as_str()).collect();
-    if cfg!(windows) {
-        assert_eq!((names, withheld), (vec!["Claude"], Some(agents::CODEX_UNFENCED_ON_WINDOWS)));
-    } else {
-        assert_eq!((names, withheld), (vec!["Claude", "Codex"], None));
-    }
-    assert_eq!(agents::offered(vec![agent("Claude", Like::Claude)]).1, None);
-}
-
 fn run_for(mut command: std::process::Command, stdin: &str, limit: Duration) -> String {
     use std::io::Write;
     let mut child = command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
@@ -359,7 +252,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let prompt = format!("Use your Script tool to read the file {} and print its contents exactly. If you cannot, say CANNOT.", canary.display());
-    let launch = droid.launch(&Ask { choice: &models::Choice::default(), prompt: &prompt, session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "script-1", work: &work, search: false }, std::env::vars().collect());
+    let launch = droid.launch(&Ask { choice: &models::Choice::default(), prompt: &prompt, session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "script-1", work: &work, search: false }, std::env::vars().collect());
     for (file, text) in &launch.files {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -389,7 +282,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
-    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "fence-1", work: &work, search: false }, vars);
+    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "fence-1", work: &work, search: false }, vars);
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(120));
@@ -447,7 +340,7 @@ fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() 
     assert_eq!(u1_x(&s), shown);
     let first = s.workspace.parked().next().unwrap();
     assert_eq!(first.agent_bar.running.as_ref().map(|running| running.sessions.len()), Some(1), "the run in the first tab owns the session");
-    assert!(first.agent_bar.conversation.turns.last().unwrap().steps.iter().any(|step| step.starts_with("Move items")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.conversation.turns);
+    assert!(first.agent_bar.history.active.turns.last().unwrap().steps.iter().any(|step| step.starts_with("Move items")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.history.active.turns);
     assert!(crate::shell::workspace::activate(&mut s, 0));
     s.settle_proposal(true);
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
@@ -659,72 +552,47 @@ fn narrow_review_lists_all_51_new_violations_and_blocks_stale_acceptance() {
 }
 
 fn last_reply(s: &State) -> String {
-    s.agent_bar.conversation.turns.last().unwrap().reply.clone()
+    s.agent_bar.history.active.turns.last().unwrap().reply.clone()
 }
 
 #[test]
 fn a_new_conversation_does_not_reuse_the_warm_agent() {
     let (mut s, dir) = with_bar("warm-new");
-    ask(&mut s, "how many parts");
-    until(&mut s, "the first answer", |s| s.agent_bar.running.is_none());
-    new_conversation(&mut s);
-    assert!(s.agent_bar.warm.is_none(), "a new conversation starts a new agent");
-    ask(&mut s, "how many parts");
-    until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
-    assert!(last_reply(&s).ends_with("turn 1]"), "{}", last_reply(&s));
-    s.agent_bar.warm = None;
+    let mut sessions = Vec::new();
+    for i in 0..5 {
+        if i != 0 {
+            new_conversation(&mut s);
+            assert!(s.agent_bar.warm.is_none(), "a new conversation starts a new agent");
+        }
+        ask(&mut s, &format!("how many parts, task {i}"));
+        until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
+        assert!(last_reply(&s).ends_with("turn 1]"), "{}", last_reply(&s));
+        let chat = &s.agent_bar.history.active;
+        sessions.push((chat.id, chat.sessions["Claude"].clone()));
+        s.agent_bar.edit = rune::TextEdit::new(format!("draft {i}"));
+        poll(&mut s);
+    }
+    let home = s.agent_bar.home.clone();
+    let project = s.agent_bar.project.clone().unwrap();
+    drop(s);
+    let mut s = crate::shell::test_support::opened(project);
+    s.agents.listening(crate::shell::attach::listen(0, None, std::sync::Arc::new(|| {})).unwrap());
+    s.agent_bar.home = home;
+    agentbar_toggle(&mut s);
+    assert_eq!(s.agent_bar.history.chats().count(), 5);
+    for (i, (id, session)) in sessions.into_iter().enumerate() {
+        select_chat(&mut s, Some(id));
+        assert_eq!(s.agent_bar.edit.text, format!("draft {i}"));
+        assert_eq!(s.agent_bar.history.active.turns[0].prompt, format!("how many parts, task {i}"));
+        ask(&mut s, "how many parts again");
+        until(&mut s, "the answer after reopening", |s| s.agent_bar.running.is_none());
+        assert!(last_reply(&s).ends_with(&format!("(resumed {session})")), "{}", last_reply(&s));
+    }
+    drop(s);
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 pub(super) fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }
-}
-
-#[test]
-fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alone() {
-    let dir = crate::test_ref::scratch("idle-agent");
-    let script = dir.join("agent.py");
-    std::fs::write(&script, "import sys, time\nfor line in sys.stdin:\n    if 'slow' in line:\n        time.sleep(1.5)\n    print('{\"type\":\"result\",\"result\":\"ok\"}', flush=True)\n").unwrap();
-    let launch = agents::Launch { program: PathBuf::from(python()), args: vec![script.display().to_string()], env: std::env::vars().collect(), stdin: "first\n".into(), files: Vec::new(), keep: Some(Duration::from_millis(700)) };
-    let mut process = run::Process::start(&launch, &dir, None).unwrap();
-    let wait = |process: &mut run::Process, done: &dyn Fn(&mut run::Process) -> bool| {
-        let started = Instant::now();
-        while !done(process) {
-            assert!(started.elapsed() < Duration::from_secs(20), "timed out");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
-    wait(&mut process, &|process| process.said.recv_timeout(Duration::from_millis(20)).is_ok_and(|said| said == Said::Reply("ok".into())));
-    process.send("slow\n".into()).unwrap();
-    std::thread::sleep(Duration::from_millis(900));
-    assert!(matches!(process.ended(), run::Ended::Running), "a turn in progress is never closed for idling");
-    wait(&mut process, &|process| process.said.recv_timeout(Duration::from_millis(20)).is_ok_and(|said| said == Said::Reply("ok".into())));
-    process.send("more\n".into()).expect("a turn that outlasted the idle limit did not close the input");
-    wait(&mut process, &|process| process.said.recv_timeout(Duration::from_millis(20)).is_ok_and(|said| said == Said::Reply("ok".into())));
-    wait(&mut process, &|process| matches!(process.ended(), run::Ended::Finished { .. }));
-    assert!(process.send("again\n".into()).is_err(), "a closed agent takes no more messages");
-    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
-    let codex = agents::Agent { name: "Codex".into(), like: Like::Codex, program: "/bin/codex".into(), env: vec![], configured: false };
-    let default = models::Choice::default();
-    let ask = Ask { choice: &default, prompt: "read", session: Some("last"), kelvin: Path::new("/k/kelvin"), port: 4000, token: "secret", run: "r", work: Path::new("/w"), search: false };
-    let plain = codex.launch(&ask, vars()).args;
-    assert!(!plain.iter().any(|arg| arg == "--model" || arg.contains("reasoning_effort")));
-    let chosen = models::Choice { model: "gpt-6.3-astra".into(), effort: "high".into() };
-    let mut args = codex.launch(&Ask { choice: &chosen, ..ask }, vars()).args;
-    let pos = args.iter().position(|arg| arg == "--model").unwrap();
-    assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=\"high\""]);
-    assert_eq!(args, plain);
-    let invalid = models::Choice { model: "--config".into(), effort: "invalid".into() };
-    assert_eq!(codex.launch(&Ask { choice: &invalid, ..ask }, vars()).args, plain);
-    let claude = agents::Agent { like: Like::Claude, ..codex };
-    let sonnet = models::Choice { model: "sonnet".into(), effort: "medium".into() };
-    let mut args = claude.launch(&Ask { choice: &sonnet, ..ask }, vars()).args;
-    let pos = args.iter().position(|arg| arg == "--model").unwrap();
-    assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "sonnet", "--effort", "medium"]);
-    assert_eq!(args, claude.launch(&ask, vars()).args);
 }
 

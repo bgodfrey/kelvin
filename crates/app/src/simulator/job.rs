@@ -69,6 +69,7 @@ impl State {
             return;
         }
         self.simulator_check_ngspice();
+        sim(self).guide = None;
         let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
         let Some(engine) = self.engine.as_ref() else { return };
         let loaded = match simulation_input(engine) {

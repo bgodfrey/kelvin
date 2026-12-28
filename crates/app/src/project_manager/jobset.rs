@@ -391,7 +391,7 @@ fn option_row(s: &State, k: usize, field: &OptionField) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .caret(c.accent, c.accent_wash)
+                .caret(c.accent, c.text_selection)
                 .on_edit(move |s: &mut State| &mut s.manager.editor.as_mut().expect("an option field belongs to the open jobset").options[k].edit)
                 .on_input_change(move |s: &mut State, _| change(s, k, false)),
         ),

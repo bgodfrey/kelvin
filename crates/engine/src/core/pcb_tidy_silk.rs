@@ -10,8 +10,10 @@ use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
-use crate::pcb::item_bbox::{footprint_bbox_with_pads, pad_bbox, text_bbox};
-use crate::pcb::layer::{B_CU, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_MASK, F_SILKS, PcbLayerId};
+use crate::pcb::footprint::Footprint;
+use crate::pcb::item::Drawing;
+use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox_with_pads, pad_bbox, text_bbox};
+use crate::pcb::layer::{B_CU, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CU, F_FAB, F_MASK, F_SILKS, PcbLayerId};
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::text::FieldId;
 use crate::pcb::text_vars::field_shown_text;
@@ -34,6 +36,8 @@ pub(super) const TIDY: CommandDef = CommandDef {
     args: &[
         ArgDef::new("refs", ArgKind::Texts, "Only consider these references. Omit to check all parts."),
         ArgDef::new("rotate", ArgKind::Bool, "Try a 90 degree turn only if there is no safe position at the current angle. Omit to preserve angles.").default("false"),
+        ArgDef::new("clear_of_parts", ArgKind::Bool, "Also move the labels that lie under another part or stand nearer to another part than to their own, and use only places free of both.").default("false"),
+        ArgDef::new("hide_crowded", ArgKind::Bool, "Hide the labels that have no free place, so that they do not take the place of others.").default("false"),
         ArgDef::new("apply", ArgKind::Bool, "Move the labels in one undo step. Leave off to preview the positions in nanometres.").default("false"),
     ],
     kicad_actions: &[],
@@ -63,10 +67,12 @@ struct Movable {
 
 struct Obstacles<'a> {
     gap: i32,
+    hides: bool,
     outline: Option<ShapePolySet>,
     pads: Vec<(PcbLayerId, Box2I, &'a str, &'a str)>,
     vias: Vec<(PcbLayerId, Box2I)>,
     labels: Vec<Label<'a>>,
+    bodies: Vec<(PcbLayerId, Box2I, &'a str, Kiid)>,
 }
 
 struct Move<'a> {
@@ -86,7 +92,7 @@ struct Plan<'a> {
 }
 
 impl<'a> Obstacles<'a> {
-    fn collision(&self, labels: &[Label<'a>], index: usize, bounds: Box2I) -> Option<String> {
+    fn collision(&self, labels: &[Label<'a>], lifted: &HashSet<usize>, index: usize, bounds: Box2I) -> Option<String> {
         let Label { side, owner, .. } = labels[index];
         let area = bounds.inflated_by(self.gap);
         for &(layer, pad, reference, number) in &self.pads {
@@ -94,9 +100,15 @@ impl<'a> Obstacles<'a> {
                 return Some(format!("over pad {number} of {reference}"));
             }
         }
-        for label in labels {
+        for label in labels.iter().enumerate().filter(|(at, _)| !lifted.contains(at)).map(|(_, label)| label) {
             if label.owner != owner && label.side == side && area.intersects(&label.bounds) {
                 return Some(format!("over the label of {}", label.reference));
+            }
+        }
+        let own = self.bodies.iter().find(|body| body.3 == owner).map(|body| between(bounds, body.1));
+        for &(layer, body, reference, part) in &self.bodies {
+            if layer == side && part != owner && own.is_some_and(|own| between(bounds, body) < own.max(1)) {
+                return Some(format!("beside or under {reference}"));
             }
         }
         self.outline.as_ref().filter(|outline| !inside(outline, area)).map(|_| "past the board edge".to_owned())
@@ -105,7 +117,14 @@ impl<'a> Obstacles<'a> {
     fn plan(&self, movable: &[Movable], rejected: &HashSet<(Kiid, V2, bool)>, flagged: &HashSet<Kiid>) -> Plan<'a> {
         let mut labels = self.labels.clone();
         let mut plan = Plan::default();
-        let place = |labels: &[Label<'a>], label: &Movable| {
+        let why_of = |labels: &[Label<'a>], lifted: &HashSet<usize>, label: &Movable| {
+            self.collision(labels, lifted, label.index, labels[label.index].bounds).or_else(|| flagged.contains(&label.id).then(|| "silkscreen clearance violation".to_owned()))
+        };
+        let mut lifted: HashSet<usize> = HashSet::new();
+        if self.hides {
+            lifted = movable.iter().filter(|label| label.kept.is_none() && why_of(&labels, &lifted, label).is_some()).map(|label| label.index).collect();
+        }
+        let place = |labels: &[Label<'a>], lifted: &HashSet<usize>, label: &Movable| {
             let side = labels[label.index].side;
             let position = |bounds: Box2I, turned| {
                 candidates(label.body?, bounds, self.gap).find_map(|delta| {
@@ -113,7 +132,7 @@ impl<'a> Obstacles<'a> {
                     let shifted = bounds.with_offset(delta);
                     let area = shifted.inflated_by(self.gap);
                     let free = !rejected.contains(&(label.id, to, turned))
-                        && self.collision(labels, label.index, shifted).is_none()
+                        && self.collision(labels, lifted, label.index, shifted).is_none()
                         && !self.vias.iter().any(|&(layer, via)| layer == side && area.intersects(&via));
                     free.then_some((to, shifted, turned))
                 })
@@ -122,25 +141,28 @@ impl<'a> Obstacles<'a> {
         };
         let mut moved: Vec<&Movable> = Vec::new();
         for label in movable {
-            let Label { bounds, reference, .. } = labels[label.index];
-            let Some(why) = self.collision(&labels, label.index, bounds)
-                .or_else(|| flagged.contains(&label.id).then(|| "silkscreen clearance violation".to_owned())) else { continue };
+            let reference = labels[label.index].reference;
+            let Some(why) = why_of(&labels, &lifted, label) else {
+                lifted.remove(&label.index);
+                continue;
+            };
             if let Some(kept) = label.kept {
                 plan.stays.push(json!({ "reference": reference, "why": kept }));
                 continue;
             }
-            let Some((to, shifted, turned)) = place(&labels, label) else {
+            let Some((to, shifted, turned)) = place(&labels, &lifted, label) else {
                 plan.crowded.insert(label.id);
                 plan.stays.push(json!({ "reference": reference, "why": "no free place" }));
                 continue;
             };
             labels[label.index].bounds = shifted;
+            lifted.remove(&label.index);
             plan.moves.push(Move { reference, id: label.id, from: label.from, to, turned, why });
             moved.push(label);
         }
         for _ in 0..2 {
             for (label, planned) in moved.iter().zip(&mut plan.moves) {
-                if let Some((to, shifted, turned)) = place(&labels, label) {
+                if let Some((to, shifted, turned)) = place(&labels, &lifted, label) {
                     labels[label.index].bounds = shifted;
                     (planned.to, planned.turned) = (to, turned);
                 }
@@ -148,6 +170,12 @@ impl<'a> Obstacles<'a> {
         }
         plan
     }
+}
+
+fn between(a: Box2I, b: Box2I) -> i64 {
+    let across = i64::from(a.left().max(b.left())) - i64::from(a.right().min(b.right()));
+    let along = i64::from(a.top().max(b.top())) - i64::from(a.bottom().min(b.bottom()));
+    across.max(0) + along.max(0)
 }
 
 fn inside(outline: &ShapePolySet, area: Box2I) -> bool {
@@ -163,6 +191,14 @@ fn inside(outline: &ShapePolySet, area: Box2I) -> bool {
         segments.advance(outline);
     }
     true
+}
+
+fn solid(board: &Board, footprint: &Footprint, pads: &[Box2I]) -> Option<Box2I> {
+    let drawn = footprint.drawings.iter().filter(|drawing| !matches!(drawing, Drawing::Text(_)) && [F_SILKS, B_SILKS, F_FAB, B_FAB].contains(&drawing.layer())).filter_map(|drawing| drawing_bbox(board, Some(footprint), drawing));
+    pads.iter().copied().chain(drawn).reduce(|mut held, next| {
+        held.merge(&next);
+        held
+    })
 }
 
 struct Finding {
@@ -193,9 +229,12 @@ impl Judge {
         Ok(Judge { drc, board, ignored })
     }
 
-    fn findings(&self, moves: &[Move]) -> Option<Vec<Finding>> {
+    fn findings(&self, moves: &[Move], hidden: &HashSet<Kiid>) -> Option<Vec<Finding>> {
         let mut board = self.board.clone();
         for footprint in &mut board.footprints {
+            for field in footprint.fields.iter_mut().filter(|field| hidden.contains(&field.text.uuid)) {
+                field.text.base.visible = false;
+            }
             for moved in moves {
                 if !footprint.fields.iter().any(|field| field.text.uuid == moved.id) {
                     continue;
@@ -266,11 +305,13 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let outline = (closed && outline.outline_count() > 0).then_some(outline);
     let open_edge = edged && outline.is_none();
     let mut obstacles = Obstacles {
+        hides: args.bool("hide_crowded"),
         gap: settings.silk_clearance.max(mm_to_iu(0.15)),
         outline,
         pads: Vec::new(),
         vias: Vec::new(),
         labels: Vec::new(),
+        bodies: Vec::new(),
     };
     for track in board.tracks.iter() {
         let BoardTrack::Via(via) = track else { continue };
@@ -296,6 +337,11 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 }
             }
         }
+        let whole = footprint_bbox_with_pads(board, fp, false, &pads);
+        let body = if args.bool("clear_of_parts") { solid(board, fp, &pads).or(whole) } else { whole };
+        if args.bool("clear_of_parts") && let Some(body) = body {
+            obstacles.bodies.push((if fp.layer == B_CU { B_SILKS } else { F_SILKS }, body, reference, fp.uuid));
+        }
         for field in &fp.fields {
             let text = &field.text;
             if !text.base.visible || !matches!(text.layer, F_SILKS | B_SILKS) || field_shown_text(board, fp, field, 0).is_empty() {
@@ -314,7 +360,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     super::pcb_transform::rotate_text(&mut rotated, text.base.pos, ANGLE_90);
                     text_bbox(board, Some(fp), &rotated)
                 });
-                movable.push(Movable { index, id: text.uuid, from: text.base.pos, body: footprint_bbox_with_pads(board, fp, false, &pads), turned, kept });
+                movable.push(Movable { index, id: text.uuid, from: text.base.pos, body, turned, kept });
             }
         }
     }
@@ -322,7 +368,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut plan = Plan::default();
     if !movable.is_empty() {
         let judge = Judge::new(commit, shared.clone())?;
-        match judge.findings(&[]) {
+        match judge.findings(&[], &HashSet::new()) {
             None => {
                 for label in &mut movable {
                     label.kept = label.kept.or(Some("the custom design rules do not compile"));
@@ -336,6 +382,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         label.kept = label.kept.or(Some("its DRC violation is excluded"));
                     }
                 }
+                let none = HashSet::new();
                 let checked = |order: &[Movable]| -> Result<_, CommandError> {
                     let mut rejected = HashSet::new();
                     loop {
@@ -343,7 +390,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         if candidate.moves.is_empty() {
                             return Ok(candidate);
                         }
-                        let after = judge.findings(&candidate.moves).ok_or_else(|| CommandError::Refused("The design rules stopped compiling during the check.".into()))?;
+                        let after = judge.findings(&candidate.moves, if obstacles.hides { &candidate.crowded } else { &none }).ok_or_else(|| CommandError::Refused("The design rules stopped compiling during the check.".into()))?;
                         let prior = rejected.len();
                         for moved in &candidate.moves {
                             if after.iter().any(|finding| finding.adds_to(moved.id, &before)) {
@@ -379,6 +426,11 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             set_item_property(commit, moved.id, None, "Position X", &json!(moved.to.x))?;
             set_item_property(commit, moved.id, None, "Position Y", &json!(moved.to.y))?;
+        }
+    }
+    if args.bool("apply") && obstacles.hides {
+        for id in &plan.crowded {
+            set_item_property(commit, *id, None, "Visible", &json!(false))?;
         }
     }
     let moves: Vec<Value> = plan.moves.iter().map(|moved| {

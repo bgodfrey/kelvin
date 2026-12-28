@@ -307,26 +307,3 @@ pub fn encode_mp4(first_frame_base: &Path) -> Option<PathBuf> {
         .ok()?;
     status.success().then_some(mp4)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::take_preset;
-    use kelvin_render::model3d::pbr::Preset;
-
-    fn args(words: &[&str]) -> Vec<String> {
-        words.iter().map(|word| (*word).to_owned()).collect()
-    }
-
-    #[test]
-    fn studio_takes_an_optional_preset() {
-        let mut argv = args(&["kelvin", "pcb", "render", "--studio", "board.kicad_pcb"]);
-        assert_eq!(take_preset(&mut argv), Ok(Preset::Auto));
-        assert_eq!(argv, args(&["kelvin", "pcb", "render", "board.kicad_pcb"]));
-        let mut argv = args(&["kelvin", "pcb", "render", "board.kicad_pcb", "--studio"]);
-        assert_eq!(take_preset(&mut argv), Ok(Preset::Auto));
-        let mut argv = args(&["kelvin", "pcb", "render", "--studio", "dark", "-o", "x.png", "b.kicad_pcb"]);
-        assert_eq!(take_preset(&mut argv), Ok(Preset::DarkLab));
-        assert_eq!(argv, args(&["kelvin", "pcb", "render", "-o", "x.png", "b.kicad_pcb"]));
-        assert!(take_preset(&mut args(&["kelvin", "pcb", "render", "--studio", "neon", "b.kicad_pcb"])).is_err());
-    }
-}
