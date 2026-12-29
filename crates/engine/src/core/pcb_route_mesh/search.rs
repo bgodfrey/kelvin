@@ -63,6 +63,7 @@ pub(super) struct Terrain<'a> {
     pub(super) walls: &'a Walls,
     pub(super) crowd: [&'a [u8]; 2],
     pub(super) history: &'a [u16],
+    pub(super) returns: &'a [u16],
     pub(super) layer_cost: &'a [u32],
     pub(super) allowed: u32,
     pub(super) net: u16,
@@ -384,7 +385,7 @@ impl Terrain<'_> {
     }
 
     fn pressure(&self, crowd: &[u8], at: usize) -> u32 {
-        self.present * u32::from(crowd[at]).min(MANY) + u32::from(self.history[at])
+        self.present * u32::from(crowd[at]).min(MANY) + u32::from(self.history[at]) + self.returns.get(at).map_or(0, |&price| u32::from(price))
     }
 
     pub(super) fn through(&self, stub: &Stub, astride: impl Fn(bool, [u32; 2]) -> usize) -> u32 {

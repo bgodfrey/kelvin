@@ -158,6 +158,50 @@ fn a_track_under_a_clock_line_costs_more_unless_it_belongs_to_the_pour() {
 }
 
 #[test]
+fn a_clock_line_pays_for_every_bit_of_missing_copper_beside_a_small_pour() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e1";
+    let extra = format!(
+        "(gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000e2\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 20.5 1) (xy 20.5 39) (xy 1 39))))"
+    );
+    let mut engine = lanes("route-clock-gap", &extra);
+    engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ground] }))]).unwrap();
+    let step = |role: &str, x: i32| {
+        let input = engine.autoroute_input(&json!({"intent_overrides":[{"net":"NB","role":role}]})).unwrap();
+        let (base, plan) = input.prepare(&Job::default()).unwrap();
+        let net = base.find_net_by_name("NB").unwrap();
+        plan.map.penalty(&plan, net, false, None).map_or(Some(0), |plane| plane.step(F_CU, V2::new(x, 15_000_000), V2::new(x + 300_000, 15_000_000)))
+    };
+    let dear = |cost| Some(if crate::backplane::compatible() { cost } else { 0 });
+    assert_eq!(step("clock", 10_000_000), Some(0), "over the pour");
+    assert_eq!(step("clock", 20_300_000), dear(110), "over its edge");
+    assert_eq!(step("clock", 30_000_000), dear(10), "beside it");
+    assert_eq!(step("signal", 20_300_000), Some(0), "a slow line");
+}
+
+#[test]
+fn the_planner_takes_a_clock_line_around_a_slot_in_the_pour() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e3";
+    let extra = format!(
+        "(gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000e4\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 49 1) (xy 49 39) (xy 28 39) (xy 28 17) (xy 22 17) (xy 22 39) (xy 1 39))))"
+    );
+    let mut engine = lanes("route-clock-slot", &extra);
+    engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ground] }))]).unwrap();
+    engine.apply_batch(&[call("board.autoroute", json!({"intent_overrides":[{"net":"NB","role":"clock"}]}))]).unwrap();
+    let board = engine.design().pcb();
+    let over_the_slot = |net: &str| {
+        let net = board.find_net_by_name(net).unwrap();
+        board.tracks.iter().any(|item| matches!(item, BoardTrack::Track(track) if track.net == net && track.layer == F_CU
+            && track.start.x.min(track.end.x) < 25_000_000 && track.start.x.max(track.end.x) > 25_000_000 && track.start.y.max(track.end.y) > 17_000_000))
+    };
+    assert_eq!(over_the_slot("NB"), !crate::backplane::compatible(), "the clock line");
+    assert!(over_the_slot("NC"), "a slow line");
+}
+
+#[test]
 fn the_best_attempt_wins_a_tie_goes_to_the_earlier_one_and_a_full_result_ends_the_search() {
     let run = |gains: [Result<usize, &str>; 4], wanted| {
         let rungs = STRATEGIES.into_iter().zip(gains);

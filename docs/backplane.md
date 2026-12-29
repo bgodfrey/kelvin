@@ -266,6 +266,12 @@ result was always the same.
   never below the board's minimum (`pcb_route_connect/exits.rs`); the rest keeps the full width. If that finds no way, the whole
   connection is narrowed as upstream does, to half, or to a quarter if it is at most 5 mm long. Without this the supply pins of a part
   with 0.65 mm pitch in a class with 0.8 mm wide tracks stayed open.
+- a clock line, differential pair or RF line pays for every stretch without copper on the layer beside it
+  (`pcb_route_auto/planes/under.rs`), also where that layer has only small pours. Upstream prices gaps only beside layers whose pours
+  cover at least 55 % of the board. In the planner for whole boards such a stretch, and 1 mm next to a pour's edge, costs twice the
+  length (`NO_RETURN` in `pcb_route_mesh/setup.rs`).
+- if the final check refuses the connections that were added after the planner, only those at fault are taken out and tried again
+  (`Search::settled`). Upstream drops all of them.
 - nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is

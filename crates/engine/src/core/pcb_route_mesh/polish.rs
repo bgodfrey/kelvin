@@ -41,8 +41,9 @@ impl Mesh<'_> {
     fn score(&self, net: &Net, paths: &[Path]) -> Score {
         let vias = paths.iter().map(|path| path.vias(self.lattice).count()).sum();
         let crowd = self.seen_by(net.style)[0];
-        let length = paths.iter().map(|path| self.worth(crowd, path)).sum();
-        (Web::of(net, self.lattice, paths).open(), vias, length)
+        let length: u32 = paths.iter().map(|path| self.worth(crowd, path)).sum();
+        let missing = paths.iter().flat_map(|path| &path.nodes).filter_map(|&node| self.returns.get(node as usize).filter(|_| net.returns));
+        (Web::of(net, self.lattice, paths).open(), vias, length + missing.map(|&price| u32::from(price)).sum::<u32>())
     }
 
     pub(super) fn vias(&self) -> usize {

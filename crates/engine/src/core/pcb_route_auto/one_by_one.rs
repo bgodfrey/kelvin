@@ -67,7 +67,16 @@ impl Search<'_> {
         if read.unjoined + read.dangling_removed > 0 {
             laid.tool = None;
         }
-        self.checkpoints.holds(self.plan, self.base_board, self.inputs, &laid.log, self.job).then_some(laid)
+        if self.checkpoints.holds(self.plan, self.base_board, self.inputs, &laid.log, self.job) {
+            return Some(laid);
+        }
+        if !crate::backplane::compatible() {
+            return None;
+        }
+        let log = std::mem::take(&mut laid.log);
+        laid.log = self.checkpoints.finish(self.plan, self.base_board, self.inputs, log, &mut laid.failed, self.job);
+        laid.tool = None;
+        Some(laid)
     }
 
     fn guarded(&self, meshed: &[Entry]) -> Option<Vec<Entry>> {

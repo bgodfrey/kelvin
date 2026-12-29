@@ -11,7 +11,7 @@ use crate::router::router_tool::RouterTool;
 use super::super::CommandError;
 use super::super::job::Job;
 use super::super::pcb_route::RouterInputs;
-use super::super::pcb_route_auto::{Plan, planes::CUTS_A_RETURN_PATH};
+use super::super::pcb_route_auto::{Plan, planes::{self, CUTS_A_RETURN_PATH}};
 use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
 use super::ground::fill_rows;
@@ -35,6 +35,7 @@ const COARSEST: i32 = 200_000;
 const PLANE_COST: u32 = 6 * search::STEP;
 const OPENING: u16 = 3_000;
 const CUT: u16 = CUTS_A_RETURN_PATH as u16 * search::STEP as u16;
+const NO_RETURN: u16 = search::STEP as u16;
 
 #[derive(Default)]
 pub(super) struct Styles {
@@ -109,12 +110,13 @@ impl Survey<'_> {
         let surveyor = stubs::Surveyor { lattice, board: base, tips: couples::tips(base, coupled), job };
         let codes: Vec<i32> = starts.keys().copied().collect();
         let allowed: Vec<u32> = codes.iter().map(|&code| lattice.layers.iter().enumerate().filter(|&(_, &layer)| plan.allows(code, layer)).fold(0, |mask, (index, _)| mask | 1 << index)).collect();
+        let returns: Vec<bool> = codes.iter().map(|&code| planes::returns(plan, code)).collect();
         let nets = crew.each(codes.len(), |tool, at| {
             let code = codes[at];
             let style = styles.of[&code];
             let stubs = surveyor.stubs(tool, code, &styles.all[style], &walls[style]);
             let allowed = allowed[at];
-            Net::unset(code, style, allowed, poured.contains(&code), stubs)
+            Net { returns: returns[at], ..Net::unset(code, style, allowed, poured.contains(&code), stubs) }
         });
         let via_costs = [recipe.first_via_length, recipe.via_length].map(|length| (length / lattice.pitch) as u32 * search::STEP);
         let room = [|style: &Style| style.width[0], |style: &Style| style.via.0].map(|size| styles.all.iter().map(size).max().unwrap_or(0) / 2);
@@ -125,9 +127,30 @@ impl Survey<'_> {
                 fill_rows(lattice, &square, |cells| mesh.history[index * lattice.flat..][cells].iter_mut().for_each(|price| *price = CUT.max(*price)));
             }
         }
+        if mesh.nets.iter().any(|net| net.returns) {
+            mesh.returns = self.without_return(lattice);
+        }
         mesh.calm = mesh.history.clone();
         mesh.coupled = coupled > 0;
         mesh
+    }
+
+    fn without_return(&self, lattice: &Lattice) -> Vec<u16> {
+        let mut prices = vec![0; lattice.nodes()];
+        let block = (planes::CELL / lattice.pitch).max(1);
+        for (index, &layer) in lattice.layers.iter().enumerate() {
+            for (y, x) in (0..lattice.ny as i32).step_by(block as usize).flat_map(|y| (0..lattice.nx as i32).step_by(block as usize).map(move |x| (y, x))) {
+                if !self.plan.map.carries_no_return(layer, lattice.place(x + block / 2, y + block / 2)) {
+                    continue;
+                }
+                for row in y..(y + block).min(lattice.ny as i32) {
+                    for cells in lattice.row(row, x, (x + block).min(lattice.nx as i32) - 1) {
+                        prices[index * lattice.flat..][cells].fill(NO_RETURN);
+                    }
+                }
+            }
+        }
+        prices
     }
 
     fn layer_costs(&self, lattice: &Lattice) -> Vec<u32> {

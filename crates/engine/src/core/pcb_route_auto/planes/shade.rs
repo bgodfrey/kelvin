@@ -13,7 +13,7 @@ const REACH: i32 = 500_000;
 #[derive(Default)]
 pub(super) struct Shade(BTreeMap<PcbLayerId, HashSet<(i32, i32)>>);
 
-fn needs_its_return_path(role: NetRole) -> bool {
+pub(super) fn needs_its_return_path(role: NetRole) -> bool {
     matches!(role, NetRole::Clock | NetRole::DiffPair | NetRole::RfProtected)
 }
 

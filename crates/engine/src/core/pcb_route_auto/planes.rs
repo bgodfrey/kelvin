@@ -17,9 +17,11 @@ use crate::core::pcb_route_intent::{DesignIntent, NetRole};
 
 mod drops;
 mod shade;
+mod under;
+pub(in crate::core) use under::returns;
 pub(in crate::core::pcb_route_auto) use drops::drop_to_plane;
 
-const CELL: i32 = 250_000;
+pub(in crate::core) const CELL: i32 = 250_000;
 pub(in crate::core) const CUTS_A_RETURN_PATH: u32 = 10;
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE) as usize;
@@ -92,6 +94,7 @@ impl Copper {
 pub(in crate::core) struct PlaneMap {
     copper: BTreeMap<PcbLayerId, Copper>,
     adjacent: BTreeMap<PcbLayerId, Vec<PcbLayerId>>,
+    partial: BTreeMap<PcbLayerId, Vec<PcbLayerId>>,
     shade: shade::Shade,
     pub(super) planes: Vec<PcbLayerId>,
 }
@@ -157,7 +160,15 @@ impl PlaneMap {
     pub(in crate::core) fn shaded(board: &Board, intent: &DesignIntent) -> Self {
         let map = Self::new(board);
         let shade = shade::Shade::of(&map, board, intent);
-        Self { shade, ..map }
+        let mut partial = BTreeMap::<_, Vec<_>>::new();
+        for pair in board.enabled_layers.cu_stack().windows(2) {
+            for (layer, beside) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+                if !map.adjacent.contains_key(&layer) && map.copper.contains_key(&beside) {
+                    partial.entry(layer).or_default().push(beside);
+                }
+            }
+        }
+        Self { shade, partial, ..map }
     }
 
     pub(in crate::core) fn return_paths(&self, layer: PcbLayerId) -> impl Iterator<Item = [V2; 4]> {
@@ -170,7 +181,7 @@ impl PlaneMap {
     }
 
     pub(in crate::core) fn penalty<'p>(self: &'p Arc<Self>, plan: &Plan, net: i32, relaxed: bool, avoid: Option<(PcbLayerId, i32)>) -> Option<Penalty<'p>> {
-        if !plan.plane_cost || self.adjacent.is_empty() && self.shade.is_empty() && avoid.is_none() {
+        if !plan.plane_cost || self.adjacent.is_empty() && self.partial.is_empty() && self.shade.is_empty() && avoid.is_none() {
             return None;
         }
         let intent = plan.net_intent(net);
@@ -182,7 +193,8 @@ impl PlaneMap {
         } else {
             Some(4)
         };
-        Some(Penalty { map: self, cost, avoid, net })
+        let returns = returns(plan, net);
+        Some(Penalty { map: self, cost, avoid, net, returns })
     }
 }
 
@@ -191,11 +203,12 @@ pub(in crate::core) struct Penalty<'a> {
     cost: Option<u32>,
     avoid: Option<(PcbLayerId, i32)>,
     net: i32,
+    returns: bool,
 }
 
 impl Penalty<'_> {
-    pub(in crate::core) fn identity(&self) -> (Arc<PlaneMap>, Option<u32>, Option<(PcbLayerId, i32)>) {
-        (self.map.clone(), self.cost, self.avoid)
+    pub(in crate::core) fn identity(&self) -> (Arc<PlaneMap>, Option<u32>, Option<(PcbLayerId, i32)>, bool) {
+        (self.map.clone(), self.cost, self.avoid, self.returns)
     }
 
     pub(in crate::core) fn crosses(&self, changes: &[crate::router::pns_kicad_iface::BoardChange], net: i32) -> bool {
@@ -224,7 +237,8 @@ impl Penalty<'_> {
     pub(in crate::core) fn transition(&self, from: PcbLayerId, to: PcbLayerId, at: V2) -> Option<u32> {
         if self.blocked(to, at) { return None; }
         let new = self.map.reference(to, at);
-        if new == 0 || self.map.reference(from, at) == new { Some(0) } else { self.cost }
+        let gap = if new == 0 || self.map.reference(from, at) == new { 0 } else { self.cost? };
+        Some(gap + if self.returns { under::across(self.map, from, to, at) } else { 0 })
     }
 
     pub(in crate::core) fn step(&self, layer: PcbLayerId, from: V2, to: V2) -> Option<u32> {
@@ -234,7 +248,8 @@ impl Penalty<'_> {
         }
         let gap = if self.map.reference(layer, from) == self.map.reference(layer, to) { 0 } else { self.cost? };
         let cuts = self.map.shade.covers(layer, to) && self.map.copper[&layer].covers(to) != self.net;
-        Some(gap + if cuts { CUTS_A_RETURN_PATH * (CELL / PITCH) as u32 } else { 0 })
+        let back = if self.returns { under::along(self.map, layer, from, to) } else { 0 };
+        Some(gap + back + if cuts { CUTS_A_RETURN_PATH * (CELL / PITCH) as u32 } else { 0 })
     }
 }
 
