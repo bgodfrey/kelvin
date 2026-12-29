@@ -378,6 +378,32 @@ fn a_net_fenced_in_by_another_takes_its_place_unless_the_fence_was_there_before(
 }
 
 #[test]
+fn a_net_that_has_to_cut_a_pour_gets_through_if_the_pour_can_be_joined_again() {
+    let tracks = [("NB", "10 20", "40 20"), ("NB", "25 0.6", "25 39.4"), ("NC", "10 30", "22 37"), ("NC", "40 30", "45 30"), ("NC", "45 30", "45 3"), ("NC", "45 3", "28 3")];
+    let tracks: Vec<String> = tracks.iter().enumerate().map(|(row, (net, from, to))| format!("(segment (start {from}) (end {to}) (width 0.2) (layer \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-0000000007{row:02}\"))")).collect();
+    let vias = [("22 37", 1), ("28 3", 2)].map(|(at, row)| format!("(via (at {at}) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"NC\") (uuid \"dddddddd-0000-4000-8000-0000000008{row:02}\"))"));
+    let extra = format!(
+        "{} {} (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000eb\")) \
+         (zone (net \"NC\") (layers \"B.Cu\") (uuid \"eeeeeeee-0000-4000-8000-0000000000ec\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.25) \
+         (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 21 0.6) (xy 29 0.6) (xy 29 6) (xy 26 6) (xy 26 34) (xy 29 34) (xy 29 39.4) (xy 21 39.4) (xy 21 34) (xy 24 34) (xy 24 6) (xy 21 6))))",
+        tracks.join(" "), vias.join(" ")
+    );
+    let engine = lanes("route-cut-and-mend", &extra);
+    let request = json!({"intent": false, "retry": true});
+    let args = parse(&request).unwrap();
+    let input = engine.autoroute_input(&request).unwrap();
+    let (base, plan) = input.prepare(&Job::default()).unwrap();
+    let [na, nc] = ["NA", "NC"].map(|net| base.find_net_by_name(net).unwrap());
+    let job = Job::default();
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    let (found, tries) = run.from(&[], na);
+    let found = found.unwrap();
+    assert_eq!((found.gain, found.path.as_slice(), tries), (1, [na, nc].as_slice(), 1));
+    let link = found.changes.iter().any(|change| matches!(change, BoardChange::Add { item, .. } if item.net() == nc));
+    assert!(link, "the two parts of the pour are joined by a track");
+}
+
+#[test]
 fn a_retry_also_starts_from_the_pours_as_saved_if_they_are_not_the_fresh_ones() {
     let pour = r#"(zone (net "NC") (layer "B.Cu") (uuid "5b7f2c1e-0000-4000-8000-000000000001") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 5 25) (xy 45 25) (xy 45 35) (xy 5 35))))"#;
     let engine = lanes("route-pours-as-saved", pour);

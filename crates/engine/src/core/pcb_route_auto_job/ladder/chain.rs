@@ -13,6 +13,7 @@ const NEAR: f64 = 1_600_000.0;
 const MOST_ITEMS: usize = 45;
 const MOST_TRIES: usize = 40;
 const LONGEST_ROUTE: Duration = Duration::from_secs(20);
+const LONGEST_MEND: Duration = Duration::from_secs(60);
 
 pub(super) struct Run<'a> {
     pub(super) plan: &'a Plan,
@@ -50,22 +51,64 @@ fn blocker(board: &Board, output: &Value) -> Option<i32> {
     })
 }
 
+fn split_pour(board: &Board, output: &Value) -> Option<i32> {
+    let row = rows_of(output, "failed").find(|row| row["kind"] == "plane_split")?;
+    board.find_net_by_name(row["blocker"].as_str()?.strip_suffix(" pour")?)
+}
+
+struct Laid {
+    board: Board,
+    blocker: Option<i32>,
+    split: Option<i32>,
+}
+
 impl Run<'_> {
-    fn alone(&self, board: &Board, net: i32) -> Option<(Board, Option<i32>)> {
+    fn alone(&self, board: &Board, net: i32) -> Option<Laid> {
+        self.lay(board, Some(net), LONGEST_ROUTE)
+    }
+
+    fn lay(&self, board: &Board, net: Option<i32>, longest: Duration) -> Option<Laid> {
         let mut options = request(self.args);
         let map = options.as_object_mut()?;
         map.retain(|key, _| !matches!(key.as_str(), "items" | "max_seconds" | "scope" | "shove"));
-        map.insert("nets".into(), json!([board.net_name(net)]));
+        if let Some(net) = net {
+            map.insert("nets".into(), json!([board.net_name(net)]));
+        }
         map.insert("retry".into(), json!(false));
         map.insert("check".into(), json!("fast"));
         let args = parse(&options).ok()?;
-        let left = halting_time(self.job, self.limit).map_or(LONGEST_ROUTE, |left| left.min(LONGEST_ROUTE));
+        let left = halting_time(self.job, self.limit).map_or(longest, |left| left.min(longest));
         let job = Job::with_limit(left);
         let (mut routed, plan) = crate::core::pcb_route_repair::prepare(board, &self.plan.file, &args, self.inputs, self.plan.intent.clone(), &job).ok()?;
         let (found, _) = route(&plan, &routed, self.inputs, None, &job).ok()?;
-        let blocker = blocker(&routed, &found.output);
+        let (blocker, split) = (blocker(&routed, &found.output), split_pour(&routed, &found.output));
         apply_to_board(&mut routed, &found.changes);
-        Some((routed, blocker))
+        Some(Laid { board: routed, blocker, split })
+    }
+
+    fn parted(&self, start: &Board, laid: &Board) -> Option<i32> {
+        let count = |board: &Board| {
+            let mut filled = board.clone();
+            refill(&mut filled, self.inputs, self.job, false).ok()?;
+            let mut open: BTreeMap<i32, usize> = BTreeMap::new();
+            ConnectivityData::build(&mut filled).unconnected_edges().iter().for_each(|edge| *open.entry(edge.net).or_default() += 1);
+            Some(open)
+        };
+        let (before, after) = (count(start)?, count(laid)?);
+        after.into_iter().find(|(net, open)| before.get(net).copied().unwrap_or(0) < *open).map(|(net, _)| net)
+    }
+
+    fn mended(&self, start: &Board, net: i32, pour: i32) -> Option<Found> {
+        if self.plan.net_intent(net).is_some_and(|intent| intent.forbid_plane_split) {
+            return None;
+        }
+        let mut open = start.clone();
+        open.zones.retain(|zone| zone.is_rule_area || zone.net != pour);
+        let mut board = start.clone();
+        board.tracks = self.alone(&open, net)?.board.tracks;
+        refill(&mut board, self.inputs, self.job, false).ok()?;
+        let (changes, gain) = self.accepted(start, self.lay(&board, None, LONGEST_MEND)?.board)?;
+        Some(Found { changes, path: vec![net, pour], gain })
     }
 
     fn may_go(&self, board: &Board, net: i32) -> bool {
@@ -117,7 +160,10 @@ impl Run<'_> {
     pub(super) fn from(&self, laid: &[BoardChange], net: i32) -> (Option<Found>, usize) {
         let mut start = self.base.clone();
         apply_to_board(&mut start, laid);
-        let Some((board, blocker)) = self.alone(&start, net) else { return (None, 0) };
+        let Some(Laid { board, blocker, split }) = self.alone(&start, net) else { return (None, 0) };
+        if let Some(found) = split.or_else(|| self.parted(&start, &board)).and_then(|pour| self.mended(&start, net, pour)) {
+            return (Some(found), 1);
+        }
         let most = opens(&board).len();
         let mut queue = VecDeque::from([Stage { board, path: vec![net], blocker }]);
         let (mut seen, mut tries, mut slowest) = (BTreeSet::from([net]), 0, Duration::ZERO);
@@ -149,11 +195,11 @@ impl Run<'_> {
         let of = |edges: &[UnconnectedEdge], net: i32| edges.iter().filter(|edge| edge.net == net).count();
         let mut board = stage.board.clone();
         board.tracks.retain(|item| item.net() != other);
-        let (board, _) = self.alone(&board, net)?;
+        let board = self.alone(&board, net)?.board;
         if of(&opens(&board), net) >= of(open, net) {
             return None;
         }
-        let (board, blocker) = self.alone(&board, other)?;
+        let Laid { board, blocker, .. } = self.alone(&board, other)?;
         let path = stage.path.iter().copied().chain([other]).collect();
         let left = opens(&board).len();
         Some((Stage { board, path, blocker }, left))
