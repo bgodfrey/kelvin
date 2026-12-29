@@ -14,6 +14,10 @@ pub(in crate::core) fn returns(plan: &Plan, net: i32) -> bool {
 }
 
 impl PlaneMap {
+    pub(in crate::core) fn has_gap(&self, layer: PcbLayerId, at: V2) -> bool {
+        under(self, layer, at) == -1
+    }
+
     pub(in crate::core) fn carries_no_return(&self, layer: PcbLayerId, at: V2) -> bool {
         let here = under(self, layer, at);
         here == -1 || here > 0 && [(EDGE, 0), (-EDGE, 0), (0, EDGE), (0, -EDGE)].into_iter().any(|(x, y)| under(self, layer, at + V2::new(x, y)) != here)

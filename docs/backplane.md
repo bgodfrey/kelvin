@@ -281,7 +281,8 @@ left out and the board is checked with the full DRC.
 
 With `make_room: true`, `along: "vias"` also moves other nets (`core/stitch_room.rs`): where a signal via has no room, the stretch of
 up to two nets that is in the way is taken off, the via is placed and the nets are routed again. Each move is tried on a copy of the
-board and stays only if no connection is left open and no kind of violation grows. Locked tracks and pads stay. Under a time limit it
+board and stays only if no connection is left open, no kind of violation grows and the signals do not run further over missing
+copper of the layer beside them. Locked tracks and pads stay. Under a time limit it
 stops early enough to save and counts the vias it did not try.
 
 ## Embedded editor

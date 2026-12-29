@@ -126,6 +126,7 @@ impl Copper {
 pub struct Way {
     pub spot: V2,
     pub nets: BTreeSet<i32>,
+    pub spots: usize,
 }
 
 struct Hole {
@@ -307,15 +308,20 @@ pub fn blocked_vias(obstacles: &Obstacles, signals: &[i32], reach: i32) -> Vec<(
                 let (sin, cos) = (f64::from(turn) * std::f64::consts::TAU / f64::from(FINE_PLACES)).sin_cos();
                 let spot = toward(via.pos, f64::from(ring) * cos, f64::from(ring) * sin);
                 let Some(nets) = obstacles.in_the_way(spot) else { continue };
-                if nets.len() <= NETS_MOVED && !nets.contains(&via.net) && !ways.iter().any(|way| way.nets == nets) {
-                    ways.push(Way { spot, nets });
+                if nets.len() > NETS_MOVED || nets.contains(&via.net) {
+                    continue;
+                }
+                match ways.iter_mut().find(|way| way.nets == nets) {
+                    Some(way) => way.spots += 1,
+                    None => ways.push(Way { spot, nets, spots: 1 }),
                 }
             }
         }
-        ways.sort_by_key(|way| way.nets.len());
+        ways.sort_by_key(|way| (way.nets.len(), std::cmp::Reverse(way.spots)));
         ways.truncate(WAYS_TRIED);
         blocked.push((via.pos, ways));
     }
+    blocked.sort_by_key(|(_, ways)| (ways.first().map(|way| way.nets.len()), std::cmp::Reverse(ways.iter().map(|way| way.spots).sum::<usize>())));
     blocked
 }
 

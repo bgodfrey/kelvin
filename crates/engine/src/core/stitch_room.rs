@@ -20,12 +20,14 @@ use super::commit::Commit;
 use super::design::{Design, DocId};
 use super::job::Job;
 use super::pcb_route::RouterInputs;
-use super::pcb_route_auto::{PAD_ERROR, route};
+use super::pcb_route_auto::{PAD_ERROR, planes::PlaneMap, route};
 use super::pcb_route_auto_job::in_route_pool;
 use super::pcb_route_intent::DesignIntent;
 use super::pcb_route_limits::apply_to_board;
 
 const LONGEST_TRY: Duration = Duration::from_secs(20);
+const SAMPLE: i32 = 100_000;
+const ANTIPAD: i32 = 350_000;
 const KEPT_FOR_SAVING: Duration = Duration::from_secs(45);
 
 pub(super) struct Room {
@@ -61,6 +63,24 @@ impl State {
 
 fn opens(board: &Board) -> usize {
     ConnectivityData::build(&mut board.clone()).unconnected_edges().len()
+}
+
+fn without_return(board: &Board, signals: &[i32]) -> usize {
+    let map = PlaneMap::new(board);
+    let vias: Vec<(V2, i64)> = board.tracks.iter().filter_map(|item| match item {
+        BoardTrack::Via(via) => Some((via.pos, i64::from(via.padstack.copper_layer(F_CU).shape.size.x / 2 + ANTIPAD))),
+        BoardTrack::Track(_) => None,
+    }).collect();
+    let in_antipad = |at: V2| vias.iter().any(|&(via, reach)| (i64::from(via.x - at.x)).pow(2) + (i64::from(via.y - at.y)).pow(2) <= reach * reach);
+    let mut missing = 0;
+    for item in board.tracks.iter().filter(|item| signals.contains(&item.net())) {
+        let BoardTrack::Track(track) = item else { continue };
+        let along = track.end - track.start;
+        let steps = along.euclidean_norm() / SAMPLE + 1;
+        let at = |step: i32| track.start + V2::new((i64::from(along.x) * i64::from(step) / i64::from(steps)) as i32, (i64::from(along.y) * i64::from(step) / i64::from(steps)) as i32);
+        missing += (0..steps).map(at).filter(|&at| map.has_gap(track.layer, at) && !in_antipad(at)).count();
+    }
+    missing
 }
 
 fn ends(item: &BoardTrack) -> Vec<V2> {
@@ -108,9 +128,9 @@ fn stretch(board: &Board, way: &Way, reach: f64) -> Option<HashSet<Kiid>> {
     (!gone.iter().any(|&index| locked(mine[index]))).then(|| gone.into_iter().map(|index| mine[index].uuid()).collect())
 }
 
-fn moved(design: &Design, inputs: &RouterInputs, trial: &Board, nets: &BTreeSet<i32>, left: Option<Duration>) -> Result<Board, CommandError> {
+fn moved(design: &Design, inputs: &RouterInputs, trial: &Board, nets: &BTreeSet<i32>, check: &str, left: Option<Duration>) -> Result<Board, CommandError> {
     let names: Vec<&str> = nets.iter().map(|&net| trial.net_name(net)).collect();
-    let args = super::pcb_route_contract::parse(&json!({ "nets": names }))?;
+    let args = super::pcb_route_contract::parse(&json!({ "nets": names, "check": check }))?;
     let job = Job::with_limit(left.map_or(LONGEST_TRY, |left| left.min(LONGEST_TRY)));
     let mut inputs = inputs.clone();
     let intent = DesignIntent::read(design, &inputs, &args)?;
@@ -132,6 +152,7 @@ pub(super) fn make(commit: &Commit, setting: &Setting, request: &Request, size: 
 fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Setting, request: &Request, (diameter, drill): (i32, i32), start: Board) -> Result<Room, CommandError> {
     let nets = crate::pcb::net_settings::NetSettings::load(setting.project, &start.legacy);
     let clearance = |board: &Board, net: i32| nets.effective_net_class(board.net_name(net)).clearance.get();
+    let allowed = without_return(&start, &request.signals);
     let mut now = State::of(start, setting);
     let (mut vias, mut made, mut left, mut done) = (Vec::new(), Vec::new(), Vec::new(), HashSet::new());
     let kept = job.time_left().map_or(Duration::ZERO, |left| KEPT_FOR_SAVING.min(left / 2));
@@ -142,21 +163,36 @@ fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Settin
         if blocked.is_empty() || job.cancelled() || time() == Some(Duration::ZERO) {
             break blocked.len();
         }
-        let (at, ways) = blocked.swap_remove(0);
+        let (at, ways) = blocked.remove(0);
         done.insert(at);
         let mut found = None;
         for way in ways {
             let widest = way.nets.iter().map(|&net| clearance(&now.board, net)).fold(clearance(&now.board, request.net), i32::max);
             let Some(gone) = stretch(&now.board, &way, f64::from(diameter / 2 + widest)) else { continue };
             let via = stitch::through_via(way.spot, request.net, diameter, drill);
-            let mut trial = now.board.clone();
-            trial.tracks.retain(|item| !gone.contains(&item.uuid()));
-            trial.tracks.push(BoardTrack::Via(via.clone()));
-            if !way.nets.is_empty() {
-                let Ok(routed) = moved(design, inputs, &trial, &way.nets, time()) else { continue };
-                trial.tracks = routed.tracks;
+            let mut cleared = now.board.clone();
+            cleared.tracks.retain(|item| !gone.contains(&item.uuid()));
+            cleared.tracks.push(BoardTrack::Via(via.clone()));
+            let mut next = None;
+            for check in if way.nets.is_empty() { &["fast"][..] } else { &["fast", "full"] } {
+                let mut trial = cleared.clone();
+                if !way.nets.is_empty() {
+                    let Ok(routed) = moved(design, inputs, &trial, &way.nets, check, time()) else { break };
+                    if opens(&routed) > now.opens {
+                        continue;
+                    }
+                    trial.tracks = routed.tracks;
+                }
+                let filled = stitch::with_vias(&trial, &[], setting);
+                if without_return(&filled, &request.signals) > allowed {
+                    break;
+                }
+                next = now.no_worse(filled, setting);
+                if next.is_some() {
+                    break;
+                }
             }
-            if let Some(next) = now.no_worse(stitch::with_vias(&trial, &[], setting), setting) {
+            if let Some(next) = next {
                 found = Some((next, via, way));
                 break;
             }
