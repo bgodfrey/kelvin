@@ -106,12 +106,15 @@ struct Climb<T> {
     halted: Option<&'static str>,
 }
 
+fn halting_time(job: &Job, limit: Option<Duration>) -> Option<Duration> {
+    limit.map(|limit| limit.saturating_sub(job.elapsed())).into_iter().chain(job.search_time_left()).min()
+}
+
 fn halted(job: &Job, limit: Option<Duration>, need: Duration) -> Option<&'static str> {
     if job.stop() != Stop::Run {
         return Some("the second attempt was stopped");
     }
-    let spent = job.elapsed();
-    let short = job.cancelled() || limit.is_some_and(|limit| limit.saturating_sub(spent) < need) || job.search_time_left().is_some_and(|left| left < need);
+    let short = job.cancelled() || halting_time(job, limit).is_some_and(|left| left < need);
     short.then_some("not enough time is left for a second attempt")
 }
 
@@ -299,6 +302,36 @@ pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Rou
         }
         None => first,
     };
+    if crate::backplane::compatible() && out.output["stopped"].is_null() {
+        let run = chain::Run { plan, base, inputs, args, limit, job };
+        let open: BTreeSet<i32> = out.open.retriable.iter().map(|want| want.net).collect();
+        for net in open.into_iter().take(chain::MOST_NETS) {
+            if job.stop() != Stop::Run || job.cancelled() {
+                break;
+            }
+            let (found, tries) = run.from(&out.changes, net);
+            let mut row = json!({"options": {"in_turn": plan.net_names[net as usize]}, "tries": tries});
+            match found {
+                Some(found) => {
+                    row["connected"] = json!(found.gain);
+                    row["nets"] = json!(found.path.iter().map(|&net| plan.net_names[net as usize].as_str()).collect::<Vec<_>>());
+                    connected += found.gain;
+                    report["kept"] = json!(true);
+                    out = chain::adopt(plan, base, &out, &found);
+                    match moved(base, &out.changes) {
+                        0 => {}
+                        moved => report["moved"] = json!(moved),
+                    }
+                    job.keep_draft(base, &out.changes, usize::try_from(out.output["routed"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX));
+                }
+                None => row["because"] = json!("no net beside it could take another way"),
+            }
+            attempts.push(row);
+        }
+        if job.discarded() {
+            return discarded(out);
+        }
+    }
     let reorders = if job.stop() == Stop::Run { reorder::rungs(plan, base, &out, &initial) } else { Vec::new() };
     if !reorders.is_empty() {
         let again = climb(reorders.into_iter(), out.open.retriable.len(), job, limit, whole_pass, |rung| reorder::attempt(plan, base, inputs, &out, rung, job));
@@ -342,6 +375,7 @@ pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Rou
     out
 }
 
+mod chain;
 mod reorder;
 
 #[cfg(test)]

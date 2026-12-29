@@ -90,7 +90,7 @@ fn ends(item: &BoardTrack) -> Vec<V2> {
     }
 }
 
-fn blocks(item: &BoardTrack, at: V2, reach: f64) -> bool {
+pub(super) fn blocks(item: &BoardTrack, at: V2, reach: f64) -> bool {
     let (distance, half) = match item {
         BoardTrack::Track(track) => {
             let middle = track.mid.unwrap_or(track.end);
@@ -211,14 +211,14 @@ fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Settin
 }
 
 pub(super) fn land(commit: &mut Commit, mut after: Board) -> Result<(), CommandError> {
-    super::pcb_route::apply(commit, changes(commit.design().pcb(), &after))?;
+    super::pcb_route::apply(commit, changes_between(commit.design().pcb(), &after))?;
     let mut tracks: HashMap<Kiid, BoardTrack> = after.tracks.iter().map(|item| (item.uuid(), item.clone())).collect();
     let ordered: Vec<BoardTrack> = commit.design().pcb().tracks.iter().filter_map(|item| tracks.remove(&item.uuid())).collect();
     after.tracks = ordered.into();
     merge_filled(commit, &after)
 }
 
-fn changes(before: &Board, after: &Board) -> Vec<BoardChange> {
+pub(super) fn changes_between(before: &Board, after: &Board) -> Vec<BoardChange> {
     let kept: HashSet<Kiid> = after.tracks.iter().map(BoardTrack::uuid).collect();
     let known: HashMap<Kiid, &BoardTrack> = before.tracks.iter().map(|item| (item.uuid(), item)).collect();
     let removed = before.tracks.iter().map(BoardTrack::uuid).filter(|id| !kept.contains(id)).map(BoardChange::Remove);

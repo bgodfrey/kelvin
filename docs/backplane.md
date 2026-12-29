@@ -273,6 +273,11 @@ result was always the same.
 - if the final check refuses the connections that were added after the planner, only those at fault are taken out and tried again
   (`Search::settled`). Upstream drops all of them.
 - nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
+- with `retry` (`--retry`), a connection that is still open after upstream's second attempts, and before upstream starts over in another
+  order, takes the place of a net beside it, which then looks for another way or takes the place of the next one (`pcb_route_auto_job/ladder/chain.rs`): at most 40 tries for each of up
+  to four nets, shortest chain first. Only tracks of this run, or those the caller opened, give way; nets with a pour, differential
+  pairs and nets with a length rule stay. The result has to pass the same check as the other retries: nothing connected is lost and
+  no rule is broken. Track ends that the refilled pours no longer reach are removed first. `retry.attempts` names the nets of the chain.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
 routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and

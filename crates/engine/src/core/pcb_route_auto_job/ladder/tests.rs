@@ -291,3 +291,28 @@ fn a_reordered_attempt_that_connects_what_the_first_pass_refused_replaces_it_and
     let nothing_left = reorder::attempt(&plan, &base, &input.inputs, &full, &rungs[0].1, &job).map(|(gain, _)| gain);
     assert_eq!(nothing_left, Err("the reordered attempt routes no more connections".to_string()), "a full result is not searched again");
 }
+
+#[test]
+fn a_net_fenced_in_by_another_takes_its_place_unless_the_fence_was_there_before() {
+    let engine = lanes("route-in-turn", "");
+    let args = parse(&json!({"intent": false, "vias": false, "retry": true})).unwrap();
+    let input = engine.autoroute_input(&json!({"intent": false, "vias": false, "retry": true})).unwrap();
+    let (base, plan) = input.prepare(&Job::default()).unwrap();
+    let ring = [((9, 9), (11, 9)), ((11, 9), (11, 11)), ((11, 11), (9, 11)), ((9, 11), (9, 9)), ((9, 11), (10, 20)), ((10, 20), (40, 20))].map(|(from, to)| add(&track(&engine, "NB", from, to)));
+    let na = base.find_net_by_name("NA").unwrap();
+    let nb = base.find_net_by_name("NB").unwrap();
+    let job = Job::default();
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    let (found, tries) = run.from(&ring, na);
+    let found = found.unwrap();
+    assert_eq!((found.gain, found.path.as_slice(), tries), (1, [na, nb].as_slice(), 1));
+    let (_, _, mut stuck) = refused_run(&engine, &[("NA", "blocked_channel")], Value::Null);
+    stuck.changes = ring.to_vec();
+    let adopted = chain::adopt(&plan, &base, &stuck, &found);
+    assert_eq!(adopted.output["routed"], 2, "{}", adopted.output);
+    assert!(adopted.open.retriable.is_empty() && adopted.output["failed"].as_array().unwrap().is_empty(), "{}", adopted.output);
+    let mut fenced = base.clone();
+    apply_to_board(&mut fenced, &ring);
+    let run = chain::Run { base: &fenced, ..run };
+    assert!(run.from(&[], na).0.is_none(), "copper that was there before stays");
+}
