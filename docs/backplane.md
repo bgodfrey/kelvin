@@ -278,6 +278,9 @@ result was always the same.
   to four nets, shortest chain first. Only tracks of this run, or those the caller opened, give way; nets with a pour, differential
   pairs and nets with a length rule stay. The result has to pass the same check as the other retries: nothing connected is lost and
   no rule is broken. Track ends that the refilled pours no longer reach are removed first. `retry.attempts` names the nets of the chain.
+- `retry` fills the pours before its first search, a run without it starts from the pours as saved, and either can come out better. If a
+  connection is still open after the step above, `retry` therefore also routes the whole board once from the pours as saved
+  (`ladder/saved.rs`, `"pours": "as_saved"` in `retry.attempts`) and keeps that if it connects more and loses nothing.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
 routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and

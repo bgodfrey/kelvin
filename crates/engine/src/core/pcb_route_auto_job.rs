@@ -89,7 +89,7 @@ fn autoroute_here(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     };
     let (routed, tool) = route(&plan, &base, &inputs, tool, job.as_ref())?;
     let searched = routed.changes.len();
-    let mut routed = follow_up(&plan, &base, &inputs, routed, args, resumed.as_ref(), job.as_ref());
+    let mut routed = follow_up(&plan, &base, resumed.is_none().then(|| commit.design().pcb()), &inputs, routed, args, resumed.as_ref(), job.as_ref());
     let tool = tool.filter(|_| reusable && routed.changes.len() == searched && routed.output["retry"]["kept"] != true);
     if let Some(resumed) = &resumed {
         resumed.consume(commit);
@@ -267,7 +267,7 @@ impl AutorouteInput {
         let (base, mut plan) = self.prepare(job).map_err(|error| out_of_time(job, error))?;
         plan.experiment = experiment;
         let (routed, _) = route(&plan, &base, &self.inputs, None, job)?;
-        let mut routed = follow_up(&plan, &base, &self.inputs, routed, &self.args, None, job);
+        let mut routed = follow_up(&plan, &base, Some(&self.board), &self.inputs, routed, &self.args, None, job);
         routed.output["preset"] = super::pcb_route_contract::preset(&self.args);
         Ok(Autorouted::new(routed, self.of, &self.args, id))
     }
@@ -850,8 +850,8 @@ fn compose(first: &Routed, second: Routed, replaced: &[Want], add_time: bool) ->
     out
 }
 
-fn follow_up(plan: &Plan, base: &Board, inputs: &RouterInputs, routed: Routed, args: &Args, resumed: Option<&Resume>, job: &Job) -> Routed {
-    let mut routed = ladder::retry(plan, base, inputs, routed, args, job);
+fn follow_up(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &RouterInputs, routed: Routed, args: &Args, resumed: Option<&Resume>, job: &Job) -> Routed {
+    let mut routed = ladder::retry(plan, base, source, inputs, routed, args, job);
     let stalled = routed.output["routed"] == 0 && routed.output["failed"].as_array().is_none_or(Vec::is_empty);
     if let Some(resumed) = resumed {
         let before = &resumed.known.open;

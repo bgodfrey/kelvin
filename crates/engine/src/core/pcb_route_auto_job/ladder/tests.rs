@@ -316,3 +316,24 @@ fn a_net_fenced_in_by_another_takes_its_place_unless_the_fence_was_there_before(
     let run = chain::Run { base: &fenced, ..run };
     assert!(run.from(&[], na).0.is_none(), "copper that was there before stays");
 }
+
+#[test]
+fn a_retry_also_starts_from_the_pours_as_saved_if_they_are_not_the_fresh_ones() {
+    let pour = r#"(zone (net "NC") (layer "B.Cu") (uuid "5b7f2c1e-0000-4000-8000-000000000001") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 5 25) (xy 45 25) (xy 45 35) (xy 5 35))))"#;
+    let engine = lanes("route-pours-as-saved", pour);
+    let request = json!({"intent": false, "retry": true});
+    let args = parse(&request).unwrap();
+    let input = engine.autoroute_input(&request).unwrap();
+    let (base, plan) = input.prepare(&Job::default()).unwrap();
+    let (_, _, mut stuck) = refused_run(&engine, &[("NA", "plane_split"), ("NB", "plane_split")], Value::Null);
+    stuck.output["routed"] = json!(0);
+    let job = Job::default();
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    assert!(saved::attempt(&run, &base, &stuck).is_none(), "the same pours give the same routes");
+    let mut old = base.clone();
+    for fill in old.zones[0].fills.values_mut() {
+        fill.outlines.clear();
+    }
+    let (gain, found) = saved::attempt(&run, &old, &stuck).unwrap().unwrap();
+    assert!(gain >= 2 && found.output["failed"].as_array().unwrap().is_empty(), "{gain} {}", found.output);
+}

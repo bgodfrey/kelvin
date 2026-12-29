@@ -257,7 +257,7 @@ fn discarded(mut routed: Routed) -> Routed {
     routed
 }
 
-pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Routed, args: &Args, job: &Job) -> Routed {
+pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &RouterInputs, first: Routed, args: &Args, job: &Job) -> Routed {
     if !args.bool("retry") || plan.repair.is_some() || first.open.retriable.is_empty() || !first.output["stopped"].is_null() {
         return first;
     }
@@ -328,6 +328,30 @@ pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Rou
             }
             attempts.push(row);
         }
+        if let Some(source) = source.filter(|_| !out.open.retriable.is_empty() && job.stop() == Stop::Run && !job.cancelled() && halting_time(job, limit).is_none_or(|left| left > whole_pass))
+            && let Some(outcome) = saved::attempt(&run, source, &out)
+        {
+            let options = json!({"pours": "as_saved"});
+            let mut row = json!({"options": options});
+            match outcome {
+                Ok((gain, found)) => {
+                    row["connected"] = json!(gain);
+                    connected += gain;
+                    report["kept"] = json!(true);
+                    report["options"] = options;
+                    let moved = moved(base, &found.changes);
+                    report.as_object_mut().expect("the report is an object").remove("moved");
+                    if moved > 0 {
+                        report["moved"] = json!(moved);
+                    }
+                    out = found;
+                    out.shoved |= moved > 0;
+                }
+                Err(because) => row["because"] = json!(because),
+            }
+            job.keep_draft(base, &out.changes, usize::try_from(out.output["routed"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX));
+            attempts.push(row);
+        }
         if job.discarded() {
             return discarded(out);
         }
@@ -377,6 +401,7 @@ pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Rou
 
 mod chain;
 mod reorder;
+mod saved;
 
 #[cfg(test)]
 mod tests;

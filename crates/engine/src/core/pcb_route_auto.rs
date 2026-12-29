@@ -491,7 +491,7 @@ pub(super) struct Plan {
     pub(super) file: PathBuf,
     pub(super) skipped: Vec<Skipped>,
     pub(super) full_check: bool,
-    whole: bool,
+    pub(super) whole: bool,
 }
 
 impl Plan {
