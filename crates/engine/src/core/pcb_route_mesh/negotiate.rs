@@ -11,6 +11,7 @@ use super::judge::{Scar, Verdict};
 use super::halo::{Crowd, Reach, covers, halo};
 use super::lattice::Lattice;
 use super::nets::{Net, Path};
+use super::pours::{Pours, Toll};
 use super::search::{Bounds, Errand, Scratch, Terrain};
 use super::style::{Gaps, Grade, Style};
 use super::walls::{SHUT, Walls};
@@ -47,6 +48,7 @@ pub(super) struct Mesh<'a> {
     pub(super) history: Vec<u16>,
     pub(super) calm: Vec<u16>,
     pub(super) returns: Vec<u16>,
+    pours: Option<Pours>,
     pub(super) layer_cost: Vec<u32>,
     pub(super) nets: Vec<Net>,
     pub(super) scratch: Vec<Mutex<Scratch>>,
@@ -59,6 +61,10 @@ pub(super) struct Mesh<'a> {
     pub(super) unreachable: BTreeSet<(usize, usize)>,
     pub(super) job: &'a Job,
     workers: rayon::ThreadPool,
+}
+
+pub(super) fn owner(net: &Net) -> u16 {
+    u16::try_from(net.code).unwrap_or(SHUT)
 }
 
 impl<'a> Mesh<'a> {
@@ -80,11 +86,24 @@ impl<'a> Mesh<'a> {
             history: vec![0; lattice.nodes() + lattice.flat],
             calm: Vec::new(),
             returns: Vec::new(),
+            pours: None,
             scratch: (0..workers.current_num_threads()).map(|_| Mutex::new(Scratch::new(lattice))).collect(),
             unreachable: BTreeSet::new(),
             hole_to_hole: gaps.hole_to_hole,
             lattice, styles, walls, reaches, layer_cost, nets, via_cost, first_via_cost, job, workers,
             lone: 0, soft_turn: SOFT_TURN, coupled: false,
+        }
+    }
+
+    pub(super) fn share(&mut self, pours: Pours) {
+        self.crowds.extend([(); 2].map(|()| Crowd::empty(self.lattice)));
+        self.pours = Some(pours);
+    }
+
+    pub(super) fn tolls(&self, net: &Net) -> [Option<Toll<'_>>; 2] {
+        match (&self.pours, self.crowds.as_slice()) {
+            (Some(pours), [.., needed, missing]) => pours.tolls([needed, missing], net),
+            _ => [None, None],
         }
     }
 
@@ -98,6 +117,9 @@ impl<'a> Mesh<'a> {
         let net = &mut self.nets[index];
         let pieces = net.pieces(self.lattice);
         net.halo = self.reaches[net.style].iter().map(|reach| halo(self.lattice, &pieces, reach)).collect();
+        if let Some(pours) = &self.pours {
+            net.halo.extend(pours.marks(self.lattice, net, owner(net), &pieces));
+        }
         for (crowd, spans) in self.crowds.iter_mut().zip(&net.halo) {
             crowd.add(self.lattice, spans);
         }
@@ -242,9 +264,10 @@ impl<'a> Mesh<'a> {
             crowd: self.seen_by(net.style),
             history: &self.history,
             returns: if net.returns { &self.returns } else { &[] },
+            tolls: self.tolls(net),
             layer_cost: &self.layer_cost,
             allowed: net.allowed,
-            net: u16::try_from(net.code).unwrap_or(SHUT),
+            net: owner(net),
             present,
             via_cost: self.via_price(net),
             job: self.job,

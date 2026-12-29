@@ -5,6 +5,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::update_board_outline;
+use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_kicad_iface::net_handle;
 use crate::router::router_tool::RouterTool;
 
@@ -18,8 +19,9 @@ use super::ground::fill_rows;
 use super::lattice::{self, Lattice, SIDE, TILE_NODES};
 use super::negotiate::{Mesh, THREADS};
 use super::nets::Net;
+use super::pours::Pours;
 use super::style::{self, Gaps, Style};
-use super::walls::{Mason, Ties};
+use super::walls::{Mason, SHUT, Ties};
 use super::{Recipe, couples, openings, search, stubs};
 
 const FEW_CELLS: i32 = 2;
@@ -128,29 +130,32 @@ impl Survey<'_> {
             }
         }
         if mesh.nets.iter().any(|net| net.returns) {
-            mesh.returns = self.without_return(lattice);
+            let map = &plan.map;
+            mesh.returns = self.by_cell(lattice, |layer, at| if map.carries_no_return(layer, at) { NO_RETURN } else { 0 });
+            if plan.shares_pours {
+                let owners = self.by_cell(lattice, |layer, at| u16::try_from(map.poured(layer, at)).unwrap_or(SHUT));
+                mesh.share(Pours::of(lattice, owners, [CUT, NO_RETURN].map(u32::from)));
+            }
         }
         mesh.calm = mesh.history.clone();
         mesh.coupled = coupled > 0;
         mesh
     }
 
-    fn without_return(&self, lattice: &Lattice) -> Vec<u16> {
-        let mut prices = vec![0; lattice.nodes()];
+    fn by_cell(&self, lattice: &Lattice, value: impl Fn(PcbLayerId, V2) -> u16) -> Vec<u16> {
+        let mut cells = vec![0; lattice.nodes()];
         let block = (planes::CELL / lattice.pitch).max(1);
         for (index, &layer) in lattice.layers.iter().enumerate() {
             for (y, x) in (0..lattice.ny as i32).step_by(block as usize).flat_map(|y| (0..lattice.nx as i32).step_by(block as usize).map(move |x| (y, x))) {
-                if !self.plan.map.carries_no_return(layer, lattice.place(x + block / 2, y + block / 2)) {
-                    continue;
-                }
+                let value = value(layer, lattice.place(x + block / 2, y + block / 2));
                 for row in y..(y + block).min(lattice.ny as i32) {
-                    for cells in lattice.row(row, x, (x + block).min(lattice.nx as i32) - 1) {
-                        prices[index * lattice.flat..][cells].fill(NO_RETURN);
+                    for held in lattice.row(row, x, (x + block).min(lattice.nx as i32) - 1) {
+                        cells[index * lattice.flat..][held].fill(value);
                     }
                 }
             }
         }
-        prices
+        cells
     }
 
     fn layer_costs(&self, lattice: &Lattice) -> Vec<u32> {

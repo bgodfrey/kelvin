@@ -265,6 +265,8 @@ const WAYS_TRIED: usize = 4;
 const RING_STEP: i32 = 100_000;
 const RING_PLACES: i32 = 24;
 const ROW_SHIFTS: [(i32, i32); 12] = [(0, 0), (0, 100_000), (0, -100_000), (0, 200_000), (0, -200_000), (125_000, 0), (125_000, 100_000), (125_000, -100_000), (250_000, 0), (250_000, 100_000), (250_000, -100_000), (0, 300_000)];
+const ROW_STEP: i32 = 100_000;
+const ROW_WIDER: i32 = 800_000;
 
 fn toward(from: V2, x: f64, y: f64) -> V2 {
     V2::new(from.x + x.round() as i32, from.y + y.round() as i32)
@@ -335,6 +337,8 @@ pub fn beside_tracks(obstacles: &mut Obstacles, signals: &[i32], gap: i32, spaci
             lines.extend([(track.start, middle, track.width / 2), (middle, track.end, track.width / 2)].into_iter().filter(|(a, b, _)| a != b));
         }
     }
+    let along = spacing / 2 / ROW_STEP;
+    let wider: Vec<(i32, i32)> = (0..=ROW_WIDER / ROW_STEP).flat_map(|out| (0..=along).flat_map(move |on| [(out * ROW_STEP, on * ROW_STEP), (out * ROW_STEP, -on * ROW_STEP)])).collect();
     let mut places = Vec::new();
     for (start, end, half) in lines {
         let length = between(start, end);
@@ -348,7 +352,7 @@ pub fn beside_tracks(obstacles: &mut Obstacles, signals: &[i32], gap: i32, spaci
                 if obstacles.has_via(spot(ROW_SHIFTS[0]), spacing / 2) {
                     continue;
                 }
-                let found = ROW_SHIFTS.into_iter().map(spot).find(|spot| obstacles.accept(*spot));
+                let found = ROW_SHIFTS.into_iter().chain(wider.iter().copied()).map(spot).find(|spot| obstacles.accept(*spot));
                 places.push((found.unwrap_or(spot(ROW_SHIFTS[0])), found.is_some()));
             }
         }

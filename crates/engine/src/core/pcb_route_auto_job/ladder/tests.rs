@@ -202,6 +202,66 @@ fn the_planner_takes_a_clock_line_around_a_slot_in_the_pour() {
 }
 
 #[test]
+fn the_planner_keeps_a_track_in_the_pour_out_from_under_a_clock_line_it_lays_at_the_same_time() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e5";
+    let below = |number: u32, x: f64| footprint(number, (x, 20.0), &pair_pad(number, "ND").replace("\"F.Cu\"", "\"B.Cu\""));
+    let extra = format!(
+        "{} {} (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000e6\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 49 1) (xy 49 39) (xy 1 39))))",
+        below(7, 13.0), below(8, 37.0)
+    );
+    let mut engine = lanes("route-clock-shared", &extra);
+    engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ground] }))]).unwrap();
+    engine.apply_batch(&[call("board.autoroute", json!({"intent_overrides":[{"net":"NB","role":"clock"}]}))]).unwrap();
+    let board = engine.design().pcb();
+    let middle = |net: &str| {
+        let net = board.find_net_by_name(net).unwrap();
+        board.tracks.iter().find_map(|item| match item {
+            BoardTrack::Track(track) if track.net == net && track.start.x.min(track.end.x) <= 25_000_000 && track.start.x.max(track.end.x) >= 25_000_000 => Some(track.start.y),
+            _ => None,
+        }).unwrap()
+    };
+    let apart = (middle("NB") - middle("ND")).abs();
+    assert_eq!(apart >= 500_000, crate::backplane::compatible(), "{apart}");
+}
+
+#[test]
+fn a_gap_beside_a_small_pour_counts_when_nets_make_room_for_ground_vias() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e7";
+    let extra = format!(
+        "(gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000e8\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 20.5 1) (xy 20.5 39) (xy 1 39))))"
+    );
+    let mut engine = lanes("route-small-pour", &extra);
+    engine.apply_batch(&[call("zone.fill_selected", json!({ "zones": [ground] }))]).unwrap();
+    let map = crate::core::pcb_route_auto::planes::PlaneMap::with_small_pours(engine.design().pcb());
+    assert_eq!([10_000_000, 30_000_000].map(|x| map.has_gap(F_CU, V2::new(x, 15_000_000))), [false, true]);
+}
+
+#[test]
+fn a_retry_also_lays_the_clock_lines_without_regard_to_the_tracks_in_their_pour() {
+    let ground = "eeeeeeee-0000-4000-8000-0000000000e9";
+    let extra = format!(
+        "(gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-0000000000ea\")) \
+         (zone (net \"GND\") (layers \"B.Cu\") (uuid \"{ground}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
+         (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 1 1) (xy 49 1) (xy 49 39) (xy 1 39))))"
+    );
+    let engine = lanes("route-clock-apart", &extra);
+    let starts = |role: &str| {
+        let args = Args::parse(AUTOROUTE.args, &json!({"retry":true,"intent_overrides":[{"net":"NB","role":role}]})).unwrap();
+        let input = engine.autoroute_input(&json!({"intent_overrides":[{"net":"NB","role":role}]})).unwrap();
+        let (base, plan) = input.prepare(&Job::default()).unwrap();
+        let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
+        let run = chain::Run { plan: &plan, base: &base, inputs: &inputs, args: &args, limit: None, job: &Job::default() };
+        saved::without_sharing(&run).map(|(_, again)| again.shares_pours)
+    };
+    assert_eq!(starts("clock"), crate::backplane::compatible().then_some(false));
+    assert_eq!(starts("signal"), None);
+}
+
+#[test]
 fn the_best_attempt_wins_a_tie_goes_to_the_earlier_one_and_a_full_result_ends_the_search() {
     let run = |gains: [Result<usize, &str>; 4], wanted| {
         let rungs = STRATEGIES.into_iter().zip(gains);
@@ -329,11 +389,12 @@ fn a_retry_also_starts_from_the_pours_as_saved_if_they_are_not_the_fresh_ones() 
     stuck.output["routed"] = json!(0);
     let job = Job::default();
     let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
-    assert!(saved::attempt(&run, &base, &stuck).is_none(), "the same pours give the same routes");
+    assert!(saved::from_saved(&run, &base).is_none(), "the same pours give the same routes");
     let mut old = base.clone();
     for fill in old.zones[0].fills.values_mut() {
         fill.outlines.clear();
     }
-    let (gain, found) = saved::attempt(&run, &old, &stuck).unwrap().unwrap();
+    let (start, again) = saved::from_saved(&run, &old).unwrap();
+    let (gain, found) = saved::better(&run, &start, &again, &stuck).unwrap();
     assert!(gain >= 2 && found.output["failed"].as_array().unwrap().is_empty(), "{gain} {}", found.output);
 }

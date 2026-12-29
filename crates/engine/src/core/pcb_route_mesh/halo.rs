@@ -112,6 +112,12 @@ pub(super) fn halo(lattice: &Lattice, pieces: &[Piece], reach: &Reach) -> Vec<Sp
     raster.merged()
 }
 
+pub(super) fn band(lattice: &Lattice, runs: &[(usize, (f64, f64), (f64, f64))], radius: f64) -> Vec<Span> {
+    let mut raster = Raster { lattice, spans: Vec::new() };
+    runs.iter().for_each(|&(layer, a, b)| raster.capsule(layer, a, b, radius));
+    raster.merged()
+}
+
 pub(super) fn covers(lattice: &Lattice, spans: &[Span], node: u32) -> bool {
     let (layer, x, y) = lattice.split(node);
     let key = (layer as u16, y as u16);

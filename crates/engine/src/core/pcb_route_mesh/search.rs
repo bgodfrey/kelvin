@@ -4,6 +4,7 @@ use super::super::job::Job;
 use super::distance::Distance;
 use super::heap::RadixHeap;
 use super::lattice::{DX, DY, Lattice, TILE_NODES};
+use super::pours::Toll;
 use super::stubs::Stub;
 use super::walls::{OPEN, Walls};
 
@@ -64,6 +65,7 @@ pub(super) struct Terrain<'a> {
     pub(super) crowd: [&'a [u8]; 2],
     pub(super) history: &'a [u16],
     pub(super) returns: &'a [u16],
+    pub(super) tolls: [Option<Toll<'a>>; 2],
     pub(super) layer_cost: &'a [u32],
     pub(super) allowed: u32,
     pub(super) net: u16,
@@ -386,6 +388,7 @@ impl Terrain<'_> {
 
     fn pressure(&self, crowd: &[u8], at: usize) -> u32 {
         self.present * u32::from(crowd[at]).min(MANY) + u32::from(self.history[at]) + self.returns.get(at).map_or(0, |&price| u32::from(price))
+            + self.tolls.iter().flatten().map(|toll| toll.at(self.net, at)).sum::<u32>()
     }
 
     pub(super) fn through(&self, stub: &Stub, astride: impl Fn(bool, [u32; 2]) -> usize) -> u32 {

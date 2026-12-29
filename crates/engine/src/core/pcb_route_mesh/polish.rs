@@ -1,5 +1,5 @@
 use super::lattice::{DX, DY};
-use super::negotiate::Mesh;
+use super::negotiate::{Mesh, owner};
 use super::nets::{Net, Path};
 use super::search::{DIAGONAL, STEP, alone};
 use super::web::Web;
@@ -43,7 +43,9 @@ impl Mesh<'_> {
         let crowd = self.seen_by(net.style)[0];
         let length: u32 = paths.iter().map(|path| self.worth(crowd, path)).sum();
         let missing = paths.iter().flat_map(|path| &path.nodes).filter_map(|&node| self.returns.get(node as usize).filter(|_| net.returns));
-        (Web::of(net, self.lattice, paths).open(), vias, length + missing.map(|&price| u32::from(price)).sum::<u32>())
+        let tolls = self.tolls(net);
+        let dues = paths.iter().flat_map(|path| &path.nodes).flat_map(|&node| tolls.iter().flatten().map(move |toll| toll.at(owner(net), node as usize)));
+        (Web::of(net, self.lattice, paths).open(), vias, length + missing.map(|&price| u32::from(price)).sum::<u32>() + dues.sum::<u32>())
     }
 
     pub(super) fn vias(&self) -> usize {

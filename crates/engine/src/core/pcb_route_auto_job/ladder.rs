@@ -328,12 +328,17 @@ pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &
             }
             attempts.push(row);
         }
-        if let Some(source) = source.filter(|_| !out.open.retriable.is_empty() && job.stop() == Stop::Run && !job.cancelled() && halting_time(job, limit).is_none_or(|left| left > whole_pass))
-            && let Some(outcome) = saved::attempt(&run, source, &out)
-        {
-            let options = json!({"pours": "as_saved"});
+        let starts: [(Value, &dyn Fn() -> Option<(Board, Plan)>); 2] = [
+            (json!({"clock_lines": "apart"}), &|| saved::without_sharing(&run)),
+            (json!({"pours": "as_saved"}), &|| saved::from_saved(&run, source?)),
+        ];
+        for (options, start) in starts {
+            if out.open.retriable.is_empty() || job.stop() != Stop::Run || job.cancelled() || halting_time(job, limit).is_some_and(|left| left <= whole_pass) {
+                break;
+            }
+            let Some((start, again)) = start() else { continue };
             let mut row = json!({"options": options});
-            match outcome {
+            match saved::better(&run, &start, &again, &out) {
                 Ok((gain, found)) => {
                     row["connected"] = json!(gain);
                     connected += gain;

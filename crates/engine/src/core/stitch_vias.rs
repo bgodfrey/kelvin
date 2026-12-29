@@ -33,7 +33,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
         ArgDef::new("make_room", ArgKind::Bool, "Only with along vias: where a signal via has no room for a via of net beside it, move up to two other nets out of the way. Their tracks there are taken off and routed again. A move stays only if no connection is left open, no rule is broken more often and the signals do not run further over missing plane copper. Locked tracks and pads never move. made_room in the output names the vias and the moved nets, and counts the vias that were not tried because time ran short: call again for those. false when not given."),
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow or fill when along is zone or area. Left out, the only copper zone (of net, if given); several are refused."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
-        ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via. For vias, the most room between the edges of the two vias, 1 mm when not given; for tracks, the room between the track and the vias, 0.2 mm when not given."),
+        ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via. For vias, the most room between the edges of the two vias, 1 mm when not given; for tracks, the room between the track and the vias, 0.2 mm when not given; where a place is blocked, up to 0.8 mm more."),
         ArgDef::new("diameter", ArgKind::Integer, "The via diameter in nanometres, given with drill. When not given: the via size of the net's class if it meets the board's minimum via diameter, annular width and drill, else the first predefined via size that does, else the class size raised to them."),
         ArgDef::new("drill", ArgKind::Integer, "The drill diameter in nanometres, given with diameter. Left out with diameter, the via size is chosen as diameter describes."),
         ArgDef::new("fill_gaps", ArgKind::Bool, "Where a place is blocked, try spots up to 1 mm nearer to or further from the edge and between the places (for area, spots between the grid points), keeping 0.8 of the spacing, so that no gap that has room is left. Left out, false."),
@@ -138,6 +138,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let request = Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away, signals };
     let mut stitched = stitch::stitch(board, &setting, &request).map_err(refused)?;
+    let left_out = if beside && crate::backplane::compatible() { super::stitch_room::keep_returns(board, &setting, &request.signals, &mut stitched) } else { 0 };
     let room = if make_room {
         let start = stitched.filled.take().unwrap_or_else(|| stitch::with_vias(board, &[], &setting));
         Some(super::stitch_room::make(commit, &setting, &request, (stitched.diameter, stitched.drill), start)?)
@@ -159,6 +160,9 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "violations_before": stitched.counts.violations_before,
         "violations_after": stitched.counts.violations_after,
     });
+    if left_out > 0 {
+        report["left_out_for_return_paths"] = json!(left_out);
+    }
     if !stitched.counts.removed_for.is_empty() {
         report["removed_for"] = json!(stitched.counts.removed_for);
     }
@@ -366,6 +370,40 @@ mod tests {
         assert!(row.len() >= 15, "{report}");
         assert!(row.iter().all(|at| (1_699_000..=1_951_000).contains(&at.y)), "{row:?}");
         assert_eq!(report["violations_after"], report["violations_before"], "{report}");
+    }
+
+    #[test]
+    fn a_row_beside_a_track_moves_out_where_another_net_blocks_it() {
+        let mut engine = stitched_board();
+        let other = "(segment (start 1 1.7) (end 19 1.7) (width 0.2) (layer \"B.Cu\") (net \"OTHER\") (uuid \"dddddddd-0000-4000-8000-000000000005\"))";
+        engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": other }))]).unwrap();
+        let row = call("board.stitch_vias", json!({ "net": "GND", "along": "tracks", "signals": ["SIG"], "spacing": 1_000_000, "diameter": 600_000, "drill": 300_000 }));
+        let report = engine.apply_batch(&[row]).unwrap().output[0].clone();
+        let row: Vec<i32> = vias(&engine).iter().map(|via| via.pos.y).collect();
+        assert!(row.len() >= 15 && row.iter().all(|y| (2_300_000..=2_500_000).contains(y)), "{row:?} {report}");
+        assert_eq!(report["violations_after"], report["violations_before"], "{report}");
+    }
+
+    #[test]
+    fn a_ground_via_that_cuts_the_copper_under_a_signal_is_left_out_and_a_harmless_one_stays() {
+        use super::{Setting, stitch};
+        use crate::core::route_tests::{SMD_FRONT, THT, footprint};
+        let ground = SMD_FRONT.replace("\"N1\"", "\"GND\"").replace("0201", "0209");
+        let strip = "(zone (net \"N1\") (layers \"B.Cu\") (uuid \"dddddddd-0000-4000-8000-0000000000a1\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) \
+                     (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 1 4) (xy 19 4) (xy 19 5.2) (xy 1 5.2))))";
+        let signal = "(segment (start 6 4.6) (end 18 4.6) (width 0.2) (layer \"F.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-0000000000a2\"))";
+        let edge = "(gr_rect (start 0 0) (end 20 10) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"dddddddd-0000-4000-8000-0000000000a3\"))";
+        let mut engine = board("stitch-strip", &format!("{} {} {edge}", footprint(1, (2.0, 4.6), THT), footprint(2, (2.0, 8.0), &ground)));
+        let calls: Vec<_> = [strip, signal].iter().map(|text| call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))).collect();
+        engine.apply_batch(&calls).unwrap();
+        let board = engine.design().pcb();
+        let setting = Setting { path: std::path::Path::new("b.kicad_pcb"), project: None, rules: None, rules_file: "", teardrops: false };
+        let [ground, signal] = ["GND", "SIG"].map(|net| board.find_net_by_name(net).unwrap());
+        let vias: Vec<Via> = [(5_000_000, 4_600_000), (6_000_000, 6_000_000)].map(|(x, y)| stitch::through_via(V2::new(x, y), ground, 600_000, 300_000)).to_vec();
+        let filled = Some(stitch::with_vias(board, &vias, &setting));
+        let mut stitched = stitch::Stitched { vias, filled, counts: Default::default(), diameter: 600_000, drill: 300_000, offset: 0, refused: Vec::new() };
+        assert_eq!(super::super::stitch_room::keep_returns(board, &setting, &[signal], &mut stitched), 1);
+        assert_eq!(stitched.vias.iter().map(|via| via.pos).collect::<Vec<_>>(), [V2::new(6_000_000, 6_000_000)]);
     }
 
     #[test]

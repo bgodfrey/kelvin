@@ -281,10 +281,16 @@ result was always the same.
 - `retry` fills the pours before its first search, a run without it starts from the pours as saved, and either can come out better. If a
   connection is still open after the step above, `retry` therefore also routes the whole board once from the pours as saved
   (`ladder/saved.rs`, `"pours": "as_saved"` in `retry.attempts`) and keeps that if it connects more and loses nothing.
+- The planner lays all nets at once. A track in a pour under a clock line that is laid in the same run pays the same price as under a
+  saved one, and the clock line pays for running beside a track that cuts its pour (`pcb_route_mesh/pours.rs`). If a connection stays
+  open, `retry` also routes the whole board once without this (`"clock_lines": "apart"`). Both of these attempts are followed by the step in
+  which a net in the way takes its turn.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
 routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and
-`along: "tracks"` rows on both sides of their tracks on the outer layers. As with the other choices, a place that breaks a rule is
+`along: "tracks"` rows on both sides of their tracks on the outer layers, up to 0.8 mm further out or half a step along where a place
+is blocked. With the switch on, a via that cuts the copper under one of the signals (a narrow pour between two tracks, say) is left out
+again (`left_out_for_return_paths`). As with the other choices, a place that breaks a rule is
 left out and the board is checked with the full DRC.
 
 With `make_room: true`, `along: "vias"` also moves other nets (`core/stitch_room.rs`): where a signal via has no room, the stretch of

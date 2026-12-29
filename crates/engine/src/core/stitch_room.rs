@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::fab::stitch::{self, Request, Setting, Way};
+use crate::fab::stitch::{self, Request, Setting, Stitched, Way};
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
@@ -28,6 +28,9 @@ use super::pcb_route_limits::apply_to_board;
 const LONGEST_TRY: Duration = Duration::from_secs(20);
 const SAMPLE: i32 = 100_000;
 const ANTIPAD: i32 = 350_000;
+const LOST: usize = 5;
+const SUSPECT: f64 = 1_500_000.0;
+const MOST_SUSPECTS: usize = 12;
 const KEPT_FOR_SAVING: Duration = Duration::from_secs(45);
 
 pub(super) struct Room {
@@ -65,22 +68,50 @@ fn opens(board: &Board) -> usize {
     ConnectivityData::build(&mut board.clone()).unconnected_edges().len()
 }
 
-fn without_return(board: &Board, signals: &[i32]) -> usize {
-    let map = PlaneMap::new(board);
+fn without_return(board: &Board, signals: &[i32]) -> Vec<V2> {
+    let map = PlaneMap::with_small_pours(board);
     let vias: Vec<(V2, i64)> = board.tracks.iter().filter_map(|item| match item {
         BoardTrack::Via(via) => Some((via.pos, i64::from(via.padstack.copper_layer(F_CU).shape.size.x / 2 + ANTIPAD))),
         BoardTrack::Track(_) => None,
     }).collect();
     let in_antipad = |at: V2| vias.iter().any(|&(via, reach)| (i64::from(via.x - at.x)).pow(2) + (i64::from(via.y - at.y)).pow(2) <= reach * reach);
-    let mut missing = 0;
+    let mut missing = Vec::new();
     for item in board.tracks.iter().filter(|item| signals.contains(&item.net())) {
         let BoardTrack::Track(track) = item else { continue };
         let along = track.end - track.start;
         let steps = along.euclidean_norm() / SAMPLE + 1;
         let at = |step: i32| track.start + V2::new((i64::from(along.x) * i64::from(step) / i64::from(steps)) as i32, (i64::from(along.y) * i64::from(step) / i64::from(steps)) as i32);
-        missing += (0..steps).map(at).filter(|&at| map.has_gap(track.layer, at) && !in_antipad(at)).count();
+        missing.extend((0..steps).map(at).filter(|&at| map.has_gap(track.layer, at) && !in_antipad(at)));
     }
     missing
+}
+
+pub(super) fn keep_returns(board: &Board, setting: &Setting, signals: &[i32], stitched: &mut Stitched) -> usize {
+    let Some(mut filled) = stitched.filled.take() else { return 0 };
+    let known: HashSet<V2> = without_return(&stitch::with_vias(board, &[], setting), signals).into_iter().collect();
+    let lost_in = |filled: &Board| without_return(filled, signals).into_iter().filter(|at| !known.contains(at)).collect::<Vec<V2>>();
+    let mut lost = lost_in(&filled);
+    let (mut harmless, mut left_out) = (HashSet::new(), 0);
+    while lost.len() >= LOST && harmless.len() < MOST_SUSPECTS {
+        let away = |via: &Via| lost.iter().map(|at| f64::from(at.x - via.pos.x).hypot(f64::from(at.y - via.pos.y))).fold(f64::INFINITY, f64::min);
+        let near = stitched.vias.iter().enumerate().filter(|(_, via)| !harmless.contains(&via.uuid)).map(|(index, via)| (away(via), index));
+        let Some((_, suspect)) = near.filter(|&(away, _)| away <= SUSPECT).min_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+        let mut rest = stitched.vias.clone();
+        let via = rest.remove(suspect);
+        let trial = stitch::with_vias(board, &rest, setting);
+        let still = lost_in(&trial);
+        if still.len() + LOST > lost.len() {
+            harmless.insert(via.uuid);
+            continue;
+        }
+        (stitched.vias, filled, lost) = (rest, trial, still);
+        left_out += 1;
+    }
+    if left_out > 0 {
+        stitched.counts.violations_after = stitch::violations(&filled, setting).len();
+    }
+    stitched.filled = Some(filled);
+    left_out
 }
 
 fn ends(item: &BoardTrack) -> Vec<V2> {
@@ -152,7 +183,7 @@ pub(super) fn make(commit: &Commit, setting: &Setting, request: &Request, size: 
 fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Setting, request: &Request, (diameter, drill): (i32, i32), start: Board) -> Result<Room, CommandError> {
     let nets = crate::pcb::net_settings::NetSettings::load(setting.project, &start.legacy);
     let clearance = |board: &Board, net: i32| nets.effective_net_class(board.net_name(net)).clearance.get();
-    let allowed = without_return(&start, &request.signals);
+    let allowed = without_return(&start, &request.signals).len();
     let mut now = State::of(start, setting);
     let (mut vias, mut made, mut left, mut done) = (Vec::new(), Vec::new(), Vec::new(), HashSet::new());
     let kept = job.time_left().map_or(Duration::ZERO, |left| KEPT_FOR_SAVING.min(left / 2));
@@ -184,7 +215,7 @@ fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Settin
                     trial.tracks = routed.tracks;
                 }
                 let filled = stitch::with_vias(&trial, &[], setting);
-                if without_return(&filled, &request.signals) > allowed {
+                if without_return(&filled, &request.signals).len() > allowed {
                     break;
                 }
                 next = now.no_worse(filled, setting);

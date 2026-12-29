@@ -158,8 +158,13 @@ impl PlaneMap {
     }
 
     pub(in crate::core) fn shaded(board: &Board, intent: &DesignIntent) -> Self {
-        let map = Self::new(board);
+        let map = Self::with_small_pours(board);
         let shade = shade::Shade::of(&map, board, intent);
+        Self { shade, ..map }
+    }
+
+    pub(in crate::core) fn with_small_pours(board: &Board) -> Self {
+        let map = Self::new(board);
         let mut partial = BTreeMap::<_, Vec<_>>::new();
         for pair in board.enabled_layers.cu_stack().windows(2) {
             for (layer, beside) in [(pair[0], pair[1]), (pair[1], pair[0])] {
@@ -168,7 +173,7 @@ impl PlaneMap {
                 }
             }
         }
-        Self { shade, partial, ..map }
+        Self { partial, ..map }
     }
 
     pub(in crate::core) fn return_paths(&self, layer: PcbLayerId) -> impl Iterator<Item = [V2; 4]> {
