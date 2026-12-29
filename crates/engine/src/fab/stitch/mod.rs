@@ -22,6 +22,7 @@ use crate::project::project_file::ProjectFile;
 use super::checks::{Examined, Rules};
 use super::FabError;
 use candidates::Obstacles;
+pub use candidates::Way;
 
 pub const DEFAULT_SPACING: i32 = 2_000_000;
 const DEFAULT_SIZE: (i32, i32) = (600_000, 300_000);
@@ -163,7 +164,7 @@ pub(crate) fn violations(board: &Board, setting: &Setting) -> Vec<Violation> {
     found.into_iter().filter(|violation| !violation.excluded && violation.severity(&examined.board.design) != Severity::Ignore).collect()
 }
 
-fn with_vias(board: &Board, vias: &[Via], setting: &Setting) -> Board {
+pub(crate) fn with_vias(board: &Board, vias: &[Via], setting: &Setting) -> Board {
     let mut stitched = board.clone();
     stitched.tracks.extend(vias.iter().cloned().map(BoardTrack::Via));
     refill(&mut stitched, setting).expect("the first fill of the same rules compiled");
@@ -256,7 +257,7 @@ fn settle<T>(vias: &mut Vec<Via>, before: &[Violation], reach: i32, counts: &mut
     None
 }
 
-fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
+pub(crate) fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
     let mut via = Via::new();
     via.pos = at;
     via.net = net;
@@ -368,6 +369,12 @@ impl Shaped {
         }
         (places, clearance)
     }
+}
+
+pub fn blocked(board: &Board, setting: &Setting, request: &Request) -> Result<Vec<(V2, Vec<Way>)>, FabError> {
+    let sized = Shaped::of(board, setting, request)?;
+    let rules = candidates::Rules { board, design: &sized.design, nets: &sized.nets, net: request.net, diameter: sized.diameter, drill: sized.drill, pad_gap: candidates::SAME_NET_PAD_GAP, keep_away: &request.keep_away };
+    Ok(candidates::blocked_vias(&Obstacles::new(rules), &request.signals, sized.offset))
 }
 
 pub struct Plan {

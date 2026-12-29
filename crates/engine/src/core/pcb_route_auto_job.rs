@@ -35,7 +35,7 @@ use crate::router::pns_kicad_iface::BoardChange;
 mod ladder;
 
 // Forced by rayon: a route run splits its work into many small jobs, and waking more than a few workers for each costs more than they save.
-fn in_route_pool<T: Send>(run: impl FnOnce() -> T + Send) -> T {
+pub(super) fn in_route_pool<T: Send>(run: impl FnOnce() -> T + Send) -> T {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads().min(4)).stack_size(16 << 20).thread_name(|index| format!("kelvin-route-{index}")).build().expect("the route thread pool starts");
     pool.install(run)
 }

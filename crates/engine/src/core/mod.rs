@@ -181,6 +181,7 @@ mod pcb_escape;
 mod pcb_lengths;
 mod pcb_pair;
 mod pcb_fanout;
+mod stitch_room;
 mod stitch_vias;
 mod impedance_targets;
 mod stackup_preset;

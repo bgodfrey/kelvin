@@ -30,6 +30,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
         ArgDef::new("net", ArgKind::Text, "The net name. Required when along is edge. When along is zone or area, it narrows the zones to choose from and may be left out if zone names one or the board has one copper zone."),
         ArgDef::new("along", ArgKind::Text, "Where the vias go: a row along the board edge, a row along the outline of a zone, a grid over the filled copper of a zone (area), one beside each via of the nets in signals that has none near it (vias), or a row on both sides of their tracks on the outer layers (tracks).").values(&["edge", "zone", "area", "vias", "tracks"]).default("\"edge\""),
         ArgDef::new("signals", ArgKind::Texts, "The nets or net classes whose vias or tracks get vias of net beside them, such as [\"CLK\", \"RF50\"]. Required when along is vias or tracks."),
+        ArgDef::new("make_room", ArgKind::Bool, "Only with along vias: where a signal via has no room for a via of net beside it, move up to two other nets out of the way. Their tracks there are taken off and routed again. A move stays only if no connection is left open and no rule is broken more often. Locked tracks and pads never move. made_room in the output names the vias and the moved nets, and counts the vias that were not tried because time ran short: call again for those. false when not given."),
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow or fill when along is zone or area. Left out, the only copper zone (of net, if given); several are refused."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
         ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via. For vias, the most room between the edges of the two vias, 1 mm when not given; for tracks, the room between the track and the vias, 0.2 mm when not given."),
@@ -131,7 +132,18 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if signals.contains(&net) {
         return Err(CommandError::argument("signals", format!("{:?} is the net of the vias", board.net_name(net))));
     }
-    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away, signals }).map_err(refused)?;
+    let make_room = args.opt_bool("make_room").unwrap_or(false);
+    if make_room && along != Along::Vias {
+        return Err(CommandError::bad_argument("make_room", "make_room needs along vias"));
+    }
+    let request = Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away, signals };
+    let mut stitched = stitch::stitch(board, &setting, &request).map_err(refused)?;
+    let room = if make_room {
+        let start = stitched.filled.take().unwrap_or_else(|| stitch::with_vias(board, &[], &setting));
+        Some(super::stitch_room::make(commit, &setting, &request, (stitched.diameter, stitched.drill), start)?)
+    } else {
+        None
+    };
     let mut report = json!({
         "net": board.net_name(net),
         "diameter": stitched.diameter,
@@ -152,6 +164,20 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     if !stitched.refused.is_empty() {
         report["warnings"] = stitched.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect::<Vec<_>>().into();
+    }
+    if let Some(room) = room {
+        report["made_room"] = room.report;
+        report["violations_after"] = json!(room.violations);
+        let placed: Vec<Via> = stitched.vias.into_iter().chain(room.vias).collect();
+        report["placed"] = json!(placed.len());
+        if !placed.is_empty() {
+            let (connected, isolated) = connections(&room.board, net, &placed);
+            report["connected"] = connected;
+            report["isolated"] = isolated;
+            super::stitch_room::land(commit, room.board)?;
+        }
+        commit.output(report);
+        return Ok(());
     }
     if stitched.vias.is_empty() {
         let counts = &stitched.counts;
@@ -340,5 +366,45 @@ mod tests {
         assert!(row.len() >= 15, "{report}");
         assert!(row.iter().all(|at| (1_699_000..=1_951_000).contains(&at.y)), "{row:?}");
         assert_eq!(report["violations_after"], report["violations_before"], "{report}");
+    }
+
+    #[test]
+    fn nets_that_fence_in_a_signal_via_move_over_for_the_ground_via_unless_they_are_locked() {
+        for locked in [false, true] {
+            let mut engine = stitched_board();
+            let lock = if locked { "(locked yes)" } else { "" };
+            let mut texts = vec![
+                "(via (at 10 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-000000000004\"))".to_string(),
+                footprint(&[("1", -8.0, -5.0, "OVER"), ("2", 8.0, -5.0, "OVER"), ("3", -7.0, -4.2, "UNDER"), ("4", 7.0, -4.2, "UNDER")].map(|(name, x, y, net)| {
+                    format!("(pad \"{name}\" smd circle (at {x} {y}) (size 0.5 0.5) (layers \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-00000000002{name}\"))")
+                }).join(" ")),
+            ];
+            let over = [(2.0, 5.0), (9.2, 5.0), (9.2, 4.2), (10.8, 4.2), (10.8, 5.0), (18.0, 5.0)];
+            let legs = over.windows(2).map(|leg| (leg[0], leg[1], "OVER")).chain([((3.0, 5.8), (17.0, 5.8), "UNDER")]);
+            texts.extend(legs.enumerate().map(|(index, ((ax, ay), (bx, by), net))| {
+                format!("(segment (start {ax} {ay}) (end {bx} {by}) (width 0.2) {lock} (layer \"F.Cu\") (net \"{net}\") (uuid \"dddddddd-0000-4000-8000-00000000003{index}\"))")
+            }));
+            let calls: Vec<_> = texts.iter().map(|text| call("item.add", json!({ "document": "b.kicad_pcb", "text": text }))).collect();
+            engine.apply_batch(&calls).unwrap();
+            let before = engine.design().render(DocId::Board);
+            let opens = |engine: &Engine| crate::pcb::connectivity::ConnectivityData::build(&mut engine.design().pcb().clone()).unconnected_edges().len();
+            let open = opens(&engine);
+            let ask = |make_room: bool| call("board.stitch_vias", json!({ "net": "GND", "along": "vias", "signals": ["SIG"], "offset": 200_000, "diameter": 600_000, "drill": 300_000, "make_room": make_room }));
+            let report = engine.apply_batch(&[ask(false)]).unwrap().output[0].clone();
+            assert_eq!((&report["placed"], &report["skipped_without_room"]), (&json!(0), &json!(1)), "{report}");
+            let report = engine.apply_batch(&[ask(true)]).unwrap().output[0].clone();
+            let ground: Vec<V2> = vias(&engine).into_iter().filter(|via| engine.design().pcb().net_name(via.net) == "GND").map(|via| via.pos).collect();
+            if locked {
+                assert_eq!((&report["made_room"]["still_without"], ground.len()), (&json!([[10.0, 5.0]]), 0), "{report}");
+                assert_eq!(engine.design().render(DocId::Board), before);
+                continue;
+            }
+            assert_eq!((&report["placed"], ground.len(), opens(&engine)), (&json!(1), 1, open), "{report}");
+            assert!(f64::from(ground[0].x - 10_000_000).hypot(f64::from(ground[0].y - 5_000_000)) <= 801_000.0, "{ground:?}");
+            assert!(!report["made_room"]["beside"][0]["moved"].as_array().unwrap().is_empty(), "{report}");
+            assert!(report["violations_after"].as_u64() <= report["violations_before"].as_u64(), "{report}");
+            engine.undo().unwrap();
+            assert_eq!(engine.design().render(DocId::Board), before);
+        }
     }
 }

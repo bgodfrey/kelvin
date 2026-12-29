@@ -279,6 +279,11 @@ routed: `along: "vias"` puts a via of `net` beside each of their vias that has n
 `along: "tracks"` rows on both sides of their tracks on the outer layers. As with the other choices, a place that breaks a rule is
 left out and the board is checked with the full DRC.
 
+With `make_room: true`, `along: "vias"` also moves other nets (`core/stitch_room.rs`): where a signal via has no room, the stretch of
+up to two nets that is in the way is taken off, the via is placed and the nets are routed again. Each move is tried on a copy of the
+board and stays only if no connection is left open and no kind of violation grows. Locked tracks and pads stay. Under a time limit it
+stops early enough to save and counts the vias it did not try.
+
 ## Embedded editor
 
 `kelvin-app --embedded [--parent-window N] [--toplevel-window N] --api-socket PATH [--parent-pid PID] [--theme light|dark] PROJECT`

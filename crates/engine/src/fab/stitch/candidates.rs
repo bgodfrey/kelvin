@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::seg::Seg;
 use crate::geom::shape::ErrorLoc;
@@ -121,9 +123,15 @@ impl Copper {
     }
 }
 
+pub struct Way {
+    pub spot: V2,
+    pub nets: BTreeSet<i32>,
+}
+
 struct Hole {
     center: V2,
     radius: i32,
+    movable: Option<i32>,
 }
 
 fn between(a: V2, b: V2) -> f64 {
@@ -158,7 +166,7 @@ impl<'a> Obstacles<'a> {
         for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads) {
             let drill = pad.padstack.drill.size;
             if drill.x > 0 {
-                holes.push(Hole { center: pad.pos, radius: drill.x.max(drill.y) / 2 });
+                holes.push(Hole { center: pad.pos, radius: drill.x.max(drill.y) / 2, movable: None });
             }
             if pad.attribute != PadAttrib::Npth {
                 copper.push((Copper::Box(pad_bbox(pad, board.design.max_error)), pad.net));
@@ -176,7 +184,7 @@ impl<'a> Obstacles<'a> {
                 BoardTrack::Via(via) => {
                     let radius = via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x / 2;
                     copper.push((Copper::Segment(Seg::new(via.pos, via.pos), radius), via.net));
-                    holes.push(Hole { center: via.pos, radius: via.padstack.drill.size.x / 2 });
+                    holes.push(Hole { center: via.pos, radius: via.padstack.drill.size.x / 2, movable: Some(via.net).filter(|&net| net != rules.net) });
                 }
             }
         }
@@ -189,26 +197,28 @@ impl<'a> Obstacles<'a> {
     }
 
     fn free(&self, point: V2) -> bool {
+        self.in_the_way(point).is_some_and(|nets| nets.is_empty())
+    }
+
+    fn in_the_way(&self, point: V2) -> Option<BTreeSet<i32>> {
         let Rules { design, net, diameter, drill, pad_gap, .. } = self.rules;
         let radius = diameter / 2;
         if self.board_area.as_ref().is_some_and(|area| !area.holds(point, radius + design.copper_edge_clearance)) {
-            return false;
+            return None;
         }
         if self.keepouts.iter().any(|keepout| keepout.touches(point, radius)) {
-            return false;
+            return None;
         }
         let layers = self.pours.iter().filter(|(_, area)| area.holds(point, radius)).fold(Lset::EMPTY, |all, (layers, _)| all.or(*layers));
         if layers.count() < 2 {
-            return false;
+            return None;
         }
         let hole_gap = |other: &Hole| between(point, other.center) >= f64::from(drill / 2 + other.radius + design.hole_to_hole_min);
-        if !self.holes.iter().all(hole_gap) {
-            return false;
-        }
+        let mut nets = self.holes.iter().filter(|hole| !hole_gap(hole)).map(|hole| hole.movable).collect::<Option<BTreeSet<i32>>>()?;
         if self.avoided.iter().any(|(copper, distance)| copper.touches(point, radius.saturating_add(*distance))) {
-            return false;
+            return None;
         }
-        self.copper.iter().all(|(shape, other)| {
+        let clear = |shape: &Copper, other: &i32| {
             let needed = if *other == net {
                 match shape {
                     Copper::Box(_) => radius + pad_gap,
@@ -219,7 +229,14 @@ impl<'a> Obstacles<'a> {
                 (radius + self.clearance(*other)).max(drill / 2 + design.hole_clearance)
             };
             shape.distance(point) >= f64::from(needed)
-        })
+        };
+        for (shape, other) in self.copper.iter().filter(|(shape, other)| !clear(shape, other)) {
+            if *other == net || matches!(shape, Copper::Box(_)) {
+                return None;
+            }
+            nets.insert(*other);
+        }
+        Some(nets)
     }
 
     fn has_via(&self, point: V2, reach: i32) -> bool {
@@ -240,6 +257,10 @@ impl<'a> Obstacles<'a> {
     }
 }
 
+const FINE_STEP: i32 = 50_000;
+const FINE_PLACES: i32 = 72;
+const NETS_MOVED: usize = 2;
+const WAYS_TRIED: usize = 4;
 const RING_STEP: i32 = 100_000;
 const RING_PLACES: i32 = 24;
 const ROW_SHIFTS: [(i32, i32); 12] = [(0, 0), (0, 100_000), (0, -100_000), (0, 200_000), (0, -200_000), (125_000, 0), (125_000, 100_000), (125_000, -100_000), (250_000, 0), (250_000, 100_000), (250_000, -100_000), (0, 300_000)];
@@ -268,6 +289,34 @@ pub fn beside_vias(obstacles: &mut Obstacles, signals: &[i32], reach: i32) -> Ve
         places.push((found.unwrap_or(at), found.is_some()));
     }
     places
+}
+
+pub fn blocked_vias(obstacles: &Obstacles, signals: &[i32], reach: i32) -> Vec<(V2, Vec<Way>)> {
+    let own = obstacles.rules.diameter / 2;
+    let mut blocked: Vec<(V2, Vec<Way>)> = Vec::new();
+    for item in &obstacles.rules.board.tracks {
+        let BoardTrack::Via(via) = item else { continue };
+        let radius = via.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x / 2;
+        let farthest = radius + own + reach;
+        if !signals.contains(&via.net) || blocked.iter().any(|(at, _)| *at == via.pos) || obstacles.has_via(via.pos, farthest) {
+            continue;
+        }
+        let mut ways: Vec<Way> = Vec::new();
+        for ring in (radius + own + FINE_STEP..=farthest).step_by(FINE_STEP as usize) {
+            for turn in 0..FINE_PLACES {
+                let (sin, cos) = (f64::from(turn) * std::f64::consts::TAU / f64::from(FINE_PLACES)).sin_cos();
+                let spot = toward(via.pos, f64::from(ring) * cos, f64::from(ring) * sin);
+                let Some(nets) = obstacles.in_the_way(spot) else { continue };
+                if nets.len() <= NETS_MOVED && !nets.contains(&via.net) && !ways.iter().any(|way| way.nets == nets) {
+                    ways.push(Way { spot, nets });
+                }
+            }
+        }
+        ways.sort_by_key(|way| way.nets.len());
+        ways.truncate(WAYS_TRIED);
+        blocked.push((via.pos, ways));
+    }
+    blocked
 }
 
 pub fn beside_tracks(obstacles: &mut Obstacles, signals: &[i32], gap: i32, spacing: i32) -> Vec<(V2, bool)> {
