@@ -14,7 +14,7 @@ use super::super::footprint::Footprint;
 use super::super::item::Drawing;
 use super::super::layer::{PcbLayerId, F_CU};
 use super::super::pad::Pad;
-use super::super::track::ViaType;
+use super::super::track::{BoardTrack, ViaType};
 use super::super::zone::{TeardropType, Zone, ZoneConnection as ZoneZoneConnection};
 
 pub type NetTieCache = HashMap<ItemId, BTreeSet<i32>>;
@@ -30,27 +30,32 @@ pub fn pad_of(board: &Board, item: ItemId) -> Option<(&Footprint, &Pad)> {
 }
 
 pub fn zone_of(board: &Board, item: ItemId) -> Option<&Zone> {
-    match item.view(board) {
-        ItemRef::Zone(zone) => Some(zone),
+    match item {
+        ItemId::Zone(i) => Some(board.zone(i)),
+        ItemId::FpZone { footprint, zone } => Some(&board.footprint(footprint).zones[zone as usize]),
         _ => None,
     }
 }
 
 pub fn is_connected(board: &Board, item: ItemId) -> bool {
-    match item.view(board) {
-        ItemRef::Pad(_) | ItemRef::Track(_) | ItemRef::Via(_) => true,
-        ItemRef::PcbShape(_) => item.parent_footprint().is_none() && item.layer(board).is_copper(),
-        ItemRef::Zone(zone) => !zone.is_rule_area,
+    match item {
+        ItemId::Pad { .. } | ItemId::Track(_) => true,
+        ItemId::Drawing(i) => matches!(board.drawing(i), Drawing::Shape(shape) if shape.layer.is_copper()),
+        ItemId::Zone(i) => !board.zone(i).is_rule_area,
+        ItemId::FpZone { footprint, zone } => !board.footprint(footprint).zones[zone as usize].is_rule_area,
         _ => false,
     }
 }
 
 pub fn is_on_copper_layer(board: &Board, item: ItemId) -> bool {
-    match item.view(board) {
-        ItemRef::Pad(pad) => pad.is_on_copper_layer(),
-        ItemRef::Track(_) | ItemRef::Via(_) => true,
-        ItemRef::Zone(zone) => zone.is_on_copper_layer(),
-        ItemRef::PcbGroup(_) | ItemRef::TuningPattern(_) => false,
+    match item {
+        ItemId::Pad { footprint, pad } => board.footprint(footprint).pads[pad as usize].is_on_copper_layer(),
+        ItemId::Track(_) => true,
+        ItemId::Drawing(i) => board.drawing(i).layer().is_copper(),
+        ItemId::FpDrawing { footprint, drawing } => board.footprint(footprint).drawings[drawing as usize].layer().is_copper(),
+        ItemId::Zone(i) => board.zone(i).is_on_copper_layer(),
+        ItemId::FpZone { footprint, zone } => board.footprint(footprint).zones[zone as usize].is_on_copper_layer(),
+        ItemId::Group(_) | ItemId::FpGroup { .. } | ItemId::Generator(_) => false,
         _ => item.layer(board).is_copper(),
     }
 }
@@ -67,20 +72,23 @@ pub fn is_keepout_zone(board: &Board, item: ItemId) -> bool {
 }
 
 pub fn has_drilled_hole(board: &Board, item: ItemId) -> bool {
-    match item.view(board) {
-        ItemRef::Pad(pad) => {
-            let size = pad.padstack.drill.size;
+    match item {
+        ItemId::Pad { footprint, pad } => {
+            let size = board.footprint(footprint).pads[pad as usize].padstack.drill.size;
             size.x > 0 && size.y > 0 && size.x == size.y
         }
-        ItemRef::Via(via) => via.via_type != ViaType::Micro,
+        ItemId::Track(i) => matches!(board.track(i), BoardTrack::Via(via) if via.via_type != ViaType::Micro),
         _ => false,
     }
 }
 
 pub fn has_hole(board: &Board, item: ItemId) -> bool {
-    match item.view(board) {
-        ItemRef::Pad(pad) => pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0,
-        ItemRef::Via(_) => true,
+    match item {
+        ItemId::Pad { footprint, pad } => {
+            let size = board.footprint(footprint).pads[pad as usize].padstack.drill.size;
+            size.x > 0 && size.y > 0
+        }
+        ItemId::Track(i) => matches!(board.track(i), BoardTrack::Via(_)),
         _ => false,
     }
 }

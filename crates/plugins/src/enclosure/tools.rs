@@ -6,7 +6,8 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    sync::Mutex,
 };
 
 pub(super) const PYTHON: &str = if cfg!(windows) {
@@ -16,6 +17,12 @@ pub(super) const PYTHON: &str = if cfg!(windows) {
 };
 const LOCK: &str = include_str!("../../../../tools/case/lock.json");
 const INSTALL: &str = include_str!("../../../../tools/case/install.py");
+
+static INSTALLING: Mutex<()> = Mutex::new(());
+
+fn folder() -> String {
+    format!("case-{}", &sha256_hex(LOCK.as_bytes())[..8])
+}
 
 fn cache() -> Option<PathBuf> {
     let (key, suffix) = match OS {
@@ -46,7 +53,7 @@ pub(super) fn locate() -> Option<PathBuf> {
             return Some(bundle);
         }
     }
-    let root = cache()?.join(RELEASE);
+    let root = cache()?.join(folder());
     let ready = root.join("ready");
     (ready.is_file()
         && fs::read_to_string(ready).ok()? == sha256_hex(LOCK.as_bytes())
@@ -75,16 +82,18 @@ fn download(path: &Path, url: &str, digest: &str) -> Result<(), Error> {
 }
 
 fn run(stage: &Path, mut cmd: Command) -> Result<(), Error> {
-    cmd.current_dir(stage)
-        .env_clear()
-        .env("HOME", stage)
-        .env("TMPDIR", stage)
-        .env("TEMP", stage)
-        .env("TMP", stage)
+    cmd.current_dir(stage).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    for name in ["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TMPDIR", "TEMP", "TMP"] {
+        cmd.env(name, stage);
+    }
+    cmd
         .env("CAD_NO_UPDATE", "1")
         .env("DO_NOT_TRACK", "1");
     #[cfg(windows)]
-    cmd.env("SystemRoot", r"C:\Windows");
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.env("SystemRoot", r"C:\Windows").creation_flags(0x0800_0000);
+    }
     if !cmd.status()?.success() {
         return Err(Error::Tool(
             "Case tool setup failed. Check disk space and system libraries.",
@@ -94,8 +103,10 @@ fn run(stage: &Path, mut cmd: Command) -> Result<(), Error> {
 }
 
 fn prepare(stage: &Path) -> Result<(), Error> {
-    let lock: BTreeMap<String, Vec<String>> = serde_json::from_str(LOCK).map_err(Error::Invalid)?;
+    let lock: BTreeMap<String, Vec<String>> = serde_json::from_str(LOCK).expect("the tool lock is valid");
     let python = &lock[OS];
+    let wheels: Vec<(&str, &String, &String)> = lock.iter().filter(|(_, spec)| spec[1..].iter().any(|target| target == OS))
+        .map(|(url, spec)| (url.rsplit('/').next().expect("locked wheel filename"), url, &spec[0])).collect();
     download(&stage.join("python.tar.gz"), &python[0], &python[1])?;
     let mut tar = Command::new(if cfg!(windows) {
         r"C:\Windows\System32\tar.exe"
@@ -112,13 +123,18 @@ fn prepare(stage: &Path) -> Result<(), Error> {
     let root = stage.join("python");
     let mut setup = Command::new(root.join(PYTHON));
     setup.args(["-I", "-S", "-B", "-c", INSTALL, RELEASE]);
-    for (url, spec) in lock {
-        if spec[1..].iter().any(|target| target == OS) {
-            let name = url.rsplit('/').next().expect("locked wheel filename");
-            download(&stage.join(name), &url, &spec[0])?;
-            setup.arg(name);
-        }
-    }
+    let waiting = Mutex::new(wheels.iter());
+    std::thread::scope(|scope| {
+        let hands: Vec<_> = (0..6).map(|_| scope.spawn(|| {
+            loop {
+                let next = waiting.lock().expect("no download panics").next();
+                let Some((name, url, digest)) = next else { return Ok::<(), Error>(()) };
+                download(&stage.join(name), url, digest)?;
+            }
+        })).collect();
+        hands.into_iter().try_for_each(|hand| hand.join().expect("no download panics"))
+    })?;
+    setup.args(wheels.iter().map(|(name, ..)| name));
     run(stage, setup)?;
     if !complete(&root) {
         return Err(Error::Tool(
@@ -143,6 +159,7 @@ fn compatible() -> bool {
 }
 
 pub fn install_tools() -> Result<(), Error> {
+    let _one_at_a_time = INSTALLING.lock();
     if tools_ready() {
         return Ok(());
     }
@@ -167,7 +184,7 @@ pub fn install_tools() -> Result<(), Error> {
         return Err(Error::Tool("Installing case tools requires macOS 12 or later, or Linux with glibc 2.28 or later."));
     }
     let parent = cache().ok_or(Error::Tool("Cannot locate the user cache."))?;
-    let dest = parent.join(RELEASE);
+    let dest = parent.join(folder());
     if dest.symlink_metadata().is_ok() {
         return Err(Error::Tool(
             "An incomplete case bundle exists. Move it aside before installing.",
@@ -193,8 +210,10 @@ pub fn install_tools() -> Result<(), Error> {
         }
     };
     let result = prepare(&stage).and_then(|()| {
-        fs::rename(stage.join("python"), dest)?;
-        Ok(())
+        match fs::rename(stage.join("python"), dest) {
+            Err(error) if !tools_ready() => Err(error.into()),
+            _ => Ok(()),
+        }
     });
     fs::remove_dir_all(stage)?;
     result

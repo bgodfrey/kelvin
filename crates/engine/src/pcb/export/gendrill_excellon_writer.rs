@@ -82,7 +82,7 @@ impl<'a> ExcellonWriter<'a> {
                     TypeFile::PthFile
                 };
                 self.create_drill_file(span, file_type, false);
-                if crate::richio::write_text(&full_filename, self.out.as_bytes()).is_err() {
+                if crate::richio::write_text_output(&full_filename, self.out.as_bytes()).is_err() {
                     reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                     break;
@@ -316,7 +316,7 @@ impl<'a> ExcellonWriter<'a> {
         let name = format!("{}-{}-backdrill.{}", self.base.board_file.name(), self.base.layer_pair_name(span.pair()), self.base.drill_file_extension);
         let full_filename = plot_directory.join(name);
         self.create_drill_file(span, TypeFile::NpthFile, true);
-        if crate::richio::write_text(&full_filename, self.out.as_bytes()).is_err() {
+        if crate::richio::write_text_output(&full_filename, self.out.as_bytes()).is_err() {
             reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
             return false;
         }
@@ -365,7 +365,7 @@ impl<'a> ExcellonWriter<'a> {
 
     pub fn gen_drill_report_file(&mut self, full_file_name: &Path, reporter: &mut Reporter) -> bool {
         let text = self.base.gen_drill_report(&|base, span, npth, merge| base.base_drill_file_name(span, npth, merge));
-        if crate::atomic_file::write(full_file_name, text.as_bytes()).is_err() {
+        if crate::atomic_file::write_output(full_file_name, text.as_bytes()).is_err() {
             reporter.report(format!("Error creating drill report file '{}'", native(full_file_name)), Severity::Error);
             return false;
         }

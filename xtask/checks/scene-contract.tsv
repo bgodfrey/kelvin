@@ -486,11 +486,14 @@ footprint-assignment-pins	differs	footprint-assignment-open 0.05,0.10,0.90,0.85 
 simulator-failed	shows	unimplemented dot command '.bogus'	
 simulator-ac	shows	Over frequency (AC)	
 simulator-missing	shows	ngspice was not found	Explain the missing dependency and the next step.
+files-tab	design	pic_programmer+git	
+files-tab-sheet	design	pic_programmer+git	
 vcs-changes	design	pic_programmer+git	
 vcs-ready	design	pic_programmer+git	
 vcs-clean	design	pic_programmer+git	
 vcs-amend	design	pic_programmer+git	
 vcs-branches	design	pic_programmer+git	
+vcs-branch-new	design	pic_programmer+git	
 vcs-branches-chosen	design	pic_programmer+git	
 vcs-history-selected	design	pic_programmer+git	
 vcs-remote	design	pic_programmer+git	

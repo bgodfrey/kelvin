@@ -336,6 +336,8 @@ fn request_device_flagged(flags: wgpu::InstanceFlags, studio: bool) -> Result<(w
     })
 }
 
+const STUDIO_BUFFER: u64 = 1 << 30;
+
 fn first_device(candidates: &[wgpu::Adapter], studio: bool) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {
@@ -351,6 +353,11 @@ fn first_device(candidates: &[wgpu::Adapter], studio: bool) -> Result<(wgpu::Dev
             request.experimental_features = unsafe { wgpu::ExperimentalFeatures::enabled() };
             request.required_features |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
             request.required_limits = request.required_limits.using_acceleration_structure_values(adapter.limits());
+        }
+        if studio {
+            let available = adapter.limits();
+            request.required_limits.max_storage_buffer_binding_size = available.max_storage_buffer_binding_size.min(STUDIO_BUFFER);
+            request.required_limits.max_buffer_size = available.max_buffer_size.min(STUDIO_BUFFER);
         }
         match pollster::block_on(adapter.request_device(&request)) {
             Ok(pair) => return Ok(pair),

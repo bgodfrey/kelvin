@@ -187,7 +187,7 @@ impl Worker {
         if let Some(kelvin) = kelvin_program() {
             command.env("KELVIN_BINARY", kelvin);
         }
-        let mut child = command
+        let mut child = kelvin_engine::command_line::without_a_window(&mut command)
             .env("PYTHONPYCACHEPREFIX", &bytecode.prefix)
             .args(["-u", "-c", WORKER])
             .arg(&dir)

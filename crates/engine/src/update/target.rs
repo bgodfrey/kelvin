@@ -1,6 +1,4 @@
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
 
 use kelvin_launcher::layout;
 use kelvin_launcher::version::valid_version;
@@ -73,8 +71,12 @@ pub(super) fn shape(root: &Path, home: Option<&Path>) -> Result<(), String> {
 
 fn bundle_text(root: &Path, key: &str) -> Result<String, String> {
     let plist = root.join("Contents").join("Info.plist");
-    let budget = super::unpack::Budget { deadline: Duration::from_secs(20), output: 64 << 10, grow: None };
-    super::unpack::run_with(Command::new("/usr/libexec/PlistBuddy").arg("-c").arg(format!("Print :{key}")).arg(&plist), "reading Info.plist", &budget).map(|text| text.trim().to_owned()).map_err(|fault| format!("{}: {fault}", plist.display()))
+    let text = std::fs::read_to_string(&plist).map_err(|error| format!("{}: {error}", plist.display()))?;
+    let marker = format!("<key>{key}</key>");
+    let after = text.split_once(&marker).map(|(_, after)| after).ok_or_else(|| format!("{}: no {key}", plist.display()))?;
+    let value = after.trim_start().strip_prefix("<string>").ok_or_else(|| format!("{}: {key} is not a string", plist.display()))?;
+    let (value, _) = value.split_once("</string>").ok_or_else(|| format!("{}: {key} is not closed", plist.display()))?;
+    Ok(value.trim().to_owned())
 }
 
 pub(super) fn bundle_identifier(root: &Path) -> Result<String, String> {

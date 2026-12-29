@@ -257,7 +257,7 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, composition: 
             let failed = if second {
                 use std::io::Write;
                 std::fs::File::create_new(&path).and_then(|mut f| f.write_all(&png)).is_err()
-            } else { kelvin_engine::atomic_file::write(&path, &png).is_err() };
+            } else { kelvin_engine::atomic_file::write_output(&path, &png).is_err() };
             if failed {
                 return (lines, Err(format!("Could not write {}", path.display())));
             }

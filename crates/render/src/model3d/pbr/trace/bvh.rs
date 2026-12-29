@@ -1,10 +1,13 @@
 use bytemuck::{Pod, Zeroable};
 
 use super::super::super::glm::{self, Mat4, Vec3};
+use super::super::scene::Made;
 use super::super::{Instances, ModelArrays, StudioScene};
 
 mod details;
 mod hardware;
+
+const CLEAR_SHADE: u8 = 60;
 
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -207,11 +210,20 @@ impl Bvh {
             for part in &mesh.parts {
                 let start = (mesh.first_index + part.first_index) as usize;
                 let mat = part.material;
-                let material = u32::from_le_bytes([if mat.transparent { 7 } else { 3 }, (mat.metallic * 255.0) as u8, (mat.roughness * 255.0) as u8, (mat.clearcoat * 255.0) as u8]);
+                let kind = match mesh.made {
+                    _ if mat.transparent => 7,
+                    Some(Made { brushed: true, .. }) => 9,
+                    Some(_) => 8,
+                    None => 3,
+                };
+                let material = u32::from_le_bytes([kind, (mat.metallic * 255.0) as u8, (mat.roughness * 255.0) as u8, (mat.clearcoat * 255.0) as u8]);
                 for indices in arrays.indices[start..start + part.index_count as usize].chunks_exact(3) {
                     let [a, b, c] = [0, 1, 2].map(|i| arrays.vertices[indices[i] as usize]);
                     let [na, nb, nc] = [a, b, c].map(|v| u32::from_le_bytes(v.normal.map(|x| x as u8)));
-                    let [color, cb, cc] = [a, b, c].map(|v| u32::from_le_bytes(v.color));
+                    let [color, cb, cc] = [a, b, c].map(|v| {
+                        let [r, g, b, alpha] = v.color;
+                        u32::from_le_bytes([r, g, b, if mat.transparent && mesh.made.is_some() { CLEAR_SHADE } else { alpha }])
+                    });
                     tris.push(Triangle { a: a.position, b: b.position, c: c.position, na, nb, nc, material, color, cb, cc, edge: [0; 4] }.item());
                 }
             }

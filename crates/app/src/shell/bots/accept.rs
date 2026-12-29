@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use kelvin_ax::crew::{Changes, Phase};
+use kelvin_ax::crew::{self, Changes, Phase};
 use kelvin_engine::core::{Author, task_merge::{self, Prepared}};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sexpr;
@@ -14,7 +14,7 @@ use super::super::chrome::{Weight, button};
 use crate::project_manager::open_in_place;
 use super::composer::{asks, plate, quiet};
 use super::{Chat, Side, State, act, thread};
-use crate::shell::workspace::{open_project, opened_file};
+use crate::shell::workspace::{open_project, opened_file, split};
 use crate::shell::Opening;
 use crate::theme::{space, step, text as ty};
 
@@ -131,6 +131,34 @@ fn items(source: &str) -> BTreeMap<String, (String, String)> {
 }
 
 fn summary(changes: &Changes) -> Option<String> {
+    let mut folders: Vec<&str> = changes.files.iter().filter_map(|file| match file.path.iter().next()?.to_str()? {
+        "case" => Some("the case"),
+        "firmware" => Some("the firmware"),
+        _ => Some("the fabrication files"),
+    }).collect();
+    folders.dedup();
+    let files = (!folders.is_empty()).then(|| format!("Updates {}", folders.join(" and ")));
+    match (design_summary(changes), files) {
+        (Some(design), Some(files)) => Some(format!("{design}. {files}")),
+        (design, files) => design.or(files),
+    }
+}
+
+fn put_files(s: &mut State, chat: &str, project: &Path) {
+    let Some(found) = s.bots.put.found.get(chat).filter(|found| !found.changes.files.is_empty()) else { return };
+    let (Some(home), Some(folder)) = (&s.bots.store.home, project.parent()) else { return };
+    let problem = match crew::put_files(&crew::crews(&home.work).join(chat), &found.changes.files, folder) {
+        Ok(kept) if kept.is_empty() => None,
+        Ok(kept) => Some(format!("You changed or deleted {} yourself, so Kelvin kept your version.", kept.iter().map(|path| path.to_string_lossy().replace('\\', "/")).collect::<Vec<_>>().join(", "))),
+        Err(problem) => Some(problem),
+    };
+    if problem.is_some() { s.bots.problem = problem; }
+    s.viewer3d.board_changed();
+    if split::shows(s, crate::shell::View::Board3d) { s.start_3d_build(false); }
+    thread::finished::found(s);
+}
+
+fn design_summary(changes: &Changes) -> Option<String> {
     let [mut parts, mut tracks, mut vias, mut texts, mut others] = [0_usize; 5];
     let mut documents = BTreeSet::new();
     let mut settings = BTreeSet::new();
@@ -258,6 +286,7 @@ fn follow(s: &mut State) -> bool {
     if p.save && full && done.current(s) && !s.save_now() {
         s.bots.problem = Some("The changes are in the project, but Kelvin could not save them.".into());
     }
+    put_files(s, &p.chat, &done.project);
     handled(s, &p.chat, p.at);
     s.bots.put.done.insert(p.chat, done);
     true
@@ -333,8 +362,17 @@ fn act_on_intent(s: &mut State) -> bool {
             return true;
         }
         Ok(Prepared::Unchanged) => {
+            if wanted == Wanted::Look && !found.changes.files.is_empty() {
+                s.bots.problem = Some("The board and the schematic already have these changes. Only files are left to put into the project.".into());
+                return true;
+            }
+            if found.changes.files.is_empty() {
+                s.bots.problem = Some("The project already has these changes.".into());
+            } else {
+                put_files(s, &id, &project);
+                s.bots.put.done.insert(id.clone(), Done { at, nonce: s.engine_nonce, project, revision: u64::MAX });
+            }
             settled(s, &id);
-            s.bots.problem = Some("The project already has these changes.".into());
             return true;
         }
         Err(problem) => {
@@ -427,7 +465,7 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
             quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
         })
         .child(spacer())
-        .children((clear && !looking).then(|| {
+        .children((clear && !looking && design_summary(&found.changes).is_some()).then(|| {
             let id = id.clone();
             button(kit, "bots-put-look", "Look", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
         }))

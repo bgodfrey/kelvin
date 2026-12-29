@@ -29,7 +29,7 @@ use measure::{height, item_h, row_h, width};
 pub(in crate::shell) use bar::{bar_key, toggle_bar};
 pub(in crate::shell) use sch_tools::is_sheet_tool;
 pub(crate) use view_rows::place_popup;
-pub(in crate::shell) use view_menus::{toggle_grid, toggle_more, toggle_tools, toggle_view, toggle_viewer, toggle_zoom};
+pub(in crate::shell) use view_menus::{open as toggle_rows, toggle_grid, toggle_more, toggle_tools, toggle_view, toggle_viewer, toggle_zoom};
 use view_rows::{gerber_rows, grid_rows, zoom_rows};
 
 type Condition = fn(&State) -> bool;
@@ -386,7 +386,7 @@ pub enum Pick {
     PlaceUnit(kelvin_engine::kiid::Kiid, i32),
     SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
     PinAlt(kelvin_engine::kiid::Kiid, String, String),
-    PinHelper(&'static str),
+    PinHelper(&'static str), Paper(crate::shell::inspector::PaperPick), SymbolPanel(crate::shell::symbol_editor::item::PanelPick),
     OpenRecent(std::path::PathBuf),
     Branch,
     EditHistory,
@@ -942,7 +942,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::RoutePad(pad) => tools::route_from_pad(s, *pad),
         Pick::View(action) => view_menus::choose(s, tx, *action),
-        Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
+        Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice), Pick::SymbolPanel(pick) => s.panel_pick(*pick), Pick::Paper(pick) => s.pick_paper(*pick),
         Pick::Net(choice) => crate::shell::layers_panel::nets::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_preset(*index),
         Pick::ZonePriority(direction) => {
@@ -964,7 +964,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::EditHistory => s.ui.feedback.history_open = true,
         Pick::Branch => {
             s.manager.shown = false;
-            if !s.vcs.open {
+            if !s.vcs.open || crate::shell::dock::files::hidden(s) {
                 s.vcs_toggle(crate::vcs::Section::Changes);
             }
         }

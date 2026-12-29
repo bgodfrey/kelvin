@@ -209,6 +209,7 @@ fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveI
         fs::remove_dir_all(&stage).map_err(|error| words("clear", &stage, error))?;
     }
     let (path, record) = staged?;
+    made::deliver(journal.dir(), &made::hashes(path.parent().ok_or("The project has no folder.")?)?)?;
     if let Some(mut saved) = record {
         complete(&receipt, &mut saved).map_err(|error| format!("Saved {}. {error}", path.display()))?;
     }

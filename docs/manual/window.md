@@ -73,9 +73,9 @@ A button with a small chevron contains more than one command. Hover over any but
 
 Kelvin keeps secondary panels tucked around the edges of the canvas. Press `Ctrl+\` to hide or show all panels at once.
 
-- **Sidebar (left):** Toggle it with the sidebar button in the title bar or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, viewports, and the current selection. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
+- **Sidebar (left):** Toggle it with the sidebar button in the title bar or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, and viewports. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
 - **Checks (right):** Press `Alt+C` or click **Checks** in the title bar to run DRC, ERC, and schematic parity. See [Checks](checks.md).
-- **Properties:** Press `Alt+I` to edit the selected item in place.
+- **Properties (right):** Press `Alt+I` to edit the selected item in the tab beside Checks. With nothing selected, it shows the board or the sheet, and you can edit the title block there.
 - **Net inspector (bottom):** Run **Net Inspector** from the command palette.
 - **Search (bottom):** Press `Ctrl+G` in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.
 
@@ -119,7 +119,7 @@ Kelvin can look for a newer release on GitHub and install it for you. The first-
 - **Check for Kelvin updates** turns the check on or off. Kelvin checks each time it starts and every hour while it is open.
 - **Install Kelvin updates automatically** lets Kelvin download a new version in the background and install it when you restart. With it off, Kelvin waits until you press **Download update**.
 
-When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.2.8**. Click it to open or close the card:
+When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.3.0**. Click it to open or close the card:
 
 | State | Choices |
 | --- | --- |

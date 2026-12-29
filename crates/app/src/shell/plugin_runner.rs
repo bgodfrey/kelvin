@@ -782,7 +782,14 @@ SelectionProbe().register()
         assert!(s.engine_apply(call.clone()).is_err(), "the edit is refused");
         assert!(s.history_apply(false).is_err(), "the undo is refused");
         assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth);
+        s.set_view(crate::shell::View::Board);
+        s.begin_title_text(crate::shell::inspector::document::TitleText::Title, &mut rune::Tx::default());
+        s.title_draft.as_mut().unwrap().text = rune::TextEdit::new("Kept");
+        s.set_selection([footprint].into_iter().collect());
+        s.run(crate::shell::keymap::Action::Save);
+        assert!(s.selected.is_empty() && s.title_draft.as_ref().is_some_and(|draft| draft.error.is_some() && draft.text.text == "Kept"), "a save brings the refused title back into view");
         s.plugins.running = None;
+        assert!(s.commit_title_text() && s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.title_block.title == "Kept");
         assert!(s.engine_apply(call).is_ok(), "the edit works again when the plugin ends");
         let _ = std::fs::remove_dir_all(&directory);
     }

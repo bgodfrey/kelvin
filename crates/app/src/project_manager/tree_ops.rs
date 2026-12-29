@@ -184,7 +184,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
         command.arg("trash").arg(path);
         command
     };
-    let output = command.output().map_err(|error| error.to_string())?;
+    let output = kelvin_engine::command_line::without_a_window(&mut command).output().map_err(|error| error.to_string())?;
     if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) }
 }
 

@@ -31,11 +31,14 @@ struct Basis {
     entry: PathBuf,
     docs: Snapshot,
     extra: Snapshot,
+    #[serde(default)]
+    made: made::Hashes,
 }
 
 pub struct Changes {
     pub original: Snapshot,
     pub proposed: Snapshot,
+    pub files: Vec<MadeFile>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,7 +153,7 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
     engine.save().map_err(|error| words("save", &path, error))?;
     let (entry, docs, extra) = held(&engine, &path)?;
     let made = design.join(&entry);
-    store(&task.join("base.json"), &Basis { from: path, entry, docs, extra })?;
+    store(&task.join("base.json"), &Basis { from: path, entry, docs, extra, made: Default::default() })?;
     Ok(made)
 }
 
@@ -163,6 +166,8 @@ fn clear(task: &Path, design: &Path) -> Result<(), String> {
 }
 
 mod delivery;
+mod made;
+pub use made::{MadeFile, put_files};
 pub use delivery::{SaveIntent, deliver, save_with_intent, saved_project};
 
 fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
@@ -256,7 +261,8 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
         sheets::allow_downloads(&design).map_err(|error| format!("The lookups you allowed for {} could not be passed on: {error}", owner.display()))?;
     }
     let made = design.join(&entry);
-    store(&task.join("base.json"), &Basis { from, entry, docs, extra })?;
+    let files = made::copy_in(from.parent().unwrap_or(Path::new("")), &design)?;
+    store(&task.join("base.json"), &Basis { from, entry, docs, extra, made: files })?;
     Ok(made)
 }
 
@@ -293,6 +299,9 @@ pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
     let saved = delivery::receipt(&mut journal, false)?;
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
+    let mut known = basis(&task)?.made;
+    known.extend(made::delivered(crew_dir)?.unwrap_or_default());
+    let files = made::changed(&known, &task.join("design"), Some(lead.seat.access))?;
     let (mut original, settings) = match saved {
         Some(saved) => (saved.docs, saved.settings),
         None => {
@@ -307,7 +316,7 @@ pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
         original.extend(settings);
         proposed.extend(extra);
     }
-    Ok(Changes { original, proposed })
+    Ok(Changes { original, proposed, files })
 }
 
 fn allowed(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), String> {
@@ -613,11 +622,14 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
     }
     let items = changed(&mine_docs, &merged)?;
     let folder = pair.mine.parent().ok_or("The project has no folder.")?;
+    let theirs = pair.theirs.parent().ok_or("The project has no folder.")?;
+    let made = made::changed(&pair.base.made, theirs, pair.access)?;
+    let kept = made::put(&made, folder)?;
     writes.extend(merged.iter().filter(|(path, text)| mine_docs.get(*path) != Some(*text)).map(|(path, text)| (path.clone(), Some(text.clone()))));
     let files: Vec<PathBuf> = writes.iter().map(|(path, _)| path.clone()).collect();
     let mut writes: Vec<(PathBuf, Option<String>)> = writes.into_iter().map(|(path, text)| (folder.join(path), text)).collect();
-    if their_docs != pair.base.docs || their_extra != pair.base.extra {
-        let advanced = Basis { from: pair.base.from.clone(), entry: pair.base.entry.clone(), docs: their_docs, extra: their_extra };
+    if their_docs != pair.base.docs || their_extra != pair.base.extra || !made.is_empty() {
+        let advanced = Basis { from: pair.base.from.clone(), entry: pair.base.entry.clone(), docs: their_docs, extra: their_extra, made: made::hashes(theirs)? };
         writes.push((pair.base_file, Some(serde_json::to_string(&advanced).expect("the basis serializes"))));
     }
 
@@ -637,9 +649,13 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(words("remove", &memory, error)),
         _ => {}
     }
-    if files.is_empty() {
+    let made: Vec<_> = made.iter().map(|file| file.path.to_string_lossy().replace('\\', "/")).collect();
+    if files.is_empty() && made.is_empty() {
         return Ok(json!({"took": from, "changed": "nothing: you already have its changes"}));
     }
     let named = named(&items.iter().collect::<Vec<_>>());
-    Ok(json!({"took": from, "files": files, "items": items.len(), "such as": named, "reloaded": true}))
+    let mut reply = json!({"took": from, "files": files, "items": items.len(), "such as": named, "reloaded": true});
+    if !made.is_empty() { reply["made"] = json!(made); }
+    if !kept.is_empty() { reply["kept yours"] = json!(kept); }
+    Ok(reply)
 }

@@ -128,6 +128,7 @@ pub(super) fn develop(mut image: Vec<Pixel>, width: usize, samples: u32, stage: 
         2 => (0.032 / mean(1)).clamp(0.38, 1.4),
         3 => (0.95 / mean(1)).clamp(0.7, 2.8),
         4 => (0.057 / mean(1)).clamp(0.30, 1.7),
+        5 => (0.46 / mean(1)).clamp(0.5, 2.4),
         _ => gain,
     };
     let glow_width = width.div_ceil(8);
@@ -146,7 +147,8 @@ pub(super) fn develop(mut image: Vec<Pixel>, width: usize, samples: u32, stage: 
         let dx = (x as f32 + 0.5) / width as f32 - 0.5;
         let dy = (y as f32 + 0.5) / height as f32 - 0.5;
         let vignette = 1.0 - 0.42 * (dx * dx + dy * dy);
-        let exposure = if p.normal[3] < 0.0 { ground_gain } else { gain };
+        let share = if stage == 5 { (0.5 + 0.55 * p.normal[3]).clamp(0.0, 1.0) } else { f32::from(p.normal[3] >= 0.0) };
+        let exposure = ground_gain + (gain - ground_gain) * share;
         let mut rgb = [0, 1, 2].map(|k| ((p.light[k] - black).max(0.0) * exposure * vignette).powf(1.08));
         for v in (y / 8).saturating_sub(2)..=(y / 8 + 2).min(height.div_ceil(8) - 1) {
             for u in (x / 8).saturating_sub(2)..=(x / 8 + 2).min(glow_width - 1) {

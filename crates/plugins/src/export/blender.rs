@@ -103,7 +103,7 @@ fn render(blender: &Path, script: &Path, picture: &Path, factory: bool) -> Resul
     let out = std::fs::File::create(&log).map_err(|error| failed(error.to_string()))?;
     let err = out.try_clone().map_err(|error| failed(error.to_string()))?;
     let _ = std::fs::remove_file(picture);
-    let mut child = Command::new(blender)
+    let mut child = kelvin_engine::command_line::without_a_window(&mut Command::new(blender))
         .args(factory.then_some("--factory-startup"))
         .args(["--background", "--python-exit-code", "7", "--python"])
         .arg(script)

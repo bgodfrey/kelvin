@@ -79,6 +79,13 @@ pub fn command(line: &str) -> Option<Command> {
     Some(command)
 }
 
+// Forced by Windows: a console program that an app without a console starts opens a window of its own, and that window takes the focus.
+pub fn without_a_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
+    command
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

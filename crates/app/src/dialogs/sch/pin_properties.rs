@@ -11,12 +11,12 @@ use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::palette::form_alternates::{AlternatesDraft, Alternate, SECTION, sync_from_fields};
 
-const TYPES: [&str; 12] = ["input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified", "power_in", "power_out", "open_collector", "open_emitter", "no_connect"];
-const TYPE_LABELS: [&str; 12] = ["Input", "Output", "Bidirectional", "Tri-state", "Passive", "Free", "Unspecified", "Power input", "Power output", "Open collector", "Open emitter", "Unconnected"];
-const SHAPES: [&str; 9] = ["line", "inverted", "clock", "inverted_clock", "input_low", "clock_low", "output_low", "edge_clock_high", "non_logic"];
-const SHAPE_LABELS: [&str; 9] = ["Line", "Inverted", "Clock", "Inverted clock", "Input low", "Clock low", "Output low", "Falling edge clock", "Non-logic"];
-const ORIENTATIONS: [&str; 4] = ["right", "left", "up", "down"];
-const ORIENTATION_LABELS: [&str; 4] = ["Right", "Left", "Up", "Down"];
+pub const TYPES: [&str; 12] = ["input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified", "power_in", "power_out", "open_collector", "open_emitter", "no_connect"];
+pub const TYPE_LABELS: [&str; 12] = ["Input", "Output", "Bidirectional", "Tri-state", "Passive", "Free", "Unspecified", "Power input", "Power output", "Open collector", "Open emitter", "Unconnected"];
+pub const SHAPES: [&str; 9] = ["line", "inverted", "clock", "inverted_clock", "input_low", "clock_low", "output_low", "edge_clock_high", "non_logic"];
+pub const SHAPE_LABELS: [&str; 9] = ["Line", "Inverted", "Clock", "Inverted clock", "Input low", "Clock low", "Output low", "Falling edge clock", "Non-logic"];
+pub const ORIENTATIONS: [&str; 4] = ["right", "left", "up", "down"];
+pub const ORIENTATION_LABELS: [&str; 4] = ["Right", "Left", "Up", "Down"];
 const LENGTH: &str = "A length in nanometres.";
 
 static CONTROLS: [Control; 19] = [

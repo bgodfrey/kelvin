@@ -34,6 +34,7 @@ pub type Result<T> = std::result::Result<T, PcbError>;
 #[derive(Clone)]
 pub struct Lexer<'a> {
     src: &'a [u8],
+    src_str: &'a str,
     next: usize,
     line: usize,
     uncounted: (usize, usize),
@@ -48,12 +49,49 @@ pub struct Lexer<'a> {
     comments_are_tokens: bool,
 }
 
-use crate::ctext::is_dsn_space as is_space;
+fn has_separator_word(word: u64) -> bool {
+    const LOW: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let less = word.wrapping_sub(LOW * 42) & !word & HIGH;
+    let bar = word ^ (LOW * 124);
+    let zero = bar.wrapping_sub(LOW) & !bar & HIGH;
+    (less | zero) != 0
+}
+
+fn find_bar(src: &[u8], mut cur: usize) -> usize {
+    const LOW: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    while cur + 8 <= src.len() {
+        let word = u64::from_le_bytes(src[cur..cur + 8].try_into().expect("eight bytes"));
+        let bar = word ^ (LOW * 124);
+        if bar.wrapping_sub(LOW) & !bar & HIGH != 0 {
+            break;
+        }
+        cur += 8;
+    }
+    while cur < src.len() && src[cur] != b'|' {
+        cur += 1;
+    }
+    cur
+}
+
+fn hex_digit(byte: u8) -> u8 {
+    match byte {
+        b'0'..=b'9' => byte - b'0',
+        b'a'..=b'f' => byte - b'a' + 10,
+        b'A'..=b'F' => byte - b'A' + 10,
+        _ => 0,
+    }
+}
 
 fn is_number(text: &[u8]) -> bool {
+    let Some(&first) = text.first() else { return false };
+    if !(first.is_ascii_digit() || matches!(first, b'-' | b'+' | b'.')) {
+        return false;
+    }
     let mut cp = 0;
     let mut saw_number = false;
-    if matches!(text.first(), Some(b'-' | b'+')) {
+    if matches!(first, b'-' | b'+') {
         cp += 1;
     }
     while cp < text.len() && text[cp].is_ascii_digit() {
@@ -82,28 +120,45 @@ fn is_number(text: &[u8]) -> bool {
 }
 
 pub fn parse_nm_fast(text: &[u8]) -> Option<i32> {
+    const POW10: [i32; 7] = [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000];
     let (negative, digits) = match text.first()? {
         b'-' => (true, &text[1..]),
         _ => (false, text),
     };
-    let whole_len = digits.iter().take_while(|byte| byte.is_ascii_digit()).count();
-    if whole_len == 0 || whole_len > 4 {
-        return None;
+    let mut value = 0i32;
+    let mut i = 0;
+    while i < digits.len() && digits[i].is_ascii_digit() {
+        if i == 4 {
+            return None;
+        }
+        value = value * 10 + i32::from(digits[i] - b'0');
+        i += 1;
     }
-    let mut value = digits[..whole_len].iter().fold(0i64, |sum, byte| sum * 10 + i64::from(byte - b'0'));
-    if value > 2146 {
+    if i == 0 || value > 2146 {
         return None;
     }
     value *= 1_000_000;
-    match &digits[whole_len..] {
-        [] => {}
-        [b'.', fraction @ ..] if (1..=6).contains(&fraction.len()) && fraction.iter().all(u8::is_ascii_digit) => {
-            let scaled = fraction.iter().fold(0i64, |sum, byte| sum * 10 + i64::from(byte - b'0'));
-            value += scaled * 10i64.pow(6 - fraction.len() as u32);
+    if i < digits.len() {
+        if digits[i] != b'.' {
+            return None;
         }
-        _ => return None,
+        i += 1;
+        let start = i;
+        let mut scaled = 0i32;
+        while i < digits.len() && digits[i].is_ascii_digit() {
+            if i - start == 6 {
+                return None;
+            }
+            scaled = scaled * 10 + i32::from(digits[i] - b'0');
+            i += 1;
+        }
+        let len = i - start;
+        if len == 0 || i != digits.len() {
+            return None;
+        }
+        value += scaled * POW10[6 - len];
     }
-    Some((if negative { -value } else { value }) as i32)
+    Some(if negative { -value } else { value })
 }
 
 pub fn from_chars(text: &str) -> Option<f64> {
@@ -157,6 +212,7 @@ impl<'a> Lexer<'a> {
     pub fn new(src: &'a str) -> Lexer<'a> {
         Lexer {
             src: src.as_bytes(),
+            src_str: src,
             next: 0,
             line: 1,
             uncounted: (0, 0),
@@ -217,20 +273,16 @@ impl<'a> Lexer<'a> {
     pub fn text(&self) -> &str {
         match &self.decoded {
             Some(text) => text,
-            None => std::str::from_utf8(&self.src[self.cur_start..self.cur_end]).unwrap_or(""),
+            None => self.src_str.get(self.cur_start..self.cur_end).unwrap_or(""),
         }
     }
 
     pub fn is(&self, keyword: &str) -> bool {
-        self.cur_tok == Tok::Symbol && self.decoded.is_none() && &self.src[self.cur_start..self.cur_end] == keyword.as_bytes()
+        self.cur_tok == Tok::Symbol && self.decoded.is_none() && self.src_str.get(self.cur_start..self.cur_end) == Some(keyword)
     }
 
     pub fn error(&self, message: impl Into<String>) -> PcbError {
         PcbError { line: self.line(), offset: self.cur_start.saturating_sub(self.line_start), message: message.into() }
-    }
-
-    fn is_sep(&self, byte: u8) -> bool {
-        is_space(byte) || byte == b'(' || byte == b')' || (self.knows_bar && byte == b'|')
     }
 
     pub fn next_tok(&mut self) -> Result<Tok> {
@@ -242,8 +294,12 @@ impl<'a> Lexer<'a> {
         let src = self.src;
         let mut cur = self.next;
         loop {
-            while cur < src.len() && is_space(src[cur]) {
-                if src[cur] == b'\n' {
+            while cur < src.len() {
+                let byte = src[cur];
+                if !matches!(byte, b' ' | b'\n' | b'\r' | b'\t' | 0) {
+                    break;
+                }
+                if byte == b'\n' {
                     self.line += 1;
                     self.line_start = cur + 1;
                     self.at_line_start = true;
@@ -293,7 +349,12 @@ impl<'a> Lexer<'a> {
             Tok::String
         } else {
             let mut head = cur;
-            while head < src.len() && !self.is_sep(src[head]) {
+            let knows_bar = self.knows_bar;
+            while head < src.len() {
+                let b = src[head];
+                if matches!(b, b' ' | b'\n' | b'\r' | b'\t' | 0 | b'(' | b')') || (knows_bar && b == b'|') {
+                    break;
+                }
                 head += 1;
             }
             self.next = head;
@@ -307,18 +368,106 @@ impl<'a> Lexer<'a> {
         Ok(tok)
     }
 
+    pub fn read_bar_data(&mut self) -> Option<String> {
+        let saved = self.clone();
+        let src = self.src;
+        let end = find_bar(src, self.next);
+        let mut data = String::with_capacity((end - self.next).min(32 << 20));
+        let mut cur = self.next;
+        let mut prev = self.cur_tok;
+        self.decoded = None;
+        loop {
+            while cur < src.len() {
+                let byte = src[cur];
+                if !matches!(byte, b' ' | b'\n' | b'\r' | b'\t' | 0) {
+                    break;
+                }
+                if byte == b'\n' {
+                    self.line += 1;
+                    self.line_start = cur + 1;
+                }
+                cur += 1;
+            }
+            if cur >= src.len() {
+                *self = saved;
+                return None;
+            }
+            let byte = src[cur];
+            if byte == b'|' {
+                self.prev_tok = prev;
+                self.cur_tok = Tok::Bar;
+                self.cur_start = cur;
+                self.cur_end = cur + 1;
+                self.next = cur + 1;
+                self.at_line_start = false;
+                return Some(data);
+            }
+            if matches!(byte, b'#' | b'"' | b'(' | b')') {
+                *self = saved;
+                return None;
+            }
+            let mut head = cur;
+            while head + 8 <= src.len() {
+                let word = u64::from_le_bytes(src[head..head + 8].try_into().expect("eight bytes"));
+                if has_separator_word(word) {
+                    break;
+                }
+                head += 8;
+            }
+            while head < src.len() {
+                let b = src[head];
+                if matches!(b, b' ' | b'\n' | b'\r' | b'\t' | 0 | b'(' | b')' | b'|') {
+                    break;
+                }
+                head += 1;
+            }
+            if is_number(&src[cur..head]) {
+                *self = saved;
+                return None;
+            }
+            data.push_str(self.src_str.get(cur..head).unwrap_or(""));
+            self.prev_tok = prev;
+            prev = Tok::Symbol;
+            self.cur_tok = Tok::Symbol;
+            self.cur_start = cur;
+            self.cur_end = head;
+            self.next = head;
+            self.at_line_start = false;
+            cur = head;
+        }
+    }
+
     fn read_string(&mut self, start: usize) -> Result<()> {
         let src = self.src;
-        let line_end = src[start..].iter().position(|b| *b == b'\n').map_or(src.len(), |n| start + n + 1);
         let mut head = start;
         let mut text: Option<Vec<u8>> = None;
-        while head < line_end {
+        loop {
+            if head >= src.len() {
+                return Err(self.error("Unterminated delimited string"));
+            }
             let byte = src[head];
+            if byte == b'"' {
+                self.next = head + 1;
+                match text {
+                    Some(buf) => {
+                        self.decoded = Some(String::from_utf8_lossy(&buf).into_owned());
+                        self.cur_end = head;
+                    }
+                    None => {
+                        self.cur_start = start;
+                        self.cur_end = head;
+                    }
+                }
+                return Ok(());
+            }
+            if byte == b'\n' {
+                return Err(self.error("Unterminated delimited string"));
+            }
             if byte == b'\\' {
                 let buf = text.get_or_insert_with(|| src[start..head].to_vec());
                 head += 1;
-                if head >= line_end {
-                    break;
+                if head >= src.len() || src[head] == b'\n' {
+                    return Err(self.error("Unterminated delimited string"));
                 }
                 let escaped = src[head];
                 head += 1;
@@ -332,49 +481,41 @@ impl<'a> Lexer<'a> {
                     b't' => b'\t',
                     b'v' => 0x0b,
                     b'x' => {
-                        let digits = src[head..line_end].iter().take(2).take_while(|b| b.is_ascii_hexdigit()).count();
-                        let c = if digits > 0 {
-                            u8::from_str_radix(std::str::from_utf8(&src[head..head + digits]).expect("hex digits"), 16).expect("hex digits")
+                        let mut digits = 0;
+                        while digits < 2 && head + digits < src.len() && src[head + digits].is_ascii_hexdigit() {
+                            digits += 1;
+                        }
+                        if digits > 0 {
+                            let value = (0..digits).fold(0u8, |value, i| value * 16 + hex_digit(src[head + i]));
+                            head += digits;
+                            value
                         } else {
                             b'x'
-                        };
-                        head += digits;
-                        c
+                        }
                     }
                     _ => {
                         head -= 1;
-                        let digits = src[head..line_end].iter().take(3).take_while(|b| (b'0'..=b'7').contains(b)).count();
-                        let c = if digits > 0 {
-                            (u32::from_str_radix(std::str::from_utf8(&src[head..head + digits]).expect("octal digits"), 8).expect("octal digits") & 0xff) as u8
+                        let mut digits = 0;
+                        while digits < 3 && head + digits < src.len() && (b'0'..=b'7').contains(&src[head + digits]) {
+                            digits += 1;
+                        }
+                        if digits > 0 {
+                            let value = (0..digits).fold(0u32, |value, i| value * 8 + u32::from(src[head + i] - b'0'));
+                            head += digits;
+                            (value & 0xff) as u8
                         } else {
                             b'\\'
-                        };
-                        head += digits;
-                        c
+                        }
                     }
                 };
                 buf.push(c);
-            } else if byte == b'"' {
-                self.next = head + 1;
-                match text {
-                    Some(buf) => {
-                        self.decoded = Some(String::from_utf8_lossy(&buf).into_owned());
-                        self.cur_end = head;
-                    }
-                    None => {
-                        self.cur_start = start;
-                        self.cur_end = head;
-                    }
-                }
-                return Ok(());
-            } else {
-                if let Some(buf) = text.as_mut() {
-                    buf.push(byte);
-                }
-                head += 1;
+                continue;
             }
+            if let Some(buf) = text.as_mut() {
+                buf.push(byte);
+            }
+            head += 1;
         }
-        Err(self.error("Unterminated delimited string"))
     }
 
     pub fn read_comment_lines(&mut self) -> Result<Option<Vec<String>>> {

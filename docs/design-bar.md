@@ -148,7 +148,7 @@ The [9 December template](design-bar/window-mock.tpl.html) and its three window 
 
 ### 8.2 Layout
 
-1. Start with a 244 left navigator and 52 top bar. Put selection fields below navigation. Give the list and fields independent scrolling. With nothing selected, reclaim the space.
+1. Start with a 244 left navigator and 52 top bar. Board and Schematic show selection fields in the Properties tab beside Checks on the right (#204). While something else holds that column, they sit below navigation, with independent scrolling.
 2. Start Checks at 320 on the right, resizable. Docks run the full height below the title bar with a 1 px hairline (`rule`) and no shadow. The window radius is 12.
 3. Centre one editing palette near the bottom of the focused pane. Keep grid and zoom in the lower corners. Account for the palette in fit, pointer handling and overlay placement. Move secondary controls into menus before they collide. Preserve the user's panel choices through temporary width changes.
 4. In a tall dialog, keep the title, cancellation and primary action reachable while the body scrolls. Reveal the focused field and its error together. In dense tables, preserve column identity, selection and the user's place through filtering and validation.

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 include/libeval_compiler/libeval_compiler.h and common/libeval_compiler/libeval_compiler.cpp (VALUE).
 
 use std::any::Any;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 use super::units::{EdaUnits, is_same_as_nocase, wild_compare_string};
 
@@ -21,18 +21,11 @@ pub enum VarType {
     Null,
 }
 
-type DeferredNumber = Box<dyn FnOnce() -> f64 + Send>;
-type DeferredString = Box<dyn FnOnce() -> String + Send>;
-
 pub struct Value {
     ty: VarType,
     value_dbl: f64,
     value_str: String,
     string_is_wildcard: bool,
-    deferred_dbl: Mutex<Option<DeferredNumber>>,
-    deferred_str: Mutex<Option<DeferredString>>,
-    resolved_dbl: OnceLock<f64>,
-    resolved_str: OnceLock<String>,
     units: EdaUnits,
     comparison: Option<Arc<dyn Comparison>>,
 }
@@ -60,10 +53,6 @@ impl Value {
             value_dbl: 0.0,
             value_str: String::new(),
             string_is_wildcard: false,
-            deferred_dbl: Mutex::new(None),
-            deferred_str: Mutex::new(None),
-            resolved_dbl: OnceLock::new(),
-            resolved_str: OnceLock::new(),
             units: EdaUnits::Unscaled,
             comparison: None,
         }
@@ -95,11 +84,11 @@ impl Value {
     }
 
     pub fn as_double(&self) -> f64 {
-        *self.resolved_dbl.get_or_init(|| self.deferred_dbl.lock().expect("the lock is not poisoned").take().map_or(self.value_dbl, |lambda| lambda()))
+        self.value_dbl
     }
 
     pub fn as_str(&self) -> &str {
-        self.resolved_str.get_or_init(|| self.deferred_str.lock().expect("the lock is not poisoned").take().map_or_else(|| self.value_str.clone(), |lambda| lambda()))
+        &self.value_str
     }
 
     pub fn as_string(&self) -> String {
@@ -150,24 +139,20 @@ impl Value {
     pub fn set_f64(&mut self, value: f64) {
         self.ty = VarType::Numeric;
         self.value_dbl = value;
-        self.resolved_dbl = OnceLock::new();
     }
 
     pub fn set_string(&mut self, text: &str) {
         self.ty = VarType::String;
         self.value_str = text.to_string();
-        self.resolved_str = OnceLock::new();
     }
 
     pub fn set_from(&mut self, other: &Value) {
         self.ty = other.ty;
-        self.value_dbl = other.resolved_dbl.get().copied().unwrap_or(other.value_dbl);
-        self.resolved_dbl = OnceLock::new();
+        self.value_dbl = other.value_dbl;
         self.string_is_wildcard = other.string_is_wildcard;
         self.units = other.units;
         if self.ty == VarType::String {
-            self.value_str.clone_from(other.resolved_str.get().unwrap_or(&other.value_str));
-            self.resolved_str = OnceLock::new();
+            self.value_str.clone_from(&other.value_str);
         }
     }
 

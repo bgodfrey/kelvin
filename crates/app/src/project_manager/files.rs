@@ -197,7 +197,7 @@ fn start_drawing_sheet_editor(path: Option<&Path>) -> std::io::Result<()> {
         return Ok(());
     }
     match drawing_sheet_editor_command(path) {
-        Some((program, arguments)) => std::process::Command::new(program).args(arguments).spawn().map(|_| ()),
+        Some((program, arguments)) => kelvin_engine::command_line::without_a_window(&mut std::process::Command::new(program)).args(arguments).spawn().map(|_| ()),
         None => Ok(()),
     }
 }
@@ -225,8 +225,17 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::JsonProject | FileKind::LegacyProject => super::open(s, &path, false),
         FileKind::SexprSchematic | FileKind::LegacySchematic if own => show(s, Action::ViewSchematic),
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
-        FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
-        FileKind::JobsetFile => super::jobset::open(s, &path),
+        FileKind::SexprSchematic | FileKind::SexprPcb => match sheet_of(s, &path) {
+            Some(sheet) => {
+                show(s, Action::ViewSchematic);
+                s.go_to_sheet(sheet);
+            }
+            None => super::open(s, &path, false),
+        },
+        FileKind::JobsetFile => {
+            super::jobset::open(s, &path);
+            s.manager.shown = true;
+        }
         FileKind::DrawingSheet => {
             if let Err(error) = start_drawing_sheet_editor(Some(&path)) {
                 s.say(Kind::Refusal { near: None }, "Drawing Sheet Editor", format!("Could not start the drawing sheet editor: {error}"));
@@ -235,6 +244,10 @@ pub fn activate(s: &mut State, path: &Path) {
         _ if crate::multiboard::is_document(&path) => s.multi_board_open_file(&path),
         _ => launch(&path),
     }
+}
+
+fn sheet_of(s: &State, path: &Path) -> Option<usize> {
+    s.sheets.as_ref()?.facts.iter().position(|sheet| kelvin_engine::same_file_on_disk(&sheet.file, path))
 }
 
 fn show(s: &mut State, view: Action) {

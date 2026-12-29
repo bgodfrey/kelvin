@@ -129,7 +129,7 @@ pub fn execute(command_line: &str) -> Execution {
     if let Some(path) = python_runtime_folder().and_then(|folder| path_with_runtime(&folder, std::env::var_os("PATH"))) {
         command.env("PATH", path);
     }
-    match command.output() {
+    match crate::command_line::without_a_window(&mut command).output() {
         Ok(result) => Execution { code: result.status.code().unwrap_or(-1), output: lines(&result.stdout), errors: lines(&result.stderr) },
         Err(error) => failed(error.to_string()),
     }

@@ -69,7 +69,7 @@ fn write_placement(output: &Path, text: &str) -> Result<(), String> {
     if design {
         return Err(format!("{}: -o writes a placement file, and this is a KiCad design file", output.display()));
     }
-    kelvin_engine::atomic_file::write(output, text.as_bytes()).map_err(|error| format!("{}: {error}", output.display()))
+    kelvin_engine::atomic_file::write_output(output, text.as_bytes()).map_err(|error| format!("{}: {error}", output.display()))
 }
 
 pub fn run_jobfile(args: &[String]) -> Outcome {

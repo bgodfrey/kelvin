@@ -65,6 +65,13 @@ pub(super) fn applies(s: &State, member: &Member) -> bool {
     member.parent.is_none() && matches!(member.phase, Phase::Done | Phase::Short) && s.bots.chat().is_some_and(|chat| chat.crew.plan().is_some_and(|planned| planned.can_deliver() || chat.crew.full()))
 }
 
+pub(in super::super) fn found(s: &mut State) {
+    let Some((id, folder)) = s.bots.chat().and_then(|chat| Some((chat.id.clone(), chat.project.as_ref()?.parent()?.to_owned()))) else { return };
+    let files: Vec<_> = [(Made::Gerbers, "fab"), (Made::Case, "case"), (Made::Firmware, "firmware")].into_iter()
+        .map(|(kind, name)| (kind, folder.join(name))).filter(|(_, path)| path.read_dir().is_ok_and(|mut files| files.next().is_some())).collect();
+    if !files.is_empty() { s.bots.thread.finished.made.entry(id).or_default().files = files; }
+}
+
 fn open_project(s: &mut State) {
     let Some(file) = s.bots.chat().and_then(|chat| chat.project.clone()) else { return };
     super::super::leave(s);

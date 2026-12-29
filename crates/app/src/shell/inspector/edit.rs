@@ -410,7 +410,31 @@ impl State {
         self.ui.inspect.ids.iter().all(|id| self.selected.contains(id))
     }
 
+    fn commit_behind_checks(&mut self, tx: &mut Tx) -> bool {
+        if self.park_stale_draft() {
+            return true;
+        }
+        let followed = self.follow_inspector_drafts();
+        let d = &self.ui.inspect;
+        let Some(name) = d.row.as_deref() else { return followed };
+        if !self.draft_live() || d.popup.is_some() || self.inspected(name).is_some_and(|p| p.edit != Edit::Field) {
+            return followed;
+        }
+        let unsent = d.error.is_none();
+        if unsent {
+            self.commit_edit(tx);
+        }
+        if self.ui.inspect.row.is_some() {
+            self.ui.inspect.field.focused = true;
+            self.ui.inspect.reveal = true;
+        }
+        unsent || followed
+    }
+
     pub fn commit_blurred(&mut self, tx: &mut Tx) -> bool {
+        if super::super::dock::properties::behind_checks(self) {
+            return self.commit_behind_checks(tx);
+        }
         if let Some(name) = self.ui.inspect.row.clone().filter(|_| std::mem::take(&mut self.ui.inspect.reveal)) {
             tx.scroll_into_view(row_key(&name));
         }

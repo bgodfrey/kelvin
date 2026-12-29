@@ -15,7 +15,7 @@ use super::sch_item::placed_symbol;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{DocId, Item, identify_items};
 use super::sch_change_symbols::{append_lib_symbol, set_attributes};
 use super::sch_create::{add_user_field, index_of_field, read_back, sheet_paths};
 use super::{CommandError, Engine};
@@ -62,6 +62,7 @@ impl Engine {
                 lib_field
             })
             .collect();
+        identify_items(&mut edited);
         let name = edited.name.clone();
         let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: vec![edited], kicad11: None };
         let index = self.design.set_schematic_copy(id, lib);

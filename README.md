@@ -40,12 +40,12 @@
 
 Kelvin [opens and saves KiCad 10 files directly](https://trykelvin.app/kicad/#compatibility). You can also [import boards and schematics from 14 other tools](https://trykelvin.app/manual/from-kicad-and-altium/#import-a-board-or-schematic). [Find your editor or file extension](https://trykelvin.app/compare/) to see what to export and how to check the result.
 
-| Kelvin 0.2.8 beta | Size |
+| Kelvin 0.3.0 beta | Size |
 | --- | ---: |
-| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.2.8/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 143.6 MB |
-| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.8/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 166.2 MB |
-| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.8/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 111.2 MB |
-| **[Linux (AppImage)](https://github.com/hridaya423/kelvin/releases/download/v0.2.8/Kelvin-linux-x86_64.AppImage)** · Unsigned<br>One file · no automatic updates | 150.1 MB |
+| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.3.0/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 160.1 MB |
+| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.3.0/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 115.2 MB |
+| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.3.0/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 120.9 MB |
+| **[Linux (AppImage)](https://github.com/hridaya423/kelvin/releases/download/v0.3.0/Kelvin-linux-x86_64.AppImage)** · Unsigned<br>One file · no automatic updates | 165.0 MB |
 
 On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.archlinux.org/packages/kelvin-bin), a community package of the Linux build.
 
@@ -58,9 +58,9 @@ On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.arch
 
 </details>
 
-From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.2.8 once.
+From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.3.0 once.
 
-[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.2.8) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.2.8/SHA256SUMS)
+[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.3.0) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.3.0/SHA256SUMS)
 
 > [!WARNING]
 > Open a **copy** of your project in the beta. Kelvin reads and writes KiCad files, and the two editors can report different violations. [Check the differences](docs/deviations.md) before fabrication.
@@ -110,6 +110,8 @@ The unmodified PIC programmer has zero design rule violations and zero unconnect
 
 ## Agents
 
+Press **F9** for agent mode and describe a board to **Chief**. It agrees on a plan with you, then bots draw the schematic, lay out the board and check it, and you review the changes before they reach your project. Ask for a case and the **Case** bot designs one around the board. [Read how agent mode works](https://trykelvin.app/manual/ai/#agent-mode).
+
 Work on the open board with Claude Code, Codex, OpenCode or another agent. Press **⌘J** on Mac or **Ctrl+J** on Windows and Linux. In **Review** mode, you approve each proposed change before Kelvin applies it.
 
 ![Review panel showing a proposed change to U1’s Do not populate setting from No to Yes, with Reject and Accept controls.](.github/assets/review.png)
@@ -121,7 +123,7 @@ Run Kelvin as a local [MCP server](docs/ax/mcp.md) to let an agent edit a projec
 <details>
 <summary><strong>Connect Claude Code, Codex, Cursor, OpenCode or another MCP client</strong></summary>
 
-Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.2.8`.
+Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.3.0`.
 
 | Platform | Executable |
 | --- | --- |

@@ -1,0 +1,8 @@
+version = "0.2.9"
+
+[[item]]
+id = "agent-mode"
+title = "Meet the bots"
+sentence = "Describe a board to Chief. The bots plan it with you, draw the schematic, lay out the board and check it. They run on the Claude, Codex, Droid or OpenCode account you already have."
+button = "Open agent mode"
+action = "kelvin.Agent.workspace"

@@ -30,7 +30,7 @@ fn python_version(interpreter: &str) -> Option<String> {
     let mut command = Command::new(interpreter);
     command.arg("--version").stdin(Stdio::null()).stderr(Stdio::null());
     kelvin_engine::offline::tell_child(&mut command);
-    let output = command.output().ok().filter(|output| output.status.success())?;
+    let output = kelvin_engine::command_line::without_a_window(&mut command).output().ok().filter(|output| output.status.success())?;
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|version| version.contains("Python 3"))
 }
 

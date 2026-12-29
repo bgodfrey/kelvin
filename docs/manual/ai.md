@@ -40,11 +40,19 @@ A board can be available to inspect while checks are still open. Read the unreso
 
 Choose a bot or type **@** in the message box. You can continue working while a bot works on its copy. **Review changes** lets you examine the proposal. If you both changed the same object, resolve the overlap before accepting. Undo reverses the accepted changes together. **Second opinion** gives Reviewer a separate look at the proposed work.
 
+The button in the message box sets how far a bot may go. By default it waits for your word on the plan, on choices that matter, and before your project changes. **Full access** goes straight through without asking and can search the web. It saves a version of your project first.
+
 Use **+** above the bot list to create a bot. Start from a job description, a copy of another bot or a conversation. Check the requested tools before granting access to an imported bot. Schedules run while Kelvin is open.
+
+### Check a board before you order
+
+Open a new chat with a project and choose **Check it before I order**. The first time, Kelvin asks before it sends part numbers to LCSC or downloads datasheets. The bot lists faults first, then stock and prices, then replacements for parts that are out. Recommended fixes and replacements in the same package start ticked. Untick what you don't want, then send the rest. Kelvin changes nothing before that. With nothing ticked, one button makes the order files in the project's `order` folder: Gerbers, parts list, part positions and what to enter at JLCPCB.
 
 ### Try a case or a first program
 
-In **Case**, measure the board and check the mounting holes, openings and missing models. The first build asks to download the case tools. You can also check an existing STEP file that uses the board's origin and orientation. A clean part check still leaves plug access, fasteners and print tolerances to verify.
+Ask the **Case** bot for the case you want, such as a plain printed box, a clear lid or a curved aluminium body. It chooses the shape, material and way of making it, or you say which. Printing at home, resin, nylon, CNC, metal printing and moulding each have their own design rules. Kelvin checks that the board, its parts and the plugs fit, and shows a studio photo of the result with an ordering note for each piece.
+
+Measure the board and check the mounting holes, openings and missing models before you make a case. The first build asks to download the case tools, about 250 MB. You can also check an existing STEP file that uses the board's origin and orientation. A clean part check still leaves plug access, fasteners and print tolerances to verify.
 
 In **Firmware**, choose **Build a startup test** to check an Uno R3 and a single Adafruit BME280 breakout. This first program uses AVR Clang on Linux or macOS. **Save firmware** creates a new folder beside the project with the pin plan, assembly, binary and instructions. It leaves any existing files alone. Read the instructions and check the actual board and port before choosing **Upload to Uno**. The final confirmation replaces the program on that board using AVRDUDE.
 
@@ -85,7 +93,7 @@ The bar contains no model. It runs an agent program already installed on your co
 | Claude Code | `claude` | |
 | Codex | `codex` | Not offered on Windows yet. Kelvin starts Codex without your `config.toml`, so sign in with `codex login` or set your key in `agents.json` |
 | Droid | `droid` | |
-| OpenCode | `opencode` | Version 1.19 or later. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
+| OpenCode | `opencode` | Version 1.19 or a later 1.x. OpenCode 2 does not work yet. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
 
 Kelvin searches your `PATH` and common install folders for these programs. Open the provider menu in the bar to see what Kelvin found, or choose **Rescan for agents** to search again.
 

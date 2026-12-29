@@ -29,7 +29,7 @@ fn draft(s: &State, draft: &Draft, old: bool) -> El {
     let kit = &s.theme.kit;
     let m = &draft.measurements;
     let Some(size) = &m.board else {
-        return text("This case needs a rectangular outline. You can still check an existing STEP file.").font(ty::BODY).color(c.ink).wrap();
+        return text("This case needs one closed board outline. You can still check an existing STEP file.").font(ty::BODY).color(c.ink).wrap();
     };
     let size = format!("{} × {} × {} mm · {} mounting holes", mm(size.width), mm(size.depth), mm(size.thickness), m.holes.len());
     let plan = draft.plan();
@@ -64,7 +64,7 @@ fn draft(s: &State, draft: &Draft, old: bool) -> El {
         panel = panel.child(text("Which parts need an opening?").font(ty::BODY_MEDIUM).color(c.ink))
             .child(rune::row().gap(step::S2).flex_wrap().children(m.candidates.iter().enumerate().map(|(i, part)| {
                 use kelvin_ax::enclosure::Edge;
-                let edge = match part.edge { Edge::MinX => "left", Edge::MaxX => "right", Edge::MinY => "bottom", Edge::MaxY => "top" };
+                let edge = match part.edge { Edge::MinX => "left", Edge::MaxX => "right", Edge::MinY => "front", Edge::MaxY => "back", Edge::Top => "top" };
                 let label = format!("{} · {edge}",part.reference);
                 let selected = draft.cutouts.contains(&i);
                 button(kit, format!("case-port-{i}"), &label, if selected { Weight::Primary } else { Weight::Secondary })

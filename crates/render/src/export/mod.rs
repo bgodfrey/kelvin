@@ -1,5 +1,6 @@
 mod board3d;
 mod board_mesh;
+mod case_photo;
 mod components;
 mod gltf;
 mod materials;
@@ -22,6 +23,7 @@ use kelvin_engine::pcb::model3d::cache::ModelCache;
 use kelvin_engine::project::Project;
 use serde_json::json;
 
+pub use case_photo::{add_case, case_photos, finish_case, CasePiece, CaseShot};
 pub use pcb3d::{pcb3d, Pcb3dSummary};
 pub use picture::{studio_picture, studio_photo, Composition, Photo, Shot};
 

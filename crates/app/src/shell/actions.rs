@@ -59,7 +59,7 @@ impl State {
                 self.palette.form = None;
             }
             Action::TogglePanels => dock::toggle_focus(self, dock::via_of(self)),
-            Action::ToggleLayers => dock::toggle(self, dock::Side::Left, dock::via_of(self)),
+            Action::ToggleLayers | Action::ToggleHierarchy => dock::files::in_design(self, true, |s| dock::toggle(s, dock::Side::Left, dock::via_of(s))),
             Action::ToggleInspector => dock::toggle(self, dock::Side::Right, dock::via_of(self)),
             Action::Properties if self.ui.view == View::Symbol => {
                 if !crate::dialogs::sch::pin_properties::open(self) {
@@ -116,12 +116,12 @@ impl State {
             Action::AutoplaceOffboard => self.autoplace(false),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
-            Action::ToggleHierarchy => dock::toggle(self, dock::Side::Left, dock::via_of(self)),
-            Action::ToggleNetNavigator => net_navigator::toggle(self),
+            Action::ToggleNetNavigator => dock::files::in_design(self, self.net_navigator.is_some(), net_navigator::toggle),
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::TogglePartsPanel => parts_panel::toggle(self),
             Action::ToggleLeftDock => dock::toggle(self, dock::Side::Left, dock::via_of(self)),
+            Action::ProjectFiles => dock::files::toggle(self),
             Action::ToggleBottomDock => dock::toggle(self, dock::Side::Bottom, dock::via_of(self)),
             Action::ShowAllBoardLayers => layers_panel::layer_menu::pick(self, layers_panel::layer_menu::LayerPick::ShowAll),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
@@ -131,10 +131,10 @@ impl State {
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
-            Action::FindNetInNavigator => net_navigator::find_net(self),
+            Action::FindNetInNavigator => dock::files::in_design(self, false, net_navigator::find_net),
             Action::NextNetItem => net_navigator::step(self, true),
             Action::PreviousNetItem => net_navigator::step(self, false),
-            Action::ToggleDesignBlocks => design_blocks::toggle(self),
+            Action::ToggleDesignBlocks => dock::files::in_design(self, self.design_blocks.is_some(), design_blocks::toggle),
             Action::AssignFootprints => self.open_footprint_assignment(),
             Action::PageSettings => {
                 palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_page_settings" });
@@ -657,7 +657,7 @@ impl State {
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
             Action::ShowPythonConsole => self.toggle_python_console(),
-            Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
+            Action::ToggleRemoteSymbols => dock::files::in_design(self, self.remote_panel.is_some(), State::toggle_remote_panel),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
             Action::SelectLibTreeColumns => chooser_columns::open(self),

@@ -59,6 +59,14 @@ fn fsync(file: &File) -> io::Result<()> {
     if unsafe { libc::fsync(file.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+fn flush_output(file: &File) -> io::Result<()> {
+    // Forced by macOS: F_FULLFSYNC empties the cache of the drive, about 5 ms a file, and an export writes dozens of files that the design can write again.
+    #[cfg(target_os = "macos")]
+    return fsync(file);
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
+}
+
 #[cfg(unix)]
 fn flush_directory(directory: &Path) -> io::Result<()> {
     // Forced by NFS and some FUSE mounts: they refuse to open or to fsync a directory.
@@ -90,6 +98,15 @@ pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
     write_with(path, |file| crate::richio::write_text_mode(file, text.as_bytes()))
 }
 
+pub fn write_output(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_output_with(path, |file| file.write_all(contents))
+}
+
+pub(crate) fn write_output_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    crate::frame_guard::touch("file write", || path.display().to_string());
+    stage(&resolve_symlink_target(path), fill, flush_output)?.commit()
+}
+
 pub(crate) fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     crate::frame_guard::touch("file write", || path.display().to_string());
     write_to(&resolve_symlink_target(path), fill)
@@ -101,7 +118,7 @@ pub fn replace_entry(path: &Path, contents: &[u8]) -> io::Result<()> {
 }
 
 fn write_to(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    stage(target, fill)?.commit()
+    stage(target, fill, flush_to_disk)?.commit()
 }
 
 pub(crate) struct Staged {
@@ -128,14 +145,14 @@ impl Drop for Staged {
 }
 
 pub(crate) fn stage_bytes(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
-    stage(&resolve_symlink_target(path), |file| file.write_all(bytes))
+    stage(&resolve_symlink_target(path), |file| file.write_all(bytes), flush_to_disk)
 }
 
-fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Staged> {
+fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>, flush: fn(&File) -> io::Result<()>) -> io::Result<Staged> {
     refuse_read_only(target)?;
     let (mut file, temp) = open_unique_sibling_temp(target)?;
     let staged = Staged { temp: Some(temp), target: target.to_owned() };
-    let result = fill(&mut file).and_then(|()| flush_to_disk(&file));
+    let result = fill(&mut file).and_then(|()| flush(&file));
     drop(file);
     result.map(|()| staged)
 }

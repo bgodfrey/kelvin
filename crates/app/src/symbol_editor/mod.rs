@@ -5,6 +5,8 @@ use crate::shell::feedback::Kind;
 
 mod edit;
 mod import;
+pub mod item;
+mod units;
 mod parts;
 mod side;
 pub(crate) mod strip;
@@ -98,6 +100,7 @@ pub struct SymbolEditor {
     pub units_locked: bool,
     pub pinned: Vec<String>,
     pub actions_open: bool,
+    pub pins_shown: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +123,7 @@ pub struct FieldEdit {
     pub name: String,
     pub error: Option<String>,
     pub armed: bool,
+    pub item: Option<item::ItemEdit>,
 }
 
 impl State {
@@ -477,19 +481,8 @@ impl State {
     }
 
     pub fn step_symbol_unit(&mut self, step: i32) {
-        let editor = &mut self.symbol_editor;
-        if editor.units > 1 {
-            editor.unit = (editor.unit - 1 + step).rem_euclid(editor.units) + 1;
-            self.rebuild_symbol(false);
-        }
-    }
-
-    pub fn step_symbol_body_style(&mut self, step: i32) {
-        let editor = &mut self.symbol_editor;
-        if editor.body_styles > 1 {
-            editor.body_style = (editor.body_style - 1 + step).rem_euclid(editor.body_styles) + 1;
-            self.rebuild_symbol(false);
-        }
+        let editor = &self.symbol_editor;
+        self.show_symbol_unit((editor.unit - 1 + step).rem_euclid(editor.units.max(1)) + 1);
     }
 
     fn symbol_row(&self) -> usize {
@@ -562,11 +555,18 @@ impl State {
         }
         let Some(row) = self.symbol_editor.fields.iter().find(|row| row.name == name) else { return };
         self.symbol_editor.field_text = TextEdit::new(row.text.clone());
-        self.symbol_editor.edit = Some(FieldEdit { name: name.to_owned(), error: None, armed: false });
+        self.symbol_editor.edit = Some(FieldEdit { name: name.to_owned(), error: None, armed: false, item: None });
+        self.symbol_editor.pins_shown = false;
+        if !matches!(self.shown_selection().as_slice(), [id] if *id == parts::field_id(name)) {
+            self.set_selection(HashSet::new());
+        }
         tx.focus_when_shown(field_key(name), true);
     }
 
     pub fn step_symbol_field(&mut self, by: isize, tx: &mut Tx) {
+        if self.step_symbol_item(by, tx) {
+            return;
+        }
         let names: Vec<String> = self.symbol_editor.fields.iter().map(|row| row.name.clone()).collect();
         let current = self.symbol_editor.edit.as_ref().and_then(|edit| names.iter().position(|name| *name == edit.name));
         if !self.commit_symbol_field() {
@@ -587,14 +587,14 @@ impl State {
     }
 
     pub fn cancel_symbol_field(&mut self, tx: &mut Tx) {
+        tx.focus_when_shown(self.symbol_edit_focus(), false);
         self.symbol_editor.edit = None;
-        tx.focus_when_shown(FILTER, false);
     }
 
     pub fn commit_symbol_field(&mut self) -> bool {
         let Some(edit) = self.symbol_editor.edit.as_ref() else { return true };
-        let (name, text) = (edit.name.clone(), self.symbol_editor.field_text.text.clone());
-        if self.symbol_editor.fields.iter().any(|row| row.name == name && row.text == text) {
+        let (name, item, text) = (edit.name.clone(), edit.item.clone(), self.symbol_editor.field_text.text.clone());
+        if item.is_none() && self.symbol_editor.fields.iter().any(|row| row.name == name && row.text == text) {
             self.symbol_editor.edit = None;
             return true;
         }
@@ -602,7 +602,11 @@ impl State {
             self.symbol_editor.edit = None;
             return true;
         };
-        match self.apply_symbol_call("lib_field.set", json!({ "library": library, "symbol": symbol, "field": name, "text": text })) {
+        let written = match &item {
+            Some(item) => self.write_symbol_item(item, &text),
+            None => self.apply_symbol_call("lib_field.set", json!({ "library": library, "symbol": symbol, "field": name, "text": text })),
+        };
+        match written {
             Ok(()) => {
                 self.symbol_editor.edit = None;
                 true
@@ -612,6 +616,7 @@ impl State {
                     edit.error = Some(message);
                     edit.armed = false;
                 }
+                self.show_refused_symbol_text(&name, item.as_ref());
                 false
             }
         }
@@ -878,12 +883,12 @@ pub fn scene(s: &mut State, name: &str) {
         "field" => {
             s.open_library_symbol("Device:R".into(), true);
             s.symbol_editor.field_text = TextEdit::new("R");
-            s.symbol_editor.edit = Some(FieldEdit { name: "Reference".into(), error: None, armed: false });
+            s.symbol_editor.edit = Some(FieldEdit { name: "Reference".into(), error: None, armed: false, item: None });
         }
         "field-error" => {
             s.open_library_symbol("Device:R".into(), true);
             s.symbol_editor.field_text = TextEdit::new("123");
-            s.symbol_editor.edit = Some(FieldEdit { name: "Reference".into(), error: None, armed: true });
+            s.symbol_editor.edit = Some(FieldEdit { name: "Reference".into(), error: None, armed: true, item: None });
             s.commit_symbol_field();
         }
         "missing" => s.open_library_symbol("Device:Nothing_Here".into(), true),

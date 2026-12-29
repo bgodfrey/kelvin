@@ -56,6 +56,13 @@ pub fn write_text(path: &Path, contents: &[u8]) -> io::Result<()> {
     crate::atomic_file::write_with(path, |file| write_text_mode(file, contents))
 }
 
+pub fn write_text_output(path: &Path, contents: &[u8]) -> io::Result<()> {
+    if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file()) {
+        return write_text_mode(&mut std::fs::File::create(path)?, contents);
+    }
+    crate::atomic_file::write_output_with(path, |file| write_text_mode(file, contents))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

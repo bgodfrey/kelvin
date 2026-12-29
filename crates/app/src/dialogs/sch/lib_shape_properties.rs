@@ -12,10 +12,10 @@ use crate::shell::State;
 use crate::shell::palette::form::Form;
 use crate::shell::feedback::Kind;
 
-const STYLES: [&str; 6] = ["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
-const STYLE_LABELS: [&str; 6] = ["Default", "Solid", "Dashed", "Dotted", "Dash-Dot", "Dash-Dot-Dot"];
-const FILLS: [&str; 4] = ["none", "outline", "background", "color"];
-const FILL_LABELS: [&str; 4] = ["No fill", "Body outline color", "Body background color", "Custom color"];
+pub const STYLES: [&str; 6] = ["default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"];
+pub const STYLE_LABELS: [&str; 6] = ["Default", "Solid", "Dashed", "Dotted", "Dash-Dot", "Dash-Dot-Dot"];
+pub const FILLS: [&str; 4] = ["none", "outline", "background", "color"];
+pub const FILL_LABELS: [&str; 4] = ["No fill", "Body outline color", "Body background color", "Custom color"];
 const LENGTH: &str = "A length in nanometres.";
 const COLOR_HELP: &str = "#rrggbb or #rrggbbaa, or the word default for the default color.";
 
@@ -49,7 +49,7 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-fn fill_token(kind: FillType) -> &'static str {
+pub fn fill_token(kind: FillType) -> &'static str {
     match kind {
         FillType::Outline => "outline",
         FillType::Background => "background",

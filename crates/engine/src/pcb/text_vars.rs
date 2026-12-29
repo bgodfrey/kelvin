@@ -51,12 +51,21 @@ pub fn set_project_from(board: &mut Board, path: &Path, open: Option<&ProjectFil
     };
     let project_file = open.or(read.as_ref());
     let net_settings = NetSettings::load(project_file, &board.legacy);
-    let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();
+    let effective: Vec<crate::pcb::netclass::NetClass> = board.nets.iter().map(|net| net_settings.effective_net_class(net)).collect();
+    let net_classes = board.nets.iter().zip(&effective).map(|(net, class)| (net.clone(), class.name())).collect();
     let drills_of = |class: &crate::pcb::netclass::NetClass| (class.via_drill.value.or(net_settings.default_net_class.via_drill.value), class.uvia_drill.value.or(net_settings.default_net_class.uvia_drill.value));
-    board.legacy.project_via_drills = std::iter::once("").chain(board.nets.iter().map(String::as_str)).filter_map(|net| {
-        let (via, uvia) = drills_of(&net_settings.effective_net_class(net));
-        Some((net.to_string(), (via?, uvia?)))
-    }).collect();
+    let mut project_via_drills = HashMap::new();
+    let (via, uvia) = drills_of(&net_settings.default_net_class);
+    if let (Some(via), Some(uvia)) = (via, uvia) {
+        project_via_drills.insert(String::new(), (via, uvia));
+    }
+    for (net, class) in board.nets.iter().zip(&effective) {
+        let (via, uvia) = drills_of(class);
+        if let (Some(via), Some(uvia)) = (via, uvia) {
+            project_via_drills.insert(net.clone(), (via, uvia));
+        }
+    }
+    board.legacy.project_via_drills = project_via_drills;
     let vcs_hash = vcs::current_hash(&project_path, false);
     let vcs_short_hash = if vcs_hash == "no hash" { vcs_hash.clone() } else { vcs_hash[..8].to_string() };
     let vars = ProjectVars {

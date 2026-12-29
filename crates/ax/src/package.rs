@@ -93,7 +93,7 @@ pub fn case_files(folder: &Path, copy_to: Option<&Path>) -> Result<String, Strin
         plain(dest.parent().ok_or("Missing package folder.")?)?;
         fs::create_dir(dest).map_err(|e| e.to_string())?;
     }
-    for name in ["base.step", "base.stl", "lid.step", "lid.stl", "measurements.json"] {
+    for name in ["base.step", "base.stl", "lid.step", "lid.stl", "case.json"] {
         let source = folder.join(name);
         plain(&source)?;
         let data = fs::read(&source).map_err(|e| format!("Could not read {name}. {e}"))?;

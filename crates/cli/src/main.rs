@@ -109,6 +109,7 @@ fn main() {
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();
     kelvin_ax::this_program_is_kelvin();
+    kelvin_render::keep_compiled_shaders();
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if let Some(text) = help::answer(&argv[1..]) {
         let _ = writeln!(std::io::stdout(), "{text}");
@@ -201,7 +202,8 @@ fn main() {
         ["multiboard", ..] if kelvin_engine::backplane::compatible() => kelvin_ax::multiboard::run(&argv[2..]),
         _ => kelvin_ax::cli::execute(&argv),
     };
-    let _ = std::io::stdout().write_all(help::relabel(&argv[1..], &outcome.stdout).as_bytes());
+    let stdout = if outcome.stdout.contains("Usage: ") { help::relabel(&argv[1..], &outcome.stdout) } else { outcome.stdout };
+    let _ = std::io::stdout().write_all(stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
     leave(outcome.code);
 }

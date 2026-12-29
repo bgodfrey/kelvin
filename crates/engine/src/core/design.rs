@@ -955,12 +955,14 @@ pub(crate) fn read_library(path: &Path) -> Result<SymbolLib, CommandError> {
     }
     let source = std::fs::read_to_string(path).map_err(|error| refused(error.to_string()))?;
     let mut lib = crate::sch::parse_symbol_lib(&source).map_err(|error| refused(error.to_string()))?;
-    for symbol in &mut lib.symbols {
-        for (index, item) in symbol.items.iter_mut().enumerate() {
-            item.set_uuid(stable_id(&symbol.name, index));
-        }
-    }
+    lib.symbols.iter_mut().for_each(identify_items);
     Ok(lib)
+}
+
+pub(crate) fn identify_items(symbol: &mut LibSymbol) {
+    for (index, item) in symbol.items.iter_mut().enumerate() {
+        item.set_uuid(stable_id(&symbol.name, index));
+    }
 }
 
 fn stable_id(name: &str, index: usize) -> Kiid {

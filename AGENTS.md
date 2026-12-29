@@ -68,7 +68,7 @@ The user's order of 2026-11-22: "it should all still make working code but like 
 
 Before changing a Kelvin screen, canvas, gesture, shortcut, animation or UI copy, read [the design bar](docs/design-bar.md) and open the closest reference in its editor section. The [implementation plan](docs/plans/2026-12-14-editor-ux.md) maps the approved direction to code, migration and proof. It replaces the older layout and motion examples.
 
-- Start with the user's next action. Keep editing tools in fixed positions at the bottom of the focused canvas, selection details with the navigator, and Checks on the right. Show measurements and proposed edits on the affected geometry. Keep review authority visible.
+- Start with the user's next action. Keep editing tools in fixed positions at the bottom of the focused canvas, and selection details in the Properties tab beside Checks on the right. Show measurements and proposed edits on the affected geometry. Keep review authority visible.
 - Use the existing command, keymap and theme. Before adding a persistent control or sentence, identify the frequent decision it helps with. Put the rest in context, with a keyboard path and an accessible name.
 - Verify the interaction as well as the picture. Replay the same task before and after, grade the affected states using [screen grades](docs/screen-grades.md), and record the images, input method, observed result and any untested path. A generated concept is a reference. Only a running build can prove behavior.
 

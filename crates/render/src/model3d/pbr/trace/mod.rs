@@ -1,6 +1,8 @@
 mod bvh;
 mod film;
 
+use std::sync::{Mutex, Once, PoisonError};
+
 use bytemuck::{Pod, Zeroable};
 use wgpu::BufferUsages as Usage;
 
@@ -23,6 +25,31 @@ struct Panel {
     u: Vec4,
     v: Vec4,
     emission: Vec4,
+}
+
+static COMPILING: Mutex<()> = Mutex::new(());
+
+fn transport(device: &wgpu::Device, queries: bool) -> wgpu::ComputePipeline {
+    let _one_at_a_time = COMPILING.lock().unwrap_or_else(PoisonError::into_inner);
+    let source = if queries {
+        concat!(include_str!("query.wgsl"), include_str!("geometry.wgsl"), include_str!("transport.wgsl"))
+    } else {
+        concat!(include_str!("compute.wgsl"), include_str!("geometry.wgsl"), include_str!("transport.wgsl"))
+    };
+    let module = shader(device, "Studio transport", source);
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("Studio transport"), layout: None, module: &module, entry_point: Some("trace"), compilation_options: Default::default(), cache: None,
+    })
+}
+
+pub fn compile_early() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            let (device, _) = crate::headless::studio_device();
+            transport(&device, device.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY));
+        });
+    });
 }
 
 fn vec4([x, y, z]: Vec3, w: f32) -> Vec4 {
@@ -102,6 +129,7 @@ pub struct Photographer {
     bounds: [Vec3; 2],
     packages: Vec<Package>,
     mask: [Vec4; 2],
+    product: bool,
 }
 
 impl StudioHeadless {
@@ -139,16 +167,13 @@ impl StudioHeadless {
         let read = buffer(Usage::COPY_DST | Usage::MAP_READ);
         let acceleration = tree.acceleration(device, queue);
         let nodes;
-        let (source, traversal) = if let Some(tlas) = acceleration.as_ref() {
-            (concat!(include_str!("query.wgsl"), include_str!("geometry.wgsl"), include_str!("transport.wgsl")), tlas.as_binding())
+        let traversal = if let Some(tlas) = acceleration.as_ref() {
+            tlas.as_binding()
         } else {
             nodes = storage("Studio nodes", bytemuck::cast_slice(&tree.nodes))?;
-            (concat!(include_str!("compute.wgsl"), include_str!("geometry.wgsl"), include_str!("transport.wgsl")), nodes.as_entire_binding())
+            nodes.as_entire_binding()
         };
-        let module = shader(device, "Studio transport", source);
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("Studio transport"), layout: None, module: &module, entry_point: Some("trace"), compilation_options: Default::default(), cache: None,
-        });
+        let pipeline = transport(device, acceleration.is_some());
         let (surface, slope) = self.studio.photo_maps(device, queue, scene, layers);
         let group = bind_group(device, "Studio photo", &pipeline.get_bind_group_layout(0), &[
             uniform.as_entire_binding(), traversal, triangles.as_entire_binding(), objects.as_entire_binding(), pixels.as_entire_binding(),
@@ -159,6 +184,7 @@ impl StudioHeadless {
             device: device.clone(), queue: queue.clone(), size: self.size, pipeline, group, uniform, pixels, read, frame,
             bounds: [placed.bounds_min, placed.bounds_max],
             packages: packages(scene, placed, &tree.bodies), mask: scene.mask_color,
+            product: scene.meshes.iter().any(|mesh| mesh.made.is_some()),
         })
     }
 }
@@ -166,6 +192,11 @@ impl StudioHeadless {
 impl Photographer {
     pub fn ray_queries(&self) -> bool {
         self.queries
+    }
+
+    pub fn resize(&mut self, size: (u32, u32)) {
+        self.size = size;
+        self.frame.tree[2..].copy_from_slice(&[size.0, size.1]);
     }
 
     fn compose(&mut self, view: &View, shot: Option<Composition>) {
@@ -219,6 +250,9 @@ impl Photographer {
             Preset::Diagonal => ([0.043, 0.058, 0.077, 0.69], [0.24, 0.27, 0.32, 0.0]),
             Preset::WarmDesk => ([0.21, 0.19, 0.17, 0.59], [0.36, 0.34, 0.32, 0.0]),
         };
+        if self.product {
+            (f.floor, f.sky) = ([0.60, 0.61, 0.63, 1.0], [0.46, 0.48, 0.52, 0.0]);
+        }
         let edge = 0.2126 * r.powf(2.2) + 0.7152 * g.powf(2.2) + 0.0722 * b.powf(2.2);
         let separation = ((edge - f.floor[1]).abs() / (edge + f.floor[1] + 0.08)).min(1.0);
         let overlap = (1.0 - separation).powi(2);
@@ -226,7 +260,7 @@ impl Photographer {
         if preset == Preset::DarkLab {
             f.boardz[3] = 0.25 * span;
             f.floor = [0.018 + 0.032 * overlap, 0.029 + 0.039 * overlap, 0.042 + 0.05 * overlap, 1.0];
-        } else if preset == Preset::Porcelain {
+        } else if preset == Preset::Porcelain && !self.product {
             for channel in &mut f.floor[..3] {
                 *channel *= 0.39 - 0.26 * overlap;
             }
@@ -316,6 +350,11 @@ impl Photographer {
             ],
         };
         f.lights[..3].copy_from_slice(&lights);
+        if self.product {
+            f.lights[0] = panel(-1.05, 0.30, 1.25 + rise, 0.95, 0.85, [5.2, 5.1, 4.95]);
+            f.lights[1] = panel(0.35, depth * 1.7, elevation * 1.7 + 0.2, 1.15, 0.60, [3.9, 4.0, 4.2]);
+            f.lights[2] = panel(0.75, -1.35, 0.75, 0.80, 0.50, [2.5, 2.6, 2.75]);
+        }
         if close && matches!(preset, Preset::BlackGlass | Preset::Stone | Preset::Colour | Preset::Sun) {
             for channel in &mut f.sky[..3] { *channel *= 0.38; }
             if preset == Preset::BlackGlass {
@@ -344,7 +383,7 @@ impl Photographer {
                 f.lights[0] = panel(0.37, depth, elevation + 0.07, 0.385, 0.18, [15.0, 17.0, 20.0]);
             }
         }
-        if f.base[3] == 0.0 {
+        if f.base[3] == 0.0 && !self.product {
             for channel in &mut f.lights[2].emission[..3] { *channel *= 1.0 + 0.54 * overlap; }
         }
     }
@@ -397,7 +436,7 @@ impl Photographer {
                 done += 1;
             }
         }
-        progress(1.0).then(|| film::develop(image, width as usize, samples, self.frame.stage[0] as u8, (self.frame.base[3] != 0.0).then(|| {
+        progress(1.0).then(|| film::develop(image, width as usize, samples, if self.product { 5 } else { self.frame.stage[0] as u8 }, (self.frame.base[3] != 0.0).then(|| {
             let [x, y, z] = view.camera.camera_pos;
             let [u, v, _, _] = self.frame.lens;
             [(0.5 - 0.5 * x / (z * u)) * width as f32, (0.5 + 0.5 * y / (z * v)) * height as f32]

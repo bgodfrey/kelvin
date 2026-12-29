@@ -13,12 +13,13 @@ use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::{Checkbox, glyphs};
 
+use super::dock::files;
 use super::chrome::{RowState, caps, disabled_with, face, glide, hovered, icon_button, panel, row_state, swap, weighted};
 use super::keymap::Action;
 use super::model::{LayerId, LayerRow};
 use super::{List, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
-use appearance::Tab;
+pub(super) use appearance::Tab;
 use objects::{SPACER_H, object_row, shown_settings};
 
 pub use appearance::{Appearance, local_settings, sync_visible_items};
@@ -268,8 +269,17 @@ fn display_options(s: &State) -> Vec<El> {
 }
 
 pub fn tab(s: &State, which: Tab, label: &str) -> El {
-    let on = s.shown_appearance().tab == which;
-    tab_button(s, label, on, move |s| s.shown_appearance_mut().tab = which)
+    let files = files::chosen(s);
+    let on = !files && s.shown_appearance().tab == which;
+    tab_button(s, label, on, move |s| {
+        s.shown_appearance_mut().tab = which;
+        if files {
+            files::choose(s, false);
+            if s.design_blocks.is_some() {
+                super::design_blocks::toggle(s);
+            }
+        }
+    })
 }
 
 pub fn tab_button(s: &State, label: &str, on: bool, choose: impl Fn(&mut State) + 'static) -> El {
@@ -292,24 +302,27 @@ pub fn tab_button(s: &State, label: &str, on: bool, choose: impl Fn(&mut State) 
     row_state(face, c, if on { RowState::SelectedBar } else { RowState::Rest })
 }
 
-fn header(s: &State) -> El {
+pub(super) fn header(s: &State) -> El {
     let c = &s.theme.c;
+    let hide = if files::chosen(s) {
+        files::hide(s)
+    } else {
+        icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+            .label("Hide Layers")
+            .help("Hide Layers")
+            .help_keys(s.keymap.caps(Action::ToggleLayers))
+            .on_press(|s: &mut State| s.run(Action::ToggleLayers))
+    };
     row().h(space::CONTROL)
         .pl(4.0)
         .pr(4.0)
         .items_center()
-        .gap(2.0)
+        .children(files::tab(s))
         .child(tab(s, Tab::Layers, s.tr("Layers")))
         .child(tab(s, Tab::Objects, s.tr("Objects")))
         .child(tab(s, Tab::Nets, s.tr("Nets")))
         .child(spacer())
-        .child(
-            icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
-                .label("Hide Layers")
-                .help("Hide Layers")
-                .help_keys(s.keymap.caps(Action::ToggleLayers))
-                .on_press(|s: &mut State| s.run(Action::ToggleLayers)),
-        )
+        .child(hide)
 }
 
 fn layer_rows(s: &State, hover: Option<usize>) -> El {

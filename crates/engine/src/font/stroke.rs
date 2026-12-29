@@ -17,8 +17,8 @@ const SUPERSCRIPT_BASELINE_OFFSET: f64 = -0.35;
 const NEWSTROKE_FONT: &str = include_str!("newstroke_font.txt");
 
 pub struct StrokeFont {
-    entries: Vec<&'static str>,
-    glyphs: Vec<OnceLock<StrokeGlyph>>,
+    starts: OnceLock<Vec<u32>>,
+    glyphs: OnceLock<Vec<OnceLock<Box<StrokeGlyph>>>>,
 }
 
 pub struct TextRun {
@@ -26,56 +26,107 @@ pub struct TextRun {
     pub bounding_box: super::geometry::Box2I,
 }
 
+fn line_starts(bytes: &[u8]) -> Vec<u32> {
+    let mut starts = Vec::with_capacity(65536);
+    starts.push(0);
+    const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    const NEWLINES: u64 = 0x0a0a_0a0a_0a0a_0a0a;
+    let mut index = 0;
+    while index + 8 <= bytes.len() {
+        let word = u64::from_le_bytes(bytes[index..index + 8].try_into().expect("eight bytes"));
+        let masked = word ^ NEWLINES;
+        let mut matches = !(((masked & LOW) + LOW) | masked | LOW) & HIGH;
+        while matches != 0 {
+            let offset = matches.trailing_zeros() as usize / 8;
+            starts.push((index + offset + 1) as u32);
+            matches &= matches - 1;
+        }
+        index += 8;
+    }
+    while index < bytes.len() {
+        if bytes[index] == b'\n' {
+            starts.push((index + 1) as u32);
+        }
+        index += 1;
+    }
+    if !bytes.is_empty() && bytes[bytes.len() - 1] != b'\n' {
+        starts.push(bytes.len() as u32);
+    }
+    starts
+}
+
+fn entry<'a>(bytes: &'a [u8], starts: &[u32], index: usize) -> &'a [u8] {
+    let start = starts[index] as usize;
+    let next = starts[index + 1] as usize;
+    let mut end = next;
+    if next > start && bytes[next - 1] == b'\n' {
+        end = next - 1;
+        if end > start && bytes[end - 1] == b'\r' {
+            end -= 1;
+        }
+    }
+    &bytes[start..end]
+}
+
 fn load_glyph(entry: &[u8]) -> StrokeGlyph {
-    let mut glyph = StrokeGlyph::default();
-    let mut pen_is_down = false;
-    let mut start_x = 0.0;
-    let mut width = 0.0;
+    let mut chunks = entry.as_chunks::<2>().0.iter();
+    let Some(&[first, second]) = chunks.next() else {
+        return StrokeGlyph::default();
+    };
+    let r = i32::from(b'R');
+    let start_x = f64::from(i32::from(first) - r) * STROKE_FONT_SCALE;
+    let end_x = f64::from(i32::from(second) - r) * STROKE_FONT_SCALE;
+    let width = end_x - start_x;
+    let mut strokes = Vec::new();
+    let mut current = Vec::new();
     let (mut min_y, mut max_y) = (0.0_f64, 0.0_f64);
-    for (index, pair) in entry.as_chunks().0.iter().enumerate() {
-        let [first, second] = pair.map(i32::from);
-        let r = i32::from(b'R');
-        if index == 0 {
-            start_x = f64::from(first - r) * STROKE_FONT_SCALE;
-            let end_x = f64::from(second - r) * STROKE_FONT_SCALE;
-            width = end_x - start_x;
-        } else if pair == b" R" {
-            pen_is_down = false;
-        } else {
-            let point = V2D::new(f64::from(first - r) * STROKE_FONT_SCALE - start_x, f64::from(second - r + FONT_OFFSET) * STROKE_FONT_SCALE);
-            if !pen_is_down {
-                glyph.strokes.push(Vec::new());
-                pen_is_down = true;
+    for pair in chunks {
+        if pair == b" R" {
+            if !current.is_empty() {
+                strokes.push(std::mem::take(&mut current));
             }
-            glyph.strokes.last_mut().expect("a stroke is open").push(point);
+        } else {
+            let [first, second] = pair.map(i32::from);
+            let point = V2D::new(f64::from(first - r) * STROKE_FONT_SCALE - start_x, f64::from(second - r + FONT_OFFSET) * STROKE_FONT_SCALE);
+            current.push(point);
             min_y = min_y.min(point.y);
             max_y = max_y.max(point.y);
         }
     }
-    glyph.bounding_box = Box2D { pos: V2D::new(0.0, min_y), size: V2D::new(width - 0.0, max_y - min_y) };
-    glyph
+    if !current.is_empty() {
+        strokes.push(current);
+    }
+    StrokeGlyph { strokes, bounding_box: Box2D { pos: V2D::new(0.0, min_y), size: V2D::new(width - 0.0, max_y - min_y) } }
 }
 
 impl StrokeFont {
     pub fn default_font() -> &'static StrokeFont {
         static FONT: OnceLock<StrokeFont> = OnceLock::new();
-        FONT.get_or_init(|| {
-            let entries: Vec<&'static str> = NEWSTROKE_FONT.lines().collect();
-            let glyphs = entries.iter().map(|_| OnceLock::new()).collect();
-            StrokeFont { entries, glyphs }
+        FONT.get_or_init(|| StrokeFont { starts: OnceLock::new(), glyphs: OnceLock::new() })
+    }
+
+    fn starts(&self) -> &[u32] {
+        self.starts.get_or_init(|| line_starts(NEWSTROKE_FONT.as_bytes()))
+    }
+
+    fn glyphs(&self) -> &[OnceLock<Box<StrokeGlyph>>] {
+        self.glyphs.get_or_init(|| {
+            let count = self.starts().len() - 1;
+            (0..count).map(|_| OnceLock::new()).collect()
         })
     }
 
     pub fn glyph_count(&self) -> usize {
-        self.entries.len()
+        self.starts().len() - 1
     }
 
     pub fn glyph(&self, index: usize) -> Option<&StrokeGlyph> {
-        (index < self.entries.len()).then(|| self.loaded(index))
+        (index < self.glyph_count()).then(|| self.loaded(index))
     }
 
     fn loaded(&self, index: usize) -> &StrokeGlyph {
-        self.glyphs[index].get_or_init(|| load_glyph(self.entries[index].as_bytes()))
+        self.glyphs()[index].get_or_init(|| Box::new(load_glyph(entry(NEWSTROKE_FONT.as_bytes(), self.starts(), index)))).as_ref()
     }
 
     pub fn interline(&self, glyph_height: f64, metrics: &super::attributes::Metrics) -> f64 {
@@ -104,6 +155,7 @@ impl StrokeFont {
         let mut glyph_size = V2D::from(size);
         let tilt = if style.italic() { ITALIC_TILT } else { 0.0 };
         let space_width = self.loaded(0).bounding_box.width();
+        let glyph_count = self.glyph_count() as i64;
         let mut char_count: i32 = 0;
         if style.subscript() || style.superscript() {
             glyph_size = V2D::new(glyph_size.x * SUPER_SUB_SIZE, glyph_size.y * SUPER_SUB_SIZE);
@@ -122,7 +174,7 @@ impl StrokeFont {
                 cursor.x = cursor.x.wrapping_add(ki_round(glyph_size.x * space_width));
             } else {
                 let mut dd = c as i64 - ' ' as i64;
-                if dd < 0 || dd >= self.entries.len() as i64 {
+                if dd < 0 || dd >= glyph_count {
                     dd = '?' as i64 - ' ' as i64;
                 }
                 let source = self.loaded(dd as usize);

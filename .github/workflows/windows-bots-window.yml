@@ -1,0 +1,29 @@
+name: Windows Bots window
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {description: "Release or draft to open, such as v0.3.0", required: true}
+permissions:
+  contents: write
+jobs:
+  window:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-latest], agent: [claude, opencode]}}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        env: {GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}", AGENT: "${{ matrix.agent }}"}
+        run: |
+          mkdir -p /c/kt && cd /c/kt
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" | jq -r --arg tag "$TAG" '.[]|select(.tag_name==$tag)|.id')
+          a=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" -q '.[]|select(.name=="Kelvin-windows-x64.zip")|.id')
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$a" > k.zip
+          7z x -bso0 -bsp0 -y k.zip
+          if [ "$AGENT" = claude ]; then npm i -g @anthropic-ai/claude-code
+          else curl -sSfLo oc.zip https://github.com/anomalyco/opencode/releases/download/v2.2.5/opencode-windows-x64.zip; 7z x -bso0 -bsp0 -y -ooc oc.zip; export PATH="/c/kt/oc:$PATH"; fi
+          d=d3d10warp.dll; takeown //f "C:\\Windows\\System32\\$d" >/dev/null; icacls "C:\\Windows\\System32\\$d" //grant "Administrators:F" >/dev/null; mv /c/Windows/System32/$d /c/Windows/System32/$d.off
+          python -X utf8 "$GITHUB_WORKSPACE/tools/release/windows_bots_window.py" 'C:\kt\Kelvin' "$AGENT" quiet
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "bots-window-${{ matrix.os }}-${{ matrix.agent }}", path: 'C:\kt\*.png', retention-days: 3}

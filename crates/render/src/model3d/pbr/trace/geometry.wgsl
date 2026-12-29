@@ -260,6 +260,16 @@ fn material(hit: Hit, pos: vec3f, view: vec3f) -> Material {
     }
     let params = unpack4x8unorm(tri.material);
     let c = unpack4x8unorm(tri.color) * weights.x + unpack4x8unorm(tri.cb) * weights.y + unpack4x8unorm(tri.cc) * weights.z;
+    let kind = tri.material & 255u;
+    if kind == 8u || kind == 9u {
+        let albedo = srgb(c.rgb);
+        var normal = n + vec3f(grain(mm * 0.9), grain(mm * 0.9 + 0.31), grain(mm * 0.9 + 0.67)) * detail * 0.05 * smoothstep(0.3, 0.6, params.z);
+        if kind == 9u {
+            normal += normalize(normals[1]) * grain(mm * vec3f(0.035, 2.6, 2.6)) * (0.05 + 0.13 * detail);
+        }
+        let rough = mix(params.z, 0.1, params.w);
+        return Material(normalize(normal), geo, albedo * (1.0 - params.y), mix(vec3f(0.045), albedo, params.y), rough, vec3f(0.0));
+    }
     let conductor = select(vec3f(0.71, 0.71, 0.72), vec3f(1.0, 0.69, 0.23), c.r - c.b > 0.22);
     if f.boardz.z == 0.0 {
         return Material(n, geo, srgb(c.rgb) * (1.0 - params.y), mix(vec3f(0.04), conductor, params.y), params.z, vec3f(0.0));

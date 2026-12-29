@@ -364,7 +364,7 @@ pub struct Ui {
     Window pub layers_open: bool,
     Window pub inspector_open: bool,
     Window pub show_empty_fields: bool,
-    Window pub docks: Box<[dock::Layout; 6]>,
+    Window pub docks: Box<[dock::Layout; 6]>, Window pub files_tab: bool,
     Tab pub dock_offsets: [Option<dock::Offset>; 5],
     Window pub action_by_key: bool,
     Window pub window_size: [f32; 2],
@@ -430,7 +430,7 @@ pub struct State {
     Handed pub ui: Ui,
     Window pub keymap: Keymap,
     Tab pub doc: Document,
-    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
+    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab title_draft: Option<Box<inspector::TitleDraft>>, Tab board_facts: Option<(pcb::Facts, usize)>,
     Tab net_classes: Option<model::NetClassCache>,
     Tab pub engine: Option<Engine>,
     Tab pub engine_nonce: u64,
@@ -698,7 +698,7 @@ impl State {
                 layers_open: true,
                 inspector_open: true,
                 show_empty_fields: false,
-                docks: Box::new(dock::Layout::all_defaults()),
+                docks: Box::new(dock::Layout::all_defaults()), files_tab: false,
                 dock_offsets: [None; 5],
                 action_by_key: false,
                 window_size: [1440.0, 900.0],
@@ -757,7 +757,7 @@ impl State {
                 habits: habits::Habits::load(None),
             },
             doc: Document::default(),
-            doc_board: None,
+            doc_board: None, title_draft: None, board_facts: None,
             net_classes: None,
             engine: None,
             engine_nonce: 0,
@@ -1525,7 +1525,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.simulator_commit_blurred());
+    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred());
     chooser::reveal(s, tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);

@@ -480,7 +480,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         context.text_report(&violations, &providers, job.rc.severity)
     };
     let shown = PathBuf::from(&out_path).to_string_lossy().into_owned();
-    if crate::richio::write_text(out_path.as_ref(), report.as_bytes()).is_err() {
+    if crate::richio::write_text_output(out_path.as_ref(), report.as_bytes()).is_err() {
         reporter.report(format!("Unable to save DRC report to {shown}\n"), Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }

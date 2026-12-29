@@ -18,15 +18,19 @@ use crate::shell::{chrome::{Weight, button, icon_button}, icons};
 use crate::theme::{Appearance, radius, space, step, text as ty};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum View { Schematic, Board, Solid }
+enum View { Schematic, Board, Solid, Case }
 
 impl View {
     fn id(self) -> &'static str {
-        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d" }
+        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d", Self::Case => "case" }
     }
 
     fn label(self) -> &'static str {
-        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D" }
+        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D", Self::Case => "Case" }
+    }
+
+    fn solid(self) -> bool {
+        matches!(self, Self::Solid | Self::Case)
     }
 }
 
@@ -50,10 +54,11 @@ fn embed(words: &str) -> Option<Embed<'_>> {
         "schematic" => View::Schematic,
         "board" => View::Board,
         "3d" => View::Solid,
+        "case" => View::Case,
         _ => return None,
     };
     let parts: Vec<&str> = fields.collect();
-    if parts.len() > MOST_PARTS || !parts.is_empty() && view == View::Solid || parts.iter().any(|part| part.len() > 32 ||
+    if parts.len() > MOST_PARTS || !parts.is_empty() && view.solid() || parts.iter().any(|part| part.len() > 32 ||
         !part.starts_with(|c: char| c.is_ascii_alphabetic()) ||
         !part.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))) { return None; }
     let focus = (!parts.is_empty()).then(|| parts.join(" "));
@@ -96,6 +101,7 @@ struct Preview {
     images: BTreeMap<View, Result<Shot, String>>,
     current: BTreeSet<View>,
     loading: Option<View>,
+    case: bool,
     expanded: bool,
     zoom: f32,
     pan: [f32; 2],
@@ -104,7 +110,7 @@ struct Preview {
 
 impl Preview {
     fn new(index: usize, view: View, focus: Option<String>) -> Self {
-        Self { index, view, chosen: false, focus, whole: false, images: BTreeMap::new(), current: BTreeSet::new(), loading: None, expanded: false, zoom: 1.0, pan: [0.0; 2], start: [0.0; 2] }
+        Self { index, view, chosen: false, focus, whole: false, images: BTreeMap::new(), current: BTreeSet::new(), loading: None, case: view == View::Case, expanded: false, zoom: 1.0, pan: [0.0; 2], start: [0.0; 2] }
     }
 
     fn live(&self) -> bool {
@@ -129,7 +135,7 @@ impl Preview {
     }
 
     fn focus(&self) -> Option<&str> {
-        self.focus.as_deref().filter(|_| !self.whole && self.view != View::Solid)
+        self.focus.as_deref().filter(|_| !self.whole && !self.view.solid())
     }
 }
 
@@ -205,6 +211,16 @@ fn turn(s: &mut State, next: Option<Source>) {
         })
     };
     own.source = next;
+    seen_case(s);
+    finished::found(s);
+}
+
+fn seen_case(s: &mut State) {
+    let Some(work) = s.bots.store.home.as_ref().map(|home| home.work.clone()) else { return };
+    let own = &mut s.bots.thread.reply;
+    let (Some(preview), Some(source)) = (&mut own.active, &own.source) else { return };
+    let run = source.live.as_ref().filter(|_| preview.live()).map_or(&source.run, |(run, _)| run);
+    preview.case |= kelvin_ax::enclosure::saved(&work.join("tasks").join(run).join("design")).is_some();
 }
 
 fn take(s: &mut State) -> bool {
@@ -248,7 +264,7 @@ pub(in crate::shell::bots) fn poll(s: &mut State) -> bool {
     if let Some(waker) = waker { own.worker.set_waker(waker); }
     own.worker.request(input, move |(work, run, focus)| {
         let draw = |view: View| preview::render(&work, &run, project.as_deref(), view.id(), focus.as_deref(), dark).map(|(shot, image)| {
-            let small = (view != View::Solid && focus.is_none()).then(|| shot.small(&image));
+            let small = (!view.solid() && focus.is_none()).then(|| shot.small(&image));
             (shot, small)
         });
         if !either { return (view, draw(view)); }
@@ -281,6 +297,13 @@ pub(in crate::shell::bots) fn stage(s: &mut State, index: Option<usize>, stages:
     own.active = Some(preview);
 }
 
+pub(in crate::shell::bots) fn stage_case(s: &mut State, index: usize, project: &std::path::Path) {
+    let dark = dark(s);
+    let mut preview = Preview::new(index, View::Case, None);
+    preview.images.insert(View::Case, preview::shot(project, None, View::Case.id(), None, dark).map(|(shot, _)| shot));
+    s.bots.thread.reply.active = Some(preview);
+}
+
 fn change(s: &mut State, edit: impl FnOnce(&mut Preview)) {
     if let Some(preview) = &mut s.bots.thread.reply.active { edit(preview); }
 }
@@ -289,7 +312,7 @@ fn tabs(s: &State, preview: &Preview, id: &str) -> El {
     let c = &s.theme.c;
     let shown = s.bots.thread.reply.replay.shown().filter(|_| !preview.expanded).map_or(preview.view, |frame| frame.view);
     row().gap(step::HALF).role("tablist").label("Working copy").focus_group()
-        .children([View::Schematic, View::Board, View::Solid].map(|view| {
+        .children([View::Schematic, View::Board, View::Solid, View::Case].into_iter().filter(|view| *view != View::Case || preview.case).map(|view| {
             let selected = shown == view;
             el().key(format!("{id}-{}", view.id())).h(space::ICON_BUTTON).px(step::S2).radius(radius::SEGMENT).center()
                 .role("tab").label(view.label()).focus_selected(selected).cursor(Cursor::Pointer)
@@ -312,7 +335,7 @@ fn scope(s: &State, p: &Preview, id: &str, width: f32) -> Option<El> {
             .child(if works(s, working) { faces::alive(s, &working.seat.bot, LIVE_FACE) } else { faces::face(s, &working.seat.bot, LIVE_FACE) })
             .child(text("Live").font(ty::LABEL).color(c.ink).max_lines(1)));
     }
-    let Some(part) = p.focus.as_deref().filter(|_| p.view != View::Solid) else {
+    let Some(part) = p.focus.as_deref().filter(|_| !p.view.solid()) else {
         return (width >= 340.0).then(|| text("Working copy").font(ty::LABEL).color(c.ink_muted).pr(step::S1));
     };
     let label = if p.whole { format!("Find {part}") } else { "Show all".to_owned() };
@@ -326,8 +349,8 @@ fn scope(s: &State, p: &Preview, id: &str, width: f32) -> Option<El> {
                 change(s, |p| {
                     p.whole = !p.whole;
                     p.loading = None;
-                    p.images.retain(|view, _| *view == View::Solid);
-                    p.current.retain(|view| *view == View::Solid);
+                    p.images.retain(|view, _| view.solid());
+                    p.current.retain(|view| view.solid());
                     p.zoom(0.0);
                 });
             })))
@@ -352,7 +375,7 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
     let pixels = &shot.pixels;
     if !large {
         let place = fitted(pixels, w, h);
-        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if let Some(parts) = preview.focus() { pins::named(s, shot, parts, place) } else if preview.view != View::Solid { super::order::pins(s, shot, place).unwrap_or_else(|| pins::over(s, shot, place)) } else { Vec::new() };
+        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if let Some(parts) = preview.focus() { pins::named(s, shot, parts, place) } else if !preview.view.solid() { super::order::pins(s, shot, place).unwrap_or_else(|| pins::over(s, shot, place)) } else { Vec::new() };
         return area.fill(shot.ground(c.ground)).key("bots-view-expand").role("button").focusable(true).cursor(Cursor::Pointer)
             .label(format!("Enlarge {label}")).help("Enlarge view")
             .child(el().size(w, h).pixels_fit(pixels, SurfaceFit::Fit))
@@ -385,7 +408,7 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
 }
 
 pub(super) fn shown(s: &State) -> Option<&Shot> {
-    let p = s.bots.thread.reply.active.as_ref().filter(|p| !p.live() && p.focus().is_none() && p.view != View::Solid)?;
+    let p = s.bots.thread.reply.active.as_ref().filter(|p| !p.live() && p.focus().is_none() && !p.view.solid())?;
     p.images.get(&p.view)?.as_ref().ok()
 }
 

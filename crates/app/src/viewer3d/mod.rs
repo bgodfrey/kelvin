@@ -52,6 +52,7 @@ use kelvin_engine::settings::color_settings::{ColorSettings, create_builtin_colo
 use kelvin_engine::settings::eda_3d_viewer_settings::Eda3dViewerSettings;
 use kelvin_render::model3d::camera::{CameraInterpolation, ProjectionType, TrackBall, View3dType};
 use kelvin_render::model3d::glm::{self, Vec3};
+use kelvin_render::model3d::pbr::scene::Made;
 use kelvin_render::model3d::pbr::StudioScene;
 use kelvin_render::model3d::raytracing::ray::Ray;
 use kelvin_render::model3d::raytracing::render::{TraceSettings, intersect_board_item};
@@ -116,6 +117,7 @@ pub struct Viewer3d {
     navigation: navigation::Navigation,
     pub scale: f32,
     case_models: Vec<PathBuf>,
+    case_made: Vec<PathBuf>,
     model_cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
@@ -180,6 +182,7 @@ impl Default for Viewer3d {
             navigation: navigation::Navigation::default(),
             scale: 1.0,
             case_models: Vec::new(),
+            case_made: Vec::new(),
             model_cache: None,
             cfg: viewer_settings(),
             gizmo: SpheresGizmo::default(),
@@ -239,10 +242,10 @@ fn viewer_settings() -> Eda3dViewerSettings {
 }
 
 fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, parts: Parts, stage: &AtomicU8) -> Result<Built, String> {
-    build_with_case(board, project, cfg, colors, chrome, cache, parts, stage, &[])
+    build_with_case(board, project, cfg, colors, chrome, cache, parts, stage, &[], &[])
 }
 
-fn build_with_case(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, parts: Parts, stage: &AtomicU8, paths: &[PathBuf]) -> Result<Built, String> {
+fn build_with_case(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, chrome: [f32; 4], cache: &Mutex<ModelCache>, parts: Parts, stage: &AtomicU8, paths: &[PathBuf], made: &[(PathBuf, Made)]) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -278,24 +281,16 @@ fn build_with_case(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dVi
         None => Vec::new(),
     };
     if !paths.is_empty() {
-        use kelvin_engine::pcb::footprint::{Footprint, Model3d};
-
-        let z = -f64::from(adapter.footprint_z_pos(false)) / (adapter.biu_to_3d_units * 1e6);
-        let models = paths.iter().map(|path| Model3d {
-            filename: path.to_string_lossy().into_owned(),
-            offset: [0.0, 0.0, z],
-            scale: [1.0; 3],
-            rotation: [0.0; 3],
-            opacity: 0.34,
-            show: true,
-        }).collect();
-        Arc::make_mut(&mut adapter.board).footprints.push(Footprint { models, ..Footprint::default() }.into());
+        let opacity = if made.is_empty() { 0.34 } else { 1.0 };
+        kelvin_render::export::add_case(&mut adapter, paths.iter().map(|path| (path.as_path(), 0.0)), opacity);
     }
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     let missing = missing_models(&adapter, &scene);
     let stock = if parts.fill_missing && !missing.is_empty() { stock::plan(&board, &cache, stock::stock_footprint_dir().as_deref()) } else { stock::Plan::default() };
     stage.store(3, Ordering::Relaxed);
-    let studio = Arc::new(StudioScene::new(&adapter, &scene, as_made.as_ref()));
+    let mut studio = StudioScene::new(&adapter, &scene, as_made.as_ref());
+    kelvin_render::export::finish_case(&mut studio, &adapter, made.iter().map(|(path, made)| (path.as_path(), *made)));
+    let studio = Arc::new(studio);
     drop(as_made);
     let lists = SceneLists::new(&scene);
     let scene: RaytraceScene = raytrace_scene::reload(&adapter, &mut cache, &mut TrackBall::new(2.0 * RANGE_SCALE_3D));
@@ -576,8 +571,9 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        viewer.case_made = kelvin_ax::enclosure::models(&board_dir);
         let parts = viewer.shown_parts();
-        let key = (board_dir, parts.fill_missing);
+        let key = (board_dir.clone(), parts.fill_missing);
         if viewer.model_cache.as_ref().is_none_or(|(known, _)| *known != key) {
             let cache = parts.model_cache(engine.project.as_ref(), &key.0);
             viewer.model_cache = Some((key, Arc::new(Mutex::new(cache))));
@@ -589,8 +585,9 @@ impl State {
         let waker = self.waker.clone();
         let reported = stage.clone();
         let paths = viewer.case_models.clone();
+        let made = if paths == viewer.case_made { kelvin_ax::enclosure::finishes(&board_dir) } else { Vec::new() };
         let work = move || {
-            let _ = send.send(build_with_case(board, project, cfg, colors, chrome, &cache, parts, &reported, &paths));
+            let _ = send.send(build_with_case(board, project, cfg, colors, chrome, &cache, parts, &reported, &paths, &made));
             if let Some(waker) = waker {
                 waker();
             }

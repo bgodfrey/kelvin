@@ -13,6 +13,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
+use super::fmt::push_i32;
 use super::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GbrNetlistMetadata, format_aperture_attribute, format_net_attribute};
 use super::plotter::{self, FillT, PlotData, PlotFormat, Plotter, PlotterBase, TextSpec};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
@@ -130,7 +131,14 @@ impl GerberPlotter {
     }
 
     fn emit_dcode(&mut self, pt: V2D, dcode: i32) {
-        write!(self.base, "X{}Y{}D{:02}*\n", ki_round(pt.x), ki_round(pt.y), dcode);
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(pt.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(pt.y));
+        out.extend_from_slice(if dcode < 10 { b"D0" } else { b"D" });
+        push_i32(out, dcode);
+        out.extend_from_slice(b"*\n");
     }
 
     fn td_line(&self) -> &'static str {
@@ -445,8 +453,8 @@ impl GerberPlotter {
             if arc_index < 0 {
                 self.line_to(poly.cpoint(ii));
             } else {
-                let arc = poly.arc(arc_index as usize).clone();
-                self.plot_arc_shape(&arc, true);
+                let arc = poly.arc(arc_index as usize);
+                self.plot_arc_shape(arc, true);
                 while ii + 1 < poly.point_count() && arc_index == poly.arc_index((ii + 1) as usize) {
                     ii += 1;
                 }

@@ -161,11 +161,13 @@ fn lay_out(private: &Path) -> std::io::Result<()> {
     std::fs::write(config.join("package-lock.json"), json!({ "lockfileVersion": 3, "packages": { "": { "dependencies": { "@opencode-ai/plugin": "*" } } } }).to_string())
 }
 
-fn old(version: &str) -> bool {
-    let mut parts = version.trim().split('.').map(|part| part.parse::<u32>().ok());
+fn unfit(version: &str) -> Option<String> {
+    let number = version.split_whitespace().last().unwrap_or_default().trim_start_matches('v');
+    let mut parts = number.split('.').map(|part| part.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(major), Some(minor)) => (major, minor) < LOWEST,
-        _ => true,
+        (Some(major), _) if major > LOWEST.0 => Some(format!("Kelvin does not work with OpenCode {major} yet, and you have {number}. Use OpenCode 1.19, or choose another agent.")),
+        (Some(major), Some(minor)) if (major, minor) >= LOWEST => None,
+        _ => Some(format!("OpenCode {number} is older than Kelvin can hold. Run `opencode upgrade 1.19.6`, then try again.")),
     }
 }
 
@@ -240,8 +242,8 @@ fn check(program: &Path, env: &[(&str, String)], held: &Held, stamp: &Path) -> R
         (version.join().expect("no panic"), config)
     });
     let version = version?;
-    if old(&version) {
-        return Err(format!("OpenCode {} is older than Kelvin can hold. Run `opencode upgrade`, then try again.", version.trim()));
+    if let Some(why) = unfit(&version) {
+        return Err(why);
     }
     let read = |text: String| serde_json::from_str::<Value>(&text).map_err(|_| "OpenCode did not show its settings, so Kelvin did not start it. Run `opencode upgrade`, then try again.".to_owned());
     let refused = |why: String| format!("Kelvin did not start OpenCode: {why}, so Kelvin cannot hold it to Kelvin's tools. Managed or account settings of OpenCode can do this.");
@@ -292,8 +294,9 @@ fn hold(words: &[String]) -> Result<Command, String> {
     let env = fence_env(&private, content(settings, &held), held.search);
     let program = Path::new(program);
     check(program, &env, &held, &work.join("opencode-checked"))?;
+    let (program, script) = crate::programs::run::unwrapped(Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| (program.into(), None));
     let mut command = Command::new(program);
-    command.args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
+    command.args(script).args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
     if args.first().is_some_and(|word| word == "run") {
         command.args(["--pure", "--agent", &agent]);
     }

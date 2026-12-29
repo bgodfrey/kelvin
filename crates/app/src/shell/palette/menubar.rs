@@ -128,7 +128,7 @@ pub const BOARD: &[Menu] = &[
             S(
                 "Panels",
                 &[
-                    A("kelvin.Shell.showSidebar"),
+                    A("kelvin.Shell.showSidebar"), A("kelvin.Shell.projectFiles"),
                     L("common.Control.showProperties", "Show Inspector"),
                     A("kelvin.Shell.showBottomPanel"),
                     A("common.Control.showProperties"),
@@ -381,7 +381,7 @@ pub const SCHEMATIC: &[Menu] = &[
             S(
                 "Panels",
                 &[
-                    A("kelvin.Shell.showSidebar"),
+                    A("kelvin.Shell.showSidebar"), A("kelvin.Shell.projectFiles"),
                     L("common.Control.showProperties", "Show Inspector"),
                     A("kelvin.Shell.showBottomPanel"),
                     A("common.Control.showProperties"),

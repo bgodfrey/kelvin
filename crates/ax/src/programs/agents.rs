@@ -216,7 +216,7 @@ pub fn session_id_ok(id: &str) -> bool {
 
 pub fn passed_env(like: Like, vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
     let own = like.own_variables();
-    vars.into_iter().filter(|(key, _)| key.starts_with(PASSED_PREFIX) || PASSED_ENV.iter().chain(own).any(|name| name.eq_ignore_ascii_case(key))).collect()
+    vars.into_iter().filter(|(key, _)| key.starts_with(PASSED_PREFIX) || (key.starts_with("KICAD") && (key.ends_with("_DIR") || key.ends_with("_HOME"))) || PASSED_ENV.iter().chain(own).any(|name| name.eq_ignore_ascii_case(key))).collect()
 }
 
 fn toml_string(text: &str) -> String {

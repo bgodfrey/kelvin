@@ -2,6 +2,8 @@ use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 
 use std::collections::HashSet;
 
+use super::dock::files;
+use super::layers_panel::tab_button;
 use super::palette::menu::{Menu, Pick, Row};
 use super::palette::Target;
 use super::chrome::{face, glide, hovered, icon_button, panel, weighted};
@@ -108,7 +110,7 @@ fn sheet_row(entries: &[SheetEntry], index: usize, current: bool, collapsed: &Ha
         .child(text(&entry.page).font(ty::FIGURE).color(if current { c.ink } else { c.ink_muted }))
 }
 
-fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
+pub(super) fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
     let nav = |key: &str, glyph, enabled: bool, action: Action| {
         icon_button(c, key.into(), glyph, space::ROW_H, false)
             .opacity(if enabled { 1.0 } else { 0.4 })
@@ -118,23 +120,33 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
+    let files_shown = files::chosen(s);
+    let title = if files::offered(s) {
+        tab_button(s, "Sheets", !files_shown, |s| files::choose(s, false))
+    } else {
+        text("Sheets").font(ty::LABEL_STRONG).color(c.ink).pl(8.0)
+    };
+    let hide = if files_shown {
+        files::hide(s)
+    } else {
+        icon_button(c, "hierarchy-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+            .label("Hide Sheets")
+            .help("Hide Sheets")
+            .help_keys(s.keymap.caps(Action::ToggleHierarchy))
+            .on_press(|s: &mut State| s.run(Action::ToggleHierarchy))
+    };
     row().h(space::CONTROL)
-        .pl(12.0)
+        .pl(4.0)
         .pr(4.0)
         .gap(2.0)
         .items_center()
-        .child(text("Sheets").font(ty::LABEL_STRONG).color(c.ink))
-        .child(text(sheets.entries.len().to_string()).font(ty::FIGURE).color(c.ink).ml(6.0))
+        .children(files::tab(s))
+        .child(title)
+        .child(text(sheets.entries.len().to_string()).font(ty::FIGURE).color(c.ink).ml(if files::offered(s) { 0.0 } else { 6.0 }))
         .child(spacer())
         .child(nav("sheet-back", &icons::BACK, !sheets.back.is_empty(), Action::SheetBack))
         .child(nav("sheet-forward", &icons::FORWARD, !sheets.forward.is_empty(), Action::SheetForward))
-        .child(
-            icon_button(c, "hierarchy-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
-                .label("Hide Sheets")
-                .help("Hide Sheets")
-                .help_keys(s.keymap.caps(Action::ToggleHierarchy))
-                .on_press(|s: &mut State| s.run(Action::ToggleHierarchy)),
-        )
+        .child(hide)
 }
 
 pub fn view_in(s: &State, sheets: &Sheets, room: f32) -> El {

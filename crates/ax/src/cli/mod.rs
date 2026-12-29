@@ -426,6 +426,11 @@ fn run_job(job: &Job, out: &mut Outcome) -> i32 {
 }
 
 pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
+    if argv.len() == 2 && matches!(argv[1].as_str(), "--version" | "-v") {
+        let mut out = Outcome::default();
+        print_version("plain", &mut out);
+        return (out, None);
+    }
     let root = tree();
     let mut out = Outcome::default();
     let processed = preprocess_args(argv);

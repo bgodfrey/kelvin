@@ -1372,6 +1372,11 @@
       check: (options) => call("order_check", options ?? {}),
       swap: (options) => call("order_swap", options ?? {}),
     }),
+    case: Object.freeze({
+      measure: (options) => call("case_measure", Array.isArray(options) || typeof options === "string" ? { refs: options } : options ?? {}),
+      build: (options) => call("case_build", options ?? {}),
+      check: (options) => call("case_check", typeof options === "string" ? { files: [options] } : options ?? {}),
+    }),
     export: Object.freeze({
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),

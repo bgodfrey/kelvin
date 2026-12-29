@@ -6,7 +6,7 @@ use super::common_settings::CommonSettings;
 use crate::project::env_vars::stock_data_dir;
 
 fn first_output_line(program: &str, arguments: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(arguments).output().ok().filter(|output| output.status.success())?;
+    let output = crate::command_line::without_a_window(&mut Command::new(program)).args(arguments).output().ok().filter(|output| output.status.success())?;
     String::from_utf8_lossy(&output.stdout).lines().map(str::trim).find(|line| !line.is_empty()).map(str::to_string)
 }
 

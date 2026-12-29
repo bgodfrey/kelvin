@@ -21,7 +21,7 @@ const MARKER: &str = "KELVIN-CACHE-FOLDER";
 const HEADER_BYTES: usize = 64;
 const TRAILER_BYTES: usize = 32;
 const MAX_FILE_BYTES: u64 = 64 << 20;
-const PARALLEL_CHECK_BYTES: usize = 16 << 20;
+const PARALLEL_CHECK_BYTES: usize = 1 << 20;
 
 static OFF: AtomicBool = AtomicBool::new(false);
 
@@ -198,10 +198,13 @@ impl Cache {
             return Err(CacheError::Absent);
         }
         let file = open_without_following(OpenOptions::new().read(true), &path).map_err(|error| if error.kind() == std::io::ErrorKind::NotFound { CacheError::Absent } else { CacheError::Unreadable })?;
-        if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+        let Ok(meta) = file.metadata() else {
+            return Err(CacheError::Unreadable);
+        };
+        if !meta.is_file() {
             return Err(CacheError::Unreadable);
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(meta.len().min(MAX_FILE_BYTES + 1) as usize);
         (&file).take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|_| CacheError::Unreadable)?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(CacheError::Damaged("larger than any entry"));

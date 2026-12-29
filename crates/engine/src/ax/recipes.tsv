@@ -41,6 +41,7 @@ simulate simulation ngspice|tran ac op circuit analysis	simulate the circuit	do 
 measure|rise transient overshoot	measure a rise time	Run kelvin sch sim --command '.tran 1u 5m' --signal 'V(/out)' --brief --cross 0.5 --cross 4.5 FILE.kicad_sch. Omit --command for a single analysis in the schematic. Use 10% and 90% of the step (here 5 V) and subtract the crossing times. At server level all, kelvin.sim.run accepts the same command and signals.
 check verify validate inspect|fab gerber drill package	check the fab package	do {code:"return kelvin.fab.check({folder:'fab', compact:true})"}. Read the unchecked items. Shell: kelvin fab check . fab
 picture view render|3d	look at the board in 3D	render {view:"3d"}
+picture view render case|enclosure	look at the case with the board in it	render {view:"case"}
 review board findings rubric evidence	review the board	do {code:"return kelvin.review({limit:20})"}. It reads only; pass next_from as from for more
 net most vias count maximum top	count vias per net in one call	do {code:"const a=kelvin.find({kind:'net',fields:['net','vias'],limit:100000}); if(a.length!==a.matches) throw Error('incomplete net list'); const max=a.reduce((m,n)=>Math.max(m,n.vias),0); return a.filter(n=>n.vias===max).map(n=>[n.net,n.vias])"}
 hide unhide|reference value field label silkscreen designator	hide or show footprint fields	do {save:true, code:"kelvin.apply('board.patch_fields', {changes:[{footprint:'pcb:R1', field:'Reference', shown:false}]})"}. shown:true shows it

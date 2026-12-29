@@ -13,7 +13,7 @@ From 0.2.1 on, Kelvin downloads, checks and installs updates (`crates/engine/src
 | Asset | What Kelvin does with it |
 | --- | --- |
 | `Kelvin-macos-arm64.dmg` | Mounts it, copies `Kelvin.app`, requires a valid signature of team `DV6NC6KRYL`. |
-| `Kelvin-windows-x64.exe` | Unpacks it with the system `tar.exe` (it reads the 7-Zip archive; the self-extractor would open a window). |
+| `Kelvin-windows-x64.zip` | Unpacks it with the system `tar.exe`. It holds the same files as `Kelvin-windows-x64.exe`, which people download and run. The exe is LZMA, because its own extractor has no Deflate; the zip is Deflate, because `tar.exe` on Windows Server 2022 has no LZMA. Copies up to 0.2.8 still take the exe, so keep both; where `tar.exe` has no LZMA, those copies cannot update by themselves and need one download by hand. |
 | `Kelvin-linux-x86_64.tar.xz` | Unpacks it with `tar -xJf`. |
 | `SHA256SUMS` | One line per archive, as `shasum -a 256` writes it. |
 | `SHA256SUMS.sig` | The Ed25519 signature of `SHA256SUMS`, 64 bytes as 128 hex characters and a newline. |
@@ -110,7 +110,7 @@ Run these with the release, not before. They need the signed and notarized packa
 
 The private key is the vault entry `KELVIN_UPDATE_SIGNING_KEY` (a 32-byte seed as 64 hex characters). The public key is compiled into Kelvin as `PUBLIC_KEY` in `crates/engine/src/update/trust.rs`. The signing step refuses a seed whose public key is not that one.
 
-Run it on the MacBook after `SHA256SUMS` is written (the release script already builds `xtask`), and upload the two files together with the three packages:
+Run it on the MacBook after `SHA256SUMS` is written, with a line for `Kelvin-windows-x64.zip` too: the Windows updater refuses a release without it (the release script already builds `xtask`), and upload the two files together with the packages:
 
 ```sh
 cd ~/kelvin-build/release-<version>

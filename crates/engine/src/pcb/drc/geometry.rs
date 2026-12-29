@@ -476,12 +476,22 @@ impl ExprBoard<'_> {
     }
 
     pub fn zones_named(&self, pattern: &str) -> Vec<ItemId> {
-        if let Some(names) = self.zone_names
-            && !pattern.contains(['*', '?'])
-        {
-            return names.get(pattern).cloned().unwrap_or_default();
-        }
         let board = self.board;
+        if !pattern.contains(['*', '?']) {
+            let index = || {
+                let mut names: std::collections::HashMap<String, Vec<ItemId>> = Default::default();
+                for (i, zone) in (0..).zip(board.zones.iter()) {
+                    names.entry(zone.name.clone()).or_default().push(ItemId::Zone(i));
+                }
+                for (footprint, fp) in (0..).zip(board.footprints.iter()) {
+                    for (zone, data) in (0..).zip(fp.zones.iter()) {
+                        names.entry(data.name.clone()).or_default().push(ItemId::FpZone { footprint, zone });
+                    }
+                }
+                names
+            };
+            return self.zone_names.unwrap_or_else(|| self.zone_name_index.get_or_init(index)).get(pattern).cloned().unwrap_or_default();
+        }
         let matches = |zone: &Zone| crate::libeval::units::wild_compare_string(pattern, &zone.name, true);
         let mut zones: Vec<ItemId> = indices(&board.zones).filter(|&i| matches(board.zone(i))).map(ItemId::Zone).collect();
         for (f, fp) in (0..).zip(board.footprints.iter()) {

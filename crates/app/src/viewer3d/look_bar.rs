@@ -34,8 +34,11 @@ pub fn backdrop(preset: Preset) -> Color {
 }
 
 fn segment(s: &State, action: Action, label: &'static str, on: bool) -> El {
+    plain_segment(s, label, on).help(s.keymap.binding(action).name.clone()).on_press(move |s: &mut State| s.run(action))
+}
+
+fn plain_segment(s: &State, label: &'static str, on: bool) -> El {
     let c = &s.theme.c;
-    let help = s.keymap.binding(action).name.clone();
     el().key(format!("viewer3d-look-{label}"))
         .h(toolbar_button(s).max(space::ICON_BUTTON))
         .px(space::ROW_PAD + space::STRIP_GAP)
@@ -51,8 +54,6 @@ fn segment(s: &State, action: Action, label: &'static str, on: bool) -> El {
         .role("radio")
         .checked(on)
         .label(label.to_owned())
-        .help(help)
-        .on_press(move |s: &mut State| s.run(action))
         .child(crate::shell::chrome::weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }))
 }
 
@@ -154,6 +155,14 @@ pub(super) fn look_bar(s: &State, room: f32) -> El {
     }
     if styles || layers {
         bar = bar.child(divider(s, "viewer3d-look-gap-2"));
+    }
+    if !viewer.case_made.is_empty() {
+        let shown = !viewer.case_models.is_empty();
+        bar = bar.child(plain_segment(s, "Case", shown).role("switch").help(if shown { "Hide the case" } else { "Show the case around the board" }).on_press(|s: &mut State| {
+            let next = if s.viewer3d.case_models.is_empty() { s.viewer3d.case_made.clone() } else { Vec::new() };
+            s.viewer3d.set_case_models(next);
+            s.start_3d_build(false);
+        }));
     }
     if camera {
         bar = bar.child(capture(s, Action::V3dCaptureStill, &icons::CAMERA, viewer.capturing().then_some("A capture is running")));

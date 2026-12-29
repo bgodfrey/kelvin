@@ -163,6 +163,7 @@ export function derive({ scoreboard, inputs, published, ops }) {
   const memoryRatios = processes.filter((r) => r.memory_ratio !== null).map((r) => r.memory_ratio);
   if (!memoryRatios.length) fail('the run has no peak memory');
   const saved = Math.round((1 - median(memoryRatios)) * 100);
+  if (!(saved > 0)) fail('The median peak memory saving must be positive after rounding. Change the claim first.');
 
   const date = longDate(scoreboard.date);
   const cpu = scoreboard.cpu.replace(/\((R|TM)\)/g, '').replace(/\b\d+th Gen /, '');

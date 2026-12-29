@@ -55,7 +55,7 @@ impl State {
             return;
         }
         self.vertex_pane = Some(Box::new(VertexPane::empty()));
-        self.ui.inspector_open = true;
+        self.show_inspector();
         self.sync_vertex_pane();
     }
 

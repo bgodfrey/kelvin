@@ -385,6 +385,127 @@ interface KelvinOrder {
 }
 
 /**
+ * A place in the case, in mm. The origin is the middle of the board outline, x to the right, y to the back, z = 0 at the
+ * top face of the board. A height is a number or a level with an offset: "top", "rim" (where lid and base meet), "board",
+ * "seat" (board underside), "floor" (inside floor), "bottom", such as "rim-2".
+ */
+type CaseHeight = number | string;
+
+/**
+ * One solid. on: a shape on an outside face; at is [along, height] on left, right, front, back and [x, y] on top, bottom;
+ * a cut goes through the wall unless depth is given, an add stands out by depth. rect, slot and circle are sizes across,
+ * hex is across flats, text is letters of height size (depth 0.6 when not given). A cut through the case gets a softened rim.
+ * box is two corners, r rounds its upright edges. cyl is [x, y] with diameter d (d2 at the upper end makes a cone).
+ * A flat outline with z stands up from z[0] to z[1], taper in degrees leans its sides in. ball is a centre, d per axis
+ * makes an egg or a pebble. hull is the solid around points: any faceted body. path draws the outline along points: tubes,
+ * rims, rings, springs, handles. loft joins outlines at rising heights: wings, keycaps, bodies that swell and narrow. spin
+ * turns [radius, z] points around the upright axis: knobs, wheels, domes. smooth makes the line through the points flow.
+ * piece is a copy of another piece. outline is the board outline grown by that much. mirror flips across x, y or z = 0,
+ * then rotate turns in degrees about the shape's own middle or about, then move shifts.
+ */
+type CaseShape = (CaseFlat & { on: "left" | "right" | "front" | "back" | "top" | "bottom"; at: [number, CaseHeight]; depth?: number }
+  | CaseFlat & { z: [CaseHeight, CaseHeight]; at?: [number, number]; taper?: number }
+  | { box: [number, number, CaseHeight, number, number, CaseHeight]; r?: number }
+  | { cyl: [number, number]; d: number; d2?: number; z: [CaseHeight, CaseHeight] }
+  | { ball: CasePoint; d: number | [number, number, number] }
+  | { hull: CasePoint[] }
+  | CaseFlat & { path: CasePoint[]; smooth?: boolean; closed?: boolean }
+  | { loft: (CaseFlat & { z: CaseHeight; at?: [number, number] })[]; smooth?: boolean }
+  | { spin: [number, CaseHeight][]; smooth?: boolean; angle?: number; at?: [number, number] }
+  | { piece: string }
+  | { outline: number; z: [CaseHeight, CaseHeight] }) & { mirror?: "x" | "y" | "z"; rotate?: [number, number, number]; about?: CasePoint; move?: [number, number, number] };
+type CasePoint = [number, number, CaseHeight];
+/** A flat outline: one of circle, slot, rect, hex, text, poly or curve (a smooth closed line through the points). */
+type CaseFlat = { circle?: number; slot?: [number, number]; rect?: [number, number]; hex?: number; text?: string; poly?: [number, number][]; curve?: [number, number][]; size?: number; r?: number; turn?: number };
+
+/** One step on a piece, done in order. round and bevel take the edges of a face, the upright corners, all edges, or the edges inside a box. hollow leaves a wall of that thickness; open takes the roof or floor away. */
+type CaseStep = { add: CaseShape[] } | { cut: CaseShape[] } | { keep: CaseShape[] } | { hollow: number; open?: "top" | "bottom" } | ({ round: number } | { bevel: number }) & { where: "top" | "bottom" | "upright" | "all" | [number, number, CaseHeight, number, number, CaseHeight] };
+
+/**
+ * How a piece is made. Pick per piece from quantity, look, use and money; none is the default.
+ * fdm: cheap, at home, shows layers; wall 1.2 or more, air 0.3, no wide roofs. resin (SLA): smooth, fine detail, takes paint
+ * best; wall 1, air 0.2, no closed hollows, more brittle. nylon (MJF, SLS): strong, even matte grain, any shape without
+ * supports; wall 1, air 0.4, large flats can warp. cnc: solid plastic or metal, sharp and exact; wall 1 (metal 0.8), inside
+ * corners r 1.5 or more, pockets no deeper than 4 cutter widths, no closed hollows. metal-print (SLM): metal shapes no cutter reaches, rough until
+ * finished. cast: 10 to 50 copies from a silicone mold; even wall 1.5 or more, taper 1. molded: hundreds and up, the real
+ * product look; even wall 1.5 to 3, taper 1 to 2 on every upright face, round inside corners, ribs half as thick as the wall.
+ */
+type CaseProcess = "fdm" | "resin" | "nylon" | "cnc" | "metal-print" | "cast" | "molded";
+
+type CaseMaterial = "plastic" | "satin" | "gloss" | "clear" | "frosted" | "rubber" | "aluminium" | "aluminium-brushed" | "aluminium-polished" | "anodised" | "anodised-gloss" | "brass" | "brass-polished" | "copper" | "copper-polished" | "steel" | "steel-polished";
+
+/**
+ * An opening for a part: its reference, or the reference with changes. Kelvin takes position, plug size and side from the
+ * board. Without part, side, at and size make a free opening. size is [width, height], margin the air around the plug.
+ */
+type CaseOpening = string | { part?: string; side?: "left" | "right" | "front" | "back" | "top"; at?: [number, number]; size?: [number, number]; margin?: number; r?: number };
+
+/** Everything about a case. Each field has a working default; {} builds a base and lid that fit the board. */
+interface CaseRequest {
+  /** Wall thickness (default 2), floor and lid thickness (wall), air between board and wall (1 to 1.8, to suit the corners), air above the tallest part (2), board height above the floor. */
+  wall?: number; floor?: number; gap?: number; headroom?: number; standoff?: number;
+  /** Radius of the outside corners seen from above (default suits the size) and of the top edge (2.2). */
+  corner?: number; edge?: number;
+  /** "#rrggbb" for each piece, in the pictures and the STEP file. Default is a dark base and a light lid. */
+  colors?: Record<string, string>;
+  /** What each piece is made of (default plastic). It sets the look and the weight. anodised, satin, gloss, clear and plastic take colors; the other metals have their own. Metal needs shell with screws, or free pieces. */
+  materials?: Record<string, CaseMaterial>;
+  /** How each piece is made. The reply says in make how to order it. */
+  process?: Record<string, CaseProcess>;
+  /** Where a piece stands, once for each copy: turned about the origin, then moved. One file is printed several times. */
+  place?: Record<string, { rotate?: [number, number, number]; move?: [number, number, number] }[] | null>;
+  /** Pieces that are bought (screws, motors, switches, bearings): shown and checked for overlap, not printed. */
+  bought?: string[];
+  /** Pieces to lift off in the open view. Default is the lid. */
+  apart?: string[];
+  /** screws: from below through the mounting holes. snap: no hardware. Default is screws with two holes or more. */
+  join?: "screws" | "snap";
+  /** Default: every connector at the board edge. */
+  openings?: CaseOpening[];
+  /** Real heights in mm for parts whose 3D model is missing or wrong, by reference. */
+  heights?: Record<string, number>;
+  /** Steps on "base" and "lid" after the shell is made, or new pieces such as a button or a stand. */
+  pieces?: Record<string, CaseStep[] | null>;
+  /** false leaves the base and lid out: pieces make the whole design. */
+  shell?: boolean;
+  /** Start from the saved request; the given fields replace its fields, pieces and heights by name. */
+  keep?: boolean;
+}
+
+/** Parts without a 3D model: their height is only a guess, height_guess mm. more counts flat ones such as resistors. */
+type CaseGuess = { parts: string[]; more: number; height_guess: number };
+
+/**
+ * A case, or any solid design, around the open board: printed, machined, cast or molded. The design does not change. Files go to case/ as STEP and STL.
+ * Example: return kelvin.case.build({join: "snap", corner: 6})
+ */
+interface KelvinCase {
+  /**
+   * What has to fit: size [w, d, t], holes [x, y, d], the space above and below the board, connectors with their side,
+   * and parts as [ref, x0, y0, z0, x1, y1, z1]. refs asks for certain parts. past_edge names other parts that reach over
+   * the board edge. saved.changed lists what moved on the board since the case was built.
+   * Example: return kelvin.case.measure()
+   */
+  measure(options?: { refs?: string | string[] }): { size: [number, number, number] | null; outline: unknown; holes: number[][]; above: number; below: number; connectors: { part: string; side: string; sticks_out: number; plug?: number[] }[]; parts: (string | number)[][]; past_edge?: string[]; more_parts?: number; no_model?: CaseGuess; saved?: { request: CaseRequest; changed: string[] } };
+  /**
+   * Builds the case and checks it: closed solids, no overlap, free plugs, the board can be put in, no part touches the
+   * case. problems must be empty before the case is ready. closed lists connectors without an opening. The first case
+   * downloads the tools once. A call replaces the earlier case.
+   * Example: return kelvin.case.build({openings: ["J1", {part: "D1", side: "top", size: [3, 3]}], pieces: {lid: [{cut: [-10, -5, 0, 5, 10].map(x => ({on: "top", at: [x, 12], slot: [2.5, 14]}))}, {add: [{on: "top", at: [0, -15], text: "SENSOR", size: 5, depth: 0.6}]}]}})
+   * Example of a free design: return kelvin.case.build({shell: false, materials: {ring: "brass-polished"}, pieces: {body: [{add: [{ball: [0, 0, 4], d: [96, 70, 40]}]}, {keep: [{box: [-60, -60, -20, 60, 60, 3]}]}, {hollow: 2.2, open: "top"}], ring: [{add: [{path: [[40, 0, 3], [0, 30, 3], [-40, 0, 3], [0, -30, 3]], smooth: true, closed: true, circle: 3}]}], foot: [{add: [{cyl: [0, 0], d: 9, z: [-18, -14]}]}]}, place: {foot: [{move: [20, 10, 0]}, {move: [-20, 10, 0]}, {move: [0, -14, 0]}]}})
+   * Example after the board changed: return kelvin.case.build({keep: true})
+   */
+  build(request: CaseRequest): { pieces: Record<string, { box: number[]; grams: number; copies?: number; make?: string }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
+  /**
+   * Compares STEP files with the board: hits names the parts that touch the case. Without files it checks the case in
+   * case/ and lists what changed on the board since. For a bought case, box shows where it lies; move [x, y, z] and turn
+   * (degrees, first) bring it to the board. The files keep KiCad's STEP position: x, -y, z = 0 in the middle of the board.
+   * Example: return kelvin.case.check({files: ["bought/case.step"], move: [100, -80, 0]})
+   */
+  check(options?: { files?: string[]; move?: [number, number, number]; turn?: number }): { files: { file: string; box: number[]; hits: string[] }[]; changed?: string[]; no_model?: CaseGuess };
+}
+
+/**
  * ngspice simulation of the open schematic or of netlist text: no shell and no file.
  * Level project runs only text that cannot read files outside the project or run programs; the refusal names the line. Other sim.* operations need level all.
  * A run never changes the design. The reply is bounded: at most 3 KB by default, 12 KB with detail: true, numbers rounded to
@@ -1233,4 +1354,6 @@ declare namespace kelvin {
   export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
+  const _case: KelvinCase;
+  export { _case as case };
 }

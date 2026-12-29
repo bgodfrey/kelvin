@@ -129,7 +129,7 @@ impl Killer {
 pub fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = kelvin_engine::command_line::without_a_window(&mut Command::new("taskkill")).args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     #[cfg(unix)]
     {
@@ -241,7 +241,7 @@ pub fn spawn_initialized(command: &mut Command) -> std::io::Result<Spawned> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    Ok(Spawned::from_child(command.spawn()?))
+    Ok(Spawned::from_child(kelvin_engine::command_line::without_a_window(command).spawn()?))
 }
 
 pub fn spawn(interpreter: &Path, args: &[String], environment: &[(String, String)], directory: Option<&Path>) -> std::io::Result<Spawned> {

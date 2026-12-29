@@ -231,7 +231,7 @@ fn register(command: &[&str], programs: &[PathBuf]) -> Result<String, AxError> {
     if let Ok(path) = std::env::join_paths(Path::new(command[0]).parent().map(Path::to_path_buf).into_iter().filter(|dir| !dir.as_os_str().is_empty()).chain(programs.iter().cloned())) {
         run.env("PATH", path);
     }
-    match run.args(&command[1..]).output() {
+    match kelvin_engine::command_line::without_a_window(&mut run).args(&command[1..]).output() {
         Ok(output) if output.status.success() => Ok(format!("ran {line}")),
         Ok(output) => {
             let told = String::from_utf8_lossy(if output.stderr.is_empty() { &output.stdout } else { &output.stderr }).trim().to_owned();

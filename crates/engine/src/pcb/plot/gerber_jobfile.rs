@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/gerber_jobfile_writer.cpp.
 
+use std::collections::HashSet;
 use std::path::Path;
+
+use rayon::prelude::*;
 
 use super::pcbplot::expanded_revision;
 use crate::libeval::units::ui_double_2_str;
@@ -55,7 +58,7 @@ impl<'a> GerberJobfileWriter<'a> {
         json.set("MaterialStackup", self.json_material_stackup());
         let mut text = json.dump(2);
         text.push('\n');
-        crate::richio::write_text(full_filename, text.as_bytes()).is_ok()
+        crate::richio::write_text_output(full_filename, text.as_bytes()).is_ok()
     }
 
     fn json_header(&self, date: &DateTime) -> Json {
@@ -183,21 +186,20 @@ impl<'a> GerberJobfileWriter<'a> {
             minclearance_outer = minclearance_outer.min(class.clearance.value.unwrap_or(-1));
         }
         let minclearance_track2track = minclearance_outer;
-        let mut min_pad_clearance_outer = default_clearance;
-        let mut min_pad_clearance_inner = default_clearance;
-        for (fp_index, footprint) in (0..).zip(board.footprints.iter()) {
-            for (pad_index, pad) in (0..).zip(footprint.pads.iter()) {
-                let item = ItemId::Pad { footprint: fp_index, pad: pad_index };
-                for layer in pad.padstack.layer_set.seq() {
-                    let pad_clearance = engine.cached_own_clearance(&expr, item, layer);
-                    if layer == B_CU || layer == F_CU {
-                        min_pad_clearance_outer = min_pad_clearance_outer.min(pad_clearance);
-                    } else {
-                        min_pad_clearance_inner = min_pad_clearance_inner.min(pad_clearance);
-                    }
-                }
-            }
-        }
+        let mut seen = HashSet::new();
+        let pad_layers: Vec<(ItemId, PcbLayerId)> = (0..)
+            .zip(board.footprints.iter())
+            .flat_map(|(footprint, fp)| (0..).zip(fp.pads.iter()).map(move |(pad, data)| (ItemId::Pad { footprint, pad }, data)))
+            .flat_map(|(item, data)| data.padstack.layer_set.seq().into_iter().map(move |layer| (item, layer)))
+            .filter(|&(item, layer)| seen.insert((item.uuid(board), layer)))
+            .collect();
+        let (min_pad_clearance_outer, min_pad_clearance_inner) = pad_layers
+            .into_par_iter()
+            .map(|(item, layer)| {
+                let clearance = engine.cached_own_clearance(&expr, item, layer);
+                if layer == B_CU || layer == F_CU { (clearance, default_clearance) } else { (default_clearance, clearance) }
+            })
+            .reduce(|| (default_clearance, default_clearance), |a, b| (a.0.min(b.0), a.1.min(b.1)));
         let mut outer = Json::object();
         outer.set("Layers", Json::str("Outer"));
         outer.set("PadToPad", Json::Num(map_value(f64::from(min_pad_clearance_outer))));

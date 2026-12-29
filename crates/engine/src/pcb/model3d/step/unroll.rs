@@ -18,12 +18,16 @@ const AREA_AGREEMENT: f64 = 0.02;
 const COINCIDENT: f64 = 1e-9;
 const DOMAIN_U_CELLS: f64 = 8.0;
 const DOMAIN_V_CELLS: f64 = 48.0;
+const SHEET_CELLS: f64 = 256.0;
+const SHEET_PROBES: usize = 5;
+const SHEET_SHARE: f64 = 0.3;
 const CLOSURE: f64 = 1e-3;
+const UNDIVIDED: f64 = 1e6;
 const FULL_TURN_SLACK: f64 = 1e-9;
 
 type Uv = (f64, f64);
 
-fn straight_in_v(surface: &Surface) -> bool {
+pub fn straight_in_v(surface: &Surface) -> bool {
     matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::CylindricalSurface(_) | ElementarySurface::ConicalSurface(_)))
 }
 
@@ -114,15 +118,23 @@ struct Parameters {
 fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Parameters> {
     let face = &piece.faces[0];
     let surface = &face.surface;
-    let period = surface.u_period().filter(|_| straight_in_v(surface) || round_in_v(surface))?;
-    let v_period = surface.v_period().filter(|_| round_in_v(surface));
+    let turned = straight_in_v(surface) && surface.u_period().is_none();
+    let period = if turned { UNDIVIDED } else { surface.u_period().filter(|_| straight_in_v(surface) || round_in_v(surface))? };
+    let v_period = surface.v_period().filter(|_| turned || round_in_v(surface));
     let [wire] = face.boundaries.as_slice() else { return None };
     let mut points = boundary_points(piece, tolerance, wire)?;
     points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
     if points.len() < 3 {
         return None;
     }
-    Some(Parameters { polygon: unwrapped(surface, &points, period, v_period, limit)?, u_slab: period / SLABS_PER_PERIOD, v_slab: v_period.map(|round| round / V_CELLS_PER_PERIOD) })
+    let looped: Vec<Point3> = points.iter().chain(points.first()).copied().collect();
+    let closed = unwrapped(surface, &looped, period, v_period, limit).filter(|polygon| (polygon[0].0 - polygon[polygon.len() - 1].0).abs() < CLOSURE).map(|mut polygon| {
+        polygon.pop();
+        polygon
+    });
+    let polygon = closed.or_else(|| unwrapped(surface, &points, period, v_period, limit))?;
+    let v_cells = if turned { SLABS_PER_PERIOD } else { V_CELLS_PER_PERIOD };
+    Some(Parameters { polygon, u_slab: period / SLABS_PER_PERIOD, v_slab: v_period.map(|round| round / v_cells) })
 }
 
 fn domain_polygon(piece: &Compressed, tolerance: f64) -> Option<Parameters> {
@@ -155,6 +167,30 @@ fn domain_polygon(piece: &Compressed, tolerance: f64) -> Option<Parameters> {
     })
 }
 
+fn cells_across(tolerance: f64, at: impl Fn(f64, f64) -> Point3) -> f64 {
+    let mut cells = 2.0;
+    while cells < SHEET_CELLS && (0..SHEET_PROBES * cells as usize).any(|i| {
+        let (start, other) = ((i / SHEET_PROBES) as f64, (i % SHEET_PROBES) as f64 / (SHEET_PROBES - 1) as f64);
+        at((start + 0.5) / cells, other).distance(at(start / cells, other).midpoint(at((start + 1.0) / cells, other))) > tolerance
+    }) {
+        cells *= 2.0;
+    }
+    cells
+}
+
+pub fn unroll_sheet(piece: &Compressed, tolerance: f64) -> Option<Fill> {
+    let surface = &piece.faces[0].surface;
+    let parameters = domain_polygon(piece, tolerance)?;
+    let (Some((u0, u1)), Some((v0, v1))) = surface.try_range_tuple() else { return None };
+    if signed_area(&parameters.polygon).abs() < SHEET_SHARE * (u1 - u0) * (v1 - v0) {
+        return None;
+    }
+    let point = |u: f64, v: f64| surface.subs(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v);
+    let u_slab = (u1 - u0) / cells_across(tolerance, point);
+    let v_slab = Some((v1 - v0) / cells_across(tolerance, |v, u| point(u, v)));
+    unrolled(piece, Parameters { u_slab, v_slab, ..parameters })
+}
+
 fn u_span(polygon: &[Uv]) -> f64 {
     let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
     high - low
@@ -171,9 +207,12 @@ pub fn winds_round(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
 }
 
 pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
+    unrolled(piece, parameter_polygon(piece, tolerance, limit).or_else(|| domain_polygon(piece, tolerance))?)
+}
+
+fn unrolled(piece: &Compressed, Parameters { polygon, u_slab: slab, v_slab }: Parameters) -> Option<Fill> {
     let face = &piece.faces[0];
     let surface = &face.surface;
-    let Parameters { polygon, u_slab: slab, v_slab } = parameter_polygon(piece, tolerance, limit).or_else(|| domain_polygon(piece, tolerance))?;
     let area = signed_area(&polygon).abs();
     let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
     let v_reach = polygon.iter().fold(0.0_f64, |reach, p| reach.max(p.1.abs()));

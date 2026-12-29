@@ -6,8 +6,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::command_line::without_a_window;
+
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let output = without_a_window(&mut Command::new("git")).arg("-C").arg(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -95,7 +97,7 @@ fn file_commit(repo: &Path, path: &str) -> Option<String> {
 }
 
 fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<Option<String>>> {
-    let mut child = Command::new("git")
+    let mut child = without_a_window(&mut Command::new("git"))
         .arg("-C")
         .arg(repo)
         .args(["cat-file", "--batch-check=%(objectname)"])

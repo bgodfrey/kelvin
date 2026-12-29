@@ -109,6 +109,43 @@ pub fn transform_oval_to_polygon(
     }
     let delta_angle = EdaAngle::from_vector(endp);
     let seg_len = endp.euclidean_norm();
+    if error_loc == ErrorLoc::Inside && radius >= 100 {
+        let mut arc_points = Vec::with_capacity(num_segs as usize);
+        let mut angle = delta / 2.0;
+        while angle < ANGLE_180 {
+            let mut corner = V2::new(0, radius);
+            rotate_point(&mut corner, angle);
+            corner.x = corner.x.wrapping_add(seg_len);
+            arc_points.push(corner);
+            angle += delta;
+        }
+        let upper_len = arc_points.len();
+        let mut angle = delta / 2.0;
+        while angle < ANGLE_180 {
+            let mut corner = V2::new(0, -radius);
+            rotate_point(&mut corner, angle);
+            arc_points.push(corner);
+            angle += delta;
+        }
+        let mut polyshape = ShapePolySet::new();
+        polyshape.new_outline();
+        let chain = polyshape.outline_mut(0);
+        chain.reserve_points((num_segs + 4) as usize);
+        for p in arc_points[..upper_len].iter().rev() {
+            chain.append_xy(p.x, p.y);
+        }
+        chain.append_xy(seg_len, radius);
+        chain.append_xy(0, radius);
+        for p in arc_points[upper_len..].iter().rev() {
+            chain.append_xy(p.x, p.y);
+        }
+        chain.append_xy(0, -radius);
+        chain.append_xy(seg_len, -radius);
+        chain.rotate(-delta_angle, V2::ZERO);
+        chain.move_by(startp);
+        buffer.append_set(&polyshape);
+        return;
+    }
     polyshape.append_xy(seg_len, radius, -1, -1, false);
     let mut angle = delta / 2.0;
     while angle < ANGLE_180 {

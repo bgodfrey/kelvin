@@ -13,6 +13,7 @@ use kelvin_render::model3d::encode_png;
 use kelvin_render::pcb::{DisplayOptions, Palette, ViewOptions, Visibility};
 use serde::Deserialize;
 
+use super::case;
 use super::save::{Delivered, SaveSpec, deliver};
 use super::{Picture, RenderArgs, View, Views, box_mm, gpu};
 use crate::cli::job_from_argv;
@@ -129,6 +130,18 @@ pub(super) fn render_3d(engine: &Engine, args: &RenderArgs, size: u32, save: Opt
     let rendered = [(size, encode_png(&traced.top_down_rgba(), pixels), pixels)];
     let Delivered { pixels: shown, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), pixels, frame)?;
     Ok((Picture { view: View::ThreeD, sheet: None, box_mm: frame, size: [shown.0, shown.1], revision: engine.revision(), drawn: vec![format!("3d: {}", if bottom { "bottom" } else { "top" })], saved }, png))
+}
+
+pub(super) fn render_case(engine: &Engine, args: &RenderArgs, size: u32, save: Option<SaveSpec>, show: bool) -> Result<(Picture, Vec<u8>), AxError> {
+    plain_view(args, "the case view")?;
+    let Some((path, board)) = engine.design().board.as_ref() else { return Err(AxError::no_board()) };
+    let outline = engine.ax().outline();
+    let (png, pixels) = case::with_case(path, None, board, outline.is_some_and(|outline| outline.height() > outline.width()), size)
+        .map_err(|cause| AxError::new(Fault::Refused, None, cause, "build one with kelvin.case.build"))?;
+    let frame = outline.map_or([0.0; 4], |outline| box_mm(outline, 1e6));
+    let rendered = [(size, png, pixels)];
+    let Delivered { pixels: shown, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), pixels, frame)?;
+    Ok((Picture { view: View::Case, sheet: None, box_mm: frame, size: [shown.0, shown.1], revision: engine.revision(), drawn: vec!["case: front, back from below, and open when it has a lid".to_owned()], saved }, png))
 }
 
 pub(super) fn layer_named(board: &Board, name: &str) -> Option<PcbLayerId> {

@@ -54,8 +54,9 @@ fn speed(text: &str, rows: &[Value], errors: &mut Vec<String>) -> Result<(), Str
     Ok(())
 }
 
-const PACKAGES: [&str; 4] = ["Kelvin-windows-x64.exe", "Kelvin-macos-arm64.dmg", "Kelvin-linux-x86_64.tar.xz", "Kelvin-linux-x86_64.AppImage"];
+const PACKAGES: [&str; 5] = ["Kelvin-windows-x64.exe", UPDATER_ZIP, "Kelvin-macos-arm64.dmg", "Kelvin-linux-x86_64.tar.xz", "Kelvin-linux-x86_64.AppImage"];
 const FIRST_IN_0_2_4: &str = "Kelvin-linux-x86_64.AppImage";
+const UPDATER_ZIP: &str = "Kelvin-windows-x64.zip";
 
 fn one_line<'a>(text: &'a str, key: &str) -> Result<&'a str, String> {
     let mut lines = text.lines().filter(|line| line.contains(key));
@@ -83,13 +84,16 @@ pub(crate) fn archive_records<'a>(sizes: &'a str, notes: &str) -> Result<Vec<(&'
     let hashes = hashes.split("\n## ").next().unwrap_or_default();
     let mut records = Vec::new();
     for name in PACKAGES {
+        if name == UPDATER_ZIP && sizes.starts_with("# Kelvin 0.2.8:") {
+            continue;
+        }
         let row = one_line(table, name)?;
         let fields: Vec<_> = row.split('|').map(str::trim).collect();
         let ["", file, count, hash, ""] = fields.as_slice() else { return Err(format!("invalid measurement row: {row}")) };
         if *file != format!("`{name}`") || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(format!("missing or malformed release measurement for {name}: {row}"));
         }
-        if name != FIRST_IN_0_2_4 || earlier.contains(name) {
+        if ![FIRST_IN_0_2_4, UPDATER_ZIP].contains(&name) || earlier.contains(name) {
             let old = one_line(earlier, name)?;
             let digest = old.strip_suffix(&format!("  {name}")).unwrap_or_default();
             if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -137,7 +141,7 @@ fn folder_claim(text: &str, unpacked: u64, notes: bool) -> Result<(), String> {
 }
 
 fn package_claims(sizes: &str, notes: &str, readme: &str) -> Result<(), String> {
-    for (name, count, _) in archive_records(sizes, notes)? {
+    for (name, count, _) in archive_records(sizes, notes)?.into_iter().filter(|(name, ..)| *name != UPDATER_ZIP) {
         let link = Regex::new(&format!(r"\[{}\]\([^)]*\)\*{{0,2}} \(([\d.]+ Mi?B)\)", regex::escape(name))).unwrap();
         let claims: Vec<_> = link.captures_iter(notes).collect();
         let [claim] = claims.as_slice() else { return Err(format!("{name}: expected one download link with a size in the release notes, found {}", claims.len())) };

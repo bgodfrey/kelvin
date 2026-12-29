@@ -54,6 +54,16 @@ pub(crate) fn keeping_still(s: &mut State, change: impl FnOnce(&mut State)) {
     preserve(s, previous);
 }
 
+pub(super) fn follow_the_host(s: &mut State) {
+    if crate::embed::on() && !split::active(s) && matches!(s.ui.view, View::Board | View::Schematic) {
+        let shown = s.canvases[s.ui.view.canvas()].viewport().map(|side| side as f32);
+        let [_, _, width, height] = Frame::of(s, s.ui.window_size).free();
+        if shown[0] > 0.0 && shown != [width, height] {
+            s.ui.window_size = [s.ui.window_size[0] + shown[0] - width, s.ui.window_size[1] + shown[1] - height];
+        }
+    }
+}
+
 pub(super) fn preserve(s: &mut State, previous: Frame) {
     let old = previous.free();
     let new = Frame::of(s, s.ui.window_size).free();

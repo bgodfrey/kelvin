@@ -2,6 +2,7 @@
 // common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp and kicad/local_history_pane.cpp: the state of
 // Kelvin's version control panel and the Git calls behind it.
 
+mod bar;
 pub mod compare;
 mod clash;
 mod panel;
@@ -20,10 +21,13 @@ use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, rep
 use rune::TextEdit;
 use serde_json::{Value, json};
 
+pub use bar::{above_tree, below_tree};
 pub use panel::{branch, view};
 pub use tree_menu::{MenuAction, MenuRow, run_menu, tree_entry};
 
 use crate::shell::State;
+
+const CHECKING: &str = "Checking the remote";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -140,6 +144,7 @@ pub struct Vcs {
     pub amend: bool,
     pub toggled: BTreeMap<String, bool>,
     pub new_branch: TextEdit,
+    pub naming: Option<TextEdit>,
     pub selected_snapshot: Option<String>,
     pub remote_url: TextEdit,
     pub remote_user: TextEdit,
@@ -194,6 +199,7 @@ impl Default for Vcs {
             amend: false,
             toggled: BTreeMap::new(),
             new_branch: TextEdit::new(""),
+            naming: None,
             selected_snapshot: None,
             remote_url: TextEdit::new(""),
             remote_user: TextEdit::new(""),
@@ -472,6 +478,14 @@ fn diverged(upstream: &str, replaceable: Option<&str>) -> Outcome {
     Outcome { ok: false, text, offer: Some(offer), details: None }
 }
 
+fn outcome_of(name: &str, result: &Value) -> Outcome {
+    match name {
+        "vcs.pull" if result["clashes"].is_array() => clash::found(result),
+        "vcs.push" if result["result"] == "non_fast_forward" => diverged(&text(result, "upstream"), result["replaceable"].as_str()),
+        _ => report(name, result),
+    }
+}
+
 impl State {
     fn vcs_project(&self) -> Option<VcsProject> {
         self.engine.as_ref().map(VcsProject::of)
@@ -509,6 +523,10 @@ impl State {
         self.vcs.busy.is_some()
     }
 
+    pub fn vcs_reading(&self) -> bool {
+        self.vcs.job.is_some()
+    }
+
     pub fn vcs_refresh(&mut self) {
         if self.vcs.job.is_none() {
             self.vcs_spawn(None, |_| (None, After::Nothing));
@@ -522,11 +540,7 @@ impl State {
         self.vcs.outcome = None;
         self.vcs_spawn(Some(busy.into()), move |project| match call(project, name, args) {
             Ok(result) => {
-                let outcome = match name {
-                    "vcs.pull" if result["clashes"].is_array() => clash::found(&result),
-                    "vcs.push" if result["result"] == "non_fast_forward" => diverged(&text(&result, "upstream"), result["replaceable"].as_str()),
-                    _ => report(name, &result),
-                };
+                let outcome = outcome_of(name, &result);
                 let after = match (outcome.ok, name) {
                     (true, "vcs.commit" | "vcs.amend") => After::ClearCommit,
                     (true, "vcs.remote") => After::ClearSecrets,
@@ -580,6 +594,8 @@ impl State {
             self.vcs_prepare_remote();
         }
         if done.after == After::Reload {
+            self.vcs.naming = None;
+            self.vcs.new_branch = TextEdit::new(self.vcs.info.as_ref().map(|info| info.branch.clone()).unwrap_or_default());
             crate::shell::workspace::shared::reloading_after_git(self);
             self.reopen();
         }
@@ -598,7 +614,7 @@ impl State {
             return false;
         }
         self.vcs.last_fetch = Instant::now();
-        self.vcs_spawn(Some("Checking the remote".to_owned()), |project| {
+        self.vcs_spawn(Some(CHECKING.to_owned()), |project| {
             let _ = call(project, "vcs.fetch", json!({}));
             (None, After::Nothing)
         });
@@ -778,30 +794,59 @@ impl State {
         }
         self.vcs.open = true;
         self.vcs.section = section;
+        crate::shell::dock::files::reveal(self);
     }
 
     pub fn vcs_toggle(&mut self, section: Section) {
-        let same = self.vcs.open && self.vcs.section == section;
+        let same = self.vcs.open && self.vcs.section == section && !crate::shell::dock::files::hidden(self);
         self.vcs.open = !same;
         self.vcs.section = section;
         if self.vcs.open {
+            crate::shell::dock::files::reveal(self);
             self.vcs_refresh();
         }
     }
 
-    pub fn vcs_commit(&mut self) {
+    fn commit_call(&self) -> Option<(&'static str, Value)> {
         if self.vcs.commit_block().is_some() {
-            return;
+            return None;
         }
         let (name, email) = author_parts(&self.vcs.author.text);
-        let command = if self.vcs.amend { "vcs.amend" } else { "vcs.commit" };
         let mut args = json!({ "paths": self.vcs.selected(), "message": self.vcs.message.text });
         for (key, value) in [("author_name", name), ("author_email", email)] {
             if !value.is_empty() {
                 args[key] = Value::String(value);
             }
         }
-        self.vcs_run(command, args, if self.vcs.amend { "Amending the last commit" } else { "Committing" });
+        Some((if self.vcs.amend { "vcs.amend" } else { "vcs.commit" }, args))
+    }
+
+    pub fn vcs_commit(&mut self) {
+        if let Some((command, args)) = self.commit_call() {
+            self.vcs_run(command, args, if self.vcs.amend { "Amending the last commit" } else { "Committing" });
+        }
+    }
+
+    pub fn vcs_commit_and_push(&mut self) {
+        if self.vcs.job.is_some() {
+            return;
+        }
+        let Some((command, args)) = self.commit_call() else { return };
+        self.vcs.outcome = None;
+        self.vcs_spawn(Some("Committing and pushing".to_owned()), move |project| {
+            let committed = match call(project, command, args) {
+                Ok(result) => report(command, &result),
+                Err(error) => git_failure(&error),
+            };
+            if !committed.ok {
+                return (Some(committed), After::Nothing);
+            }
+            let pushed = match call(project, "vcs.push", json!({})) {
+                Ok(result) => outcome_of("vcs.push", &result),
+                Err(error) => git_failure(&error),
+            };
+            (Some(Outcome { text: format!("{} {}", committed.text, pushed.text), ..pushed }), After::ClearCommit)
+        });
     }
 
     pub fn vcs_set_amend(&mut self, amend: bool) {
@@ -824,18 +869,21 @@ impl State {
     }
 
     pub fn vcs_switch(&mut self, name: String) {
-        let exists = self.vcs.info.as_ref().is_some_and(|info| info.all_branches.iter().any(|branch| branch.name == name));
         let busy = format!("Switching to {name}");
-        if exists {
-            self.vcs_run("vcs.switch", json!({ "name": name }), busy);
+        self.vcs_run("vcs.switch", json!({ "name": name }), busy);
+    }
+
+    pub fn vcs_create_branch(&mut self) {
+        let Some(name) = self.vcs.naming.as_ref().map(|name| name.text.trim().to_owned()) else { return };
+        let refused = self.vcs.info.as_ref().is_none_or(|info| panel::name_problem(&name, info).is_some());
+        if name.is_empty() || refused || self.doc.dirty || self.vcs.job.is_some() {
             return;
         }
         self.vcs.outcome = None;
-        self.vcs.new_branch = TextEdit::new(name.clone());
-        self.vcs_spawn(Some(busy), move |project| {
+        self.vcs_spawn(Some(format!("Creating {name}")), move |project| {
             let result = call(project, "vcs.branch", json!({ "name": name })).and_then(|_| call(project, "vcs.switch", json!({ "name": name })));
             match result {
-                Ok(result) => (Some(report("vcs.switch", &result)), After::Reload),
+                Ok(_) => (Some(Outcome { ok: true, text: format!("Created {name} and switched to it."), offer: None, details: None }), After::Reload),
                 Err(error) => (Some(git_failure(&error)), After::Nothing),
             }
         });

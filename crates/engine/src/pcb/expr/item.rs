@@ -9,7 +9,7 @@ use crate::properties::{Cx, ItemRef};
 use super::super::board::Board;
 use super::super::footprint::Footprint;
 use super::super::item::*;
-use super::super::layer::{Lset, PcbLayerId, B_CU, F_CU, UNDEFINED_LAYER};
+use super::super::layer::{Lset, PcbLayerId, B_CU, B_MASK, F_CU, F_MASK, UNDEFINED_LAYER};
 use super::super::pad::{Pad, PadAttrib};
 use super::super::table::Table;
 use super::super::track::BoardTrack;
@@ -90,127 +90,139 @@ impl ItemId {
     }
 
     pub fn kicad_type(self, board: &Board) -> i32 {
-        match self.view(board) {
-            ItemRef::Footprint(_) => PCB_FOOTPRINT_T,
-            ItemRef::Pad(_) => PCB_PAD_T,
-            ItemRef::PcbShape(_) => PCB_SHAPE_T,
-            ItemRef::PcbText(_) => PCB_TEXT_T,
-            ItemRef::PcbField(_) => PCB_FIELD_T,
-            ItemRef::PcbTextBox(_) => PCB_TEXTBOX_T,
-            ItemRef::PcbTableCell(_) => PCB_TABLECELL_T,
-            ItemRef::PcbTable(_) => PCB_TABLE_T,
-            ItemRef::Track(track) if track.mid.is_some() => PCB_ARC_T,
-            ItemRef::Track(_) => PCB_TRACE_T,
-            ItemRef::Via(_) => PCB_VIA_T,
-            ItemRef::Zone(_) => PCB_ZONE_T,
-            ItemRef::Dimension(dimension) => dimension.kicad_type(),
-            ItemRef::PcbGroup(_) => PCB_GROUP_T,
-            ItemRef::ReferenceImage(_) => PCB_REFERENCE_IMAGE_T,
-            ItemRef::Barcode(_) => PCB_BARCODE_T,
-            ItemRef::Target(_) => PCB_TARGET_T,
-            ItemRef::TuningPattern(_) => PCB_GENERATOR_T,
-            ItemRef::Point(_) => PCB_POINT_T,
-            _ => unreachable!("a board item is not a schematic item"),
+        match self {
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) if track.mid.is_some() => PCB_ARC_T,
+                BoardTrack::Track(_) => PCB_TRACE_T,
+                BoardTrack::Via(_) => PCB_VIA_T,
+            },
+            ItemId::Drawing(i) => board.drawing(i).kicad_type(),
+            ItemId::TableCell { .. } | ItemId::FpTableCell { .. } => PCB_TABLECELL_T,
+            ItemId::Zone(_) | ItemId::FpZone { .. } => PCB_ZONE_T,
+            ItemId::Footprint(_) => PCB_FOOTPRINT_T,
+            ItemId::Field { .. } => PCB_FIELD_T,
+            ItemId::Pad { .. } => PCB_PAD_T,
+            ItemId::FpDrawing { footprint, drawing } => board.footprint(footprint).drawings[drawing as usize].kicad_type(),
+            ItemId::FpPoint { .. } | ItemId::Point(_) => PCB_POINT_T,
+            ItemId::FpGroup { .. } | ItemId::Group(_) => PCB_GROUP_T,
+            ItemId::Generator(_) => PCB_GENERATOR_T,
         }
     }
 
     pub fn layer(self, board: &Board) -> PcbLayerId {
-        match self.view(board) {
-            ItemRef::Footprint(fp) => fp.layer,
-            ItemRef::Pad(pad) => pad_principal_layer(pad),
-            ItemRef::PcbShape(shape) => shape.layer,
-            ItemRef::PcbText(text) => text.layer,
-            ItemRef::PcbField(field) => field.text.layer,
-            ItemRef::PcbTextBox(textbox) => textbox.layer,
-            ItemRef::PcbTableCell(cell) => cell.textbox.layer,
-            ItemRef::PcbTable(table) => table.layer,
-            ItemRef::Track(track) => track.layer,
-            ItemRef::Via(via) => via.padstack.drill.start,
-            ItemRef::Zone(zone) => zone.layers.first(),
-            ItemRef::Dimension(dimension) => dimension.text.layer,
-            ItemRef::PcbGroup(_) => UNDEFINED_LAYER,
-            ItemRef::ReferenceImage(image) => image.layer,
-            ItemRef::Barcode(barcode) => barcode.layer,
-            ItemRef::Target(target) => target.layer,
-            ItemRef::TuningPattern(generator) => generator.layer,
-            ItemRef::Point(point) => point.layer,
-            _ => unreachable!("a board item is not a schematic item"),
+        match self {
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) => track.layer,
+                BoardTrack::Via(via) => via.padstack.drill.start,
+            },
+            ItemId::Drawing(i) => board.drawing(i).layer(),
+            ItemId::TableCell { table, cell } => table_of(&board.drawings, table).cells[cell as usize].textbox.layer,
+            ItemId::Zone(i) => board.zone(i).layers.first(),
+            ItemId::Footprint(i) => board.footprint(i).layer,
+            ItemId::Field { footprint, field } => board.footprint(footprint).fields[field as usize].text.layer,
+            ItemId::Pad { footprint, pad } => pad_principal_layer(&board.footprint(footprint).pads[pad as usize]),
+            ItemId::FpDrawing { footprint, drawing } => board.footprint(footprint).drawings[drawing as usize].layer(),
+            ItemId::FpTableCell { footprint, table, cell } => table_of(&board.footprint(footprint).drawings, table).cells[cell as usize].textbox.layer,
+            ItemId::FpZone { footprint, zone } => board.footprint(footprint).zones[zone as usize].layers.first(),
+            ItemId::FpPoint { footprint, point } => board.footprint(footprint).points[point as usize].layer,
+            ItemId::FpGroup { .. } | ItemId::Group(_) => UNDEFINED_LAYER,
+            ItemId::Generator(i) => board.generators[i as usize].layer,
+            ItemId::Point(i) => board.points[i as usize].layer,
         }
     }
 
     pub fn layer_set(self, board: &Board) -> Lset {
-        match self.view(board) {
-            ItemRef::Pad(pad) => pad.padstack.layer_set,
-            ItemRef::PcbShape(shape) => shape.layer_set(),
-            ItemRef::Track(track) => track.layer_set(),
-            ItemRef::Via(via) => via.board_layer_set(board),
-            ItemRef::Zone(zone) => zone.layers,
-            ItemRef::PcbGroup(group) => members_layer_set(board, &group.members),
-            ItemRef::TuningPattern(generator) => {
+        match self {
+            ItemId::Pad { footprint, pad } => board.footprint(footprint).pads[pad as usize].padstack.layer_set,
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) => track.layer_set(),
+                BoardTrack::Via(via) => via.board_layer_set(board),
+            },
+            ItemId::Drawing(i) => match board.drawing(i) {
+                Drawing::Shape(shape) => shape.layer_set(),
+                drawing => single_layer(drawing.layer()),
+            },
+            ItemId::FpDrawing { footprint, drawing } => match &board.footprint(footprint).drawings[drawing as usize] {
+                Drawing::Shape(shape) => shape.layer_set(),
+                drawing => single_layer(drawing.layer()),
+            },
+            ItemId::Zone(i) => board.zone(i).layers,
+            ItemId::FpZone { footprint, zone } => board.footprint(footprint).zones[zone as usize].layers,
+            ItemId::Group(i) => members_layer_set(board, &board.groups[i as usize].members),
+            ItemId::FpGroup { footprint, group } => members_layer_set(board, &board.footprint(footprint).groups[group as usize].members),
+            ItemId::Generator(i) => {
+                let generator = &board.generators[i as usize];
                 members_layer_set(board, &generator.members).or(Lset::of(&[generator.layer]))
             }
-            _ => {
-                let layer = self.layer(board);
-                if layer == UNDEFINED_LAYER { Lset::EMPTY } else { Lset::of(&[layer]) }
-            }
+            _ => single_layer(self.layer(board)),
         }
     }
 
     pub fn is_on_layer(self, board: &Board, layer: PcbLayerId) -> bool {
-        match self.view(board) {
-            ItemRef::Pad(pad) => pad.is_on_layer(layer),
-            ItemRef::PcbShape(shape) => {
-                layer == shape.layer
-                    || (shape.has_solder_mask
-                        && ((layer == super::super::layer::F_MASK && shape.layer == F_CU)
-                            || (layer == super::super::layer::B_MASK && shape.layer == super::super::layer::B_CU)))
-            }
-            ItemRef::Track(track) => track.is_on_layer(layer),
-            ItemRef::Via(via) => via.is_on_layer(layer, board),
-            ItemRef::Zone(zone) => zone.layers.contains(layer),
-            ItemRef::Footprint(_) => {
-                let ItemId::Footprint(index) = self else { unreachable!() };
-                footprint_children(board.footprint(index), index)
-                    .into_iter()
-                    .any(|child| child.is_on_layer(board, layer))
-            }
-            ItemRef::PcbGroup(group) => members_on_layer(board, &group.members, layer),
-            ItemRef::TuningPattern(generator) => members_on_layer(board, &generator.members, layer),
+        match self {
+            ItemId::Pad { footprint, pad } => board.footprint(footprint).pads[pad as usize].is_on_layer(layer),
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) => track.is_on_layer(layer),
+                BoardTrack::Via(via) => via.is_on_layer(layer, board),
+            },
+            ItemId::Drawing(i) => match board.drawing(i) {
+                Drawing::Shape(shape) => shape_on_layer(shape, layer),
+                drawing => drawing.layer() == layer,
+            },
+            ItemId::FpDrawing { footprint, drawing } => match &board.footprint(footprint).drawings[drawing as usize] {
+                Drawing::Shape(shape) => shape_on_layer(shape, layer),
+                drawing => drawing.layer() == layer,
+            },
+            ItemId::Zone(i) => board.zone(i).layers.contains(layer),
+            ItemId::FpZone { footprint, zone } => board.footprint(footprint).zones[zone as usize].layers.contains(layer),
+            ItemId::Footprint(index) => footprint_children(board.footprint(index), index).into_iter().any(|child| child.is_on_layer(board, layer)),
+            ItemId::Group(i) => members_on_layer(board, &board.groups[i as usize].members, layer),
+            ItemId::FpGroup { footprint, group } => members_on_layer(board, &board.footprint(footprint).groups[group as usize].members, layer),
+            ItemId::Generator(i) => members_on_layer(board, &board.generators[i as usize].members, layer),
             _ => self.layer(board) == layer,
         }
     }
 
     pub fn uuid(self, board: &Board) -> Kiid {
-        match self.view(board) {
-            ItemRef::Footprint(fp) => fp.uuid,
-            ItemRef::Pad(pad) => pad.uuid,
-            ItemRef::PcbShape(shape) => shape.uuid,
-            ItemRef::PcbText(text) => text.uuid,
-            ItemRef::PcbField(field) => field.text.uuid,
-            ItemRef::PcbTextBox(textbox) => textbox.uuid,
-            ItemRef::PcbTableCell(cell) => cell.textbox.uuid,
-            ItemRef::PcbTable(table) => table.uuid,
-            ItemRef::Track(track) => track.uuid,
-            ItemRef::Via(via) => via.uuid,
-            ItemRef::Zone(zone) => zone.uuid,
-            ItemRef::Dimension(dimension) => dimension.text.uuid,
-            ItemRef::PcbGroup(group) => group.uuid,
-            ItemRef::ReferenceImage(image) => image.uuid,
-            ItemRef::Barcode(barcode) => barcode.uuid,
-            ItemRef::Target(target) => target.uuid,
-            ItemRef::TuningPattern(generator) => generator.uuid,
-            ItemRef::Point(point) => point.uuid,
-            _ => unreachable!("a board item is not a schematic item"),
+        match self {
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) => track.uuid,
+                BoardTrack::Via(via) => via.uuid,
+            },
+            ItemId::Drawing(i) => board.drawing(i).uuid(),
+            ItemId::TableCell { table, cell } => table_of(&board.drawings, table).cells[cell as usize].textbox.uuid,
+            ItemId::Zone(i) => board.zone(i).uuid,
+            ItemId::Footprint(i) => board.footprint(i).uuid,
+            ItemId::Field { footprint, field } => board.footprint(footprint).fields[field as usize].text.uuid,
+            ItemId::Pad { footprint, pad } => board.footprint(footprint).pads[pad as usize].uuid,
+            ItemId::FpDrawing { footprint, drawing } => board.footprint(footprint).drawings[drawing as usize].uuid(),
+            ItemId::FpTableCell { footprint, table, cell } => table_of(&board.footprint(footprint).drawings, table).cells[cell as usize].textbox.uuid,
+            ItemId::FpZone { footprint, zone } => board.footprint(footprint).zones[zone as usize].uuid,
+            ItemId::FpPoint { footprint, point } => board.footprint(footprint).points[point as usize].uuid,
+            ItemId::FpGroup { footprint, group } => board.footprint(footprint).groups[group as usize].uuid,
+            ItemId::Group(i) => board.groups[i as usize].uuid,
+            ItemId::Generator(i) => board.generators[i as usize].uuid,
+            ItemId::Point(i) => board.points[i as usize].uuid,
         }
     }
 
     pub fn net(self, board: &Board) -> Option<i32> {
-        match self.view(board) {
-            ItemRef::Pad(pad) => Some(pad.net),
-            ItemRef::PcbShape(shape) => Some(shape.net),
-            ItemRef::Track(track) => Some(track.net),
-            ItemRef::Via(via) => Some(via.net),
-            ItemRef::Zone(zone) => Some(zone.net),
+        match self {
+            ItemId::Pad { footprint, pad } => Some(board.footprint(footprint).pads[pad as usize].net),
+            ItemId::Drawing(i) => match board.drawing(i) {
+                Drawing::Shape(shape) => Some(shape.net),
+                _ => None,
+            },
+            ItemId::FpDrawing { footprint, drawing } => match &board.footprint(footprint).drawings[drawing as usize] {
+                Drawing::Shape(shape) => Some(shape.net),
+                _ => None,
+            },
+            ItemId::Track(i) => match board.track(i) {
+                BoardTrack::Track(track) => Some(track.net),
+                BoardTrack::Via(via) => Some(via.net),
+            },
+            ItemId::Zone(i) => Some(board.zone(i).net),
+            ItemId::FpZone { footprint, zone } => Some(board.footprint(footprint).zones[zone as usize].net),
             _ => None,
         }
     }
@@ -239,6 +251,14 @@ impl ItemId {
         }
         board.generators.iter().position(|g| g.members.contains(&uuid)).map(|g| ItemId::Generator(g as u32))
     }
+}
+
+fn single_layer(layer: PcbLayerId) -> Lset {
+    if layer == UNDEFINED_LAYER { Lset::EMPTY } else { Lset::of(&[layer]) }
+}
+
+fn shape_on_layer(shape: &super::super::shape::Shape, layer: PcbLayerId) -> bool {
+    layer == shape.layer || (shape.has_solder_mask && ((layer == F_MASK && shape.layer == F_CU) || (layer == B_MASK && shape.layer == B_CU)))
 }
 
 pub(crate) fn pad_principal_layer(pad: &Pad) -> PcbLayerId {

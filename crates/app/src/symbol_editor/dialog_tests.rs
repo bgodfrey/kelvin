@@ -139,5 +139,84 @@ fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes
     s.run(Action::Properties);
     let draft = s.palette.form.as_ref().unwrap().alternates.as_ref().unwrap();
     assert_eq!(draft.rows.len(), 1, "the dialog lists the alternate that the pin has");
+    s.palette.form = None;
+    the_panel_writes_one_property_of_the_selected_item(&mut s, pin.uuid);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_engine::kiid::Kiid) {
+    use super::item::{ItemChoice, ItemText, PanelPick};
+    use crate::shell::model::Units;
+    use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
+    let items = |s: &State| s.symbol_view("pic_programmer", "24C16").unwrap().items;
+    let pin = |s: &State| -> Pin { items(s).into_iter().find_map(|item| match item { LibItem::Pin(pin) if pin.uuid == id => Some(pin), _ => None }).unwrap() };
+    let shape = |s: &State| items(s).into_iter().find_map(|item| match item { LibItem::Shape(shape) => Some(shape), _ => None }).unwrap();
+    let (before, drawn) = (pin(s), shape(s));
+    let begin = |s: &mut State, id, property, text: &str| {
+        s.begin_symbol_item_edit(id, property, &mut rune::Tx::default());
+        s.symbol_editor.field_text = rune::TextEdit::new(text);
+    };
+
+    s.doc.cursor.units = Units::Mm;
+    begin(s, id, ItemText::PinX, "12.7");
+    s.set_selection([drawn.uuid].into_iter().collect());
+    s.doc.cursor.units = Units::Inch;
+    assert!(s.commit_symbol_field());
+    assert_eq!(pin(s), Pin { position: kelvin_engine::geom::V2::new(127_000, before.position.y), ..before.clone() }, "the text goes to the pin it was typed for, in the units it was typed in, and changes nothing else");
+
+    s.doc.cursor.units = Units::Mm;
+    begin(s, id, ItemText::PinNameSize, "abc");
+    s.set_selection([drawn.uuid].into_iter().collect());
+    s.open_library_symbol("pic_programmer:7805".into(), true);
+    assert_eq!((s.symbol_editor.open.as_deref(), s.shown_selection()), (Some("pic_programmer:24C16"), vec![id]), "refused text brings its pin back into view");
+    assert_eq!(s.symbol_editor.field_text.text, "abc", "and is kept until it is corrected");
+    s.symbol_editor.field_text = rune::TextEdit::new("2");
+    assert!(s.commit_symbol_field());
+    s.begin_symbol_field_edit("Reference", &mut rune::Tx::default());
+    s.symbol_editor.field_text = rune::TextEdit::new("123");
+    s.set_selection([id].into_iter().collect());
+    assert!(!s.commit_symbol_field() && s.shown_selection().is_empty(), "refused text of a field brings the fields back into view");
+    s.symbol_editor.edit = None;
+    s.panel_pick(PanelPick::Item(id, ItemChoice::PinType, "output"));
+    let after = pin(s);
+    assert_eq!((after.name_text_size, kelvin_engine::sch::pin_type_token(after.kind), after.alternates.len()), (20_000, "output", 1), "a choice keeps the alternates");
+
+    begin(s, drawn.uuid, ItemText::LineWidth, "0.5");
+    assert!(s.commit_symbol_field());
+    s.panel_pick(PanelPick::Item(drawn.uuid, ItemChoice::LineStyle, "dash"));
+    let after = shape(s);
+    assert_eq!((after.stroke.width, after.stroke.style.token(), after.fill == drawn.fill), (5_000, "dash", true));
+
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    let inherited = s.symbol_editor.pin_rows[0].id;
+    s.begin_symbol_item_edit(inherited, ItemText::PinName, &mut rune::Tx::default());
+    assert!(s.symbol_editor.edit.is_none(), "the drawing of a derived symbol is its parent's, so the panel takes no text for it");
+
+    let field = super::parts::field_id("Value");
+    let held = |s: &State| s.symbol_view("pic_programmer", "DERIVED").unwrap().ordered_fields()[1].clone();
+    let before = held(s);
+    begin(s, field, ItemText::TextX, "5.08");
+    assert!(s.commit_symbol_field());
+    s.panel_pick(PanelPick::Item(field, ItemChoice::TextOrientation, "vertical"));
+    let after = held(s);
+    assert_eq!((after.text.pos, after.text.angle, &after.text.text, after.text.size), (kelvin_engine::geom::V2::new(50_800, before.text.pos.y), 90.0, &before.text.text, before.text.size), "a derived symbol has fields of its own, and each change leaves the rest");
+
+    let target = |name: &str| serde_json::json!({ "library": "pic_programmer", "symbol": name });
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DUAL" })).unwrap();
+    let mut args = target("DUAL");
+    args["unit_count"] = 2.into();
+    s.apply_symbol_call("lib_symbol.set_properties", args).unwrap();
+    s.open_library_symbol("pic_programmer:DUAL".into(), true);
+    assert!(s.symbol_call("lib_pin.add", serde_json::json!({ "number": "1", "at": [0, 0], "unit": 1 })));
+    let pins = |s: &State| s.symbol_view("pic_programmer", "DUAL").unwrap().items.iter().filter(|item| matches!(item, LibItem::Pin(_))).count();
+    let moved = s.symbol_editor.pin_rows[0].id;
+    assert_eq!(pins(s), 2, "the other unit has a matching pin");
+    s.panel_pick(PanelPick::ItemUnit(moved, 0));
+    assert!(pins(s) == 1 && s.ui.toasts.iter().any(|toast| toast.detail.contains("1 matching pin")), "a pin made common takes the place of the matching one, and the panel says so");
+    s.panel_pick(PanelPick::ItemUnit(moved, 2));
+    assert_eq!((s.symbol_editor.unit, s.shown_selection()), (2, vec![moved]), "an item that is moved to another unit stays in view");
+    begin(s, moved, ItemText::PinLength, "abc");
+    s.panel_pick(PanelPick::Unit(1));
+    assert_eq!(s.symbol_editor.unit, 2, "refused text keeps its unit in view");
 }

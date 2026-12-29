@@ -6,7 +6,7 @@ fn action_row(s: &State, action: Action, running: Option<Action>) -> Row {
     Row::Item { label: s.action_name(action), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), disabled: reason_for_action(s, action), checked: running.map(|on| on == action) }
 }
 
-pub(super) fn open(s: &mut State, anchor: &'static str, mut rows: Vec<Row>) {
+pub(in crate::shell) fn open(s: &mut State, anchor: &'static str, mut rows: Vec<Row>) {
     if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor)) {
         s.palette.menu = None;
         return;

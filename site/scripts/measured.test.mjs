@@ -104,6 +104,16 @@ test('contract: a run that disproves a speed, memory or token claim publishes no
   heavier.rows.find((r) => r.job === 'pcb drc' && r.board === JETSON).kelvin.peak_bytes = 500 * MIB;
   assert.throws(() => derive({ scoreboard: heavier, inputs: inputs(), published, ops }), /less memory on pcb drc/);
 
+  for (const mib of [500, 400, 399]) {
+    const medianRun = run();
+    for (const row of medianRun.rows) {
+      if (row.kind !== 'process' || row.ratio === null || row.board === JETSON) continue;
+      row.kelvin.peak_bytes = mib * MIB;
+      row.memory_ratio = row.kelvin.peak_bytes / row.kicad.peak_bytes;
+    }
+    assert.throws(() => derive({ scoreboard: medianRun, inputs: inputs(), published, ops }), /median peak memory saving/);
+  }
+
   const tied = inputs();
   tied.agent_tokens.kelvin = tied.agent_tokens.kicad;
   assert.throws(() => derive({ scoreboard: run(), inputs: tied, published, ops }), /fewer tokens/);

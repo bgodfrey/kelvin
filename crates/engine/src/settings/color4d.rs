@@ -154,24 +154,58 @@ pub struct WxColour {
     pub alpha: u8,
 }
 
+const fn css_channel(value: i32) -> f64 {
+    let clamped = if value < 0 { 0 } else if value > 255 { 255 } else { value };
+    clamped as f64 / 255.0
+}
+
+const fn clamp_alpha(alpha: f64) -> f64 {
+    if alpha < 0.0 {
+        0.0
+    } else if alpha > 1.0 {
+        1.0
+    } else {
+        alpha
+    }
+}
+
+const fn eda_color_rgb(color: EdaColor) -> Option<(f64, f64, f64)> {
+    let value = color as i32;
+    if value <= EdaColor::UnspecifiedColor as i32 || value >= NBCOLORS {
+        return None;
+    }
+    let mut index = 0;
+    while index < COLOR_REFS.len() {
+        let entry = &COLOR_REFS[index];
+        if entry.numcolor == value {
+            return Some((entry.red as f64 / 255.0, entry.green as f64 / 255.0, entry.blue as f64 / 255.0));
+        }
+        index += 1;
+    }
+    None
+}
+
 impl Color4d {
     pub const UNSPECIFIED: Color4d = Color4d { r: 0.0, g: 0.0, b: 0.0, a: 0.0, m_text: None };
     pub const WHITE: Color4d = Color4d { r: 1.0, g: 1.0, b: 1.0, a: 1.0, m_text: None };
     pub const BLACK: Color4d = Color4d { r: 0.0, g: 0.0, b: 0.0, a: 1.0, m_text: None };
     pub const CLEAR: Color4d = Color4d { r: 1.0, g: 0.0, b: 1.0, a: 0.0, m_text: None };
 
-    pub fn new(r: f64, g: f64, b: f64, a: f64) -> Color4d {
+    pub const fn new(r: f64, g: f64, b: f64, a: f64) -> Color4d {
         Color4d { r, g, b, a, m_text: None }
     }
 
-    pub fn from_eda_color(color: EdaColor) -> Color4d {
-        let value = color as i32;
-        if value <= EdaColor::UnspecifiedColor as i32 || value >= NBCOLORS {
-            return Color4d::UNSPECIFIED;
-        }
-        match COLOR_REFS.iter().find(|entry| entry.numcolor == value) {
-            Some(entry) => Color4d::new(f64::from(entry.red) / 255.0, f64::from(entry.green) / 255.0, f64::from(entry.blue) / 255.0, 1.0),
+    pub const fn from_eda_color(color: EdaColor) -> Color4d {
+        match eda_color_rgb(color) {
+            Some((r, g, b)) => Color4d::new(r, g, b, 1.0),
             None => Color4d::UNSPECIFIED,
+        }
+    }
+
+    pub const fn from_eda_color_with_alpha(color: EdaColor, alpha: f64) -> Color4d {
+        match eda_color_rgb(color) {
+            Some((r, g, b)) => Color4d::new(r, g, b, alpha),
+            None => Color4d::new(0.0, 0.0, 0.0, alpha),
         }
     }
 
@@ -187,19 +221,8 @@ impl Color4d {
         color
     }
 
-    pub fn from_css_rgba(&mut self, red: i32, green: i32, blue: i32, alpha: f64) -> &mut Color4d {
-        self.r = f64::from(red.clamp(0, 255)) / 255.0;
-        self.g = f64::from(green.clamp(0, 255)) / 255.0;
-        self.b = f64::from(blue.clamp(0, 255)) / 255.0;
-        self.a = alpha.clamp(0.0, 1.0);
-        self.m_text = None;
-        self
-    }
-
-    pub fn css_rgba(red: i32, green: i32, blue: i32, alpha: f64) -> Color4d {
-        let mut color = Color4d::default();
-        color.from_css_rgba(red, green, blue, alpha);
-        color
+    pub const fn css_rgba(red: i32, green: i32, blue: i32, alpha: f64) -> Color4d {
+        Color4d { r: css_channel(red), g: css_channel(green), b: css_channel(blue), a: clamp_alpha(alpha), m_text: None }
     }
 
     pub fn set_from_wx_string(&mut self, text: &str) -> bool {
@@ -359,7 +382,7 @@ impl Color4d {
         )
     }
 
-    pub fn with_alpha(&self, alpha: f64) -> Color4d {
+    pub const fn with_alpha(&self, alpha: f64) -> Color4d {
         Color4d::new(self.r, self.g, self.b, alpha)
     }
 

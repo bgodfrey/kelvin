@@ -189,10 +189,13 @@ fn path(pixel: vec2u) -> Pixel {
             let tri = triangles[hit.index];
             let local_ray = (objects[hit.object].inv * vec4f(d, 0.0)).xyz;
             let entering = dot(local_ray, cross(tri.b - tri.a, tri.c - tri.a)) < 0.0;
-            let transmitted = refract(d, m.n, select(1.5, 1.0 / 1.5, entering));
-            let reflectance = fresnel(vec3f(0.04), abs(dot(d, m.n))).x;
+            let frost = unpack4x8unorm(tri.material).z;
+            var facing = m.n;
+            if frost > 0.3 { facing = normalize(m.n + frost * (vec3f(rand(), rand(), rand()) * 2.0 - 1.0)); }
+            let transmitted = refract(d, facing, select(1.5, 1.0 / 1.5, entering));
+            let reflectance = fresnel(vec3f(0.04), abs(dot(d, facing))).x;
             if dot(transmitted, m.geometric) >= 0.0 || rand() < reflectance {
-                d = reflect(d, m.n);
+                d = reflect(d, facing);
             } else {
                 let tint = unpack4x8unorm(tri.color);
                 let dyed = unpack4x8unorm(tri.material).w > 0.5;

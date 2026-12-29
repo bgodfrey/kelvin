@@ -187,8 +187,7 @@ impl BrdItemsPlotter<'_> {
             Drawing::Dimension(dim) => Some((&dim.text, None)),
             _ => None,
         });
-        let texts: Vec<(&Text, Option<&Field>)> = fields.chain(graphics).collect();
-        for (text, field) in texts {
+        for (text, field) in fields.chain(graphics) {
             let text_layer = text.layer;
             let mut strikeout = false;
             if text_layer == EDGE_CUTS || text_layer.0 >= PCB_LAYER_ID_COUNT {

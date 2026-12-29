@@ -83,7 +83,10 @@ pub fn update_font_files<'a>(fonts: impl Iterator<Item = (&'a str, &'a str, &'a 
 
 pub fn register_font_files<'a>(fonts: impl Iterator<Item = (&'a str, &'a str, &'a str)>) {
     let Some(cache_directory) = user_cache_path() else { return };
-    add_font_files(&update_font_files(fonts, &cache_directory));
+    let files = update_font_files(fonts, &cache_directory);
+    if !files.is_empty() {
+        add_font_files(&files);
+    }
 }
 
 fn base64_encode(data: &[u8]) -> String {

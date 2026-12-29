@@ -250,7 +250,7 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if crate::richio::write_text(out_path.as_ref(), write_gencad(&mut board, &connectivity, &job.filename, &options).as_bytes()).is_err() {
+    if crate::richio::write_text_output(out_path.as_ref(), write_gencad(&mut board, &connectivity, &job.filename, &options).as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
     }
@@ -272,7 +272,7 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
 
 fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> std::io::Result<()> {
     use std::io::Write;
-    crate::atomic_file::write_with(path, |file| {
+    crate::atomic_file::write_output_with(path, |file| {
         let mut result = Ok(());
         produce(&mut |chunk| {
             if result.is_ok() {
@@ -316,7 +316,7 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink))
             .map_err(|error| error.to_string())
-            .and_then(|bytes| crate::atomic_file::write(&out_path, &bytes).map_err(|error| error.to_string()))
+            .and_then(|bytes| crate::atomic_file::write_output(&out_path, &bytes).map_err(|error| error.to_string()))
     } else {
         write_chunks(&out_path, |sink| xml.save_chunks(sink)).map_err(|error| error.to_string())
     };
@@ -360,12 +360,12 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     let written = match job.compression_mode {
         OdbCompression::None => entries.iter().all(|(path, data)| match data {
             None => fs::create_dir_all(out_path.join(path)).is_ok(),
-            Some(data) => crate::atomic_file::write(&out_path.join(path), data).is_ok(),
+            Some(data) => crate::atomic_file::write_output(&out_path.join(path), data).is_ok(),
         }),
         OdbCompression::Zip => {
             let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
             match archive::zip(&list, &now) {
-                Ok(bytes) => crate::atomic_file::write(&out_path, &bytes).is_ok(),
+                Ok(bytes) => crate::atomic_file::write_output(&out_path, &bytes).is_ok(),
                 Err(error) => {
                     reporter.report(format!("{error}\n"), Severity::Error);
                     false
@@ -376,7 +376,7 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
             let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();
             let list: Vec<(&str, &[u8])> = names.iter().zip(&entries).map(|(name, (_, data))| (name.as_str(), data.unwrap_or_default())).collect();
             let mtime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-            crate::atomic_file::write(&out_path, &archive::tgz(&list, mtime)).is_ok()
+            crate::atomic_file::write_output(&out_path, &archive::tgz(&list, mtime)).is_ok()
         }
     };
     if !written {
@@ -428,7 +428,7 @@ fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if crate::richio::write_text(&out_path, report.as_bytes()).is_err() {
+    if crate::richio::write_text_output(&out_path, report.as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", native(&out_path)), Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
@@ -482,7 +482,7 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             job.negate_bottom_x,
         );
         exporter.set_variant(&job.variant);
-        crate::richio::write_text(path, exporter.gen_position_data().as_bytes()).is_ok()
+        crate::richio::write_text_output(path, exporter.gen_position_data().as_bytes()).is_ok()
     };
     if job.side == PosSide::Both && !job.single_file {
         for (front, back, label) in [(true, false, "front"), (false, true, "back")] {

@@ -54,6 +54,12 @@ pub struct PartMaterial {
     pub transparent: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Made {
+    pub surface: PartMaterial,
+    pub brushed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct MeshPart {
     pub first_index: u32,
@@ -67,6 +73,7 @@ pub struct StudioMesh {
     pub parts: Vec<MeshPart>,
     pub bbox_min: [f32; 3],
     pub bbox_max: [f32; 3],
+    pub made: Option<Made>,
 }
 
 #[derive(Debug, Clone)]
@@ -316,7 +323,15 @@ impl StudioScene {
                 MeshPart { first_index: part.render_idx_buffer_offset, index_count: part.render_idx_count, material }
             })
             .collect();
-        self.meshes.push(StudioMesh { first_index, parts, bbox_min: model.model_bbox.min, bbox_max: model.model_bbox.max });
+        self.meshes.push(StudioMesh { first_index, parts, bbox_min: model.model_bbox.min, bbox_max: model.model_bbox.max, made: None });
+    }
+
+    pub fn finish_mesh(&mut self, key: &str, made: Made) {
+        let Some(mesh) = self.mesh_of.get(key).map(|&index| &mut self.meshes[index]) else { return };
+        mesh.made = Some(made);
+        for part in &mut mesh.parts {
+            part.material = made.surface;
+        }
     }
 
     pub(crate) fn hero_pins(&self, index: usize) -> usize {

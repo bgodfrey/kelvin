@@ -12,6 +12,8 @@ use super::compare::{Draft, End, Mode, Tab};
 use crate::shell::{State, View};
 use kelvin_engine::vcs::diff::Status;
 
+const AUTHOR: (&str, &str) = ("Ada Lovelace", "ada@example.com");
+
 fn prepare(s: &mut State, name: &str, args: Value) {
     if let Some(project) = s.engine.as_ref().map(VcsProject::of)
         && let Err(error) = vcs_call(Some(&project), name, &args)
@@ -23,7 +25,19 @@ fn prepare(s: &mut State, name: &str, args: Value) {
 
 fn open(s: &mut State, section: Section) {
     prepare(s, "vcs.history_snapshot", json!({ "title": "Manual snapshot" }));
+    if let Some(info) = s.vcs.info.as_mut() {
+        info.author_name = AUTHOR.0.to_owned();
+        info.author_email = AUTHOR.1.to_owned();
+        if !info.remote_url.is_empty() {
+            info.remote_url = "https://example.com/team/programmer-board.git".to_owned();
+            info.connection = "https".to_owned();
+            info.remote_user = "ada".to_owned();
+        }
+    }
+    s.vcs.author = TextEdit::new(format!("{} <{}>", AUTHOR.0, AUTHOR.1));
     s.vcs_open_section(section);
+    s.vcs.pref_name = TextEdit::new(AUTHOR.0);
+    s.vcs.pref_email = TextEdit::new(AUTHOR.1);
 }
 
 pub fn changes(s: &mut State) {
@@ -65,6 +79,11 @@ pub fn branches_chosen(s: &mut State) {
     if let Some(name) = other {
         s.vcs.new_branch = TextEdit::new(name);
     }
+}
+
+pub fn branch_new(s: &mut State) {
+    open(s, Section::Branches);
+    s.vcs.naming = Some(TextEdit::new("rev-c"));
 }
 
 pub fn history_selected(s: &mut State) {
@@ -259,8 +278,6 @@ pub fn repository_add_problem(s: &mut State) {
 pub fn preferences_own_author(s: &mut State) {
     open(s, Section::Preferences);
     s.vcs.prefs.use_default_author = false;
-    s.vcs.pref_name = TextEdit::new("Ada Lovelace");
-    s.vcs.pref_email = TextEdit::new("ada@example.com");
 }
 
 pub fn preferences_bad_interval(s: &mut State) {

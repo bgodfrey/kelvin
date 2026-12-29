@@ -399,7 +399,7 @@ enum Access {
 }
 
 const PROJECT_READS: [&str; 4] = ["project.templates", "project.recent", "project.tree", "project.rescue_candidates"];
-const SCRIPT_WRITES: [&str; 29] = ["kelvin.rename", "kelvin.board.tune", "kelvin.variants", "kelvin.wiring", "kelvin.spacing", "kelvin.board.autoroute", "kelvin.board.reroute", "kelvin.converge", "kelvin.layout.place_group", "kelvin.layout.decouple", "kelvin.board.holes", "kelvin.board.text", "kelvin.layout.arrange", "kelvin.patch", "kelvin.blender.open", "kelvin.tryCopper", "kelvin.tryLabels", "kelvin.board.pour", "kelvin.lib.create", "kelvin.setup", "kelvin.apply", "kelvin.build", "kelvin.attempt", "kelvin.export", "kelvin.panel.write", "kelvin.parts.import", "kelvin.parts.create", "kelvin.board.setOutline", "kelvin.shape"];
+const SCRIPT_WRITES: [&str; 30] = ["kelvin.case.build", "kelvin.rename", "kelvin.board.tune", "kelvin.variants", "kelvin.wiring", "kelvin.spacing", "kelvin.board.autoroute", "kelvin.board.reroute", "kelvin.converge", "kelvin.layout.place_group", "kelvin.layout.decouple", "kelvin.board.holes", "kelvin.board.text", "kelvin.layout.arrange", "kelvin.patch", "kelvin.blender.open", "kelvin.tryCopper", "kelvin.tryLabels", "kelvin.board.pour", "kelvin.lib.create", "kelvin.setup", "kelvin.apply", "kelvin.build", "kelvin.attempt", "kelvin.export", "kelvin.panel.write", "kelvin.parts.import", "kelvin.parts.create", "kelvin.board.setOutline", "kelvin.shape"];
 
 fn access(name: &str) -> Option<Access> {
     let under = |group: &str| name.strip_prefix(group).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));

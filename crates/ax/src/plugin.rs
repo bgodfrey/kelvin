@@ -112,7 +112,7 @@ pub fn test(runner: &Runner, plugin: &Plugin, board: &Path, params: &Map<String,
 fn python_scan(argument: &[&std::ffi::OsStr], input: &[&str]) -> Result<Vec<u8>, String> {
     let mut command = Command::new(kelvin_plugins::python_program());
     kelvin_engine::offline::tell_child(&mut command);
-    let mut child = command
+    let mut child = kelvin_engine::command_line::without_a_window(&mut command)
         .args(["-I", "-B", "-c", SCAN])
         .args(argument)
         .stdin(Stdio::piped())

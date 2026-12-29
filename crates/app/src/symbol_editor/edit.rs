@@ -17,13 +17,18 @@ impl State {
         editor.units > 1 && !editor.units_locked && editor.synced_pins.unwrap_or(editor.parent.is_empty())
     }
 
-    pub fn symbol_call(&mut self, command: &str, mut args: Value) -> bool {
-        let Some((library, symbol)) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned())) else { return false };
+    pub(super) fn symbol_args(&self, command: &str, mut args: Value) -> Option<Value> {
+        let (library, symbol) = self.symbol_editor.open.as_deref()?.split_once(':')?;
         args["library"] = json!(library);
         args["symbol"] = json!(symbol);
         if self.symbol_editor.synced_pins.is_some() && matches!(command, "lib_pin.add" | "lib_pin.set" | "lib_pin.repeat" | "lib_item.delete") {
             args["synchronized"] = json!(self.synced_pins_on());
         }
+        Some(args)
+    }
+
+    pub fn symbol_call(&mut self, command: &str, args: Value) -> bool {
+        let Some(args) = self.symbol_args(command, args) else { return false };
         match self.apply_symbol_call(command, args) {
             Ok(()) => true,
             Err(reason) => {
@@ -49,7 +54,9 @@ impl State {
         if items.is_empty() && fields.is_empty() {
             return None;
         }
-        extra["ids"] = json!(items);
+        if !items.is_empty() {
+            extra["ids"] = json!(items);
+        }
         extra["fields"] = json!(fields);
         Some(extra)
     }

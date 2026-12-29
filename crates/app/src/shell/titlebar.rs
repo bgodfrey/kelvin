@@ -77,7 +77,7 @@ fn dock_toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, sid
 fn hidden_reason(s: &State, side: super::dock::Side, width: f32, none: &'static str) -> Option<&'static str> {
     if !super::dock::has_content(s, side) {
         Some(none)
-    } else if super::dock::stored_open(s, side) && width <= 0.0 {
+    } else if super::dock::stored_open(s, side) && width <= 0.0 && !(side == super::dock::Side::Left && super::dock::properties::can_give_way(s)) {
         Some("Hidden while the window is this narrow")
     } else {
         None

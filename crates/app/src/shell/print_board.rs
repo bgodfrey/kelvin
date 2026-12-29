@@ -115,7 +115,7 @@ fn send_to_printer(pdf: &Path, printer: &str, output_file: &str) -> Result<(), S
         command.arg(pdf);
         command
     };
-    let result = command.output();
+    let result = kelvin_engine::command_line::without_a_window(&mut command).output();
     if cfg!(target_os = "windows") {
         let _ = std::fs::remove_file(pdf.with_extension("print.ps1"));
     }

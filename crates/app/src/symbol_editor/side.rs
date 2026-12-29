@@ -2,39 +2,16 @@
 // eeschema/lib_symbol.cpp (GetUnitDisplayName, GetBodyStyleDescription) and the field grid of
 // eeschema/dialogs/dialog_lib_symbol_properties.cpp: the open symbol with its fields, properties and pins.
 
-use rune::{Color, Cursor, El, GrowthSpec, Key, col, edit_access, el, icon, row, text, text_input};
-use rune_kit::glyphs;
+use rune::{Color, Cursor, El, GrowthSpec, Key, col, edit_access, el, row, text, text_input};
 
-use super::{FILTER, FieldRow, PinRow, field_key};
+use super::{FieldRow, PinRow, field_key};
 use crate::shell::chrome::{Cut, face, keycaps, panel};
 use crate::shell::keymap::Action;
+use crate::shell::layers_panel;
 use crate::shell::State;
 use crate::theme::{radius, space, text as ty};
 
-const NAME_WIDTH: f32 = 92.0;
-
-fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, help: &'static str, keys: [&'static str; 2], step: fn(&mut State, i32)) -> El {
-    let c = &s.theme.c;
-    let arrow = |key: String, turn: f32, by: i32, key_name: &'static str| {
-        el().key(key)
-            .size(space::CONTROL, space::CONTROL)
-            .center()
-            .radius(radius::ROW)
-            .cursor(Cursor::Pointer)
-            .hover(c.hover).press(c.pressed)
-            .help(help)
-            .help_keys([key_name])
-            .on_press(move |s: &mut State| step(s, by))
-            .child(icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(turn))
-    };
-    row().key(key)
-        .h(space::CONTROL)
-        .items_center()
-        .child(arrow(format!("{key}-prev"), std::f32::consts::FRAC_PI_2, -1, keys[0]))
-        .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(label).font(ty::LABEL).color(c.ink)))
-        .child(text(format!("{shown} of {count}")).font(ty::FIGURE).color(c.ink))
-        .child(arrow(format!("{key}-next"), -std::f32::consts::FRAC_PI_2, 1, keys[1]))
-}
+pub(super) const NAME_WIDTH: f32 = 92.0;
 
 fn title_text(s: &State, name: &str) -> String {
     let editor = &s.symbol_editor;
@@ -56,17 +33,7 @@ fn head(s: &State) -> El {
         .items_center()
         .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(title_text(s, name)).font(ty::BODY_STRONG).color(c.ink)));
     let place = [(editor.schematic_symbol.is_none()).then(|| library.to_owned()), (!kind.is_empty()).then_some(kind)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
-    let view = &editor.view;
-    let unit = match view.unit_display_names.get(&editor.unit) {
-        Some(name) => name.clone(),
-        None => format!("Unit {}", view.unit_display_name(editor.unit)),
-    };
-    let steppers = [
-        (editor.units > 1).then(|| stepper(s, "sym-unit", unit, editor.units, editor.unit, "Show another unit", ["PageUp", "PageDown"], State::step_symbol_unit)),
-        (editor.body_styles > 1).then(|| stepper(s, "sym-body", view.body_style_description(editor.body_style), editor.body_styles, editor.body_style, "Show another body style", ["", ""], State::step_symbol_body_style)),
-    ];
-    let head = col().key("sym-head").px(12.0).pt(10.0).pb(4.0).gap(2.0).child(title).child(Cut::Middle.text(place).font(ty::LABEL).color(c.ink_muted));
-    steppers.into_iter().flatten().fold(head, |head, stepper| head.child(stepper.mx(-8.0)))
+    col().key("sym-head").px(12.0).pt(10.0).pb(4.0).gap(2.0).child(title).child(Cut::Middle.text(place).font(ty::LABEL).color(c.ink_muted)).child(super::units::view(s))
 }
 
 fn save(s: &State) -> Option<El> {
@@ -94,7 +61,7 @@ fn selection(s: &State) -> Option<El> {
         [id] => s.symbol_editor.parts.iter().find(|p| p.id == *id).map(|p| p.label.clone()).unwrap_or_default(),
         many => format!("{} items selected", many.len()),
     };
-    let single_shape = matches!(shown.as_slice(), [id] if s.symbol_editor.parts.iter().any(|p| p.id == *id && p.shape));
+    let locked = !s.symbol_editor.parent.is_empty() && s.symbol_editor.parts.iter().any(|part| part.field.is_none() && shown.contains(&part.id));
     let hint = |name: &'static str, action: Action| {
         let caps: Vec<String> = s.keymap.caps(action).into_iter().map(|cap| if cap == "Delete" { "Del".to_owned() } else { cap }).collect();
         row().gap(5.0).items_center().child(text(name).font(ty::LABEL).color(c.ink_muted)).child(keycaps(c, &caps, c.ink_muted, c.ink.alpha(0.05)))
@@ -109,12 +76,11 @@ fn selection(s: &State) -> Option<El> {
             .radius(radius::ROW)
             .fill(c.accent_wash)
             .child(Cut::Tail.text(title).font(ty::LABEL_STRONG).color(c.ink))
-            .child(row().gap(12.0).child(hint("Move", Action::Move)).child(hint("Rotate", Action::Rotate)).child(hint("Delete", Action::Delete)))
-            .children(single_shape.then(|| hint("Properties", Action::Properties))),
+            .children((!locked).then(|| row().gap(12.0).child(hint("Move", Action::Move)).child(hint("Rotate", Action::Rotate)).child(hint("Delete", Action::Delete)))),
     )
 }
 
-fn field_input(s: &State, name: &str) -> El {
+pub(super) fn field_input(s: &State, name: &str) -> El {
     let c = &s.theme.c;
     text_input(&s.symbol_editor.field_text, ty::BODY).color(c.ink)
         .key(field_key(name))
@@ -127,8 +93,9 @@ fn field_input(s: &State, name: &str) -> El {
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();
+                let after = s.symbol_edit_focus();
                 if s.commit_symbol_field() {
-                    tx.focus_when_shown(FILTER, false);
+                    tx.focus_when_shown(after, false);
                 }
                 true
             }
@@ -148,8 +115,7 @@ fn field_row(s: &State, field: &FieldRow) -> El {
     let c = &s.theme.c;
     let editing = s.symbol_editor.edit.as_ref().filter(|edit| edit.name == field.name);
     let label = el().w(NAME_WIDTH).child(Cut::Middle.text(field.name.clone()).font(ty::LABEL).color(c.ink_muted));
-    let picked = s.selected.contains(&super::parts::field_id(&field.name));
-    let base = row().key(format!("sym-field:{}", field.name)).h(space::ROW_H).px(12.0).gap(8.0).items_center().fill(if picked { c.accent_wash } else { Color::TRANSPARENT }).child(label);
+    let base = row().key(format!("sym-field:{}", field.name)).h(space::ROW_H).px(12.0).gap(8.0).items_center().child(label);
     let Some(edit) = editing else {
         let name = field.name.clone();
         let shown = if field.text.is_empty() { text("(none)").font(ty::LABEL).color(c.ink_muted).help("This field is empty.") } else { Cut::Middle.text(&field.text).font(ty::LABEL).color(if field.visible { c.ink } else { c.ink_muted }) };
@@ -236,11 +202,9 @@ fn pins(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
     let count = editor.pin_rows.len();
-    let unit = if editor.units > 1 { format!(" of unit {}", editor.view.unit_display_name(editor.unit)) } else { String::new() };
+    let unit = if editor.units > 1 { format!(" of unit {}", super::units::unit_name(s, editor.unit)) } else { String::new() };
     let title = format!("{count} {}{unit}", if count == 1 { "pin" } else { "pins" });
-    let steppers = f32::from(u8::from(editor.units > 1) + u8::from(editor.body_styles > 1));
-    let rows = visible_fields(s).count() + usize::from(editor.fields.iter().any(|field| field.text.is_empty()));
-    let used = 60.0 + steppers * space::CONTROL + (rows + 2 + 4 + 2) as f32 * space::ROW_H + 8.0 + if editor.edited { 40.0 } else { 0.0 } + if s.selected.is_empty() { 0.0 } else { 60.0 };
+    let used = 60.0 + space::CONTROL + super::units::height(s) + 2.0 * space::ROW_H + 8.0 + if editor.edited { 40.0 } else { 0.0 };
     let height = (room - used).max(3.0 * space::ROW_H).min(count.max(1) as f32 * space::ROW_H + 4.0);
     let list = if count == 0 {
         col().px(12.0).py(4.0).child(text("This unit and body style have no pins.").font(ty::LABEL).color(c.ink_muted).wrap())
@@ -251,11 +215,35 @@ fn pins(s: &State, room: f32) -> El {
     col().key("sym-pin-list").child(label(c, &title)).child(list).child(action(s, "sym-edit-pins", "Edit pins\u{2026}", "lib_symbol.pin_table"))
 }
 
+fn tab(s: &State, label: &'static str, pins: bool) -> El {
+    layers_panel::tab_button(s, s.tr(label), s.symbol_editor.pins_shown == pins, move |s| {
+        if s.commit_symbol_field() {
+            s.symbol_editor.pins_shown = pins;
+        }
+    })
+}
+
+fn page(s: &State) -> El {
+    let shown = s.shown_selection();
+    let part = |id| s.symbol_editor.parts.iter().find(|part| part.id == id);
+    let body = match shown.as_slice() {
+        [] => col().child(fields(s)).child(properties(s)),
+        [id] => match part(*id).and_then(|part| part.field.as_deref()) {
+            Some(name) => col().key("sym-fields").pt(crate::theme::step::S1).children(s.symbol_editor.fields.iter().find(|field| field.name == name).map(|field| field_row(s, field))).child(super::item::view(s, *id)),
+            None => super::item::view(s, *id),
+        },
+        _ => col(),
+    };
+    col().children(selection(s)).child(body)
+}
+
 pub fn side(s: &State, room: f32) -> El {
     if s.symbol_editor.open.is_none() {
         return col();
     }
-    let body = face(col(), "sym-side-face").pb(8.0).child(head(s)).children(save(s)).children(selection(s)).child(fields(s)).child(properties(s)).child(pins(s, room));
+    let tabs = row().h(space::CONTROL).px(4.0).items_center().gap(crate::theme::step::HALF).child(tab(s, "Properties", false)).child(tab(s, "Pins", true));
+    let body = if s.symbol_editor.pins_shown { pins(s, room) } else { crate::shell::chrome::scrolled(page(s).pb(8.0)).grow(1.0).min_h(0.0) };
+    let body = face(col().h_full().min_h(0.0), "sym-side-face").child(tabs).child(head(s)).children(save(s)).child(body);
     panel(&s.theme.c).key("sym-side").w_full().h_full().child(body)
 }
 

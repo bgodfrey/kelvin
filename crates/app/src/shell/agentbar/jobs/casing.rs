@@ -23,10 +23,14 @@ struct Draft {
 }
 
 impl Draft {
-    fn plan(&self) -> Result<enclosure::Plan, String> {
+    fn request(&self) -> Result<enclosure::Request, String> {
         let field = |i: usize| self.sizes[i].text.trim().parse::<f64>().ok().filter(|n| n.is_finite())
             .ok_or_else(|| "Use a number in millimetres for each dimension.".to_owned());
-        self.measurements.draft(field(0)?, field(1)?, field(2)?, &self.cutouts).map_err(|e| e.to_string())
+        self.measurements.request(field(0)?, field(1)?, field(2)?, &self.cutouts).map_err(|e| e.to_string())
+    }
+
+    fn plan(&self) -> Result<enclosure::Plan, String> {
+        self.measurements.plan(&self.request()?).map_err(|e| e.to_string())
     }
 }
 
@@ -157,8 +161,8 @@ fn check(board: &Board, cache: &mut ModelCache, models: Vec<PathBuf>, output: Op
 fn build(s: &mut State) {
     if let Some(message) = stale(s) { state(s).error = Some(message); return; }
     let Some(draft) = &case(s).draft else { return };
-    let plan = match draft.plan() {
-        Ok(plan) => plan,
+    let request = match draft.plan().and_then(|_| draft.request()) {
+        Ok(request) => request,
         Err(problem) => { state(s).error = Some(problem); return; }
     };
     let openings = draft.cutouts.iter().map(|&i| draft.measurements.candidates[i].reference.clone()).collect();
@@ -166,8 +170,7 @@ fn build(s: &mut State) {
     let folder = home.work.join("cases").join(super::super::run_id());
     start(s, "Building the base and lid…", move |board, cache| {
         let measured = enclosure::measure(board, cache);
-        let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
-        let output = measured.build(&folder, &json).map_err(|e| e.to_string())?;
+        let output = enclosure::make(&measured, &request, &folder).map_err(|e| e.to_string())?;
         let models = ["base.step","lid.step"].map(|file| output.join(file)).to_vec();
         check(board, cache, models, Some(output), openings)
     });

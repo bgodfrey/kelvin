@@ -44,6 +44,12 @@ fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back()
     let numbers: Vec<&str> = back.as_array().unwrap().iter().map(|pin| pin["number"].as_str().unwrap()).collect();
     assert_eq!(numbers.len(), 8);
     assert!(numbers.contains(&"8") && !numbers.contains(&"9") && !back.as_array().unwrap().iter().any(|pin| pin["name"] == "OUT_A"));
+
+    let field = |s: &State| s.symbol_view("Amplifier_Operational", "LM2904").unwrap().ordered_fields()[0].text.clone();
+    let (before, id) = (field(&s), super::parts::field_id("Reference"));
+    s.select_symbol_part(id);
+    assert!(s.symbol_edit_selection("lib_item.rotate", serde_json::json!({})) && s.symbol_edit_selection("lib_item.move", serde_json::json!({ "dx": 1_270_000 })), "a field that is selected alone turns and moves");
+    assert!(field(&s).pos.x == before.pos.x + 12_700 && field(&s).angle != before.angle);
 }
 
 #[test]
@@ -138,6 +144,9 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     s.run(Action::QuitEditor);
     assert!(s.manager.shown && !s.confirm.is_open(), "an unchanged copy closes at once");
     s.manager.shown = false;
+    let (count, item) = (s.symbol_editor.parts.len(), s.symbol_editor.parts.iter().find(|part| part.field.is_none()).unwrap().id);
+    assert!(s.symbol_edit_parts("lib_item.delete", &[item], json!({})));
+    assert_eq!(s.symbol_editor.parts.len(), count - 1, "one item of a symbol from the schematic is deleted alone");
     assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
     assert!(s.symbol_editor.edited);
     s.run(Action::QuitEditor);

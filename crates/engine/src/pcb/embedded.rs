@@ -96,13 +96,19 @@ impl Parser<'_> {
                             }
                             return Err(self.lx.expecting("|"));
                         }
-                        let mut data = String::new();
-                        while self.next()? != Tok::Bar {
-                            if !Lexer::is_symbol(self.lx.cur_tok()) {
-                                return Err(self.lx.expecting("base64 file data"));
+                        let data = match self.lx.read_bar_data() {
+                            Some(data) => data,
+                            None => {
+                                let mut data = String::new();
+                                while self.next()? != Tok::Bar {
+                                    if !Lexer::is_symbol(self.lx.cur_tok()) {
+                                        return Err(self.lx.expecting("base64 file data"));
+                                    }
+                                    data.push_str(self.lx.text());
+                                }
+                                data
                             }
-                            data.push_str(self.lx.text());
-                        }
+                        };
                         file.as_mut().expect("checked").compressed_encoded_data = data;
                         self.need_right()?;
                     }

@@ -81,3 +81,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 931eab7086f4196eb14ef829fdc5f64a293637fad6887051e825ab307db4e324 names `kelvin parts search` and `kelvin parts import` for a part that is sold, before `kelvin.lib.create`, and no longer tells an agent to raise its own access level. Six phrases of the script API are shorter, which pays for the board label hint added on main after the pin above. The tool list goes from 11,586 to 11,573 bytes and the instructions from 946 to 1,060.
 
 - 510904e357bd47aa27decc0201ff815454ea79e1375ccee3ad73daf323dc7f68 joins the two entries above: the `labels` map and `title` in the example of `kelvin.build`, and the parts search and import wording. The tool list has 11,582 bytes and the instructions 1,060.
+
+- 644e613ae86275a16b813e3b97b2374aaaa45b1c398f99de3f727ee974785604 adds `case` to the views of the picture tool, so an agent can look at the case that it built. The tool list goes from 11,582 to 11,589 bytes and the instructions stay at 1,060.

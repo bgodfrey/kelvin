@@ -14,6 +14,7 @@ pub use canvas::StudioCanvas;
 pub use instances::{Instances, instances, model_bounds};
 pub use renderer::{place_key, Backdrop, ModelArrays, PlaceKey, Studio, View, OUTPUT_FORMAT};
 pub use scene::StudioScene;
+pub(crate) use trace::compile_early;
 pub use trace::{Photographer, PHOTO_SAMPLES};
 
 #[derive(Clone, Copy, Default)]

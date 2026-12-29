@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -119,9 +120,31 @@ fn opencode_error(name: &str, message: &str) -> String {
     format!("{}. {advice}", message.trim_end_matches('.'))
 }
 
-pub(super) fn command(program: &Path, args: &[impl AsRef<std::ffi::OsStr>], env: &[(String, String)]) -> Command {
+pub(crate) fn unwrapped(program: &Path, path: Option<&OsStr>) -> Option<(PathBuf, Option<PathBuf>)> {
+    if !program.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("cmd")) { return None; }
+    let folder = program.parent()?;
+    let text = std::fs::read_to_string(program).ok()?;
+    let target = text.split('"').filter_map(|quoted| {
+        let inside = ["%dp0%", "%~dp0"].iter().find_map(|here| quoted.strip_prefix(here))?;
+        let file = folder.join(inside.trim_start_matches(['\\', '/']).replace('\\', "/"));
+        (!file.file_name()?.eq_ignore_ascii_case("node.exe") && file.is_file()).then_some(file)
+    }).last()?;
+    match target.extension().map_or("js".into(), |kind| kind.to_string_lossy().to_ascii_lowercase()).as_str() {
+        "exe" => Some((target, None)),
+        "js" | "mjs" | "cjs" => {
+            let node = std::iter::once(folder.to_owned()).chain(path.into_iter().flat_map(std::env::split_paths)).map(|dir| dir.join("node.exe")).find(|file| file.is_file())?;
+            Some((node, Some(target)))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn command(program: &Path, args: &[impl AsRef<OsStr>], env: &[(String, String)]) -> Command {
+    let path = env.iter().find(|(key, _)| key.eq_ignore_ascii_case("PATH")).map(|(_, value)| OsStr::new(value));
+    let (program, script) = unwrapped(program, path).unwrap_or_else(|| (program.to_owned(), None));
     let mut command = Command::new(program);
-    command.args(args).env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
+    command.args(script).args(args).env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
+    kelvin_engine::command_line::without_a_window(&mut command);
     command
 }
 

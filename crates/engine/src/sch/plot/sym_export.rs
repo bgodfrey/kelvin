@@ -245,7 +245,7 @@ impl SymPlot {
             self.plot_fields(&mut plotter, symbol, root, unit, background, offset, &ctx);
         }
         plotter.end_plot();
-        crate::richio::write_text(file, &plotter.base.out).map_err(|error| SymExportError::Open { file: file.to_path_buf(), error })
+        crate::richio::write_text_output(file, &plotter.base.out).map_err(|error| SymExportError::Open { file: file.to_path_buf(), error })
     }
 
 }

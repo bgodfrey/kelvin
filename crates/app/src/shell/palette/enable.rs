@@ -95,6 +95,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         }
         Action::FinishInteractive if !super::super::tools::finishing_tool(s) => Some("Start a tool that draws several points first."),
         Action::ToggleBottomDock if !super::super::dock::has_content(s, super::super::dock::Side::Bottom) => Some("This view has no bottom panel."),
+        Action::ProjectFiles if !super::super::dock::files::available(s) => Some("Open the board or the schematic of a project first."),
         Action::ToggleLeftDock if !super::super::dock::has_content(s, super::super::dock::Side::Left) => Some("This view has no sidebar."),
         Action::ToggleInspector if !super::super::dock::has_content(s, super::super::dock::Side::Right) => Some("This view has no inspector."),
         Action::RouteAutoroute if !super::super::workspace::split::shows(s, View::Board) => Some("The board editor routes."),

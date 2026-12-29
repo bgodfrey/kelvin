@@ -72,7 +72,7 @@ impl<'a> GerberWriter<'a> {
             let full_filename = plot_directory.join(self.get_drill_file_name(span, doing_npth, false));
             let is_non_plated = doing_npth || span.is_backdrill;
             let text = self.create_drill_file(is_non_plated, span);
-            if crate::richio::write_text(&full_filename, text.as_ref()).is_err() {
+            if crate::richio::write_text_output(&full_filename, text.as_ref()).is_err() {
                 reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                 success = false;
                 break;
@@ -82,7 +82,7 @@ impl<'a> GerberWriter<'a> {
                 let name = format!("{}-{}-backdrill-drl.gbr", self.base.board_file.name(), self.base.layer_pair_name(span.pair()));
                 let full_filename = plot_directory.join(name);
                 let text = self.create_drill_file(true, span);
-                if crate::richio::write_text(&full_filename, text.as_ref()).is_err() {
+                if crate::richio::write_text_output(&full_filename, text.as_ref()).is_err() {
                     reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                     break;
@@ -101,7 +101,7 @@ impl<'a> GerberWriter<'a> {
                 }
                 let full_filename = plot_directory.join(self.base.get_protection_file_name(span, feature));
                 let text = self.create_protection_file(feature);
-                if crate::richio::write_text(&full_filename, text.as_ref()).is_err() {
+                if crate::richio::write_text_output(&full_filename, text.as_ref()).is_err() {
                     reporter.report(format!("Failed to create file '{}'.", native(&full_filename)), Severity::Error);
                     success = false;
                 } else {
@@ -235,7 +235,7 @@ impl<'a> GerberWriter<'a> {
             let stem = name.strip_suffix(".gbr").unwrap_or(&name).to_string();
             format!("{stem}-drl.gbr")
         });
-        if crate::atomic_file::write(full_file_name, text.as_bytes()).is_err() {
+        if crate::atomic_file::write_output(full_file_name, text.as_bytes()).is_err() {
             reporter.report(format!("Error creating drill report file '{}'", native(full_file_name)), Severity::Error);
             return false;
         }

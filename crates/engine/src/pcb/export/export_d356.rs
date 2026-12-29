@@ -343,6 +343,6 @@ impl<'a> Ipc356dWriter<'a> {
         write_record(&mut out, "P  IMAGE PRIMARY");
         self.write_d356_records(&mut records, &mut out);
         write_record(&mut out, "999");
-        crate::richio::write_text(filename, &out).is_ok()
+        crate::richio::write_text_output(filename, &out).is_ok()
     }
 }

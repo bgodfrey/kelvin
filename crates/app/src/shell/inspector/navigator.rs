@@ -5,11 +5,11 @@ use super::super::chrome::{Cut, face, icon_button, panel};
 use super::super::keymap::Action;
 use super::super::props::Edit;
 use super::super::tools::filter;
+use super::super::dock;
 use super::super::{State, vertex_pane};
-use super::{ACTION_BUTTONS, ACTIONS_PER_ROW, PropValue, Selection, actions_block, editing_banner, entries, group_section, list_scroll, members, selected_group, stand_in_row};
+use super::{ACTION_BUTTONS, ACTIONS_PER_ROW, HEAD_H, PropValue, Selection, actions_block, editing_banner, entries, group_section, list_scroll, members, selected_group, stand_in_row};
 use crate::theme::{Colors, radius, space, text as ty};
 
-const HEAD_H: f32 = 52.0;
 const GROUP_H: f32 = 100.0;
 const STAND_IN_H: f32 = 3.0 * space::ROW_H + 8.0;
 const GROUP_SECTION_H: f32 = 6.0 * space::ROW_H + 16.0;
@@ -52,7 +52,7 @@ fn divide(height: f32, filter: f32, wanted: Option<f32>) -> Split {
 }
 
 fn split(s: &State, height: f32) -> Split {
-    let selection = s.doc.selection.as_ref().filter(|_| s.ui.inspector_open && s.tour.is_none());
+    let selection = s.doc.selection.as_ref().filter(|_| s.ui.inspector_open && s.tour.is_none() && !dock::properties::docked(s));
     let mut split = divide(height, filter::height(s, s.ui.now, height * FILTER_SHARE), selection.map(|sel| wanted(s, sel)));
     if let Some(selection) = selection {
         let actions = actions_height(selection);
@@ -124,7 +124,7 @@ fn heading(s: &State, sel: &Selection, c: &Colors) -> El {
         .child(clear)
 }
 
-fn details(s: &State, sel: &Selection, height: f32) -> El {
+pub fn details(s: &State, sel: &Selection, height: f32) -> El {
     let c = &s.theme.c;
     let actions = actions_block(s, sel, c);
     let pinned = actions_height(sel) <= height * PINNED_ACTIONS_SHARE;

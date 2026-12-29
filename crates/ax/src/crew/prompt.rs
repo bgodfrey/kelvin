@@ -62,7 +62,7 @@ fn news(crew: &Crew, member: &Member, out: &mut String) {
 }
 
 fn closing(member: &Member, out: &mut String) {
-    out.push_str("\n\nTo show the person your design, put one view in your reply before any checks, like this:\n~~~kelvin-view\nschematic R1\n~~~\nUse schematic or board, with up to six references when you talk about parts (board U4 R15 R16), or 3d for the whole board. Kelvin frames and marks them in your saved copy, so app show is not needed for that. Explain what to look for.");
+    out.push_str("\n\nTo show the person your design, put one view in your reply before any checks, like this:\n~~~kelvin-view\nschematic R1\n~~~\nUse schematic or board, with up to six references when you talk about parts (board U4 R15 R16), 3d for the whole board, or case for the board in its open case. Kelvin frames and marks them in your saved copy, so app show is not needed for that. Explain what to look for.");
     if !member.seat.done.is_empty() {
         block(out, "Done when:", member.seat.done.iter().enumerate().map(|(index, want)| format!("{}. {want}", index + 1)));
         out.push_str(&format!("\nEnd your last message with\n{CLAIMS}\n[[1,true,\"evidence\"]]\n~~~\none row per number, true only if tools or files show it."));

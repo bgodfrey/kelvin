@@ -41,3 +41,7 @@ from cad.build123d import is_sound, overlap_volume
 
 if cad.__version__ != "0.11.30" or not is_sound(build123d.Box(1, 1, 1)):
     sys.exit("Case tool self-check failed.")
+
+import compileall
+
+compileall.compile_dir(str(root), quiet=2, workers=0)

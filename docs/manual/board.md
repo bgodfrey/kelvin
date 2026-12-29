@@ -2,7 +2,7 @@
 
 This page walks through laying out and routing a `.kicad_pcb` board in Kelvin: bringing in footprints from the schematic, setting up the stack-up and design rules, placing and orienting parts, routing tracks and vias, tuning lengths or autorouting, pouring zones, managing layers, and inspecting the finished board.
 
-Open the **Board** view to edit a project's `.kicad_pcb`. The left sidebar holds the appearance panel (**Layers**, **Objects**, and **Nets**), the tool strip sits at the bottom of the canvas, and **Checks** opens on the right. All of KiCad's board menus (**File**, **Edit**, **View**, **Place**, **Route**, **Inspect**, **Tools**, and **Preferences**) are present, and every command named here can be run from the [command palette](window.md#search-and-the-command-palette).
+Open the **Board** view to edit a project's `.kicad_pcb`. The left sidebar holds the appearance panel (**Layers**, **Objects**, and **Nets**), the tool strip sits at the bottom of the canvas, and the right panel has two tabs, **Properties** (`Alt+I`) and **Checks** (`Alt+C`). With nothing selected, Properties shows the board's size, title block and counts. All of KiCad's board menus (**File**, **Edit**, **View**, **Place**, **Route**, **Inspect**, **Tools**, and **Preferences**) are present, and every command named here can be run from the [command palette](window.md#search-and-the-command-palette).
 
 ## Get the netlist onto the board
 

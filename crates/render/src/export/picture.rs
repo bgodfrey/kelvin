@@ -451,7 +451,7 @@ fn corners(low: [f32; 3], high: [f32; 3]) -> impl Iterator<Item = [f32; 4]> {
     (0..8).map(move |i| [if i & 1 == 0 { low[0] } else { high[0] }, if i & 2 == 0 { low[1] } else { high[1] }, if i & 4 == 0 { low[2] } else { high[2] }, 1.0])
 }
 
-fn drawn_points(studio: &StudioScene, placed: &Instances) -> Vec<[f32; 4]> {
+pub(super) fn drawn_points(studio: &StudioScene, placed: &Instances) -> Vec<[f32; 4]> {
     let mut points: Vec<[f32; 4]> = corners(studio.bounds_min, studio.bounds_max).collect();
     for draw in &placed.draws {
         let mesh = &studio.meshes[draw.mesh];
@@ -482,7 +482,7 @@ fn followed_height(camera: &TrackBall, points: &[[f32; 4]]) -> u32 {
     (followed.round() as u32).clamp(camera.window_size[0] as u32 / 5, camera.window_size[0] as u32 * 4)
 }
 
-fn frame(camera: &mut TrackBall, points: &[[f32; 4]], margin: f32) {
+pub(super) fn frame(camera: &mut TrackBall, points: &[[f32; 4]], margin: f32) {
     let [width, height] = camera.window_size.map(|v| v as f32);
     let margin = margin * width.min(height);
     fit(camera, points.iter().copied(), [1.0 - 2.0 * margin / width, 1.0 - 2.0 * margin / height]);

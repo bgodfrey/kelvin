@@ -38,7 +38,7 @@ use crate::shell::palette::form_export;
 use crate::shell::{State, View};
 
 pub use files::Files;
-pub use view::{prompt, view};
+pub use view::{prompt, tree, view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
@@ -493,7 +493,11 @@ pub(crate) fn archive(s: &mut State, project: &Path, zip: PathBuf) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let watched = s.manager.shown && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
+    let visible = s.manager.shown || crate::shell::dock::files::shown(s);
+    let watched = visible && !s.vcs_reading() && s.manager.files.as_mut().is_some_and(|files| files.changed(now));
+    if watched {
+        s.vcs_refresh();
+    }
     let finished = jobs::take(s) | crate::shell::old_files::take(s) | repository::take(s) | welcome::poll(s) | report_backup_failures(s) | watched;
     let Some(ask) = s.manager.ask.take() else { return finished };
     let project = s.manager.project().map(Path::to_path_buf);

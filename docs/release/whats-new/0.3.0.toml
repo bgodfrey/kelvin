@@ -1,0 +1,8 @@
+version = "0.3.0"
+
+[[item]]
+id = "bots-no-console"
+title = "Bots no longer flash windows"
+sentence = "On Windows, the Bots screen could open and close a console window again and again. Your bots now start and check their sign-in quietly."
+button = "Open agent mode"
+action = "kelvin.Agent.workspace"

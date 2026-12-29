@@ -45,7 +45,7 @@ pub(super) fn build_with(name: &str, package_version: &str, tweak: impl FnOnce(&
     let source = directory.join("release");
     std::fs::create_dir_all(&source).unwrap();
     let asset = unpack::ASSET.unwrap();
-    assert!(Command::new(tar()).arg("-cJf").arg(source.join(asset)).arg("-C").arg(directory.join("package")).arg("Kelvin").status().unwrap().success());
+    assert!(Command::new(tar()).arg("-acf").arg(source.join(asset)).arg("-C").arg(directory.join("package")).arg("Kelvin").status().unwrap().success());
     let sums = format!("{}  {asset}\n", trust::hash_of(&source.join(asset)).unwrap());
     std::fs::write(source.join("SHA256SUMS"), &sums).unwrap();
     let keys = pair(5);

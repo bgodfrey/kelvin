@@ -2,7 +2,7 @@
 
 This page covers drawing and editing `.kicad_sch` schematic sheets in Kelvin: placing symbols, wiring connections, organizing sub-sheets, running electrical rules checks (ERC), updating the PCB, running SPICE simulations, and generating a bill of materials.
 
-Open the **Schematic** view to edit a project's sheets. Placing tools sit in the tool strip at the bottom of the canvas, the **Sheets** tree sits in the left sidebar, and **Checks** opens on the right for ERC. All of KiCad's schematic menus (**File**, **Edit**, **View**, **Place**, **Inspect**, **Tools**, and **Preferences**) and commands are present, and you can run any command named here from the [command palette](window.md#search-and-the-command-palette).
+Open the **Schematic** view to edit a project's sheets. Placing tools sit in the tool strip at the bottom of the canvas, the **Sheets** tree sits in the left sidebar, and the right panel has two tabs, **Properties** (`Alt+I`) and **Checks** (`Alt+C`) for ERC. With nothing selected, Properties shows the sheet and its title block. All of KiCad's schematic menus (**File**, **Edit**, **View**, **Place**, **Inspect**, **Tools**, and **Preferences**) and commands are present, and you can run any command named here from the [command palette](window.md#search-and-the-command-palette).
 
 ## Place and wire
 

@@ -7,6 +7,7 @@ mod clock;
 pub mod conflicts;
 mod datasheet;
 mod digest;
+pub mod enclosure;
 mod error;
 mod export;
 mod fab_read;

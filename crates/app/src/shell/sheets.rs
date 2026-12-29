@@ -23,6 +23,7 @@ use kelvin_render::sch::{
 };
 use kelvin_render::{Emphasis, Handle, Scene};
 
+mod facts;
 mod visited;
 
 use visited::Visits;
@@ -74,6 +75,7 @@ pub struct Sheets {
     pub drawing_sheet: DrawingSheet,
     pub drawing_sheet_file: Option<std::path::PathBuf>,
     pub entries: Vec<SheetEntry>,
+    pub facts: Vec<facts::SheetFacts>,
     pub current: usize,
     pub back: Vec<usize>,
     pub forward: Vec<usize>,
@@ -131,6 +133,7 @@ impl Sheets {
             drawing_sheet,
             drawing_sheet_file: project.and_then(|p| p.schematic_drawing_sheet_file.clone()),
             entries,
+            facts: (0..schematic.hierarchy.len()).map(|index| facts::SheetFacts::of(schematic, index)).collect(),
             current: 0,
             back: Vec::new(),
             forward: Vec::new(),
@@ -210,6 +213,7 @@ impl Sheets {
             drawing_sheet: self.drawing_sheet.clone(),
             drawing_sheet_file: None,
             entries: Vec::new(),
+            facts: Vec::new(),
             current: self.current,
             back: Vec::new(),
             forward: Vec::new(),

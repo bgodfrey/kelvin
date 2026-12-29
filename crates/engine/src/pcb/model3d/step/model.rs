@@ -34,7 +34,7 @@ pub struct StepModel {
 pub fn load_model(path: &Path) -> Result<StepModel, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
     let text = String::from_utf8_lossy(&bytes);
-    let meshes = catch_unwind(AssertUnwindSafe(|| build_meshes(&text, true))).unwrap_or(Err(StepError::Geometry))?;
+    let meshes = catch_unwind(AssertUnwindSafe(|| build_meshes(&text, true, 1.0))).unwrap_or(Err(StepError::Geometry))?;
     if meshes.by_colour.values().all(|mesh| mesh.index.is_empty()) {
         return Err(StepError::NoGeometry);
     }

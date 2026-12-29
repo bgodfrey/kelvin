@@ -15,7 +15,7 @@ const MAX_DEPTH: usize = 64;
 #[cfg(target_os = "macos")]
 pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "aarch64") { Some("Kelvin-macos-arm64.dmg") } else { None };
 #[cfg(target_os = "windows")]
-pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-windows-x64.exe") } else { None };
+pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-windows-x64.zip") } else { None };
 #[cfg(target_os = "linux")]
 pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-linux-x86_64.tar.xz") } else { None };
 
@@ -88,7 +88,7 @@ fn read_up_to(source: impl Read + Send + 'static, limit: usize) -> std::thread::
 }
 
 pub(super) fn run_with(command: &mut Command, what: &str, budget: &Budget) -> Result<String, Fault> {
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| Fault::Io(format!("{what} could not start: {error}")))?;
+    let mut child = crate::command_line::without_a_window(command).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| Fault::Io(format!("{what} could not start: {error}")))?;
     let out = read_up_to(child.stdout.take().ok_or_else(|| Fault::Io(format!("{what} has no output")))?, budget.output);
     let err = read_up_to(child.stderr.take().ok_or_else(|| Fault::Io(format!("{what} has no output")))?, 8192);
     let started = Instant::now();

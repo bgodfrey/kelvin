@@ -177,25 +177,10 @@ fn file_row(s: &State, files: &Files, i: usize) -> El {
         }))
 }
 
-fn files_pane(s: &State, files: &Files, height: f32) -> El {
+pub fn tree(s: &State, files: &Files) -> El {
     let c = &s.theme.c;
     let count = files.rows.len();
-    let folder = files.project.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let folder_tip = files.watcher_info().map_or_else(|| folder.clone(), |w| format!("{folder}\n{w}"));
-    let header = row()
-        .h(space::CONTROL + 8.0)
-        .pl(16.0)
-        .pr(8.0)
-        .gap(8.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(icon(&icons::MARK, 16.0).color(c.ink))
-        .child(col().shrink().child(Cut::Middle.text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink)).child(cut(text(shown(std::path::Path::new(&folder))).font(ty::MICRO).color(c.ink_muted), &folder_tip, Cut::Middle).shrink().min_w(0.0)))
-        .child(spacer())
-        .child(button("files-browse", "Browse", false, &s.theme.kit).help(s.action_name(Action::BrowseProject)).on_press(|s: &mut State| s.run(Action::BrowseProject)))
-        .child(button("files-archive", "Archive\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
-        .child(button("files-close", "Close", false, &s.theme.kit).help(s.action_name(Action::CloseProject)).on_press(|s: &mut State| s.run(Action::CloseProject)));
-    let body = if !files.exists {
+    if !files.exists {
         let name = files.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         col().padding(16.0)
             .gap(12.0)
@@ -215,8 +200,27 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
             },
         );
         col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0)
-    };
-    face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
+    }
+}
+
+fn files_pane(s: &State, files: &Files, height: f32) -> El {
+    let c = &s.theme.c;
+    let folder = files.project.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let folder_tip = files.watcher_info().map_or_else(|| folder.clone(), |w| format!("{folder}\n{w}"));
+    let header = row()
+        .h(space::CONTROL + 8.0)
+        .pl(16.0)
+        .pr(8.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(icon(&icons::MARK, 16.0).color(c.ink))
+        .child(col().shrink().child(Cut::Middle.text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink)).child(cut(text(shown(std::path::Path::new(&folder))).font(ty::MICRO).color(c.ink_muted), &folder_tip, Cut::Middle).shrink().min_w(0.0)))
+        .child(spacer())
+        .child(button("files-browse", "Browse", false, &s.theme.kit).help(s.action_name(Action::BrowseProject)).on_press(|s: &mut State| s.run(Action::BrowseProject)))
+        .child(button("files-archive", "Archive\u{2026}", false, &s.theme.kit).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
+        .child(button("files-close", "Close", false, &s.theme.kit).help(s.action_name(Action::CloseProject)).on_press(|s: &mut State| s.run(Action::CloseProject)));
+    face(col(), "pane-files").key("pane-files").h(height).child(header).child(tree(s, files))
 }
 
 fn main_pane(s: &State, height: f32, layer: &mut Vec<El>) -> El {

@@ -18,9 +18,8 @@ use crate::outputs::{Outputs, Reach};
 use crate::outside;
 use crate::panel;
 use crate::policy::{self, Caller, Level, Permission, Permissions};
-use crate::parts;
 use crate::reads::{self, Check, PartKind};
-use crate::reference;
+use crate::{parts, reference};
 use crate::registry::Plugin;
 use crate::run::{Mode, Script};
 use crate::stitch;
@@ -115,6 +114,22 @@ impl HostState {
             return None;
         }
         writes_or_starts(op)
+    }
+
+    pub(crate) fn gate(&self, op: &str) -> Result<(), Failure> {
+        let Some(target) = writes_or_starts(op) else { return Ok(()) };
+        if self.mode == Mode::Preview {
+            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
+        }
+        if self.for_agent() && self.draft.edited_since(&self.clean) {
+            return Err(Failure::new(
+                "the design changes of this run are not accepted",
+                target,
+                "a file written now would show a design the user has not accepted",
+                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn simulates_apart(&self, op: &str) -> bool {
@@ -258,6 +273,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
+        "case_build" => "kelvin.case.build",
         _ => return None,
     })
 }
@@ -409,26 +425,10 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
-    fn gate(&self, op: &str) -> Result<(), Failure> {
-        let Some(target) = writes_or_starts(op) else { return Ok(()) };
-        if self.state.mode == Mode::Preview {
-            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
-        }
-        if self.state.for_agent() && self.state.draft.edited_since(&self.state.clean) {
-            return Err(Failure::new(
-                "the design changes of this run are not accepted",
-                target,
-                "a file written now would show a design the user has not accepted",
-                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
-            ));
-        }
-        Ok(())
-    }
-
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let name = reference::kelvin_name(op);
         let operation = if name.is_empty() { op } else { name };
-        self.gate(op).map_err(|failure| failure.detailed(operation, Effects::UNTOUCHED))?;
+        self.state.gate(op).map_err(|failure| failure.detailed(operation, Effects::UNTOUCHED))?;
         let effects = if writes_or_starts(op).is_some() { Effects::UNKNOWN_OUTPUT } else { Effects::UNTOUCHED };
         self.dispatch(op, args).map_err(|failure| {
             let failure = failure.detailed(operation, effects);

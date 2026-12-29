@@ -139,7 +139,7 @@ fn finished(child: &mut Child, limit: Duration) -> Option<std::process::ExitStat
 
 fn smoke(root: &Path) -> Result<(), Stop> {
     for (program, argument) in [(cli_program(root), "version"), (app_program(root), "--version")] {
-        let mut child = Command::new(&program).arg(argument).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|error| Stop { refuse: false, reason: format!("{} cannot be started on this computer: {error}", program.display()) })?;
+        let mut child = crate::command_line::without_a_window(&mut Command::new(&program)).arg(argument).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|error| Stop { refuse: false, reason: format!("{} cannot be started on this computer: {error}", program.display()) })?;
         match finished(&mut child, SMOKE_LIMIT) {
             Some(status) if status.success() => {}
             Some(status) => return Err(Stop { refuse: true, reason: format!("the new version stopped at once ({status})") }),

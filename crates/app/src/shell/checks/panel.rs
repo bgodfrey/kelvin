@@ -555,6 +555,6 @@ pub fn right_panel(s: &State, width: f32, height: f32) -> El {
                 false
             }
         })
-        .child(title_bar(s, c))
+        .children((!crate::shell::dock::properties::docked(s)).then(|| title_bar(s, c)))
         .child(body)
 }

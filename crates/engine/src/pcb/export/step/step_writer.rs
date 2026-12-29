@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/step/step_pcb_model.cpp (WriteSTEP, CompressSTEP); the AP214 entities are those that STEPCAFControl_Writer writes for an assembly of bodies with colours and names.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 
 use super::component::Affine;
 use super::exact::ExactModel;
@@ -25,13 +26,16 @@ impl Writer {
     fn add(&mut self, entity: &str) -> usize {
         let id = self.next;
         self.next += 1;
-        self.text.push_str(&format!("#{id}={entity};\n"));
+        let _ = write!(self.text, "#{id}={entity};\n");
         id
     }
 
     fn triple(&mut self, entity: &str, values: Point) -> usize {
         let [x, y, z] = values.map(number);
-        self.add(&format!("{entity}('',({x},{y},{z}))"))
+        let id = self.next;
+        self.next += 1;
+        let _ = write!(self.text, "#{id}={entity}('',({x},{y},{z}));\n");
+        id
     }
 }
 
@@ -67,12 +71,13 @@ impl<'a> Topology<'a> {
     }
 
     fn vertex(&mut self, point: Point) -> usize {
-        if let Some(&id) = self.vertices.get(&key(point)) {
+        let k = key(point);
+        if let Some(&id) = self.vertices.get(&k) {
             return id;
         }
         let cartesian = self.writer.triple("CARTESIAN_POINT", point);
         let id = self.writer.add(&format!("VERTEX_POINT('',#{cartesian})"));
-        self.vertices.insert(key(point), id);
+        self.vertices.insert(k, id);
         id
     }
 
@@ -100,8 +105,7 @@ impl<'a> Topology<'a> {
         let direction = self.direction(unit);
         let vector = self.writer.add(&format!("VECTOR('',#{direction},{})", number(length)));
         let line = self.writer.add(&format!("LINE('',#{origin},#{vector})"));
-        let (first, second) = (self.vertex(start), self.vertex(end));
-        let edge = self.writer.add(&format!("EDGE_CURVE('',#{first},#{second},#{line},.T.)"));
+        let edge = self.writer.add(&format!("EDGE_CURVE('',#{low},#{high},#{line},.T.)"));
         self.edges.insert((low, high), edge);
         (edge, forward)
     }
@@ -128,7 +132,7 @@ impl<'a> Topology<'a> {
     }
 
     fn loop_of(&mut self, corners: &[Corner]) -> usize {
-        let mut oriented = Vec::with_capacity(corners.len());
+        let mut oriented = String::new();
         for (index, corner) in corners.iter().enumerate() {
             let next = corners[(index + 1) % corners.len()].point;
             let (edge, forward) = match corner.arc {
@@ -136,9 +140,12 @@ impl<'a> Topology<'a> {
                 None => self.edge(corner.point, next),
             };
             let id = self.writer.add(&format!("ORIENTED_EDGE('',*,*,#{edge},{})", if forward { ".T." } else { ".F." }));
-            oriented.push(format!("#{id}"));
+            if index > 0 {
+                oriented.push(',');
+            }
+            let _ = write!(oriented, "#{id}");
         }
-        self.writer.add(&format!("EDGE_LOOP('',({}))", oriented.join(",")))
+        self.writer.add(&format!("EDGE_LOOP('',({oriented}))"))
     }
 
     fn plane(&mut self, origin: Point, normal: Point, reference: Point) -> usize {
@@ -160,13 +167,17 @@ impl<'a> Topology<'a> {
             Some(cylinder) => (self.cylinder(cylinder, first[2]), cylinder.outward),
             None => (self.plane(first, spec.normal, spec.reference), true),
         };
-        let mut bounds = Vec::new();
+        let mut bounds = String::new();
         for (index, corners) in spec.loops.iter().enumerate() {
             let edge_loop = self.loop_of(corners);
             let kind = if index == 0 { "FACE_OUTER_BOUND" } else { "FACE_BOUND" };
-            bounds.push(format!("#{}", self.writer.add(&format!("{kind}('',#{edge_loop},.T.)"))));
+            let id = self.writer.add(&format!("{kind}('',#{edge_loop},.T.)"));
+            if index > 0 {
+                bounds.push(',');
+            }
+            let _ = write!(bounds, "#{id}");
         }
-        self.writer.add(&format!("ADVANCED_FACE('',({}),#{surface},{})", bounds.join(","), if sense { ".T." } else { ".F." }))
+        self.writer.add(&format!("ADVANCED_FACE('',({bounds}),#{surface},{})", if sense { ".T." } else { ".F." }))
     }
 }
 

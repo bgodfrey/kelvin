@@ -190,10 +190,7 @@ fn main() {
     let _ = shell::STARTED.set(Instant::now());
     kelvin_engine::cache::hold_writes();
     kelvin_engine::trace::mark("main");
-    #[cfg(windows)]
-    if let Some(base) = kelvin_engine::project::pcm::user_cache_base() {
-        kelvin_render::keep_compiled_shaders_in(base.join("kelvin").join("10.0").join("shaders"));
-    }
+    kelvin_render::keep_compiled_shaders();
     if !std::env::args().any(|argument| argument == "--scene" || argument == "--snap") {
         preferences::adapter::apply_at_start();
     }

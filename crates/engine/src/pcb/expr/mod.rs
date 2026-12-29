@@ -79,6 +79,7 @@ impl LayerChoices {
 pub struct ExprBoard<'a> {
     pub board: &'a Board,
     pub(crate) zone_names: Option<&'a HashMap<String, Vec<ItemId>>>,
+    pub(crate) zone_name_index: OnceLock<HashMap<String, Vec<ItemId>>>,
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,
@@ -172,6 +173,7 @@ impl<'a> ExprBoard<'a> {
         ExprBoard {
             board,
             zone_names: None,
+            zone_name_index: OnceLock::new(),
             design,
             net_settings,
             connectivity,
@@ -240,6 +242,7 @@ impl<'a> ExprBoard<'a> {
         ExprBoard {
             board,
             zone_names: None,
+            zone_name_index: OnceLock::new(),
             design,
             net_settings,
             connectivity,

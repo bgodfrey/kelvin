@@ -13,7 +13,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full), ("desk-case", case_reply),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -344,7 +344,7 @@ fn putting(s: &mut State, clashes: &[&str]) {
     let item = |kind: &str, count: usize| (0..count).map(|index| format!("({kind} (width 0.4) (uuid \"{kind}-{index}\"))")).collect::<String>();
     let original = format!("(kicad_pcb {}{}{})", item("footprint", 12), item("segment", 30), item("via", 4));
     let proposed = original.replace("0.4", "0.6");
-    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into() };
+    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into(), files: Vec::new() };
     super::accept::stage(s, "now", changes, clashes);
 }
 
@@ -705,6 +705,22 @@ fn staged(s: &mut State, index: Option<usize>, of: &[f32]) {
     super::thread::reply::stage(s, index, &stages);
     if let Some(root) = stages.first().and_then(|file| file.parent()?.parent()) {
         if let Err(error) = std::fs::remove_dir_all(root) { s.bots.problem = Some(error.to_string()); }
+    }
+}
+
+fn case_reply(s: &mut State) {
+    const CASE_ASKED: &str = "Make a slim snap-together case with holes for the light and both buttons.";
+    desk(s);
+    let mut tale = Tale::new("case", "lead", Job::Case);
+    tale.says(Party::Person, bot("lead"), CASE_ASKED, false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Measured the board");
+    tale.does("lead", "Built the case");
+    tale.ends("lead", Phase::Done, "The case is **65.6 × 30.1 × 17.1 mm** and snaps shut. It opens for USB-C, both buttons and the light. Print `base.stl` and `lid.stl` as they lie.", Vec::new());
+    let index = tale.crew.lead().map_or(0, |lead| lead.entries.len() - 1);
+    place(s, tale, CASE_ASKED, "lead");
+    if let Some(project) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.path.clone()) {
+        super::thread::reply::stage_case(s, index, &project);
     }
 }
 
