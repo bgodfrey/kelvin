@@ -459,6 +459,13 @@ pub(super) fn vias_in(log: &[Entry]) -> usize {
     log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClockRoom {
+    Wide,
+    Narrow,
+    Ignored,
+}
+
 #[derive(Clone)]
 pub(super) struct Plan {
     pub(super) repair: Option<super::pcb_route_repair::Scope>,
@@ -469,7 +476,7 @@ pub(super) struct Plan {
     pub(super) keepouts: Arc<dfm::keepouts::Keepouts>,
     pub(super) dfm: bool,
     pub(super) plane_cost: bool,
-    pub(super) shares_pours: bool,
+    pub(super) clock_room: ClockRoom,
     pub(super) prepared: usize,
     pub(super) connections: Vec<Connection>,
     pub(super) layers_for: Vec<Layers>,
@@ -543,7 +550,7 @@ impl Plan {
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias"), bias: None, avoid_pour: None }).collect();
         let plane_nets = board.zones.iter().filter(|z| items.is_empty() && args.opt_json("region_mm").is_none()
             && z.net > 0 && z.is_filled && !z.is_rule_area && nets.as_ref().is_none_or(|selected| selected.contains(&z.net))).map(|z| z.net).collect();
-        Ok(Plan { retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), shares_pours: true, prepared:0, connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
+        Ok(Plan { retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), clock_room: ClockRoom::Wide, prepared:0, connections, layers_for, net_names: board.nets.clone(), vias: args.bool("vias"), pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: args.int("via_cost").clamp(0, 200_000_000), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
     }
 }
 

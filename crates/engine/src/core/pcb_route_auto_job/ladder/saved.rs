@@ -2,12 +2,12 @@ use super::*;
 use crate::core::pcb_route_auto::planes;
 use crate::core::pcb_route_repair::prepare;
 
-pub(super) fn without_sharing(run: &chain::Run) -> Option<(Board, Plan)> {
+pub(super) fn with_clock_room(run: &chain::Run, room: ClockRoom) -> Option<(Board, Plan)> {
     let plan = run.plan;
-    let shared = plan.whole && plan.shares_pours && plan.connections.iter().any(|connection| planes::returns(plan, connection.net));
+    let shared = plan.whole && plan.clock_room != room && plan.connections.iter().any(|connection| planes::returns(plan, connection.net));
     shared.then(|| {
         let mut again = plan.clone();
-        again.shares_pours = false;
+        again.clock_room = room;
         (run.base.clone(), again)
     })
 }
@@ -29,8 +29,13 @@ pub(super) fn from_saved(run: &chain::Run, source: &Board) -> Option<(Board, Pla
 }
 
 pub(super) fn better(run: &chain::Run, start: &Board, again: &Plan, current: &Routed) -> Result<(usize, Routed), String> {
-    let chain::Run { plan, base, inputs, job, .. } = *run;
+    let chain::Run { plan, base, inputs, args, job, .. } = *run;
+    let from = job.elapsed();
     let (mut found, _) = route(again, start, inputs, None, job).map_err(|error| error.to_string())?;
+    if !found.open.retriable.is_empty() && found.output["stopped"].is_null() && let Some((.., second)) = strategies(again, start, inputs, &found, args, job, from).best {
+        found = both(again, start, &found, second);
+    }
+    let run = chain::Run { clock_room: again.clock_room, ..*run };
     let open: BTreeSet<i32> = found.open.retriable.iter().map(|want| want.net).collect();
     for net in open.into_iter().take(chain::MOST_NETS) {
         if job.stop() == Stop::Run && !job.cancelled() && let (Some(turn), _) = run.from(&found.changes, net) {

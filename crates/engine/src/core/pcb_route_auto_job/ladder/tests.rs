@@ -223,7 +223,7 @@ fn the_planner_keeps_a_track_in_the_pour_out_from_under_a_clock_line_it_lays_at_
         }).unwrap()
     };
     let apart = (middle("NB") - middle("ND")).abs();
-    assert_eq!(apart >= 500_000, crate::backplane::compatible(), "{apart}");
+    assert_eq!(apart >= 1_300_000, crate::backplane::compatible(), "{apart}");
 }
 
 #[test]
@@ -254,11 +254,12 @@ fn a_retry_also_lays_the_clock_lines_without_regard_to_the_tracks_in_their_pour(
         let input = engine.autoroute_input(&json!({"intent_overrides":[{"net":"NB","role":role}]})).unwrap();
         let (base, plan) = input.prepare(&Job::default()).unwrap();
         let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
-        let run = chain::Run { plan: &plan, base: &base, inputs: &inputs, args: &args, limit: None, job: &Job::default() };
-        saved::without_sharing(&run).map(|(_, again)| again.shares_pours)
+        let run = chain::Run { plan: &plan, base: &base, inputs: &inputs, args: &args, limit: None, job: &Job::default(), clock_room: plan.clock_room };
+        [ClockRoom::Narrow, ClockRoom::Ignored].map(|room| saved::with_clock_room(&run, room).map(|(_, again)| again.clock_room))
     };
-    assert_eq!(starts("clock"), crate::backplane::compatible().then_some(false));
-    assert_eq!(starts("signal"), None);
+    let on = crate::backplane::compatible();
+    assert_eq!(starts("clock"), [ClockRoom::Narrow, ClockRoom::Ignored].map(|room| on.then_some(room)));
+    assert_eq!(starts("signal"), [None; 2]);
 }
 
 #[test]
@@ -362,7 +363,7 @@ fn a_net_fenced_in_by_another_takes_its_place_unless_the_fence_was_there_before(
     let na = base.find_net_by_name("NA").unwrap();
     let nb = base.find_net_by_name("NB").unwrap();
     let job = Job::default();
-    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job, clock_room: plan.clock_room };
     let (found, tries) = run.from(&ring, na);
     let found = found.unwrap();
     assert_eq!((found.gain, found.path.as_slice(), tries), (1, [na, nb].as_slice(), 1));
@@ -395,7 +396,7 @@ fn a_net_that_has_to_cut_a_pour_gets_through_if_the_pour_can_be_joined_again() {
     let (base, plan) = input.prepare(&Job::default()).unwrap();
     let [na, nc] = ["NA", "NC"].map(|net| base.find_net_by_name(net).unwrap());
     let job = Job::default();
-    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job, clock_room: plan.clock_room };
     let (found, tries) = run.from(&[], na);
     let found = found.unwrap();
     assert_eq!((found.gain, found.path.as_slice(), tries), (1, [na, nc].as_slice(), 1));
@@ -414,7 +415,7 @@ fn a_retry_also_starts_from_the_pours_as_saved_if_they_are_not_the_fresh_ones() 
     let (_, _, mut stuck) = refused_run(&engine, &[("NA", "plane_split"), ("NB", "plane_split")], Value::Null);
     stuck.output["routed"] = json!(0);
     let job = Job::default();
-    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job };
+    let run = chain::Run { plan: &plan, base: &base, inputs: &input.inputs, args: &args, limit: None, job: &job, clock_room: plan.clock_room };
     assert!(saved::from_saved(&run, &base).is_none(), "the same pours give the same routes");
     let mut old = base.clone();
     for fill in old.zones[0].fills.values_mut() {

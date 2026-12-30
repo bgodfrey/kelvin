@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::pcb_route_auto::ClockRoom;
 use crate::core::pcb_route_contract::{caller_set, parse};
 use crate::core::pcb_route_protect::Protect;
 
@@ -147,12 +148,12 @@ fn climb<R, T>(mut rungs: impl Iterator<Item = (Strategy, R)>, wanted: usize, jo
     climbed
 }
 
-fn estimate(job: &Job, tried: usize, connections: usize) -> Duration {
+fn estimate(job: &Job, from: Duration, tried: usize, connections: usize) -> Duration {
     let history = job.history();
     let end = job.elapsed();
     let (mut search, mut rest) = (Duration::ZERO, Duration::ZERO);
     for (index, &(phase, since)) in history.iter().enumerate() {
-        let took = history.get(index + 1).map_or(end, |&(_, next)| next).saturating_sub(since);
+        let took = history.get(index + 1).map_or(end, |&(_, next)| next).saturating_sub(since.max(from));
         if phase.counts_connections() {
             search += took;
         } else {
@@ -257,19 +258,16 @@ fn discarded(mut routed: Routed) -> Routed {
     routed
 }
 
-pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &RouterInputs, first: Routed, args: &Args, job: &Job) -> Routed {
-    if !args.bool("retry") || plan.repair.is_some() || first.open.retriable.is_empty() || !first.output["stopped"].is_null() {
-        return first;
-    }
+type Second = (Routed, Vec<Want>, usize);
+
+fn strategies(plan: &Plan, base: &Board, inputs: &RouterInputs, first: &Routed, args: &Args, job: &Job, from: Duration) -> Climb<Second> {
     let tried = first.open.retriable.len();
-    let limit = super::time_limit(args);
-    let whole_pass = job.elapsed();
     let mut strategies = STRATEGIES;
     if first.output["failed"].as_array().is_some_and(|rows| rows.len() == tried && rows.iter().all(|row| row["kind"] == "plane_split")) {
         strategies.sort_by_key(|strategy| (!strategy.cross_planes, strategy.shove));
     }
-    let rungs = strategies.into_iter().filter_map(|strategy| Some((strategy, rung(plan, base, &first, args, strategy)?)));
-    let climbed = climb(rungs, tried, job, limit, estimate(job, tried, plan.connections.len()), |rung| {
+    let rungs = strategies.into_iter().filter_map(|strategy| Some((strategy, rung(plan, base, first, args, strategy)?)));
+    climb(rungs, tried, job, super::time_limit(args), estimate(job, from, tried, plan.connections.len()), |rung| {
         let (second, _) = route(&rung.plan, &rung.world, inputs, None, job).map_err(|error| error.to_string())?;
         if job.stop() != Stop::Run {
             return Err("the second attempt was stopped".to_string());
@@ -277,7 +275,28 @@ pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &
         let gain = safer(plan, base, inputs, &first.changes, &second.changes, job)?;
         let moved = moved(&rung.world, &second.changes);
         Ok((gain, (second, rung.wants.clone(), moved)))
-    });
+    })
+}
+
+fn both(plan: &Plan, base: &Board, first: &Routed, (mut second, wants, moved): Second) -> Routed {
+    second.shoved = plan.shove || moved > 0;
+    let mut out = compose(first, second, &wants, false);
+    if moved > 0 {
+        let (vias, length) = added_copper(base, &out.changes);
+        out.output["vias"] = json!(vias);
+        out.output["length_nm"] = json!(length);
+    }
+    out
+}
+
+pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &RouterInputs, first: Routed, args: &Args, job: &Job) -> Routed {
+    if !args.bool("retry") || plan.repair.is_some() || first.open.retriable.is_empty() || !first.output["stopped"].is_null() {
+        return first;
+    }
+    let tried = first.open.retriable.len();
+    let limit = super::time_limit(args);
+    let whole_pass = job.elapsed();
+    let climbed = strategies(plan, base, inputs, &first, args, job, Duration::ZERO);
     if job.discarded() {
         return discarded(first);
     }
@@ -287,23 +306,18 @@ pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &
     let mut report = json!({"tried": tried, "kept": climbed.best.is_some()});
     let mut connected = 0;
     let mut out = match climbed.best {
-        Some((gain, strategy, (mut second, wants, moved))) => {
-            second.shoved = plan.shove || moved > 0;
+        Some((gain, strategy, second)) => {
             connected = gain;
             report["options"] = strategy.options();
-            let mut out = compose(&first, second, &wants, false);
-            if moved > 0 {
-                report["moved"] = json!(moved);
-                let (vias, length) = added_copper(base, &out.changes);
-                out.output["vias"] = json!(vias);
-                out.output["length_nm"] = json!(length);
+            if second.2 > 0 {
+                report["moved"] = json!(second.2);
             }
-            out
+            both(plan, base, &first, second)
         }
         None => first,
     };
     if crate::backplane::compatible() && out.output["stopped"].is_null() {
-        let run = chain::Run { plan, base, inputs, args, limit, job };
+        let run = chain::Run { plan, base, inputs, args, limit, job, clock_room: plan.clock_room };
         let open: BTreeSet<i32> = out.open.retriable.iter().map(|want| want.net).collect();
         for net in open.into_iter().take(chain::MOST_NETS) {
             if job.stop() != Stop::Run || job.cancelled() {
@@ -328,8 +342,9 @@ pub(super) fn retry(plan: &Plan, base: &Board, source: Option<&Board>, inputs: &
             }
             attempts.push(row);
         }
-        let starts: [(Value, &dyn Fn() -> Option<(Board, Plan)>); 2] = [
-            (json!({"clock_lines": "apart"}), &|| saved::without_sharing(&run)),
+        let starts: [(Value, &dyn Fn() -> Option<(Board, Plan)>); 3] = [
+            (json!({"clock_lines": "narrow"}), &|| saved::with_clock_room(&run, ClockRoom::Narrow)),
+            (json!({"clock_lines": "apart"}), &|| saved::with_clock_room(&run, ClockRoom::Ignored)),
             (json!({"pours": "as_saved"}), &|| saved::from_saved(&run, source?)),
         ];
         for (options, start) in starts {

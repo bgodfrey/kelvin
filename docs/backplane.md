@@ -269,7 +269,7 @@ result was always the same.
 - a clock line, differential pair or RF line pays for every stretch without copper on the layer beside it
   (`pcb_route_auto/planes/under.rs`), also where that layer has only small pours. Upstream prices gaps only beside layers whose pours
   cover at least 55 % of the board. In the planner for whole boards such a stretch, and 1 mm next to a pour's edge, costs twice the
-  length (`NO_RETURN` in `pcb_route_mesh/setup.rs`).
+  length (`NO_RETURN` in `pcb_route_mesh/setup.rs`), and where there is no copper at all five times (`OVER_A_GAP`).
 - if the final check refuses the connections that were added after the planner, only those at fault are taken out and tried again
   (`Search::settled`). Upstream drops all of them.
 - nets of a net class named after clocks (`CLK`, `CLOCK_10M`) count as clocks, as if `intent_overrides` said so.
@@ -284,9 +284,11 @@ result was always the same.
   connection is still open after the step above, `retry` therefore also routes the whole board once from the pours as saved
   (`ladder/saved.rs`, `"pours": "as_saved"` in `retry.attempts`) and keeps that if it connects more and loses nothing.
 - The planner lays all nets at once. A track in a pour under a clock line that is laid in the same run pays the same price as under a
-  saved one, and the clock line pays for running beside a track that cuts its pour (`pcb_route_mesh/pours.rs`). If a connection stays
-  open, `retry` also routes the whole board once without this (`"clock_lines": "apart"`). Both of these attempts are followed by the step in
-  which a net in the way takes its turn.
+  saved one, and the clock line pays for running beside a track that cuts its pour (`pcb_route_mesh/pours.rs`). Up to
+  1.35 mm beside the clock line a track in the pour pays twice its length, since the pour ends before the track does. If a connection stays
+  open, `retry` also routes the whole board with less room for clock lines (`"clock_lines": "narrow"`: 1 mm, and gaps cost no more than
+  edges), then without any of this (`"clock_lines": "apart"`). In each of these attempts what stays open gets the same quick second tries as
+  after the first pass (`ladder.rs::strategies`), then the step in which a net in the way takes its turn.
 
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
 routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and
@@ -298,8 +300,8 @@ left out and the board is checked with the full DRC.
 With `make_room: true`, `along: "vias"` also moves other nets (`core/stitch_room.rs`): where a signal via has no room, the stretch of
 up to two nets that is in the way is taken off, the via is placed and the nets are routed again. Each move is tried on a copy of the
 board and stays only if no connection is left open, no kind of violation grows and the signals do not run further over missing
-copper of the layer beside them. Locked tracks and pads stay. Under a time limit it
-stops early enough to save and counts the vias it did not try.
+copper of the layer beside them. With the switch on, one of the signals is not moved if that takes more vias than it had
+(`may_move`). Locked tracks and pads stay. Under a time limit it stops early enough to save and counts the vias it did not try.
 
 ## Embedded editor
 

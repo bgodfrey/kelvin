@@ -12,7 +12,7 @@ use crate::router::router_tool::RouterTool;
 use super::super::CommandError;
 use super::super::job::Job;
 use super::super::pcb_route::RouterInputs;
-use super::super::pcb_route_auto::{Plan, planes::{self, CUTS_A_RETURN_PATH}};
+use super::super::pcb_route_auto::{ClockRoom, Plan, planes::{self, CUTS_A_RETURN_PATH}};
 use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
 use super::ground::fill_rows;
@@ -38,6 +38,7 @@ const PLANE_COST: u32 = 6 * search::STEP;
 const OPENING: u16 = 3_000;
 const CUT: u16 = CUTS_A_RETURN_PATH as u16 * search::STEP as u16;
 const NO_RETURN: u16 = search::STEP as u16;
+const OVER_A_GAP: u16 = 4 * NO_RETURN;
 
 #[derive(Default)]
 pub(super) struct Styles {
@@ -131,10 +132,15 @@ impl Survey<'_> {
         }
         if mesh.nets.iter().any(|net| net.returns) {
             let map = &plan.map;
-            mesh.returns = self.by_cell(lattice, |layer, at| if map.carries_no_return(layer, at) { NO_RETURN } else { 0 });
-            if plan.shares_pours {
+            let wide = plan.clock_room == ClockRoom::Wide;
+            mesh.returns = self.by_cell(lattice, |layer, at| match (map.has_gap(layer, at), map.carries_no_return(layer, at)) {
+                (true, _) if wide => OVER_A_GAP,
+                (true, _) | (_, true) => NO_RETURN,
+                _ => 0,
+            });
+            if plan.clock_room != ClockRoom::Ignored {
                 let owners = self.by_cell(lattice, |layer, at| u16::try_from(map.poured(layer, at)).unwrap_or(SHUT));
-                mesh.share(Pours::of(lattice, owners, [CUT, NO_RETURN].map(u32::from)));
+                mesh.share(Pours::of(lattice, owners, [CUT, NO_RETURN].map(u32::from), wide));
             }
         }
         mesh.calm = mesh.history.clone();

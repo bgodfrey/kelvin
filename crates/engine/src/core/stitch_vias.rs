@@ -445,4 +445,16 @@ mod tests {
             assert_eq!(engine.design().render(DocId::Board), before);
         }
     }
+
+    #[test]
+    fn a_signal_does_not_move_over_for_a_ground_via_if_that_takes_vias_of_its_own() {
+        use super::stitch;
+        let engine = stitched_board();
+        let board = engine.design().pcb();
+        let [ground, signal] = ["GND", "SIG"].map(|net| board.find_net_by_name(net).unwrap());
+        let mut moved = board.clone();
+        moved.tracks.push(BoardTrack::Via(stitch::through_via(V2::new(5_000_000, 5_000_000), signal, 600_000, 300_000)));
+        let may_move = |signals: &[i32]| super::super::stitch_room::may_move(board, &moved, signals);
+        assert_eq!((may_move(&[ground]), may_move(&[signal])), (true, !crate::backplane::compatible()));
+    }
 }

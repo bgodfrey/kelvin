@@ -22,6 +22,7 @@ pub(super) struct Run<'a> {
     pub(super) args: &'a Args,
     pub(super) limit: Option<Duration>,
     pub(super) job: &'a Job,
+    pub(super) clock_room: ClockRoom,
 }
 
 pub(super) struct Found {
@@ -79,7 +80,8 @@ impl Run<'_> {
         let args = parse(&options).ok()?;
         let left = halting_time(self.job, self.limit).map_or(longest, |left| left.min(longest));
         let job = Job::with_limit(left);
-        let (mut routed, plan) = crate::core::pcb_route_repair::prepare(board, &self.plan.file, &args, self.inputs, self.plan.intent.clone(), &job).ok()?;
+        let (mut routed, mut plan) = crate::core::pcb_route_repair::prepare(board, &self.plan.file, &args, self.inputs, self.plan.intent.clone(), &job).ok()?;
+        plan.clock_room = self.clock_room;
         let (found, _) = route(&plan, &routed, self.inputs, None, &job).ok()?;
         let (blocker, split) = (blocker(&routed, &found.output), split_pour(&routed, &found.output));
         apply_to_board(&mut routed, &found.changes);

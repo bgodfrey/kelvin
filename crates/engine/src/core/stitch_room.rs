@@ -68,6 +68,14 @@ fn opens(board: &Board) -> usize {
     ConnectivityData::build(&mut board.clone()).unconnected_edges().len()
 }
 
+fn vias_on(board: &Board, signals: &[i32]) -> usize {
+    board.tracks.iter().filter(|item| matches!(item, BoardTrack::Via(via) if signals.contains(&via.net))).count()
+}
+
+pub(super) fn may_move(before: &Board, after: &Board, signals: &[i32]) -> bool {
+    !crate::backplane::compatible() || vias_on(after, signals) <= vias_on(before, signals)
+}
+
 fn without_return(board: &Board, signals: &[i32]) -> Vec<V2> {
     let map = PlaneMap::with_small_pours(board);
     let vias: Vec<(V2, i64)> = board.tracks.iter().filter_map(|item| match item {
@@ -209,7 +217,7 @@ fn make_here(design: &Design, inputs: &RouterInputs, job: &Job, setting: &Settin
                 let mut trial = cleared.clone();
                 if !way.nets.is_empty() {
                     let Ok(routed) = moved(design, inputs, &trial, &way.nets, check, time()) else { break };
-                    if opens(&routed) > now.opens {
+                    if !may_move(&now.board, &routed, &request.signals) || opens(&routed) > now.opens {
                         continue;
                     }
                     trial.tracks = routed.tracks;

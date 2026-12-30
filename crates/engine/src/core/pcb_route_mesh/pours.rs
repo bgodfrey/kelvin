@@ -5,7 +5,9 @@ use super::lattice::Lattice;
 use super::nets::Net;
 
 const UNDER_A_CLOCK: i32 = 500_000;
-const BESIDE_A_CUT: i32 = 1_000_000;
+const WIDE: i32 = 1_350_000;
+const NARROW: i32 = 1_000_000;
+pub(super) const MARKS: usize = 3;
 
 #[derive(Clone, Copy)]
 pub(super) struct Toll<'a> {
@@ -25,10 +27,11 @@ pub(super) struct Pours {
     owners: Vec<u16>,
     carriers: Vec<Vec<usize>>,
     prices: [u32; 2],
+    beside: i32,
 }
 
 impl Pours {
-    pub(super) fn of(lattice: &Lattice, owners: Vec<u16>, prices: [u32; 2]) -> Pours {
+    pub(super) fn of(lattice: &Lattice, owners: Vec<u16>, prices: [u32; 2], wide: bool) -> Pours {
         let count = lattice.layers.len();
         let poured: Vec<bool> = owners.chunks(lattice.flat).map(|layer| layer.iter().any(|&owner| owner != 0)).collect();
         let carriers = (0..count).map(|own| {
@@ -36,7 +39,7 @@ impl Pours {
             let (inner, outer): (Vec<usize>, Vec<usize>) = beside.partition(|&other| other > 0 && other + 1 < count);
             if inner.is_empty() { outer } else { inner }
         }).collect();
-        Pours { owners, carriers, prices }
+        Pours { owners, carriers, prices, beside: if wide { WIDE } else { NARROW } }
     }
 
     fn cuts(&self, lattice: &Lattice, code: u16, layer: usize, a: (f64, f64), b: (f64, f64)) -> bool {
@@ -48,7 +51,7 @@ impl Pours {
         })
     }
 
-    pub(super) fn marks(&self, lattice: &Lattice, net: &Net, code: u16, pieces: &[Piece]) -> [Vec<Span>; 2] {
+    pub(super) fn marks(&self, lattice: &Lattice, net: &Net, code: u16, pieces: &[Piece]) -> [Vec<Span>; MARKS] {
         let (mut needed, mut missing) = (Vec::new(), Vec::new());
         for piece in pieces {
             let Piece::Track { layer, a, b, .. } = *piece else { continue };
@@ -59,13 +62,14 @@ impl Pours {
                 missing.extend((0..self.carriers.len()).filter(|&other| self.carriers[other].contains(&layer)).map(|other| (other, a, b)));
             }
         }
-        [(needed, UNDER_A_CLOCK), (missing, BESIDE_A_CUT)].map(|(runs, reach)| band(lattice, &runs, f64::from(reach) / f64::from(lattice.pitch)))
+        [(&needed, UNDER_A_CLOCK), (&needed, self.beside), (&missing, self.beside)].map(|(runs, reach)| band(lattice, runs, f64::from(reach) / f64::from(lattice.pitch)))
     }
 
-    pub(super) fn tolls<'a>(&'a self, [needed, missing]: [&'a Crowd; 2], net: &Net) -> [Option<Toll<'a>>; 2] {
+    pub(super) fn tolls<'a>(&'a self, [needed, beside, missing]: [&'a Crowd; MARKS], net: &Net) -> [Option<Toll<'a>>; MARKS] {
         let [cut, gap] = self.prices;
         [
             Some(Toll { counts: needed.counts(), owners: Some(&self.owners), price: cut }),
+            Some(Toll { counts: beside.counts(), owners: Some(&self.owners), price: gap }),
             net.returns.then(|| Toll { counts: missing.counts(), owners: None, price: gap }),
         ]
     }

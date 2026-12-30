@@ -11,7 +11,7 @@ use super::judge::{Scar, Verdict};
 use super::halo::{Crowd, Reach, covers, halo};
 use super::lattice::Lattice;
 use super::nets::{Net, Path};
-use super::pours::{Pours, Toll};
+use super::pours::{MARKS, Pours, Toll};
 use super::search::{Bounds, Errand, Scratch, Terrain};
 use super::style::{Gaps, Grade, Style};
 use super::walls::{SHUT, Walls};
@@ -96,14 +96,14 @@ impl<'a> Mesh<'a> {
     }
 
     pub(super) fn share(&mut self, pours: Pours) {
-        self.crowds.extend([(); 2].map(|()| Crowd::empty(self.lattice)));
+        self.crowds.extend([(); MARKS].map(|()| Crowd::empty(self.lattice)));
         self.pours = Some(pours);
     }
 
-    pub(super) fn tolls(&self, net: &Net) -> [Option<Toll<'_>>; 2] {
+    pub(super) fn tolls(&self, net: &Net) -> [Option<Toll<'_>>; MARKS] {
         match (&self.pours, self.crowds.as_slice()) {
-            (Some(pours), [.., needed, missing]) => pours.tolls([needed, missing], net),
-            _ => [None, None],
+            (Some(pours), [.., needed, beside, missing]) => pours.tolls([needed, beside, missing], net),
+            _ => [None; MARKS],
         }
     }
 
