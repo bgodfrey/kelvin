@@ -11,6 +11,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::report::Violation;
 
 use super::super::CommandError;
+use super::super::pcb_route_mesh::blind::stands_on;
 use super::Context;
 use super::place::Addition;
 use super::reach::Reach;
@@ -138,7 +139,13 @@ pub(super) fn settle(context: &Context, base: Board, refused_before: &[Kiid], co
             break "a zone could not be refilled around the additions".into();
         }
         let after = broken(&candidate, &setting);
-        let caused = new_findings(&before, &after);
+        let mut caused = new_findings(&before, &after);
+        caused.retain(|violation| !stands_on(&candidate, violation));
+        if context.unrouted.get() && caused.iter().any(|violation| violation.code == DrcCode::IsolatedCopper) {
+            let open = connections(&candidate).open;
+            let waits = |violation: &Violation| candidate.zones.iter().any(|zone| violation.items.contains(&zone.uuid) && open.contains_key(&zone.net));
+            caused.retain(|violation| violation.code != DrcCode::IsolatedCopper || !waits(violation));
+        }
         let mut refused = blamed(&units, &caused);
         if refused.is_empty() {
             if let Some(violation) = caused.first() {

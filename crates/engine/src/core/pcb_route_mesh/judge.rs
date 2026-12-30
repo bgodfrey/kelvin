@@ -22,6 +22,7 @@ use super::super::pcb_route_check::Joins;
 use super::super::pcb_route_guard::{Guard, Harm, Openings, layer_of};
 use super::super::pcb_route_limits::{apply_to_board, written};
 use super::super::pcb_route_verify::{PAIRED, PLACEMENT, SIZES, violations};
+use super::blind;
 use super::couples::{self, Couple};
 use super::ground::Cover;
 use super::lay::{self, Laid};
@@ -185,22 +186,8 @@ impl<'a> Judge<'a> {
         let mut found = self.check(board.clone(), &codes, &[]);
         self.known.openings.keep_new(&board, &mut found);
         let owner = self.owners(laid);
-        let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation) && !self.stands_on(&board, violation)).collect();
+        let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation) && (self.plan.blinds.is_empty() || !blind::stands_on(&board, violation))).collect();
         self.blame(mesh, &board, &owner, &ours, true)
-    }
-
-    fn stands_on(&self, board: &Board, violation: &Violation) -> bool {
-        if self.plan.blinds.is_empty() || violation.code != DrcCode::DrilledHolesColocated {
-            return false;
-        }
-        let holes: Vec<_> = board.tracks.iter().filter_map(|item| match item {
-            BoardTrack::Via(via) if violation.items.contains(&via.uuid) => Some(via),
-            _ => None,
-        }).collect();
-        let [a, b] = holes.as_slice() else { return false };
-        let layers = board.enabled_layers.cu_stack();
-        let [a_ends, b_ends] = [a, b].map(|via| [via.padstack.drill.start, via.padstack.drill.end].map(|end| layers.iter().position(|&layer| layer == end)));
-        a.net == b.net && (a_ends[0].max(a_ends[1]) == b_ends[0].min(b_ends[1]) || b_ends[0].max(b_ends[1]) == a_ends[0].min(a_ends[1]))
     }
 
     pub(super) fn pour(&self, laid: &[Laid]) -> Option<Board> {

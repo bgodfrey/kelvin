@@ -294,9 +294,14 @@ impl RouterTool {
     }
 
     pub fn via_free(&mut self, at: V2, net: NetHandle, diameter: i32, drill: i32) -> bool {
+        self.hole_free(at, net, [F_CU, B_CU], diameter, drill)
+    }
+
+    pub fn hole_free(&mut self, at: V2, net: NetHandle, ends: [PcbLayerId; 2], diameter: i32, drill: i32) -> bool {
         self.with(|iface, router, _| {
-            let layers = PnsLayerRange::new(iface.get_pns_layer_from_board_layer(F_CU.0), iface.get_pns_layer_from_board_layer(B_CU.0));
-            let via = super::pns_via::Via::new(at, layers, diameter, drill, net, ViaType::Through);
+            let [first, last] = ends.map(|end| iface.get_pns_layer_from_board_layer(end.0));
+            let kind = if ends == [F_CU, B_CU] { ViaType::Through } else { ViaType::Blind };
+            let via = super::pns_via::Via::new(at, PnsLayerRange::new(first, last), diameter, drill, net, kind);
             router.get_world().check_colliding(super::pns_node::World::ROOT, ItemRef::from(&via), ANY_T).is_none()
         })
     }

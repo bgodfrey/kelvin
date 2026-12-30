@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use crate::geom::V2;
 use crate::pcb::board::Board;
+use crate::pcb::drc::code::DrcCode;
+use crate::pcb::drc::report::Violation;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::{BoardTrack, Via, ViaType};
 use crate::pcb::units::mm_to_iu;
@@ -18,19 +20,23 @@ const KEYS: [&str; 4] = ["layers", "diameter_mm", "drill_mm", "micro"];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::core) struct Blind {
-    pub(super) low: usize,
-    pub(super) high: usize,
-    pub(super) diameter: i32,
-    pub(super) drill: i32,
+    pub(in crate::core) low: usize,
+    pub(in crate::core) high: usize,
+    pub(in crate::core) diameter: i32,
+    pub(in crate::core) drill: i32,
     laser: bool,
 }
 
 impl Blind {
+    pub(in crate::core) fn through(layers: usize, diameter: i32, drill: i32) -> Blind {
+        Blind { low: 0, high: layers - 1, diameter, drill, laser: false }
+    }
+
     pub(super) fn holds(&self, layer: usize) -> bool {
         self.layers().contains(&layer)
     }
 
-    pub(super) fn layers(&self) -> RangeInclusive<usize> {
+    pub(in crate::core) fn layers(&self) -> RangeInclusive<usize> {
         self.low..=self.high
     }
 
@@ -54,15 +60,20 @@ impl Blind {
         all.iter().map(|blind| blind.price(through)).fold(through, u32::min)
     }
 
-    pub(super) fn via(&self, layers: &[PcbLayerId], at: V2, net: i32) -> BoardTrack {
-        let outer = self.low == 0 || self.high + 1 == layers.len();
-        let mut via = Via { pos: at, net, via_type: if self.laser { ViaType::Micro } else if outer { ViaType::Blind } else { ViaType::Buried }, ..Via::new() };
+    pub(in crate::core) fn via(&self, layers: &[PcbLayerId], at: V2, net: i32) -> Via {
+        let via_type = match (self.low == 0, self.high + 1 == layers.len()) {
+            _ if self.laser => ViaType::Micro,
+            (true, true) => ViaType::Through,
+            (false, false) => ViaType::Buried,
+            _ => ViaType::Blind,
+        };
+        let mut via = Via { pos: at, net, via_type, ..Via::new() };
         via.padstack.copper_layer_mut(crate::pcb::layer::F_CU).shape.size = V2::new(self.diameter, self.diameter);
         via.padstack.drill.start = layers[self.low];
         via.padstack.drill.end = layers[self.high];
         via.padstack.drill.size = V2::new(self.drill, self.drill);
         via.padstack.drill.is_filled = self.laser.then_some(true);
-        BoardTrack::Via(via)
+        via
     }
 
     fn given(entry: &Value, layers: &[PcbLayerId], board: &Board) -> Result<Blind, String> {
@@ -92,9 +103,6 @@ impl Blind {
 
     pub(in crate::core) fn read(board: &Board, args: &Args) -> Result<Vec<Blind>, CommandError> {
         let layers = board.enabled_layers.cu_stack();
-        if !args.bool("vias") {
-            return Ok(Vec::new());
-        }
         let Some(given) = args.opt_json("via_kinds") else {
             return Ok(if crate::backplane::compatible() { Blind::used(board, &layers) } else { Vec::new() });
         };
@@ -124,10 +132,24 @@ impl Blind {
     }
 }
 
-pub(super) struct Drilled(Vec<(V2, i32, usize, usize)>);
+pub(in crate::core) fn stands_on(board: &Board, violation: &Violation) -> bool {
+    if violation.code != DrcCode::DrilledHolesColocated {
+        return false;
+    }
+    let holes: Vec<_> = board.tracks.iter().filter_map(|item| match item {
+        BoardTrack::Via(via) if violation.items.contains(&via.uuid) => Some(via),
+        _ => None,
+    }).collect();
+    let [a, b] = holes.as_slice() else { return false };
+    let layers = board.enabled_layers.cu_stack();
+    let [a_ends, b_ends] = [a, b].map(|via| [via.padstack.drill.start, via.padstack.drill.end].map(|end| layers.iter().position(|&layer| layer == end)));
+    a.net == b.net && (a_ends[0].max(a_ends[1]) == b_ends[0].min(b_ends[1]) || b_ends[0].max(b_ends[1]) == a_ends[0].min(a_ends[1]))
+}
+
+pub(in crate::core) struct Drilled(Vec<(V2, i32, usize, usize)>);
 
 impl Drilled {
-    pub(super) fn of(board: &Board, layers: &[PcbLayerId]) -> Drilled {
+    pub(in crate::core) fn of(board: &Board, layers: &[PcbLayerId]) -> Drilled {
         let last = layers.len() - 1;
         let pads = board.footprints.iter().flat_map(|part| &part.pads).map(|pad| (pad.pos, pad.padstack.drill.size, 0, last));
         let vias = board.tracks.iter().filter_map(|track| match track {
@@ -141,7 +163,7 @@ impl Drilled {
         Drilled(pads.chain(vias).map(|(at, size, low, high)| (at, size.x.max(size.y) / 2, low, high)).filter(|&(_, radius, ..)| radius > 0).collect())
     }
 
-    pub(super) fn beside<'d>(&'d self, blind: &'d Blind, gap: i32) -> impl Iterator<Item = (V2, i32, bool)> + 'd {
+    pub(in crate::core) fn beside<'d>(&'d self, blind: &'d Blind, gap: i32) -> impl Iterator<Item = (V2, i32, bool)> + 'd {
         let through = self.0.iter().filter(|&&(_, _, low, high)| low.max(blind.low) <= high.min(blind.high));
         through.map(move |&(at, radius, low, high)| (at, radius + blind.drill / 2 + gap, low.max(blind.low) == high.min(blind.high)))
     }

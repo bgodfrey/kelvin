@@ -226,3 +226,32 @@ fn the_pad_scope_limits_the_work_and_a_wrong_name_is_refused() {
         assert!(error.contains(&format!("'{argument}'")), "{error}");
     }
 }
+
+#[test]
+fn power_pads_get_stacked_vias_in_the_pad_down_to_the_layer_of_their_plane() {
+    let kind = |a: &str, b: &str| json!({ "layers": [a, b], "diameter_mm": 0.6, "drill_mm": 0.3, "micro": false });
+    let whole = "(xy 95 95) (xy 115 95) (xy 115 105) (xy 95 105)";
+    let plane = |n: u32, net: &str, layer: &str, corners: &str| plane(&format!("\"{layer}\"")).replace("GND", net).replace(&id(2), &id(n)).replace("(xy 0 0) (xy 30 0) (xy 30 20) (xy 0 20)", corners);
+    let frame = outline().replace("(start 0 0) (end 30 20)", "(start 95 95) (end 115 105)");
+    let items = |supply: &str| [frame.clone(), part(10, "R1", 100.0, 100.0, &smd(10)), part(20, "U1", 110.0, 100.0, &smd(20).replace("GND", "VCC")), plane(50, "GND", "In1.Cu", whole), plane(51, "VCC", "In2.Cu", supply)].join(" ");
+    let run = |in_pad: bool| {
+        let (mut engine, _) = super::super::route_run_tests::four_layers("fanout-stack", &items(whole));
+        let report = fanout(&mut engine, json!({ "nets": ["GND", "VCC"], "preview": false, "in_pad": in_pad, "via_kinds": [kind("F.Cu", "In1.Cu"), kind("In1.Cu", "In2.Cu")] }));
+        assert_eq!((&report["added_count"], &report["unconnected_after"]), (&json!(2), &json!(0)), "{report}");
+        assert!(report["violations_after"].as_u64() <= report["violations_before"].as_u64().map(|before| before + 1), "one warning for the two holes that stand on each other: {report}");
+        engine
+    };
+    let [ground, supply] = [V2::new(100_000_000, 100_000_000), V2::new(110_000_000, 100_000_000)];
+    let engine = run(true);
+    let mut placed = vias(&engine);
+    placed.sort_unstable();
+    assert_eq!((placed, tracks(&engine).len()), (vec![ground, supply, supply], 0));
+    let engine = run(false);
+    let mut placed = vias(&engine);
+    placed.sort_unstable();
+    assert_eq!((placed.len(), placed[1], tracks(&engine).len()), (3, placed[2], 2));
+    assert!(placed.iter().all(|at| [ground, supply].iter().any(|pad| (950_000..1_200_000).contains(&(*at - *pad).euclidean_norm()))), "{placed:?}");
+    let (mut engine, _) = super::super::route_run_tests::four_layers("fanout-small", &items("(xy 109 99) (xy 111 99) (xy 111 100.5) (xy 109 100.5)"));
+    let report = fanout(&mut engine, json!({ "nets": ["VCC"], "in_pad": true, "via_kinds": [kind("F.Cu", "In1.Cu"), kind("In1.Cu", "In2.Cu")] }));
+    assert_eq!(report["added_count"], usize::from(crate::backplane::compatible()), "a pour of 3 mm2 is the plane of its net: {report}");
+}

@@ -11,6 +11,7 @@ use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::track::BoardTrack;
 
 const PLANE_MIN_AREA: f64 = 4e12;
+const SMALL_PLANE_AREA: f64 = 0.5e12;
 
 pub(super) fn copper(board: &Board, pad: &Pad) -> Lset {
     pad.padstack.layer_set.and(board.enabled_layers).copper_only()
@@ -21,10 +22,15 @@ pub(super) fn stub_layers(board: &Board, pad: &Pad) -> Vec<PcbLayerId> {
     if layers.count() > 1 { [F_CU, B_CU].into_iter().filter(|&layer| layers.contains(layer)).collect() } else { layers.seq().collect() }
 }
 
-pub(super) fn plane_sized(outline: &LineChain) -> bool {
+fn area(outline: &LineChain) -> f64 {
     let mut chain = geom_chain(outline);
     chain.set_closed(true);
-    chain.area(true) >= PLANE_MIN_AREA
+    chain.area(true)
+}
+
+pub(super) fn plane_sized(outlines: &[LineChain], index: usize) -> bool {
+    let Some(own) = outlines.get(index).map(area) else { return false };
+    own >= PLANE_MIN_AREA || (crate::backplane::compatible() && own >= SMALL_PLANE_AREA && outlines.iter().all(|other| area(other) <= own))
 }
 
 pub(super) struct Reach<'a> {
@@ -82,8 +88,7 @@ impl<'a> Reach<'a> {
                 let (Some(island), ItemRef::Zone(index)) = (&other.zone, other.parent) else { continue };
                 let zone = self.board.zone(index);
                 let layer = other.board_layer();
-                let outline = zone.fills.get(&layer).and_then(|fill| fill.outlines.get(island.subpoly_index as usize));
-                if other.valid() && zone.net == net && !zone.is_teardrop_area() && outline.is_some_and(plane_sized) {
+                if other.valid() && zone.net == net && !zone.is_teardrop_area() && zone.fills.get(&layer).is_some_and(|fill| plane_sized(&fill.outlines, island.subpoly_index as usize)) {
                     layers.push(layer);
                 }
             }

@@ -302,6 +302,21 @@ result was always the same.
   edges), then without any of this (`"clock_lines": "apart"`). In each of these attempts what stays open gets the same quick second tries as
   after the first pass (`ladder.rs::strategies`), then the step in which a net in the way takes its turn.
 
+`board.fanout` gives supply pads their own path to a plane before a board is routed. On both sides of the switch it also takes `via_kinds`,
+as `board.autoroute` does (with the switch on the kinds already on the board count without the argument), and `in_pad`. With either of them
+(`pcb_fanout/direct.rs`):
+- microvias are stacked from the pad's layer down to the layer where the plane of the net lies. Of several stacks the one that takes up the
+  fewest layers wins, so a through via comes last. Two pads of a net above each other share the holes they have in common.
+- `in_pad` puts the via into the pad where its outermost ring fits, first in the middle, then up to the edge of the pad. What does not fit
+  gets a via beside the pad as before. The fab has to fill and cap such vias.
+- all pads are placed against the unchanged board and the list of new vias, and the full DRC runs over all of them at once; before, the
+  router was built again after each pad. 1110 pads take 20 s.
+- `holes_co_located` between two vias that stand on each other and isolated copper of a net that still has open connections cost no via.
+- with the switch on, the largest filled area of a net on a layer counts as a plane from 0.5 mm2 (otherwise from 4 mm2), as small supplies
+  under a chip have no more than that.
+
+Refill the pours and save before this if the board was stripped of its tracks: the save compares with the pours in the file.
+
 On both sides of the switch `board.stitch_vias` can also follow signals, named by net or net class in `signals`, once a board is
 routed: `along: "vias"` puts a via of `net` beside each of their vias that has none within `offset` (1 mm between the edges), and
 `along: "tracks"` rows on both sides of their tracks on the outer layers, up to 0.8 mm further out or half a step along where a place

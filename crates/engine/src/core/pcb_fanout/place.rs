@@ -25,22 +25,22 @@ use super::super::pcb_route_verify::{PLACEMENT, SIZES};
 use super::Context;
 use super::reach::{Reach, plane_sized, stub_layers};
 
-const STEP: i32 = 100_000;
-const VIA_PAD_GAP: i32 = 150_000;
+pub(super) const STEP: i32 = 100_000;
+pub(super) const VIA_PAD_GAP: i32 = 150_000;
 const WINDOW_CHECKS: usize = 32;
 const DIRECTIONS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
 
 pub(super) struct Addition {
     pub pad: ItemRef,
-    tracks: Vec<Track>,
-    via: Option<Via>,
-    to: &'static str,
-    at: V2,
+    pub(super) tracks: Vec<Track>,
+    pub(super) vias: Vec<Via>,
+    pub(super) to: &'static str,
+    pub(super) at: V2,
 }
 
 impl Addition {
     pub(super) fn items(&self) -> impl Iterator<Item = BoardTrack> + '_ {
-        self.tracks.iter().cloned().map(BoardTrack::Track).chain(self.via.iter().cloned().map(BoardTrack::Via))
+        self.tracks.iter().cloned().map(BoardTrack::Track).chain(self.vias.iter().cloned().map(BoardTrack::Via))
     }
 
     pub(super) fn end(&self) -> V2 {
@@ -53,13 +53,13 @@ impl Addition {
 }
 
 #[derive(Default)]
-struct Refusals {
+pub(super) struct Refusals {
     rank: u8,
-    why: Cow<'static, str>,
+    pub(super) why: Cow<'static, str>,
 }
 
 impl Refusals {
-    fn note(&mut self, rank: u8, why: impl FnOnce() -> Cow<'static, str>) {
+    pub(super) fn note(&mut self, rank: u8, why: impl FnOnce() -> Cow<'static, str>) {
         if rank > self.rank {
             self.rank = rank;
             self.why = why();
@@ -67,16 +67,16 @@ impl Refusals {
     }
 }
 
-struct Stub {
+pub(super) struct Stub {
     net: i32,
-    layer: PcbLayerId,
-    width: i32,
+    pub(super) layer: PcbLayerId,
+    pub(super) width: i32,
     diameter: i32,
     drill: i32,
 }
 
 impl Stub {
-    fn tracks(&self, path: &[V2]) -> Vec<Track> {
+    pub(super) fn tracks(&self, path: &[V2]) -> Vec<Track> {
         path.windows(2)
             .map(|ends| Track {
                 start: ends[0],
@@ -106,10 +106,10 @@ impl Stub {
 }
 
 pub(super) struct Placer<'a> {
-    context: &'a Context,
-    board: Board,
-    planes: Vec<(i32, PcbLayerId, ShapePolySet)>,
-    spec: Spec,
+    pub(super) context: &'a Context,
+    pub(super) board: Board,
+    pub(super) planes: Vec<(i32, PcbLayerId, ShapePolySet)>,
+    pub(super) spec: Spec,
     tool: Option<RouterTool>,
 }
 
@@ -121,7 +121,10 @@ impl<'a> Placer<'a> {
             .filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && nets.contains(&zone.net))
             .flat_map(|zone| {
                 zone.fills.keys().map(move |&layer| {
-                    let islands: Vec<_> = zone.fills[&layer].outlines.iter().filter(|outline| plane_sized(outline)).cloned().collect();
+                    let islands: Vec<_> = {
+                        let outlines = &zone.fills[&layer].outlines;
+                        (0..outlines.len()).filter(|&index| plane_sized(outlines, index)).map(|index| outlines[index].clone()).collect()
+                    };
                     (zone.net, layer, fill_outlines_poly_set(&islands))
                 })
             })
@@ -158,20 +161,24 @@ impl<'a> Placer<'a> {
         Ok(Err(refusals.why))
     }
 
-    fn on_layer(&mut self, item: ItemRef, pad: &Pad, outward: V2, layer: PcbLayerId, refusals: &mut Refusals) -> Result<Option<Addition>, CommandError> {
-        let max_error = self.board.design.max_error;
-        let from = if pad.hit_test(pad.pos, 0, max_error) { pad.pos } else { pad_bbox(pad, max_error).centre() };
+    pub(super) fn stub(&mut self, pad: &Pad, layer: PcbLayerId, from: V2) -> Result<Stub, CommandError> {
         let sizes = self.spec.sizes(pad.net, layer, from);
         let size = pad.size(layer);
         let narrowest = self.tool()?.board_min_track_width();
         let width = if sizes.explicit_width { sizes.width } else { sizes.width.min(size.x.min(size.y)).max(narrowest) };
-        let stub = Stub { net: pad.net, layer, width, diameter: sizes.via_diameter, drill: sizes.via_drill };
+        Ok(Stub { net: pad.net, layer, width, diameter: sizes.via_diameter, drill: sizes.via_drill })
+    }
+
+    fn on_layer(&mut self, item: ItemRef, pad: &Pad, outward: V2, layer: PcbLayerId, refusals: &mut Refusals) -> Result<Option<Addition>, CommandError> {
+        let max_error = self.board.design.max_error;
+        let from = if pad.hit_test(pad.pos, 0, max_error) { pad.pos } else { pad_bbox(pad, max_error).centre() };
+        let stub = self.stub(pad, layer, from)?;
         let mut checks = WINDOW_CHECKS;
 
         let drops = Reach::new(&self.board, self.context.reach).drops(item, layer);
         for (at, to) in drops {
             for path in paths(from, at) {
-                let unit = Addition { pad: item, tracks: stub.tracks(&path), via: None, to, at };
+                let unit = Addition { pad: item, tracks: stub.tracks(&path), vias: Vec::new(), to, at };
                 if self.legal(&stub, &unit, &mut checks, refusals)? {
                     return Ok(Some(unit));
                 }
@@ -194,7 +201,7 @@ impl<'a> Placer<'a> {
                 refusals.note(4, || "every site within reach is taken by a pad or via".into());
                 continue;
             }
-            let unit = Addition { pad: item, tracks: stub.tracks(&[from, at]), via: Some(stub.via(at)), to: "new via", at };
+            let unit = Addition { pad: item, tracks: stub.tracks(&[from, at]), vias: vec![stub.via(at)], to: "new via", at };
             if self.legal(&stub, &unit, &mut checks, refusals)? {
                 return Ok(Some(unit));
             }
@@ -216,7 +223,7 @@ impl<'a> Placer<'a> {
             })
     }
 
-    fn tool(&mut self) -> Result<&mut RouterTool, CommandError> {
+    pub(super) fn tool(&mut self) -> Result<&mut RouterTool, CommandError> {
         if self.tool.is_none() {
             self.tool = Some(self.context.inputs.build(&self.board)?);
         }
@@ -230,11 +237,11 @@ impl<'a> Placer<'a> {
         self.context.running()?;
         let net = net_handle(stub.net);
         let ruled_out = unit.tracks.iter().any(|track| !self.spec.allows_track(stub.net, track.layer, track.start) || !self.spec.allows_track(stub.net, track.layer, track.end))
-            || unit.via.as_ref().is_some_and(|via| !self.spec.allows_via(stub.net, via.pos));
+            || unit.vias.iter().any(|via| !self.spec.allows_via(stub.net, via.pos));
         let tool = self.tool()?;
         let blocked = ruled_out
             || unit.tracks.iter().any(|track| !tool.segment_free(track.start, track.end, track.layer, net, track.width))
-            || unit.via.as_ref().is_some_and(|via| !tool.via_free(via.pos, net, stub.diameter, stub.drill));
+            || unit.vias.iter().any(|via| !tool.via_free(via.pos, net, stub.diameter, stub.drill));
         if blocked {
             refusals.note(5, || "other copper, holes, a keepout or a rule blocks every short path".into());
             return Ok(false);
@@ -272,7 +279,7 @@ fn paths(from: V2, to: V2) -> Vec<Vec<V2>> {
     vec![vec![from, from + lean, to], vec![from, to - lean, to]]
 }
 
-fn sites(from: V2, outward: V2, limit: i32) -> Vec<V2> {
+pub(super) fn sites(from: V2, outward: V2, limit: i32) -> Vec<V2> {
     let mut sites = Vec::new();
     for (dx, dy) in DIRECTIONS {
         let diagonal = dx != 0 && dy != 0;

@@ -1,3 +1,4 @@
+mod direct;
 mod place;
 mod reach;
 mod verify;
@@ -5,6 +6,7 @@ mod verify;
 mod tests;
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -25,6 +27,8 @@ use super::design::{DocId, Item as DesignItem};
 use super::job::{Job, Stop};
 use super::pcb_item::BoardItem;
 use super::pcb_route::RouterInputs;
+use super::pcb_route_mesh::blind::Blind;
+use direct::Kinds;
 use place::{Addition, Placer};
 use reach::Reach;
 
@@ -48,6 +52,8 @@ pub(super) const FANOUT: CommandDef = CommandDef {
     args: &[
         ArgDef::new("nets", ArgKind::Texts, "The power and ground net names whose pads need a path to a plane, such as [\"GND\",\"+3V3\"].").required(),
         ArgDef::new("max_distance_mm", ArgKind::Number, "How far from the pad's copper the centre of its via may lie, in millimetres, above 0 and at most 100.").default("2"),
+        ArgDef::new("via_kinds", ArgKind::Json, "Blind, buried and micro vias that may be used besides through vias, as board.autoroute takes them, such as [{\"layers\":[\"F.Cu\",\"In1.Cu\"],\"diameter_mm\":0.25,\"drill_mm\":0.1}]. They are stacked where the plane lies deeper than one of them reaches; the stack that takes up the fewest layers is used. Omit for through vias only."),
+        ArgDef::new("in_pad", ArgKind::Bool, "Put the via into the pad itself where it fits and nothing blocks it, and beside the pad otherwise. The fab must fill and cap such vias.").default("false"),
         ArgDef::new("preview", ArgKind::Bool, "Report what would be added and write nothing.").default("true"),
         ArgDef::new("pads", ArgKind::Texts, "Only these pads of the listed nets, as REF.NUMBER such as \"U1.3\" or REF:PIN such as \"U1:3\", or as pad ids; a name that is no copper pad of those nets, or that two footprints answer to, is refused. Omit, or give an empty list, for every copper pad of the nets."),
     ],
@@ -59,6 +65,7 @@ struct Context {
     inputs: RouterInputs,
     teardrops: bool,
     reach: i32,
+    unrouted: Cell<bool>,
     job: Arc<Job>,
 }
 
@@ -217,6 +224,7 @@ fn plan(commit: &Commit, args: &Args, reach: i32) -> Result<Outcome, CommandErro
         inputs: RouterInputs::of(design, project.as_deref(), None, None),
         teardrops: !design.keep_nets_on_commit,
         reach,
+        unrouted: Cell::new(false),
         job: commit.run_job_arc(),
     };
     crate::pcb::zone_fill::set_fill_memo_enabled(true);
@@ -236,7 +244,12 @@ fn plan(commit: &Commit, args: &Args, reach: i32) -> Result<Outcome, CommandErro
     let mut shared = Vec::new();
     if !open.is_empty() {
         let mut placer = Placer::new(&context, probe(&context, &base, &nets)?, &nets);
-        for &pad in &open {
+        let kinds = Kinds { blinds: Blind::read(board, args)?, in_pad: args.bool("in_pad") };
+        if kinds.any() {
+            context.unrouted.set(true);
+            (units, unresolved) = direct::place(&mut placer, &open, &kinds)?;
+        }
+        for &pad in open.iter().filter(|_| !kinds.any()) {
             context.running()?;
             match placer.place(pad)? {
                 Ok(Some(unit)) => units.push(unit),
