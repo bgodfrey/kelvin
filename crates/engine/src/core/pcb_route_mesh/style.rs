@@ -5,6 +5,7 @@ use crate::pcb::layer::PcbLayerId;
 use crate::pcb::units::mm_to_iu;
 use crate::project::project_file::ProjectFile;
 
+use super::blind::Blind;
 use super::super::pcb_route_auto::Plan;
 use super::super::pcb_route_spec::{NOWHERE, Spec};
 
@@ -88,6 +89,10 @@ impl Grade {
         self.width.len()
     }
 
+    pub(super) fn drilled(&self, blind: &Blind) -> Grade {
+        Grade { via: blind.diameter, drill: blind.drill, ..self.clone() }
+    }
+
     pub(super) fn track_gap(&self, other: &Grade, layer: usize) -> f64 {
         f64::from(self.width[layer] + other.width[layer]) / 2.0 + f64::from(self.clearance[layer].max(other.clearance[layer]))
     }
@@ -98,10 +103,16 @@ impl Grade {
     }
 
     pub(super) fn vias_gap(&self, other: &Grade, gaps: &Gaps) -> f64 {
-        let clearance = self.clearance.iter().zip(&other.clearance).map(|(a, b)| *a.max(b)).max().unwrap_or(0);
+        self.vias_gap_on(other, 0..=self.layers() - 1, gaps)
+    }
+
+    pub(super) fn vias_gap_on(&self, other: &Grade, shared: std::ops::RangeInclusive<usize>, gaps: &Gaps) -> f64 {
+        let overlap = shared.clone().count() > 1;
+        let Some(clearance) = shared.map(|layer| self.clearance[layer].max(other.clearance[layer])).max() else { return 0.0 };
         let ring = f64::from(self.via + other.via) / 2.0 + f64::from(clearance);
         let hole = (f64::from(self.drill + other.via) / 2.0).max(f64::from(self.via + other.drill) / 2.0) + f64::from(gaps.hole_clearance);
-        ring.max(hole).max(f64::from(self.drill + other.drill) / 2.0 + f64::from(gaps.hole_to_hole))
+        let drills = if overlap { f64::from(self.drill + other.drill) / 2.0 + f64::from(gaps.hole_to_hole) } else { 0.0 };
+        ring.max(hole).max(drills)
     }
 }
 

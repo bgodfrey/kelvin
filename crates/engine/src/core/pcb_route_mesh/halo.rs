@@ -1,3 +1,4 @@
+use super::blind::Blind;
 use super::lattice::Lattice;
 use super::style::{Gaps, Grade, Style};
 
@@ -6,7 +7,7 @@ const EPSILON: f64 = 1e-6;
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Piece {
     Track { layer: usize, a: (f64, f64), b: (f64, f64), thin: bool },
-    Via { at: (f64, f64), thin: bool },
+    Via { at: (f64, f64), hole: u8 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,20 +20,37 @@ pub(super) struct Span {
 
 pub(super) struct Reach {
     track: [Vec<f64>; 2],
-    track_to_via: [Vec<f64>; 2],
-    via_to_track: [Vec<f64>; 2],
-    vias: [f64; 2],
+    track_to_via: [Vec<Vec<f64>>; 2],
+    via_to_track: Vec<Vec<f64>>,
+    vias: Vec<Vec<f64>>,
 }
 
 impl Reach {
-    pub(super) fn between(seen_by: &Grade, owner: &Style, gaps: &Gaps, pitch: i32) -> Reach {
+    pub(super) fn between(seen_by: &Grade, owner: &Style, gaps: &Gaps, lattice: &Lattice) -> Reach {
         let layers = 0..seen_by.layers();
-        let scale = f64::from(pitch);
+        let scale = f64::from(lattice.pitch);
+        let blinds = &lattice.blinds;
+        let owned = [false, true].map(|thin| owner.grade(thin));
+        let held = |blind: &Blind, layer: usize, gap: f64| if blind.holds(layer) { gap / scale } else { 0.0 };
         Reach {
             track: [false, true].map(|thin| layers.clone().map(|layer| seen_by.track_gap(&owner.grade(thin), layer) / scale).collect()),
-            track_to_via: [false, true].map(|thin| layers.clone().map(|layer| seen_by.via_gap(&owner.grade(thin), layer, gaps) / scale).collect()),
-            via_to_track: [false, true].map(|thin| layers.clone().map(|layer| owner.grade(thin).via_gap(seen_by, layer, gaps) / scale).collect()),
-            vias: [false, true].map(|thin| seen_by.vias_gap(&owner.grade(thin), gaps) / scale),
+            track_to_via: [0, 1].map(|thin| {
+                let through = layers.clone().map(|layer| seen_by.via_gap(&owned[thin], layer, gaps) / scale).collect();
+                std::iter::once(through).chain(blinds.iter().map(|blind| layers.clone().map(|layer| held(blind, layer, seen_by.drilled(blind).via_gap(&owned[thin], layer, gaps))).collect())).collect()
+            }),
+            via_to_track: {
+                let through = owned.iter().map(|owned| layers.clone().map(|layer| owned.via_gap(seen_by, layer, gaps) / scale).collect());
+                through.chain(blinds.iter().map(|blind| layers.clone().map(|layer| held(blind, layer, owned[0].drilled(blind).via_gap(seen_by, layer, gaps))).collect())).collect()
+            },
+            vias: {
+                let through = owned.iter().map(|owned| {
+                    std::iter::once(seen_by.vias_gap(owned, gaps) / scale).chain(blinds.iter().map(|blind| seen_by.drilled(blind).vias_gap_on(owned, blind.layers(), gaps) / scale)).collect()
+                });
+                through.chain(blinds.iter().map(|own| {
+                    let drilled = owned[0].drilled(own);
+                    std::iter::once(seen_by.vias_gap_on(&drilled, own.layers(), gaps) / scale).chain(blinds.iter().map(|blind| seen_by.drilled(blind).vias_gap_on(&drilled, own.meets(blind), gaps) / scale)).collect()
+                })).collect()
+            },
         }
     }
 }
@@ -99,13 +117,14 @@ pub(super) fn halo(lattice: &Lattice, pieces: &[Piece], reach: &Reach) -> Vec<Sp
         match *piece {
             Piece::Track { layer, a, b, thin } => {
                 raster.capsule(layer, a, b, reach.track[usize::from(thin)][layer]);
-                raster.capsule(vias, a, b, reach.track_to_via[usize::from(thin)][layer]);
-            }
-            Piece::Via { at, thin } => {
-                for layer in 0..vias {
-                    raster.capsule(layer, at, at, reach.via_to_track[usize::from(thin)][layer]);
+                for (plane, gaps) in reach.track_to_via[usize::from(thin)].iter().enumerate().filter(|(_, gaps)| gaps[layer] > 0.0) {
+                    raster.capsule(vias + plane, a, b, gaps[layer]);
                 }
-                raster.capsule(vias, at, at, reach.vias[usize::from(thin)]);
+            }
+            Piece::Via { at, hole } => {
+                for (plane, &gap) in reach.via_to_track[usize::from(hole)].iter().chain(&reach.vias[usize::from(hole)]).enumerate().filter(|(_, gap)| **gap > 0.0) {
+                    raster.capsule(plane, at, at, gap);
+                }
             }
         }
     }
@@ -131,7 +150,7 @@ pub(super) struct Crowd {
 
 impl Crowd {
     pub(super) fn empty(lattice: &Lattice) -> Crowd {
-        Crowd { counts: vec![0; lattice.nodes() + lattice.flat] }
+        Crowd { counts: vec![0; lattice.cells()] }
     }
 
     pub(super) fn counts(&self) -> &[u8] {

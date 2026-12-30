@@ -11,8 +11,9 @@ use crate::router::router_tool::{FieldProbe, RouterTool};
 
 use super::super::job::Job;
 use super::super::pcb_route_field::{CAP, TILE, stamp};
-use super::super::pcb_route_limits::ViaBan;
+use super::super::pcb_route_limits::{ViaBan, apart};
 use super::super::pcb_route_spec::Spec;
+use super::blind::Drilled;
 use super::crew::Crew;
 use super::lattice::{Lattice, SIDE, TILE_NODES};
 use super::setup::Styles;
@@ -25,6 +26,7 @@ pub(super) struct Walls {
     pub(super) neck: Option<Vec<u16>>,
     pub(super) via: Vec<u16>,
     pub(super) small: Option<Vec<u16>>,
+    pub(super) blinds: Vec<Vec<u16>>,
 }
 
 pub(super) fn block(cell: &mut u16, owner: u16) {
@@ -80,6 +82,7 @@ pub(super) struct Mason<'a> {
 enum Course {
     Track(usize),
     Via((i32, i32)),
+    Blind(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,7 +99,7 @@ impl Mason<'_> {
         let mut courses: Vec<(usize, Course)> = Vec::new();
         for (index, style) in self.styles.all.iter().enumerate() {
             let vias = std::iter::once(style.via).chain((style.small != style.via).then_some(style.small));
-            courses.extend((0..self.lattice.layers.len()).map(Course::Track).chain(vias.map(Course::Via)).map(|course| (index, course)));
+            courses.extend((0..self.lattice.layers.len()).map(Course::Track).chain(vias.map(Course::Via)).chain((0..self.lattice.blinds.len()).map(Course::Blind)).map(|course| (index, course)));
         }
         let bans: Vec<Vec<Ban>> = if spec.borrow().has_disallows() {
             (0..self.styles.all.len()).map(|style| self.bans(&mut spec.borrow_mut(), style)).collect()
@@ -113,7 +116,8 @@ impl Mason<'_> {
             if !style.local.is_empty() && let Some(cells) = &mut small {
                 self.restrict_vias(&mut spec.borrow_mut(), index, cells);
             }
-            let mut built = Walls { track, neck: style.necks().then_some(neck), via, small };
+            let blinds = laid.by_ref().take(self.lattice.blinds.len()).map(|[cells, _]| cells).collect();
+            let mut built = Walls { track, neck: style.necks().then_some(neck), via, small, blinds };
             if let Some(bans) = bans.get(index).filter(|_| !self.job.cancelled()) {
                 self.disallow(&mut spec.borrow_mut(), index, bans, &mut built);
             }
@@ -126,7 +130,7 @@ impl Mason<'_> {
         let tiles = self.lattice.flat / (SIDE * SIDE);
         let sheet = match course {
             Course::Track(layer) => layer,
-            Course::Via(_) => self.lattice.layers.len(),
+            Course::Via(_) | Course::Blind(_) => self.lattice.layers.len(),
         };
         let bans = bans.map(|bans| &bans[sheet * tiles..(sheet + 1) * tiles]);
         let nets = &self.styles.members[style];
@@ -140,13 +144,20 @@ impl Mason<'_> {
                 (FieldProbe::Track { layer: self.lattice.layers[index], width: style.width[index] }, style.width[index] / 2, style.width[index] / 2 - style.neck[index] / 2)
             }
             Course::Via((diameter, drill)) => (FieldProbe::Via { diameter, drill }, diameter / 2, 0),
+            Course::Blind(at) => {
+                let blind = &self.lattice.blinds[at];
+                let ends = [blind.low, blind.high].map(|end| self.lattice.layers[end]);
+                (FieldProbe::Blind { ends, diameter: blind.diameter, drill: blind.drill }, blind.diameter / 2, 0)
+            }
         };
         self.shapes_seen_by(tool, probe, (reach, thinner), (nets[0], None), bans, &mut out);
         if let Some(&second) = nets.get(1) {
             self.shapes_seen_by(tool, probe, (reach, thinner), (second, Some(nets[0])), bans, &mut out);
         }
-        if let Course::Via(size) = course {
-            self.ban(tool, size, &mut out[0]);
+        match course {
+            Course::Via(size) => self.ban(tool, size, &mut out[0]),
+            Course::Blind(at) => self.keep_off_holes(tool, at, &mut out[0]),
+            Course::Track(_) => {}
         }
         out
     }
@@ -199,6 +210,21 @@ impl Mason<'_> {
             }
             if !ban.clear(self.lattice.at(index as u32)) {
                 *cell = SHUT;
+            }
+        }
+    }
+
+    fn keep_off_holes(&self, tool: &mut RouterTool, at: usize, cells: &mut [u16]) {
+        let lattice = self.lattice;
+        let blind = &lattice.blinds[at];
+        let drilled = Drilled::of(self.board, &lattice.layers);
+        for (at, keep, stacks) in drilled.beside(blind, tool.hole_to_hole_min()) {
+            let (cx, cy) = lattice.nearest(at);
+            let reach = keep / lattice.pitch + 1;
+            for (x, y) in (cx - reach..=cx + reach).flat_map(|x| (cy - reach..=cy + reach).map(move |y| (x, y))) {
+                if lattice.holds(x, y) && apart(lattice.place(x, y), at) < f64::from(keep) && !(stacks && lattice.place(x, y) == at) {
+                    cells[lattice.spot(x, y)] = SHUT;
+                }
             }
         }
     }
@@ -278,6 +304,7 @@ impl Mason<'_> {
                 if layer == lattice.layers.len() {
                     walls.via[spot] = SHUT;
                     walls.small.iter_mut().for_each(|small| small[spot] = SHUT);
+                    walls.blinds.iter_mut().for_each(|cells| cells[spot] = SHUT);
                 } else {
                     walls.track[layer * lattice.flat + spot] = SHUT;
                     walls.neck.iter_mut().for_each(|neck| neck[layer * lattice.flat + spot] = SHUT);

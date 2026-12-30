@@ -1,6 +1,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::job::Job;
+use super::blind::Blind;
 use super::distance::Distance;
 use super::heap::RadixHeap;
 use super::lattice::{DX, DY, Lattice, SIDE, TILE_NODES};
@@ -187,7 +188,7 @@ impl Scratch {
             found.unwrap_or(None)
         } else {
             let lattice = terrain.lattice;
-            distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+            distance.start(errand.window, home(lattice, errand), terrain.least_hole());
             errand.goals.iter().chain(errand.doors.keys()).chain(errand.pool).for_each(|&node| distance.seed(lattice, node, 0));
             distance.spread();
             self.reach(terrain, errand, &distance, usize::MAX).unwrap_or(None)
@@ -282,6 +283,10 @@ impl Scratch {
             if from < 8 || from == START {
                 self.dive(terrain, errand, (layer, x, y), cost, distance);
             }
+            if !lattice.blinds.is_empty() {
+                let before = (8..START).contains(&from).then(|| usize::from(from - 8));
+                self.sink(terrain, errand, (layer, x, y), (before, cost), distance);
+            }
         }
         Ok(None)
     }
@@ -312,7 +317,7 @@ impl Scratch {
             self.step_back(terrain, errand.window, node, cost, goal);
         }
         let sealed = settled.len() < most && !errand.sources.iter().any(|&(source, _)| self.back.at(source).from == SETTLED);
-        distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+        distance.start(errand.window, home(lattice, errand), terrain.least_hole());
         while let Some((cost, node)) = self.heap.pop() {
             if self.back.at(node).from != SETTLED {
                 distance.seed(lattice, node, cost);
@@ -342,6 +347,11 @@ impl Scratch {
                 self.fall_back(lattice.node(other, x, y), cost.saturating_add(terrain.via_cost + hole), START);
             }
         }
+        for (blind, hole) in terrain.sinks(spot, layer) {
+            for other in blind.layers().filter(|&other| other != layer) {
+                self.fall_back(lattice.node(other, x, y), cost.saturating_add(hole), START);
+            }
+        }
     }
 
     fn fall_back(&mut self, node: u32, cost: u32, from: u8) {
@@ -366,6 +376,30 @@ impl Scratch {
             let goal = cell.mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
             if goal || (terrain.allowed >> other & 1 == 1 && terrain.can_enter(node as usize)) {
                 cell.improve(&mut self.heap, node, cost, 8 + layer as u8, || distance.left(other, x, y));
+            }
+        }
+    }
+
+    fn sink(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>, (layer, x, y): (usize, i32, i32), (before, cost): (Option<usize>, u32), distance: &Distance) {
+        let lattice = terrain.lattice;
+        let spot = lattice.spot(x, y);
+        let above = before.map(|before| (before, terrain.bore(spot, before, layer).and_then(|(_, hole)| lattice.blind(hole))));
+        if above.is_some_and(|(before, blind)| blind.is_none_or(|blind| !blind.ends(before, layer))) || !(errand.via_clear)(x, y) {
+            return;
+        }
+        for (blind, hole) in terrain.sinks(spot, layer).filter(|(blind, _)| before.is_none_or(|before| blind.follows(before, layer))) {
+            let cost = cost.saturating_add(hole);
+            for other in blind.layers().filter(|&other| other != layer) {
+                let node = lattice.node(other, x, y);
+                let cell = self.front.at(node);
+                if cell.cost <= cost {
+                    continue;
+                }
+                let goal = cell.mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
+                let stacks = blind.ends(layer, other) && lattice.blinds.iter().any(|next| next.follows(layer, other));
+                if goal || stacks || (terrain.allowed >> other & 1 == 1 && terrain.can_enter(node as usize)) {
+                    cell.improve(&mut self.heap, node, cost, 8 + layer as u8, || distance.left(other, x, y));
+                }
             }
         }
     }
@@ -429,6 +463,26 @@ impl Terrain<'_> {
         }
         let small = self.walls.small.as_ref().filter(|small| self.passes(small[spot])).map(|_| (SMALL + self.pressure(self.crowd[1], at), true));
         wide.into_iter().chain(small).min()
+    }
+
+    fn sinks(&self, spot: usize, layer: usize) -> impl Iterator<Item = (&Blind, u32)> {
+        let kinds = self.lattice.blinds.iter().zip(&self.walls.blinds).enumerate();
+        kinds.filter(move |(_, (blind, walls))| blind.holds(layer) && self.passes(walls[spot])).map(move |(at, (blind, _))| {
+            (blind, blind.price(self.via_cost) + self.pressure(self.crowd[0], self.lattice.bore(at as u8 + 2, spot)))
+        })
+    }
+
+    fn least_hole(&self) -> u32 {
+        Blind::cheapest(&self.lattice.blinds, self.via_cost)
+    }
+
+    pub(super) fn bore(&self, spot: usize, from: usize, to: usize) -> Option<(u32, u8)> {
+        let through = self.hole(spot).map(|(price, small)| (self.via_cost + price, u8::from(small)));
+        let blinds = self.lattice.blinds.iter().zip(&self.walls.blinds).enumerate().filter(|(_, (blind, walls))| blind.holds(from) && blind.holds(to) && self.passes(walls[spot]));
+        through.into_iter().chain(blinds.map(|(at, (blind, _))| {
+            let hole = at as u8 + 2;
+            (blind.price(self.via_cost) + self.pressure(self.crowd[0], self.lattice.bore(hole, spot)), hole)
+        })).min()
     }
 
     fn can_enter(&self, at: usize) -> bool {

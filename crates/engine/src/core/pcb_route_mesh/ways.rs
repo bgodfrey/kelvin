@@ -23,6 +23,13 @@ impl Walls {
         shut(self.track[at]) && self.neck.as_ref().is_none_or(|neck| shut(neck[at]))
     }
 
+    fn shuts_bore(&self, net: i32, at: usize, flat: usize) -> bool {
+        match (at / flat).checked_sub(1) {
+            None => self.shuts_via(net, at),
+            Some(blind) => ![OPEN, u16::try_from(net).unwrap_or(OPEN)].contains(&self.blinds[blind][at % flat]),
+        }
+    }
+
     pub(super) fn shuts_via(&self, net: i32, spot: usize) -> bool {
         let shut = |wall: u16| wall != OPEN && i32::from(wall) != net;
         shut(self.via[spot]) && self.small.as_ref().is_none_or(|small| shut(small[spot]))
@@ -50,7 +57,7 @@ pub(super) fn in_the_way(bare: &Survey<'_>, spec: &RefCell<Spec>, bridged: &BTre
         let held = &mesh.nets[held[&code]];
         let walls = &mesh.walls[held.style];
         let nodes = lattice.nodes();
-        let shut = |at: usize| if at < nodes { walls.shuts_track(code, at) } else { walls.shuts_via(code, at - nodes) };
+        let shut = |at: usize| if at < nodes { walls.shuts_track(code, at) } else { walls.shuts_bore(code, at - nodes, lattice.flat) };
         open.history = free.iter().enumerate().map(|(at, &price)| if shut(at) { price.saturating_add(TOLL) } else { price }).collect();
         for path in &open.connect(index, Vec::new(), 0, &mut scratch).paths {
             let spots = crossed(&open, index, path, &shut, |node, points| held.stubs.iter().any(|stub| stub.node == node && stub.points == points));
@@ -63,7 +70,7 @@ pub(super) fn in_the_way(bare: &Survey<'_>, spec: &RefCell<Spec>, bridged: &BTre
 fn crossed(open: &Mesh<'_>, index: usize, path: &Path, shut: &dyn Fn(usize) -> bool, has: impl Fn(u32, &[V2]) -> bool) -> Vec<(Option<usize>, V2)> {
     let lattice = open.lattice;
     let tracks = path.nodes.iter().filter(|&&node| shut(node as usize)).map(|&node| (Some(lattice.split(node).0), lattice.at(node)));
-    let vias = path.vias(lattice).filter(|&(x, y)| shut(lattice.nodes() + lattice.spot(x, y))).map(|(x, y)| (None, lattice.place(x, y)));
+    let vias = path.holes(lattice).filter(|&((x, y), hole)| shut(lattice.bore(hole, lattice.spot(x, y)))).map(|((x, y), _)| (None, lattice.place(x, y)));
     let stubs = path.stubs.iter().map(|&stub| &open.nets[index].stubs[stub]).filter(|stub| !has(stub.node, &stub.points)).map(|stub| (Some(stub.layer), lattice.at(stub.node)));
     tracks.chain(vias).chain(stubs).collect()
 }

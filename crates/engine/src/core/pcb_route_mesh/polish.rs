@@ -39,7 +39,7 @@ impl Mesh<'_> {
     }
 
     fn score(&self, net: &Net, paths: &[Path]) -> Score {
-        let vias = paths.iter().map(|path| path.vias(self.lattice).count()).sum();
+        let vias = paths.iter().flat_map(|path| path.holes(self.lattice)).map(|(_, hole)| self.lattice.blind(hole).map_or(100, |blind| blind.price(100) as usize)).sum();
         let crowd = self.seen_by(net.style)[0];
         let length: u32 = paths.iter().map(|path| self.worth(crowd, path)).sum();
         let missing = paths.iter().flat_map(|path| &path.nodes).filter_map(|&node| self.returns.get(node as usize).filter(|_| net.returns));

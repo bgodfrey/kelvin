@@ -15,13 +15,14 @@ const AFTER_ROUTE_OPENS: u32 = 20;
 
 const USAGE: &str = "usage: kelvin pcb autoroute BOARD [--net NAME]... [--layers F.Cu,B.Cu] [--pairs] [--shove]\n\
                                               [--confirm-hv NET]... [--not-hv NET]...\n\
-                                              [--no-vias] [--via-cost MM]\n\
+                                              [--no-vias] [--via-cost MM] [--via-kind LAYER,LAYER,DIAMETER,DRILL]...\n\
                                               [--max-seconds N] [--retry] [--check fast|full] [--explain]\n\
                                               [-o FILE.kicad_pcb] [--dry-run] [--json] [--require-complete] [--force]\n\
 \n\
 Routes the open connections of a board (of the given nets with --net, repeated) with the board router,\n\
 then saves the board in place (or to -o). --layers puts new tracks on those copper layers only; vias\n\
-still reach filled zones on the others. --dry-run routes but writes nothing. With --json the full\n\
+still reach filled zones on the others. --via-kind F.Cu,In1.Cu,0.25,0.1 also allows that blind, buried or\n\
+micro via; repeat it for more. --dry-run routes but writes nothing. With --json the full\n\
 result is printed as JSON and nothing else; its written list names the files that were saved.\n\
 A net whose name sounds like high voltage stops the run until you decide: --confirm-hv NET keeps the wider\n\
 spacing, --not-hv NET routes it by the project's own rules. Repeat them for more nets.\n\
@@ -42,6 +43,14 @@ struct Options {
     json: bool,
     require_complete: bool,
     force: bool,
+}
+
+fn via_kind(text: &str) -> Result<Value, String> {
+    let wrong = || format!("--via-kind takes two layers, a diameter and a drill, such as F.Cu,In1.Cu,0.25,0.1, not {text:?}");
+    let parts: Vec<&str> = text.split(',').map(str::trim).collect();
+    let &[from, to, diameter, drill] = parts.as_slice() else { return Err(wrong()) };
+    let size = |text: &str| text.parse::<f64>().map_err(|_| wrong());
+    Ok(json!({ "layers": [from, to], "diameter_mm": size(diameter)?, "drill_mm": size(drill)? }))
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -73,6 +82,13 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--explain" => drop(call.insert("explain".to_owned(), json!(true))),
             "--no-vias" => drop(call.insert("vias".to_owned(), json!(false))),
             "--via-cost" => drop(call.insert("via_cost".to_owned(), json!(nanometres(arg, value()?)?))),
+            "--via-kind" => {
+                let entry = via_kind(value()?)?;
+                match call.get_mut("via_kinds") {
+                    Some(Value::Array(entries)) => entries.push(entry),
+                    _ => drop(call.insert("via_kinds".to_owned(), json!([entry]))),
+                }
+            }
             "--max-seconds" => {
                 let text = value()?;
                 let seconds: i64 = text.parse().map_err(|_| format!("--max-seconds takes whole seconds, not {text:?}"))?;

@@ -56,7 +56,7 @@ pub(super) fn field(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net:
         let mut cells = [CAP; CELLS];
         let half = TILE * grid.pitch / 2;
         let probe = probe_at(grid.at((tile * CELLS) as u32) + V2::new(half, half));
-        let span = match probe { FieldProbe::Track { width, .. } => width, FieldProbe::Via { diameter, .. } => diameter };
+        let span = match probe { FieldProbe::Track { width, .. } => width, FieldProbe::Via { diameter, .. } | FieldProbe::Blind { diameter, .. } => diameter };
         paint(tool, grid, net, tile * CELLS, probe, span / 2, &mut cells);
         for (cell, slack) in out.iter_mut().zip(cells) {
             if slack < 0 {
@@ -121,7 +121,7 @@ pub(super) fn find(
 ) -> Option<Vec<V2>> {
     let handle = net_handle(net);
     let clear = clearance(desk, tool, grid, net, layer, width)?;
-    let walls = Walls { track: clear, neck: None, via: vec![SHUT; grid.flat], small: None };
+    let walls = Walls { track: clear, neck: None, via: vec![SHUT; grid.flat], small: None, blinds: Vec::new() };
     let sources: Vec<_> = sources.iter().copied().filter(|&(p, _)| walls.track[p as usize] == OPEN).collect();
     let goals: Vec<_> = goals.iter().copied().filter(|&p| walls.track[p as usize] == OPEN).collect();
     if sources.is_empty() || goals.is_empty() {

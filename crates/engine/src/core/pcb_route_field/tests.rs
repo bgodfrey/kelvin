@@ -185,7 +185,7 @@ fn probe_tile(tool: &mut RouterTool, store: &mut TileStore, reuse: bool, net: i3
     let request = Request { retry_max: None, keepouts:None, experiment: Default::default(), plane:None, job: &job, no_via: &no_via, net: net_handle(net), partner: None, from: corner, to: corner, source: vec![F_CU], target: vec![F_CU], layers: vec![F_CU, B_CU], width: 200_000, diameter: 600_000, drill: 300_000, vias: true, via_cost: 0, at_end: &at_end, own, area: None, allows: None, bias: None, guard: None };
     let radius = match probe {
         FieldProbe::Track { width, .. } => width / 2,
-        FieldProbe::Via { diameter, .. } => diameter / 2,
+        FieldProbe::Via { diameter, .. } | FieldProbe::Blind { diameter, .. } => diameter / 2,
     };
     let window = Window { min_x: 0, max_x: TILE - 1, min_y: 0, max_y: TILE - 1 };
     let clearance = tool.max_clearance().max(tool.hole_to_hole_min());
@@ -256,11 +256,11 @@ fn a_cached_tile_equals_a_fresh_tile_after_any_sequence_of_commits_rips_and_rese
                     let (net, probe, corner) = tiles[dice.roll(tiles.len() as u32) as usize];
                     let radius = match probe {
                         FieldProbe::Track { width, .. } => width / 2,
-                        FieldProbe::Via { diameter, .. } => diameter / 2,
+                        FieldProbe::Via { diameter, .. } | FieldProbe::Blind { diameter, .. } => diameter / 2,
                     };
                     let layer = match probe {
                         FieldProbe::Track { layer, .. } => layer,
-                        FieldProbe::Via { .. } => F_CU,
+                        FieldProbe::Via { .. } | FieldProbe::Blind { .. } => F_CU,
                     };
                     let edge = corner.x - (radius + 300_000 + CAP - 500) - 100_000;
                     let other = 1 + net % 6;

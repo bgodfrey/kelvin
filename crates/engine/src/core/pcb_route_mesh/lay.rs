@@ -46,7 +46,10 @@ fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path, exits: &mut BTreeSet<(usize, 
         }
     }
     let style = &mesh.styles[net.style];
-    items.extend(path.holes(lattice).map(|((x, y), small)| through(lattice.place(x, y), net.code, style.via_at(small))));
+    items.extend(path.holes(lattice).map(|((x, y), hole)| {
+        let at = lattice.place(x, y);
+        lattice.blind(hole).map_or_else(|| through(at, net.code, style.via_at(hole == 1)), |blind| blind.via(&lattice.layers, at, net.code))
+    }));
     items
 }
 

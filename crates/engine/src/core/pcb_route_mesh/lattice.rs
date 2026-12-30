@@ -6,6 +6,7 @@ use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 
 use super::super::pcb_route_field::TILE;
+use super::blind::Blind;
 
 pub(super) const SIDE: usize = TILE as usize;
 pub(super) const TILE_NODES: usize = SIDE * SIDE;
@@ -22,6 +23,7 @@ pub(super) struct Lattice {
     pub(super) ny: usize,
     pub(super) flat: usize,
     pub(super) layers: Vec<PcbLayerId>,
+    pub(super) blinds: Vec<Blind>,
 }
 
 pub(super) fn phase(board: &Board, pitch: i32, unit: i32) -> V2 {
@@ -51,11 +53,27 @@ impl Lattice {
         let start = |edge: i32, phase: i32| edge - pitch - (edge - pitch - phase).rem_euclid(pitch);
         let origin = V2::new(start(area.left(), phase.x), start(area.top(), phase.y));
         let (nx, ny) = (cells(i64::from(area.right()) - i64::from(origin.x)), cells(i64::from(area.bottom()) - i64::from(origin.y)));
-        Lattice { origin, pitch, nx, ny, flat: nx * ny, layers }
+        Lattice { origin, pitch, nx, ny, flat: nx * ny, layers, blinds: Vec::new() }
     }
 
     pub(super) fn nodes(&self) -> usize {
         self.flat * self.layers.len()
+    }
+
+    pub(super) fn cells(&self) -> usize {
+        self.nodes() + self.flat * (1 + self.blinds.len())
+    }
+
+    pub(super) fn blind(&self, hole: u8) -> Option<&Blind> {
+        usize::from(hole).checked_sub(2).map(|at| &self.blinds[at])
+    }
+
+    pub(super) fn drilled(&self, hole: u8) -> std::ops::RangeInclusive<usize> {
+        self.blind(hole).map_or(0..=self.layers.len() - 1, Blind::layers)
+    }
+
+    pub(super) fn bore(&self, hole: u8, spot: usize) -> usize {
+        self.nodes() + self.flat * usize::from(hole).saturating_sub(1) + spot
     }
 
     pub(super) fn place(&self, x: i32, y: i32) -> V2 {

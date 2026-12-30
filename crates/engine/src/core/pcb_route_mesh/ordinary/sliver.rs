@@ -18,9 +18,9 @@ fn extend_via(mesh: &Mesh<'_>, board: &Board, issue: &Violation) -> Option<Chang
     let net = &mesh.nets[index];
     let path = &net.paths[slot];
     let reach = (room + mesh.styles[net.style].via.0 / 2) / grid.pitch + 1;
-    let (i, small, _) = path.nodes.windows(2).enumerate().filter(|(_, pair)| grid.stacked(pair[0], pair[1])).zip(&path.small).map(|((i, pair), &small)| {
+    let (i, hole, _) = path.nodes.windows(2).enumerate().filter(|(_, pair)| grid.stacked(pair[0], pair[1])).zip(&path.bores).map(|((i, pair), &hole)| {
         let (_, x, y) = grid.split(pair[0]);
-        (i, small, (x - at.0).pow(2) + (y - at.1).pow(2))
+        (i, hole, (x - at.0).pow(2) + (y - at.1).pow(2))
     }).filter(|&(_, _, d)| d <= reach * reach).min_by_key(|&(_, _, d)| d)?;
     let (a, x, y) = grid.split(path.nodes[i]);
     let (b, ..) = grid.split(path.nodes[i + 1]);
@@ -33,7 +33,11 @@ fn extend_via(mesh: &Mesh<'_>, board: &Board, issue: &Violation) -> Option<Chang
     let walls = &mesh.walls[net.style];
     let allowed = |owner: u16| owner == OPEN || i32::from(owner) == net.code;
     let nodes = [grid.node(a, x, y), grid.node(b, x, y)];
-    let via = if small { walls.small.as_ref()? } else { &walls.via };
+    let via = match hole {
+        0 => &walls.via,
+        1 => walls.small.as_ref()?,
+        _ => return None,
+    };
     if !allowed(via[grid.spot(x, y)]) || !nodes.iter().all(|&node| allowed(walls.track[node as usize])) {
         return None;
     }

@@ -280,6 +280,18 @@ result was always the same.
   no rule is broken. Track ends that the refilled pours no longer reach are removed first. `retry.attempts` names the nets of the chain.
 - the step above first tries a shorter way if the open net was refused because it would split a pour: the net is laid as if the pour were
   not there, the pour is filled again around it, and the whole-board planner adds the track that joins its parts (`chain.rs::mended`).
+- `via_kinds` (`--via-kind F.Cu,In1.Cu,0.25,0.1`, repeatable; works on both sides of the switch) names the blind, buried and micro vias
+  the planner for whole boards may use beside the through via (`pcb_route_mesh/blind.rs`). Without the argument and with the switch on
+  the kinds are those already on the board, in the most used size of each pair of layers. Such a via takes room only on its own layers,
+  may sit in a pad and may stand on another one; a laser hole costs 30 % of a through via, a drilled one 60 %. A kind the board's rules
+  refuse (ring, diameter, hole) leads to no route rather than to an error. Searches for one net, differential pairs laid as pairs and
+  the vias that tie a pad to a plane still use through vias only.
+  Each laser hole is marked as filled. A hole stands exactly on the one below it or keeps the full distance between holes; KiCad still
+  warns about `holes_co_located` where one of the two is drilled.
+- the planner saves a round of a large board only once its check finds nothing. What it takes out for that takes everything along that
+  then joins nothing (`Mesh::shed`), an island of a pour whose net is still open is no fault, and a pad that a differential pair beside
+  it leaves with too few spokes costs the pair its place, not the tracks around (`Judge::blame`). Without this a board with 1215
+  connections had a route for each of them, but only 460 were saved.
 - `retry` fills the pours before its first search, a run without it starts from the pours as saved, and either can come out better. If a
   connection is still open after the step above, `retry` therefore also routes the whole board once from the pours as saved
   (`ladder/saved.rs`, `"pours": "as_saved"` in `retry.attempts`) and keeps that if it connects more and loses nothing.

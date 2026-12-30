@@ -77,6 +77,9 @@ pub(super) fn give_openings(board: &Board, bridged: &BTreeSet<Kiid>, lattice: &L
         if let Some(small) = &mut walls.small {
             give(small, style.small.0 / 2);
         }
+        for (blind, cells) in lattice.blinds.iter().zip(&mut walls.blinds).filter(|(blind, _)| blind.holds(layer)) {
+            give(cells, blind.diameter / 2);
+        }
     }
 }
 

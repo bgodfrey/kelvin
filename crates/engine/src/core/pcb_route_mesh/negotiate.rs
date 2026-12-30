@@ -15,7 +15,7 @@ use super::pours::{MARKS, Pours, Toll};
 use super::search::{Bounds, Errand, Scratch, Terrain};
 use super::style::{Gaps, Grade, Style};
 use super::walls::{SHUT, Walls};
-use super::web::{Part, Web};
+use super::web::{Joints, Part, Web};
 use super::super::job::Job;
 
 const LAST_PRESSURE: u32 = 30_000;
@@ -122,13 +122,13 @@ impl<'a> Mesh<'a> {
                 grades.len() - 1
             })
         })).collect();
-        let reaches = styles.iter().map(|owner| grades.iter().map(|seen_by| Reach::between(seen_by, owner, gaps, lattice.pitch)).collect()).collect();
+        let reaches = styles.iter().map(|owner| grades.iter().map(|seen_by| Reach::between(seen_by, owner, gaps, lattice)).collect()).collect();
         let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get()).min(BATCH);
         let workers = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("the search threads start");
         Mesh {
             crowds: grades.iter().map(|_| Crowd::empty(lattice)).collect(),
             seen_as,
-            history: vec![0; lattice.nodes() + lattice.flat],
+            history: vec![0; lattice.cells()],
             calm: Vec::new(),
             returns: Vec::new(),
             pours: None,
@@ -180,6 +180,18 @@ impl<'a> Mesh<'a> {
                 !bad.contains(&(index, slot - 1))
             });
             self.place(index);
+        }
+    }
+
+    pub(super) fn shed(&mut self, around: &BTreeSet<(usize, usize)>) {
+        for index in around.iter().map(|&(net, _)| net).collect::<BTreeSet<usize>>() {
+            loop {
+                let net = &self.nets[index];
+                let joints = Joints::of(net, self.lattice);
+                let linked = joints.links(None);
+                let Some(slot) = (0..net.paths.len()).rev().find(|&slot| joints.links(Some(slot)) == linked) else { break };
+                self.remove(&BTreeSet::from([(index, slot)]));
+            }
         }
     }
 
@@ -246,7 +258,7 @@ impl<'a> Mesh<'a> {
     fn clashes(&self, net: &Net, path: &Path) -> Vec<usize> {
         let [wide, thin] = self.seen_by(net.style);
         let flat = path.nodes.iter().zip(&path.thin).filter(|&(&node, &narrow)| if narrow { thin[node as usize] > 1 } else { wide[node as usize] > 1 }).map(|(&node, _)| node as usize);
-        let vias = path.holes(self.lattice).map(|((x, y), small)| (self.lattice.nodes() + self.lattice.spot(x, y), if small { thin } else { wide })).filter(|&(at, crowd)| crowd[at] > 1).map(|(at, _)| at);
+        let vias = path.holes(self.lattice).map(|((x, y), hole)| (self.lattice.bore(hole, self.lattice.spot(x, y)), if hole == 1 { thin } else { wide })).filter(|&(at, crowd)| crowd[at] > 1).map(|(at, _)| at);
         let stubs = path.stubs.iter().map(|&stub| &net.stubs[stub]).flat_map(|stub| {
             let crowd = if stub.thin { thin } else { wide };
             stub.beside.iter().filter(move |&&[a, b]| crowd[a as usize].min(crowd[b as usize]) > 1 && self.astride(net, stub.thin, [a, b]) > 0).flat_map(|pair| pair.map(|node| node as usize))
@@ -394,8 +406,11 @@ impl<'a> Mesh<'a> {
             let end = into.get(&last).filter(|_| !others.iter().any(|part| part.open_nodes().contains(&last)) && !lands(last));
             (start.into_iter().chain(end).map(|&(_, stub)| stub).collect::<Vec<usize>>(), nodes)
         }).filter(|(stubs, nodes)| nodes.len() > 1 || !stubs.is_empty()).map(|(stubs, nodes)| {
-            let mut path = Path { stubs, thin: nodes.iter().map(|&node| terrain.narrows(node)).collect(), small: Vec::new(), nodes };
-            path.small = path.vias(lattice).map(|(x, y)| terrain.hole(lattice.spot(x, y)).is_some_and(|(_, small)| small)).collect();
+            let mut path = Path { stubs, thin: nodes.iter().map(|&node| terrain.narrows(node)).collect(), bores: Vec::new(), nodes };
+            path.bores = path.nodes.windows(2).filter(|pair| lattice.stacked(pair[0], pair[1])).map(|pair| {
+                let ((from, x, y), (to, ..)) = (lattice.split(pair[0]), lattice.split(pair[1]));
+                terrain.bore(lattice.spot(x, y), from, to).map_or(0, |(_, hole)| hole)
+            }).collect();
             path
         })
     }

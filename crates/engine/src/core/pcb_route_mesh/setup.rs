@@ -111,7 +111,7 @@ impl Survey<'_> {
         let nodes = |pitch: i32| area.width() / i64::from(pitch) * (area.height() / i64::from(pitch)) * layers.len() as i64;
         let pitch = Some(pitch_at(self.recipe.cells)).filter(|&pitch| nodes(pitch) < MOST_NODES).unwrap_or(pitch_at(FEW_CELLS));
         let pitch = pitch.min(max_pitch);
-        let lattice = Lattice::over(&area, pitch, lattice::phase(self.base, pitch, unit), layers);
+        let lattice = Lattice { blinds: self.plan.blinds.clone(), ..Lattice::over(&area, pitch, lattice::phase(self.base, pitch, unit), layers) };
         let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + BATCH * SEARCH_BYTES;
         let poured = self.base.zones.iter().filter(|zone| self.starts.contains_key(&zone.net)).flat_map(|zone| zone.fills.values());
         let covers: usize = poured.map(|fill| {
@@ -119,7 +119,7 @@ impl Survey<'_> {
             let across = |along: fn((i32, i32)) -> i32| spots().map(along).max().zip(spots().map(along).min()).map_or(0, |(most, least)| (most - least) as usize + 2 * SIDE);
             lattice.flat / TILE_NODES * TILE_BYTES + (across(|spot| spot.0) * across(|spot| spot.1)).min(lattice.flat) * COVER_BYTES
         }).sum();
-        let fits = lattice.nodes() + lattice.flat < search::MOST_NODES && (lattice.nodes() + lattice.flat).saturating_mul(held).saturating_add(covers) < MOST_BYTES;
+        let fits = lattice.cells() < search::MOST_NODES && lattice.cells().saturating_mul(held).saturating_add(covers) < MOST_BYTES;
         fits.then_some(lattice)
     }
 

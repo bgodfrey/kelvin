@@ -13,6 +13,7 @@ use super::pcb_route_auto::{Checked, Checkpoints, Entry, Plan};
 use super::pcb_route_spec::Spec;
 use super::pcb_route_verify::board_with;
 
+pub(super) mod blind;
 mod couples;
 mod crew;
 mod distance;
@@ -397,6 +398,9 @@ impl Desk<'_> {
                 return;
             }
             mesh.remove(&bad);
+            if crate::backplane::compatible() {
+                mesh.shed(&bad);
+            }
             if !couples.is_empty() {
                 let kept: Vec<&Couple> = self.couples.iter().enumerate().filter(|(index, _)| !couples.contains(index)).map(|(_, &couple)| couple).collect();
                 let base = couples::with_couples(self.request.base, &kept);

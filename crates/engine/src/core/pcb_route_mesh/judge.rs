@@ -185,8 +185,22 @@ impl<'a> Judge<'a> {
         let mut found = self.check(board.clone(), &codes, &[]);
         self.known.openings.keep_new(&board, &mut found);
         let owner = self.owners(laid);
-        let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation)).collect();
+        let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation) && !self.stands_on(&board, violation)).collect();
         self.blame(mesh, &board, &owner, &ours, true)
+    }
+
+    fn stands_on(&self, board: &Board, violation: &Violation) -> bool {
+        if self.plan.blinds.is_empty() || violation.code != DrcCode::DrilledHolesColocated {
+            return false;
+        }
+        let holes: Vec<_> = board.tracks.iter().filter_map(|item| match item {
+            BoardTrack::Via(via) if violation.items.contains(&via.uuid) => Some(via),
+            _ => None,
+        }).collect();
+        let [a, b] = holes.as_slice() else { return false };
+        let layers = board.enabled_layers.cu_stack();
+        let [a_ends, b_ends] = [a, b].map(|via| [via.padstack.drill.start, via.padstack.drill.end].map(|end| layers.iter().position(|&layer| layer == end)));
+        a.net == b.net && (a_ends[0].max(a_ends[1]) == b_ends[0].min(b_ends[1]) || b_ends[0].max(b_ends[1]) == a_ends[0].min(a_ends[1]))
     }
 
     pub(super) fn pour(&self, laid: &[Laid]) -> Option<Board> {
@@ -336,8 +350,8 @@ impl<'a> Judge<'a> {
         let paths = mesh.nets.iter().enumerate().filter(|(_, other)| other.code != net).flat_map(|(index, other)| other.paths.iter().enumerate().map(move |(slot, path)| (index, slot, path)));
         let cutting = paths.filter(|&(index, _, path)| {
             let style = &mesh.styles[mesh.nets[index].style];
-            let vias: Vec<(i32, i32)> = path.vias(lattice).collect();
-            parts(&mut path.nodes.iter().map(|&node| lattice.split(node)), reach(style.width[0])) || parts(&mut every.clone().flat_map(|layer| vias.iter().map(move |&(x, y)| (layer, x, y))), reach(style.via.0))
+            let vias = path.holes(lattice).flat_map(|((x, y), hole)| lattice.drilled(hole).map(move |layer| (layer, x, y)));
+            parts(&mut path.nodes.iter().map(|&node| lattice.split(node)), reach(style.width[0])) || parts(&mut vias.collect::<Vec<_>>().into_iter(), reach(style.via.0))
         });
         if let Some((_, index, slot)) = cutting.map(|(index, slot, path)| (path.nodes.len(), index, slot)).min() {
             return Some(Cut::Path((index, slot)));
@@ -406,7 +420,8 @@ impl<'a> Judge<'a> {
         for violation in found {
             let index = layer_of(violation).and_then(|layer| mesh.lattice.layer_index(layer));
             let every = mesh.lattice.layers.len();
-            let layers = index.map_or(0..every + 1, |index| index..index + 1);
+            let planes = mesh.lattice.cells() / mesh.lattice.flat;
+            let layers = index.map_or(0..planes, |index| index..index + 1);
             let at = mesh.lattice.nearest(violation.position);
             let ends_open = may_wait && matches!(violation.code, DrcCode::DanglingTrack | DrcCode::DanglingVia) && self.base.tracks.iter().any(|item| self.couple_of.contains_key(&item.uuid()) && violation.items.contains(&item.uuid()) && mesh.is_open(item.net()));
             if ends_open {
@@ -428,6 +443,12 @@ impl<'a> Judge<'a> {
                 let reach = (pad.bounding_radius(self.base.design.max_error) + room + mesh.styles[0].width[0] / 2) / mesh.lattice.pitch + 1;
                 let at = mesh.lattice.nearest(pad.pos);
                 let mut near = mesh.passing(pad.net, layers.clone(), at, reach);
+                if near.is_empty() && crate::backplane::compatible()
+                    && let Some((_, couple)) = self.closest_couple(layer_of(violation), pad.pos).filter(|(away, _)| away / mesh.lattice.pitch <= reach)
+                {
+                    verdict.couples.insert(couple);
+                    continue;
+                }
                 if near.is_empty() {
                     near.extend(mesh.closest(pad.net, layers.clone(), at, Some(NEARBY)));
                 }
@@ -435,10 +456,13 @@ impl<'a> Judge<'a> {
                     verdict.lost.push(Lost { net: pad.net, at: pad.pos, cut: None });
                 }
                 verdict.bad.extend(near);
-                verdict.scars.extend([layers, every..every + 1].map(|layers| Scar { layers, at, reach, depth: SPOKE_SCAR }));
+                verdict.scars.extend([layers, every..planes].map(|layers| Scar { layers, at, reach, depth: SPOKE_SCAR }));
             } else {
                 let net = self.base.zones.iter().find(|zone| violation.items.contains(&zone.uuid)).map_or(0, |zone| zone.net);
                 let isolated = violation.code == DrcCode::IsolatedCopper;
+                if isolated && may_wait && crate::backplane::compatible() && mesh.is_open(net) {
+                    continue;
+                }
                 let border = if isolated && super::dense_timed(self.plan) { self.border_cut(board, owner, violation) } else { None };
                 let cut = border.or_else(|| {
                     let couple = self.closest_couple(layer_of(violation), violation.position).filter(|_| isolated);

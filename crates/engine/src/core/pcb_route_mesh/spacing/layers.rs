@@ -262,7 +262,7 @@ impl Draft<'_> {
             std::mem::swap(&mut a, &mut b)
         }
         let sources: Vec<_> = a.iter().map(|&p| (p, 0)).collect();
-        let walls = Walls { track, neck: None, via, small: None };
+        let walls = Walls { track, neck: None, via, small: None, blinds: Vec::new() };
         let count = grid.nodes() + grid.flat;
         let empty = vec![0; count];
         let terrain = Terrain {

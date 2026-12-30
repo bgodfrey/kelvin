@@ -18,6 +18,7 @@ use super::RouterTool;
 pub enum FieldProbe {
     Track { layer: PcbLayerId, width: i32 },
     Via { diameter: i32, drill: i32 },
+    Blind { ends: [PcbLayerId; 2], diameter: i32, drill: i32 },
 }
 
 impl RouterTool {
@@ -61,9 +62,11 @@ impl RouterTool {
                         }
                     }
                 }
-                FieldProbe::Via { diameter, drill } => {
-                    let layers = PnsLayerRange::new(iface.get_pns_layer_from_board_layer(F_CU.0), iface.get_pns_layer_from_board_layer(B_CU.0));
-                    let via = Via::new(centre, layers, 2 * radius, 2 * radius, net, ViaType::Through);
+                FieldProbe::Via { diameter, drill } | FieldProbe::Blind { diameter, drill, .. } => {
+                    let (ends, kind) = if let FieldProbe::Blind { ends, .. } = probe { (ends, ViaType::Blind) } else { ([F_CU, B_CU], ViaType::Through) };
+                    let [first, last] = ends.map(|end| iface.get_pns_layer_from_board_layer(end.0));
+                    let layers = PnsLayerRange::new(first, last);
+                    let via = Via::new(centre, layers, 2 * radius, 2 * radius, net, kind);
                     let head = ItemRef::from(&via);
                     world.query_field_via(&via, &mut found, &options);
                     for obstacle in &found {
