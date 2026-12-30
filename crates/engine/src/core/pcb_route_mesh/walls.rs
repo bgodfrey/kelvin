@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -14,7 +14,7 @@ use super::super::pcb_route_field::{CAP, TILE, stamp};
 use super::super::pcb_route_limits::ViaBan;
 use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
-use super::lattice::{Lattice, SIDE};
+use super::lattice::{Lattice, SIDE, TILE_NODES};
 use super::setup::Styles;
 
 pub(super) const OPEN: u16 = 0;
@@ -69,6 +69,7 @@ impl Walls {
 
 pub(super) struct Mason<'a> {
     pub(super) ties: Ties,
+    pub(super) trapped: &'a BTreeSet<i32>,
     pub(super) lattice: &'a Lattice,
     pub(super) board: &'a Board,
     pub(super) styles: &'a Styles,
@@ -108,7 +109,10 @@ impl Mason<'_> {
             let sheets: Vec<Laid> = laid.by_ref().take(self.lattice.layers.len()).collect();
             let [track, neck] = [0, 1].map(|side| sheets.iter().flat_map(|sheet| sheet[side].iter().copied()).collect::<Vec<u16>>());
             let via = laid.next().map(|[via, _]| via).unwrap_or_default();
-            let small = (style.small != style.via).then(|| laid.next().map(|[small, _]| small).unwrap_or_default());
+            let mut small = (style.small != style.via).then(|| laid.next().map(|[small, _]| small).unwrap_or_default());
+            if !style.local.is_empty() && let Some(cells) = &mut small {
+                self.restrict_vias(&mut spec.borrow_mut(), index, cells);
+            }
             let mut built = Walls { track, neck: style.necks().then_some(neck), via, small };
             if let Some(bans) = bans.get(index).filter(|_| !self.job.cancelled()) {
                 self.disallow(&mut spec.borrow_mut(), index, bans, &mut built);
@@ -187,7 +191,8 @@ impl Mason<'_> {
     }
 
     fn ban(&self, tool: &mut RouterTool, (diameter, drill): (i32, i32), via: &mut [u16]) {
-        let ban = ViaBan::of(self.board, &[], diameter, drill, tool.hole_to_hole_min());
+        let mut ban = ViaBan::of(self.board, &[], diameter, drill, tool.hole_to_hole_min());
+        ban.approach(self.trapped, drill);
         for (index, cell) in via.iter_mut().enumerate().filter(|(_, cell)| **cell != SHUT) {
             if index.is_multiple_of(SIDE * SIDE) && self.job.cancelled() {
                 return;
@@ -203,6 +208,34 @@ impl Mason<'_> {
         match self.lattice.layers.get(layer) {
             Some(&copper) => spec.permits_track(net, copper, at, style.width[layer]),
             None => spec.permits_via(net, at, style.via.0, style.via.1),
+        }
+    }
+
+    fn restrict_vias(&self, spec: &mut Spec, style: usize, cells: &mut [u16]) {
+        let lattice = self.lattice;
+        let net = self.styles.members[style][0];
+        let size = self.styles.all[style].small;
+        let fits = |spec: &mut Spec, at| {
+            let rule = spec.sizes(net, lattice.layers[0], at);
+            rule.via_diameter <= size.0 && rule.via_drill <= size.1
+        };
+        for (tile, cells) in cells.chunks_exact_mut(TILE_NODES).enumerate() {
+            if self.job.cancelled() {
+                return;
+            }
+            let start = tile * TILE_NODES;
+            let centre = lattice.at((start + (SIDE + 1) * (SIDE / 2)) as u32);
+            if spec.uniform_sizes(centre, lattice.pitch * SIDE as i32) {
+                if !fits(spec, centre) {
+                    cells.fill(SHUT);
+                }
+            } else {
+                for (index, cell) in cells.iter_mut().enumerate() {
+                    if *cell != SHUT && !fits(spec, lattice.at((start + index) as u32)) {
+                        *cell = SHUT;
+                    }
+                }
+            }
         }
     }
 

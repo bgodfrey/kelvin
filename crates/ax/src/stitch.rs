@@ -5,16 +5,16 @@ use serde_json::{json, Map, Value};
 use crate::board_command::{self, BoardEdit, Report, nanometres};
 use crate::cli::Outcome;
 
-const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zone|area] [--zone UUID] [--spacing MM]\n\
+const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zone|area|trace] [--trace UUID] [--follow] [--zone UUID] [--spacing MM]\n\
                                               [--offset MM] [--via DIAMETER/DRILL] [--keep-away NET=MM]\n\
                                               [-o FILE.kicad_pcb] [--dry-run] [--force]\n\
 \n\
-Places stitching vias for a net along the board edge, along a zone outline or in a grid over the filled\n\
+Places stitching vias on both sides of a trace, along the board edge, a zone outline or over the filled\n\
 copper of a zone (--along area), 2 mm apart by default, with the via size of the net's class. A place\n\
 that would break a design rule is skipped: the full DRC runs with refilled zones, and no new violation\n\
 stays. --keep-away (repeatable) keeps the edge of every via at least MM from the copper of a net on every\n\
 layer. Lengths are in millimetres. The board is saved in place unless -o names another file; --dry-run\n\
-only reports.\n\
+only reports. Trace fences follow edits in Kelvin. Use --follow for the other modes.\n\
 Nothing is written when the checks that do {save: true} runs hold the change (new DRC or ERC errors,\n\
 changed rules, pads off their nets; exit code 1); --force writes anyway. A run that gives up places no\n\
 via, writes nothing and exits 1.";
@@ -29,6 +29,8 @@ fn options(args: &[String]) -> Result<BoardEdit, String> {
         match arg.as_str() {
             "--net" => drop(call.insert("net".to_owned(), json!(value()?))),
             "--along" => drop(call.insert("along".to_owned(), json!(value()?))),
+            "--follow" => drop(call.insert("follow".to_owned(), json!(true))),
+            "--trace" => drop(call.insert("trace".to_owned(), json!(value()?))),
             "--zone" => drop(call.insert("zone".to_owned(), json!(value()?))),
             "--spacing" => drop(call.insert("spacing".to_owned(), json!(nanometres(arg, value()?)?))),
             "--offset" => drop(call.insert("offset".to_owned(), json!(nanometres(arg, value()?)?))),
@@ -63,7 +65,7 @@ fn millimetres(value: &Value) -> f64 {
 
 fn describe(report: &Value) -> Report {
     let mut text = format!(
-        "net {}: {} vias of {}/{} mm placed, {} mm apart, {} mm inside the outline\n\
+        "net {}: {} vias of {}/{} mm placed, {} mm apart, {} mm offset\n\
          {} places tried, {} without room, {} taken out by DRC ({} rounds)\n\
          DRC violations: {} before, {} after\n",
         report["net"].as_str().unwrap_or_default(),
@@ -79,6 +81,9 @@ fn describe(report: &Value) -> Report {
         report["violations_before"],
         report["violations_after"],
     );
+    for gap in report["blocked"].as_array().into_iter().flatten() {
+        text.push_str(&format!("Blocked at ({}, {}) mm by {}\n", millimetres(&gap["at"][0]), millimetres(&gap["at"][1]), gap["reason"]));
+    }
     for warning in report["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         text.push_str(&format!("{warning}\n"));
     }
@@ -86,7 +91,7 @@ fn describe(report: &Value) -> Report {
     if gave_up {
         text.push_str("The DRC still found a new violation after the last round: every via was taken out again\n");
     }
-    let changed = report["placed"] != 0;
+    let changed = report["placed"] != 0 || report["association"].is_string();
     if !changed {
         text.push_str("Nothing placed: the board is unchanged\n");
     }

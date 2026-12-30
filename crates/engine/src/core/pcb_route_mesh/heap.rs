@@ -25,17 +25,24 @@ impl RadixHeap {
         self.buckets[slot].push((key, value));
     }
 
+    #[inline(always)]
     pub(super) fn pop(&mut self) -> Option<(u32, u32)> {
         if self.buckets[0].is_empty() {
-            let slot = self.buckets.iter().position(|bucket| !bucket.is_empty())?;
-            let mut moved = std::mem::take(&mut self.buckets[slot]);
-            self.last = moved.iter().map(|&(key, _)| key).min()?;
-            for entry in moved.drain(..) {
-                let slot = self.slot(entry.0);
-                self.buckets[slot].push(entry);
-            }
-            self.buckets[slot] = moved;
+            self.refill()?;
         }
         self.buckets[0].pop()
+    }
+
+    #[inline(never)]
+    fn refill(&mut self) -> Option<()> {
+        let slot = self.buckets.iter().position(|bucket| !bucket.is_empty())?;
+        let mut moved = std::mem::take(&mut self.buckets[slot]);
+        self.last = moved.iter().map(|&(key, _)| key).min()?;
+        for entry in moved.drain(..) {
+            let slot = self.slot(entry.0);
+            self.buckets[slot].push(entry);
+        }
+        self.buckets[slot] = moved;
+        Some(())
     }
 }

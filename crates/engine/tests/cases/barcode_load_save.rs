@@ -216,8 +216,8 @@ macro_rules! oracle_vector {
         #[test]
         fn $name() {
             check_oracle(
-                include_str!(concat!("data/barcode/", $case, ".kicad_pcb")),
-                include_str!(concat!("data/barcode/", $case, ".expected")),
+                include_str!(concat!("../data/barcode/", $case, ".kicad_pcb")),
+                include_str!(concat!("../data/barcode/", $case, ".expected")),
             );
         }
     };

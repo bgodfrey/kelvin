@@ -34,6 +34,8 @@ use super::host::{Bump, Host};
 use super::room::{Piece, Room};
 use super::shortcuts::{self, Shortcut};
 
+mod spread;
+
 const OF_NETS: [DrcCode; 3] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange, DrcCode::DiffPairUncoupledLengthTooLong];
 const MOST_HOSTS: usize = 12;
 const TRIES: usize = 4;
@@ -285,28 +287,61 @@ impl Matcher<'_> {
         changes
     }
 
-    fn best_of_orders(&mut self, signals: &[Signal], mut order: Vec<usize>) -> Vec<(usize, Changed)> {
+    fn best_of_orders(&mut self, signals: &[Signal], mut order: Vec<usize>) -> Tuned {
         let start = (self.room.clone(), self.work.clone());
-        let mut best = (i64::MAX, Vec::new());
+        let mut best = Tuned { missing: i64::MAX, short: Vec::new(), changes: Vec::new() };
         for _ in 0..ORDERS {
             let changes = self.in_order(signals, &order);
             let sides = self.every_side(&self.work, signals);
             let missing = |index: usize| sides[index].iter().map(|length| (signals[index].target - signals[index].within - length).max(0)).max().unwrap_or(0);
-            let all: i64 = order.iter().map(|&index| missing(index)).sum();
-            if all >= best.0 {
+            let off = |index: usize| sides[index].iter().map(|length| ((signals[index].target - length).abs() - signals[index].within).max(0)).max().unwrap_or(0);
+            let all: i64 = order.iter().map(|&index| off(index)).sum();
+            if all >= best.missing {
                 break;
             }
-            best = (all, changes);
             let (mut next, rest): (Vec<usize>, Vec<usize>) = order.iter().partition(|&&index| missing(index) > 0);
+            best = Tuned { missing: all, short: next.clone(), changes };
+            let done = next.is_empty();
             next.extend(rest);
-            if all == 0 || next == order || self.job.cancelled() {
+            if done || next == order || self.job.cancelled() {
                 break;
             }
             order = next;
             (self.room, self.work) = start.clone();
         }
-        best.1
+        best
     }
+
+    fn with_room_made(&mut self, signals: &[Signal], order: &[usize]) -> (Changes, Option<Changes>) {
+        let start = (self.room.clone(), self.work.clone());
+        let best = self.best_of_orders(signals, order.to_vec());
+        if best.short.is_empty() || self.job.cancelled() {
+            return (best.changes, None);
+        }
+        (self.room, self.work) = start.clone();
+        let slid = self.spread(signals, &best.short);
+        let mut count = 1;
+        while best.missing > 0 && count < 2 * slid.len() && !self.job.cancelled() {
+            let some = &slid[..count.min(slid.len())];
+            (self.room, self.work) = start.clone();
+            some.iter().for_each(|(_, bent)| self.apply(bent));
+            let next = self.best_of_orders(signals, order.to_vec());
+            if next.missing == 0 {
+                let slides = some.iter().map(|(owner, bent)| (*owner, bent.changed()));
+                return (slides.chain(next.changes).collect(), Some(best.changes));
+            }
+            count *= 2;
+        }
+        (best.changes, None)
+    }
+}
+
+type Changes = Vec<(usize, Changed)>;
+
+struct Tuned {
+    missing: i64,
+    short: Vec<usize>,
+    changes: Vec<(usize, Changed)>,
 }
 
 fn joined(changes: &[(usize, Changed)]) -> Changed {
@@ -506,7 +541,7 @@ fn plan_for(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &G
     aim(&mut signals, goal, others);
     let mut order: Vec<usize> = (0..signals.len()).filter(|&index| signals[index].state != State::Open).collect();
     order.sort_by_key(|&index| (signals[index].before - signals[index].target, index));
-    let mut changes = matcher.best_of_orders(&signals, order);
+    let (mut changes, mut fallback) = matcher.with_room_made(&signals, &order);
     let mut bad = BTreeSet::new();
     let check = if changes.is_empty() { None } else { Some((Whole::of(board, inputs, job)?, long_known(board, inputs, job))) };
     while let Some((whole, known)) = check.as_ref().filter(|_| !changes.is_empty()) {
@@ -516,6 +551,10 @@ fn plan_for(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &G
         }
         if found.is_empty() {
             break;
+        }
+        if let Some(original) = fallback.take() {
+            changes = original;
+            continue;
         }
         let spoiled: BTreeSet<i32> = found.iter().flat_map(|&index| signals[index].nets.iter().chain(&signals[index].partners).copied()).collect();
         changes.retain(|(index, _)| signals[*index].nets.iter().chain(&signals[*index].partners).all(|net| !spoiled.contains(net)));

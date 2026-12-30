@@ -11,6 +11,7 @@ pub mod filter_selection;
 mod edit_tracks_and_vias;
 pub mod track_via_properties;
 pub(crate) mod footprint_checker;
+mod test_points;
 mod footprint_wizard;
 mod footprint_properties;
 mod get_footprint;
@@ -137,6 +138,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &REANNOTATE,
     &FOOTPRINT_ASSOCIATIONS,
     &FOOTPRINT_CHECKER,
+    &test_points::TEST_POINTS,
     &FOOTPRINT_WIZARD,
     &GET_FOOTPRINT,
     &RENUMBER_PADS,

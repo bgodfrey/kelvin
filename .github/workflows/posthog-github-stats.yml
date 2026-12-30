@@ -32,11 +32,10 @@ jobs:
 
           repo=$(gh api "repos/$REPO")
           open_prs=$(gh api -X GET search/issues -f q="repo:$REPO type:pr state:open" -f per_page=1 --jq .total_count)
-          releases=$(gh api "repos/$REPO/releases" --paginate | jq -s 'add // []')
-
-          stats=$(jq -n --argjson repo "$repo" --argjson releases "$releases" \
-            --argjson open_prs "$open_prs" --arg day "$day" --arg now "$now" '
-            ([$releases[] | .assets[] | select(.name != "SHA256SUMS") | .download_count] | add // 0) as $dl
+          gh api "repos/$REPO/releases" --paginate | jq -s \
+            --argjson repo "$repo" --argjson open_prs "$open_prs" --arg day "$day" --arg now "$now" '
+            (add // []) as $releases
+            | ([$releases[] | .assets[] | select(.name != "SHA256SUMS") | .download_count] | add // 0) as $dl
             | {
               event: "github_stats",
               distinct_id: "github:\($repo.full_name)",
@@ -58,18 +57,16 @@ jobs:
                 release_downloads_total: $dl,
                 pushed_at: $repo.pushed_at
               }
-            }')
-
-          assets=$(jq -n --argjson releases "$releases" --arg day "$day" --arg now "$now" --arg repo "$REPO" '
-            [ $releases[] as $r | $r.assets[] | select(.name != "SHA256SUMS") | {
+            },
+            ($releases[] as $r | $r.assets[] | select(.name != "SHA256SUMS") | {
               event: "github_release_asset",
-              distinct_id: "github:\($repo)",
+              distinct_id: "github:\($repo.full_name)",
               timestamp: $now,
               properties: {
                 "$process_person_profile": false,
                 "$lib": "github-actions",
                 "$insert_id": "github_release_asset-\($day)-\($r.tag_name)-\(.name)",
-                repo: $repo,
+                repo: $repo.full_name,
                 tag: $r.tag_name,
                 prerelease: $r.prerelease,
                 asset: .name,
@@ -80,16 +77,15 @@ jobs:
                 downloads: .download_count,
                 published_at: $r.published_at
               }
-            } ]')
+            })' > events.json
 
-          traffic='[]'
           if [ -n "${TRAFFIC_TOKEN:-}" ]; then
             views=$(GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$REPO/traffic/views")
             clones=$(GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$REPO/traffic/clones")
             refs=$(GH_TOKEN="$TRAFFIC_TOKEN" gh api "repos/$REPO/traffic/popular/referrers")
-            traffic=$(jq -n --argjson v "$views" --argjson c "$clones" --argjson r "$refs" \
+            jq -n --argjson v "$views" --argjson c "$clones" --argjson r "$refs" \
               --arg repo "$REPO" --arg day "$day" --arg now "$now" '
-              [ {
+              {
                 event: "github_traffic",
                 distinct_id: "github:\($repo)",
                 timestamp: $now,
@@ -104,11 +100,10 @@ jobs:
                   unique_cloners_14d: $c.uniques,
                   referrers: $r
                 }
-              } ]')
+              }' >> events.json
           fi
 
-          jq -n --arg key "$POSTHOG_KEY" --argjson s "$stats" --argjson a "$assets" --argjson t "$traffic" \
-            '{api_key: $key, batch: ([$s] + $a + $t)}' > payload.json
+          jq -s --arg key "$POSTHOG_KEY" '{api_key: $key, batch: .}' events.json > payload.json
 
           status=$(curl -sS -o response.json -w '%{http_code}' -X POST \
             -H 'Content-Type: application/json' --data-binary @payload.json "$POSTHOG_URL")

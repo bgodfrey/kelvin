@@ -95,7 +95,7 @@ fn domain_spec(constraint: DrcConstraintType) -> DomainSpec {
         PhysicalClearance | PhysicalHoleClearance | Creepage => only(Domain::AllItems),
         SilkClearance => DomainSpec { primary: Domain::SilkItems, secondary: Some((Domain::SilkTargetItems, false)) },
         SolderMaskSliver => only(Domain::MaskItems),
-        TrackWidth | TrackAngle | TrackSegmentLength | ConnectionWidth | DiffPairGap | MaxUncoupled | Length | Skew => {
+        TrackWidth | TrackAngle | TrackSegmentLength | ConnectionWidth | DiffPairGap | MaxUncoupled | Length | Skew | ReturnPath | StubLength => {
             only(Domain::RoutingItems)
         }
         ViaDiameter | ViaCount => only(Domain::Vias),

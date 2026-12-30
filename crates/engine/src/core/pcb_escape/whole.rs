@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
@@ -129,14 +130,18 @@ fn unfinished() -> CommandError {
 pub(in crate::core) struct Whole<'a> {
     board: &'a Board,
     inputs: &'a RouterInputs,
-    guard: Guard,
+    guard: Arc<Guard>,
     job: &'a Job,
 }
 
 impl<'a> Whole<'a> {
     pub(in crate::core) fn of(board: &'a Board, inputs: &'a RouterInputs, job: &'a Job) -> Result<Whole<'a>, CommandError> {
         let guard = Guard::new(inputs.board_file(), inputs, board, job);
-        Ok(Whole { board, inputs, guard: guard.ok_or_else(unfinished)?, job })
+        Ok(Self::guarded(board, inputs, job, Arc::new(guard.ok_or_else(unfinished)?)))
+    }
+
+    pub(in crate::core) fn guarded(board: &'a Board, inputs: &'a RouterInputs, job: &'a Job, guard: Arc<Guard>) -> Self {
+        Whole { board, inputs, guard, job }
     }
 
     pub(in crate::core) fn harms(&self, after: &Board) -> Result<Vec<Harm>, CommandError> {

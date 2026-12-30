@@ -158,13 +158,17 @@ fn a_restart_starts_the_launcher_from_the_install_folder_with_the_arguments_the_
 }
 
 #[test]
-fn a_new_version_that_was_not_started_by_the_launcher_for_it_does_not_confirm_itself() {
+fn a_new_version_confirms_itself_when_it_drew_also_without_a_watch_because_an_agent_held_the_old_one() {
     let (fixture, _) = prepared("side-confirm");
-    let marked = || layout::mark(&fixture.install.state, NEW, "ok").exists();
-    assert!(!confirm_for(&fixture.install, NEW, None) && !marked(), "a start without the launcher's variable confirms nothing");
-    assert!(!confirm_for(&fixture.install, NEW, Some("9.9.8")) && !marked(), "the variable of another version confirms nothing");
-    assert!(confirm_for(&fixture.install, NEW, Some(NEW)) && marked());
-    assert_eq!(layout::standing(&fixture.install.state, NEW), Standing::Confirmed);
+    let state = &fixture.install.state;
+    let marked = || layout::mark(state, NEW, "ok").exists();
+    assert!(!confirm_for(&fixture.install, NEW, None) && !marked(), "a version that no update installed needs no mark");
+    layout::write_mark(state, NEW, "bad", "").unwrap();
+    assert!(!confirm_for(&fixture.install, NEW, None) && !marked(), "a start without a watch does not take back a bad mark");
+    layout::remove_mark(state, NEW, "bad").unwrap();
+    layout::write_mark(state, NEW, "pending", "").unwrap();
+    assert!(confirm_for(&fixture.install, NEW, None) && marked());
+    assert_eq!(layout::standing(state, NEW), Standing::Confirmed);
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }
 

@@ -19,10 +19,9 @@ pub(super) struct Chains {
     links: Vec<Link>,
 }
 
-fn declared(board: &Board) -> BTreeMap<i32, usize> {
-    let chains = board.kicad11.as_ref().map(|origin| origin.net_chains()).unwrap_or_default();
-    let code = |name: &String| board.nets.iter().position(|net| net == name).map(|code| code as i32);
-    chains.iter().enumerate().flat_map(|(chain, nets)| nets.iter().filter_map(code).map(move |net| (net, chain))).collect()
+fn declared(board: &Board) -> BTreeMap<i32, &str> {
+    let Some(origin) = &board.kicad11 else { return BTreeMap::new() };
+    origin.net_chains.iter().filter_map(|(net, chain)| Some((board.find_net_by_name(net)?, chain.as_str()))).collect()
 }
 
 fn span(footprint: &Footprint, nets: [i32; 2]) -> i64 {

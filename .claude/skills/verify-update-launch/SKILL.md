@@ -22,7 +22,7 @@ Two flows, two models:
 | --- | --- | --- | --- |
 | `quick` | the small rows of `matrix.txt`: the clean run, each deliberate break, bug 1 and bug A before and after their fixes | any machine with Java 17; TLC jar at `~/kelvin-build/tools/tla2tools.jar` (tla2tools 1.7.4) | 6 min |
 | `code` | `cargo te update::side::crash_tests` (6 tests: the kill at every failpoint, two copies, a process killed mid-delete), `update::side::tests`, `cargo test -p kelvin-launcher` (7 tests on Windows: the scripted-version tests are unix only) | build machine | 5 min |
-| `launcher` | the launcher crate's 27 tests, built with `rustc --edition 2024 --test crates/launcher/src/lib.rs` into the verify folder and run there with output to a file and `< /dev/null` (the test scripts leave children that hold a pipe open) | the Mac or any unix machine; no cargo | 1 min |
+| `launcher` | the launcher crate's 26 tests, built with `rustc --edition 2024 --test crates/launcher/src/lib.rs` into the verify folder and run there with output to a file and `< /dev/null` (the test scripts leave children that hold a pipe open) | the Mac or any unix machine; no cargo | 1 min |
 | `model` | every row of `matrix.txt` against `expected-model.txt` (three copies, two launcher runs, three installed versions) | any machine with Java 17 | about 40 min with `JOBS=3` |
 | `all` | `quick`, `launcher`, then `code` | all | 12 min |
 
@@ -65,6 +65,7 @@ Sync commit: `66263b5762` (the code and the models agree at this commit; the ver
 - Fixed, model only (a power cut cannot be replayed on the real code): finding B (`retire` wrote `from` without `sync_all`; `write_record` now syncs the file, the retired folder and the state folder before the move; rows `orphanpower` and `orphanpowerfix`).
 - Fixed: finding C (a power loss damages `incoming.part`; a resumed download that fails its hash is now fetched once from zero before the release is refused; rows `refusal`, `refusalfix`).
 - Fixed: S4 (`retire` moved the folder of a version that was marked bad while a copy of it was still starting; `tidy` keeps a bad version until its mark is older than the launcher's confirm limit; rows `spawned`, `spawnedfix`). A copy that takes longer than that limit to hold its presence lock is not covered.
+- Fixed: a version that the launcher started without a watch, because a connected agent held the old one, never wrote `ok`. The app ran as the new version while `kelvin-cli` stayed on the old one until the next start. Seen on real Windows and Linux desktops on 29 Dec 2026 (0.2.9 to 0.3.0). `confirm_for` now also confirms a running version whose mark is `pending`; `Confirms` in the model says the same.
 - Design, not a bug: on macOS a new version that cannot open is not rolled back (Sparkle model, the old bundle stays in `previous/`).
 
 ## What this does not cover

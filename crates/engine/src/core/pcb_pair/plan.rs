@@ -28,7 +28,7 @@ use super::grid::Grid;
 use super::style::Style;
 use super::trace::Duo;
 use super::weave::Weaver;
-use super::world::World;
+use super::world::{Mode, World};
 
 const FINEST: i32 = 50_000;
 const COARSEST: i32 = 100_000;
@@ -91,16 +91,59 @@ struct Planned {
     worlds: Vec<World>,
 }
 
-fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[PcbLayerId], couples: &[[i32; 2]], exits: &Exits) -> Planned {
+fn fit_contacts(link: &Link, style: &mut Style, spec: &mut Spec, layers: &[PcbLayerId]) -> Option<()> {
+    if link.ends[0].layers & link.ends[1].layers == 0 || link.ends.iter().any(|end| end.half_pad.contains(&None)) {
+        return None;
+    }
+    for (index, &layer) in layers.iter().enumerate() {
+        let (mut width, mut gap) = (0, 0);
+        for end in &link.ends {
+            if apart(end.at[0], end.at[1]) >= f64::from(style.widths[index]) {
+                return None;
+            }
+            for (&net, at) in link.nets.iter().zip(end.at) {
+                let (w, g) = spec.ordinary_pair(net, layer, at)?;
+                width = width.max(w);
+                gap = gap.max(g);
+            }
+        }
+        style.widths[index] = width;
+        style.gaps[index] = gap;
+        if style.half(index) > WIDEST_HALF {
+            return None;
+        }
+    }
+    style.rules.width = style.widths[0];
+    Some(())
+}
+
+fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[PcbLayerId], couples: &[[i32; 2]], exits: &Exits, mode: Mode) -> Planned {
+    let dense = mode != Mode::Standard;
     let points = Points::of(board, &couples.iter().flatten().copied().collect(), layers, exits);
     let mut styles: Vec<(Style, i32)> = Vec::new();
     let (mut links, mut style_of) = (Vec::new(), Vec::new());
     let classes = Classes::of(spec, layers, couples);
-    for link in couples.iter().flat_map(|&nets| points.links(nets)) {
+    let mut finest = COARSEST;
+    for link in couples.iter().flat_map(|&nets| points.links(nets, mode)) {
         let class = classes.row(spec, link.nets[0]);
-        let style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
+        let mut style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
         if (0..layers.len()).any(|layer| style.half(layer) > WIDEST_HALF) {
-            continue;
+            if fit_contacts(&link, &mut style, spec, layers).is_none() {
+                continue;
+            }
+        } else {
+            finest = finest.min((style.pitch(0) / CELLS_ACROSS).max(FINEST));
+        }
+        if dense {
+            for (index, &layer) in layers.iter().enumerate() {
+                let mut minimum = style.clearance;
+                for end in &link.ends {
+                    for (net, at) in link.nets.into_iter().zip(end.at) {
+                        minimum = minimum.max(spec.sizes(net, layer, at).pair_gap_min);
+                    }
+                }
+                style.gaps[index] = style.gaps[index].min(minimum);
+            }
         }
         style_of.push(styles.iter().position(|(known, _)| *known == style).unwrap_or(styles.len()));
         if style_of.last() == Some(&styles.len()) {
@@ -109,7 +152,6 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
         links.push(link);
     }
     let area = Bounds::whole(board);
-    let finest = styles.iter().map(|(style, _)| style.pitch(0) / CELLS_ACROSS).min().unwrap_or(COARSEST).clamp(FINEST, COARSEST);
     let fits = |step: i32| Grid::over(area, step).cells() * (layers.len() * 3 + 6) * styles.len() <= MOST_BYTES;
     let grid = [finest, COARSEST].into_iter().find(|&step| fits(step)).map(|step| Grid::over(area, step));
     let mut worlds = Vec::new();
@@ -117,7 +159,7 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
         let Some(grid) = grid else { break };
         let gap = |near: Near| clearance_near(spec, layers, net, near);
         let walls = Walls::new(board, design, Frame::whole_board(), area, layers, style.rules).collect(|_, _| false, gap);
-        worlds.push(World::new(grid, style, walls, couples));
+        worlds.push(World::new(grid, style, walls, couples, mode));
     }
     Planned { links, style_of, worlds }
 }
@@ -135,20 +177,34 @@ fn wall_at(bad: &Refused, style: &Style, layers: &[PcbLayerId]) -> Wall {
     Wall { layers: mask, vias: mask == 0, block }
 }
 
-pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
+pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, dense: bool, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
     let pace = Pace::new(job, share);
     let every: BTreeSet<i32> = (1..board.nets.len() as i32).collect();
     let mut spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
     let design = BoardDesignSettings::load(inputs.project_file(), board);
     let layers = signal_stack(board);
     let mut couples = couples(board, &spec);
+    let mode = if !dense {
+        Mode::Standard
+    } else if couples.iter().flatten().any(|&net| spec.net(net).is_some_and(|n| !n.length.is_empty())) {
+        Mode::Matched
+    } else {
+        Mode::Close
+    };
     couples.retain(|nets| wanted.is_none_or(|wanted| nets.iter().any(|net| wanted.contains(net))));
-    let exits = Exits::plan(board, inputs, &couples, &mut spec, (job, &pace))?;
+    let reserved = if mode == Mode::Close {
+        super::landing::reserve(board, inputs, &mut spec, &design, &layers, &couples, job)?
+    } else {
+        Vec::new()
+    };
     let mut board = board.clone();
+    board.tracks.extend(reserved.iter().flat_map(|r| r.laid.iter().flat_map(|l| l.copper.iter().cloned())));
+    couples.retain(|nets| !reserved.iter().any(|j| j.nets == *nets));
+    let exits = Exits::plan(&board, inputs, &couples, &mut spec, mode, (job, &pace))?;
     board.tracks.extend(exits.copper.values().flatten().cloned());
-    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits);
+    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits, mode);
     if worlds.is_empty() {
-        return Ok(links.iter().map(|link| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid: Err("the board is too large for the search of pairs") }).collect());
+        return Ok(reserved.into_iter().chain(links.iter().map(|link| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid: Err("the board is too large for the search of pairs") })).collect());
     }
     let shapes: Vec<Style> = worlds.iter().map(|world| world.style.clone()).collect();
     let mut weaver = Weaver::new(&mut worlds, &links, style_of.clone(), &pace);
@@ -179,9 +235,46 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
         }
     }
     let checked: Vec<Option<Duo>> = (0..links.len()).map(|link| weaver.duo(link).cloned()).collect();
-    weaver.even();
+    weaver.even(&spec);
     for bad in refused_of(&drawn_all(&weaver))? {
         weaver.put_back(bad, checked[bad].clone());
+    }
+    if mode == Mode::Matched {
+        use super::super::pcb_escape::whole::Whole;
+        use super::super::pcb_route_limits::CopperIds;
+        let check = Whole::of(&board, inputs, job)?;
+        for _ in 0..2 {
+            if pace.is_over() {
+                break;
+            }
+            let mut planned = drawn_all(&weaver);
+            let mut ids = CopperIds::new(&board, []);
+            for (i, items) in planned.iter_mut().enumerate() {
+                if links[i].nets.iter().any(|&n| spec.net(n).is_some_and(|r| !r.length.is_empty() || r.counted))
+                    || weaver.duo(i).is_some_and(|d| d.loose.contains(&true))
+                {
+                    items.clear();
+                }
+                items.iter_mut().for_each(|i| ids.assign(i));
+            }
+            let bad = check.harmful(&owned_by_link(&planned))?;
+            let mut nudge = Vec::new();
+            let mut replan = BTreeSet::new();
+            for i in bad {
+                let shape = &shapes[style_of[i]];
+                for item in &planned[i] {
+                    if let BoardTrack::Via(v) = item {
+                        let block = Block { outline: Outline::Disc { at: v.pos, radius: 0 }, net: SHUT, gap: shape.clearance };
+                        nudge.push(Wall { layers: 0, vias: true, block });
+                        replan.insert(i);
+                    }
+                }
+            }
+            if replan.is_empty() {
+                break;
+            }
+            weaver.repair(&replan, &nudge);
+        }
     }
     let needs = needs(&board, &drawn_all(&weaver), inputs, &spec, &links);
     let broken: BTreeSet<[i32; 2]> = links.iter().zip(&needs).filter(|(_, need)| need.broken).map(|(link, _)| link.nets).collect();
@@ -202,14 +295,20 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     for link in refused_of(&kept_of(&found))? {
         found[link] = Err("the copper would break a rule of the board");
     }
+    if mode == Mode::Matched {
+        let before = kept_of(&found);
+        super::slide::ease(&board, inputs, &mut found, before, refused_of, job)?;
+    }
     for link in breaking(&board, inputs, &design, (&spec, &links), &kept_of(&found), job) {
         found[link] = Err("no way was found that meets the pair rules of its nets");
     }
     let mut copper = exits.copper;
     for (link, laid) in links.iter().zip(&mut found) {
         if let Ok(laid) = laid {
-            laid.copper.extend(link.nets.iter().filter_map(|net| copper.remove(net)).flatten());
+            for end in &link.ends {
+                laid.copper.extend(link.nets.into_iter().zip(end.at).filter_map(|key| copper.remove(&key)).flatten());
+            }
         }
     }
-    Ok(links.iter().zip(found).map(|(link, laid)| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid }).collect())
+    Ok(reserved.into_iter().chain(links.iter().zip(found).map(|(link, laid)| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid })).collect())
 }

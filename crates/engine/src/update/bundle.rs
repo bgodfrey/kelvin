@@ -103,7 +103,8 @@ pub(super) fn hold(root: &Path) -> Result<(), String> {
 }
 
 pub(super) fn open_elsewhere(root: &Path) -> bool {
-    journal::others_running(&target::lock_beside(root))
+    let lock_file = target::lock_beside(root);
+    PRESENT.get().map_or_else(|| journal::others_running(&lock_file), |own| journal::others_beside(own, &lock_file))
 }
 
 fn start_helper(work: &Work, root: &Path, id: &str) -> Result<(), String> {
@@ -118,7 +119,7 @@ fn start_helper(work: &Work, root: &Path, id: &str) -> Result<(), String> {
 fn publish(guard: &Guard, root: &Path, ready: &Ready, relaunch: Option<Vec<String>>) -> Result<Txn, Failure> {
     if let Some(earlier) = journal::read(guard).map_err(Failure::Interrupted)? {
         if journal::young(guard) {
-            return Err(Failure::Interrupted("an update is starting in another copy of Kelvin".to_owned()));
+            return Err(Failure::Interrupted("an update started a moment ago and has not finished, so wait five minutes and try again".to_owned()));
         }
         if earlier.stage().exists() {
             return Err(Failure::Interrupted("an earlier update was interrupted; Kelvin repairs it the next time it opens".to_owned()));
@@ -173,11 +174,15 @@ fn claimed(guard: &Guard, id: &str) -> Result<Txn, String> {
     Ok(txn)
 }
 
+fn begin(work: &Work, id: &str) -> Result<(Guard, Txn, PathBuf), String> {
+    let guard = journal::lock_within(work, Duration::from_secs(30))?.ok_or("another Kelvin is working on an update")?;
+    let txn = claimed(&guard, id)?;
+    Ok((guard, txn, target::previous_folder()?))
+}
+
 pub(super) fn run_helper(id: &str, key: &PublicKey) -> Result<(), String> {
     let work = helper_work()?;
-    let guard = journal::lock_within(&work, Duration::from_secs(30))?.ok_or("another Kelvin is working on an update")?;
-    let txn = claimed(&guard, id)?;
-    let previous = target::previous_folder()?;
+    let (guard, txn, previous) = begin(&work, id).inspect_err(|error| swap::note(&work.log(), &format!("the installer did not begin: {error}")))?;
     swap::run(&guard, txn, &swap::LIMITS, &previous, |txn| fill(&work, key, txn, unpack::extract))
 }
 
@@ -213,6 +218,9 @@ fn recover_in(install: &Install, work: &Work, previous: Result<PathBuf, String>,
             return;
         }
     };
+    if txn.relaunch.is_some() && !txn.staged().exists() && target::installed_version(&txn.root).is_ok_and(|version| version == txn.old_version) {
+        swap::stopped(work, &txn.version, "the installer ended before it was done");
+    }
     for problem in problems.into_iter().flatten() {
         swap::note(&log, &format!("cleaning up: {problem}"));
     }

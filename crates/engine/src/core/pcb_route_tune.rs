@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
@@ -10,6 +11,7 @@ use crate::libeval::units::EdaUnits;
 use crate::pcb::drc::describe::track_length;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::job::DrcBoard;
@@ -33,6 +35,9 @@ use super::job::Job;
 use super::pcb_route::RouterInputs;
 use super::pcb_route_limits::apart;
 use super::pcb_route_spec::Window;
+
+mod folds;
+mod paths;
 
 const PLACEMENT: [DrcCode; 14] = [
     DrcCode::AllowedItems,
@@ -84,15 +89,14 @@ impl<'a> Sheet<'a> {
         Sheet { file: inputs.board_file(), project: inputs.project_file(), rules }
     }
 
-    fn load(&self, board: &Board) -> DrcBoard {
-        let mut board = board.clone();
+    fn load(&self, mut board: Board) -> DrcBoard {
         text_vars::set_project_from(&mut board, self.file, self.project);
         board.synchronize_properties();
         DrcBoard::new(self.file, board, self.project.cloned())
     }
 
     fn whole(&self, board: &Board, net: i32) -> i64 {
-        let drc = self.load(&of_net(board, net));
+        let drc = self.load(of_net(board, net));
         let expr = drc.expr_board();
         let items = items_of(&expr, net);
         if items.is_empty() {
@@ -106,18 +110,23 @@ impl<'a> Sheet<'a> {
         if !board.tracks.iter().any(|track| track.net() == net) {
             return Err("the net has no copper to measure".to_string());
         }
-        let drc = {
-            let mut own = of_net(board, net);
-            crate::pcb::sort::stable_sort_by_less(&mut own.tracks, &|a, b| crate::pcb::track::cmp_tracks(&a, &b));
-            self.load(&own)
-        };
+        let drc = self.routed_net(board, net);
         let expr = drc.expr_board();
         let engine = DrcEngine::with_rules_text(&expr, self.rules.text, &self.rules.name).0;
         expr.rebuild_from_to_cache();
-        let items = items_of(&expr, net);
+        Self::measure(&drc, &expr, &engine, net, windows)
+    }
+
+    fn routed_net(&self, board: &Board, net: i32) -> DrcBoard {
+        let mut own = of_net(board, net);
+        crate::pcb::sort::stable_sort_by_less(&mut own.tracks, &|a, b| crate::pcb::track::cmp_tracks(&a, &b));
+        self.load(own)
+    }
+
+    fn measure(drc: &DrcBoard, expr: &ExprBoard, engine: &DrcEngine, net: i32, windows: &[Window]) -> Result<Vec<Measured>, String> {
         let mut by_rule: BTreeMap<usize, BTreeSet<ItemId>> = BTreeMap::new();
-        for &item in &items {
-            for matched in matched_rules(&engine, &expr, item) {
+        for item in items_of(expr, net) {
+            for matched in matched_rules(engine, expr, item) {
                 by_rule.entry(matched).or_default().insert(item);
             }
         }
@@ -125,7 +134,7 @@ impl<'a> Sheet<'a> {
             .iter()
             .map(|window| {
                 if window.rule.is_empty() {
-                    let own: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
+                    let own: Vec<&Track> = drc.board.tracks.iter().filter_map(|track| match track {
                         BoardTrack::Track(track) if track.net == net => Some(track),
                         _ => None,
                     }).collect();
@@ -135,20 +144,20 @@ impl<'a> Sheet<'a> {
                 let ruled = by_rule.iter().find(|&(&index, _)| engine.rules[index].name == window.rule);
                 let Some((_, found)) = ruled else { return Err(format!("rule '{}' matches no copper of the net", window.rule)) };
                 let measured: Vec<ItemId> = found.iter().copied().collect();
-                let records = length_records(&expr, measured.iter());
+                let records = length_records(expr, measured.iter());
                 let items = measured.iter().filter_map(|&item| match item {
                     ItemId::Track(index) => Some(drc.board.tracks[index as usize].uuid()),
                     _ => None,
                 });
                 let items = items.collect();
-                let length = connection(&expr, &drc.state.length_calculation, &records, net, measured).total as i64;
+                let length = connection(expr, &drc.state.length_calculation, &records, net, measured).total as i64;
                 Ok(Measured { length, items })
             })
             .collect()
     }
 
     fn violations(&self, board: &Board, new: &HashSet<Kiid>) -> BTreeMap<DrcCode, usize> {
-        let mut drc = self.load(&around(board, new));
+        let mut drc = self.load(around(board, new));
         for &code in DrcCode::all() {
             if !PLACEMENT.contains(&code) {
                 drc.design.set_severity(code, Severity::Ignore);
@@ -185,7 +194,7 @@ fn items_of(expr: &ExprBoard, net: i32) -> Vec<ItemId> {
 
 fn of_net(board: &Board, net: i32) -> Board {
     let mut own = board.clone();
-    own.tracks.retain(|track| track.net() == net);
+    own.tracks = board.tracks.iter().filter(|track| track.net() == net).cloned().collect::<Vec<_>>().into();
     for zone in &mut own.zones {
         if zone.net != net && !zone.is_rule_area {
             zone.un_fill();
@@ -289,7 +298,8 @@ fn joined(copper: &[Copper], from: usize, to: usize) -> bool {
     let mut frontier: Vec<(V2, f64)> = copper[from].ends.iter().map(|&end| (end, 0.0)).collect();
     let mut walked: Vec<(V2, f64)> = Vec::new();
     while let Some((at, so_far)) = frontier.pop() {
-        if copper[to].ends.contains(&at) {
+        let [a, b] = copper[to].ends;
+        if copper[to].ends.contains(&at) || a == b && apart(at, a) <= f64::from(copper[to].width) / 2.0 {
             return true;
         }
         if walked.iter().any(|&(point, shorter)| point == at && shorter <= so_far) {
@@ -366,12 +376,7 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
-    fn place(&self, current: &[BoardChange], ask: i64) -> Result<(Vec<BoardChange>, i64), String> {
-        let mut scratch = self.board.clone();
-        let existing: Vec<BoardTrack> = scratch.tracks.iter().cloned().collect();
-        scratch.tracks.clear();
-        scratch.tracks.extend(current.iter().filter_map(added).cloned().chain(existing));
-
+    fn place(&self, scratch: &Board, current: &[BoardChange], ask: i64) -> Result<(Vec<BoardChange>, i64), String> {
         let (start, end) = (self.stretch.start, self.stretch.end);
         let (dx, dy) = (f64::from(end.x - start.x), f64::from(end.y - start.y));
         let length = dx.hypot(dy);
@@ -381,7 +386,7 @@ impl Attempt<'_> {
         };
         let options = PlaceOptions { override_custom_rules: Some(true), target_length: Some(ask), max_amplitude: self.amplitude, ..PlaceOptions::default() };
         let placed = pcb_tuning_pattern::place(
-            &scratch,
+            scratch,
             self.inputs.project_file(),
             self.inputs.rules(),
             self.inputs.auto_track_width(),
@@ -442,48 +447,67 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     let _deterministic = time_limit::deterministic();
     let sheet = Sheet::of(inputs);
     let routed = applied(board, laid);
-    let windows: Vec<Window> = windows.iter().filter(|window| sheet.lengths(&routed, net, std::slice::from_ref(*window)).is_ok()).cloned().collect();
-    let windows = windows.as_slice();
+    let (windows, mut found): (Vec<_>, Vec<_>) = match sheet.lengths(&routed, net, windows) {
+        Ok(found) => (windows.to_vec(), found),
+        Err(_) => windows.iter().filter_map(|window| {
+            let measured = sheet.lengths(&routed, net, std::slice::from_ref(window)).ok()?.pop()?;
+            Some((window.clone(), measured))
+        }).unzip(),
+    };
     if windows.is_empty() {
         return Err("no length rule matches the copper of the net".to_string());
     }
-    let measured = |changes: &[BoardChange]| sheet.lengths(&applied(board, changes), net, windows);
-
-    let reached = |mut changes: Vec<BoardChange>| {
-        crate::pcb::sort::stable_sort_by_less(&mut changes, &|a, b| {
-            crate::pcb::track::cmp_tracks(&added(a).expect("tuned track"), &added(b).expect("tuned track"))
-        });
-        Tuned::Reached { changes }
+    let windows = windows.as_slice();
+    let measurement_base = OnceCell::new();
+    let measured = |changes: &[BoardChange]| {
+        let base = measurement_base.get_or_init(|| of_net(board, net));
+        sheet.lengths(&applied(base, changes), net, windows)
     };
+
     let mut current = laid.to_vec();
-    let mut found = measured(&current)?;
     if let Some((window, length, max)) = too_long(windows, &found) {
         return Ok(Tuned::Long { reason: format!("the routed length is {} and rule '{}' allows at most {}", mm(length), window.rule, mm(max)) });
     }
-    if too_short(windows, &found).is_none() {
-        return Ok(reached(current));
-    }
-
-    let start = applied(board, &current);
-    let open = open_edges(&start, net);
-    let before = sheet.violations(&start, &ids(&current));
-    let touched = self_touches(&start, net);
+    let open = OnceCell::new();
+    let before = OnceCell::new();
+    let touched = OnceCell::new();
     let mut reason = format!("no straight stretch of at least {} was laid", mm(MIN_STRETCH));
     let clean = |changes: &[BoardChange]| -> Result<(), String> {
         let result = applied(board, changes);
-        if open_edges(&result, net) > open {
+        let remaining = open_edges(&result, net);
+        if remaining > 0 && remaining > *open.get_or_init(|| open_edges(&routed, net)) {
             return Err("the meander would break the connection".to_string());
         }
-        if self_touches(&result, net) > touched {
+        if self_touches(&result, net) > *touched.get_or_init(|| self_touches(&routed, net)) {
             return Err("the meander would cross copper of its own net".to_string());
         }
-        match sheet.violations(&result, &ids(changes)).into_iter().find(|(code, count)| *count > before.get(code).copied().unwrap_or(0)) {
+        let violations = sheet.violations(&result, &ids(changes));
+        if violations.is_empty() {
+            return Ok(());
+        }
+        let baseline = before.get_or_init(|| sheet.violations(&routed, &ids(laid)));
+        match violations.into_iter().find(|(code, count)| *count > baseline.get(code).copied().unwrap_or(0)) {
             Some((code, _)) => Err(format!("the meander would break a design rule: {}", code.title())),
             None => Ok(()),
         }
     };
 
-    for _ in 0..PATTERNS * windows.len() {
+    let reached = |mut changes: Vec<BoardChange>| {
+        crate::pcb::sort::stable_sort_by_less(&mut changes, &|a, b| {
+            crate::pcb::track::cmp_tracks(&added(a).expect("tuned track"), &added(b).expect("tuned track"))
+        });
+        let fits = |changes: &[BoardChange]| paths::within_limits(&sheet, board, changes, net, windows, job);
+        if fits(&changes) || !job.cancelled() && paths::separate_at_pads(board, &mut changes, net) && fits(&changes) && clean(&changes).is_ok() {
+            Tuned::Reached { changes }
+        } else {
+            Tuned::Short { reason: "could not verify the length for every path through the track junctions".to_string() }
+        }
+    };
+    if too_short(windows, &found).is_none() {
+        return Ok(reached(current));
+    }
+    let clearance = BoardDesignSettings::load(inputs.project_file(), board).min_clearance;
+    'pattern: for _ in 0..PATTERNS * windows.len() {
         if job.cancelled() {
             break;
         }
@@ -491,6 +515,23 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
         let window = &windows[target];
         let aim = window.max.map_or(min + MIN_GAIN, |max| min + (max - min) / 2);
         let length = found[target].length;
+        if !window.rule.is_empty() {
+            for margin in [0, clearance] {
+                let Some(next) = folds::propose(board, &current, laid, net, &found[target], min..=aim, margin, job) else { break };
+                let Ok(after) = measured(&next) else { break };
+                if after[target].length < min || too_long(windows, &after).is_some()
+                    || found.iter().zip(&after).any(|(was, is)| is.length + MIN_GAIN < was.length)
+                {
+                    break;
+                }
+                if clean(&next).is_ok() {
+                    current = next;
+                    found = after;
+                    continue 'pattern;
+                }
+            }
+        }
+        let scratch = OnceCell::new();
         let mut best: Option<(Vec<BoardChange>, Vec<Measured>)> = None;
         'search: for stretch in stretches(&current, laid, net, &found[target].items) {
             for side in [1.0, -1.0] {
@@ -498,10 +539,15 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
                     if job.cancelled() {
                         break 'search;
                     }
+                    let scratch = scratch.get_or_init(|| {
+                        let mut scratch = board.clone();
+                        scratch.tracks = current.iter().filter_map(added).chain(board.tracks.iter()).cloned().collect::<Vec<_>>().into();
+                        scratch
+                    });
                     let attempt = Attempt { board, inputs, stretch: &stretch, side, amplitude };
                     let mut ask = aim;
                     for _ in 0..AIMS {
-                        let (next, reported) = match attempt.place(&current, ask) {
+                        let (next, reported) = match attempt.place(scratch, &current, ask) {
                             Ok(placed) => placed,
                             Err(why) => {
                                 reason = why;

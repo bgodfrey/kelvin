@@ -5,6 +5,8 @@ mod board_index;
 mod connect;
 mod copper;
 mod dag;
+mod fill_cache;
+mod fill_publish;
 mod flashing;
 mod hatch;
 mod memo;
@@ -19,9 +21,10 @@ mod zone_geom;
 
 use crate::pcb::board::indices;
 use board_index::BoardIndex;
+use fill_publish::{cache_fill_triangulation, publish_fills, refresh_zones_in_connectivity};
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -42,7 +45,6 @@ use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
 use super::board::Board;
-use super::board_connected_item::ItemRef;
 use super::board_outline::board_polygon_outlines;
 use super::component_class::{combined_component_classes, ComponentClass, ComponentClassSettings};
 use super::connectivity::algo::IsolatedIslands;
@@ -57,7 +59,6 @@ use super::expr::ExprBoard;
 use super::layer::{Lset, PcbLayerId};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
-use super::polyline::LineChain;
 use super::teardrop::update_teardrops;
 use super::track::BoardTrack;
 use super::zone::{CornerSmoothing, IslandRemovalMode, Zone, ZoneFillMode};
@@ -269,6 +270,7 @@ struct FillState {
     refill_results: HashMap<FillKey, (u128, ShapePolySet)>,
     refused: Mutex<BTreeSet<usize>>,
     rule_memo: FunctionMemo,
+    shared_back_half: fill_cache::SharedBackHalf,
 }
 
 #[derive(Default)]
@@ -280,13 +282,13 @@ struct FillCaches {
 
 struct LiveFills {
     index: HashMap<FillKey, usize>,
-    slots: Vec<OnceLock<ShapePolySet>>,
+    slots: Vec<OnceLock<Arc<ShapePolySet>>>,
 }
 
 fn live_fill<'f>(zones: &[ZoneInfo<'f>], state: &'f FillState, live: Option<&'f LiveFills>, zone: usize, layer: PcbLayerId) -> Option<Cow<'f, ShapePolySet>> {
     if let Some(live) = live {
         if let Some(&slot) = live.index.get(&(zone, layer)) {
-            return Some(live.slots[slot].get().map_or_else(|| Cow::Owned(ShapePolySet::new()), Cow::Borrowed));
+            return Some(live.slots[slot].get().map_or_else(|| Cow::Owned(ShapePolySet::new()), |fill| Cow::Borrowed(&**fill)));
         }
     }
     if let Some(fill) = state.fills.get(&(zone, layer)) {
@@ -512,36 +514,67 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let index = BoardIndex::new(board, &worker);
     stages.next("jobs");
     let pass_context = op_trace::context();
-    let work = |i: usize| {
-        if cancelled(rules) {
-            return;
-        }
-        let (z, layer) = order[i];
-        let _adopted = op_trace::adopt(&pass_context);
-        let _scope = op_trace::scope(&format!("job z{z} {}", layer.name()));
-        let filler = Filler::new(&worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
-        let mut item_caches = FillCaches::default();
-        let filled = filler.fill_single_zone(z, layer, &mut item_caches);
-        *caches[i].lock().expect("no fill panics") = item_caches;
-        if let Some(fill) = filled {
-            if board.zones.get(z).is_some_and(|zone| zone.is_on_copper_layer()) {
-                let _scope = op_trace::scope("triangulate");
-                inner_pool().install(|| cache_fill_triangulation(board, z, layer, &fill, rules.memo));
+    let memo = rules.memo;
+    let inline = order.len() <= 8;
+    let (sender, receiver) = std::sync::mpsc::channel::<(usize, PcbLayerId, Arc<ShapePolySet>)>();
+    let receiver = Mutex::new(receiver);
+    let triangulation_context = pass_context.clone();
+    std::thread::scope(|scope| {
+        if !inline {
+            let worker_count = rayon::current_num_threads().min(order.len()).min(8).max(1);
+            for _ in 0..worker_count {
+                let context = &triangulation_context;
+                let receiver = &receiver;
+                scope.spawn(move || loop {
+                    let task = receiver.lock().expect("no fill panics").recv();
+                    let Ok((z, layer, fill)) = task else { break };
+                    let _adopted = op_trace::adopt(context);
+                    let _scope = op_trace::scope(&format!("triangulate z{z} {}", layer.name()));
+                    cache_fill_triangulation(board, z, layer, &fill, memo);
+                });
             }
-            let _ = live.slots[i].set(fill);
-            if let Some(progress) = rules.progress {
-                progress.advance_progress();
-            }
         }
-    };
-    dag::run_dag(&successors, &in_degree, &seeds, &work);
+        let sender = Mutex::new(sender);
+        {
+            let work = |i: usize| {
+                if cancelled(rules) {
+                    return;
+                }
+                let (z, layer) = order[i];
+                let _adopted = op_trace::adopt(&pass_context);
+                let _scope = op_trace::scope(&format!("job z{z} {}", layer.name()));
+                let filler = Filler::new(&worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
+                let mut item_caches = FillCaches::default();
+                let filled = filler.fill_single_zone(z, layer, &mut item_caches);
+                *caches[i].lock().expect("no fill panics") = item_caches;
+                if let Some(fill) = filled {
+                    let fill = Arc::new(fill);
+                    if board.zones.get(z).is_some_and(|zone| zone.is_on_copper_layer()) {
+                        if inline {
+                            let _scope = op_trace::scope("triangulate");
+                            cache_fill_triangulation(board, z, layer, &fill, memo);
+                        } else {
+                            sender.lock().expect("no fill panics").send((z, layer, fill.clone())).expect("the triangulation worker runs until the jobs finish");
+                        }
+                    }
+                    let _ = live.slots[i].set(fill);
+                    if let Some(progress) = rules.progress {
+                        progress.advance_progress();
+                    }
+                }
+            };
+            dag::run_dag(&successors, &in_degree, &seeds, &work);
+        }
+        drop(sender);
+    });
     if cancelled(rules) {
         return None;
     }
     state.rule_memo = std::mem::take(&mut worker.expr.memo);
     let mut results = Vec::new();
     for ((key, slot), item_caches) in order.iter().zip(live.slots).zip(caches) {
-        state.fills.insert(*key, slot.into_inner().unwrap_or_default());
+        let fill = Arc::try_unwrap(slot.into_inner().unwrap_or_default()).unwrap_or_else(|arc| (*arc).clone_drop_triangulation());
+        state.fills.insert(*key, fill);
         results.push((*key, item_caches.into_inner().expect("no fill panics")));
     }
     Some(results)
@@ -720,34 +753,6 @@ fn cancelled(rules: &FillRules) -> bool {
     rules.progress.is_some_and(|progress| progress.is_cancelled())
 }
 
-fn published_outlines(fill: &ShapePolySet) -> Vec<LineChain> {
-    (0..fill.outline_count())
-        .map(|i| {
-            let points = fill.coutline(i).cpoints().to_vec();
-            LineChain { shapes: crate::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }
-        })
-        .collect()
-}
-
-fn cache_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, fill: &ShapePolySet, memo: Option<&Memo>) {
-    super::connectivity::algo::cache_zone_fill_triangulation(board, zone, layer, published_outlines(fill), memo);
-}
-
-fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
-    for &(z, layer) in items {
-        let fill = &state.fills[&(z, layer)];
-        board.zones[z].fills.entry(layer).or_default().outlines = published_outlines(fill);
-    }
-}
-
-fn refresh_zones_in_connectivity(connectivity: &mut ConnectivityData, board: &Board, zones: impl Iterator<Item = u32>) {
-    let zones: Vec<u32> = zones.collect();
-    for &z in &zones {
-        connectivity.remove(board, ItemRef::Zone(z));
-    }
-    connectivity.add_zones(board, &zones);
-}
-
 fn remove_islands(zone: &mut Zone, layer: PcbLayerId, poly: &mut ShapePolySet, isolated: &[i32]) -> bool {
     let mut islands = isolated.to_vec();
     stl_sort::sort_by(&mut islands, |a, b| a > b);
@@ -912,7 +917,7 @@ impl Refill<'_> {
         let board: &Board = self.board;
         let state: &FillState = self.state;
         let zones = zone_infos(board);
-        let mut snapshot: HashMap<FillKey, ShapePolySet> = HashMap::new();
+        let mut snapshot: HashMap<FillKey, Cow<'_, ShapePolySet>> = HashMap::new();
         for (i, info) in zones.iter().enumerate() {
             if info.zone.is_rule_area {
                 continue;
@@ -920,7 +925,7 @@ impl Refill<'_> {
             for layer in info.zone.layers.and(board_cu).and(snapshot_layers).seq() {
                 if let Some(fill) = live_fill(&zones, state, None, i, layer) {
                     if fill.outline_count() > 0 {
-                        snapshot.insert((i, layer), fill.clone_drop_triangulation());
+                        snapshot.insert((i, layer), fill);
                     }
                 }
             }
@@ -942,6 +947,7 @@ impl Refill<'_> {
                 refilled
             })
             .collect();
+        drop(snapshot);
         let rule_memo = std::mem::take(&mut worker.expr.memo);
         drop(worker);
         drop(zones);

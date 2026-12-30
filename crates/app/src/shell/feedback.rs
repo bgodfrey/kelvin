@@ -185,6 +185,9 @@ impl State {
         let title = title.into();
         let detail = detail.into();
         let now = self.ui.now;
+        if kind == Kind::Undo && let Some(id) = self.ui.toasts.iter().rev().find(|toast| toast.undo).map(|toast| toast.id) {
+            toasts::dismiss(&mut self.ui.toasts, id, now);
+        }
         if matches!(kind, Kind::Saved) {
             crate::usage::counted(self, crate::usage::Counter::Saves);
         }

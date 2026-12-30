@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/zone_filler.cpp: ZONE_FILLER::buildHatchZoneThermalRings, addHatchFillTypeOnZone and
 // refillZoneFromCache.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
@@ -259,9 +260,9 @@ impl Filler<'_> {
         self.state.refused.lock().unwrap_or_else(PoisonError::into_inner).insert(zone);
     }
 
-    pub(super) fn refill_zone_from_cache(&self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<Refilled> {
+    pub(super) fn refill_zone_from_cache(&self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, Cow<'_, ShapePolySet>>) -> Option<Refilled> {
         let key = (zone, layer);
-        let mut fill = self.state.pre_knockout_fill.get(&key)?.clone();
+        let pre_knockout = self.state.pre_knockout_fill.get(&key)?;
         let this = &self.zones[zone];
         let mut zone_bbox = this.bbox;
         zone_bbox.inflate_by(self.state.worst_clearance + EXTRA_CLEARANCE);
@@ -295,12 +296,12 @@ impl Filler<'_> {
                 if owns_outline {
                     same_net_knockouts.append_set(&super::copper::outline_without_arcs(other_info.outline()));
                 } else {
-                    same_net_knockouts.append_set(other_fill);
+                    same_net_knockouts.append_set(other_fill.as_ref());
                 }
             } else {
                 let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, this.item, other_info.item, layer).max(0);
                 gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, this.item, other_info.item, layer));
-                diff_net_sources.push((other_fill, gap + EXTRA_CLEARANCE + self.max_error));
+                diff_net_sources.push((other_fill.as_ref(), gap + EXTRA_CLEARANCE + self.max_error));
             }
         }
         let max_error = self.max_error;
@@ -329,13 +330,15 @@ impl Filler<'_> {
         let empty = ShapePolySet::new();
         let apron_cache = self.state.same_net_apron.get(&key).unwrap_or(&empty);
         let memo_key = (self.zones[zone].zone.fill_mode != ZoneFillMode::HatchPattern)
-            .then(|| self.memo.and_then(|memo| memo.poly_key(5, &[&fill, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[i64::from(self.zones[zone].zone.min_thickness), i64::from(self.max_error), i64::from(knockouts_applied)])))
+            .then(|| self.memo.and_then(|memo| memo.poly_key(5, &[pre_knockout, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[i64::from(self.zones[zone].zone.min_thickness), i64::from(self.max_error), i64::from(knockouts_applied)])))
             .flatten();
         let started = std::time::Instant::now();
         if let Some(done) = memo_key.and_then(|key| super::memo::get_refill(self.memo, key)) {
+            let cached = done.fill.clone_drop_triangulation();
             let fill = done.fill.clone_drop_triangulation();
-            return Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill });
+            return Some(Refilled { cache: Some((knockout_hash, cached)), fill });
         }
+        let mut fill = pre_knockout.clone();
         if diff_net_knockouts.outline_count() > 0 {
             fill.boolean_subtract(&diff_net_knockouts);
         }

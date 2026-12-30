@@ -85,7 +85,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         let first_from_to = providers.iter().position(|(provider, _)| provider.name == "matched_length").unwrap_or(providers.len());
         let (before, after) = providers.split_at(first_from_to);
         rayon::join(
-            || caches.copper_slivers(board),
+            || providers.iter().any(|(p, _)| p.name == "sliver_checker").then(|| caches.copper_slivers(board)),
             || run.for_each_unit(before, run_provider),
         );
         if !run.cancelled {

@@ -100,7 +100,7 @@ fn beside(board: &Board, poured: &[Plane], spec: &mut Spec, design: &BoardDesign
         let style = sizes_of(spec, design, layers, [net, p], [a, b], (0, vec![apart_from]));
         let gap = |near: Near| clearance_near(spec, layers, net, near);
         let walls = Walls::new(board, design, Frame::whole_board(), area, layers, style.rules).collect(|_, _| false, gap);
-        let world = World::new(Grid::over(area, wide), style, walls, &[]);
+        let world = World::new(Grid::over(area, wide), style, walls, &[], super::world::Mode::Standard);
         for (_, a, b) in places {
             let step = f64::from(world.style.rules.via_step());
             let span = apart(a, b);

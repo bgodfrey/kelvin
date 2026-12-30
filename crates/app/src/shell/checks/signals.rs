@@ -6,16 +6,19 @@ use kelvin_engine::pcb::signal_marks::{Mark, Marks, signal_marks};
 use rune::{Color, Cursor, El, col, el, row, text};
 
 use super::{panel_kit, severity_mark};
-use super::super::chrome::scrolled;
+use super::super::chrome::{Weight, button_if, scrolled};
 use super::super::model::{Severity, Units, length_text};
 use super::super::{State, View};
 use crate::theme::{Colors, step, text as ty};
+
+mod fast;
 
 const REACH_NM: i32 = 3_000_000;
 
 #[derive(Default)]
 pub struct Signals {
     pub open: bool,
+    fast: Option<fast::Check>,
     pub found: Marks,
     selected: Option<usize>,
     seen: Option<(u64, Units)>,
@@ -24,7 +27,7 @@ pub struct Signals {
 
 impl Signals {
     pub(in crate::shell) fn board_marks(&self) -> Option<Vec<(V2, Severity)>> {
-        self.open.then(|| self.found.marks.iter().map(|mark| (mark.at, Severity::Warning)).collect())
+        self.open.then(|| if let Some(check) = &self.fast { check.markers() } else { self.found.marks.iter().map(|mark| (mark.at, Severity::Warning)).collect() })
     }
 }
 
@@ -39,6 +42,7 @@ pub(in crate::shell) fn open(s: &mut State) {
 }
 
 pub(in crate::shell) fn close(s: &mut State) {
+    s.checks.signals.fast = None;
     if std::mem::take(&mut s.checks.signals.open) {
         s.show_markers();
     }
@@ -91,7 +95,7 @@ pub(in crate::shell) fn poll(s: &mut State) -> bool {
         Some(Err(TryRecvError::Disconnected)) => Some(Marks::default()),
         _ => None,
     };
-    let answered = super::super::signals::poll(s) | answer.is_some();
+    let answered = fast::poll(s) | super::super::signals::poll(s) | answer.is_some();
     if let Some(found) = answer {
         s.checks.signals.job = None;
         take(s, found);
@@ -138,7 +142,9 @@ fn mark_row(s: &State, c: &Colors, index: usize, mark: &Mark) -> El {
 }
 
 pub(super) fn page(s: &State, c: &Colors, segments: Option<El>) -> El {
-    let _ = panel_kit(c);
+    if let Some(check) = &s.checks.signals.fast {
+        return check.page(c, s.doc.cursor.units, segments);
+    }
     let found = &s.checks.signals.found;
     let waiting = s.checks.signals.job.is_some();
     let summary = if found.nets.is_empty() {
@@ -158,6 +164,7 @@ pub(super) fn page(s: &State, c: &Colors, segments: Option<El>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(col().px(step::S3).pt(step::S3).pb(step::S2).children(segments))
+        .child(row().px(step::S4).py(step::S1).child(button_if(&panel_kit(c), "fast-check", "Check fast signals", Weight::Primary, s.board().is_some()).on_press(fast::start)))
         .child(line(c, "signal-summary", summary).px(step::S4).py(step::S1).role("status"))
         .children(unfilled)
         .child(scrolled(list.shrink().min_h(0.0).grow(1.0)))

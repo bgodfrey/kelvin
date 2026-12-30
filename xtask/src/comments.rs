@@ -1,12 +1,12 @@
 use std::ops::Range;
 use std::process::ExitCode;
 
-use crate::source_tree::{rust_sources, worktree_root};
+use crate::source_tree::SourceTree;
 
 const PORT_LINE: &str = "// Port of ";
 const FORCED_NOTE: &str = "// Forced by ";
 
-pub fn run(args: &[&str]) -> ExitCode {
+pub fn run(tree: &SourceTree, args: &[&str]) -> ExitCode {
     let strip = match args {
         [] => false,
         ["strip"] => true,
@@ -15,20 +15,19 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let root = worktree_root();
     let (mut comments, mut lines, mut files) = (0, 0, 0);
-    for (name, source) in rust_sources(&root) {
-        let found = forbidden(&source);
+    for (name, source) in tree.rust() {
+        let found = forbidden(source);
         if found.is_empty() {
             continue;
         }
         comments += found.len();
         files += 1;
         if strip {
-            let stripped = stripped(&source, &found);
-            assert!(code_words(&source).eq(code_words(&stripped)), "{name}: the removal changed code");
+            let stripped = stripped(source, &found);
+            assert!(code_words(source).eq(code_words(&stripped)), "{name}: the removal changed code");
             lines += source.lines().count() - stripped.lines().count();
-            std::fs::write(root.join(&name), stripped).unwrap_or_else(|error| panic!("{name}: {error}"));
+            std::fs::write(tree.root.join(name), stripped).unwrap_or_else(|error| panic!("{name}: {error}"));
         } else {
             for comment in &found {
                 let line = source[..comment.start].matches('\n').count() + 1;

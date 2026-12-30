@@ -38,15 +38,28 @@ fn a_zone_waiting_on_the_inner_pool_never_runs_another_zone_on_its_stack() {
 
 #[test]
 fn a_panic_in_one_zone_reaches_the_caller_and_no_zone_that_reads_it_runs() {
+    use crate::pcb::board::Board;
+    use crate::pcb::connectivity::algo::cache_zone_fill_triangulation;
+    use crate::pcb::layer::F_CU;
+
+    let board = Board::default();
+    let waiting = std::sync::OnceLock::new();
     let successors = vec![vec![1], Vec::new(), Vec::new(), Vec::new()];
     let in_degree: Vec<AtomicUsize> = [0, 1, 0, 0].into_iter().map(AtomicUsize::new).collect();
     let finished = Mutex::new(Vec::new());
     let work = |item: usize| {
-        assert_ne!(item, 0, "zone 0 fails");
+        if item == 0 {
+            cache_zone_fill_triangulation(&board, item, F_CU, Vec::new(), |_| {
+                waiting.get_or_init(|| board.zone_triangulations.pending_triangulation(&[]).unwrap());
+                panic!("zone 0 fails");
+            });
+        }
         finished.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(item);
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_dag(&successors, &in_degree, &[0, 2, 3], &work)));
     assert!(outcome.is_err());
+    assert!(matches!(waiting.get().unwrap().get(), Some(None)));
+    assert!(board.zone_triangulations.pending_triangulation(&[]).is_none());
     assert!(!finished.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(&1));
 }
 

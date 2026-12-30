@@ -15,7 +15,7 @@ fn revision(n: u32) -> Vec<u8> {
 }
 
 fn whole(path: &Path) -> bool {
-    std::fs::read(path).is_ok_and(|bytes| bytes.len() == SIZE && bytes.iter().all(|byte| *byte == bytes[0]))
+    std::fs::read(path).is_ok_and(|bytes| bytes.len() == SIZE && bytes[1..] == bytes[..SIZE - 1])
 }
 
 fn autosave(directory: &Path, content: Vec<u8>) {

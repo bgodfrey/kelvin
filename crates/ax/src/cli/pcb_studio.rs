@@ -298,7 +298,7 @@ pub fn encode_mp4(first_frame_base: &Path) -> Option<PathBuf> {
     let stem = first_frame_base.file_stem()?.to_string_lossy().into_owned();
     let pattern = first_frame_base.with_file_name(format!("{stem}-%04d.png"));
     let mp4 = first_frame_base.with_extension("mp4");
-    let status = std::process::Command::new("ffmpeg")
+    let status = kelvin_engine::command_line::without_a_window(&mut std::process::Command::new("ffmpeg"))
         .args(["-y", "-loglevel", "error", "-framerate", "30", "-i"])
         .arg(&pattern)
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])

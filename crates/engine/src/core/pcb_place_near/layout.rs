@@ -403,3 +403,4 @@ fn decouple(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     commit.output(output);
     Ok(())
 }
+pub(in crate::core) mod pattern;

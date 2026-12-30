@@ -205,6 +205,10 @@ impl FromToCache {
     pub fn query_from_to_path(&self, items: &BTreeSet<ItemRef>) -> Option<&FtPath> {
         self.searches.iter().flat_map(|s| &s.paths).find(|p| &p.path_items == items)
     }
+
+    pub(crate) fn paths_mut(&mut self, net: i32) -> impl Iterator<Item = &mut FtPath> {
+        self.searches.iter_mut().flat_map(|search| &mut search.paths).filter(move |path| path.net == net)
+    }
 }
 
 #[cfg(test)]

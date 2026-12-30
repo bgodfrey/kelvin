@@ -1,6 +1,26 @@
 # Progress
 
+## GitHub analytics, 29 December
+
+The daily PostHog job failed from 25 December when the release history outgrew Linux’s argument limit. The workflow now pipes release pages to jq and builds the batch from a file. Six local comparisons produced identical events for 0, 2 and 13 releases with and without traffic data. A 130-release test produced 971 events. The missed runs left no historical download counts to replay.
+
+## 0.3.2 candidate, 29 December
+
+The speed work stops at two changes. On Windows, VME-Wren saved in 1,395 and 1,368 ms, down from 1,522 and 1,488 ms in alternating runs. Zone fill peaked at 616 MB instead of 657 MB on that board. Other boards varied.
+
+The file changes had no stable differences in 266 output comparisons. The fill changes had none in 307 comparisons. Each sample included one unstable baseline. These measurements predate the change that wakes waiting workers when a fill fails. The full corpus and packaged apps still need verification.
+
+Windows passed all 11 source checks and 16 focused tests for the combined speed changes. An additional temporary test forced a fill worker to panic and verified that the waiting worker exited. The release-only random edit test was skipped.
+
+The [triangulation review](https://github.com/hridaya423/kelvin/pull/234#discussion_r5089569134) found a separate hang. On Windows, a producer panic on `d16e5ee` stranded three workers. With the fix, all three exited and a retry shared one result across four workers. All 11 source checks and seven focused tests passed, including the temporary concurrency test. The release-only test stayed skipped. Disabling cleanup made the permanent regression test fail. Restoring cleanup made it pass.
+
+The router fixes are in [PR #233](https://github.com/hridaya423/kelvin/pull/233). Windows reproduced all four failures on `7b24727158`.
+
 [Check a board before ordering](docs/progress/041-agent-mode.md) · A bot lists faults, short stock and cheaper parts, you tick what to change, and Kelvin makes the order files and a panel. Proven in native Windows scenes, not yet with a live model or a live LCSC lookup.
+
+[0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · The earlier full Wren runs left 150 gaps on the PC and MacBook and 109 with eight width warnings on the mini. The final multilayer search closed 15 gaps on a saved 150-gap route. All ten source checks and the workspace check passed.
+
+[Router fixes for 0.3.2](https://github.com/hridaya423/kelvin/pull/233) · On Windows, four of seven focused tests failed on `7b24727158`. All seven passed on `89498bee75`, along with all ten source checks. The cases cover net swaps and undo, locked via groups, both chain severities and ground gaps across short segments. Two temporary tests also covered moving or deleting a trace, the 1 mm cutoff, a loop and a branch. The full signal exam still needs a rerun.
 
 [Bot permissions and the finished sheet](docs/progress/041-agent-mode.md) · The access menu draws where a bot stops for you, every prompt says who asks, and the result is one sheet with decisions, your own checks and the actions. Proven in native Windows scenes, not yet with a live model.
 

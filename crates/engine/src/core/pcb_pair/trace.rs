@@ -82,6 +82,9 @@ pub(super) fn trace(world: &World, route: Route, from: &Gate, to: &Gate) -> Duo 
     }
     let strand = |side: usize| {
         let mut lines = Vec::new();
+        if let Some((layer, legs)) = &from.entry {
+            lines.push((*layer, legs[side].clone()));
+        }
         let mut entered: Option<V2> = None;
         for (index, spots) in parts.iter().enumerate() {
             let layer = usize::from(spots[0].layer);
@@ -102,6 +105,9 @@ pub(super) fn trace(world: &World, route: Route, from: &Gate, to: &Gate) -> Duo 
                 line.extend(to.legs[side].iter().rev().skip(1).copied());
             }
             lines.push((layer, straight(&line)));
+        }
+        if let Some((layer, legs)) = &to.entry {
+            lines.push((*layer, legs[side].iter().copied().rev().collect()));
         }
         Strand { lines }
     };

@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::update_board_outline;
 use crate::pcb::layer::PcbLayerId;
 use crate::router::pns_kicad_iface::net_handle;
-use crate::router::router_tool::RouterTool;
 
 use super::super::CommandError;
 use super::super::job::Job;
@@ -17,8 +17,8 @@ use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
 use super::ground::fill_rows;
 use super::lattice::{self, Lattice, SIDE, TILE_NODES};
-use super::negotiate::{Mesh, THREADS};
-use super::nets::Net;
+use super::negotiate::{BATCH, Mesh};
+use super::nets::{Mate, Net};
 use super::pours::Pours;
 use super::style::{self, Gaps, Style};
 use super::walls::{Mason, SHUT, Ties};
@@ -52,22 +52,38 @@ pub(super) struct Survey<'a> {
     pub(super) base: &'a Board,
     pub(super) inputs: &'a RouterInputs,
     pub(super) starts: &'a BTreeMap<i32, V2>,
+    pub(super) trapped: &'a BTreeSet<i32>,
     pub(super) recipe: Recipe,
     pub(super) coupled: usize,
     pub(super) job: &'a Job,
 }
 
 impl Survey<'_> {
-    pub(super) fn styles(&self, spec: &mut Spec) -> Result<(RouterTool, Styles), CommandError> {
+    pub(super) fn prepare(&self, spec: &mut Spec) -> Result<(Crew, Styles), CommandError> {
         let layers = self.base.enabled_layers.cu_stack();
-        let mut tool = self.inputs.build(&self.plan.world_board(self.base))?;
+        let mut board = self.plan.world_board(self.base);
+        for pad in board.footprints.iter_mut().flat_map(|part| &mut part.pads) {
+            if pad.is_free_pad(self.base.net_name(pad.net)) {
+                pad.pin_type.clear();
+            }
+        }
+        let mut tool = self.inputs.build(&board)?;
         tool.use_command_settings();
         let board_least = tool.board_min_track_width();
-        let presets = style::preset_vias(self.base, self.inputs.project_file());
+        let vias = style::via_sizes(self.base, self.inputs.project_file());
+        let sites = spec.via_rule_sites();
         let mut styles = Styles::default();
         for (&net, &at) in self.starts {
             let narrowest: Vec<i32> = layers.iter().map(|&layer| tool.width_rule_min(at, net_handle(net), layer).unwrap_or(0).max(board_least)).collect();
-            let style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &presets);
+            let mut style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &vias.presets, &sites);
+            if self.trapped.contains(&net) {
+                let pads = self.base.footprints.iter().flat_map(|part| &part.pads).filter(|pad| pad.net == net);
+                let sizes = pads.flat_map(|pad| pad.padstack.unique_layers().into_iter().map(move |layer| pad.size(layer)));
+                let widths = sizes.map(|size| size.x.min(size.y));
+                let pad = widths.filter(|&width| width > 0).min().unwrap_or(i32::MAX);
+                let least = self.plan.net_intent(net).and_then(|intent| intent.min_width_nm).unwrap_or_default();
+                style.escape(pad.max(least), &narrowest, vias.minimum);
+            }
             let index = styles.all.iter().position(|known| *known == style).unwrap_or_else(|| {
                 styles.all.push(style);
                 styles.members.push(Vec::new());
@@ -76,22 +92,27 @@ impl Survey<'_> {
             styles.members[index].push(net);
             styles.of.insert(net, index);
         }
-        Ok((tool, styles))
+        Ok((Crew::of(tool, &board, self.inputs)?, styles))
     }
 
     pub(super) fn lattice(&self, styles: &Styles) -> Option<Lattice> {
-        let layers = self.base.enabled_layers.cu_stack();
         let mut area = update_board_outline(self.base).bbox(0);
         for pad in self.base.footprints.iter().flat_map(|footprint| &footprint.pads) {
             area.merge_point(pad.pos);
         }
+        self.lattice_in(styles, area, COARSEST)
+    }
+
+    pub(super) fn lattice_in(&self, styles: &Styles, area: Box2I, max_pitch: i32) -> Option<Lattice> {
+        let layers = self.base.enabled_layers.cu_stack();
         let common = styles.all.iter().zip(&styles.members).filter(|(_, nets)| 20 * nets.len() >= self.starts.len());
-        let unit = common.map(|(style, _)| style.unit()).min().unwrap_or(COARSEST);
+        let unit = common.map(|(style, _)| style.unit).min().unwrap_or(COARSEST);
         let pitch_at = |cells: i32| (unit / cells.max((unit + COARSEST - 1) / COARSEST)).max(FINEST);
         let nodes = |pitch: i32| area.width() / i64::from(pitch) * (area.height() / i64::from(pitch)) * layers.len() as i64;
         let pitch = Some(pitch_at(self.recipe.cells)).filter(|&pitch| nodes(pitch) < MOST_NODES).unwrap_or(pitch_at(FEW_CELLS));
+        let pitch = pitch.min(max_pitch);
         let lattice = Lattice::over(&area, pitch, lattice::phase(self.base, pitch, unit), layers);
-        let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + THREADS * SEARCH_BYTES;
+        let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + BATCH * SEARCH_BYTES;
         let poured = self.base.zones.iter().filter(|zone| self.starts.contains_key(&zone.net)).flat_map(|zone| zone.fills.values());
         let covers: usize = poured.map(|fill| {
             let spots = || fill.outlines.iter().flat_map(|edge| &edge.points).map(|&point| lattice.nearest(point));
@@ -103,14 +124,15 @@ impl Survey<'_> {
     }
 
     pub(super) fn mesh<'l>(&'l self, lattice: &'l Lattice, styles: Styles, crew: &mut Crew, spec: &RefCell<Spec>, bridged: &BTreeSet<Kiid>) -> Mesh<'l> {
-        let Survey { plan, base, inputs, starts, recipe, coupled, job } = *self;
-        let mason = Mason { ties: Ties::of(base), lattice, board: base, styles: &styles, job };
+        let Survey { plan, base, inputs, starts, recipe, coupled, job, .. } = *self;
+        let mason = Mason { ties: Ties::of(base), trapped: self.trapped, lattice, board: base, styles: &styles, job };
         let mut walls = mason.build(crew, spec);
         for (style, walls) in styles.all.iter().zip(&mut walls) {
             openings::give_openings(base, bridged, lattice, style, walls);
         }
         let poured: BTreeSet<i32> = base.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| zone.net).collect();
-        let surveyor = stubs::Surveyor { lattice, board: base, tips: couples::tips(base, coupled), job };
+        let spares = base.footprints.iter().map(|part| part.pads.iter().filter(|pad| pad.is_free_pad(base.net_name(pad.net))).collect()).collect();
+        let surveyor = stubs::Surveyor { lattice, board: base, tips: couples::tips(base, coupled), spares, job };
         let codes: Vec<i32> = starts.keys().copied().collect();
         let allowed: Vec<u32> = codes.iter().map(|&code| lattice.layers.iter().enumerate().filter(|&(_, &layer)| plan.allows(code, layer)).fold(0, |mask, (index, _)| mask | 1 << index)).collect();
         let returns: Vec<bool> = codes.iter().map(|&code| planes::returns(plan, code)).collect();
@@ -144,7 +166,19 @@ impl Survey<'_> {
             }
         }
         mesh.calm = mesh.history.clone();
-        mesh.coupled = coupled > 0;
+        mesh.clashes_per_blocked = (coupled > 0).then_some(if super::dense_timed(plan) { 4 } else { 16 });
+        if plan.connections.len() > super::DENSE && plan.windows.is_empty() {
+            let mut spec = spec.borrow_mut();
+            for net in &mut mesh.nets {
+                let Some(index) = spec.net(net.code).and_then(|n| n.partner).and_then(|other| codes.binary_search(&other).ok()) else { continue };
+                let reach = lattice.layers.iter().zip(&mesh.styles[net.style].width).map(|(&layer, &width)| {
+                    let size = spec.sizes(net.code, layer, starts[&net.code]);
+                    let gap = size.pair_gap.unwrap_or(size.clearance);
+                    width.saturating_add(gap).saturating_add(lattice.pitch / 2).clamp(0, 12 * lattice.pitch)
+                }).collect();
+                net.mate = Some(Mate { index, reach });
+            }
+        }
         mesh
     }
 

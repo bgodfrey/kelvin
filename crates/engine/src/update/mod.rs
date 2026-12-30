@@ -289,6 +289,24 @@ pub fn install(ready: &Ready, relaunch: Option<Vec<String>>) -> Result<(), Failu
     if cfg!(target_os = "macos") { bundle::install(&install, &work, ready, relaunch) } else { side::install(&install, &work, &update_check::running(), ready, relaunch) }
 }
 
+pub fn stopped() -> Option<(String, String)> {
+    let (_, work) = current()?;
+    let text = std::fs::read_to_string(work.stopped()).ok()?;
+    forget(&work.stopped());
+    text.split_once('\t').map(|(version, reason)| (version.to_owned(), reason.to_owned()))
+}
+
+pub fn open_again(version: &str, reason: &str, arguments: &[String]) -> Result<(), Failure> {
+    let (install, work) = current().ok_or_else(|| Failure::Manual("this program is not an installed Kelvin package".to_owned()))?;
+    swap::stopped(&work, version, reason);
+    if cfg!(target_os = "macos") {
+        let program = target::app_program(&install.root);
+        swap::spawn_detached(&program, arguments, None, None).map(|_| ()).map_err(|error| Failure::Interrupted(format!("{}: {error}", program.display())))
+    } else {
+        side::start(&install, &update_check::running(), arguments)
+    }
+}
+
 pub fn run_helper(args: &[String]) -> i32 {
     let outcome = match args {
         [id] if journal::valid_id(id) && cfg!(target_os = "macos") => trusted_key().and_then(|key| bundle::run_helper(id, &key)),

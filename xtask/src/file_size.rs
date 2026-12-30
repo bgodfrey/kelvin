@@ -1,23 +1,22 @@
 use std::process::ExitCode;
 
-use crate::source_tree::{allowed_counts, report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, allowed_counts, report};
 
 const LIMIT: usize = 1000;
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files: Vec<(String, usize)> = rust_sources(&root).into_iter().map(|(name, source)| (name, source.lines().count())).collect();
-    let (entries, broken) = allowed_counts(&root, "file-size.txt", "length");
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files: Vec<(&str, usize)> = tree.rust().iter().map(|(name, source)| (name.as_str(), source.lines().count())).collect();
+    let (entries, broken) = allowed_counts(&tree.root, "file-size.txt", "length");
     let mut problems = evaluate(&files, &entries, LIMIT);
     problems.extend(broken);
     report("file-size", &problems, "")
 }
 
-fn evaluate(files: &[(String, usize)], entries: &[(String, usize)], limit: usize) -> Vec<String> {
+fn evaluate(files: &[(&str, usize)], entries: &[(String, usize)], limit: usize) -> Vec<String> {
     let mut problems = Vec::new();
     let mut matched = vec![false; entries.len()];
     for (path, lines) in files {
-        let Some((index, allowed)) = entries.iter().enumerate().find(|(_, (key, _))| key == path).map(|(index, (_, length))| (index, *length)) else {
+        let Some((index, allowed)) = entries.iter().enumerate().find(|(_, (key, _))| key == *path).map(|(index, (_, length))| (index, *length)) else {
             if *lines > limit {
                 problems.push(format!("{path}: {lines} lines, over {limit}, not listed with its present length"));
             }

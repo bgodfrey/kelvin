@@ -65,9 +65,10 @@ fn stamp() -> u64 {
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let beside = env::current_exe().map_err(|e| e.to_string())?.with_file_name("kelvin");
+    let beside = env::current_exe().map_err(|e| e.to_string())?.with_file_name(format!("kelvin{}", env::consts::EXE_SUFFIX));
+    let cores = if cfg!(target_os = "linux") { 4 } else { trial::cores() };
     let mut options = Options {
-        set: String::new(), boards: Vec::new(), router: Router::Kelvin, variant: Variant::All, limit: Some(1800), jobs: 0, cores: vec![4],
+        set: String::new(), boards: Vec::new(), router: Router::Kelvin, variant: Variant::All, limit: Some(1800), jobs: 0, cores: vec![cores],
         pictures: true, program: beside, args: Vec::new(), out: boards::home("runs")?.join(stamp().to_string()), from: None,
     };
     let mut words = args.iter();
@@ -151,10 +152,16 @@ fn run_one(trial: &Trial, judge: &Path, cores: &[(usize, fs::File)]) -> Value {
         let scratch = trial.dir.join("scratch");
         make_dir(&scratch)?;
         let config = own_kicad_config(&scratch)?;
-        let list = cores.iter().map(|(core, _)| core.to_string()).collect::<Vec<_>>().join(",");
         let log = fs::File::create(trial.dir.join("judge.log")).map_err(|e| format!("create the log: {e}"))?;
-        let mut command = Command::new(if cores.is_empty() { "nice" } else { "taskset" });
-        command.args(if cores.is_empty() { ["-n", "19"] } else { ["-c", &list] }).arg(judge).args(["router-arena", "one"]).arg(serde_json::to_string(trial).map_err(|e| e.to_string())?);
+        let mut command = if cfg!(target_os = "linux") {
+            let list = cores.iter().map(|(core, _)| core.to_string()).collect::<Vec<_>>().join(",");
+            let mut wrapped = Command::new(if cores.is_empty() { "nice" } else { "taskset" });
+            wrapped.args(if cores.is_empty() { ["-n", "19"] } else { ["-c", &list] }).arg(judge);
+            wrapped
+        } else {
+            Command::new(judge)
+        };
+        command.args(["router-arena", "one"]).arg(serde_json::to_string(trial).map_err(|e| e.to_string())?);
         command.env("KICAD_CONFIG_HOME", config).env("TMPDIR", &scratch).stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
         let limit = Duration::from_secs(trial.program.limit_s.unwrap_or(86_400) * 2 + 14_400);
         let code = crate::oracle_run::run_child(&mut command, limit)?;
@@ -186,7 +193,10 @@ fn run_all(options: &Options) -> Result<bool, String> {
         return Err(format!("no board {unknown} in set {}", options.set));
     }
     entries.retain(|entry| options.boards.is_empty() || options.boards.contains(&entry.name));
-    let cpus = thread::available_parallelism().map_or(1, usize::from);
+    let cpus = trial::cores();
+    if !cfg!(target_os = "linux") && options.from.is_none() && options.cores.iter().any(|&n| n != cpus) {
+        return Err(format!("this platform runs with all {cpus} available cores. Selecting a subset requires Linux taskset"));
+    }
     let widest = options.cores.iter().copied().max().unwrap_or(1);
     if widest > cpus {
         return Err(format!("this machine has {cpus} cores"));
@@ -197,7 +207,7 @@ fn run_all(options: &Options) -> Result<bool, String> {
     let programs = options.out.join("programs");
     make_dir(&programs)?;
     let frozen = |program: &Path, name: &str| {
-        let copy = programs.join(name);
+        let copy = programs.join(format!("{name}{}", env::consts::EXE_SUFFIX));
         fs::copy(program, &copy).map(|_| copy).map_err(|e| format!("copy {}: {e}", program.display()))
     };
     let judge = frozen(&env::current_exe().map_err(|e| e.to_string())?, "judge")?;

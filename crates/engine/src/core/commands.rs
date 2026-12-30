@@ -5,7 +5,7 @@ use crate::sch::{LibSymbol, screen::SchItem};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-pub(super) use super::zone_merge::{fill_zones, merge_filled, report_refused, zone_fill};
+pub(super) use super::zone_merge::{merge_filled, report_refused, zone_fill};
 use super::zone_merge::zone_merge_filled;
 use super::{pcb_item::BoardItem, pcb_transform::FlipContext};
 use super::{
@@ -183,6 +183,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_pin_connect::PIN_CONNECT,
     sch_pin_helper::PIN_HELPER,
     sch_swap_pins::PIN_SWAP_PINS,
+    super::chip_pins::SWAP,
     sch_rescue::PROJECT_RESCUE_SYMBOLS,
     sch_remap::PROJECT_REMAP_SYMBOLS,
     sch_repeat::ITEM_REPEAT,
@@ -419,6 +420,9 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_autoplace::AUTOPLACE_SELECTED,
     pcb_autoplace::AUTOPLACE_OFFBOARD,
     pcb_autoplace::PLACE_FOOTPRINTS,
+    pcb_place_near::layout::pattern::TEST_POINTS,
+    pcb_place_near::layout::pattern::STRETCH,
+    pcb_place_near::layout::pattern::PLACE_PATTERN,
     pcb_place_near::layout::PLACE_GROUP,
     pcb_place_near::layout::DECOUPLE,
     pcb_place_near::converge::OPEN_CHANNEL,

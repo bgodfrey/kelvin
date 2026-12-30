@@ -1,0 +1,20 @@
+crates/api/src/plugin/mod.rs	1	started through spawn_initialized, which hides the console
+crates/api/src/plugin/python.rs	2	kill, unix only
+crates/app/src/gerbview/display.rs	1	the user's own text editor, which must show its window
+crates/app/src/interactive_bench.rs	1	development benchmark
+crates/app/src/project_manager/files.rs	1	opens the file or folder in the system's own program, which must show its window
+crates/app/src/project_manager/tree_ops.rs	3	one of three programs is picked and hidden in one place; the user's own text editor must show its window
+crates/app/src/shell/datasheet.rs	1	the user's own PDF viewer, which must show its window
+crates/app/src/shell/print_board.rs	1	one of two programs is picked and hidden in one place
+crates/app/src/smoke.rs	1	development smoke run of the app itself
+crates/ax/src/cli/jobset_run.rs	1	one of two shells is picked and hidden in one place
+crates/ax/src/firmware.rs	2	macOS and Linux only
+crates/ax/src/opencode.rs	1	kelvin __opencode hands its own hidden console on to OpenCode
+crates/engine/src/sim/worker/probe.rs	1	inside the simulation worker's lock test
+crates/engine/src/sim/worker/spawn.rs	1	unix only; the Windows worker starts through CreateProcess
+crates/engine/src/update/swap.rs	1	ditto, macOS only
+crates/engine/src/update/unpack.rs	9	every program starts through run_with, which hides the console
+crates/engine/src/vcs/secrets.rs	1	macOS and Linux only
+crates/launcher/src/launch.rs	1	starts kelvin-app detached; the command line launcher keeps the user's console
+crates/plugins/src/export/blender.rs	2	opens Blender itself for the user, which must show its window
+crates/plugins/src/enclosure/tools.rs	2	tar and Python start through run(), which hides the window

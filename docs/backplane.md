@@ -295,7 +295,8 @@ routed: `along: "vias"` puts a via of `net` beside each of their vias that has n
 `along: "tracks"` rows on both sides of their tracks on the outer layers, up to 0.8 mm further out or half a step along where a place
 is blocked. With the switch on, a via that cuts the copper under one of the signals (a narrow pour between two tracks, say) is left out
 again (`left_out_for_return_paths`). As with the other choices, a place that breaks a rule is
-left out and the board is checked with the full DRC.
+left out and the board is checked with the full DRC. Kelvin's own `along: "trace"` stands beside these two: it fences one trace, and its
+vias follow later edits. `follow: true` is refused together with `vias` and `tracks`.
 
 With `make_room: true`, `along: "vias"` also moves other nets (`core/stitch_room.rs`): where a signal via has no room, the stretch of
 up to two nets that is in the way is taken off, the via is placed and the nets are routed again. Each move is tried on a copy of the

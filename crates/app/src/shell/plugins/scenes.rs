@@ -149,6 +149,22 @@ fn looked(s: &mut State) {
     s.show_whole_preview();
 }
 
+pub fn fence_preview(s: &mut State) {
+    built_in(s, "via-stitch", &[("net", "GND"), ("along", "Selected trace"), ("offset_mm", "1")]);
+    if let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Track(segment) if segment.mid.is_none() => Some(segment.uuid),
+        _ => None,
+    })) {
+        s.set_selection([id].into_iter().collect());
+    }
+    looked(s);
+}
+
+pub fn fence_proposal(s: &mut State) {
+    fence_preview(s);
+    ran(s);
+}
+
 pub fn stitch_preview(s: &mut State) {
     built_in(s, "via-stitch", &[("net", "GND")]);
     looked(s);

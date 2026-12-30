@@ -79,10 +79,24 @@ pub(super) fn tree(source: &str) -> Result<List<'_>, ParseError> {
     }
 }
 
-pub(super) fn net_chains(root: &List) -> Vec<Vec<String>> {
-    let chains = root.child("net_chains").into_iter().flat_map(|chains| chains.children().filter(|chain| chain.name() == "net_chain"));
-    let members = |chain: &List| chain.child("members").into_iter().flat_map(|members| members.children().filter_map(|net| Some(net.atom(0)?.text().into_owned()))).collect();
-    chains.map(members).collect()
+pub(super) fn known_chain(chain: &List) -> bool {
+    chain.name() == "net_chain" && chain.child("name").and_then(|name| name.atom(0)).is_some() && chain.children().all(|field| match field.name() {
+        "name" | "terminal_pad" => field.atom(0).is_some(),
+        "members" => field.children().all(|member| member.name() == "net" && member.atom(0).is_some()),
+        _ => false,
+    })
+}
+
+pub(super) fn net_chains(root: &List) -> std::collections::BTreeMap<String, String> {
+    let mut by_net = std::collections::BTreeMap::new();
+    for chain in root.child("net_chains").into_iter().flat_map(|list| list.children()).filter(|entry| entry.name() == "net_chain") {
+        let Some(name) = chain.child("name").and_then(|name| name.atom(0)).map(|atom| atom.text()) else { continue };
+        let Some(members) = chain.child("members") else { continue };
+        for net in members.children().filter(|item| item.name() == "net").filter_map(|item| item.atom(0)) {
+            by_net.insert(net.text().into_owned(), name.to_string());
+        }
+    }
+    by_net
 }
 
 pub(super) fn apply(source: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
@@ -134,7 +148,7 @@ impl Placement {
     }
 }
 
-fn coordinates(list: &List) -> Option<V2> {
+pub(super) fn coordinates(list: &List) -> Option<V2> {
     let value = |index: usize| list.atom(index).and_then(|atom| atom.f64()).map(|mm| (mm * 1e6).round() as i32);
     Some(V2::new(value(0)?, value(1)?))
 }

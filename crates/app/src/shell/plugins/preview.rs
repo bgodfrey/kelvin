@@ -112,13 +112,27 @@ impl State {
         Some(Inputs { project: self.engine_nonce, revision, fields: panel.fingerprint(), selection })
     }
 
+    pub(super) fn settle_preview(&mut self, applied: bool) {
+        let Some(inputs) = self.preview_inputs() else { return };
+        let Some(panel) = self.native.panel.as_mut().filter(|panel| panel.said.is_some()) else { return };
+        if applied {
+            panel.looking = Looking { seen: Some(inputs), ..Looking::default() };
+        } else {
+            panel.said = None;
+        }
+    }
+
     fn ask_preview(&mut self, inputs: Inputs) {
         if self.native.panel.as_ref().is_none_or(|panel| panel.looking.seen == Some(inputs)) {
             return;
         }
-        let asked = Asked { project: inputs.project, revision: inputs.revision, fields: inputs.fields, selection: self.selected_references() };
+        let asked = Asked { project: inputs.project, revision: inputs.revision, fields: inputs.fields, selection: self.panel_selection() };
         let now = self.ui.now;
-        let Some(looking) = self.native.panel.as_mut().map(|panel| &mut panel.looking) else { return };
+        let Some(panel) = self.native.panel.as_mut() else { return };
+        let looking = &mut panel.looking;
+        if looking.seen.is_some_and(|last| last.project != inputs.project || last.revision != inputs.revision || last.selection != inputs.selection) {
+            panel.said = None;
+        }
         looking.seen = Some(inputs);
         #[cfg(test)]
         {

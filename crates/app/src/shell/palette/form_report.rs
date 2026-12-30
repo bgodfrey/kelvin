@@ -2,10 +2,21 @@ use rune::{Color, Cursor, El, col, el, row, spacer, text};
 
 use kelvin_engine::core::Diff;
 
-use super::form::Form;
+use super::form::{Form, Outcome};
 use crate::shell::dialog_shell::Body;
 use crate::shell::{State, parts};
 use crate::theme::{Colors, motion, radius, space, text as ty};
+
+pub(super) fn about_text(form: &Form) -> String {
+    if form.name == "pin.swap_functions" && matches!(form.outcome, Outcome::Preview(_)) && let Some(summary) = &form.summary {
+        return summary.clone();
+    }
+    if form.name == "board.add_microwave_polygon" {
+        return "Choose a shape file. Its X and Y scales set the polygon size.".into();
+    }
+    let unit = form.units.short_name();
+    form.description.replace("in nanometres", &format!("in {unit}")).replace("nanometres", unit)
+}
 
 pub struct Details {
     pub title: String,

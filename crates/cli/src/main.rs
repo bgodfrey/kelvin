@@ -117,7 +117,9 @@ fn main() {
     }
     let asked: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
     let command = asked.first().copied().unwrap_or_default();
+    let blocks_an_update = command != "mcp" || !cfg!(target_os = "macos");
     if command != "update"
+        && blocks_an_update
         && let Err(error) = kelvin_engine::update::present()
     {
         eprintln!("kelvin: {error}");

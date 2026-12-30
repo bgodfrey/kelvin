@@ -41,7 +41,7 @@ out=${KELVIN_RELEASE_OUT:-/mnt/c/kelvin-build/release-$version}
 mkdir -p "$out"
 rm -f "$out/$archive" "$out"/*.AppImage "$out"/linux-*.png
 image=Kelvin-linux-x86_64.AppImage
-t fetch cargo fetch --locked -q
+t fetch cargo fetch --locked --target host-tuple -q
 t build cargo build "${flags[@]}" --locked --bin kelvin-app --bin kelvin --bin kelvin-launcher --bin kelvin-cli-launcher --bin xtask
 
 rm -rf "$pkg"

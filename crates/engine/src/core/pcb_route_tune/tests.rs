@@ -336,6 +336,19 @@ fn from_to_tuning_uses_the_saved_path_when_two_routes_have_the_same_hop_count() 
     assert_eq!(measured[0].items, HashSet::from([Kiid([1; 16]), Kiid([2; 16])]));
     assert!((11_400_000..=12_000_000).contains(&measured[0].length), "{}", measured[0].length);
     assert_eq!(too_short(&windows, &measured), Some((0, 13_000_000)));
+
+    for (item, id) in board.tracks.iter_mut().zip([1, 2, 3, 4]) {
+        let BoardTrack::Track(track) = item else { unreachable!() };
+        track.uuid = Kiid([id; 16]);
+    }
+    let measured = sheet.lengths(&board, net, &windows).unwrap();
+    assert!((16_000_000..=17_000_000).contains(&measured[0].length));
+    let laid: Vec<_> = board.tracks.iter().cloned().map(|item| BoardChange::Add { item, group: None }).collect();
+    let result = tune(fixture.board(), &fixture.inputs(), &laid, net, &windows, &Job::default()).unwrap();
+    assert!(matches!(result, Tuned::Short { .. }));
+    let both = [window(11_000_000, 18_000_000)];
+    let result = tune(fixture.board(), &fixture.inputs(), &laid, net, &both, &Job::default()).unwrap();
+    assert!(matches!(result, Tuned::Reached { changes } if changes.len() == 4));
 }
 
 #[test]

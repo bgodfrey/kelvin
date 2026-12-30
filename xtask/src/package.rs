@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::{env, fs};
@@ -8,6 +8,7 @@ use kelvin_engine::project::paths::demo_project_in;
 use kelvin_engine::sch::netlist::spice;
 use kelvin_launcher::layout;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::fs_util::kicad_ref;
 
@@ -560,8 +561,6 @@ fn minimum_system_run(_: &Path) -> Result<String, String> {
 
 #[cfg(target_os = "macos")]
 fn minimum_system_run(folder: &Path) -> Result<String, String> {
-    use std::io::Read;
-
     let version = |text: &str| {
         let mut parts = text.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
         (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
@@ -620,7 +619,8 @@ fn user_folder_run(folder: &Path) -> Result<String, String> {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("the home folder is not set")?;
     let name = home.file_name().and_then(|name| name.to_str()).ok_or("the home folder has no name")?;
     let parent = home.parent().and_then(Path::file_name).and_then(|parent| parent.to_str()).unwrap_or("");
-    let needles = [format!("{parent}/{name}"), format!("{parent}\\{name}")];
+    let needle = regex::bytes::Regex::new(&format!(r"{}[/\\]{}", regex::escape(parent), regex::escape(name))).map_err(|error| error.to_string())?;
+    let overlap = parent.len() + name.len();
     let programs = program_folder(folder);
     let libraries = programs.parent().ok_or("the program folder has no parent")?.join("lib");
     let mut files = files_under(&programs)?;
@@ -628,10 +628,17 @@ fn user_folder_run(folder: &Path) -> Result<String, String> {
         files.extend(files_under(&libraries)?);
     }
     let mut naming = Vec::new();
+    let mut bytes = Vec::with_capacity(64 * 1024 + overlap);
     for path in &files {
-        let bytes = fs::read(path).map_err(|error| format!("read {}: {error}", path.display()))?;
-        if needles.iter().any(|needle| bytes.windows(needle.len()).any(|window| window == needle.as_bytes())) {
-            naming.push(path.strip_prefix(folder).unwrap_or(path).display().to_string());
+        let read = |error| format!("read {}: {error}", path.display());
+        let file = fs::File::open(path).map_err(read)?;
+        bytes.clear();
+        while (&file).take(64 * 1024).read_to_end(&mut bytes).map_err(read)? != 0 {
+            if needle.is_match(&bytes) {
+                naming.push(path.strip_prefix(folder).unwrap_or(path).display().to_string());
+                break;
+            }
+            bytes.drain(..bytes.len().saturating_sub(overlap));
         }
     }
     if !naming.is_empty() {
@@ -687,11 +694,13 @@ fn archives_match_notes(dir: &Path) -> Result<(), String> {
         return Err("SHA256SUMS must contain one line per release archive".into());
     }
     for (name, count, expected) in records {
-        let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
-        if bytes.len() as u64 != count {
-            return Err(format!("{name}: recorded {count} bytes, archive has {}", bytes.len()));
+        let mut archive = fs::File::open(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        let mut digest = Sha256::new();
+        let bytes = std::io::copy(&mut archive, &mut digest).map_err(|e| format!("{name}: {e}"))?;
+        if bytes != count {
+            return Err(format!("{name}: recorded {count} bytes, archive has {bytes}"));
         }
-        let hash = kelvin_engine::project::backup::sha256_hex(&bytes);
+        let hash = format!("{:x}", digest.finalize());
         let line = format!("{hash}  {name}");
         if hash != expected || !sums.lines().any(|entry| entry == line) {
             return Err(format!("SHA-256 differs from the notes or SHA256SUMS: {line}"));

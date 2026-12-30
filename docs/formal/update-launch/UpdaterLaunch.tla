@@ -274,11 +274,14 @@ AppJoinGivesUp(a) ==
     /\ ap' = [ap EXCEPT ![a].st = "run"]
     /\ UNCHANGED <<fs, la, ik, tk, pr, g>>
 
+\* side.rs confirm_for: the launcher watched this start, or an update installed the version and nothing has judged it yet
+Confirms(a) == ap[a].watched \/ Standing(fs.mk[ap[a].ver]) = "Pending"
+
 AppOk(a) ==
     /\ ap[a].st = "run" /\ ~ap[a].okd /\ ap[a].kind = "gui"
-    /\ fs' = IF ap[a].watched THEN [fs EXCEPT !.mk[ap[a].ver] = @ \cup {"ok"}] ELSE fs
-    /\ ap' = [ap EXCEPT ![a].okd = TRUE, ![a].forg = IF ap[a].watched /\ Break # "oldmarks" THEN "bad" ELSE "done"]
-    /\ g' = IF ap[a].watched THEN [g EXCEPT !.opened = @ \cup {ap[a].ver}] ELSE g
+    /\ fs' = IF Confirms(a) THEN [fs EXCEPT !.mk[ap[a].ver] = @ \cup {"ok"}] ELSE fs
+    /\ ap' = [ap EXCEPT ![a].okd = TRUE, ![a].forg = IF Confirms(a) /\ Break # "oldmarks" THEN "bad" ELSE "done"]
+    /\ g' = IF Confirms(a) THEN [g EXCEPT !.opened = @ \cup {ap[a].ver}] ELSE g
     /\ UNCHANGED <<la, ik, tk, pr>>
 
 \* layout.rs confirm after the ok mark: forgive takes back a bad mark, then the refusal

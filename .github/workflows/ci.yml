@@ -62,12 +62,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.kind == 'test' && github.event_name == 'pull_request' && 2 || 1 }}
+      - name: Check whether the PR can affect the engine tests
+        id: changes
+        if: matrix.kind == 'test' && github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':!crates/app/src/' ':!crates/cli/src/' ':!crates/ax/src/' \
+            ':!crates/plugins/src/' ':!crates/api/src/' ':!crates/render/src/' \
+            ':!xtask/src/' ':!xtask/checks/' ':!xtask/source-checks/'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: rust
+        if: &build_needed steps.changes.outputs.skip != 'true'
         run: |
           rustup update stable --no-self-update
           echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
+        if: *build_needed
         with:
           path: &build |
             target
@@ -78,27 +93,34 @@ jobs:
           restore-keys: |
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-
-      - run: python3 .github/unchanged_files.py apply target/built-from.json
-      # A new Cargo.lock brings new workspace builds; the old ones would stay in the cache for good.
-      - if: steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
+      - if: *build_needed
+        run: python3 .github/unchanged_files.py apply target/built-from.json
+      # Only main saves the cache. Keep old workspace builds out of the next upload.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
         run: |
-          cargo +stable clean --workspace
+          packages=(--workspace)
+          if python3 .github/unchanged_files.py tools-only target/built-from.lock; then
+            packages=(-p xtask -p source-checks)
+          fi
+          cargo +stable clean "${packages[@]}"
           for built in target/*-*-*/; do
-            [ ! -d "$built" ] || cargo +stable clean --workspace --target "$(basename "$built")"
+            [ ! -d "$built" ] || cargo +stable clean "${packages[@]}" --target "$(basename "$built")"
           done
-      - if: matrix.kind == 'check'
-        run: cargo +stable check --locked --workspace --all-targets
-      - name: Lints that stay at zero
-        if: matrix.kind == 'check' && runner.os == 'Linux'
+      - name: Source checks
+        if: matrix.kind == 'check'
+        run: |
+          echo /.cargo-home/ >> .git/info/exclude
+          cargo +stable checks
+      - name: Check the workspace and enforce Clippy lints
+        if: matrix.kind == 'check'
         run: |
           rustup component add clippy --toolchain stable
           cargo +stable clippy --locked --workspace --all-targets
       - name: Test parsing, file integrity, fonts and text evaluation
-        if: matrix.kind == 'test'
+        if: matrix.kind == 'test' && steps.changes.outputs.skip != 'true'
         run: |
           cargo +stable test --locked -p kelvin-engine \
-            --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
-            --test 'font_*' --test 'text_eval_*' --test 'weird*'
+            --test fixtures --test kill_mid_save --test weird_fonts
       - name: Check the code of the other system
         if: matrix.kind == 'cross'
         env:
@@ -110,10 +132,19 @@ jobs:
           export PATH="$PATH:$RUNNER_TEMP/tools"
           for tool in CC CXX AR; do export "${tool}_${TARGET//-/_}=$PWD/.github/no-c-compiler"; done
           cargo +stable check --locked --workspace --all-targets --target "$TARGET"
-      - if: github.ref == 'refs/heads/main'
-        run: python3 .github/unchanged_files.py record target/built-from.json
+      - name: Record the inputs only if Cargo rebuilt something
+        id: record
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          if [ -f target/built-from.json ] && [ -n "$(find target -name invoked.timestamp -print -quit)" ]; then
+            changed=$(find target -name invoked.timestamp -newer target/built-from.json -print -quit)
+            [ -n "$changed" ] || exit 0
+          fi
+          cp Cargo.lock target/built-from.lock
+          python3 .github/unchanged_files.py record target/built-from.json
+          echo "save=true" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main'
+        if: steps.record.outputs.save == 'true'
         with:
           path: *build
           key: ${{ steps.cache.outputs.cache-primary-key }}

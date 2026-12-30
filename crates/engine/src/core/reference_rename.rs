@@ -70,6 +70,7 @@ fn rename_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(twice) = nets.iter().enumerate().find_map(|(at, net)| nets[..at].contains(net).then_some(net)) {
         return Err(wrong(format!("two nets would both be {twice:?}")));
     }
+    super::stitch_vias::rename_nets(commit, &kept, &nets)?;
     commit.set_nets(nets);
     commit.output(json!({ "renamed": names }));
     Ok(())

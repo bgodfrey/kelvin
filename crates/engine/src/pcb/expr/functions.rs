@@ -55,6 +55,9 @@ const FUNCTIONS: &[(&str, Func, bool)] = &[
     ("indiffpair", in_diff_pair, false),
     ("getfield", get_field, false),
     ("hasnetclass", has_netclass, false),
+    ("hasnetchain", has_net_chain, false),
+    ("innetchain", in_net_chain, false),
+    ("innetchainclass", in_net_chain_class, false),
     ("hasexactnetclass", has_exact_netclass, false),
     ("hascomponentclass", has_component_class, false),
 ];
@@ -714,6 +717,27 @@ fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         _ => String::new(),
     };
     ctx.push(Arc::new(Value::from_string(&text, false)));
+}
+
+fn chain_of<'b>(ctx: &PcbContext<'b>, vref: Option<&dyn VarRef<PcbExpr>>) -> Option<(&'b ExprBoard<'b>, &'b str)> {
+    let (board, item) = board_and_item(ctx, vref)?;
+    Some((board, board.net_chain(item.net(board.board)?)?))
+}
+
+fn has_net_chain(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    push_number(ctx, chain_of(ctx, vref).is_some());
+}
+
+fn in_net_chain(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    let Some(pattern) = string_argument(ctx, "Missing chain name argument to inNetChain()") else { return };
+    let matched = chain_of(ctx, vref).is_some_and(|(_, chain)| wild_compare_string(&pattern, chain, true));
+    push_number(ctx, matched);
+}
+
+fn in_net_chain_class(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
+    let Some(pattern) = string_argument(ctx, "Missing chain class argument to inNetChainClass()") else { return };
+    let class = chain_of(ctx, vref).and_then(|(board, chain)| board.net_settings.net_chain_classes.get(chain));
+    push_number(ctx, class.is_some_and(|name| wild_compare_string(&pattern, name, true)));
 }
 
 fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

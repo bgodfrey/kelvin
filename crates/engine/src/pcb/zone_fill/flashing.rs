@@ -156,14 +156,24 @@ pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Optio
             })
         })
         .collect();
-    let wanted: HashSet<(i32, PcbLayerId)> = via_queries.iter().map(|q| (q.2, q.1)).chain(pad_queries.iter().map(|q| (q.3, q.2))).collect();
+    let mut wanted: HashMap<(i32, PcbLayerId), Vec<(crate::geom::V2, i32)>> = HashMap::new();
+    for &(_, layer, net, center, reach) in &via_queries {
+        wanted.entry((net, layer)).or_default().push((center, reach));
+    }
+    for &(_, _, layer, net, center, reach) in &pad_queries {
+        wanted.entry((net, layer)).or_default().push((center, reach));
+    }
     let jobs: Vec<(&Zone, PcbLayerId)> = shared
         .zones
         .iter()
         .map(|zone| &**zone)
         .filter(|zone| !zone.is_rule_area)
         .flat_map(|zone| zone.layers.seq().map(move |layer| (zone, layer)))
-        .filter(|(zone, layer)| wanted.contains(&(zone.net, *layer)))
+        .filter_map(|(zone, layer)| {
+            let queries = wanted.get(&(zone.net, layer))?;
+            let bbox = zone_bbox(zone);
+            queries.iter().any(|&(center, radius)| bbox.inflated_by(radius).contains(center)).then_some((zone, layer))
+        })
         .collect();
     drop(querying);
     let indexing = crate::pcb::drc::phase::phase("flashing: indexes");

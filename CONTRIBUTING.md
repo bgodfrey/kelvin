@@ -34,9 +34,10 @@ The Linux CI job runs these engine tests using fixtures in the repository.
 
 ```sh
 KELVIN_OFFLINE=1 cargo +stable test --locked -p kelvin-engine \
-  --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
-  --test 'font_*' --test 'text_eval_*' --test 'weird*'
+  --test fixtures --test kill_mid_save --test weird_fonts
 ```
+
+To run just the text evaluation tests, use `cargo +stable test --locked -p kelvin-engine --test fixtures text_eval_`.
 
 For editor changes, read the [design bar](docs/design-bar.md), [capture the changed screen](docs/development.md#capture-a-window-without-opening-it) and try the interaction with a real design. Include before and after images and the input method you used.
 

@@ -229,13 +229,15 @@ pub fn place(
     .map_err(|e| e.to_string())?;
 
     let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
-        for _ in 0..2 {
+        for pass in 0..2 {
             pattern.end = to;
             pattern.update_side_from_end = true;
 
             if pattern.origin != pattern.end {
                 iface.clear_generator_changes();
-                router.sync_world();
+                if pass != 0 {
+                    router.sync_world();
+                }
                 pattern.edit_start(board, iface, router)?;
                 pattern.update(board, iface, router);
             }

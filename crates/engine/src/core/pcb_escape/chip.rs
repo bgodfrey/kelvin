@@ -26,7 +26,7 @@ pub(super) fn surface_pads(board: &Board, footprint: &Footprint) -> Vec<u32> {
     footprint.pads.iter().enumerate().filter(|(_, pad)| on_surface(pad)).map(|(index, _)| index as u32).collect()
 }
 
-pub(super) fn pitch(places: &[V2]) -> Option<i32> {
+pub(in crate::core) fn pitch(places: &[V2]) -> Option<i32> {
     let mut order: Vec<V2> = places.to_vec();
     order.sort_by_key(|at| (at.x, at.y));
     let nearest = |index: usize| -> i64 {

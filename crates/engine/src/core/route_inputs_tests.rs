@@ -518,6 +518,6 @@ fn an_offer_that_the_job_turned_down_leaves_the_held_board() {
     let job = Job::default();
     let mut checkpoints = Checkpoints::default();
     job.cancel();
-    assert!(!checkpoints.offer(&plan, board, &inputs, Checked { open: 0, pairs: 0, log: Vec::new(), tried: Default::default() }, &job));
+    assert!(!checkpoints.offer(&plan, board, &inputs, Checked { board_open: 0, open: 0, pairs: 0, log: Vec::new(), tried: Default::default() }, &job));
     assert_eq!(checkpoints.held_open(), None);
 }

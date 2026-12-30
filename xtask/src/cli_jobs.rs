@@ -128,7 +128,6 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
 }
 
 fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<String, Vec<u8>>) -> Option<Run> {
-    prepare(case, work).ok()?;
     if let Some(text) = &case.jobset {
         fs::write(work.join(cases::JOBSET_FILE), text).ok()?;
     }
@@ -147,8 +146,8 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
     }
     let mut after = BTreeMap::new();
     snapshot(work, "", &mut after);
-    let changed = after.iter().filter(|(path, bytes)| before.get(*path) != Some(*bytes)).map(|(p, b)| (p.clone(), b.clone())).collect();
     let deleted = before.keys().filter(|path| !after.contains_key(*path)).cloned().collect();
+    after.retain(|path, bytes| before.get(path) != Some(bytes));
     let work_text = work.to_string_lossy().into_owned();
     let temporary_names: Vec<String> = [Some(temporary), own_temporary].into_iter().flatten().map(|path| path.to_string_lossy().into_owned()).collect();
     let clean = |bytes: Vec<u8>| {
@@ -159,7 +158,7 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
         }
         mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
     };
-    Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
+    Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed: after, deleted })
 }
 
 fn identifier_directories(directory: &Path) -> std::collections::BTreeSet<String> {
@@ -352,28 +351,47 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         bytes
     };
     let Ok(text) = std::str::from_utf8(bytes) else { return bytes.to_vec() };
-    let text = crate::fab_export::canonical_fab_output(text.to_string());
-    let mut lines: Vec<String> = Vec::new();
-    for line in same_run_directory(&text).split('\n') {
-        let line = line.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);
-        match MASKED_LINES.iter().find(|(_, marker)| line.contains(marker)) {
-            Some((label, _)) => {
-                let extension = path.rsplit('.').next().unwrap_or_default();
-                *masks.counts.entry(format!("{label} (*.{extension})")).or_default() += 1;
-                lines.push(format!("<{label}>"));
-            }
-            None => lines.push(line),
+    let mut text = crate::fab_export::canonical_fab_output(text.to_string());
+    if text.contains("scratch-") {
+        text = same_run_directory(&text);
+    }
+    if text.contains(BUILD_VERSION_KELVIN) {
+        text = text.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);
+    }
+    let markers: Vec<_> = MASKED_LINES.iter().copied().filter(|(_, marker)| text.contains(marker)).collect();
+    if markers.is_empty() {
+        return text.into_bytes();
+    }
+    let mut output = String::with_capacity(text.len());
+    for (index, line) in text.split('\n').enumerate() {
+        if index != 0 {
+            output.push('\n');
+        }
+        if let Some((label, _)) = markers.iter().find(|(_, marker)| line.contains(marker)) {
+            let extension = path.rsplit('.').next().unwrap_or_default();
+            *masks.counts.entry(format!("{label} (*.{extension})")).or_default() += 1;
+            output.push('<');
+            output.push_str(label);
+            output.push('>');
+        } else {
+            output.push_str(line);
         }
     }
-    lines.join("\n").into_bytes()
+    output.into_bytes()
 }
 
 fn first_difference(a: &[u8], b: &[u8]) -> String {
     let (a, b) = (String::from_utf8_lossy(a), String::from_utf8_lossy(b));
-    let (a_lines, b_lines): (Vec<&str>, Vec<&str>) = (a.split('\n').collect(), b.split('\n').collect());
-    let line = a_lines.iter().zip(&b_lines).position(|(x, y)| x != y).unwrap_or(a_lines.len().min(b_lines.len()));
-    let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{:?}", l.chars().take(120).collect::<String>()));
-    format!("line {}: kicad {} kelvin {}", line + 1, shown(&a_lines), shown(&b_lines))
+    let (mut left, mut right) = (a.split('\n'), b.split('\n'));
+    let shown = |line: Option<&str>| line.map_or_else(|| "<end>".to_string(), |text| format!("{:?}", text.chars().take(120).collect::<String>()));
+    let mut number = 1;
+    loop {
+        let (x, y) = (left.next(), right.next());
+        if x != y || x.is_none() {
+            return format!("line {number}: kicad {} kelvin {}", shown(x), shown(y));
+        }
+        number += 1;
+    }
 }
 
 fn mask_pointer_order_items(value: &mut serde_json::Value) {
@@ -514,33 +532,35 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
     };
     let root = oracle_dir("cli-jobs");
     let cases = cases::cases(arguments.first().copied(), arguments.get(1).copied());
-    let mut before_cache: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+    let mut previous = None;
+    let mut before = BTreeMap::new();
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let mut masks = Masks::default();
     let mut failures = Vec::new();
     let mut orders = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let started = Instant::now();
-        let key = format!("{}/{}", case.input.source_directory.display(), case.input.file);
-        if !before_cache.contains_key(&key) {
-            let scratch = root.join(own_scratch()).join("before");
-            if prepare(case, &scratch).is_err() {
-                failures.push(format!("{}: cannot copy the input", case.id));
-                continue;
-            }
-            let mut files = BTreeMap::new();
-            snapshot(&scratch, "", &mut files);
-            before_cache.clear();
-            before_cache.insert(key.clone(), files);
-            let _ = fs::remove_dir_all(&scratch);
+        let work = root.join(own_scratch()).join("kelvin");
+        if prepare(case, &work).is_err() {
+            failures.push(format!("{}: cannot copy the input", case.id));
+            continue;
         }
-        let before = &before_cache[&key];
+        let input = (&case.input.source_directory, &case.input.file);
+        if previous != Some(input) {
+            before.clear();
+            snapshot(&work, "", &mut before);
+            previous = Some(input);
+        }
         let cache = root.join("cache").join(&case.id);
         let kicad_run = match load(&cache) {
             Some(run) => run,
             None => {
                 let work = root.join(own_scratch()).join("kicad");
-                let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, before) else {
+                if prepare(case, &work).is_err() {
+                    failures.push(format!("{}: cannot copy the input", case.id));
+                    continue;
+                }
+                let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, &before) else {
                     failures.push(format!("{}: kicad-cli did not finish", case.id));
                     continue;
                 };
@@ -553,8 +573,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
                 run
             }
         };
-        let work = root.join(own_scratch()).join("kelvin");
-        let Some(kelvin_run) = run_in_copy(Command::new(&kelvin), case, &work, before) else {
+        let Some(kelvin_run) = run_in_copy(Command::new(&kelvin), case, &work, &before) else {
             failures.push(format!("{}: kelvin did not finish", case.id));
             continue;
         };

@@ -3,9 +3,14 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/**, .github/workflows/site.yml]
+    paths: &site
+      - site/**
+      - docs/ax/**
+      - docs/manual/**
+      - docs/speed/**
+      - .github/workflows/site.yml
   pull_request:
-    paths: [site/**, docs/**, .github/workflows/site.yml]
+    paths: *site
   workflow_dispatch:
 
 permissions:
@@ -31,7 +36,9 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             site
-            docs
+            docs/ax
+            docs/manual
+            docs/speed
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24

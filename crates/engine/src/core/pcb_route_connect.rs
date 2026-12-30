@@ -18,6 +18,7 @@ use super::pcb_route_limits::{Crossing, ViaBan, apart, replaced, written};
 use super::pcb_route_plan::end_name;
 
 mod exits;
+mod neck;
 use exits::{ThinEnds, exit_width, most_narrowed};
 
 pub(super) const STOPPED: &str = "stopped";
@@ -243,7 +244,13 @@ pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Conne
     let before = stats.lay_ns;
     stats.widened = false;
     stats.neck = None;
+    stats.attempt_width = 0;
     let mut result = thin_ends_first(worlds, board, connection, layers, plan, stats);
+    if result.is_err() && !worlds.job.cancelled() && plan.repair.is_none() && layers.bias.is_none()
+        && let Some(changes) = neck::at_edge(worlds, board, connection, layers, plan, stats)?
+    {
+        result = Ok(changes);
+    }
     let split = plan.plane_cost && plan.net_intent(connection.net).is_some_and(|i| i.forbid_plane_split && i.inferred_role());
     let neck = |stats: &FieldStats| stats.neck.as_ref().is_some_and(|n| n["short_nm"].as_i64().is_some_and(|s| s > 0));
     if let Err(why) = &result && (stats.widened && neck(stats) || split) && !worlds.job.cancelled() {

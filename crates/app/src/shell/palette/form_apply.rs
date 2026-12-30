@@ -1,9 +1,24 @@
-use kelvin_engine::core::Call;
+use kelvin_engine::core::{Call, find_command};
 
-use crate::shell::State;
+use crate::shell::{State, View};
 
 use super::form::{Field, Input, Outcome};
 use crate::shell::feedback::Kind;
+
+pub fn open_form(s: &mut State, name: &str) {
+    s.palette.form_from_list = false;
+    if name == "board.stretch" && s.ui.view == View::Board {
+        crate::shell::tools::start_stretch(s);
+        return;
+    }
+    if let Some(dialog) = crate::dialogs::Dialog::of_command(name) {
+        crate::dialogs::open(s, dialog);
+        return;
+    }
+    let Some(command) = find_command(name) else { return };
+    s.palette.form = Some(super::form::Form::new(s, command));
+    super::form::check(s);
+}
 
 pub(super) fn searches_long(command: &str) -> bool {
     matches!(command, "board.escape" | "board.match_lengths" | "board.route_pairs")

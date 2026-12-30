@@ -135,7 +135,7 @@ fn read<'a>(src: &'a str, open: &mut Unclosed<'a>, comments: bool) -> Result<(Li
                 pos = end + 1;
             }
             _ => {
-                let end = bytes[pos..].iter().position(|b| is_whitespace(*b) || *b == b'(' || *b == b')').map_or(bytes.len(), |n| pos + n);
+                let end = atom_end(bytes, pos);
                 let atom = Atom { raw: &src[pos..end], quoted: false, start: pos };
                 open.items.push(Node::Atom(atom));
                 pos = end;
@@ -171,7 +171,54 @@ fn first_on_its_line(bytes: &[u8], pos: usize) -> bool {
     bytes[..pos].iter().rev().find(|b| !matches!(b, b' ' | b'\t' | b'\r' | 0)).is_none_or(|b| *b == b'\n')
 }
 
+const BYTE_ONES: u64 = 0x0101_0101_0101_0101;
+const BYTE_HIGHS: u64 = 0x8080_8080_8080_8080;
+
+fn byte_hits(word: u64, byte: u8) -> u64 {
+    let diff = word ^ (BYTE_ONES * u64::from(byte));
+    diff.wrapping_sub(BYTE_ONES) & !diff & BYTE_HIGHS
+}
+
+fn atom_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos + 8 <= bytes.len() {
+        let word = u64::from_le_bytes(bytes[pos..pos + 8].try_into().expect("eight bytes"));
+        let mask = word.wrapping_sub(BYTE_ONES * 0x2a) & !word & BYTE_HIGHS;
+        if mask != 0 {
+            pos += (mask.trailing_zeros() / 8) as usize;
+            break;
+        }
+        pos += 8;
+    }
+    while pos < bytes.len() {
+        let byte = bytes[pos];
+        if is_whitespace(byte) || byte == b'(' || byte == b')' {
+            break;
+        }
+        pos += 1;
+    }
+    pos
+}
+
 fn string_end(bytes: &[u8], mut pos: usize) -> Option<usize> {
+    while pos + 8 <= bytes.len() {
+        let word = u64::from_le_bytes(bytes[pos..pos + 8].try_into().expect("eight bytes"));
+        let mask = byte_hits(word, b'"') | byte_hits(word, b'\\') | byte_hits(word, b'\n');
+        if mask == 0 {
+            pos += 8;
+            continue;
+        }
+        pos += (mask.trailing_zeros() / 8) as usize;
+        match bytes[pos] {
+            b'"' => return Some(pos),
+            b'\n' => return None,
+            _ => {
+                if bytes.get(pos + 1) == Some(&b'\n') {
+                    return None;
+                }
+                pos += 2;
+            }
+        }
+    }
     loop {
         match *bytes.get(pos)? {
             b'"' => return Some(pos),
@@ -376,23 +423,21 @@ const XY_COLUMN_LIMIT: usize = 99;
 const TOKEN_WRAP_COLUMN: usize = 72;
 
 pub fn prettify(source: &str, mode: FormatMode) -> String {
-    let src = source.as_bytes();
-    let out = if mode == FormatMode::Normal && src.len() >= PARALLEL_PRETTIFY_BYTES {
-        prettify_in_parallel(src).unwrap_or_else(|| prettify_bytes(src, mode))
+    if mode == FormatMode::Normal && source.len() >= PARALLEL_PRETTIFY_BYTES {
+        prettify_in_parallel(source).unwrap_or_else(|| prettify_serial(source, mode))
     } else {
-        prettify_bytes(src, mode)
-    };
-    String::from_utf8(out).expect("prettify moves only ASCII whitespace and brackets")
+        prettify_serial(source, mode)
+    }
 }
 
 const PARALLEL_PRETTIFY_BYTES: usize = 1 << 20;
 const PRETTIFY_PART_BYTES: usize = 1 << 18;
 
-fn prettify_bytes(src: &[u8], mode: FormatMode) -> Vec<u8> {
+fn prettify_serial(src: &str, mode: FormatMode) -> String {
     let mut pretty = Pretty::new(src.len(), false);
     pretty.run(src, 0..src.len(), mode);
     let mut out = pretty.out;
-    out.push(b'\n');
+    out.push('\n');
     out
 }
 
@@ -402,18 +447,43 @@ fn top_level_item_starts(src: &[u8]) -> Vec<usize> {
     let mut in_quote = false;
     let mut backslash_count = 0usize;
     let mut last_start = 0usize;
-    for (cursor, &byte) in src.iter().enumerate() {
+    let mut cursor = 0usize;
+    while cursor < src.len() {
         if in_quote {
+            if cursor + 8 <= src.len() {
+                let word = u64::from_le_bytes(src[cursor..cursor + 8].try_into().expect("eight bytes"));
+                let mask = byte_hits(word, b'"') | byte_hits(word, b'\\');
+                let shift = if mask != 0 { (mask.trailing_zeros() / 8) as usize } else { 8 };
+                if shift > 0 {
+                    backslash_count = 0;
+                }
+                cursor += shift;
+                if mask == 0 {
+                    continue;
+                }
+            }
+            let byte = src[cursor];
             if byte == b'\\' {
                 backslash_count += 1;
-                continue;
+            } else {
+                if byte == b'"' && backslash_count & 1 == 0 {
+                    in_quote = false;
+                }
+                backslash_count = 0;
             }
-            if byte == b'"' && backslash_count & 1 == 0 {
-                in_quote = false;
-            }
-            backslash_count = 0;
+            cursor += 1;
             continue;
         }
+        if cursor + 8 <= src.len() {
+            let word = u64::from_le_bytes(src[cursor..cursor + 8].try_into().expect("eight bytes"));
+            let mask = byte_hits(word, b'(') | byte_hits(word, b')') | byte_hits(word, b'"');
+            if mask == 0 {
+                cursor += 8;
+                continue;
+            }
+            cursor += (mask.trailing_zeros() / 8) as usize;
+        }
+        let byte = src[cursor];
         match byte {
             b'(' => {
                 if depth == 1 && cursor - last_start >= PRETTIFY_PART_BYTES && !src[cursor + 1..].starts_with(b"xy ") {
@@ -426,13 +496,14 @@ fn top_level_item_starts(src: &[u8]) -> Vec<usize> {
             b'"' => in_quote = true,
             _ => {}
         }
+        cursor += 1;
     }
     starts
 }
 
-fn prettify_in_parallel(src: &[u8]) -> Option<Vec<u8>> {
+fn prettify_in_parallel(src: &str) -> Option<String> {
     use rayon::prelude::*;
-    let starts = top_level_item_starts(src);
+    let starts = top_level_item_starts(src.as_bytes());
     if starts.is_empty() {
         return None;
     }
@@ -451,16 +522,37 @@ fn prettify_in_parallel(src: &[u8]) -> Option<Vec<u8>> {
     if !parts[..parts.len() - 1].iter().all(Pretty::ends_between_top_level_items) {
         return None;
     }
-    let mut out = Vec::with_capacity(parts.iter().map(|part| part.out.len()).sum::<usize>() + 1);
+    let mut out = String::with_capacity(parts.iter().map(|part| part.out.len()).sum::<usize>() + 1);
     for part in parts {
-        out.extend_from_slice(&part.out);
+        out.push_str(&part.out);
     }
-    out.push(b'\n');
+    out.push('\n');
     Some(out)
 }
 
+fn plain_end(src: &[u8], mut cursor: usize, end: usize, in_quote: bool) -> usize {
+    if in_quote {
+        while cursor < end {
+            let byte = src[cursor];
+            if byte == b'"' || byte == b'\\' {
+                break;
+            }
+            cursor += 1;
+        }
+    } else {
+        while cursor < end {
+            let byte = src[cursor];
+            if is_whitespace(byte) || matches!(byte, b'(' | b')' | b'\\' | b'"') {
+                break;
+            }
+            cursor += 1;
+        }
+    }
+    cursor
+}
+
 struct Pretty {
-    out: Vec<u8>,
+    out: String,
     started: bool,
     list_depth: usize,
     lib_depth: usize,
@@ -479,7 +571,7 @@ struct Pretty {
 impl Pretty {
     fn new(capacity: usize, between_top_level_items: bool) -> Pretty {
         Pretty {
-            out: Vec::with_capacity(capacity),
+            out: String::with_capacity(capacity),
             started: between_top_level_items,
             list_depth: usize::from(between_top_level_items),
             lib_depth: 0,
@@ -507,11 +599,14 @@ impl Pretty {
     }
 
     fn newline(&mut self, depth: usize) {
-        self.out.push(b'\n');
-        self.out.resize(self.out.len() + depth, b'\t');
+        self.out.push('\n');
+        for _ in 0..depth {
+            self.out.push('\t');
+        }
     }
 
-    fn run(&mut self, src: &[u8], range: Range<usize>, mode: FormatMode) {
+    fn run(&mut self, src_text: &str, range: Range<usize>, mode: FormatMode) {
+        let src = src_text.as_bytes();
         let text_special_case = mode == FormatMode::CompactTextProperties;
         let lib_special_case = mode == FormatMode::LibraryTable;
         let is_xy = |at: usize| src[at + 1..].starts_with(b"xy ");
@@ -522,16 +617,22 @@ impl Pretty {
         let is_short_form =
             |at: usize| matches!(list_name(at), b"font" | b"stroke" | b"fill" | b"teardrop" | b"offset" | b"rotate" | b"scale");
 
-        for cursor in range {
+        let end = range.end;
+        let mut cursor = range.start;
+        while cursor < end {
             let byte = src[cursor];
             if is_whitespace(byte) && !self.in_quote {
-                let next = src[cursor..].iter().copied().find(|b| !is_whitespace(*b)).unwrap_or(0);
-                if !self.has_inserted_space && self.list_depth > 0 && self.last_non_whitespace != b'(' && next != b')' && next != b'(' {
+                let mut next = cursor + 1;
+                while next < src.len() && is_whitespace(src[next]) {
+                    next += 1;
+                }
+                let next_byte = src.get(next).copied().unwrap_or(0);
+                if !self.has_inserted_space && self.list_depth > 0 && self.last_non_whitespace != b'(' && next_byte != b')' && next_byte != b'(' {
                     if self.in_xy || self.column < TOKEN_WRAP_COLUMN {
-                        self.out.push(b' ');
+                        self.out.push(' ');
                         self.column += 1;
                     } else if self.in_short_form || self.in_lib_row {
-                        self.out.push(b' ');
+                        self.out.push(' ');
                     } else {
                         let depth = self.list_depth;
                         self.newline(depth);
@@ -540,6 +641,7 @@ impl Pretty {
                     }
                     self.has_inserted_space = true;
                 }
+                cursor = next.min(end);
                 continue;
             }
 
@@ -550,16 +652,16 @@ impl Pretty {
                 let current_is_lib = lib_special_case && list_name(cursor) == b"lib";
 
                 if !self.started && self.out.is_empty() {
-                    self.out.push(b'(');
+                    self.out.push('(');
                     self.column += 1;
                     self.started = true;
                 } else if (self.in_xy && current_is_xy && self.column < XY_COLUMN_LIMIT) || self.in_short_form || self.in_lib_row {
-                    self.out.extend_from_slice(b" (");
+                    self.out.push_str(" (");
                     self.column += 2;
                 } else {
                     let depth = self.list_depth;
                     self.newline(depth);
-                    self.out.push(b'(');
+                    self.out.push('(');
                     self.column = depth + 1;
                 }
 
@@ -572,23 +674,27 @@ impl Pretty {
                     self.lib_depth = self.list_depth;
                 }
                 self.list_depth += 1;
-            } else if byte == b')' && !self.in_quote {
+                self.last_non_whitespace = byte;
+                cursor += 1;
+                continue;
+            }
+            if byte == b')' && !self.in_quote {
                 self.list_depth = self.list_depth.saturating_sub(1);
 
                 if self.in_short_form {
-                    self.out.push(b')');
+                    self.out.push(')');
                     self.column += 1;
                 } else if self.in_lib_row && self.list_depth == self.lib_depth {
-                    self.out.push(b')');
+                    self.out.push(')');
                     self.in_lib_row = false;
                 } else if self.last_non_whitespace == b')' || self.in_multi_line_list {
                     let depth = self.list_depth;
                     self.newline(depth);
-                    self.out.push(b')');
+                    self.out.push(')');
                     self.column = depth + 1;
                     self.in_multi_line_list = false;
                 } else {
-                    self.out.push(b')');
+                    self.out.push(')');
                     self.column += 1;
                 }
 
@@ -596,19 +702,33 @@ impl Pretty {
                     self.in_short_form = false;
                     self.short_form_depth = 0;
                 }
-            } else {
-                if byte == b'\\' {
-                    self.backslash_count += 1;
-                } else {
-                    if byte == b'"' && self.backslash_count & 1 == 0 {
-                        self.in_quote = !self.in_quote;
-                    }
-                    self.backslash_count = 0;
-                }
-                self.out.push(byte);
-                self.column += 1;
+                self.last_non_whitespace = byte;
+                cursor += 1;
+                continue;
             }
+
+            let stop = plain_end(src, cursor, end, self.in_quote);
+            if stop > cursor {
+                self.out.push_str(&src_text[cursor..stop]);
+                self.column += stop - cursor;
+                self.backslash_count = 0;
+                self.last_non_whitespace = src[stop - 1];
+                cursor = stop;
+                continue;
+            }
+
+            if byte == b'\\' {
+                self.backslash_count += 1;
+            } else {
+                if byte == b'"' && self.backslash_count & 1 == 0 {
+                    self.in_quote = !self.in_quote;
+                }
+                self.backslash_count = 0;
+            }
+            self.out.push(char::from(byte));
+            self.column += 1;
             self.last_non_whitespace = byte;
+            cursor += 1;
         }
     }
 }

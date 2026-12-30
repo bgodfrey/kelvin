@@ -42,11 +42,11 @@ pub(super) struct Bump {
     pub(super) high: f64,
 }
 
-fn dot(a: (f64, f64), b: (f64, f64)) -> f64 {
+pub(super) fn dot(a: (f64, f64), b: (f64, f64)) -> f64 {
     a.0 * b.0 + a.1 * b.1
 }
 
-fn toward(a: V2, b: V2) -> (f64, f64) {
+pub(super) fn toward(a: V2, b: V2) -> (f64, f64) {
     let length = apart(a, b).max(1.0);
     (f64::from(b.x - a.x) / length, f64::from(b.y - a.y) / length)
 }

@@ -99,6 +99,13 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert_eq!(opencode.args, [crate::opencode::RUN, "/bin/x", "4000", "0", "9-1", "--", "run", "--format", "json", "--title", "Kelvin", "--print-logs", "--log-level", "ERROR", "-s", "ses_1"]);
     assert!(opencode.stdin == "-5V rail: move U1" && !opencode.args.iter().any(|arg| arg.contains("-5V") || arg.contains("t0ken")), "{:?}", opencode.args);
     assert!(!opencode.env.iter().any(|(key, _)| key == "CANARY_SECRET" || key == "AWS_SECRET_ACCESS_KEY"), "{:?}", opencode.env);
+    let folder = std::env::temp_dir();
+    for project in [None, Some(folder.join("copy.kicad_pro"))] {
+        let target = agents::Target::Member { project: project.as_deref(), job: crate::access::Job::Read, level: crate::access::Level::Read, crew: &folder, name: "lead", attempt: 2 };
+        let bot = agent(Like::OpenCode).launch(&agents::Ask { target, ..ask(None) }, vars());
+        let server: Vec<String> = serde_json::from_str(&bot.args[2]).unwrap();
+        assert!(crate::opencode::task_prompt(&server).is_ok_and(|prompt| prompt.starts_with(crate::attach::BOT)), "OpenCode refused every bot message: {server:?}");
+    }
     assert!(agents::BRIEF.chars().count() <= 300, "the brief stays short: {} characters", agents::BRIEF.chars().count());
     assert!(claude.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Claude gets the brief: {:?}", claude.args);
     assert!(droid.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Droid gets the brief: {:?}", droid.args);

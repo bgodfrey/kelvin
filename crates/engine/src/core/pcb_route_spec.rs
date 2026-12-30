@@ -69,6 +69,7 @@ pub(super) struct Sizes {
     pub(super) via_diameter: i32,
     pub(super) via_drill: i32,
     pub(super) pair_gap: Option<i32>,
+    pub(super) pair_gap_min: i32,
 }
 
 pub(super) const NOWHERE: V2 = V2 { x: i32::MIN / 2, y: i32::MIN / 2 };
@@ -475,6 +476,20 @@ impl Spec {
         Key { net, layer: layer.0, reach, inside, exactly_at: on_an_edge.then_some((at.x, at.y)) }
     }
 
+    pub(super) fn limits_pair_delay(&mut self, net: i32, layer: PcbLayerId, at: V2) -> bool {
+        self.rules.set_track(TRACK_A, net, layer, at, DUMMY_WIDTH);
+        let item = self.rules.dummy(TRACK_A);
+        self.rules.with(|engine, expr| {
+            let limit = engine.eval_rules(expr, DrcConstraintType::Skew, Some(item), None, layer);
+            let set = |option: ConstraintOption| limit.options >> option as u8 & 1 == 1;
+            set(ConstraintOption::TimeDomain)
+                && set(ConstraintOption::SkewWithinDiffPairs)
+                && limit.severity(engine) != Severity::Ignore
+                && limit.value.has_max()
+                && limit.value.max() >= 0
+        })
+    }
+
     pub(super) fn class_name(&self, net: i32) -> String {
         self.classes.get(net as usize).unwrap_or(&self.rules.net_settings.default_net_class).name()
     }
@@ -511,6 +526,7 @@ impl Spec {
             let eval = |ty, item, other| engine.eval_rules(expr, ty, Some(item), other, layer);
             let clearance = eval(Clearance, a, None);
             let width = eval(TrackWidth, a, b);
+            let gap = b.map(|b| eval(DiffPairGap, a, Some(b)));
             let explicit_width = found(engine, &width) && width.parent_rule.is_some_and(|key| !engine.rules[key].is_implicit());
             let single = single && !explicit_width;
             Sizes {
@@ -520,7 +536,8 @@ impl Spec {
                 clearance: if found(engine, &clearance) && clearance.value.has_min() { clearance.value.min() } else { min_clearance },
                 via_diameter: size(engine, &eval(ViaDiameter, via, None), fallback.via_diameter, min_via),
                 via_drill: size(engine, &eval(HoleSize, via, None), fallback.via_drill, min_drill),
-                pair_gap: b.map(|b| size(engine, &eval(DiffPairGap, a, Some(b)), fallback.pair_gap, min_clearance)),
+                pair_gap_min: gap.as_ref().filter(|rule| found(engine, rule) && rule.value.has_min()).map_or(min_clearance, |rule| rule.value.min().max(min_clearance)),
+                pair_gap: gap.map(|rule| size(engine, &rule, fallback.pair_gap, min_clearance)),
             }
         })
     }
@@ -562,6 +579,26 @@ impl Spec {
         clearance
     }
 
+    pub(super) fn ordinary_pair(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Option<(i32, i32)> {
+        let partner = self.partner_of(net)?;
+        let width = self.classes.get(net as usize)?.track_width.value.filter(|&width| width > 0)?.max(self.rules.design.track_min_width);
+        let sizes = self.sizes(net, layer, at);
+        if sizes.explicit_width {
+            return None;
+        }
+        self.rules.set_track(TRACK_A, net, layer, at, width);
+        self.rules.set_track(TRACK_B, partner, layer, at, width);
+        let (a, b) = (self.rules.dummy(TRACK_A), self.rules.dummy(TRACK_B));
+        let clearance = self.rules.design.min_clearance.max(sizes.clearance);
+        self.rules.with(|engine, expr| {
+            let gap = engine.eval_rules(expr, DrcConstraintType::DiffPairGap, Some(a), Some(b), layer);
+            if found(engine, &gap) && gap.parent_rule.is_some_and(|key| !engine.rules[key].is_implicit()) {
+                return None;
+            }
+            Some((width, if gap.value.has_min() { gap.value.min().max(clearance) } else { clearance }))
+        })
+    }
+
     pub(super) fn least_width(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Option<i32> {
         let partner = self.partner_of(net);
         self.rules.set_track(TRACK_A, net, layer, at, DUMMY_WIDTH);
@@ -577,6 +614,30 @@ impl Spec {
     pub(super) fn sizes_vary(&self) -> bool {
         use DrcConstraintType::*;
         self.has_rule(&[TrackWidth, ViaDiameter, HoleSize, DiffPairGap])
+    }
+
+    pub(super) fn via_rule_sites(&self) -> Vec<V2> {
+        use DrcConstraintType::{HoleSize, ViaDiameter};
+        let local = self.rules.engine.rules.iter().any(|rule| {
+            !rule.is_implicit() && rule.condition.as_ref().is_some_and(DrcRuleCondition::has_geometry_dependent_functions)
+                && [ViaDiameter, HoleSize].iter().any(|&kind| rule.find_constraint(kind).is_some())
+        });
+        if !local || self.exact_positions || self.areas.is_empty() {
+            return Vec::new();
+        }
+        let pads = self.rules.board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| pad.pos));
+        let mut sites = BTreeMap::new();
+        for at in self.areas.iter().map(|area| area.bbox.centre()).chain(pads) {
+            let key = self.key(0, F_CU, at, DUMMY_WIDTH / 2, |_| true);
+            if !key.inside.is_empty() {
+                sites.entry(key.inside).or_insert(at);
+            }
+        }
+        sites.into_values().collect()
+    }
+
+    pub(super) fn uniform_sizes(&self, centre: V2, radius: i32) -> bool {
+        self.key(0, F_CU, centre, radius + DUMMY_WIDTH / 2, |_| true).exactly_at.is_none()
     }
 
     pub(super) fn has_disallows(&self) -> bool {
@@ -671,6 +732,18 @@ impl Spec {
             let direct = engine.eval_rules(expr, DrcConstraintType::Disallow, Some(via), None, UNDEFINED_LAYER);
             let hole = engine.eval_hole_proxy_rules(expr, DrcConstraintType::Disallow, via, UNDEFINED_LAYER);
             [direct, hole].iter().all(|constraint| constraint.disallow_flags == 0 || !found(engine, constraint))
+        })
+    }
+
+    pub(super) fn fits_via(&mut self, net: i32, at: V2, diameter: i32, drill: i32) -> bool {
+        self.rules.set_via(net, at, Some((diameter, drill)));
+        let via = self.rules.dummy(VIA);
+        self.rules.with(|engine, expr| {
+            [(DrcConstraintType::HoleSize, drill), (DrcConstraintType::ViaDiameter, diameter)].into_iter().all(|(kind, size)| {
+                let limit = engine.eval_rules(expr, kind, Some(via), None, UNDEFINED_LAYER);
+                !found(engine, &limit)
+                    || (!limit.value.has_min() || size >= limit.value.min()) && (!limit.value.has_max() || size <= limit.value.max())
+            })
         })
     }
 

@@ -13,6 +13,17 @@ use crate::router::pns_kicad_iface::{BoardChange, net_handle};
 
 use super::CELL;
 
+pub(super) fn nearby_fill(zone: &crate::pcb::zone::Zone, layer: crate::pcb::layer::PcbLayerId, from: V2) -> impl Iterator<Item = V2> {
+    let fill = zone.fill_poly_set(layer);
+    (1..=6).flat_map(move |step| {
+        [(0,-1), (1,0), (0,1), (-1,0), (1,-1), (1,1), (-1,1), (-1,-1)]
+            .into_iter().filter_map(move |(x,y)| {
+                if x != 0 && y != 0 && step > 4 { return None; }
+                Some(V2::new(from.x.checked_add(x * step * CELL)?, from.y.checked_add(y * step * CELL)?))
+            })
+    }).filter(move |&at| fill.contains(at, -1, 0, false))
+}
+
 pub(in crate::core::pcb_route_auto) fn drop_to_plane(
     worlds: &mut Worlds,
     board: &Board,
@@ -27,13 +38,39 @@ pub(in crate::core::pcb_route_auto) fn drop_to_plane(
     let net = connection.net;
     let from = pad.pos;
     let fail = |why: &str| format!("NoPlaneSite: {why} by {} at ({:.3}, {:.3}) mm", board.net_name(net), f64::from(from.x) / 1e6, f64::from(from.y) / 1e6);
-    if !layers.vias {
+    let direct = layers.source.len() == 1 && layers.target == layers.source;
+    if !direct && !layers.vias {
         return Err(fail("a through via is required"));
     }
     let layer = *layers.source.first().ok_or_else(|| fail("no pad layer"))?;
     let spec = worlds.rules.expect("a planned connection has a spec");
     let sizes = spec.borrow_mut().sizes(net, layer, from);
     let width = plan.net_intent(net).map_or(sizes.width, |i| i.width(sizes.width)).max(worlds.tool.board_min_track_width());
+    let width = width.max(preferred.unwrap_or_default());
+    if direct {
+        let minimum = worlds.tool.board_min_track_width().max(worlds.tool.width_rule_min(from, net_handle(net), layer).unwrap_or_default());
+        let size = pad.size(layer);
+        let neck = size.x.min(size.y).max(minimum).max(plan.net_intent(net).map_or(minimum, |intent| intent.width(minimum)));
+        let fallback = (!sizes.explicit_width && preferred.is_none() && neck < width).then_some(neck);
+        let sites: Vec<_> = nearby_fill(zone, layer, from).collect();
+        for candidate in std::iter::once(width).chain(fallback) {
+            for &at in &sites {
+                if worlds.job.cancelled() { return Err(STOPPED.into()); }
+                if candidate < width && (at - from).euclidean_norm() > size.x.max(size.y) { continue; }
+                if !worlds.tool.segment_free(from, at, layer, net_handle(net), candidate) { continue; }
+                let mut item = BoardTrack::Track(Track {
+                    start: from, end: at, mid: None, width: candidate, layer, net, locked: false, has_solder_mask: false,
+                    local_solder_mask_margin: None, uuid: Kiid::NIL,
+                });
+                CopperIds::new(board, &worlds.kept).assign(&mut item);
+                let changes = vec![BoardChange::Add { item, group: None }];
+                if accept(worlds, board, &changes, Box2I::by_corners(from, at).inflated_by(candidate))? {
+                    return Ok(changes);
+                }
+            }
+        }
+        return Err(format!("No clear track to nearby fill by {} at ({:.3}, {:.3}) mm", board.net_name(net), f64::from(from.x) / 1e6, f64::from(from.y) / 1e6));
+    }
     let diameter = sizes.via_diameter;
     let drill = sizes.via_drill;
     let keepout = ViaBan::of(board, &worlds.kept, diameter, drill, worlds.tool.hole_to_hole_min());
@@ -44,7 +81,6 @@ pub(in crate::core::pcb_route_auto) fn drop_to_plane(
         .collect();
     sites.sort_unstable();
     let mut reason = "no fill within 2.5 mm";
-    let width = width.max(preferred.unwrap_or_default());
     for (d, x, y) in sites {
         if worlds.job.cancelled() {
             return Err(STOPPED.into());
@@ -92,20 +128,25 @@ pub(in crate::core::pcb_route_auto) fn drop_to_plane(
                 BoardChange::Add { item, group: None }
             })
             .collect();
-        let mut candidate = board.clone();
-        apply_to_board(&mut candidate, &worlds.kept);
-        apply_to_board(&mut candidate, &changes);
-        let window = Window::new(&candidate, worlds.inputs);
-        let rect = Box2I::by_corners(from, at).inflated_by(width.max(diameter));
-        let codes: Vec<_> = PLACEMENT.into_iter().chain(SIZES).collect();
-        let check = window.check_edit(rect, &codes, worlds.job)?;
-        if check.iter().any(|v| changes.iter().filter_map(written).any(|track| v.items.contains(&track.uuid()))) {
-            reason = "the stub or via fails the local design rules";
-            continue;
+        if accept(worlds, board, &changes, Box2I::by_corners(from, at).inflated_by(width.max(diameter)))? {
+            return Ok(changes);
         }
-        worlds.kept.extend_from_slice(&changes);
-        worlds.rebuild()?;
-        return Ok(changes);
+        reason = "the stub or via fails the local design rules";
     }
     Err(fail(reason))
+}
+
+fn accept(worlds: &mut Worlds, board: &Board, changes: &[BoardChange], rect: Box2I) -> Result<bool, String> {
+    let mut candidate = board.clone();
+    apply_to_board(&mut candidate, &worlds.kept);
+    apply_to_board(&mut candidate, changes);
+    let window = Window::new(&candidate, worlds.inputs);
+    let codes: Vec<_> = PLACEMENT.into_iter().chain(SIZES).collect();
+    let check = window.check_edit(rect, &codes, worlds.job)?;
+    if check.iter().any(|v| changes.iter().filter_map(written).any(|track| v.items.contains(&track.uuid()))) {
+        return Ok(false);
+    }
+    worlds.kept.extend_from_slice(changes);
+    worlds.rebuild()?;
+    Ok(true)
 }

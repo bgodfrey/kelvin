@@ -596,11 +596,7 @@ pub fn commit_move(s: &mut State) {
     edit::commit(s);
 }
 
-pub use pick::start as start_pick;
-
-pub use pick::start_area as start_pick_area;
-
-pub use pick::start_member as start_pick_member;
+pub use pick::{start as start_pick, start_area as start_pick_area, start_member as start_pick_member, start_stretch};
 
 pub fn pattern_preview_shown(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Move(m)) if m.pattern_preview.is_some())

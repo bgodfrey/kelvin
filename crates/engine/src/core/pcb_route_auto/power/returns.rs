@@ -1,3 +1,6 @@
+mod contact;
+mod strip;
+
 use std::cell::RefCell;
 
 use super::*;
@@ -165,7 +168,7 @@ pub(in crate::core::pcb_route_auto) fn complete(
     let Some(intent) = &plan.intent else { return Ok(false) };
     if plan.repair.is_some() || !plan.full_check || job.cancelled() { return Ok(false); }
     let mut check = Check { plan, base, inputs, rules, fills, job, relaxed };
-    if !plan.vias || plan.plane_nets.is_empty() || intent.decoupling.is_empty() { return check.widen(log); }
+    if !plan.vias || plan.plane_nets.is_empty() { return check.widen(log); }
     let mut changed = false;
     for index in failed.keys().copied().collect::<Vec<_>>() {
         if job.cancelled() { break; }
@@ -188,5 +191,9 @@ pub(in crate::core::pcb_route_auto) fn complete(
             changed |= check.try_drop(log, ItemRef::Pad { footprint: fp as u32, pad: pin as u32 }, None)?;
         }
     }
-    Ok(check.widen(log)? || changed)
+    changed |= check.widen(log)?;
+    if plan.whole && !failed.is_empty() && !job.cancelled() {
+        changed |= check.contacts(log, failed)?;
+    }
+    Ok(changed)
 }

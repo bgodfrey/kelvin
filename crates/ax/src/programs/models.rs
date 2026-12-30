@@ -31,6 +31,32 @@ struct Listed {
     variants: serde_json::Map<String, serde_json::Value>,
 }
 
+#[derive(Deserialize, Default)]
+struct Offered {
+    data: Vec<OfferedModel>,
+}
+
+#[derive(Deserialize)]
+struct OfferedModel {
+    id: String,
+    #[serde(rename = "providerID")]
+    provider: String,
+    enabled: bool,
+    capabilities: Capabilities,
+    #[serde(default)]
+    variants: Vec<Variant>,
+}
+
+#[derive(Deserialize)]
+struct Capabilities {
+    tools: bool,
+}
+
+#[derive(Deserialize)]
+struct Variant {
+    id: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Default, PartialEq)]
 pub struct Catalog {
     models: Vec<Model>,
@@ -54,6 +80,9 @@ fn valid_slug(id: &str) -> bool {
 
 impl Catalog {
     pub fn listed(output: &str) -> Self {
+        if output.starts_with('{') {
+            return Self::listed_2(output);
+        }
         let mut models = Vec::new();
         let mut slug = None;
         let mut object = String::new();
@@ -72,6 +101,19 @@ impl Catalog {
             }
         }
         models.sort_by_key(|model| model.slug.starts_with("opencode/"));
+        Catalog { models }
+    }
+
+    fn listed_2(output: &str) -> Self {
+        let offered = serde_json::from_str::<Offered>(output).unwrap_or_default().data;
+        let mut models: Vec<Model> = offered
+            .into_iter()
+            .filter(|model| model.enabled && model.capabilities.tools)
+            .map(|model| (format!("{}/{}", model.provider, model.id), model.variants))
+            .filter(|(slug, _)| valid_model(slug))
+            .map(|(slug, variants)| Model { display_name: slug.clone(), slug, visibility: "list".to_owned(), supported_reasoning_levels: variants.into_iter().map(|variant| Level { effort: variant.id }).collect() })
+            .collect();
+        models.sort_by(|a, b| (a.slug.starts_with("opencode/"), &a.slug).cmp(&(b.slug.starts_with("opencode/"), &b.slug)));
         Catalog { models }
     }
 

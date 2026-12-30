@@ -161,14 +161,18 @@ fn a_previous_folder_that_cannot_be_made_leaves_the_old_version_in_the_folder_of
 }
 
 #[test]
-fn an_install_waits_while_a_copy_of_kelvin_is_open_then_changes_nothing_and_is_not_blamed_on_the_release() {
-    let setup = setup("open", None);
+fn an_install_waits_while_a_copy_of_kelvin_is_open_then_changes_nothing_opens_kelvin_again_with_the_reason_and_is_not_blamed_on_the_release() {
+    let setup = setup("open", Some(vec!["a.kicad_pro".to_owned()]));
+    let report = setup.parent.join("report");
+    program(&setup.txn.root, "app", &format!("echo \"$1\" > '{}'", report.display()));
     let _open = journal::join(&lock_beside(&setup.txn.root), Duration::from_millis(100)).unwrap();
     let reason = install(&setup, &setup.parent.join("previous"), &LIMITS, new_version("exit 0", "exit 0")).unwrap_err();
     assert!(reason.contains("still open"), "{reason}");
     assert_eq!(seen_version(&setup.txn.root), "0.2.1");
     assert!(!setup.txn.stage().exists() && !request_left(&setup));
     assert!(!setup.work.refused().exists());
+    assert!(wait_for(&report), "the installed version opens again");
+    assert!(std::fs::read_to_string(setup.work.stopped()).unwrap().starts_with("0.3.0\tanother Kelvin is still open"), "and can say why nothing changed");
     let _ = std::fs::remove_dir_all(&setup.parent);
 }
 

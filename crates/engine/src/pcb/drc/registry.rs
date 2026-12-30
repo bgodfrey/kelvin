@@ -140,7 +140,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry {
         name: "matched_length",
         run: Some(matched_length::run),
-        codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange],
+        codes: &[LengthOutOfRange, SkewOutOfRange, ViaCountOutOfRange, NetChainReturnPath, NetChainStubLength],
         phase: Some("Gathering length-constrained connections..."),
     },
     ProviderEntry {

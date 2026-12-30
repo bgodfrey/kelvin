@@ -41,6 +41,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("plugin-failed", plugins::scenes::failed),
     ("plugin-proposal-sheet", plugins::scenes::sheet),
     ("plugin-running", plugins::scenes::running),
+    ("plugin-fence-proposal", plugins::scenes::fence_proposal),
+    ("plugin-fence-preview", plugins::scenes::fence_preview),
     ("plugin-stitch-preview", plugins::scenes::stitch_preview),
     ("plugin-panel-preview", plugins::scenes::panel_preview),
     ("plugin-panel-scored", plugins::scenes::panel_scored),
@@ -2077,14 +2079,3 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("footprint-pad-inspector", |s| footprint_editor::scene(s, "pad-selected")),
     ("footprint-pad-form", |s| { footprint_editor::scene(s, "pad-selected"); s.item_action(model::ItemAction::PadProperties); }),
 ];
-
-pub(super) fn open_footprint(s: &mut State, name: &str) -> Option<String> {
-    s.show_footprint_editor();
-    s.open_library_footprint(name.into(), true);
-    s.footprint_editor.open.clone()
-}
-
-pub(super) fn open_symbol(s: &mut State, name: &str) {
-    s.show_symbol_editor();
-    s.open_library_symbol(name.into(), true);
-}

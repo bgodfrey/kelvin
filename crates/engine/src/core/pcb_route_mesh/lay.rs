@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -23,7 +23,7 @@ fn track(net: &Net, mesh: &Mesh<'_>, layer: usize, start: V2, end: V2, thin: boo
     BoardTrack::Track(Track { start, mid: None, end, width, layer: mesh.lattice.layers[layer], has_solder_mask: false, local_solder_mask_margin: None, net: net.code, locked: false, uuid: Kiid::NIL })
 }
 
-fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
+pub(super) fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
     let mut via = Via { pos: at, net, ..Via::new() };
     via.padstack.copper_layer_mut(F_CU).shape.size = V2::new(diameter, diameter);
     via.padstack.drill.start = F_CU;
@@ -32,18 +32,25 @@ fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
     BoardTrack::Via(via)
 }
 
-fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path) -> Vec<BoardTrack> {
+fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path, exits: &mut BTreeSet<(usize, i32, V2, V2)>) -> Vec<BoardTrack> {
     let lattice = mesh.lattice;
     let place = |(x, y): (i32, i32)| lattice.place(x, y);
     let mut items: Vec<BoardTrack> = path.runs(lattice).into_iter().map(|run| track(net, mesh, run.layer, place(run.a), place(run.b), run.thin)).collect();
     for stub in path.stubs.iter().map(|&stub| &net.stubs[stub]) {
-        items.extend(stub.points.windows(2).map(|ends| track(net, mesh, stub.layer, ends[0], ends[1], stub.thin)));
+        let width = mesh.styles[net.style].width_at(stub.layer, stub.thin);
+        for ends in stub.points.windows(2) {
+            let (a, b) = (ends[0], ends[1]);
+            if exits.insert((stub.layer, width, a.min(b), a.max(b))) {
+                items.push(track(net, mesh, stub.layer, a, b, stub.thin));
+            }
+        }
     }
     let style = &mesh.styles[net.style];
     items.extend(path.holes(lattice).map(|((x, y), small)| through(lattice.place(x, y), net.code, style.via_at(small))));
     items
 }
 
+#[derive(Clone)]
 pub(super) struct Laid {
     pub(super) net: usize,
     pub(super) path: usize,
@@ -51,11 +58,17 @@ pub(super) struct Laid {
 }
 
 pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
-    let mut ids = CopperIds::new(board, []);
+    relayout(mesh, board, &[])
+}
+
+pub(super) fn relayout(mesh: &Mesh<'_>, board: &Board, previous: &[Laid]) -> Vec<Laid> {
+    let extra = previous.iter().filter(|path| path.path == usize::MAX);
+    let mut ids = CopperIds::new(board, extra.clone().flat_map(|path| &path.changes));
     let mut laid = Vec::new();
     for (index, net) in mesh.nets.iter().enumerate() {
+        let mut exits = BTreeSet::new();
         for (slot, path) in net.paths.iter().enumerate() {
-            let changes = copper(mesh, net, path)
+            let changes = copper(mesh, net, path, &mut exits)
                 .into_iter()
                 .map(|mut item| {
                     ids.assign(&mut item);
@@ -65,6 +78,7 @@ pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
             laid.push(Laid { net: index, path: slot, changes });
         }
     }
+    laid.extend(extra.cloned());
     laid
 }
 
@@ -135,5 +149,5 @@ pub(super) fn entries(mesh: &Mesh<'_>, laid: &[Laid], connections: &[Connection]
         by_net.entry(connection.net).or_default().push((index, connection));
     }
     let of: Vec<Vec<Vec<usize>>> = mesh.nets.iter().map(|net| assigned(mesh, net, by_net.get(&net.code).map_or(&[], Vec::as_slice))).collect();
-    laid.iter().map(|laid| Entry { of: of[laid.net][laid.path].clone(), changes: laid.changes.clone(), narrowed: None }).collect()
+    laid.iter().map(|laid| Entry { of: if laid.path == usize::MAX { Vec::new() } else { of[laid.net][laid.path].clone() }, changes: laid.changes.clone(), narrowed: None }).collect()
 }

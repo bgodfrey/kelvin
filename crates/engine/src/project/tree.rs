@@ -181,7 +181,7 @@ pub fn list_dir(dir: &Path, project_file: &Path, show_all_schematics: bool) -> V
     let mut items: Vec<TreeItem> = Vec::new();
     for path in entries {
         let is_project = canonical_project.is_some() && std::fs::canonicalize(&path).ok() == canonical_project;
-        if is_project || is_hidden(&path) {
+        if (is_project && crate::vcs::is_project_file(&path)) || is_hidden(&path) {
             continue;
         }
         let kind = if path.is_dir() {

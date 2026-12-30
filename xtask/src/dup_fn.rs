@@ -3,15 +3,14 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::comments::{block_comment_end, line_end, quote_end, raw_string_end, string_end};
-use crate::source_tree::{is_test_file, report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, is_test_file, report};
 
 const MIN_BODY_LINES: usize = 6;
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = listed_keys(&root);
-    let problems = evaluate(&files, &entries);
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = listed_keys(&tree.root);
+    let problems = evaluate(files, &entries);
     report("dup-fn", &problems, "")
 }
 
@@ -32,18 +31,22 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
         }
         let excluded = test_lines(source);
         for function in functions_of(source) {
-            if excluded.contains(&function.line) || function.body_lines < MIN_BODY_LINES {
+            if function.body.lines().filter(|line| !line.trim().is_empty()).nth(MIN_BODY_LINES - 1).is_none() {
                 continue;
             }
-            by_body.entry(function.normalised).or_default().push(format!("{path}::{}", function.name));
+            if !excluded.is_empty() && excluded.contains(&(source[..function.at].matches('\n').count() + 1)) {
+                continue;
+            }
+            let normalised = normalised_body(function.body, &param_names(function.params));
+            by_body.entry(normalised).or_default().push(format!("{path}::{}", function.name));
         }
     }
     let mut pairs: Vec<String> = Vec::new();
-    for owners in by_body.values() {
-        let mut uniq: Vec<&String> = owners.iter().collect::<HashSet<_>>().into_iter().collect();
-        uniq.sort();
-        for (index, first) in uniq.iter().enumerate() {
-            for second in &uniq[index + 1..] {
+    for owners in by_body.values_mut().filter(|owners| owners.len() > 1) {
+        owners.sort();
+        owners.dedup();
+        for (index, first) in owners.iter().enumerate() {
+            for second in &owners[index + 1..] {
                 pairs.push(format!("{first}|{second}"));
             }
         }
@@ -65,13 +68,15 @@ fn evaluate(files: &[(String, String)], entries: &[String]) -> Vec<String> {
 }
 
 fn test_lines(source: &str) -> HashSet<usize> {
+    if !source.contains("#[cfg(") {
+        return HashSet::new();
+    }
     let lines: Vec<&str> = source.lines().collect();
     let mut excluded = HashSet::new();
     let mut index = 0;
     while index < lines.len() {
         let trimmed = lines[index].trim_start();
-        let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-        if trimmed.starts_with("#[cfg(") && compact.contains("test)") && index + 1 < lines.len() {
+        if trimmed.starts_with("#[cfg(") && trimmed.chars().filter(|c| !c.is_whitespace()).collect::<String>().contains("test)") && index + 1 < lines.len() {
             let mut scan = index + 1;
             let mut depth = 0_i32;
             let mut opened = false;
@@ -103,14 +108,14 @@ fn test_lines(source: &str) -> HashSet<usize> {
     excluded
 }
 
-struct Function {
-    name: String,
-    line: usize,
-    body_lines: usize,
-    normalised: String,
+struct Function<'a> {
+    name: &'a str,
+    at: usize,
+    params: &'a str,
+    body: &'a str,
 }
 
-fn functions_of(source: &str) -> Vec<Function> {
+fn functions_of(source: &str) -> Vec<Function<'_>> {
     let bytes = source.as_bytes();
     let mut found = Vec::new();
     let mut at = 0;
@@ -131,7 +136,7 @@ fn functions_of(source: &str) -> Vec<Function> {
     found
 }
 
-fn function_at(source: &str, fn_at: usize) -> Option<(usize, Function)> {
+fn function_at(source: &str, fn_at: usize) -> Option<(usize, Function<'_>)> {
     let name_at = skip_spaces_and_comments(source, fn_at + 2);
     let (name, name_end) = following_word(source, name_at)?;
     let params_open = source[name_end..].find('(').map(|offset| name_end + offset)?;
@@ -147,10 +152,7 @@ fn function_at(source: &str, fn_at: usize) -> Option<(usize, Function)> {
     }
     let body_close = matching_delimiter(source, cursor, '{', '}')?;
     let body = &source[cursor + 1..body_close];
-    let normalised = normalised_body(body, &param_names(params));
-    let body_lines = body.lines().filter(|line| !line.trim().is_empty()).count();
-    let line = source[..fn_at].matches('\n').count() + 1;
-    Some((body_close + 1, Function { name: name.to_string(), line, body_lines, normalised }))
+    Some((body_close + 1, Function { name, at: fn_at, params, body }))
 }
 
 fn param_names(params: &str) -> Vec<String> {

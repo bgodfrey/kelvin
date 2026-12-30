@@ -3,19 +3,18 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::comments::{line_end, string_end, token_end, word_end};
-use crate::source_tree::{report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, report};
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = allow_entries(&root, "test-bar.txt");
-    let mut problems = evaluate(&files, &entries);
-    problems.extend(off_budget(&files, &allow_entries(&root, "test-count.txt")));
-    let good = allow_entries(&root, "good-tests.txt");
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = allow_entries(&tree.root, "test-bar.txt");
+    let mut problems = evaluate(files, &entries);
+    problems.extend(off_budget(files, &allow_entries(&tree.root, "test-count.txt")));
+    let good = allow_entries(&tree.root, "good-tests.txt");
     if good.is_empty() {
         problems.push("xtask/checks/good-tests.txt is missing or empty: it lists the tests that must stay".to_string());
     }
-    problems.extend(lost_catchers(&files, &good));
+    problems.extend(lost_catchers(files, &good));
     report("test-bar", &problems, "")
 }
 
@@ -96,8 +95,12 @@ fn evaluate(files: &[(String, String)], entries: &[(String, String)]) -> Vec<Str
 fn faults_of(files: &[(String, String)]) -> Vec<Fault> {
     let mut faults = Vec::new();
     for (path, source) in files {
+        let tests = tests_of(source);
+        if tests.is_empty() {
+            continue;
+        }
         let assertive = assertive_functions(source);
-        for test in tests_of(source) {
+        for test in tests {
             let key = format!("{path}::{}", test.name);
             if !test.should_panic && !body_proves(&test.body, &assertive) {
                 faults.push(Fault { key: key.clone(), kind: "a test with no assert, panic, unwrap, expect or asserting helper" });
@@ -132,6 +135,9 @@ struct TestCase {
 }
 
 fn tests_of(source: &str) -> Vec<TestCase> {
+    if !source.contains("#[test]") {
+        return Vec::new();
+    }
     let mut found = Vec::new();
     let mut cursor = 0;
     while let Some(at) = test_attr_at(source, cursor) {

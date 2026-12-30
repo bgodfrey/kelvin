@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -42,7 +42,7 @@ pub(in crate::core) fn refused(board: &Board, inputs: &RouterInputs, planned: &[
     let mut trial = board.clone();
     trial.zones.retain(|zone| zone.is_rule_area || zone.is_teardrop_area());
     trial.tracks.extend(planned.iter().map(|(_, item)| (*item).clone()));
-    let owner: BTreeMap<Kiid, (usize, &BoardTrack)> = planned.iter().map(|&(owner, item)| (item.uuid(), (owner, item))).collect();
+    let order: BTreeMap<_, _> = planned.iter().enumerate().map(|(i, (_, item))| (item.uuid(), i)).collect();
     let points = planned.iter().flat_map(|(_, item)| match item {
         BoardTrack::Track(track) => [track.start, track.end],
         BoardTrack::Via(via) => [via.pos, via.pos],
@@ -55,7 +55,18 @@ pub(in crate::core) fn refused(board: &Board, inputs: &RouterInputs, planned: &[
     };
     let codes: Vec<DrcCode> = PLACEMENT.into_iter().chain(SIZES).filter(|&code| code != DrcCode::SoldermaskBridge).collect();
     let found = Window::new(&trial, inputs).check_edit(rect.inflated_by(AROUND), &codes, job).map_err(CommandError::Refused)?;
-    let mut seen = HashSet::new();
-    let blamed = found.iter().filter_map(|violation| violation.items.iter().find_map(|id| owner.get(id).map(|found| (*id, *found, violation.position))));
-    Ok(blamed.filter(|(id, _, _)| seen.insert(*id)).map(|(_, (owner, item), at)| Refused { owner, item: item.clone(), at }).collect())
+    let mut blamed = BTreeMap::new();
+    for violation in found {
+        if let Some(&i) = violation.items.iter().filter_map(|id| order.get(id)).min() {
+            let at = violation.position;
+            blamed.entry(i).and_modify(|p: &mut V2| *p = (*p).min(at)).or_insert(at);
+        }
+    }
+    Ok(blamed
+        .into_iter()
+        .map(|(i, at)| {
+            let (owner, item) = planned[i];
+            Refused { owner, item: item.clone(), at }
+        })
+        .collect())
 }

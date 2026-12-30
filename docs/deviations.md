@@ -772,7 +772,7 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - KiCad does: it expands each alias in a bus group, also an alias that is already being expanded, until the stack overflows (`sch erc`, `sch export netlist`, `bom`, `svg`, `pdf`).
 - Kelvin does: a member that names an alias already on the expansion path expands to nothing; every other member expands as in KiCad (`configure_expanding` in `crates/engine/src/sch/connectivity/connection.rs`). No message: this code has no reporter.
 - Why: the exact port ends the program, and the user cannot open the schematic.
-- Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/weird_bus_alias.rs`).
+- Test: `a_bus_alias_that_reaches_itself_expands_the_rest_of_its_members` (`crates/engine/tests/cases/weird_bus_alias.rs`).
 - Outputs: no change for any file KiCad can process.
 - Decided: 2026-12-08, the orchestrator.
 
@@ -908,7 +908,7 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - KiCad does: on Windows, with a sheet named `OSD3358: SIP A` (oresat-c3), `wxFileName` reads `oresat-c3-OSD3358:` in the plot's name as a volume. `kicad-cli sch export svg` creates a folder `oresat-c3-OSD3358\out` below the working directory and writes the plot there into an NTFS alternate data stream (measured 2026-12-08). The user's output folder holds no plot.
 - Kelvin does: on Windows only, `ReplaceIllegalFileNameChars` (`common/string_utils.cpp`, characters `\/:"<>|*?`, replaced by `_`) is applied to the sheet names in the file name (`SchPlotSession::written_file_name`, `crates/engine/src/sch/plot/job.rs`). The plot is a real file in the chosen folder, and `Plotted to` names that path. The chosen folder's name is not changed. macOS and Linux keep KiCad's names.
 - Why: the exact port writes an empty file `oresat-c3-OSD3358` with the plots in hidden streams while the log says that each sheet was plotted.
-- Test: `oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows` (`crates/engine/tests/weird_sheets.rs`).
+- Test: `oresat_c3_plots_of_a_sheet_named_with_a_colon_are_real_files_on_windows` (`crates/engine/tests/cases/weird_sheets.rs`).
 - Outputs: the contents of every plot, also the file name written inside it, stay equal to KiCad's.
 - Decided: orchestrator, 2026-12-08, option (b), Windows only.
 
@@ -1717,7 +1717,7 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - KiCad does: uses the live member as the key and as the value to copy. The copy can change the member during the pass, so pins of one net can end on two nets. The set is ordered by pointer, so the result changes between runs: 10.0.9 split the net in 8 of 25 runs with one sheet order.
 - Kelvin does: keeps the member as the key and copies the connection that renamed it once, before the pass (`crates/engine/src/sch/connectivity/propagate.rs`).
 - Why: the netlist lost a connection that the schematic draws.
-- Test: `a_bus_member_shared_with_a_scalar_port_stays_connected_in_both_sheet_orders` (`crates/engine/tests/weird_sheets.rs`).
+- Test: `a_bus_member_shared_with_a_scalar_port_stays_connected_in_both_sheet_orders` (`crates/engine/tests/cases/weird_sheets.rs`).
 - Outputs: a netlist of such a design has the connection that KiCad drops in some runs. No other netlist changes.
 - Decided: the orchestrator, 2026-12-22.
 

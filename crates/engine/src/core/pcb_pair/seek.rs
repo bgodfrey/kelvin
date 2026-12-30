@@ -19,7 +19,7 @@ pub(super) const STRAIGHT: u64 = 1_000;
 pub(super) const SLANT: u64 = 1_414;
 const LONE: u64 = 250;
 const BEND: i32 = 1_000_000;
-const DIVE: i32 = 3_000_000;
+pub(super) const DIVE: i32 = 3_000_000;
 pub(super) const BARRED: u64 = u64::MAX / 4;
 
 #[derive(Clone, Debug)]
@@ -98,7 +98,7 @@ impl Field<'_> {
     }
 
     fn toll(&self, layer: usize, cell: usize) -> Option<u64> {
-        Some(self.price.of(self.world.crowd(layer, cell).into())? + u64::from(self.past[layer][cell]))
+        Some(self.world.layer_cost[layer] + self.price.of(self.world.crowd(layer, cell).into())? + u64::from(self.past[layer][cell]))
     }
 
     pub(super) fn least_toll(&self, layer: usize, low: (i32, i32), wide: i32) -> Option<u64> {

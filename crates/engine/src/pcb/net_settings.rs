@@ -23,6 +23,7 @@ pub struct NetSettings {
     pub default_net_class: NetClass,
     pub net_classes: BTreeMap<String, NetClass>,
     pub label_assignments: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) net_chain_classes: BTreeMap<String, String>,
     patterns: Vec<(Matcher, String)>,
 }
 
@@ -30,7 +31,7 @@ impl Default for NetSettings {
     fn default() -> NetSettings {
         let mut default_net_class = NetClass::new(DEFAULT, true);
         default_net_class.priority = i32::MAX;
-        NetSettings { default_net_class, net_classes: BTreeMap::new(), label_assignments: BTreeMap::new(), patterns: Vec::new() }
+        NetSettings { default_net_class, net_classes: BTreeMap::new(), label_assignments: BTreeMap::new(), net_chain_classes: BTreeMap::new(), patterns: Vec::new() }
     }
 }
 
@@ -72,6 +73,9 @@ impl NetSettings {
     }
 
     fn read(&mut self, json: &Map<String, Value>) {
+        if let Some(Value::Object(classes)) = json.get("net_chain_classes") {
+            self.net_chain_classes = classes.iter().filter_map(|(chain, class)| Some((chain.clone(), class.as_str()?.to_owned()))).collect();
+        }
         if let Some(Value::Array(entries)) = json.get("classes") {
             self.net_classes.clear();
             for entry in entries {

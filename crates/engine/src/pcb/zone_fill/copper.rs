@@ -477,7 +477,9 @@ impl Filler<'_> {
             holes.append_set(part);
         }
         let _scope = op_trace::scope("holes_simplify");
-        super::memo::simplify(self.memo, holes);
+        if holes.outline_count() > 0 {
+            super::memo::simplify(self.memo, holes);
+        }
     }
 
     fn knockout(&self, zone: usize, layer: PcbLayerId, job: &Knockout, zone_boundingbox: &Box2I, holes: &mut ShapePolySet) {
@@ -586,7 +588,9 @@ impl Filler<'_> {
             holes.append_set(poly);
         }
         let _scope = op_trace::scope("zone_clearances_simplify");
-        super::memo::simplify(self.memo, holes);
+        if holes.outline_count() > 0 {
+            super::memo::simplify(self.memo, holes);
+        }
     }
 
     fn higher_priority_knockouts(&self, zone: usize, layer: PcbLayerId) -> ShapePolySet {
@@ -673,7 +677,7 @@ impl Filler<'_> {
                                 added_keepout_holes = true;
                             }
                         }
-                        if added_keepout_holes {
+                        if added_keepout_holes && clearance_holes.outline_count() > 0 {
                             super::memo::simplify(self.memo, &mut clearance_holes);
                         }
                     }
@@ -706,6 +710,24 @@ impl Filler<'_> {
             caches.pre_knockout_fill = job.pre_knockout_fill.as_ref().map(ShapePolySet::clone_drop_triangulation);
             caches.same_net_apron = job.same_net_apron.as_ref().map(ShapePolySet::clone_drop_triangulation);
             return job.fill.clone_drop_triangulation();
+        }
+        let shared_key = (!hatch && z.layers.seq().count() > 1)
+            .then(|| super::fill_cache::back_half_key(z.min_thickness, self.max_error, self.iterative_refill, z.fill_mode == ZoneFillMode::CopperThieving, &fill, &clearance_holes, &zone_clearances, &thermal_spokes, &thermal_pad_holes, &higher_priority_knockouts, smoothed_outline, max_extents))
+            .flatten();
+        let mut shared_lead = None;
+        if let Some(key) = shared_key {
+            let job = match self.state.shared_back_half.claim(key) {
+                super::fill_cache::SharedClaim::Cached(job) => Some(job),
+                super::fill_cache::SharedClaim::Lead(pending) => {
+                    shared_lead = Some(pending);
+                    None
+                }
+            };
+            if let Some(job) = job {
+                caches.pre_knockout_fill = job.pre_knockout_fill.as_ref().map(ShapePolySet::clone_drop_triangulation);
+                caches.same_net_apron = job.same_net_apron.as_ref().map(ShapePolySet::clone_drop_triangulation);
+                return job.fill.clone_drop_triangulation();
+            }
         }
         stages.next("spoke_test");
         if !thermal_spokes.is_empty() {
@@ -814,8 +836,18 @@ impl Filler<'_> {
         drop_sub_resolution_outlines(&mut fill, max_error);
         stages.next("final_fracture");
         fill.fracture(true);
-        if let Some(key) = memo_key {
-            super::memo::put_job(self.memo, key, &super::memo::JobResult { fill: fill.clone(), pre_knockout_fill: caches.pre_knockout_fill.clone(), same_net_apron: caches.same_net_apron.clone() }, started.elapsed());
+        if memo_key.is_some() || shared_lead.is_some() {
+            let job = super::memo::JobResult {
+                fill: fill.clone_drop_triangulation(),
+                pre_knockout_fill: caches.pre_knockout_fill.as_ref().map(ShapePolySet::clone_drop_triangulation),
+                same_net_apron: caches.same_net_apron.as_ref().map(ShapePolySet::clone_drop_triangulation),
+            };
+            if let Some(key) = memo_key {
+                super::memo::put_job(self.memo, key, &job, started.elapsed());
+            }
+            if let Some(pending) = shared_lead {
+                pending.finish(std::sync::Arc::new(job));
+            }
         }
         fill
     }

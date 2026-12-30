@@ -59,7 +59,7 @@ fn first_word(text: &str) -> &str {
 
 fn reads_only_quoted_names(expression: &str) -> bool {
     let parts: Vec<&str> = unquoted(expression).collect();
-    let alike = |a: &str, b: &str| a.split_once('.').zip(b.split_once('.')).is_some_and(|((_, a), (_, b))| a == b && ["Net", "NetClass"].contains(&a));
+    let alike = |a: &str, b: &str| a.split_once('.').zip(b.split_once('.')).is_some_and(|((_, a), (_, b))| a == b && ["Net", "NetName", "NetClass"].contains(&a));
     parts.iter().enumerate().all(|(index, part)| {
         let compares = part.match_indices("==").chain(part.match_indices("!=")).all(|(at, _)| {
             let (before, after) = (part[..at].trim_end(), part[at + 2..].trim_start());

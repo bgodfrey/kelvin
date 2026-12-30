@@ -187,16 +187,6 @@ struct Job {
     selection: [f32; 3],
 }
 
-#[cfg(windows)]
-fn quiet(command: &mut std::process::Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn quiet(_: &mut std::process::Command) {}
-
 pub fn fitted([view_x, view_y]: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
     let (width, height) = (f64::from(view_x.max(1)), f64::from(view_y.max(1)));
     let scale = (f64::from(frame.0) / width).min(f64::from(frame.1) / height);
@@ -254,7 +244,7 @@ fn shoot(job: Job, size: (u32, u32), shot: Shot, dir: &Path, stem: &str, watch: 
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
         .arg(folder.join(format!("{stem}.mp4")))
         .stdin(std::process::Stdio::null());
-    quiet(&mut ffmpeg);
+    kelvin_engine::command_line::without_a_window(&mut ffmpeg);
     turntable(&folder, stem, watch, ffmpeg, |frame| {
         if frame > 0 {
             camera.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);

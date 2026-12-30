@@ -1,5 +1,6 @@
 mod diff;
 mod fills;
+pub(crate) use fills::teardrops_possible;
 mod merge;
 mod outside;
 

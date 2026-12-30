@@ -14,6 +14,9 @@ pub fn run() -> ExitCode {
 }
 
 fn count(source: &str) -> usize {
+    if !BANNED.iter().any(|needle| source.contains(needle)) {
+        return 0;
+    }
     source
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))

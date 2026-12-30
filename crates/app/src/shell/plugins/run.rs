@@ -62,7 +62,7 @@ impl State {
         }
         let Some(plugin) = self.native.plugin(&panel.id).cloned() else { return };
         let params = self.plugin_values(panel);
-        let selection = self.selected_references();
+        let selection = self.panel_selection();
         let callable = self.native.callable();
         self.settle_tools();
         let external = self.opens_programs();
@@ -262,6 +262,14 @@ impl State {
                     let _ = reply.send(codemode::answer(&ran, preview, None, out).map(super::agent::text));
                 }
             },
+        }
+    }
+
+    pub(super) fn panel_selection(&self) -> Vec<String> {
+        if self.native.panel.as_ref().is_some_and(|panel| panel.id == "via-stitch") {
+            self.selected.iter().map(ToString::to_string).collect()
+        } else {
+            self.selected_references()
         }
     }
 

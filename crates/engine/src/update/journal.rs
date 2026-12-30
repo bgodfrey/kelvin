@@ -35,6 +35,10 @@ impl Work {
     pub fn refused(&self) -> PathBuf {
         self.0.join("refused.txt")
     }
+
+    pub fn stopped(&self) -> PathBuf {
+        self.0.join("stopped.txt")
+    }
 }
 
 pub(super) fn fresh_id() -> String {
@@ -175,7 +179,16 @@ pub(super) fn download_slot(work: &Work) -> Result<Option<Held>, String> {
     }
 }
 
+fn turn(lock_file: &Path) -> Option<Held> {
+    let mut path = lock_file.as_os_str().to_owned();
+    path.push(".turn");
+    let file = open(Path::new(&path)).ok()?;
+    file.lock().ok()?;
+    Some(Held(file))
+}
+
 pub(super) fn others_running(lock_file: &Path) -> bool {
+    let _turn = turn(lock_file);
     let Ok(file) = open(lock_file) else { return false };
     match file.try_lock() {
         Ok(()) => {
@@ -187,11 +200,20 @@ pub(super) fn others_running(lock_file: &Path) -> bool {
     }
 }
 
+pub(super) fn others_beside(own: &File, lock_file: &Path) -> bool {
+    let _turn = turn(lock_file);
+    let alone = own.unlock().and_then(|()| own.try_lock().map_err(std::io::Error::from)).and_then(|()| own.unlock()).is_ok();
+    own.lock_shared().is_err() || !alone
+}
+
 pub(super) fn wait_alone(lock_file: &Path, limit: Duration) -> Option<Held> {
     let file = open(lock_file).ok()?;
     let started = Instant::now();
     loop {
-        match file.try_lock() {
+        let turn = turn(lock_file);
+        let tried = file.try_lock();
+        drop(turn);
+        match tried {
             Ok(()) => return Some(Held(file)),
             Err(TryLockError::WouldBlock) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(100)),
             Err(_) => return None,
@@ -332,10 +354,21 @@ mod tests {
         let lock_file = parent.join(".Kelvin.app.lock");
         assert!(!others_running(&lock_file));
         let one = join(&lock_file, Duration::from_millis(100)).unwrap();
+        assert!(!others_beside(&one, &lock_file), "a copy does not take itself for another one");
         let two = join(&lock_file, Duration::from_millis(100)).unwrap();
         assert!(others_running(&lock_file));
+        assert!(others_beside(&one, &lock_file) && others_beside(&two, &lock_file), "asking does not give up the lock");
         assert!(wait_alone(&lock_file, Duration::from_millis(250)).is_none(), "the installer waits for every copy and gives up at its limit");
         drop(one);
+        let taken = std::thread::scope(|scope| {
+            let asking = scope.spawn(|| (0..2_000).for_each(|_| assert!(!others_beside(&two, &lock_file))));
+            let mut taken = 0;
+            while !asking.is_finished() {
+                taken += usize::from(wait_alone(&lock_file, Duration::ZERO).is_some());
+            }
+            taken
+        });
+        assert_eq!(taken, 0, "a waiting installer never gets the lock while a copy asks");
         assert!(others_running(&lock_file), "one copy is still running");
         drop(two);
         let alone = wait_alone(&lock_file, Duration::from_millis(250)).expect("nobody runs");

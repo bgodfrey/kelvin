@@ -71,41 +71,41 @@ impl Sheet {
     }
 
     fn spread(&mut self) {
-        let down = self.cells.len() / self.across;
-        for row in 0..down {
-            self.sweep(row, row.checked_sub(1));
+        let mut previous = None;
+        for row in self.cells.chunks_exact_mut(self.across) {
+            Self::sweep(row, previous, true);
+            previous = Some(&*row);
         }
-        for row in (0..down).rev() {
-            self.sweep(row, Some(row + 1).filter(|&next| next < down));
+        previous = None;
+        for row in self.cells.chunks_exact_mut(self.across).rev() {
+            Self::sweep(row, previous, false);
+            previous = Some(&*row);
         }
     }
 
-    fn sweep(&mut self, row: usize, from: Option<usize>) {
-        let across = self.across;
-        let (near, far) = match from {
-            None => (&mut self.cells[row * across..][..across], None),
-            Some(from) if from < row => {
-                let (before, after) = self.cells.split_at_mut(row * across);
-                (&mut after[..across], Some(&before[from * across..][..across]))
+    fn sweep(near: &mut [u32], previous: Option<&[u32]>, forward: bool) {
+        if let Some(far) = previous {
+            let across = near.len();
+            assert_eq!(across, far.len());
+            near[0] = near[0].min(far[0] + STEP);
+            if across > 1 {
+                let last = across - 1;
+                near[0] = near[0].min(far[1] + DIAGONAL);
+                near[last] = near[last].min(far[last] + STEP).min(far[last - 1] + DIAGONAL);
+                for x in 1..last {
+                    near[x] = near[x].min(far[x] + STEP).min(far[x - 1].min(far[x + 1]) + DIAGONAL);
+                }
             }
-            Some(from) => {
-                let (before, after) = self.cells.split_at_mut(from * across);
-                (&mut before[row * across..][..across], Some(&after[..across]))
-            }
+        }
+        let mut value = FAR;
+        let step = |cell: &mut u32| {
+            value = (*cell).min(value + STEP);
+            *cell = value;
         };
-        if let Some(far) = far {
-            for x in 0..across {
-                let straight = far[x] + STEP;
-                let left = if x > 0 { far[x - 1] + DIAGONAL } else { FAR };
-                let right = if x + 1 < across { far[x + 1] + DIAGONAL } else { FAR };
-                near[x] = near[x].min(straight).min(left).min(right);
-            }
-        }
-        for x in 1..across {
-            near[x] = near[x].min(near[x - 1] + STEP);
-        }
-        for x in (1..across).rev() {
-            near[x - 1] = near[x - 1].min(near[x] + STEP);
+        if forward {
+            near.iter_mut().for_each(step);
+        } else {
+            near.iter_mut().rev().for_each(step);
         }
     }
 }

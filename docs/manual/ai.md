@@ -93,7 +93,7 @@ The bar contains no model. It runs an agent program already installed on your co
 | Claude Code | `claude` | |
 | Codex | `codex` | Not offered on Windows yet. Kelvin starts Codex without your `config.toml`, so sign in with `codex login` or set your key in `agents.json` |
 | Droid | `droid` | |
-| OpenCode | `opencode` | Version 1.19 or a later 1.x. OpenCode 2 does not work yet. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
+| OpenCode | `opencode` | Version 1.19 or later, and OpenCode 2. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
 
 Kelvin searches your `PATH` and common install folders for these programs. Open the provider menu in the bar to see what Kelvin found, or choose **Rescan for agents** to search again.
 

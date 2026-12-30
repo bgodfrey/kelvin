@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
@@ -5,6 +6,7 @@ use crate::geom::V2;
 use super::super::CommandError;
 use super::super::pcb_route_auto::Checkpoints;
 use super::couples::{self, Couple};
+use super::judge::Baseline;
 use super::warm::Warm;
 use super::{EFFORT, Recipe, Request, Tried, attempt};
 
@@ -20,16 +22,25 @@ pub(super) struct Hunt<'a> {
     starts: &'a BTreeMap<i32, V2>,
     all: Vec<Couple>,
     wanted: BTreeMap<[i32; 2], usize>,
+    restore: bool,
     pub(super) kept: Vec<usize>,
     fewest: usize,
     spent: usize,
+    trapped: BTreeSet<i32>,
+    baseline: OnceCell<Baseline>,
 }
 
 impl<'a> Hunt<'a> {
-    pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>) -> Hunt<'a> {
+    pub(super) fn counts(all: &[Couple]) -> BTreeMap<[i32; 2], usize> {
         let mut wanted = BTreeMap::new();
         all.iter().for_each(|couple| *wanted.entry(couple.nets).or_default() += 1);
-        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0 }
+        wanted
+    }
+
+    pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>, requested: Option<BTreeMap<[i32; 2], usize>>) -> Hunt<'a> {
+        let restore = requested.is_some();
+        let wanted = requested.unwrap_or_else(|| Self::counts(&all));
+        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, restore, fewest: usize::MAX, spent: 0, trapped: BTreeSet::new(), baseline: OnceCell::new() }
     }
 
     pub(super) fn is_over(&self, checkpoints: &Checkpoints) -> bool {
@@ -48,15 +59,21 @@ impl<'a> Hunt<'a> {
 
     fn from(&mut self, recipe: Recipe, mut now: Vec<usize>, checkpoints: &mut Checkpoints) -> Result<(), CommandError> {
         let (mut warm, mut least, mut clean, mut puts) = (None, usize::MAX, None, 0);
+        let trapped = self.trapped.clone();
         while !self.request.job.cancelled() {
             let couples = self.laid(&now);
             let missing = self.missing(&now);
             let last = missing.is_empty() || puts == PUT_BACKS;
-            let tried = attempt(self.request, recipe, self.starts, &couples, warm.take(), last, checkpoints)?;
+            let tried = attempt(self.request, recipe, self.starts, &trapped, &couples, warm.take(), last, &self.baseline, checkpoints)?;
             self.spent += tried.effort;
+            self.trapped.extend(tried.trapped);
             let Tried { open, bad, state: Some((finished, state)), .. } = tried else { break };
             let bad: BTreeSet<usize> = bad.iter().map(|&couple| now[couple]).collect();
-            if open == Some(0) {
+            let recover = self.restore && bad.is_empty() && open.is_some();
+            if recover && puts > 0 && checkpoints.held_open() == Some(0) {
+                break;
+            }
+            if open == Some(0) || recover && !last && open.is_some_and(|n| n < 10) {
                 if last {
                     break;
                 }

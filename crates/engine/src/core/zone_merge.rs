@@ -13,18 +13,24 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
 }
 
 pub(super) fn fill_zones(commit: &mut Commit, progress: crate::progress_reporter::ProgressReporter) -> Result<(), CommandError> {
+    fill(commit, progress, None)
+}
+
+pub(super) fn fill(commit: &mut Commit, progress: crate::progress_reporter::ProgressReporter, subset: Option<&[u32]>) -> Result<(), CommandError> {
     let Some((path, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
     crate::pcb::zone_fill::set_fill_memo_enabled(true);
     let mut filled = (**board).clone();
     let rules = commit.design().rules_source();
-    let report = if commit.design().keep_nets_on_commit {
+    let report = if let Some(indices) = subset {
+        crate::pcb::zone_fill::fill_board_zones_subset_with_progress(&mut filled, path, commit.project_file().ok(), indices, &progress, rules.text, &rules.name)
+    } else if commit.design().keep_nets_on_commit {
         crate::pcb::zone_fill::fill_board_zones_without_teardrops_with_progress(&mut filled, path, commit.project_file().ok(), &progress, rules.text, &rules.name)
     } else {
         crate::pcb::zone_fill::fill_board_zones_with_progress(&mut filled, path, commit.project_file().ok(), &progress, rules.text, &rules.name)
     };
-    let zones = board.zones.iter().filter(|zone| !zone.is_rule_area).count();
+    let zones = subset.map_or_else(|| board.zones.iter().filter(|zone| !zone.is_rule_area).count(), |zones| zones.len());
     let refused: Vec<String> = report
         .refused
         .iter()

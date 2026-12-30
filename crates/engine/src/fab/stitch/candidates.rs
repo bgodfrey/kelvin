@@ -193,46 +193,66 @@ impl<'a> Obstacles<'a> {
         Obstacles { rules, board_area: closed.then(|| Area::new(outline)), pours, keepouts, copper, holes, avoided, clearances, accepted: Vec::new() }
     }
 
-    fn clearance(&self, other: i32) -> i32 {
+    pub(super) fn clearance(&self, other: i32) -> i32 {
         usize::try_from(other).ok().and_then(|net| self.clearances.get(net)).copied().unwrap_or(self.clearances[0])
     }
 
-    fn free(&self, point: V2) -> bool {
-        self.in_the_way(point).is_some_and(|nets| nets.is_empty())
+    fn wall(&self, point: V2) -> Option<&'static str> {
+        let Rules { design, diameter, .. } = self.rules;
+        let radius = diameter / 2;
+        if self.board_area.as_ref().is_some_and(|area| !area.holds(point, radius + design.copper_edge_clearance)) {
+            return Some("board edge clearance");
+        }
+        if self.keepouts.iter().any(|keepout| keepout.touches(point, radius)) {
+            return Some("via keepout");
+        }
+        let layers = self.pours.iter().filter(|(_, area)| area.holds(point, radius)).fold(Lset::EMPTY, |all, (layers, _)| all.or(*layers));
+        (layers.count() < 2).then_some("ground pour on fewer than two layers")
+    }
+
+    fn hole_gap(&self, point: V2, other: &Hole) -> bool {
+        between(point, other.center) >= f64::from(self.rules.drill / 2 + other.radius + self.rules.design.hole_to_hole_min)
+    }
+
+    fn kept_away(&self, point: V2) -> bool {
+        self.avoided.iter().any(|(copper, distance)| copper.touches(point, (self.rules.diameter / 2).saturating_add(*distance)))
+    }
+
+    fn too_near(&self, point: V2, shape: &Copper, other: i32) -> bool {
+        let Rules { design, net, diameter, drill, pad_gap, .. } = self.rules;
+        let radius = diameter / 2;
+        let needed = if other == net {
+            match shape {
+                Copper::Box(_) => radius + pad_gap,
+                Copper::Segment(segment, _) if segment.a == segment.b => radius + SAME_NET_VIA_GAP,
+                Copper::Segment(..) => return false,
+            }
+        } else {
+            (radius + self.clearance(other)).max(drill / 2 + design.hole_clearance)
+        };
+        shape.distance(point) < f64::from(needed)
+    }
+
+    pub(super) fn blocked(&self, point: V2) -> Option<String> {
+        if let Some(wall) = self.wall(point) {
+            return Some(wall.into());
+        }
+        if !self.holes.iter().all(|hole| self.hole_gap(point, hole)) {
+            return Some("drill clearance".into());
+        }
+        if self.kept_away(point) {
+            return Some("keep-away copper".into());
+        }
+        self.copper.iter().find(|(shape, other)| self.too_near(point, shape, *other)).map(|(_, other)| format!("copper clearance on {}", self.rules.board.net_name(*other)))
     }
 
     fn in_the_way(&self, point: V2) -> Option<BTreeSet<i32>> {
-        let Rules { design, net, diameter, drill, pad_gap, .. } = self.rules;
-        let radius = diameter / 2;
-        if self.board_area.as_ref().is_some_and(|area| !area.holds(point, radius + design.copper_edge_clearance)) {
+        if self.wall(point).is_some() || self.kept_away(point) {
             return None;
         }
-        if self.keepouts.iter().any(|keepout| keepout.touches(point, radius)) {
-            return None;
-        }
-        let layers = self.pours.iter().filter(|(_, area)| area.holds(point, radius)).fold(Lset::EMPTY, |all, (layers, _)| all.or(*layers));
-        if layers.count() < 2 {
-            return None;
-        }
-        let hole_gap = |other: &Hole| between(point, other.center) >= f64::from(drill / 2 + other.radius + design.hole_to_hole_min);
-        let mut nets = self.holes.iter().filter(|hole| !hole_gap(hole)).map(|hole| hole.movable).collect::<Option<BTreeSet<i32>>>()?;
-        if self.avoided.iter().any(|(copper, distance)| copper.touches(point, radius.saturating_add(*distance))) {
-            return None;
-        }
-        let clear = |shape: &Copper, other: &i32| {
-            let needed = if *other == net {
-                match shape {
-                    Copper::Box(_) => radius + pad_gap,
-                    Copper::Segment(segment, _) if segment.a == segment.b => radius + SAME_NET_VIA_GAP,
-                    Copper::Segment(..) => return true,
-                }
-            } else {
-                (radius + self.clearance(*other)).max(drill / 2 + design.hole_clearance)
-            };
-            shape.distance(point) >= f64::from(needed)
-        };
-        for (shape, other) in self.copper.iter().filter(|(shape, other)| !clear(shape, other)) {
-            if *other == net || matches!(shape, Copper::Box(_)) {
+        let mut nets = self.holes.iter().filter(|hole| !self.hole_gap(point, hole)).map(|hole| hole.movable).collect::<Option<BTreeSet<i32>>>()?;
+        for (shape, other) in self.copper.iter().filter(|(shape, other)| self.too_near(point, shape, *other)) {
+            if *other == self.rules.net || matches!(shape, Copper::Box(_)) {
                 return None;
             }
             nets.insert(*other);
@@ -249,12 +269,19 @@ impl<'a> Obstacles<'a> {
     }
 
     pub fn accept(&mut self, point: V2) -> bool {
+        self.reject(point).is_none()
+    }
+
+    pub fn reject(&mut self, point: V2) -> Option<String> {
         let apart = (self.rules.diameter + self.clearance(0)).max(self.rules.drill + self.rules.design.hole_to_hole_min);
-        let fits = self.accepted.iter().all(|other| between(point, *other) >= f64::from(apart)) && self.free(point);
-        if fits {
+        if self.accepted.iter().any(|other| between(point, *other) < f64::from(apart)) {
+            return Some("adjacent stitching via clearance".into());
+        }
+        let reason = self.blocked(point);
+        if reason.is_none() {
             self.accepted.push(point);
         }
-        fits
+        reason
     }
 }
 

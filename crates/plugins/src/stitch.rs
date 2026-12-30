@@ -17,6 +17,8 @@ pub(crate) struct PlanArgs {
     #[serde(default)]
     zone: Option<String>,
     #[serde(default)]
+    trace: Option<String>,
+    #[serde(default)]
     spacing: Option<i32>,
     #[serde(default)]
     offset: Option<i32>,
@@ -38,7 +40,11 @@ pub(crate) fn stitch_plan(engine: &Engine, args: PlanArgs) -> Result<Value, Fail
         None => {
             let names: Vec<String> = board.nets.iter().filter(|net| !net.is_empty()).cloned().collect();
             let name = args.net.as_deref().ok_or_else(|| Failure::choices("bad arguments", OP, "name the net of the vias", "pass net or zone", &names))?;
-            (net_code(board, name).map_err(refused)?, Along::Edge)
+            let along = match args.trace {
+                Some(trace) => Along::Trace(Kiid::parse(&trace).ok_or_else(|| Failure::new("bad arguments", OP, "invalid trace id", "select one trace"))?),
+                None => Along::Edge,
+            };
+            (net_code(board, name).map_err(refused)?, along)
         }
     };
     let size = match (args.diameter, args.drill) {
@@ -56,7 +62,8 @@ pub(crate) fn stitch_plan(engine: &Engine, args: PlanArgs) -> Result<Value, Fail
     let request = Request { net, along, spacing: args.spacing.unwrap_or(DEFAULT_SPACING), offset: args.offset, size, fill_gaps: false, keep_away: Vec::new(), signals: Vec::new() };
     let planned = plan(board, &setting, &request).map_err(refused)?;
     let places: Vec<Value> = planned.places.iter().map(|(at, fits)| json!([at.x, at.y, fits])).collect();
-    Ok(json!({ "places": places, "diameter": planned.diameter, "drill": planned.drill, "offset": planned.offset, "clearance": planned.clearance }))
+    let blocked: Vec<Value> = planned.blocked.iter().map(|(at, reason)| json!({"at": [at.x, at.y], "reason": reason})).collect();
+    Ok(json!({ "places": places, "blocked": blocked, "diameter": planned.diameter, "drill": planned.drill, "offset": planned.offset, "clearance": planned.clearance }))
 }
 
 pub(crate) fn pours(engine: &Engine, net: &str) -> Result<Value, Failure> {

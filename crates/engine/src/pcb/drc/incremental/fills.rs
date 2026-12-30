@@ -21,7 +21,7 @@ use super::{Changes, Source};
 
 pub(super) const MOST_REFILLED: usize = 4;
 
-pub(super) fn teardrops_possible(board: &Board, project: Option<&ProjectFile>) -> bool {
+pub(crate) fn teardrops_possible(board: &Board, project: Option<&ProjectFile>) -> bool {
     let design = BoardDesignSettings::load(project, board);
     design.teardrop_track.enabled
         || design.teardrop_t_junction.enabled

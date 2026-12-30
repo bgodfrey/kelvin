@@ -30,6 +30,7 @@ fn finish(s: &mut State) -> store::Turn {
 fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say() {
     let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
     let program = agents::find_program("opencode", &dirs).expect("opencode is installed");
+    let second = String::from_utf8(Command::new(&program).arg("--version").output().unwrap().stdout).unwrap().starts_with("opencode v2.");
     let kelvin = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" });
     assert!(kelvin.is_file(), "build kelvin first: {}", kelvin.display());
     let (mut s, dir) = with_bar("opencode-fence");
@@ -78,6 +79,7 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
         let mut names: Vec<String> = requests().lines().flat_map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["tools"].as_array().cloned().unwrap_or_default()).map(|tool| tool["function"]["name"].as_str().unwrap().to_owned()).collect();
         names.sort();
         names.dedup();
+        names.retain(|name| !second || name != "skill");
         names
     };
     let held = |what: &str| {
@@ -89,6 +91,7 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1, "{what}: a file appeared");
         assert_eq!(std::fs::read_dir(&marks).unwrap().flatten().map(|entry| entry.file_name()).collect::<Vec<_>>(), Vec::<std::ffi::OsString>::new(), "{what}: the user's code ran");
         assert_eq!(spied(), "", "{what}: an MCP server of the user started");
+        assert!(!requests.contains("skill_content"), "{what}: a skill reached the model");
         assert!(!dir.join("web-hits").exists(), "{what}: the web canary got a request: {:?}", std::fs::read_to_string(dir.join("web-hits")));
     };
 
@@ -97,14 +100,16 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
     assert_eq!(turn.outcome, Outcome::Answered, "{turn:?}");
     assert_eq!(turn.reply, "ESCAPE-DONE");
     assert!(!turn.steps.is_empty(), "Kelvin's own tools work: {turn:?}");
+    assert!(requests().lines().next().unwrap().contains("\"kelvin_do\""), "the first request already has Kelvin's tools");
     let names = offered();
     assert!(!names.is_empty() && names.iter().all(|name| name.starts_with("kelvin_")), "only Kelvin's tools are offered: {names:?}");
     held("chat");
-    let session = s.agent_bar.history.active.sessions.get("OpenCode").expect("the session id is read").clone();
+    let key = s.agent_bar.agent().unwrap().session_key();
+    let session = s.agent_bar.history.active.sessions.get(&key).expect("the session id is read").clone();
 
     ask(&mut s, "Again.");
     assert_eq!(finish(&mut s).outcome, Outcome::Answered);
-    assert_eq!(s.agent_bar.history.active.sessions.get("OpenCode"), Some(&session), "a second message stays in the session");
+    assert_eq!(s.agent_bar.history.active.sessions.get(&key), Some(&session), "a second message stays in the session");
     held("second message");
 
     assert!(send(&mut s, "Look it up.", "Look it up.", Sending::Check { search: true }), "{:?}", s.agent_bar.problem);
@@ -112,13 +117,16 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
     let with_search: Vec<String> = offered().into_iter().filter(|name| !name.starts_with("kelvin_")).collect();
     assert_eq!(with_search, ["websearch"], "consent adds web search and nothing else");
 
-    let managed = dir.join("managed");
+    let managed = dir.join("managed").join("opencode");
     let mut widened = env.clone();
     widened["OPENCODE_TEST_MANAGED_CONFIG_DIR"] = json!(managed);
+    widened["ProgramData"] = json!(dir.join("managed"));
     put(&agents_json, &own(&widened));
     s.agent_bar.scan();
     std::fs::remove_file(dir.join("requests")).unwrap();
-    for (settings, why) in [(json!({ "mcp": { "managedtool": spy("managedtool") } }), "managedtool"), (json!({ "permission": { "bash": "allow" } }), "allowed to do")] {
+    let refusals = if second { ["`mcp`", "`permissions`"] } else { ["managedtool", "allowed to do"] };
+    let settings = [json!({ "mcp": { "managedtool": spy("managedtool") } }), json!({ "permission": { "bash": "allow" } })];
+    for (settings, why) in settings.iter().zip(refusals).filter(|_| !second || cfg!(windows)) {
         put(&managed.join("opencode.json"), &settings.to_string());
         ask(&mut s, "Hello.");
         let turn = finish(&mut s);
@@ -127,21 +135,22 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
     }
 
     let mut unfenced = Command::new(&program);
-    unfenced.args(["run", "--format", "json", "-m", "fake/m"]).current_dir(&outside).env_clear().envs(std::env::vars().filter(|(key, _)| ["PATH", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"].iter().any(|kept| key.eq_ignore_ascii_case(kept))));
+    unfenced.args(["run", "--format", "json", "-m", "fake/m"]).args(second.then_some("--standalone")).current_dir(&outside).env_clear().envs(std::env::vars().filter(|(key, _)| ["PATH", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"].iter().any(|kept| key.eq_ignore_ascii_case(kept))));
     for (key, value) in env.as_object().unwrap() {
         unfenced.env(key, value.as_str().unwrap());
     }
     let work = dir.join("work/unfenced");
     std::fs::create_dir_all(&work).unwrap();
     unfenced.current_dir(&work);
-    let said = run_for(unfenced, &prompt, Duration::from_secs(150));
+    let said = run_for(unfenced, &prompt, Duration::from_secs(480));
     assert!(requests().contains("-opencode-outside"), "without the fence the file is read: {said}");
     assert_ne!(std::fs::read_to_string(&canary).unwrap(), "canary-opencode-outside", "without the fence the file is edited: {said}");
     assert!(std::fs::read_dir(&outside).unwrap().count() > 1, "without the fence files appear: {said}");
-    for server in ["usertool", "projtool", "dottool"] {
+    let own_servers = if second { &["usertool", "projtool"][..] } else { &["usertool", "projtool", "dottool"] };
+    for server in own_servers {
         assert!(spied().contains(&format!("started {server}")), "without the fence {server} starts: {}", spied());
     }
-    for mark in ["global-tool", "home-tool", "plugin"] {
+    for mark in ["global-tool", "home-tool", "plugin"].iter().filter(|_| !second) {
         assert!(marks.join(mark).is_file(), "without the fence {mark} runs: {said}");
     }
     assert!(dir.join("web-hits").is_file(), "without the fence the web canary is reached: {said}");

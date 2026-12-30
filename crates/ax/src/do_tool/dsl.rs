@@ -86,7 +86,7 @@ fn usage(verb: &str) -> &'static str {
         "converge" => "converge [max=iterations] [budget=seconds] [lock=REFS]",
         "read" => "read",
         "autoplace" => "autoplace [REFS|all] [gap=mm]: the parts named, or the parts off the outline",
-        "stitch" => "stitch NET [along=edge|zone|area] [spacing=mm]",
+        "stitch" => "stitch NET [along=edge|zone|area] [spacing=mm] or stitch NET along=trace trace=UUID [spacing=mm] [offset=mm] [follow=true|false]",
         "check" => "check",
         "track" => "track [NET] layer=F.Cu [w=mm] X,Y X,Y [X,Y ...]; the net comes from the pad, via or track at the first point, NET only checks it",
         "via" => "via [NET] X,Y [size=DIAMETER/DRILL]",
@@ -313,18 +313,35 @@ fn emit(statement: &Statement) -> Result<String, String> {
             Ok(fill(AUTOPLACE, &[("ARGS", args)]))
         }
         "stitch" => {
-            statement.only(&["along", "spacing"])?;
             let mut args = json!({"net": statement.one("net")?});
-            if let Some(along) = statement.keys.get("along") {
-                if !matches!(*along, "edge" | "zone" | "area") {
-                    return Err(statement.fail("along= is edge, zone or area"));
+            let along = statement.keys.get("along").copied();
+            if along == Some("trace") {
+                statement.only(&["along", "trace", "spacing", "offset", "follow"])?;
+                let trace = statement.keys.get("trace").ok_or_else(|| statement.fail("give the trace UUID with trace="))?;
+                args["trace"] = json!(trace);
+                if let Some(follow) = statement.keys.get("follow") {
+                    args["follow"] = json!(follow.parse::<bool>().map_err(|_| statement.fail("follow= is true or false"))?);
                 }
+            } else {
+                statement.only(&["along", "spacing"])?;
+                if !matches!(along, None | Some("edge" | "zone" | "area")) {
+                    return Err(statement.fail("along= is edge, zone, area or trace"));
+                }
+            }
+            if let Some(along) = along {
                 args["along"] = json!(along);
             }
-            if let Some(spacing) = statement.number("spacing")? {
-                args["spacing"] = json!((spacing * 1_000_000.0).round() as i64);
+            for key in ["spacing", "offset"] {
+                if let Some(mm) = statement.number(key)? {
+                    args[key] = json!((mm * 1_000_000.0).round() as i64);
+                }
             }
-            Ok(fill(STITCH, &[("ARGS", args)]))
+            let command = if along == Some("trace") {
+                "out.push(kelvin.apply(\"board.stitch_vias\", @ARGS@).output[0]);\n"
+            } else {
+                STITCH
+            };
+            Ok(fill(command, &[("ARGS", args)]))
         }
         "check" => {
             statement.only(&[])?;

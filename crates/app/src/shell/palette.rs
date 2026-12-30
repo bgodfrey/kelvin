@@ -22,7 +22,7 @@ mod mode;
 mod fab_report;
 
 use crate::shell::chrome::Cut;
-use kelvin_engine::core::{COMMANDS, CommandDef, find_command};
+use kelvin_engine::core::{COMMANDS, CommandDef};
 use rune::{Cursor, El, Icon, Key, Span, TextEdit, Tx, col, el, icon, rich, row, spacer, text, text_input};
 
 use super::classified::classified;
@@ -32,6 +32,7 @@ use super::{List, State, View, checks, chrome::caps, icons};
 use crate::dialogs::Dialog;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
+pub use form_apply::open_form;
 pub use enable::{disabled, reason_for_action};
 
 pub(super) const WIDTH: f32 = 600.0;
@@ -147,7 +148,7 @@ pub(super) fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runna
             meta: if size.is_some() { String::new() } else { b.group.to_owned() },
         }
     });
-    let commands = COMMANDS.iter().filter(|def| def.name != "board.inject_marker" && in_view(command_scope(def)) && Dialog::of_command(def.name).is_none()).map(|def: &'static CommandDef| Runnable {
+    let commands = COMMANDS.iter().filter(|def| def.name != "board.inject_marker" && in_view(command_scope(def)) && (def.name == "board.test_points" || Dialog::of_command(def.name).is_none())).map(|def: &'static CommandDef| Runnable {
         target: Target::Engine(def.name),
         label: def.title.to_owned(),
         name: Some(def.name),
@@ -710,17 +711,6 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
         }
         Target::Net(code) => go_to_net(s, code),
     }
-}
-
-pub fn open_form(s: &mut State, name: &str) {
-    s.palette.form_from_list = false;
-    if let Some(dialog) = Dialog::of_command(name) {
-        crate::dialogs::open(s, dialog);
-        return;
-    }
-    let Some(command) = find_command(name) else { return };
-    s.palette.form = Some(form::Form::new(s, command));
-    form::check(s);
 }
 
 fn footer(s: &State, selected: Option<&Hit>, c: &Colors) -> El {

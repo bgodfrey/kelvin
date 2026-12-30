@@ -175,8 +175,22 @@ fn pictures(prepared: &Prepared, judged: &Path, report: &Report, new: &[&Finding
     Ok(written)
 }
 
-fn cores() -> usize {
-    std::thread::available_parallelism().map_or(1, usize::from)
+pub(super) fn cores() -> usize {
+    let available = std::thread::available_parallelism().map_or(1, usize::from);
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn GetProcessAffinityMask(process: *mut c_void, mask: *mut usize, system: *mut usize) -> i32;
+        }
+        let (mut mask, mut system) = (0, 0);
+        if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut mask, &mut system) } != 0 && mask != 0 {
+            return available.min(mask.count_ones() as usize);
+        }
+    }
+    available
 }
 
 impl Trial {

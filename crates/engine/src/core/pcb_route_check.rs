@@ -6,7 +6,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use crate::pcb::connectivity::items::ZoneLayer;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::layer::PcbLayerId;
@@ -36,6 +36,26 @@ impl Joins {
             }
         }
         Self { data, cluster }
+    }
+
+    pub(super) fn loose_ends(&self, board: &Board, movable: impl Fn(&Kiid) -> bool) -> HashSet<Kiid> {
+        let mut candidates: Vec<_> = board.tracks.iter().enumerate().filter(|(_, item)| movable(&item.uuid()))
+            .map(|(index, item)| (ItemRef::Track(index as u32), item.uuid())).collect();
+        let mut removed = HashSet::new();
+        loop {
+            let before = candidates.len();
+            candidates.retain(|&(at, id)| {
+                let deleted = |item| removed.contains(&board.item_uuid(item));
+                if self.data.test_track_endpoint_dangling_without(board, at, true, &deleted).is_none() {
+                    return true;
+                }
+                removed.insert(id);
+                false
+            });
+            if candidates.len() == before {
+                return removed;
+            }
+        }
     }
 
     pub(super) fn joined(&self, a: ItemRef, b: ItemRef) -> bool {
@@ -90,8 +110,12 @@ impl Joins {
         items.filter_map(|(item, &group)| Some((group, item.board_layer(), item.zone.as_deref()?)))
     }
 
+    pub(super) fn unconnected_edges(&self) -> Vec<UnconnectedEdge> {
+        self.data.unconnected_edges()
+    }
+
     pub(super) fn unconnected_nets(&self) -> impl Iterator<Item = i32> {
-        self.data.unconnected_edges().into_iter().map(|edge| edge.net)
+        self.unconnected_edges().into_iter().map(|edge| edge.net)
     }
 }
 
@@ -134,7 +158,7 @@ fn dangling(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry
         .collect()
 }
 
-fn prune(log: &mut [Entry], dangling: &HashSet<Kiid>) -> usize {
+pub(super) fn prune(log: &mut [Entry], dangling: &HashSet<Kiid>) -> usize {
     let needed: HashSet<Kiid> = log.iter().flat_map(|entry| &entry.changes).filter_map(replaced).collect();
     let mut removed = 0;
     for entry in log.iter_mut() {

@@ -1,0 +1,29 @@
+name: Release check on three desktops
+
+# Uses the packages of a release or a draft on a real Windows, macOS and Linux desktop. Read the screenshots before you write
+# a row in docs/release/<version>-tested.tsv.
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {description: "Release or draft to check, such as v0.3.1", required: true}
+      previous: {description: "Release to update from, such as v0.3.0", required: true}
+      checks: {description: "JSON list of opens, update, bots, new", default: '["opens","update","bots","new"]'}
+      systems: {description: "JSON list of runners", default: '["windows-2022","macos-15","ubuntu-24.04"]'}
+permissions:
+  contents: write
+jobs:
+  desktop:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy: {fail-fast: false, matrix: {os: "${{ fromJSON(inputs.systems) }}", check: "${{ fromJSON(inputs.checks) }}"}}
+    defaults: {run: {shell: bash}}
+    env: {CHECK: "${{ matrix.check }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: bash tools/release/desktop_check.sh "${{ inputs.tag }}" "${{ inputs.previous }}"
+        env: {GH_TOKEN: "${{ github.token }}"}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "shots-${{ matrix.os }}-${{ matrix.check }}", path: shots, retention-days: 14}

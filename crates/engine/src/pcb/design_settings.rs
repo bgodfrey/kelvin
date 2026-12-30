@@ -264,8 +264,10 @@ impl BoardDesignSettings {
             if let Some(value) = severities.get(DrcCode::FootprintScaledWithPads.settings_key()) {
                 self.drc_severities.insert(DrcCode::FootprintScaledWithPads, severity_from_string(value));
             }
-            if let Some(value) = severities.get(DrcCode::CopperOutsideBoard.settings_key()) {
-                self.drc_severities.insert(DrcCode::CopperOutsideBoard, severity_from_string(value));
+            for code in [DrcCode::CopperOutsideBoard, DrcCode::NetChainStubLength, DrcCode::NetChainReturnPath] {
+                if let Some(value) = severities.get(code.settings_key()) {
+                    self.drc_severities.insert(code, severity_from_string(value));
+                }
             }
         }
         self.read_teardrop_settings(json);

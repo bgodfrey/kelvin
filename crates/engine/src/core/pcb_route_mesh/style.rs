@@ -6,37 +6,44 @@ use crate::pcb::units::mm_to_iu;
 use crate::project::project_file::ProjectFile;
 
 use super::super::pcb_route_auto::Plan;
-use super::super::pcb_route_spec::Spec;
+use super::super::pcb_route_spec::{NOWHERE, Spec};
 
 #[derive(Clone, PartialEq, Debug)]
 pub(super) struct Style {
     pub(super) class: String,
+    pub(super) unit: i32,
     pub(super) width: Vec<i32>,
     pub(super) neck: Vec<i32>,
-    pub(super) clearance: Vec<i32>,
+    clearance: Vec<i32>,
     pub(super) via: (i32, i32),
     pub(super) small: (i32, i32),
+    pub(super) local: Vec<bool>,
 }
 
 impl Style {
-    pub(super) fn of(plan: &Plan, spec: &mut Spec, layers: &[PcbLayerId], net: i32, at: V2, narrowest: &[i32], presets: &[(i32, i32)]) -> Style {
+    pub(super) fn of(plan: &Plan, spec: &mut Spec, layers: &[PcbLayerId], net: i32, at: V2, narrowest: &[i32], presets: &[(i32, i32)], sites: &[V2]) -> Style {
         let intent = plan.net_intent(net);
         let sizes: Vec<_> = layers.iter().map(|&layer| spec.sizes(net, layer, at)).collect();
         let width: Vec<i32> = sizes.iter().zip(narrowest).map(|(sizes, &least)| intent.map_or(sizes.width, |intent| intent.width(sizes.width)).max(least)).collect();
         let least = intent.and_then(|intent| intent.min_width_nm).unwrap_or(0);
-        let via = (sizes[0].via_diameter, sizes[0].via_drill);
+        let plain = if sites.is_empty() { sizes[0] } else { spec.sizes(net, layers[0], NOWHERE) };
+        let via = (plain.via_diameter, plain.via_drill);
+        let areas: Vec<_> = sites.iter().map(|&point| {
+            let sizes = spec.sizes(net, layers[0], point);
+            (sizes.via_diameter, sizes.via_drill)
+        }).collect();
+        let small = presets.iter().chain(&areas).copied().filter(|&(size, drill)| size < via.0 && drill <= via.1).min().unwrap_or(via);
+        let local = if small == via || presets.contains(&small) { Vec::new() } else { areas.iter().map(|&size| size == small).collect() };
         Style {
             class: spec.class_name(net),
+            unit: width.iter().zip(&sizes).map(|(width, size)| width + size.clearance).min().unwrap_or(0),
             neck: width.iter().zip(narrowest).map(|(&width, &rule)| least.max(width / 2).max(rule).min(width)).collect(),
             width,
-            clearance: sizes.iter().map(|sizes| sizes.clearance).collect(),
-            small: presets.iter().copied().filter(|&(size, drill)| size < via.0 && drill <= via.1).min().unwrap_or(via),
+            clearance: sizes.iter().zip(layers).map(|(size, &layer)| size.clearance.max(spec.sizes(net, layer, NOWHERE).clearance)).collect(),
+            small,
+            local,
             via,
         }
-    }
-
-    pub(super) fn unit(&self) -> i32 {
-        self.width.iter().zip(&self.clearance).map(|(width, clearance)| width + clearance).min().unwrap_or(0)
     }
 
     pub(super) fn width_at(&self, layer: usize, thin: bool) -> i32 {
@@ -49,6 +56,16 @@ impl Style {
 
     pub(super) fn necks(&self) -> bool {
         self.neck != self.width
+    }
+
+    pub(super) fn escape(&mut self, pad: i32, minima: &[i32], smallest: (i32, i32)) {
+        for (neck, &minimum) in self.neck.iter_mut().zip(minima) {
+            *neck = (*neck).min(pad.max(minimum));
+        }
+        if smallest.0 < self.small.0 && smallest.0 > smallest.1 && smallest.1 > 0 && smallest.1 <= self.small.1 {
+            self.small = smallest;
+            self.local.clear();
+        }
     }
 
     pub(super) fn grade(&self, thin: bool) -> Grade {
@@ -93,11 +110,18 @@ pub(super) struct Gaps {
     pub(super) hole_to_hole: i32,
 }
 
-pub(super) fn preset_vias(board: &Board, project: Option<&ProjectFile>) -> Vec<(i32, i32)> {
+pub(super) struct ViaSizes {
+    pub(super) presets: Vec<(i32, i32)>,
+    pub(super) minimum: (i32, i32),
+}
+
+pub(super) fn via_sizes(board: &Board, project: Option<&ProjectFile>) -> ViaSizes {
     let design = BoardDesignSettings::load(project, board);
     let lists = project.map(|file| file.board_design_settings()).unwrap_or_default();
     let sizes = lists.via_dimensions.iter().map(|size| (mm_to_iu(size.diameter), mm_to_iu(size.drill)));
-    sizes.filter(|&(size, drill)| size >= design.vias_min_size && drill >= design.min_through_drill.max(1) && size - drill >= 2 * design.vias_min_annular_width).collect()
+    let presets = sizes.filter(|&(size, drill)| size >= design.vias_min_size && drill >= design.min_through_drill.max(1) && size - drill >= 2 * design.vias_min_annular_width).collect();
+    let drill = design.min_through_drill;
+    ViaSizes { presets, minimum: (design.vias_min_size.max(drill + 2 * design.vias_min_annular_width), drill) }
 }
 
 impl Gaps {

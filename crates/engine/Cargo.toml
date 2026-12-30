@@ -32,6 +32,7 @@ native-tls = "0.2"
 getrandom.workspace = true
 rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 libloading = "0.8"
+libm = "0.2.16"
 image = { workspace = true, features = ["png", "jpeg", "gif", "bmp"] }
 png.workspace = true
 mozjpeg = { version = "0.10", default-features = false }

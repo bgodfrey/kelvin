@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs the test programs of one cargo selection and lists the slowest tests.
 
-Usage: test-times.py [--top N] [--out FILE] <cargo test selection, for example -p kelvin-engine --lib>
+Usage: test-times.py [--top N] [--out FILE] <Cargo selection> [-- <libtest arguments>]
+Example: test-times.py -p kelvin-engine --test fixtures -- text_eval_datetime
 Builds with `cargo test --no-run`, runs every test program that cargo reports (never another binary) with
 libtest's per-test timer (an unstable libtest option, switched on with RUSTC_BOOTSTRAP=1 for the run only),
 prints wall and CPU seconds of each program, the slowest tests and the time per module.
@@ -67,6 +68,10 @@ def main():
         else:
             out = args[1]
         args = args[2:]
+    test_args = []
+    if "--" in args:
+        split = args.index("--")
+        args, test_args = args[:split], args[split + 1:]
     if not args:
         sys.exit(__doc__)
     rows = []
@@ -75,10 +80,13 @@ def main():
             package = tomllib.load(handle)["package"]["name"]
         env = dict(cargo_env(cwd), RUSTC_BOOTSTRAP="1", CARGO_MANIFEST_DIR=cwd, CARGO_PKG_NAME=package)
         started = time.monotonic()
-        run = subprocess.run([sys.executable, os.path.join(HERE, "cpu-time.py"), "--label", name, "--", exe, "-Z", "unstable-options", "--report-time"], cwd=cwd, env=env, capture_output=True, text=True, errors="replace")
+        run = subprocess.run([sys.executable, os.path.join(HERE, "cpu-time.py"), "--label", name, "--", exe, "-Z", "unstable-options", "--report-time", *test_args], cwd=cwd, env=env, capture_output=True, text=True, errors="replace")
         wall = time.monotonic() - started
         cpu = re.findall(r'"cpu_s": ([\d.]+)', run.stderr)
         summary = [line for line in run.stdout.splitlines() if line.startswith("test result")]
+        if run.returncode and not summary:
+            sys.stderr.write(run.stderr)
+            sys.exit(run.returncode)
         print(f"{name}: wall {wall:.1f} s, cpu {cpu[-1] if cpu else '?'} s, {summary[-1] if summary else 'no result line'}")
         if out:
             with open(out, "a", encoding="utf-8") as handle:

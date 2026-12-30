@@ -197,7 +197,7 @@ pub(super) fn install(install: &Install, work: &Work, running: &str, ready: &Rea
     }
 }
 
-fn start(install: &Install, running: &str, arguments: &[String]) -> Result<(), Failure> {
+pub(super) fn start(install: &Install, running: &str, arguments: &[String]) -> Result<(), Failure> {
     let directory = std::env::current_dir().ok().filter(|directory| directory.is_dir());
     let launcher = layout::gui_launcher(&install.root);
     swap::spawn_detached(&launcher, arguments, directory.as_deref().or(Some(&install.root)), Some((AFTER_VARIABLE, running)))
@@ -210,7 +210,7 @@ pub(super) fn confirm(install: &Install, running: &str) -> bool {
 }
 
 fn confirm_for(install: &Install, running: &str, launched: Option<&str>) -> bool {
-    if launched == Some(running) {
+    if launched == Some(running) || layout::standing(&install.state, running) == Standing::Pending {
         match layout::confirm(&install.state, running) {
             Ok(()) => return true,
             Err(error) => swap::note(&Work(install.state.clone()).log(), &format!("the new version could not record that it opened: {}", named(&install.state, error))),

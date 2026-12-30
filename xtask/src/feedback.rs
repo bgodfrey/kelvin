@@ -26,6 +26,9 @@ pub fn run() -> ExitCode {
 }
 
 fn counted(source: &str) -> usize {
+    if !NEEDLES.iter().any(|needle| source.contains(needle)) {
+        return 0;
+    }
     let mut total = 0;
     let mut lines = source.lines().peekable();
     while let Some(line) = lines.next() {

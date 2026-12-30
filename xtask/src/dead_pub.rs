@@ -1,14 +1,14 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::source_tree::{report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, report};
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = listed_keys(&root);
-    let problems = evaluate(&files, &entries);
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = listed_keys(&tree.root);
+    let problems = evaluate(files, &entries);
     report("dead-pub", &problems, "; two items with one name hide each other")
 }
 
@@ -26,23 +26,18 @@ fn listed_keys(root: &Path) -> Vec<(String, Option<usize>)> {
 }
 
 fn evaluate(files: &[(String, String)], entries: &[(String, Option<usize>)]) -> Vec<String> {
-    let mut words: HashMap<String, usize> = HashMap::new();
-    let mut stripped: Vec<(&String, String)> = Vec::new();
-    for (path, source) in files {
-        if is_test_file(path) {
-            continue;
+    let stripped: Vec<_> = files.iter().filter(|(path, _)| !is_test_file(path)).map(|(path, source)| (path, without_test_code(source))).collect();
+    let mut words: HashMap<&str, usize> = HashMap::new();
+    for (_, text) in &stripped {
+        for word in split_words(text) {
+            *words.entry(word).or_default() += 1;
         }
-        let kept = without_test_code(source);
-        for word in split_words(&kept) {
-            *words.entry(word.to_string()).or_default() += 1;
-        }
-        stripped.push((path, kept));
     }
     let mut faults: Vec<String> = Vec::new();
     for (path, text) in &stripped {
         for (name, definition_line) in pub_items(text) {
             let on_definition = split_words(definition_line).filter(|word| *word == name).count();
-            let uses = words.get(&name).copied().unwrap_or(0).saturating_sub(on_definition);
+            let uses = words.get(name.as_str()).copied().unwrap_or(0).saturating_sub(on_definition);
             if uses == 0 {
                 faults.push(format!("{path}::{name}"));
             }
@@ -100,7 +95,10 @@ fn split_words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| !word.is_empty())
 }
 
-fn without_test_code(source: &str) -> String {
+fn without_test_code(source: &str) -> Cow<'_, str> {
+    if !source.contains("#[cfg(") {
+        return Cow::Borrowed(source);
+    }
     let lines: Vec<&str> = source.lines().collect();
     let mut kept: Vec<&str> = Vec::new();
     let mut index = 0;
@@ -134,7 +132,7 @@ fn without_test_code(source: &str) -> String {
         kept.push(lines[index]);
         index += 1;
     }
-    kept.join("\n")
+    Cow::Owned(kept.join("\n"))
 }
 
 fn is_test_attr(line: &str) -> bool {

@@ -141,6 +141,9 @@ pub fn start(updates: &mut Updates, waker: Waker) {
 
 fn news(dir: &Path) -> Option<(String, String)> {
     let running = update_check::running();
+    if let Some((version, reason)) = update::stopped().filter(|(version, _)| update_check::is_later(version, &running)) {
+        return Some(("Kelvin did not update".to_owned(), format!("Kelvin {version} was not installed: {reason}. This copy stays on version {running}.")));
+    }
     let (version, reason) = update::refusals().into_iter().last()?;
     let told = read(dir).pointer("/update/told").and_then(Value::as_str).map(str::to_owned);
     if told.as_deref() == Some(version.as_str()) || !update_check::is_later(&version, &running) {
@@ -412,6 +415,10 @@ fn download_now(s: &mut State) {
 }
 
 fn restart_now(s: &mut State) {
+    if update::open_elsewhere() {
+        s.say(Kind::Refusal { near: None }, "Kelvin cannot update yet", "Another Kelvin window is open or a kelvin command is running. Close it, then choose Restart now again. If you see no other window, end agent sessions that started before the last update.".to_owned());
+        return;
+    }
     s.updates.card = false;
     crate::shell::leaving::restart(s);
 }
@@ -444,8 +451,12 @@ pub fn plan(s: &mut State, accepted: Option<Ready>) -> Option<(Ready, Option<Vec
 
 pub fn finish(plan: Option<(Ready, Option<Vec<String>>)>) {
     let Some((ready, relaunch)) = plan else { return };
-    if let Err(error) = install(&ready, relaunch) {
-        eprintln!("kelvin: the update could not be installed: {error}");
+    let Err(error) = install(&ready, relaunch.clone()) else { return };
+    eprintln!("kelvin: the update could not be installed: {error}");
+    if let Some(arguments) = relaunch
+        && let Err(error) = update::open_again(&ready.version, &error.to_string(), &arguments)
+    {
+        eprintln!("kelvin: Kelvin did not open again: {error}");
     }
 }
 

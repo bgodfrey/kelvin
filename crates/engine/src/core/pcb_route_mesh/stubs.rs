@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
+use rustc_hash::FxHashSet;
+
 use crate::geom::V2;
 use crate::geom::seg::Seg;
+use crate::geom::shape::ShapeRef;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::pad::Pad;
 use crate::router::pns_kicad_iface::net_handle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
@@ -12,10 +16,13 @@ use super::super::job::Job;
 use super::super::pcb_route_auto::{PAD_ERROR, layers_of};
 use super::couples::Tip;
 use super::halo::Piece;
-use super::lattice::Lattice;
+use super::lattice::{DX, DY, Lattice};
 use super::search::STEP;
 use super::style::Style;
 use super::walls::{OPEN, SHUT, Walls};
+
+mod repair;
+mod spare;
 
 const BEYOND: i32 = 3_000_000;
 const LONGER: usize = 6;
@@ -34,6 +41,17 @@ pub(super) struct Stub {
 }
 
 impl Stub {
+    fn prepend(&mut self, lattice: &Lattice, ray: &Ray) {
+        let length = (self.points[0] - ray.from).euclidean_norm();
+        self.points.insert(0, ray.from);
+        self.cost += (i64::from(length) * i64::from(STEP) / i64::from(lattice.pitch)) as u32;
+        self.beside.extend((0..length / lattice.pitch).map(|step| ray.beside(lattice, ray.at(f64::from(step * lattice.pitch)))));
+    }
+
+    fn clears(&self, shape: ShapeRef<'_>, reach: i32) -> bool {
+        self.points.windows(2).all(|ends| !shape.collide_seg(&Seg::new(ends[0], ends[1]), reach, None, None))
+    }
+
     pub(super) fn tip(&self) -> Option<V2> {
         matches!(self.item, ItemRef::Track(_)).then_some(self.points[0])
     }
@@ -48,6 +66,7 @@ pub(super) struct Surveyor<'a> {
     pub(super) lattice: &'a Lattice,
     pub(super) board: &'a Board,
     pub(super) tips: BTreeMap<i32, Vec<Tip>>,
+    pub(super) spares: Vec<Vec<&'a Pad>>,
     pub(super) job: &'a Job,
 }
 
@@ -67,27 +86,125 @@ impl Surveyor<'_> {
             for (index, pad) in part.pads.iter().enumerate().filter(|(_, pad)| pad.net == net && pad.hit_test(pad.pos, 0, PAD_ERROR)) {
                 let item = ItemRef::Pad { footprint: footprint as u32, pad: index as u32 };
                 let turn = pad.padstack.orientation.as_radians();
-                let (sin, cos) = turn.sin_cos();
+                let (sin, cos) = libm::sincos(turn);
                 let length = pad.bounding_radius(PAD_ERROR) + BEYOND;
                 for layer in layers_of(board, item).into_iter().filter_map(|layer| self.lattice.layer_index(layer)) {
                     if self.job.cancelled() {
                         return stubs;
                     }
                     let rays = [(cos, -sin), (-cos, sin), (sin, cos), (-sin, -cos)].map(|toward| Ray { net, from: pad.pos, item, layer, toward });
+                    let before = stubs.len();
                     self.fan(tool, &rays, length, style, walls, &mut stubs);
+                    if stubs.len() == before && (sin.abs() < 1e-9 || cos.abs() < 1e-9) {
+                        self.slots(tool, &rays, length, style, walls, &mut stubs);
+                    }
+                    if !self.spares[footprint].is_empty() {
+                        let (sin, cos) = libm::sincos(turn + FRAC_PI_4);
+                        let diagonal = [(cos, -sin), (-cos, sin), (sin, cos), (-sin, -cos)].map(|toward| Ray { toward, ..rays[0] });
+                        self.fan(tool, &diagonal, length, style, walls, &mut stubs);
+                        self.through_spares(tool, &rays[0], style, walls, &mut stubs);
+                    }
                 }
             }
         }
         for tip in self.tips.get(&net).into_iter().flatten() {
             let Some(layer) = self.lattice.layer_index(tip.layer) else { continue };
-            let ahead = f64::from(tip.at.y - tip.back.y).atan2(f64::from(tip.at.x - tip.back.x));
+            let ahead = libm::atan2(f64::from(tip.at.y - tip.back.y), f64::from(tip.at.x - tip.back.x));
             let rays = TIP_TURNS.map(|turn| {
-                let (sin, cos) = (ahead + turn).sin_cos();
+                let (sin, cos) = libm::sincos(ahead + turn);
                 Ray { net, from: tip.at, item: tip.item, layer, toward: (cos, sin) }
             });
             self.fan(tool, &rays, TIP_REACH, style, walls, &mut stubs);
         }
         stubs
+    }
+
+    fn grid_exit(&self, ray: &Ray, length: i32, walls: &Walls) -> bool {
+        let lattice = self.lattice;
+        let start = lattice.nearest(ray.from);
+        let mut pending = vec![start];
+        let mut seen = FxHashSet::default();
+        seen.insert(start);
+        while let Some((x, y)) = pending.pop() {
+            if !walls.shuts_via(ray.net, lattice.spot(x, y)) || (lattice.place(x, y) - ray.from).euclidean_norm() >= length {
+                return true;
+            }
+            for (dx, dy) in DX.into_iter().zip(DY) {
+                let (x, y) = (x + dx, y + dy);
+                if lattice.holds(x, y) && !walls.shuts_track(ray.net, lattice.node(ray.layer, x, y) as usize) && seen.insert((x, y)) {
+                    pending.push((x, y));
+                }
+            }
+        }
+        false
+    }
+
+    fn slots(&self, tool: &mut RouterTool, rays: &[Ray], length: i32, style: &Style, walls: &Walls, stubs: &mut Vec<Stub>) {
+        let lattice = self.lattice;
+        let Ray { net, layer, from, .. } = rays[0];
+        let owner = u16::try_from(net).unwrap_or(SHUT);
+        let free = |node: u32| [OPEN, owner].contains(&walls.narrowest()[node as usize]);
+        let thin = style.neck[layer] < style.width[layer];
+        let probe = FieldProbe::Track { layer: lattice.layers[layer], width: style.neck[layer] };
+        let mut edges = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length, &mut |shape, reach, _, _| {
+            let bounds = shape.bbox(reach);
+            for (ray, edges) in rays.iter().zip(&mut edges) {
+                let (near, far, low, high, across) = if ray.toward.0.abs() > 0.5 {
+                    (bounds.left() - from.x, bounds.right() - from.x, bounds.top(), bounds.bottom(), from.y)
+                } else {
+                    (bounds.top() - from.y, bounds.bottom() - from.y, bounds.left(), bounds.right(), from.x)
+                };
+                let (near, far) = if ray.toward.0 + ray.toward.1 > 0.0 { (near, far) } else { (-far, -near) };
+                if near > 0 && low <= across && across <= high {
+                    edges.push((near, true));
+                }
+                if far > 0 && far < length {
+                    edges.push((far, false));
+                }
+            }
+        });
+        for (ray, edges) in rays.iter().zip(edges) {
+            let Some(stop) = edges.iter().filter_map(|&(d, front)| front.then_some(d)).min() else { continue };
+            let Some(back) = edges.iter().filter_map(|&(d, front)| (!front && d <= stop).then_some(d)).max() else { continue };
+            if stop - back >= lattice.pitch {
+                continue;
+            }
+            let distance = (stop + back) / 2;
+            let corner = ray.at(f64::from(distance));
+            let (x, y) = ray.toward;
+            for toward in [(y, -x), (-y, x)] {
+                let turn = Ray { from: corner, toward, ..*ray };
+                let mut candidates = Vec::new();
+                let mut blocked = false;
+                for step in 1..=(length - distance) / lattice.pitch {
+                    let along = f64::from(step * lattice.pitch);
+                    let nodes = turn.beside(lattice, turn.at(along));
+                    if !nodes.into_iter().any(free) {
+                        blocked = true;
+                    } else if blocked {
+                        for node in nodes.into_iter().filter(|&node| free(node)) {
+                            let mut stub = turn.stub(lattice, along, thin, node);
+                            stub.prepend(lattice, ray);
+                            candidates.push(stub);
+                        }
+                        if candidates.len() >= LONGER * 2 {
+                            break;
+                        }
+                    }
+                }
+                if candidates.is_empty() {
+                    continue;
+                }
+                tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length + lattice.pitch * 2, &mut |shape, reach, _, _| {
+                    candidates.retain(|stub| stub.clears(shape, reach));
+                });
+                if !candidates.is_empty() && self.grid_exit(ray, length, walls) {
+                    return;
+                }
+                stubs.extend(candidates.into_iter().take(LONGER));
+            }
+        }
     }
 
     fn fan(&self, tool: &mut RouterTool, rays: &[Ray], length: i32, style: &Style, walls: &Walls, stubs: &mut Vec<Stub>) {

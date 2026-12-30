@@ -14,7 +14,7 @@ use super::form_table::{self, TableDraft};
 use super::{form_apply, form_export};
 pub use super::form_job::*;
 pub use super::form_report::Details;
-use super::form_report::with_report;
+use super::form_report::{about_text, with_report};
 use super::super::model::{Units, field_angle, field_length};
 pub(crate) use super::super::model::{delay_ps, length_nm};
 use super::super::origin::OriginTransforms;
@@ -857,7 +857,7 @@ pub fn check(s: &mut State) {
     }
     form.changed = None;
     form.effect = true;
-    let untried = form.dialog.is_some_and(|dialog| dialog.command == "clipboard.paste" || kelvin_engine::core::find_query(dialog.command).is_some());
+    let untried = form.dialog.is_some_and(|dialog| matches!(dialog.command, "clipboard.paste" | "board.test_points") || kelvin_engine::core::find_query(dialog.command).is_some());
     if untried || form_apply::searches_long(form.name) || form.creating.as_ref().is_some_and(|creating| creating.command.starts_with("route.") || creating.command == "board.place_tuning_pattern") {
         form.outcome = Outcome::Preview(Diff::default());
         return;
@@ -866,6 +866,9 @@ pub fn check(s: &mut State) {
     calls.extend(crate::dialogs::pcb::zone_manager::renames(form));
     form.outcome = match engine.preview_batch_output(&calls) {
         Ok((diff, output, writes_files)) => {
+            if form.name == "pin.swap_functions" {
+                form.summary = output.first().and_then(|value| value["firmware"].as_str()).map(str::to_owned);
+            }
             form.changed = output.first().and_then(|answer| answer["changed"].as_u64()).map(|n| n as usize);
             form.effect = writes_files || !diff.is_empty() || form.changed.is_some_and(|n| n > 0) || form.dialog.is_none();
             Outcome::Preview(diff)
@@ -1452,14 +1455,6 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, c: &Colors, window: [f
             .on_press(crate::dialogs::sch::assign_netclass::setup));
     }
     fields
-}
-
-pub(crate) fn about_text(form: &Form) -> String {
-    if form.name == "board.add_microwave_polygon" {
-        return "Choose a shape file. Its X and Y scales set the polygon size.".into();
-    }
-    let unit = form.units.short_name();
-    form.description.replace("in nanometres", &format!("in {unit}")).replace("nanometres", unit)
 }
 
 pub fn view(s: &State, form: &Form, window: [f32; 2], top: Option<f32>) -> El {

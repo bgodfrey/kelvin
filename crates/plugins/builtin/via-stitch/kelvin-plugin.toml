@@ -1,12 +1,12 @@
 id = "via-stitch"
 name = "Via Stitching"
 version = "1.0.0"
-description = "Rows of stitching vias inside the board edge, or inside each copper zone of a net to shield it. A via stays only where the full DRC finds nothing new."
+description = "Place vias along the board edge, around zones or on both sides of a selected trace. Trace fences follow edits. A via stays only where the full DRC finds nothing new."
 runtime = "js"
 entry = "index.js"
 preview = "preview.js"
 mounts = ["palette", "panel", "mcp"]
-permissions = ["board.read", "board.write"]
+permissions = ["board.read", "board.write", "project.write"]
 
 [[params]]
 name = "net"
@@ -16,7 +16,7 @@ default = "GND"
 [[params]]
 name = "along"
 kind = "choice"
-choices = ["Board edge", "Zones"]
+choices = ["Board edge", "Zones", "Selected trace"]
 default = "Board edge"
 
 [[params]]
@@ -29,9 +29,9 @@ max = 25.0
 [[params]]
 name = "offset_mm"
 kind = "length_mm"
-label = "Inset"
+label = "Offset"
 zero = "Automatic"
-description = "From the outline to the via centres. 0 takes the edge clearance, half a via and 0.25 mm"
+description = "From the outline or trace centre to the via centres. 0 takes the edge clearance, half a via and 0.25 mm"
 default = 0.0
 min = 0.0
 max = 25.0

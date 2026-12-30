@@ -1,0 +1,15 @@
+version = "0.3.1"
+
+[[item]]
+id = "files-tab"
+title = "Files and Git beside your board"
+sentence = "A Files tab in the left sidebar shows the project's files and what changed. Commit, push, pull and switch branches without leaving the board or the schematic."
+button = "Open Files"
+action = "kelvin.Shell.projectFiles"
+
+[[item]]
+id = "opencode-2"
+title = "OpenCode 2 works"
+sentence = "Bots and agents now run on OpenCode 2 as well as 1.19."
+button = "Open agent mode"
+action = "kelvin.Agent.workspace"

@@ -47,10 +47,22 @@ def apply(manifest):
     print(f"{len(tree) - len(changed)} files unchanged, {len(changed)} new or changed since the restored build")
 
 
+def workspace_lock(path):
+    import tomllib
+
+    with open(path, "rb") as file:
+        lock = tomllib.load(file)
+    lock["package"] = [p for p in lock["package"] if "source" in p or p["name"] not in {"xtask", "source-checks"}]
+    return lock
+
+
 def record(manifest):
     with open(manifest, "w", encoding="utf-8") as file:
         json.dump(tracked(), file)
 
 
 if __name__ == "__main__":
-    {"apply": apply, "record": record}[sys.argv[1]](sys.argv[2])
+    command, path = sys.argv[1:]
+    if command == "tools-only":
+        sys.exit(not os.path.isfile(path) or workspace_lock(path) != workspace_lock("Cargo.lock"))
+    {"apply": apply, "record": record}[command](path)

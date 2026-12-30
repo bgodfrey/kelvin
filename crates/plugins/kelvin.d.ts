@@ -1180,7 +1180,7 @@ declare namespace kelvin {
      * Give net or zone (a zone id). spacing defaults to 2000000; diameter and drill come from the net class. All lengths are nanometres.
      * Example: return kelvin.board.stitchPlan({net: "GND"})
      */
-    function stitchPlan(options: { net?: string; zone?: string; spacing?: number; offset?: number; diameter?: number; drill?: number }): { places: [number, number, boolean][]; diameter: number; drill: number; offset: number; clearance: number };
+    function stitchPlan(options: { trace?: string; net?: string; zone?: string; spacing?: number; offset?: number; diameter?: number; drill?: number }): { places: [number, number, boolean][]; blocked: { at: [number, number]; reason: string }[]; diameter: number; drill: number; offset: number; clearance: number };
   }
 
   namespace shape {

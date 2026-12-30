@@ -30,7 +30,8 @@ fn runs(world: &World, duo: &Duo, short: usize) -> Vec<Run> {
     let mut found = Vec::new();
     for (line, (layer, points)) in duo.strands[short].lines.iter().enumerate() {
         let near = f64::from(world.style.pitch(*layer)) * COUPLED;
-        let mates: Vec<(V2, V2)> = duo.strands[1 - short].lines.iter().filter(|(on, _)| on == layer).flat_map(|(_, mate)| mate.windows(2).map(|pair| (pair[0], pair[1]))).collect();
+        let mates: Vec<(V2, V2)> =
+            duo.strands[1 - short].lines.iter().filter(|(on, _)| on == layer).flat_map(|(_, mate)| mate.windows(2).map(|pair| (pair[0], pair[1]))).collect();
         for (at, pair) in points.windows(2).enumerate() {
             let middle = V2::new(pair[0].x + (pair[1].x - pair[0].x) / 2, pair[0].y + (pair[1].y - pair[0].y) / 2);
             let (x, y) = along(pair[0], pair[1]);
@@ -53,7 +54,53 @@ fn bump(from: V2, way: (f64, f64), out: (f64, f64), high: f64, flat: f64) -> [V2
     [from, top(high), top(high + flat), moved(from, way, 2.0 * high + flat)]
 }
 
-pub(super) fn even(world: &World, duo: &mut Duo, (nets, leads): ([i32; 2], [f64; 2]), fits: impl Fn(&Piece) -> bool) {
+fn compact(world: &World, duo: &mut Duo, short: usize, nets: [i32; 2], missing: f64, runs: &[Run], fits: &impl Fn(&Piece) -> bool) -> bool {
+    let mut candidates: Vec<_> = runs.iter().collect();
+    candidates.sort_by_key(|run| {
+        let points = &duo.strands[short].lines[run.line].1;
+        std::cmp::Reverse(apart(points[run.at], points[run.at + 1]) as i32)
+    });
+    for count in 2..=5 {
+        for run in &candidates {
+            let (layer, points) = &duo.strands[short].lines[run.line];
+            let (a, b) = (points[run.at], points[run.at + 1]);
+            let (way, len) = (along(a, b), apart(a, b));
+            let width = f64::from(world.style.widths[*layer]);
+            let c = width * 0.71;
+            let flat = 3. * width;
+            let gap = 6. * width;
+            let span = 4. * c + flat;
+            let used = span * count as f64 + gap * (count - 1) as f64;
+            let h = missing / (2. * count as f64) + (4. - 2. * std::f64::consts::SQRT_2) * c;
+            if h < 2. * c + 1.01 * width || h > 10. * width || used + 4. * width > len {
+                continue;
+            }
+            let here = |u: f64, v: f64| moved(moved(a, way, u), run.out, v);
+            let shape = [(0., 0.), (c, c), (c, h - c), (2. * c, h), (2. * c + flat, h), (3. * c + flat, h - c), (3. * c + flat, c), (4. * c + flat, 0.)];
+            let last = len - used - 2. * width;
+            let start = f64::min(10. * width, last);
+            for (mut offset, end) in [(start, last), (2. * width, start - 1.)] {
+                while offset <= end {
+                    let mut points = Vec::new();
+                    for i in 0..count {
+                        points.extend(shape.map(|(u, v)| here(offset + (span + gap) * i as f64 + u, v)));
+                    }
+                    if points
+                        .windows(2)
+                        .all(|p| fits(&Piece { layer: Some(*layer), net: nets[short], a: p[0], b: p[1], radius: world.style.widths[*layer] / 2, gap: 0 }))
+                    {
+                        duo.strands[short].lines[run.line].1.splice(run.at + 1..run.at + 1, points);
+                        return true;
+                    }
+                    offset += width;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn even(world: &World, duo: &mut Duo, timed: bool, (nets, leads): ([i32; 2], [f64; 2]), fits: impl Fn(&Piece) -> bool) {
     let lengths = [0, 1].map(|side| duo.strands[side].length() + leads[side]);
     let short = usize::from(lengths[1] < lengths[0]);
     let mut missing = lengths[1 - short] - lengths[short];
@@ -61,6 +108,9 @@ pub(super) fn even(world: &World, duo: &mut Duo, (nets, leads): ([i32; 2], [f64;
         return;
     }
     let mut runs = runs(world, duo, short);
+    if timed && world.mode == super::world::Mode::Matched && compact(world, duo, short, nets, missing, &runs, &fits) {
+        return;
+    }
     if duo.uneven[1] > duo.uneven[0] {
         runs.reverse();
     }

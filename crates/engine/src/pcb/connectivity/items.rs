@@ -592,8 +592,8 @@ impl CnList {
     }
 
     pub fn add_zone_layer_anchors(&mut self, id: ItemId) {
-        let points: Vec<V2> = self.items[id].zone.as_ref().map(|z| z.outline().cpoints().to_vec()).unwrap_or_default();
-        for p in points {
+        let first = self.items[id].zone.as_ref().and_then(|z| z.outline().cpoints().first().copied());
+        if let Some(p) = first {
             self.add_anchor(id, p);
         }
     }

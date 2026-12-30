@@ -1,5 +1,21 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::OnceLock;
+
+pub(crate) struct SourceTree {
+    pub(crate) root: PathBuf,
+    rust: OnceLock<Vec<(String, String)>>,
+}
+
+impl SourceTree {
+    pub(crate) fn new() -> Self {
+        Self { root: worktree_root(), rust: OnceLock::new() }
+    }
+
+    pub(crate) fn rust(&self) -> &[(String, String)] {
+        self.rust.get_or_init(|| rust_sources(&self.root))
+    }
+}
 
 pub(crate) fn worktree_root() -> PathBuf {
     let shown = Command::new("git").args(["rev-parse", "--show-toplevel"]).output().expect("git names the worktree of the current directory");

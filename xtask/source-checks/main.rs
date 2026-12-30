@@ -1,5 +1,7 @@
 #[path = "../src/comments.rs"]
 mod comments;
+#[path = "../src/console_window.rs"]
+mod console_window;
 #[path = "../src/dead_pub.rs"]
 mod dead_pub;
 #[path = "../src/dup_fn.rs"]
@@ -21,60 +23,47 @@ mod test_bar;
 #[path = "../src/theme_scan.rs"]
 mod theme_scan;
 
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
-type Check = fn() -> ExitCode;
+use source_tree::SourceTree;
 
-const CHECKS: [(&str, Check); 10] = [
-    ("comments", || comments::run(&[])),
-    ("feedback", feedback::run),
-    ("kicad-cli-check", kicad_cli_check::check),
-    ("rune-class-check", rune_classes::run),
+type Check = fn(&SourceTree) -> ExitCode;
+
+const CHECKS: [(&str, Check); 11] = [
+    ("comments", |tree| comments::run(tree, &[])),
+    ("console-window", console_window::run),
+    ("feedback", |_| feedback::run()),
+    ("kicad-cli-check", |_| kicad_cli_check::check()),
+    ("rune-class-check", |_| rune_classes::run()),
     ("test-bar", test_bar::run),
     ("dead-pub", dead_pub::run),
     ("file-size", file_size::run),
     ("dup-fn", dup_fn::run),
     ("swallow", swallow::run),
-    ("theme-check", theme_scan::run),
+    ("theme-check", |_| theme_scan::run()),
 ];
 
 fn main() -> ExitCode {
+    let tree = &SourceTree::new();
     if let Some(wanted) = std::env::args().nth(1) {
         return match CHECKS.iter().find(|(name, _)| *name == wanted) {
-            Some((_, run)) => run(),
+            Some((_, run)) => run(tree),
             None => {
                 eprintln!("source-checks: no check named {wanted}");
                 ExitCode::FAILURE
             }
         };
     }
-    let program = match std::env::current_exe() {
-        Ok(program) => program,
-        Err(error) => {
-            eprintln!("source-checks: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let running: Vec<_> = CHECKS
-        .iter()
-        .map(|(name, _)| (name, Command::new(&program).arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn()))
-        .collect();
-    let mut failed = Vec::new();
-    for (name, child) in running {
-        let passed = match child.and_then(|child| child.wait_with_output()) {
-            Ok(done) => {
-                print!("{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
-                done.status.success()
+    let failed = std::thread::scope(|scope| {
+        let running: Vec<_> = CHECKS.iter().map(|(name, run)| (*name, scope.spawn(|| run(tree)))).collect();
+        let mut failed = Vec::new();
+        for (name, task) in running {
+            if !matches!(task.join(), Ok(ExitCode::SUCCESS)) {
+                failed.push(name);
             }
-            Err(error) => {
-                eprintln!("{name}: did not run: {error}");
-                false
-            }
-        };
-        if !passed {
-            failed.push(*name);
         }
-    }
+        failed
+    });
     println!("source-checks: {} of {} failed {}", failed.len(), CHECKS.len(), failed.join(" "));
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

@@ -23,6 +23,7 @@ kelvin-launcher.workspace = true
 serde.workspace = true
 kelvin-render.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 toml = "0.8"
 miniz_oxide.workspace = true
 png.workspace = true

@@ -6,14 +6,18 @@ use std::time::{Duration, Instant};
 use super::{BaseFills, Board, Entry, Job, Plan, RouterInputs, added_length, joined, settle, vias_in, written};
 use crate::core::job::{Checkpoint, Stop};
 use crate::core::pcb_route_guard::Guard;
+use crate::core::pcb_route_limits::CopperIds;
+use crate::router::pns_kicad_iface::BoardChange;
 use crate::core::pcb_route_verify::board_with;
 
 const BREAKS: &str = "the finished board would break a design rule or split a pad group";
 
-type Score = (usize, Reverse<usize>, usize, i64);
+type Score = (usize, usize, Reverse<usize>, usize, i64);
 
+#[derive(Clone)]
 pub(in crate::core) struct Checked {
     pub(in crate::core) open: usize,
+    pub(in crate::core) board_open: usize,
     pub(in crate::core) pairs: usize,
     pub(in crate::core) log: Vec<Entry>,
     pub(in crate::core) tried: BTreeSet<i32>,
@@ -22,7 +26,7 @@ pub(in crate::core) struct Checked {
 impl Checked {
     fn score(&self) -> Score {
         let changes: Vec<_> = self.log.iter().flat_map(|entry| entry.changes.iter().cloned()).collect();
-        (self.open, Reverse(self.pairs), vias_in(&self.log), added_length(&changes))
+        (self.board_open, self.open, Reverse(self.pairs), vias_in(&self.log), added_length(&changes))
     }
 }
 
@@ -56,18 +60,100 @@ impl Checkpoints {
         self.guard(plan, board, inputs, job).is_some_and(|guard| guard.passes(&board_with(board, log), job))
     }
 
-    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
-        let score = checked.score();
-        if self.held.is_some_and(|held| held <= score) || crate::core::pcb_route_verify::high_voltage::check(plan, board, &checked.log, inputs, job).is_err() {
+    pub(in crate::core) fn held_copper(&self) -> Option<(usize, &[Entry])> {
+        let (_, _, Reverse(pairs), ..) = self.held?;
+        Some((pairs, &self.clean))
+    }
+
+    pub(in crate::core) fn save(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: Vec<Entry>, job: &Job) -> bool {
+        if crate::core::pcb_route_verify::high_voltage::check(plan, board, &log, inputs, job).is_err() {
             return false;
         }
-        if !self.publish(board, checked.log, job) {
+        self.publish(board, log, job)
+    }
+
+    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
+        let score = checked.score();
+        if self.held.is_some_and(|held| held <= score) || !self.save(plan, board, inputs, checked.log, job) {
             return false;
         }
         self.held = Some(score);
         job.reach(routed(&self.clean));
         self.tried.extend(checked.tried);
         true
+    }
+
+    pub(in crate::core) fn reinforce(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, job: &Job, spec: &mut super::Spec) {
+        if job.stop() != Stop::Run || self.clean.is_empty() {
+            return;
+        }
+        let Some(guard) = self.guard(plan, board, inputs, job) else { return };
+        let (_, _, trial) = super::warnings(
+            plan, board, inputs, &self.clean, &mut self.fills, job, true, spec,
+            |trial, _| guard.passes(&board_with(board, trial), job),
+        );
+        if let Some(log) = trial {
+            self.save(plan, board, inputs, log, job);
+        }
+    }
+
+    pub(in crate::core) fn recouple(&mut self, plan: &Plan, original: &Board, inputs: &RouterInputs, job: &Job) -> Result<(), super::CommandError> {
+        if !matches!(self.held, Some((0, 0, Reverse(1..), ..))) || job.stop() != Stop::Run {
+            return Ok(());
+        }
+        let board = board_with(original, &self.clean);
+        let movable = self
+            .clean
+            .iter()
+            .flat_map(|entry| &entry.changes)
+            .filter_map(|change| match change {
+                BoardChange::Add { item, .. } if !plan.protect.kept(&board, item) => Some(item.uuid()),
+                _ => None,
+            })
+            .collect();
+        let Some(patch) = crate::core::pcb_pair::recover(&board, inputs, &movable, job)? else { return Ok(()) };
+        let mut log = self.clean.clone();
+        let replaced = |change: &BoardChange| matches!(change, BoardChange::Add { item, .. } if patch.remove.contains(&item.uuid()));
+        if patch.add.iter().any(|item| {
+            let crate::pcb::track::BoardTrack::Track(t) = item else { return true };
+            !plan.allows(t.net, t.layer) || plan.net_intent(t.net).and_then(|i| i.min_width_nm).is_some_and(|min| t.width < min) || plan.protect.kept(&board, item)
+        }) {
+            return Ok(());
+        }
+        let mut ids = CopperIds::new(&board, []);
+        let mut replace = BTreeMap::new();
+        for (index, entry) in log.iter_mut().enumerate() {
+            for item in entry.changes.iter().filter(|change| replaced(change)).filter_map(written) {
+                replace.entry(item.net()).or_insert(index);
+            }
+            entry.changes.retain(|change| !replaced(change));
+        }
+        for mut item in patch.add {
+            let Some(&idx) = replace.get(&item.net()) else { return Ok(()) };
+            ids.assign(&mut item);
+            log[idx].changes.push(BoardChange::Add { item, group: None });
+        }
+        let mut credit = Vec::new();
+        for entry in log.iter_mut().filter(|e| e.changes.is_empty()) {
+            credit.append(&mut entry.of);
+        }
+        for i in credit {
+            let Some(&idx) = replace.get(&plan.connections[i].net) else { return Ok(()) };
+            log[idx].of.push(i);
+        }
+        log.retain(|e| !e.changes.is_empty());
+        let mut after = board_with(original, &log);
+        if super::planes::refill(&mut after, inputs, job, true).is_err() {
+            return Ok(());
+        }
+        let joins = crate::core::pcb_route_check::Joins::new(&after);
+        if joins.unconnected_nets().next().is_none()
+            && self.guard(plan, original, inputs, job).and_then(|guard| guard.harms_poured(&after, &joins, job)).is_some_and(|v| v.is_empty())
+            && crate::core::pcb_route_verify::high_voltage::check(plan, original, &log, inputs, job).is_ok()
+        {
+            self.publish(original, log, job);
+        }
+        Ok(())
     }
 
     pub(super) fn finish(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: Vec<Entry>, failed: &mut BTreeMap<usize, String>, job: &Job) -> Vec<Entry> {
@@ -89,7 +175,11 @@ impl Checkpoints {
     }
 
     pub(in crate::core) fn held_open(&self) -> Option<usize> {
-        self.held.map(|(open, ..)| open)
+        self.held.map(|(_, open, ..)| open)
+    }
+
+    pub(super) fn missing_area(&self) -> bool {
+        self.held.is_some_and(|(board_open, open, ..)| open == 0 && board_open > 0)
     }
 
     fn gains(&self, log: &[Entry]) -> bool {

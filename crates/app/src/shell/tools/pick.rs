@@ -20,6 +20,7 @@ pub struct Pick {
     mark: Option<Anchor>,
     member: bool,
     area: bool,
+    stretch: Option<Vec<V2>>,
 }
 
 pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
@@ -30,12 +31,21 @@ pub fn start_member(s: &mut State) {
     begin(s, true, "", "", None, true);
 }
 
+pub fn start_stretch(s: &mut State) {
+    super::cancel(s);
+    s.ui.palette_open = false;
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::Pick(Box::new(Pick {
+        form: None, item: false, x: "", y: "", then: None, mark: None, member: false, area: false, stretch: Some(Vec::new()),
+    })));
+}
+
 pub fn start_area(s: &mut State) {
     if !super::editing(s) || s.tools.active.is_some() {
         return;
     }
     s.tools.select.cancel();
-    s.tools.active = Some(Active::Pick(Box::new(Pick { form: None, item: true, x: "", y: "", then: None, mark: None, member: false, area: true })));
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: None, item: true, x: "", y: "", then: None, mark: None, member: false, area: true, stretch: None })));
 }
 
 fn begin(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>, member: bool) {
@@ -45,7 +55,7 @@ fn begin(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Opti
     let Some(form) = s.palette.form.take() else { return };
     s.tools.select.cancel();
     s.ui.palette_open = false;
-    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Some(Box::new(form)), item, x, y, then, mark: None, member, area: false })));
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Some(Box::new(form)), item, x, y, then, mark: None, member, area: false, stretch: None })));
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -57,6 +67,21 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
     let Some(Active::Pick(pick)) = &s.tools.active else { return };
     let at = world(s, point);
+    if pick.stretch.is_some() {
+        let at = snapped(s, at, mods);
+        let Some(Active::Pick(pick)) = &mut s.tools.active else { return };
+        let Some(points) = &mut pick.stretch else { return };
+        if let [a, b, side] = points.as_slice() {
+            let mm = |p: V2| [p.x as f64 / 1e6, p.y as f64 / 1e6];
+            let by = [(at.x as f64 - side.x as f64) / 1e6, (at.y as f64 - side.y as f64) / 1e6];
+            let args = json!({"start_mm": mm(*a), "end_mm": mm(*b), "side_mm": mm(*side), "by_mm": by});
+            s.tools.active = None;
+            s.run_command("board.stretch", args);
+        } else if points.last() != Some(&at) {
+            points.push(at);
+        }
+        return;
+    }
     if pick.area {
         if let Some(id) = item_at(s, at).filter(|id| crate::dialogs::pcb::is_reference_area(s, *id)) {
             finish_area(s, Some(id));
@@ -86,6 +111,14 @@ pub fn cancel(s: &mut State) {
 }
 
 pub fn hint(pick: &Pick) -> &'static str {
+    if let Some(points) = &pick.stretch {
+        return match points.len() {
+            0 => "Stretch · Click line start",
+            1 => "Stretch · Click line end",
+            2 => "Stretch · Pick moving side",
+            _ => "Stretch",
+        };
+    }
     if pick.area {
         "Select a reference Rule Area to copy from\u{2026} · click a rule area · Esc cancels"
     } else if pick.member {
@@ -116,7 +149,28 @@ pub fn hover(s: &mut State, at: V2, mods: Mods) -> bool {
 }
 
 pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
-    mark_overlay(s, pick.mark)
+    let mut layers = mark_overlay(s, pick.mark);
+    let Some(points) = &pick.stretch else { return layers };
+    let Some(&start) = points.first() else { return layers };
+    let cursor = pick.mark.map_or(start, |m| m.pos);
+    let end = points.get(1).copied().unwrap_or(cursor);
+    let c = &s.theme.c;
+    let line = |mut shape: Shape, a, b| {
+        for (width, color) in [(4.0, c.ground.alpha(0.85)), (2.0, c.accent)] {
+            shape = shape.line(super::screen(s, a), super::screen(s, b), width, LineCap::Butt, color);
+        }
+        shape
+    };
+    let mut shape = line(Shape::new(), start, end);
+    if let Some(&side) = points.get(2) {
+        shape = line(shape, side, cursor);
+        if cursor.x.checked_sub(side.x).is_some() && cursor.y.checked_sub(side.y).is_some() {
+            let labels = super::measure::dimension_strings(side, cursor, super::measure::units(s));
+            layers.push(super::measure::readout(s, vec!["Click destination".to_owned(), labels[0].clone(), labels[1].clone()], side, cursor, super::screen(s, cursor)));
+        }
+    }
+    layers.insert(0, canvas(shape).key("stretch-line").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    layers
 }
 
 pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {

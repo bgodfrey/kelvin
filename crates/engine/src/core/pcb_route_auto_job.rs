@@ -441,12 +441,48 @@ fn drop_stale(board: &Board, changes: &mut Vec<BoardChange>) -> Vec<String> {
     stale
 }
 
+fn affected_pours(commit: &Commit, changes: &[BoardChange]) -> Option<Vec<u32>> {
+    let board = commit.design().pcb();
+    if !commit.pours_current || board.zones.iter().any(|zone| super::pcb_route_auto::planes::needs_fill(zone, board.enabled_layers)) {
+        return None;
+    }
+    let mut layers = crate::pcb::layer::Lset::default();
+    let mut nets = BTreeSet::new();
+    for change in changes {
+        let BoardChange::Add { item: BoardTrack::Track(track), .. } = change else { return None };
+        layers.set(track.layer);
+        nets.insert(track.net);
+    }
+    if crate::pcb::drc::incremental::teardrops_possible(board, commit.project_file().ok()) {
+        return None;
+    }
+    let mut active = BTreeSet::new();
+    loop {
+        let count = active.len();
+        let mut all = 0;
+        for (index, zone) in board.zones.iter().enumerate().filter(|(_, z)| !z.is_rule_area) {
+            all += 1;
+            if (layers.and(zone.layers).any() || nets.contains(&zone.net)) && active.insert(index as u32) {
+                layers = layers.or(zone.layers);
+                nets.insert(zone.net);
+            }
+        }
+        if active.len() == all {
+            return None;
+        }
+        if active.len() == count {
+            return Some(active.into_iter().collect());
+        }
+    }
+}
+
 fn land(commit: &mut Commit, routed: Routed, strict: bool, refill: bool) -> Result<(), CommandError> {
     let open = routed.open.clone();
+    let subset = if refill { affected_pours(commit, &routed.changes) } else { None };
     let mut output = keep(commit, routed, strict)?;
     let mut fill = None;
     if refill {
-        super::commands::fill_zones(commit, ProgressReporter::new(1))?;
+        super::zone_merge::fill(commit, ProgressReporter::new(1), subset.as_deref())?;
         fill = commit.take_output();
     }
     let board = commit.design().pcb();

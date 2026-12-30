@@ -50,7 +50,7 @@ On every machine:
 - Errors: return `Result` with a typed error at file and command boundaries. Panic only on a broken internal invariant.
 - New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.
 - Keep a Rust file under 1,000 lines where the source allows a clean split.
-- Five merge-gate checks keep each class of slop at zero: `cargo xtask test-bar` (tests at the bar, and no more of them than `test-count.txt` allows), `dead-pub` (unused pub items), `file-size` (files over 1,000 lines), `dup-fn` (copied function bodies) and `swallow` (dropped errors); the allow lists in `xtask/checks/` may only shrink. `cargo checks` runs the five, `theme-check`, `comments`, `feedback`, `kicad-cli-check` and `rune-class-check` all at once without building the engine (`cargo checks dup-fn` runs one); use it in place of `cargo xtask <check>`. Beside them run two PC gates: `cargo xtask theme-check` (the app theme source scans, formerly tests of kelvin-app) and `cargo xtask font-oracle` (the font oracle, formerly an engine test run by `cargo ti`).
+- Five merge-gate checks keep each class of slop at zero: `cargo xtask test-bar` (tests at the bar, and no more of them than `test-count.txt` allows), `dead-pub` (unused pub items), `file-size` (files over 1,000 lines), `dup-fn` (copied function bodies) and `swallow` (dropped errors); the allow lists in `xtask/checks/` may only shrink. `cargo checks` runs the five, `console-window` (a program that Kelvin starts must go through `command_line::without_a_window`, or Windows opens a console over the user's work), `theme-check`, `comments`, `feedback`, `kicad-cli-check` and `rune-class-check` all at once without building the engine (`cargo checks dup-fn` runs one); use it in place of `cargo xtask <check>`. Beside them run two PC gates: `cargo xtask theme-check` (the app theme source scans, formerly tests of kelvin-app) and `cargo xtask font-oracle` (the font oracle, formerly an engine test run by `cargo ti`).
 
 ## Prototype mode (since 2026-11-22, until the polish phase)
 
@@ -113,6 +113,17 @@ The corpus is `D:/kelvin/ref/kicad/demos` and `D:/kelvin/ref/kicad/qa/data`.
 No scene and no test reaches the network: the engine refuses and records each attempt under `KELVIN_OFFLINE=1` and in `--scene` runs, and `cargo xtask network-check` (a merge-gate check) fails on a recorded attempt (rule 30 of `docs/briefs/lanes.md`).
 
 Report a gate result with its real numbers. If a gate fails, say so and list what fails.
+
+## Before a release
+
+The user's order of 2026-12-29, after 0.2.9 flashed console windows on Windows and a Mac update closed Kelvin and never opened it again: "we shouldnt be able to ship broken shit like that ... it must be tested across all 3 os's b4 release".
+
+- Test the packages of the draft release on Windows, macOS and Linux before it is published. A build, a cross-check, a headless snapshot or a passing unit test on another system is not that test. No exception for a hotfix, a small change or a hurry.
+- On each system, use the packaged app the way a user does: open it on a real desktop with an empty settings folder, use the Bots screen with a real agent program, update to it from the previous release while an agent session is connected, and use every new feature and fix once. Read the screenshots yourself.
+- Write each result in `docs/release/<version>-tested.tsv` with the hash of the package that you tested. A rebuilt package needs all its checks again.
+- Publish only with `python3 tools/release/publish.py <version>`. It refuses while a check is missing on any system. Never publish through `gh release edit` or the website, and never write a row for a test that did not run.
+- If a system cannot be tested, the release waits. Tell the user what is missing.
+- A fault that reached users gets an automatic check that fails on the shipped code, in the same pull request as its fix.
 
 ## Pull requests
 

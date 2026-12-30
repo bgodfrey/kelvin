@@ -42,6 +42,12 @@ pub(super) struct Run {
 }
 
 #[derive(Clone)]
+pub(super) struct Mate {
+    pub(super) index: usize,
+    pub(super) reach: Vec<i32>,
+}
+
+#[derive(Clone)]
 pub(super) struct Net {
     pub(super) code: i32,
     pub(super) style: usize,
@@ -56,12 +62,13 @@ pub(super) struct Net {
     pub(super) stubs: Vec<Stub>,
     pub(super) paths: Vec<Path>,
     pub(super) tries: u32,
+    pub(super) mate: Option<Mate>,
     pub(super) halo: Vec<Vec<Span>>,
 }
 
 impl Net {
     pub(super) fn unset(code: i32, style: usize, allowed: u32, poured: bool, stubs: Vec<Stub>) -> Net {
-        Net { code, style, allowed, poured, returns: false, terminals: Vec::new(), groups: 0, zones: BTreeMap::new(), cover: None, detached: Vec::new(), stubs, paths: Vec::new(), tries: 0, halo: Vec::new() }
+        Net { code, style, allowed, poured, returns: false, terminals: Vec::new(), groups: 0, zones: BTreeMap::new(), cover: None, detached: Vec::new(), stubs, paths: Vec::new(), tries: 0, mate: None, halo: Vec::new() }
     }
 
     pub(super) fn bounds(&self, lattice: &Lattice) -> Option<Bounds> {

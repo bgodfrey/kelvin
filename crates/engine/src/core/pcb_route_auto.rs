@@ -26,16 +26,20 @@ pub(super) use super::pcb_route_contract::AUTOROUTE;
 use super::job::{Job, Phase, Stop};
 
 mod checkpoint;
+pub(super) mod contact_width;
 pub(in crate::core) mod draft;
 pub(super) mod dfm;
 mod one_by_one;
 mod power;
+mod pocket;
+mod escapes;
 mod promote;
 mod retry;
 mod reroute;
 pub(in crate::core) mod rejoin;
 mod stitch;
 pub(super) mod planes;
+pub(super) use planes::ClockRoom;
 pub(super) use checkpoint::{Checked, Checkpoints};
 use one_by_one::joined;
 use super::pcb_route_limits::written;
@@ -459,13 +463,6 @@ pub(super) fn vias_in(log: &[Entry]) -> usize {
     log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ClockRoom {
-    Wide,
-    Narrow,
-    Ignored,
-}
-
 #[derive(Clone)]
 pub(super) struct Plan {
     pub(super) repair: Option<super::pcb_route_repair::Scope>,
@@ -755,8 +752,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     #[cfg(test)]
     let by_mesh = by_mesh && job.stop_at_checkpoint.is_none();
     if by_mesh {
-        let request = super::pcb_route_mesh::Request { plan, base: base_board, inputs, spec: &rules, job };
-        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::pcb_route_mesh::route(&request, &mut checkpoints)));
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::pcb_route_mesh::route(plan, base_board, inputs, &rules, job, &mut checkpoints)));
         match ended {
             Ok(Err(error)) if checkpoints.held_open().is_none() => return Err(error),
             _ => {}
@@ -789,11 +785,14 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let completed = !from_mesh && power::complete(plan, base_board, inputs, &mut log, &mut failed, &field_stats.relaxed, &rules, &mut fills, job)?;
     let stitched = !from_mesh && stitch::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let rerouted = !from_mesh && reroute::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
-    if power_changed || reshaped || completed || stitched || rerouted {
+    let escaped = !from_mesh && pocket::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
+    let mut bridged = if from_mesh { None } else { escapes::recover(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
+    if power_changed || reshaped || completed || stitched || rerouted || escaped || bridged.is_some() {
         tool = None;
     }
     let mut read_back = ReadBack::default();
     let mut warnings_found = Vec::new();
+    let mut final_joins = None;
     if job.stop() == Stop::Run {
         if job.stopped_because().is_none() {
             job.set_phase(Phase::Finishing);
@@ -833,9 +832,26 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
             pairs.clear();
         }
     }
+    if from_mesh && log == checkpoints.clean && checkpoints.missing_area() && job.stop() == Stop::Run {
+        let mut pass = stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job };
+        bridged = planes::bridge(&mut pass, &mut log, &mut failed)?;
+        if bridged.is_some() {
+            super::pcb_route_verify::high_voltage::check(plan, base_board, &log, inputs, job)?;
+            tool = None;
+        }
+    }
     let verified = job.stop();
     if plan.full_check && verified == Stop::Run {
-        warnings_found = warnings(plan, base_board, inputs, &log, &mut fills, job);
+        let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());
+        let repair;
+        (warnings_found, final_joins, repair) = warnings(
+            plan, base_board, inputs, &log, &mut fills, job, read, &mut rules.borrow_mut(),
+            |trial, fills| super::pcb_route_verify::is_clean(plan, base_board, inputs, trial, fills, job),
+        );
+        if let Some(updated) = repair {
+            log = updated;
+            tool = None;
+        }
     }
     let checked_whole = plan.full_check && job.stop() == Stop::Run;
     if !checked_whole {
@@ -854,6 +870,24 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         warnings_found.clear();
         vias_short.clear();
         read_back = ReadBack::default();
+    }
+
+    let mut skipped = plan.skipped.clone();
+    if checked_whole && stop == Stop::Run && let Some(joins) = final_joins {
+        let open: BTreeSet<i32> = joins.unconnected_nets().collect();
+        skipped.retain(|row| row.copper_area.is_none_or(|net| open.contains(&net)));
+        let mut indirect = Vec::new();
+        failed.retain(|&index, _| {
+            let c = &connections[index];
+            let made = matches!((c.source, c.target), (ItemRef::Pad { .. }, ItemRef::Pad { .. })) && joins.joined(c.source, c.target);
+            if made {
+                indirect.push(index);
+            }
+            !made
+        });
+        if !indirect.is_empty() {
+            log.push(Entry { of: indirect, changes: Vec::new(), narrowed: None });
+        }
     }
 
     let untuned = if plan.pairs && pairs.is_empty() && job.cancelled() {
@@ -911,7 +945,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         elapsed_ms: u64::try_from(job.elapsed().as_millis()).unwrap_or(u64::MAX),
         stopped,
         length_nm: added_length(&changes),
-        skipped: plan.skipped.clone(),
+        skipped,
         narrowed,
         read_back,
         not_tried_count: unreached.len(),

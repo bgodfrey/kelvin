@@ -163,3 +163,14 @@ pub(in crate::shell) fn select_first_component(s: &mut State) {
         s.travel_to_component(index, false);
     }
 }
+
+pub(in crate::shell) fn open_footprint(s: &mut State, name: &str) -> Option<String> {
+    s.show_footprint_editor();
+    s.open_library_footprint(name.into(), true);
+    s.footprint_editor.open.clone()
+}
+
+pub(in crate::shell) fn open_symbol(s: &mut State, name: &str) {
+    s.show_symbol_editor();
+    s.open_library_symbol(name.into(), true);
+}

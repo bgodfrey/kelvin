@@ -77,6 +77,11 @@ pub fn read_line(line: &str) -> Vec<Said> {
             let message = event.pointer("/error/data/message").and_then(Value::as_str).unwrap_or(name);
             said.push(Said::Failed(opencode_error(name, message)));
         }
+        "error" if event["error"]["type"].is_string() && event["sessionID"].is_string() => {
+            let name = event["error"]["type"].as_str().unwrap_or_default();
+            let message = event["error"]["message"].as_str().unwrap_or(name);
+            said.push(Said::Failed(opencode_error(name, message)));
+        }
         "error" | "turn.failed" => {
             let message = event.get("message").or_else(|| event.pointer("/error/message")).and_then(Value::as_str).unwrap_or("the agent reported an error");
             said.push(Said::Note(message.to_owned()));
@@ -106,7 +111,7 @@ pub fn logged_cause(said: String, last_error: Option<&str>) -> String {
 fn opencode_error(name: &str, message: &str) -> String {
     let message = message.trim();
     let known = |words: &[&str]| words.iter().any(|word| message.contains(word));
-    let advice = if name == "ProviderAuthError" || known(&["401", "Unauthorized", "API key", "api key"]) {
+    let advice = if matches!(name, "ProviderAuthError" | "provider.auth") || known(&["401", "Unauthorized", "API key", "api key"]) {
         "Sign in with `opencode auth login`, or name the key in agents.json."
     } else if known(&["ECONNREFUSED", "Unable to connect", "Cannot connect"]) {
         "Start your model server, then try again."

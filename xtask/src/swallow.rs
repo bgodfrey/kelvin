@@ -1,15 +1,14 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 
-use crate::source_tree::{allowed_counts, is_test_file, report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, allowed_counts, is_test_file, report};
 
 const CALLS: [&str; 9] = ["fs::write", "fs::copy", "fs::rename", "create_dir", "atomic_file::write", "save", "spawn", "engine_apply", "engine_call"];
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let (entries, broken) = allowed_counts(&root, "swallow.txt", "count");
-    let mut problems = evaluate(&files, &entries);
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let (entries, broken) = allowed_counts(&tree.root, "swallow.txt", "count");
+    let mut problems = evaluate(files, &entries);
     problems.extend(broken);
     report("swallow", &problems, "")
 }
@@ -206,7 +205,7 @@ fn outside_test_lines(text: &str) -> Vec<&str> {
     kept
 }
 
-fn blank_literals(source: &str) -> String {
+pub(crate) fn blank_literals(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let (mut at, mut mode) = (0, 0_u8);

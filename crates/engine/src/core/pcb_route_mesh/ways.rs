@@ -8,7 +8,6 @@ use crate::pcb::layer::PcbLayerId;
 use super::super::CommandError;
 use super::super::pcb_route_spec::Spec;
 use super::couples::Couple;
-use super::crew::Crew;
 use super::negotiate::Mesh;
 use super::nets::Path;
 use super::search::Scratch;
@@ -19,12 +18,12 @@ use super::retie;
 const TOLL: u16 = 2_000;
 
 impl Walls {
-    fn shuts_track(&self, net: i32, at: usize) -> bool {
+    pub(super) fn shuts_track(&self, net: i32, at: usize) -> bool {
         let shut = |wall: u16| wall != OPEN && i32::from(wall) != net;
         shut(self.track[at]) && self.neck.as_ref().is_none_or(|neck| shut(neck[at]))
     }
 
-    fn shuts_via(&self, net: i32, spot: usize) -> bool {
+    pub(super) fn shuts_via(&self, net: i32, spot: usize) -> bool {
         let shut = |wall: u16| wall != OPEN && i32::from(wall) != net;
         shut(self.via[spot]) && self.small.as_ref().is_none_or(|small| shut(small[spot]))
     }
@@ -33,8 +32,7 @@ impl Walls {
 pub(super) fn in_the_way(bare: &Survey<'_>, spec: &RefCell<Spec>, bridged: &BTreeSet<Kiid>, couples: &[&Couple], mesh: &Mesh<'_>) -> Result<BTreeSet<usize>, CommandError> {
     let mut blamed = BTreeSet::new();
     let lattice = mesh.lattice;
-    let (tool, styles) = bare.styles(&mut spec.borrow_mut())?;
-    let mut crew = Crew::of(tool, &bare.plan.world_board(bare.base), bare.inputs)?;
+    let (mut crew, styles) = bare.prepare(&mut spec.borrow_mut())?;
     let mut open = bare.mesh(lattice, styles, &mut crew, spec, bridged);
     drop(crew);
     if bare.job.cancelled() {

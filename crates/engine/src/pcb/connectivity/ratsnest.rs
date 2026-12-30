@@ -152,15 +152,17 @@ impl RnNet {
 
     pub fn add_cluster(&mut self, cluster: &CnCluster, list: &mut CnList) {
         let mut first_anchor: Option<AnchorId> = None;
+        let items = &list.items;
+        let anchors = &mut list.anchors;
         for &id in cluster.items() {
-            let item = &list.items[id];
-            let anchors = item.anchors().to_vec();
-            let n_anchors = if item.zone.is_some() { 1.min(anchors.len()) } else { anchors.len() };
-            for &anchor in &anchors[..n_anchors] {
-                list.anchors[anchor].cluster = Some(cluster.serial);
-                let pos = list.anchors[anchor].pos;
+            let item = &items[id];
+            let item_anchors = item.anchors();
+            let n_anchors = if item.zone.is_some() { 1.min(item_anchors.len()) } else { item_anchors.len() };
+            for &anchor in &item_anchors[..n_anchors] {
+                anchors[anchor].cluster = Some(cluster.serial);
+                let pos = anchors[anchor].pos;
                 let at = self.nodes.partition_point(|&n| {
-                    let p = list.anchors[n].pos;
+                    let p = anchors[n].pos;
                     (p.x, p.y) <= (pos.x, pos.y)
                 });
                 self.nodes.insert(at, anchor);

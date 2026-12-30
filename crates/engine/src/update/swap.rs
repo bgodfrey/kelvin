@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::journal::{self, Guard, Txn};
+use super::journal::{self, Guard, Txn, Work};
 use super::target::{app_program, cli_program, installed_version, lock_beside, validate_unit};
 use super::unpack;
 use crate::update_check;
@@ -41,6 +41,12 @@ pub(super) fn refuse(refused: &Path, version: &str, reason: &str) {
     }
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(refused) {
         let _ = writeln!(file, "{version}\t{}", reason.replace(['\n', '\t'], " "));
+    }
+}
+
+pub(super) fn stopped(work: &Work, version: &str, reason: &str) {
+    if let Err(error) = std::fs::create_dir_all(&work.0).and_then(|()| std::fs::write(work.stopped(), format!("{version}\t{}", reason.replace(['\n', '\t'], " ")))) {
+        note(&work.log(), &named("could not write", &work.stopped(), error));
     }
 }
 
@@ -260,43 +266,53 @@ fn give_up(guard: &Guard, txn: &Txn, reason: String, refuse_it: bool) -> Result<
     if let Err(error) = journal::clear(guard) {
         note(&log, &error);
     }
+    if txn.relaunch.is_some() && !refuse_it {
+        stopped(&guard.work, &txn.version, &reason);
+    }
     Err(reason)
 }
 
+fn open_again(txn: &Txn, log: &Path) {
+    let Some(arguments) = &txn.relaunch else { return };
+    let directory = txn.cwd.as_deref().filter(|directory| directory.is_dir()).or(txn.root.parent());
+    if let Err(error) = spawn_detached(&app_program(&txn.root), arguments, directory, None) {
+        note(log, &format!("Kelvin did not start again: {error}"));
+    }
+}
+
 pub(super) fn run(guard: &Guard, txn: Txn, limits: &Limits, previous: &Path, fill: impl FnOnce(&Txn) -> Result<(), Stop>) -> Result<(), String> {
+    let outcome = replace(guard, &txn, limits, previous, fill);
+    open_again(&txn, &guard.work.log());
+    outcome
+}
+
+fn replace(guard: &Guard, txn: &Txn, limits: &Limits, previous: &Path, fill: impl FnOnce(&Txn) -> Result<(), Stop>) -> Result<(), String> {
     let (work, log) = (&guard.work, guard.work.log());
     note(&log, &format!("installing {} over {}", txn.version, txn.root.display()));
-    let Some(alone) = journal::wait_alone(&lock_beside(&txn.root), limits.exit) else {
-        return give_up(guard, &txn, "Kelvin is still open, so the update waits".to_owned(), false);
+    let Some(_alone) = journal::wait_alone(&lock_beside(&txn.root), limits.exit) else {
+        return give_up(guard, txn, "another Kelvin is still open or a kelvin command is still running".to_owned(), false);
     };
-    if let Err(error) = recheck(&txn) {
-        return give_up(guard, &txn, error, false);
+    if let Err(error) = recheck(txn) {
+        return give_up(guard, txn, error, false);
     }
     if let Err(error) = std::fs::create_dir(txn.stage()) {
-        return give_up(guard, &txn, format!("{}: {error}", txn.stage().display()), false);
+        return give_up(guard, txn, format!("{}: {error}", txn.stage().display()), false);
     }
-    if let Err(Stop { refuse, reason }) = fill(&txn) {
-        return give_up(guard, &txn, reason, refuse);
+    if let Err(Stop { refuse, reason }) = fill(txn) {
+        return give_up(guard, txn, reason, refuse);
     }
     if let Err(Stop { refuse, reason }) = smoke(&txn.staged()) {
-        return give_up(guard, &txn, reason, refuse);
+        return give_up(guard, txn, reason, refuse);
     }
-    if let Err(error) = recheck(&txn).and_then(|()| exchange(&txn)) {
-        return give_up(guard, &txn, error, false);
+    if let Err(error) = recheck(txn).and_then(|()| exchange(txn)) {
+        return give_up(guard, txn, error, false);
     }
     note(&log, "the new version is in place");
-    for problem in retire(&txn, previous, &limits.verify) {
+    for problem in retire(txn, previous, &limits.verify) {
         note(&log, &format!("cleaning up: {problem}"));
     }
     if let Err(error) = remove(&work.0.join(&txn.version)).and_then(|()| journal::clear(guard)) {
         note(&log, &format!("cleaning up: {error}"));
-    }
-    drop(alone);
-    if let Some(arguments) = &txn.relaunch {
-        let directory = txn.cwd.as_deref().filter(|directory| directory.is_dir()).or(txn.root.parent());
-        if let Err(error) = spawn_detached(&app_program(&txn.root), arguments, directory, None) {
-            note(&log, &format!("the new version did not start: {error}"));
-        }
     }
     Ok(())
 }

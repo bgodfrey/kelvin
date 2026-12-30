@@ -11,12 +11,14 @@ use super::chips::Exits;
 use super::gate::{End, Link};
 
 const FARTHEST_APART: f64 = 4_000_000.0;
+const FAN_OUT: f64 = 6_000_000.0;
 const EVEN: f64 = 1.0;
 const TWINS: f64 = 3_000_000.0;
 
 #[derive(Clone, Copy)]
 struct Point {
     at: V2,
+    half_pad: Option<V2>,
     lead: f64,
     layers: u32,
     group: usize,
@@ -45,14 +47,16 @@ impl Points {
             let exit = exits.at.get(&(footprint, index)).map(|leave| (leave.at, leave.lead, mask(layers, |layer| leave.layer.is_none_or(|on| on == layer))));
             let tail = exit.or_else(|| tail(board, pad.net, pad.pos, layers));
             let (at, lead, layers) = tail.unwrap_or((pad.pos, 0.0, mask(layers, |layer| copper.contains(layer))));
-            by_net.entry(pad.net).or_default().push(Point { at, lead, layers, group, footprint });
+            let half_pad = if tail.is_none() { super::direct::half_pad(pad, &copper.cu_stack()) } else { None };
+            by_net.entry(pad.net).or_default().push(Point { at, half_pad, lead, layers, group, footprint });
         }
         Points { by_net }
     }
 
-    pub(super) fn links(&self, nets: [i32; 2]) -> Vec<Link> {
+    pub(super) fn links(&self, nets: [i32; 2], mode: super::world::Mode) -> Vec<Link> {
+        let dense = mode != super::world::Mode::Standard;
         let [Some(p), Some(n)] = nets.map(|net| self.by_net.get(&net)) else { return Vec::new() };
-        let ends = matched(p, n);
+        let ends = matched(p, n, if dense { FAN_OUT } else { FARTHEST_APART });
         let middle = |(p, n): &(Point, Point)| V2::new(p.at.x + (n.at.x - p.at.x) / 2, p.at.y + (n.at.y - p.at.y) / 2);
         let twins = |a: usize, b: usize| {
             let [one, other] = [a, b].map(|end| middle(&ends[end]));
@@ -71,7 +75,13 @@ impl Points {
         }
         let mut ways: Vec<(f64, usize, usize)> = (0..ends.len()).flat_map(|a| (0..a).map(move |b| (a, b))).map(|(a, b)| (apart(middle(&ends[a]), middle(&ends[b])), a, b)).collect();
         ways.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-        let end = |index: usize| End { at: [ends[index].0.at, ends[index].1.at], lead: [ends[index].0.lead, ends[index].1.lead], layers: ends[index].0.layers & ends[index].1.layers };
+        let use_edges = p.len() == 2 && n.len() == 2 || mode == super::world::Mode::Matched;
+        let end = |index: usize| End {
+            half_pad: if use_edges { [ends[index].0.half_pad, ends[index].1.half_pad] } else { [None; 2] },
+            at: [ends[index].0.at, ends[index].1.at],
+            lead: [ends[index].0.lead, ends[index].1.lead],
+            layers: ends[index].0.layers & ends[index].1.layers,
+        };
         let mut links = Vec::new();
         for (length, a, b) in ways {
             if joined[a] != joined[b] {
@@ -106,9 +116,9 @@ fn tail(board: &Board, net: i32, from: V2, layers: &[PcbLayerId]) -> Option<(V2,
     }
 }
 
-fn matched(p: &[Point], n: &[Point]) -> Vec<(Point, Point)> {
+fn matched(p: &[Point], n: &[Point], limit: f64) -> Vec<(Point, Point)> {
     let mut pairs: Vec<(f64, usize, usize)> = (0..p.len()).flat_map(|a| (0..n.len()).map(move |b| (a, b))).map(|(a, b)| (apart(p[a].at, n[b].at), a, b)).collect();
-    pairs.retain(|&(far, a, b)| (EVEN..=FARTHEST_APART).contains(&far) && p[a].layers & n[b].layers != 0);
+    pairs.retain(|&(far, a, b)| (EVEN..=limit).contains(&far) && p[a].layers & n[b].layers != 0);
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
     let (mut used_p, mut used_n) = (vec![false; p.len()], vec![false; n.len()]);
     let mut found = Vec::new();

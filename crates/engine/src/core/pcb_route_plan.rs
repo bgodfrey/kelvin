@@ -17,6 +17,8 @@ const ENDS_IN_ZONE: &str = "the connection ends in a copper zone: add a via or a
 
 #[derive(Clone, Serialize)]
 pub(super) struct Skipped {
+    #[serde(skip)]
+    pub(super) copper_area: Option<i32>,
     #[serde(flatten)]
     diagnostic: super::pcb_route_report::FailureDiagnostic,
     pub(super) net: String,
@@ -76,6 +78,7 @@ pub(super) fn skipped(board: &Board, edges: &[UnconnectedEdge], nets: &Option<BT
             let mut diagnostic = super::pcb_route_report::FailureDiagnostic::new(reason, &Value::Null, edge.source_pos, layer);
             diagnostic.zone(board, zone);
             Skipped {
+                copper_area: Some(edge.net),
                 diagnostic,
                 reason,
                 net: board.nets[edge.net as usize].clone(),
@@ -157,6 +160,7 @@ impl Plan {
                 diagnostic.blocker_reason = Some("the net was excluded before the search");
                 diagnostic.fix_reason = Some("the skip was requested");
                 self.skipped.push(Skipped {
+                    copper_area: None,
                     diagnostic,
                     net: board.net_name(connection.net).into(),
                     from: [connection.from.x, connection.from.y], to: [connection.to.x, connection.to.y],

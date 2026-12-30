@@ -57,6 +57,8 @@ Use `--script FILE.json` to replay timed input. Use `--strip` to tile the frames
 
 ## Tests
 
+Set `KELVIN_REF` to the absolute path of the folder containing `kicad/demos` and `kicad/qa/data`. App tests make private copies of the projects they use. Run `sh scripts/test-refs.sh` to check that the PIC programmer demo is present.
+
 ```sh
 cargo test -p kelvin-app --bin kelvin-app
 cargo test -p kelvin-render --lib

@@ -16,13 +16,22 @@ use crate::core::pcb_route_field::PITCH;
 use crate::core::pcb_route_intent::{DesignIntent, NetRole};
 
 mod drops;
+mod islands;
 mod shade;
 mod under;
+pub(super) use islands::bridge;
 pub(in crate::core) use under::returns;
 pub(in crate::core::pcb_route_auto) use drops::drop_to_plane;
 
 pub(in crate::core) const CELL: i32 = 250_000;
 pub(in crate::core) const CUTS_A_RETURN_PATH: u32 = 10;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::core) enum ClockRoom {
+    Wide,
+    Narrow,
+    Ignored,
+}
+
 const SIDE: i32 = 16;
 const CELLS: usize = (SIDE * SIDE) as usize;
 
@@ -322,7 +331,19 @@ pub(in crate::core) fn drop_ends(board: &Board, source: ItemRef, target: ItemRef
         _ => return None,
     };
     let target = &board.zones[zone as usize];
-    (target.is_filled && target.layers.cu_stack().iter().any(|&layer| !board.item_layer_set(pad).contains(layer))).then_some((pad, zone))
+    if !target.is_filled { return None; }
+    let held = board.item_layer_set(pad);
+    if target.layers.cu_stack().iter().any(|&layer| !held.contains(layer)) {
+        return Some((pad, zone));
+    }
+    let crate::pcb::board_connected_item::Item::Pad(pin) = board.item(pad) else { return None };
+    let [layer] = held.cu_stack()[..] else { return None };
+    if target.is_rule_area || target.is_teardrop_area() || !target.layers.contains(layer)
+        || target.outline.first().is_some_and(|outline| geom_chain(outline).point_inside(pin.pos, 0, false))
+    {
+        return None;
+    }
+    drops::nearby_fill(target, layer, pin.pos).next().map(|_| (pad, zone))
 }
 
 pub(in crate::core) fn is_drop(connection: &Connection) -> bool {

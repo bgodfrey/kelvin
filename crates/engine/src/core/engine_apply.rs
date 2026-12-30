@@ -294,6 +294,7 @@ impl Engine {
             commit.route_resumes = self.autoroute_reports.resumes.clone();
         }
         if calls.len() == 1 {
+            commit.pours_current = publish && self.dirty_zones.is_empty();
             commit.route_stamp = Some(stamp);
             commit.pending_autoroute = self.pending_autoroute.clone();
         }
@@ -528,7 +529,7 @@ pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> 
         };
         result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
     }
-    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| {
+    sch_wire::push_hook(commit).and_then(|()| super::stitch_vias::refresh(commit)).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| {
         super::distances::check(commit.design())?;
         if let Some(before) = constrained && let Some((_, after)) = &commit.design().board && !std::sync::Arc::ptr_eq(&before, after) {
             crate::kicad11::length::validate(&before, after).map_err(CommandError::Refused)?;

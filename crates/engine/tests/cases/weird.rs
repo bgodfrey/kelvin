@@ -25,7 +25,7 @@ use kelvin_engine::sexpr::{ParseErrorKind, parse};
 
 #[test]
 fn a_via_with_drill_zero_keeps_it_in_the_file_and_drills_the_net_class_size() {
-    let board = parse_board(include_str!("data/weird/zero_drill_via.kicad_pcb")).unwrap();
+    let board = parse_board(include_str!("../data/weird/zero_drill_via.kicad_pcb")).unwrap();
     assert!(write_board(&board).contains("(drill 0)"));
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("zero_drill_via.d356");
     assert!(Ipc356dWriter::new(&board, BoardFile::new(Path::new("zero_drill_via.kicad_pcb"))).write(&scratch));
@@ -44,7 +44,7 @@ fn a_quoted_string_ends_on_its_own_line() {
 
 #[test]
 fn the_gerber_job_file_reads_the_net_classes_of_an_old_board() {
-    let board = parse_board(include_str!("data/weird/legacy_net_class.kicad_pcb")).unwrap();
+    let board = parse_board(include_str!("../data/weird/legacy_net_class.kicad_pcb")).unwrap();
     let file = BoardFile::new(Path::new("legacy_net_class.kicad_pcb"));
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("legacy_net_class-job.gbrjob");
     assert!(GerberJobfileWriter::new(&board, &file, None, PlotConnectivity::Built(&ConnectivityData::default())).create_job_file(&scratch, &DateTime::now()));
@@ -54,14 +54,14 @@ fn the_gerber_job_file_reads_the_net_classes_of_an_old_board() {
 
 #[test]
 fn a_nearly_straight_arc_has_kicads_length() {
-    let board = parse_board(include_str!("data/weird/nearly_straight_arc.kicad_pcb")).unwrap();
+    let board = parse_board(include_str!("../data/weird/nearly_straight_arc.kicad_pcb")).unwrap();
     let Some(BoardTrack::Track(arc)) = board.tracks.first() else { panic!("the board has one arc") };
     assert_eq!(format!("{:.4}", track_length(arc) / 1e6), "4.9311");
 }
 
 #[test]
 fn a_rules_file_names_a_layer_by_the_boards_own_name() {
-    let board = parse_board(include_str!("data/weird/user_layer_names.kicad_pcb")).unwrap();
+    let board = parse_board(include_str!("../data/weird/user_layer_names.kicad_pcb")).unwrap();
     let design = BoardDesignSettings::load(None, &board);
     let net_settings = NetSettings::load(None, &board.legacy);
     let connectivity = ConnectivityData::default();
@@ -73,7 +73,7 @@ fn a_rules_file_names_a_layer_by_the_boards_own_name() {
 
 #[test]
 fn an_extends_that_would_close_a_cycle_is_dropped_as_set_parent_does() {
-    let lib = parse_symbol_lib(include_str!("data/weird/extends_cycle.kicad_sym")).unwrap();
+    let lib = parse_symbol_lib(include_str!("../data/weird/extends_cycle.kicad_sym")).unwrap();
     let written = write_symbol_lib(&lib);
     let lines: Vec<&str> = written.lines().filter(|line| line.starts_with("\t(symbol \"") || line.contains("(extends ")).map(str::trim).collect();
     assert_eq!(lines, ["(symbol \"B\"", "(symbol \"C\"", "(symbol \"A\"", "(extends \"B\")"]);
@@ -81,7 +81,7 @@ fn an_extends_that_would_close_a_cycle_is_dropped_as_set_parent_does() {
 
 #[test]
 fn boards_that_reach_the_coordinate_limits_load_and_save_without_a_panic() {
-    for text in [include_str!("data/weird/limits/spans_everything.kicad_pcb"), include_str!("data/weird/limits/tracks_and_vias.kicad_pcb"), include_str!("data/weird/limits/footprints.kicad_pcb")] {
+    for text in [include_str!("../data/weird/limits/spans_everything.kicad_pcb"), include_str!("../data/weird/limits/tracks_and_vias.kicad_pcb"), include_str!("../data/weird/limits/footprints.kicad_pcb")] {
         let mut board = parse_board(text).unwrap();
         build_connectivity(&mut board);
         assert!(write_board(&board).ends_with(")\n"));
@@ -102,7 +102,7 @@ fn a_hole_with_no_copper_takes_no_net_from_a_numbered_net() {
 
 #[test]
 fn a_mirror_written_after_the_fields_turns_them_with_the_symbol() {
-    let screen = parse_schematic(include_str!("data/weird/mirror_after_fields.kicad_sch")).unwrap();
+    let screen = parse_schematic(include_str!("../data/weird/mirror_after_fields.kicad_sch")).unwrap();
     let saved = write_schematic(&screen);
     assert!(saved.contains("(at 220.98 43.18 0)") && saved.contains("(at 220.98 45.72 0)"), "{saved}");
 }
@@ -130,7 +130,7 @@ fn an_erc_exclusion_is_a_marker_item_that_reorders_the_screen() {
 
 #[test]
 fn an_erc_exclusion_in_the_old_form_is_migrated() {
-    let project = ProjectFile::parse(include_str!("data/weird/legacy_exclusion.kicad_pro")).unwrap();
+    let project = ProjectFile::parse(include_str!("../data/weird/legacy_exclusion.kicad_pro")).unwrap();
     let settings = ErcSettings::from_project(Some(&project));
     let first = "endpoint_off_grid|300000|400000|00000000-0000-4000-8000-000000000002|00000000-0000-0000-0000-000000000000|||";
     assert_eq!(settings.exclusions.iter().next().map(String::as_str), Some(first));
@@ -139,7 +139,7 @@ fn an_erc_exclusion_in_the_old_form_is_migrated() {
 
 #[test]
 fn project_quiver_lost_a_silk_edge_violation_to_stored_glyphs_that_kicad_drops_on_load() {
-    let board = parse_board(include_str!("data/weird/stored_glyphs.kicad_pcb")).unwrap();
+    let board = parse_board(include_str!("../data/weird/stored_glyphs.kicad_pcb")).unwrap();
     let model = format!("{board:?}");
     assert_eq!(model.matches("RenderCache {").count(), 1);
 }

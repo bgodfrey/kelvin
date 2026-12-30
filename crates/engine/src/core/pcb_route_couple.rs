@@ -88,15 +88,15 @@ pub(super) fn length_of(board: &Board, kept: &[BoardChange], net: i32) -> i64 {
     tracks_of(board, kept, net).map(run).sum::<f64>().round() as i64
 }
 
-fn coupled_share(board: &Board, kept: &[BoardChange], net: i32, partner: i32, reach: i32) -> f64 {
-    let beside: Vec<_> = tracks_of(board, kept, partner)
+fn lengths<'a>(tracks: impl Iterator<Item = &'a BoardTrack> + Clone, net: i32, partner: i32, reach: i32) -> (f64, f64) {
+    let beside: Vec<_> = tracks.clone().filter(|t| t.net() == partner)
         .filter_map(|track| match track {
             BoardTrack::Track(track) => Some((track.layer, Seg::new(track.start, track.end))),
             BoardTrack::Via(_) => None,
         })
         .collect();
     let (mut total, mut coupled) = (0.0, 0.0);
-    for track in tracks_of(board, kept, net) {
+    for track in tracks.filter(|t| t.net() == net) {
         let BoardTrack::Track(own) = track else { continue };
         for seg in pieces(track) {
             let length = run(seg);
@@ -111,6 +111,18 @@ fn coupled_share(board: &Board, kept: &[BoardChange], net: i32, partner: i32, re
             }
         }
     }
+    (total, coupled)
+}
+
+pub(super) fn paired_lengths(tracks: &[BoardTrack], [a, b]: [i32; 2], reach: i32) -> (f64, f64) {
+    let (first, one) = lengths(tracks.iter(), a, b, reach);
+    let (second, two) = lengths(tracks.iter(), b, a, reach);
+    (first + second, one + two)
+}
+
+fn coupled_share(board: &Board, kept: &[BoardChange], net: i32, partner: i32, reach: i32) -> f64 {
+    let tracks = board.tracks.iter().chain(kept.iter().filter_map(written));
+    let (total, coupled) = lengths(tracks, net, partner, reach);
     if total > 0.0 { coupled / total } else { 0.0 }
 }
 

@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::power::island_contact;
+use crate::core::pcb_route_check::Joins;
+use crate::core::pcb_route_intent::NetRole;
 use super::{CommandError, Connection, Entry, FieldStats, Job, Layers, Plan, PnsMode, RouterInputs, Spec, Worlds, layers_of, planes, settle, try_connection};
 use crate::core::pcb_route_limits::{apart, replaced};
 use crate::core::pcb_route_verify::{BaseFills, board_with, is_clean};
@@ -52,7 +54,7 @@ impl Pass<'_> {
             if self.job.cancelled() {
                 break;
             }
-            let layers = Layers {
+            let mut layers = Layers {
                 source: layers_of(board, connection.source),
                 target: layers_of(board, connection.target),
                 middle: self.plan.searched_layers().to_vec(),
@@ -61,6 +63,10 @@ impl Pass<'_> {
                 bias: None,
                 avoid_pour: None,
             };
+            let allowed = |layer: &_| self.plan.allows(connection.net, *layer);
+            layers.source.retain(allowed);
+            layers.middle.retain(allowed);
+            if !planes::is_drop(connection) { layers.target.retain(allowed); }
             let Ok(changes) = try_connection(&mut worlds, board, connection, &layers, self.plan, PnsMode::Walkaround, &mut stats) else { continue };
             if changes.iter().filter_map(replaced).any(|id| protected.contains(&id)) {
                 worlds.forget(&changes).map_err(CommandError::Refused)?;
@@ -70,6 +76,51 @@ impl Pass<'_> {
             added = true;
         }
         Ok(added)
+    }
+
+    fn refresh(&mut self, log: &mut Vec<Entry>, failed: &mut BTreeMap<usize, String>) -> Result<bool, CommandError> {
+        if !self.plan.whole || log.is_empty() || self.job.cancelled() { return Ok(false); }
+        let mut pending = BTreeMap::<i32, Vec<usize>>::new();
+        for &index in failed.keys() {
+            let c = self.plan.connections[index];
+            let Some(intent) = self.plan.net_intent(c.net) else { continue };
+            if matches!(intent.role, NetRole::Ground | NetRole::Power) && !intent.skip && !intent.protect
+                && !self.plan.windows.contains_key(&c.net) && matches!((c.source, c.target), (ItemRef::Pad { .. }, ItemRef::Pad { .. })) {
+                pending.entry(c.net).or_default().push(index);
+            }
+        }
+        if pending.is_empty() { return Ok(false); }
+        let mut board = board_with(self.base, log);
+        if planes::refill(&mut board, self.inputs, self.job, true).is_err() { return Ok(false); }
+        let data = ConnectivityData::build(&mut board);
+        let joins = Joins::new(&board);
+        let mut trial = log.clone();
+        let mut fixed = BTreeSet::new();
+        for edge in data.unconnected_edges() {
+            if self.job.cancelled() { return Ok(false); }
+            let Some(indices) = pending.get(&edge.net) else { continue };
+            let Some(connection) = ends(&board, &data, &edge) else { continue };
+            let of: Vec<_> = indices.iter().copied().filter(|index| {
+                let c = self.plan.connections[*index];
+                !fixed.contains(index) && [(c.source, c.target), (c.target, c.source)].iter().any(|&(a,b)| {
+                    joins.joined(a, connection.source) && joins.joined(b, connection.target)
+                })
+            }).collect();
+            if of.is_empty() { continue; }
+            let current = board_with(&board, &trial[log.len()..]);
+            if self.lay(&mut trial, &current, &[connection], of.clone())? {
+                if trial.last().is_some_and(|entry| entry.changes.iter().any(|change| replaced(change).is_some())) {
+                    trial.pop();
+                    continue;
+                }
+                fixed.extend(of);
+            }
+        }
+        if fixed.is_empty() { return Ok(false); }
+        let Some(checked) = self.settled(trial)? else { return Ok(false) };
+        *log = checked;
+        failed.retain(|index, _| !fixed.contains(index));
+        Ok(true)
     }
 
     fn connect(&mut self, log: &[Entry], index: usize) -> Result<Option<Vec<Entry>>, CommandError> {
@@ -126,5 +177,5 @@ pub(super) fn recover(plan: &Plan, base: &Board, inputs: &RouterInputs, log: &mu
             recovered = true;
         }
     }
-    Ok(recovered)
+    Ok(pass.refresh(log, failed)? || recovered)
 }

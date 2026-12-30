@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::geom::V2;
 use super::judge::{Scar, Verdict};
@@ -25,12 +25,57 @@ const NEAR_WINDOW: i32 = 60;
 const ROUNDS: usize = 60;
 const STALE: usize = 8;
 const SOFT_TURN: u32 = 60;
-const BATCH: usize = 8;
-pub(super) const THREADS: usize = 16;
+pub(super) const BATCH: usize = 8;
 const APART: i32 = 12;
 const LOOKAHEAD: usize = 64;
 const VIA_KEEPS: u32 = 95;
 const VIA_FALLS: u32 = 60;
+
+struct NetVias {
+    few: Vec<(i32, i32)>,
+    buckets: FxHashMap<(i64, i64), Vec<(i32, i32)>>,
+    radius: i64,
+    shift: u32,
+}
+
+impl NetVias {
+    fn new(drill: i32, gap: i32, pitch: i32) -> Self {
+        let radius = (i64::from(drill + gap) / i64::from(pitch) + 1).abs();
+        Self { few: Vec::new(), buckets: FxHashMap::default(), radius, shift: radius.max(1).ilog2() + 3 }
+    }
+
+    fn add(&mut self, via: (i32, i32)) {
+        if self.buckets.is_empty() {
+            if self.few.len() < 16 {
+                self.few.push(via);
+                return;
+            }
+            for point in std::mem::take(&mut self.few) {
+                self.index(point);
+            }
+        }
+        self.index(via);
+    }
+
+    fn index(&mut self, (x, y): (i32, i32)) {
+        let reach = self.radius - 1;
+        let span = |v: i32| ((i64::from(v) - reach) >> self.shift)..=((i64::from(v) + reach) >> self.shift);
+        for bx in span(x) {
+            for by in span(y) {
+                self.buckets.entry((bx, by)).or_default().push((x, y));
+            }
+        }
+    }
+
+    fn clear(&self, points: &[(i32, i32)], x: i32, y: i32) -> bool {
+        points.iter().all(|&(vx, vy)| i64::from(x - vx).pow(2) + i64::from(y - vy).pow(2) >= self.radius.pow(2))
+    }
+
+    fn nearby_clear(&self, x: i32, y: i32) -> bool {
+        let key = (i64::from(x) >> self.shift, i64::from(y) >> self.shift);
+        self.buckets.get(&key).is_none_or(|points| self.clear(points, x, y))
+    }
+}
 
 pub(super) struct Joined {
     index: usize,
@@ -55,7 +100,7 @@ pub(super) struct Mesh<'a> {
     pub(super) via_cost: u32,
     first_via_cost: u32,
     pub(super) hole_to_hole: i32,
-    pub(super) coupled: bool,
+    pub(super) clashes_per_blocked: Option<usize>,
     pub(super) lone: u32,
     pub(super) soft_turn: u32,
     pub(super) unreachable: BTreeSet<(usize, usize)>,
@@ -78,7 +123,7 @@ impl<'a> Mesh<'a> {
             })
         })).collect();
         let reaches = styles.iter().map(|owner| grades.iter().map(|seen_by| Reach::between(seen_by, owner, gaps, lattice.pitch)).collect()).collect();
-        let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get()).min(THREADS);
+        let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get()).min(BATCH);
         let workers = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("the search threads start");
         Mesh {
             crowds: grades.iter().map(|_| Crowd::empty(lattice)).collect(),
@@ -91,7 +136,7 @@ impl<'a> Mesh<'a> {
             unreachable: BTreeSet::new(),
             hole_to_hole: gaps.hole_to_hole,
             lattice, styles, walls, reaches, layer_cost, nets, via_cost, first_via_cost, job, workers,
-            lone: 0, soft_turn: SOFT_TURN, coupled: false,
+            lone: 0, soft_turn: SOFT_TURN, clashes_per_blocked: None,
         }
     }
 
@@ -152,14 +197,23 @@ impl<'a> Mesh<'a> {
         self.scratch.iter().map(|scratch| scratch.lock().expect("no search runs").expanded).sum()
     }
 
-    pub(super) fn closest(&self, but: i32, layers: Range<usize>, (cx, cy): (i32, i32), reach: i32) -> Option<(usize, usize)> {
+    pub(super) fn closest(&self, but: i32, layers: Range<usize>, (cx, cy): (i32, i32), reach: Option<i32>) -> Option<(usize, usize)> {
         let nets = self.nets.iter().enumerate().filter(|(_, net)| net.code != but);
         let nodes = nets.flat_map(|(index, net)| net.paths.iter().enumerate().flat_map(move |(slot, path)| path.nodes.iter().map(move |&node| (node, index, slot))));
         let away = nodes.filter_map(|(node, index, slot)| {
             let (layer, x, y) = self.lattice.split(node);
             layers.contains(&layer).then(|| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
         });
-        away.min().filter(|&(away, ..)| away <= reach.saturating_pow(2)).map(|(_, index, slot)| (index, slot))
+        let closest = away.min();
+        if reach.is_none() && let Some((_, index, slot)) = closest {
+            return Some((index, slot));
+        }
+        let holes = self.nets.iter().enumerate().filter(|(_, net)| net.code != but).flat_map(|(index, net)| {
+            net.paths.iter().enumerate().flat_map(move |(slot, path)| {
+                path.vias(self.lattice).map(move |(x, y)| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
+            })
+        });
+        closest.into_iter().chain(holes).min().filter(|&(away, ..)| reach.is_none_or(|r| away <= r.saturating_pow(2))).map(|(_, index, slot)| (index, slot))
     }
 
     pub(super) fn nearby(&self, but: i32, at: V2, layers: &[bool], count: usize) -> Vec<(usize, usize)> {
@@ -213,6 +267,8 @@ impl<'a> Mesh<'a> {
             paths.clear();
             web = Web::of(net, self.lattice, &paths);
         }
+        let mut vias = NetVias::new(self.styles[net.style].via.1, self.hole_to_hole, self.lattice.pitch);
+        let mut indexed = 0;
         loop {
             let parts = web.parts();
             let reachable = |part: &&&Part| !lost.contains(&part.root) && !self.unreachable.contains(&(index, part.root));
@@ -220,7 +276,13 @@ impl<'a> Mesh<'a> {
             let Some(source) = source else {
                 return Joined { index, paths, lost };
             };
-            match self.leg(net, &paths, source, &parts, &web.roots(), (present, &prices), scratch) {
+            for path in &paths[indexed..] {
+                for via in path.vias(self.lattice) {
+                    vias.add(via);
+                }
+            }
+            indexed = paths.len();
+            match self.leg(net, &vias, source, &parts, &web.roots(), (present, &prices), scratch) {
                 Some(path) => {
                     web.add(&path);
                     paths.push(path);
@@ -246,7 +308,26 @@ impl<'a> Mesh<'a> {
         near.map(|(_, node)| spot(node))
     }
 
-    fn leg(&self, net: &Net, paths: &[Path], source: &Part, parts: &[&Part], roots: &[usize], (present, prices): (u32, &[OnceCell<u32>]), scratch: &mut Scratch) -> Option<Path> {
+    fn beside_mate(&self, net: &Net) -> FxHashSet<u32> {
+        let mut nodes = FxHashSet::default();
+        let Some(mate) = &net.mate else { return nodes };
+        let lattice = self.lattice;
+        for &node in self.nets[mate.index].paths.iter().flat_map(|path| &path.nodes) {
+            let (layer, x, y) = lattice.split(node);
+            let limit = mate.reach[layer];
+            let radius = limit / lattice.pitch;
+            for dx in -radius..=radius {
+                for dy in -radius..=radius {
+                    if i64::from(dx * dx + dy * dy) * i64::from(lattice.pitch).pow(2) <= i64::from(limit).pow(2) && lattice.holds(x + dx, y + dy) {
+                        nodes.insert(lattice.node(layer, x + dx, y + dy));
+                    }
+                }
+            }
+        }
+        nodes
+    }
+
+    fn leg(&self, net: &Net, vias: &NetVias, source: &Part, parts: &[&Part], roots: &[usize], (present, prices): (u32, &[OnceCell<u32>]), scratch: &mut Scratch) -> Option<Path> {
         let lattice = self.lattice;
         let others: Vec<&Part> = parts.iter().copied().filter(|part| part.root != source.root).collect();
         let grounded = others.iter().any(|part| part.grounded);
@@ -254,11 +335,12 @@ impl<'a> Mesh<'a> {
         let hub = source.bounds?;
         let nearest = self.nearest(net, hub, &others, &pooled)?;
         let lands = |node: u32| grounded && net.cover.as_ref().and_then(|cover| cover.group(lattice, node)).is_some_and(pooled);
-        let style = &self.styles[net.style];
-        let vias: Vec<(i32, i32)> = paths.iter().flat_map(|path| path.vias(lattice)).collect();
-        let apart = (i64::from(style.via.1 + self.hole_to_hole) / i64::from(lattice.pitch) + 1).pow(2);
-        let via_clear = |x: i32, y: i32| vias.iter().all(|&(vx, vy)| i64::from(x - vx).pow(2) + i64::from(y - vy).pow(2) >= apart);
+        let few = |x, y| vias.clear(&vias.few, x, y);
+        let nearby = |x, y| vias.nearby_clear(x, y);
+        let via_clear: &dyn Fn(i32, i32) -> bool = if vias.buckets.is_empty() { &few } else { &nearby };
+        let beside_mate = self.beside_mate(net);
         let terrain = Terrain {
+            beside_mate: (!beside_mate.is_empty()).then_some(&beside_mate),
             lattice,
             walls: &self.walls[net.style],
             crowd: self.seen_by(net.style),
@@ -304,7 +386,7 @@ impl<'a> Mesh<'a> {
             sources.extend(&exits);
             let goals: Vec<u32> = others.iter().flat_map(|part| part.open_nodes().iter().copied()).filter(held).collect();
             let pool = net.cover.as_ref().filter(|_| grounded).map(|cover| cover.within(lattice, window, pooled)).unwrap_or_default();
-            let errand = Errand { sources: &sources, goals: &goals, doors: &doors, pool: &pool, window, lands: &lands, via_clear: &via_clear };
+            let errand = Errand { sources: &sources, goals: &goals, doors: &doors, pool: &pool, window, lands: &lands, via_clear };
             scratch.find(&terrain, &errand)
         }).map(|nodes| {
             let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
@@ -353,7 +435,7 @@ impl<'a> Mesh<'a> {
             }
             let Some(bounds) = net.bounds(self.lattice) else { continue };
             let bounds = net.paths.iter().map(|path| path.bounds(self.lattice)).fold(bounds, Bounds::with).grown(APART);
-            if spread && taken.iter().any(|taken| taken.meets(bounds)) {
+            if net.mate.as_ref().is_some_and(|mate| batch.contains(&mate.index)) || spread && taken.iter().any(|taken| taken.meets(bounds)) {
                 later.push(index);
                 continue;
             }
@@ -405,7 +487,7 @@ impl<'a> Mesh<'a> {
         order.iter().copied().filter(|&index| self.open_in(&self.nets[index]) > 0).collect()
     }
 
-    pub(super) fn negotiate(&mut self, order: &[usize], first: bool, mut present: u32, between: &mut dyn FnMut(&mut Self)) -> usize {
+    pub(super) fn negotiate(&mut self, order: &[usize], first: bool, mut present: u32, between: &mut dyn FnMut(&mut Self, Option<usize>)) -> usize {
         let mut best: Option<(usize, usize, Vec<Vec<Path>>)> = None;
         let mut steady = (usize::MAX / 10, 0);
         for round in 0..ROUNDS {
@@ -415,7 +497,7 @@ impl<'a> Mesh<'a> {
                 let batch = self.batch(&mut queue, round > 0 || !first, round > 0);
                 batch.iter().for_each(|&index| self.lift_sore(index, grudge));
                 self.reroute(batch, present);
-                between(self);
+                between(self, queue.is_empty().then_some(round));
             }
             let left = self.conflicts();
             if best.as_ref().is_none_or(|(count, ..)| left < *count) {
@@ -424,7 +506,10 @@ impl<'a> Mesh<'a> {
             if 10 * left < 9 * steady.0 {
                 steady = (left, round);
             }
-            if left == 0 || self.job.cancelled() || best.as_ref().is_some_and(|&(_, at, _)| round > at + STALE) || self.coupled && round > steady.1 + STALE {
+            if self.nets.len() > super::LARGE && !self.unreachable.is_empty() && round >= 2 && self.clashes_per_blocked.is_some_and(|limit| left <= limit * self.unreachable.len()) {
+                break;
+            }
+            if left == 0 || self.job.cancelled() || best.as_ref().is_some_and(|&(_, at, _)| round > at + STALE) || self.clashes_per_blocked.is_some() && round > steady.1 + STALE {
                 break;
             }
             present = (present * 3 / 2).min(LAST_PRESSURE);

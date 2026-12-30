@@ -125,7 +125,7 @@ fn editing_class_clearance_preserves_every_other_setting_in_the_project() {
 #[test]
 fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_file() {
     let (mut engine, pro, before) = open_copy("pic_programmer", "severities");
-    apply(&mut engine, "drc_severities.set", json!({ "severities": { "lib_footprint_issues": "ignore" } }));
+    apply(&mut engine, "drc_severities.set", json!({ "severities": { "lib_footprint_issues": "ignore", "net_chain_stub_length": "warning", "net_chain_return_path": "ignore" } }));
     apply(&mut engine, "erc_severities.set", json!({ "severities": { "pin_to_pin": "ignore" } }));
     let rows = engine.query("setup", &json!({ "page": "schematic_severities" })).unwrap();
     assert_eq!(rows["rules"].as_array().unwrap().last().unwrap()["severity"], "ignore");
@@ -144,6 +144,8 @@ fn severities_rebuild_the_map_from_the_rules_kicad_knows_and_undo_restores_the_f
     assert_eq!(drc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("board_severities"));
     assert_eq!(erc.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), keys("schematic_severities"));
     assert_eq!((drc["lib_footprint_issues"].as_str(), erc["pin_to_pin"].as_str()), (Some("ignore"), Some("ignore")));
+    assert_eq!(drc["net_chain_stub_length"], "warning");
+    assert_eq!(drc["net_chain_return_path"], "ignore");
     assert_eq!(drc["track_dangling"], "warning");
     engine.undo().unwrap();
     let undone = engine.undo().unwrap();

@@ -1,0 +1,255 @@
+"""usage: desktop_check.py <opens|update|bots|new> <folder of the new release> <folder of the previous release>
+
+Uses the packaged Kelvin the way a person does, on a real desktop that nobody works on (a GitHub runner): it opens the window,
+clicks and types, and leaves screenshots in ./shots. Read them: the exit code says only that the steps ran.
+Only update needs the previous release. Each release folder holds its files and release.json from GitHub. Needs pyautogui and pillow.
+"""
+import glob, http.server, json, os, pathlib, shutil, socket, socketserver, subprocess, sys, tarfile, threading, time, zipfile
+import pyautogui
+from PIL import Image, ImageGrab
+
+check, new_feed, old_feed = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+version_of = lambda feed: json.load(open(f"{feed}/release.json"))["tag_name"].lstrip("v")
+new = version_of(new_feed)
+base = os.path.abspath("run")
+shots, home = os.path.abspath("shots"), f"{base}/home"
+os.makedirs(shots, exist_ok=True)
+os.makedirs(f"{base}/tmp", exist_ok=True)
+pyautogui.FAILSAFE = False
+if system == "macos":
+    home = os.path.expanduser("~")
+settings = {"windows": f"{home}/kelvin/10.0", "macos": f"{home}/Library/Preferences/kelvin/10.0", "linux": f"{home}/.config/kelvin/10.0"}[system]
+env = {key: value for key, value in os.environ.items() if not key.upper().startswith(("KELVIN", "KICAD", "CLAUDE", "ANTHROPIC", "GH_", "GITHUB_"))}
+if system != "macos":
+    env.update({"HOME": home, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "TEMP": f"{base}/tmp", "TMP": f"{base}/tmp", "XDG_CONFIG_HOME": f"{home}/.config", "XDG_DATA_HOME": f"{home}/.local/share", "XDG_CACHE_HOME": f"{home}/.cache", "XDG_STATE_HOME": f"{home}/.local/state"})
+os.makedirs(home, exist_ok=True)
+
+
+def unpack(feed):
+    where = f"{base}/{'apps' if system == 'macos' else 'install'}"
+    shutil.rmtree(where, ignore_errors=True)
+    os.makedirs(where)
+    if system == "windows":
+        zipfile.ZipFile(f"{feed}/Kelvin-windows-x64.zip").extractall(where)
+        return f"{where}/Kelvin/Kelvin.exe", f"{where}/Kelvin/kelvin-cli.exe"
+    if system == "linux":
+        tarfile.open(f"{feed}/Kelvin-linux-x86_64.tar.xz").extractall(where, filter="tar")
+        return f"{where}/Kelvin/kelvin", f"{where}/Kelvin/kelvin-cli"
+    os.makedirs(f"{base}/mount", exist_ok=True)
+    subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", f"{base}/mount", f"{feed}/Kelvin-macos-arm64.dmg"], check=True)
+    subprocess.run(["ditto", f"{base}/mount/Kelvin.app", f"{where}/Kelvin.app"], check=True)
+    subprocess.run(["hdiutil", "detach", "-quiet", f"{base}/mount"], check=True)
+    return f"{where}/Kelvin.app/Contents/MacOS/kelvin-app", f"{where}/Kelvin.app/Contents/MacOS/kelvin"
+
+
+def set_up(**kelvin):
+    os.makedirs(settings, exist_ok=True)
+    for kind in ("sym", "fp", "design-block"):
+        pathlib.Path(f"{settings}/{kind}-lib-table").write_text(f"({kind.replace('-', '_')}_lib_table (version 7))\n")
+    pathlib.Path(f"{settings}/kicad_common.json").write_text(json.dumps({"meta": {"version": 4}, "do_not_show_again": {"data_collection_prompt": True, "update_check_prompt": True}}))
+    pathlib.Path(f"{settings}/kicad.json").write_text("{}")
+    pathlib.Path(f"{settings}/kelvin.json").write_text(json.dumps(kelvin))
+
+
+def shot(name):
+    if system == "macos":
+        subprocess.run(["screencapture", "-x", f"{shots}/{system}-{check}-{name}.png"], check=True)
+    else:
+        ImageGrab.grab().save(f"{shots}/{system}-{check}-{name}.png")
+    print("screenshot", name, flush=True)
+
+
+def running():
+    if system == "windows":
+        found = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='kelvin-app.exe'\" | % { \"$($_.ProcessId)|$($_.ExecutablePath)\" }"], capture_output=True, text=True).stdout
+    else:
+        found = "\n".join(line.strip().replace(" ", "|", 1) for line in subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True).stdout.splitlines() if "/kelvin-app" in line and base in line)
+    return [line.split("|", 1) for line in found.splitlines() if "|" in line]
+
+
+def start(program, *arguments, **extra):
+    log = open(f"{shots}/{system}-{check}-app.log", "a")
+    app = subprocess.Popen([program, *arguments], env={**env, **extra}, cwd=base, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    time.sleep(12)
+    if system == "windows":
+        import ctypes
+        user = ctypes.windll.user32
+        for window in pyautogui.getWindowsWithTitle("Kelvin"):
+            user.ShowWindow(window._hWnd, 3)
+    time.sleep(3)
+    assert running(), "Kelvin is not running after 15 s"
+    return app
+
+
+def close_all():
+    for pid, _ in running():
+        subprocess.run(["taskkill", "/F", "/PID", pid] if system == "windows" else ["kill", "-9", pid], capture_output=True)
+
+
+def at(x, y):
+    width, height = pyautogui.size()
+    pyautogui.click(x if x >= 0 else width + x, y if y >= 0 else height + y)
+    time.sleep(1.5)
+
+
+def dark_button(picture):
+    """The middle of the lowest dark button, such as Restart now: its row of dark pixels appears above and below its label."""
+    image = Image.open(picture).convert("RGB")
+    width, height = image.size
+    dark = image.convert("L").point(lambda value: 255 if value < 45 else 0).tobytes()
+    runs = {}
+    for y in range(height - 45 * (system == "windows")):
+        row = dark[y * width:(y + 1) * width]
+        x = row.find(255)
+        while x >= 0:
+            end = row.find(0, x)
+            end = width if end < 0 else end
+            if 80 <= end - x <= 130:
+                runs.setdefault((x // 6, end // 6), []).append((y, x, end))
+            x = row.find(255, end)
+    tall = [rows for rows in runs.values() if 15 <= rows[-1][0] - rows[0][0] <= 40]
+    assert tall, "no dark button in " + picture
+    rows = max(tall, key=lambda rows: rows[-1][0])
+    scale = width / pyautogui.size()[0]
+    point = (rows[0][1] + rows[0][2]) / 2 / scale, (rows[0][0] + rows[-1][0]) / 2 / scale
+    print("button at", point, flush=True)
+    return point
+
+
+def opens():
+    shutil.rmtree(settings, ignore_errors=True)
+    program, command = unpack(new_feed)
+    said = subprocess.run([command, "version"], env=env, capture_output=True, text=True).stdout.strip()
+    assert said == new, said
+    start(program)
+    shot("empty-settings")
+    time.sleep(20)
+    shot("later")
+    assert running(), "Kelvin closed by itself"
+
+
+def session(command):
+    agent = subprocess.Popen([command, "mcp"], env=env, cwd=base, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    ask(agent, 1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "release-check", "version": "1"}})
+    return agent
+
+
+def ask(agent, number, method, params):
+    agent.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
+    agent.stdin.flush()
+    while line := agent.stdout.readline():
+        if json.loads(line).get("id") == number:
+            return json.loads(line)["result"]
+    raise AssertionError("the agent session ended")
+
+
+def update():
+    old = version_of(old_feed)
+    program, command = unpack(old_feed)
+    set_up(update={"checked": 0, "enabled": True, "install": True})
+    agents = [] if os.environ.get("NO_AGENT") else [session(command) for _ in range(2)]
+    start(program, KELVIN_UPDATE_SOURCE=new_feed, KELVIN_ALLOW_UPDATE_SOURCE="1")
+    first = {pid for pid, _ in running()}
+    where = f"{home}/Library/Caches/kelvin/updates/**/ready.json" if system == "macos" else f"{base}/install/Kelvin/state/{new}/ready.json"
+    began = time.time()
+    while not glob.glob(where, recursive=True):
+        assert time.time() - began < 300, "the update was not ready after 300 s"
+        time.sleep(1)
+    time.sleep(6)
+    shot("ready")
+    at(*dark_button(f"{shots}/{system}-{check}-ready.png"))
+    began = time.time()
+    installed = lambda: subprocess.run([command, "version"], env=env, capture_output=True, text=True).stdout.strip()
+    while time.time() - began < 150 and not (installed() == new and {pid for pid, _ in running()} - first):
+        time.sleep(1)
+    time.sleep(12)
+    shot("after")
+    now = running()
+    print(f"{old} -> {installed()} after {time.time() - began:.0f} s, open: {now}", flush=True)
+    if system != "macos":
+        state = pathlib.Path(f"{base}/install/Kelvin/state")
+        print("marks", sorted(path.name for path in state.glob("marks/*")), "log", [path.read_text(errors="replace")[-1500:] for path in state.glob("*.log")], flush=True)
+    assert installed() == new and {pid for pid, _ in now} - first and not {pid for pid, _ in now} & first
+    for agent in agents:
+        assert ask(agent, 2, "tools/list", {})["tools"], "a connected session no longer answers"
+    print(len(agents), "connected agent sessions still answer")
+
+
+asked = []
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class Model(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        asked.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        for delta, reason in (({"role": "assistant", "content": "The release check model answers: hello from the bot."}, None), ({}, "stop")):
+            self.wfile.write(b"data: " + json.dumps({"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m", "choices": [{"index": 0, "delta": delta, "finish_reason": reason}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}).encode() + b"\n\n")
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def press_through(steps):
+    for number, step in enumerate(steps.split(";")):
+        kind, _, value = step.strip().partition(" ")
+        if kind == "click":
+            at(*(int(part) for part in value.split(",")))
+        elif kind == "type":
+            pyautogui.write(value, interval=0.03)
+        elif kind == "key":
+            pyautogui.hotkey(*value.split("+"))
+        elif kind == "wait":
+            time.sleep(float(value))
+        time.sleep(1)
+        shot(f"{number + 1:02}-{kind}")
+
+
+def bots():
+    program, _ = unpack(new_feed)
+    set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
+    server = Server(("127.0.0.1", 0), Model)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    config = f"{home}/.config/opencode/opencode.json"
+    os.makedirs(os.path.dirname(config), exist_ok=True)
+    pathlib.Path(config).write_text(json.dumps({"provider": {"local": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": f"http://127.0.0.1:{server.server_port}/v1", "apiKey": "x"}, "models": {"m": {"name": "m", "tool_call": True}}}}, "model": "local/m"}))
+    start(program)
+    shot("open")
+    press_through(os.environ["STEPS"])
+    print("requests that reached the model:", len(asked), flush=True)
+    assert asked, "the message did not reach the model"
+
+
+def new_things():
+    program, _ = unpack(new_feed)
+    set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
+    project = f"{base}/project"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(os.environ["PROJECT"], project)
+    remote = f"{base}/remote.git"
+    git = lambda *arguments: subprocess.run(["git", "-c", "user.name=Ada Lovelace", "-c", "user.email=ada@example.com", *arguments], cwd=project, check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True)
+    for arguments in (("init", "-q", "-b", "main"), ("config", "user.name", "Ada Lovelace"), ("config", "user.email", "ada@example.com"), ("add", "-A"), ("commit", "-qm", "First"), ("remote", "add", "origin", remote), ("push", "-qu", "origin", "main")):
+        git(*arguments)
+    pathlib.Path(f"{project}/notes.txt").write_text("a change\n")
+    start(program, glob.glob(f"{project}/*.kicad_pcb")[0])
+    shot("open")
+    press_through(os.environ["STEPS"])
+    print(subprocess.run(["git", "log", "--oneline", "--all", "--decorate"], cwd=project, capture_output=True, text=True).stdout, flush=True)
+
+
+try:
+    {"opens": opens, "update": update, "bots": bots, "new": new_things}[check]()
+    print(system, check, "ok", flush=True)
+finally:
+    shot("end")
+    close_all()

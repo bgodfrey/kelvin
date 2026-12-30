@@ -55,7 +55,7 @@ fn route_pairs(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let project = commit.staged_project();
     let inputs = RouterInputs::of(design, project.as_deref(), None, None);
     let job = commit.run_job_arc();
-    let mut joined = plan(board, &inputs, nets.as_ref(), (&job, SHARE))?;
+    let mut joined = plan(board, &inputs, nets.as_ref(), false, (&job, SHARE))?;
     for link in joined.iter_mut().filter(|link| link.laid.as_ref().is_ok_and(|laid| laid.loose.len() == 2)) {
         link.laid = Err("both ends need single tracks, so it would join nothing");
     }

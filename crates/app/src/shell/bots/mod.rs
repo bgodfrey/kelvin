@@ -295,7 +295,9 @@ pub(super) fn poll(s: &mut State) -> bool {
 
 fn focused(s: &mut State) {
     store::retry(&mut s.bots);
-    programs::scan(s);
+    if !s.bots.found.checking {
+        programs::scan(s);
+    }
 }
 
 fn list_width(s: &State, width: f32) -> f32 {

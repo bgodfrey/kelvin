@@ -97,13 +97,40 @@ pub(super) fn run_measured(command: &mut Command, kill_after: Option<Duration>) 
     Ok(Ended { code, cost: Cost { wall_s: started.elapsed().as_secs_f64(), cpu_s: seconds(usage.ru_utime) + seconds(usage.ru_stime), peak_mb: kilobytes / 1024.0, hit_limit: killed } })
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub(super) fn run_measured(command: &mut Command, kill_after: Option<Duration>) -> Result<Ended, String> {
+    let started = Instant::now();
+    let mut child = command.spawn().map_err(|e| format!("start {command:?}: {e}"))?;
+    let sampler = crate::proc_stats::Sampler::start(&[child.id()]);
+    let mut killed = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Err(error) => break Err(error),
+            Ok(None) if kill_after.is_some_and(|limit| started.elapsed() > limit) => {
+                killed = true;
+                break child.kill().and_then(|()| child.wait());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let wall_s = started.elapsed().as_secs_f64();
+    let usage = sampler.finish();
+    let code = status.map_err(|e| format!("wait for the router: {e}"))?.code();
+    let peak = usage.processes.first().map_or(usage.peak_together, |p| p.peak_working_set.max(usage.peak_together));
+    Ok(Ended { code, cost: Cost { wall_s, cpu_s: usage.cpu_seconds(), peak_mb: peak as f64 / 1048576.0, hit_limit: killed } })
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(super) fn run_measured(_: &mut Command, _: Option<Duration>) -> Result<Ended, String> {
     Err("the arena runs on Linux".to_string())
 }
 
 fn nets_asked_about(log: &str) -> Vec<&str> {
-    log.split_once("possible high-voltage nets: ").map_or(Vec::new(), |(_, nets)| nets.lines().next().unwrap_or_default().trim_end_matches('.').split(", ").collect())
+    let Some((_, rest)) = log.split_once("possible high-voltage nets: ") else { return Vec::new() };
+    let line = rest.lines().next().unwrap_or_default();
+    let names = line.split_once("; confirm_hv: ").map_or_else(|| line.trim_end_matches('.'), |(names, _)| names);
+    names.split(", ").filter(|name| !name.is_empty()).collect()
 }
 
 fn kelvin(program: &Program, prepared: &Prepared, dir: &Path, not_high_voltage: &[&str]) -> Result<Routed, String> {

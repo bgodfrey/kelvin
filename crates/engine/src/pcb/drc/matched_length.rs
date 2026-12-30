@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_matched_length.cpp.
 
+mod chain;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rayon::prelude::*;
@@ -286,9 +288,17 @@ pub(crate) fn connection(board: &ExprBoard, calc: &LengthDelayCalculation, tunin
     Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total, total_delay }
 }
 
+const TYPES: [DrcConstraintType; 5] = [
+    DrcConstraintType::Length,
+    DrcConstraintType::Skew,
+    DrcConstraintType::ViaCount,
+    DrcConstraintType::ReturnPath,
+    DrcConstraintType::StubLength,
+];
+
 pub(crate) fn matched_rules(engine: &DrcEngine, board: &ExprBoard, item: ItemId) -> Vec<usize> {
-    [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount]
-        .into_iter()
+    TYPES.into_iter()
+        .filter(|&ty| engine.has_rules_for_constraint_type(ty))
         .map(|ty| engine.eval_rules(board, ty, Some(item), None, item.layer(board.board)))
         .filter(|constraint| !constraint.is_null())
         .filter_map(|constraint| constraint.parent_rule)
@@ -299,7 +309,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let mut item_sets: BTreeMap<usize, BTreeSet<ItemId>> = BTreeMap::new();
-    if [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount].into_iter().all(|ty| !run.engine.has_rules_for_constraint_type(ty)) {
+    if TYPES.into_iter().all(|ty| !run.engine.has_rules_for_constraint_type(ty)) {
         return run.report_progress(0, 0);
     }
     run.board.rebuild_from_to_cache();
@@ -336,10 +346,12 @@ pub fn run(run: &mut DrcRun) -> bool {
             return false;
         }
         connections.sort_by(|a, b| a.netname.cmp(&b.netname));
-        let checks: [(DrcConstraintType, fn(&mut DrcRun, &Constraint, &[Connection])); 3] = [
+        let checks: [(DrcConstraintType, fn(&mut DrcRun, &Constraint, &[Connection])); 5] = [
             (DrcConstraintType::Length, check_lengths),
             (DrcConstraintType::Skew, check_skews),
             (DrcConstraintType::ViaCount, check_via_counts),
+            (DrcConstraintType::ReturnPath, chain::check_return_path),
+            (DrcConstraintType::StubLength, chain::check_stub_lengths),
         ];
         for (ty, check) in checks {
             if let Some(constraint) = find_constraint(run, rule, ty) {

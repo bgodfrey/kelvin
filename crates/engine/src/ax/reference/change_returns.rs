@@ -92,10 +92,13 @@ fn operation_result(name: &str) -> Option<&'static str> {
             "output:[{preview,applied,max_distance_mm,pads,covered_count,added_count,unresolved_count,covered:string[],added:[{pad,net,to,at:[x,y] mm}],unresolved:[{pad,net,why}],violations_before?,violations_after?,unconnected_before?,unconnected_after?,warnings?:string[]}]"
         ),
         "board.stitch_vias" => applied!(
-            "output:[{net,diameter,drill,spacing,offset,places_tried,skipped_without_room,removed_by_drc,placed,drc_rounds,gave_up,violations_before,violations_after,connected?,isolated?:[x,y][] mm,removed_for?,warnings?:string[],left?:[{what,why,fix}]}]"
+            "output:[{net,diameter,drill,spacing,offset,places_tried,skipped_without_room,removed_by_drc,placed,drc_rounds,gave_up,violations_before,violations_after,connected?,isolated?:[x,y][] mm,removed_for?,association?,blocked?:[{at,reason}],warnings?:string[],left?:[{what,why,fix}]}]"
         ),
         "board.place_footprint" => applied!("output:[{placed:reference,at_mm:[x,y],orientation,side,edge_checked,warning?,left?:[{what,why,at,fix}]}]"),
         "board.place_footprints" => applied!("output:[{placed:id[]}]"),
+        "board.test_points" => applied!("output:[{suggestions:[{net,ref?,pad?,trace?,diameter_mm?,at_mm,side}],missing:string[]}]"),
+        "board.stretch" => applied!("output:[{moved:number}]"),
+        "board.place_pattern" => applied!("output:[{placed:[{ref,from_mm,to_mm}]}]"),
         "board.place_group" => applied!("output:[{placed:[{ref,from_mm:[x,y],to_mm:[x,y],orientation}],left?:[{what,why,at,fix}],warning?}]"),
         "board.decouple" => applied!("output:[{ic,placed:[{ref,pin,from_mm:[x,y],to_mm:[x,y],dist_mm,orientation}],left?:[{what,why,at,fix}]}]"),
         "board.open_channel" => applied!("output:[{moved:[{ref,from_mm:[x,y],to_mm:[x,y],shift_mm}],clear:boolean,left?:[{what,why,at,fix}]}]"),

@@ -25,6 +25,9 @@ pub fn check() -> ExitCode {
     let mut found = 0;
     for name in listing.iter().filter(|name| !SOURCES_THAT_NAME_THE_PROGRAM.contains(&name.as_str())) {
         let Ok(source) = std::fs::read_to_string(root.join(name)) else { continue };
+        if !names_the_program(name, &source) {
+            continue;
+        }
         for (index, line) in source.lines().enumerate().filter(|(_, line)| names_the_program(name, line)) {
             println!("{name}:{}: {}", index + 1, line.trim());
             found += 1;

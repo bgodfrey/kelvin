@@ -83,6 +83,8 @@ fn constraint_type(kw: Kw) -> Option<DrcConstraintType> {
         Kw::SolderPasteRelMargin => C::SolderPasteRelMargin,
         Kw::Disallow => C::Disallow,
         Kw::Length => C::Length,
+        Kw::ReturnPath => C::ReturnPath,
+        Kw::StubLength => C::StubLength,
         Kw::Skew => C::Skew,
         Kw::ViaCount => C::ViaCount,
         Kw::DiffPairGap => C::DiffPairGap,
@@ -454,9 +456,36 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
 
         use DrcConstraintType as C;
         let unitless = matches!(c.ty, C::ViaCount | C::MinResolvedSpokes | C::TrackAngle | C::ViaDangling | C::BridgedMask | C::MicroviaStackDepth | C::HoleAspectRatio);
-        let allows_time_domain = matches!(c.ty, C::Length | C::Skew);
+        let allows_time_domain = matches!(c.ty, C::Length | C::Skew | C::StubLength);
 
-        if c.ty == C::Disallow {
+        if c.ty == C::ReturnPath {
+            while self.next_tok()? == Tok::Left {
+                let key = self.next_tok()?;
+                let field = match key {
+                    Tok::Keyword(Kw::Layer) => &mut c.reference_layer,
+                    Tok::Keyword(Kw::Net) => &mut c.reference_net,
+                    _ => {
+                        self.expected("layer or net")?;
+                        return Ok(());
+                    }
+                };
+                let value = self.next_tok()?;
+                if !value.is_symbol() && value != Tok::Number {
+                    self.expected("layer name or net pattern")?;
+                    return Ok(());
+                }
+                *field = self.lexer.cur_str();
+                if self.next_tok()? != Tok::Right {
+                    self.report_error("Missing ')'.", 0)?;
+                    return Ok(());
+                }
+            }
+            if self.lexer.cur_tok() != Tok::Right {
+                self.report_error("Missing ')'.", 0)?;
+            }
+            rule.constraints.push(c);
+            return Ok(());
+        } else if c.ty == C::Disallow {
             token = self.next_tok()?;
             while token != Tok::Right {
                 token = self.token_or_string_token(token);

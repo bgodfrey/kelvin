@@ -27,7 +27,7 @@ pub struct PcbUcode {
 }
 
 const ITEM_CLASS_FIELDS: [&str; 5] = ["netclass", "netname", "type", "layer", "net"];
-const ITEM_CLASS_FUNCTIONS: [&str; 4] = ["indiffpair", "iscoupleddiffpair", "hasnetclass", "hasexactnetclass"];
+const ITEM_CLASS_FUNCTIONS: [&str; 7] = ["hasnetchain", "innetchain", "innetchainclass", "indiffpair", "iscoupleddiffpair", "hasnetclass", "hasexactnetclass"];
 const PLACE_FUNCTIONS: [&str; 9] = [
     "insidecourtyard",
     "insidefrontcourtyard",
