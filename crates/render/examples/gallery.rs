@@ -73,7 +73,7 @@ fn main() {
     std::fs::write(out.join("gallery-1x.png"), render_png(&scene, &fit, (800, 640))).unwrap();
     let double = Camera { pixels_per_nm: fit.pixels_per_nm * 2.0, ..fit };
     std::fs::write(out.join("gallery-2x.png"), render_png(&scene, &double, (1600, 1280))).unwrap();
-    let close = Camera { center: [f64::from(170 * tenth), 0.0], pixels_per_nm: fit.pixels_per_nm * 8.0 };
+    let close = Camera { center: [f64::from(170 * tenth), 0.0], pixels_per_nm: fit.pixels_per_nm * 8.0, rotation_deg: 0.0 };
     std::fs::write(out.join("gallery-close.png"), render_png(&scene, &close, (800, 640))).unwrap();
 
     let far = V2::new(1_900_000_000, -1_900_000_000);

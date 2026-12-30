@@ -179,6 +179,15 @@ impl ApiServer {
         }
     }
 
+    pub fn saves(&self, bytes: &[u8]) -> bool {
+        ApiRequest::decode(bytes).ok().and_then(|request| request.message).is_some_and(|message| {
+            matches!(
+                message.type_url.rsplit('/').next(),
+                Some("kiapi.common.commands.SaveDocument" | "kiapi.common.commands.SaveCopyOfDocument" | "kiapi.board.commands.KelvinCheckedSave")
+            )
+        })
+    }
+
     pub fn staged_calls(&self) -> usize {
         self.pcb.as_ref().map_or(0, PcbHandler::staged_calls) + self.sch.as_ref().map_or(0, SchHandler::staged_calls)
     }

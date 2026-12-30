@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::power::island_contact;
 use crate::core::pcb_route_check::Joins;
 use crate::core::pcb_route_intent::NetRole;
-use super::{CommandError, Connection, Entry, FieldStats, Job, Layers, Plan, PnsMode, RouterInputs, Spec, Worlds, layers_of, planes, settle, try_connection};
+use super::{CommandError, Connection, Entry, FieldStats, Job, Plan, PnsMode, RouterInputs, Spec, Worlds, planes, settle, try_connection};
 use crate::core::pcb_route_limits::{apart, replaced};
 use crate::core::pcb_route_verify::{BaseFills, board_with, is_clean};
 use crate::pcb::board::Board;
@@ -54,19 +54,7 @@ impl Pass<'_> {
             if self.job.cancelled() {
                 break;
             }
-            let mut layers = Layers {
-                source: layers_of(board, connection.source),
-                target: layers_of(board, connection.target),
-                middle: self.plan.searched_layers().to_vec(),
-                planes: self.plan.planes().to_vec(),
-                vias: self.plan.vias,
-                bias: None,
-                avoid_pour: None,
-            };
-            let allowed = |layer: &_| self.plan.allows(connection.net, *layer);
-            layers.source.retain(allowed);
-            layers.middle.retain(allowed);
-            if !planes::is_drop(connection) { layers.target.retain(allowed); }
+            let layers = self.plan.layers_between(board, connection);
             let Ok(changes) = try_connection(&mut worlds, board, connection, &layers, self.plan, PnsMode::Walkaround, &mut stats) else { continue };
             if changes.iter().filter_map(replaced).any(|id| protected.contains(&id)) {
                 worlds.forget(&changes).map_err(CommandError::Refused)?;

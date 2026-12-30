@@ -616,7 +616,7 @@ M	BOARD_DESIGN_SETTINGS	UseNetClassVia	method	()	_design.py	BOARD_DESIGN_SETTING
 M	BOARD_ITEM	BoardCopperLayerCount	method	()	_items.py	BOARD_ITEM.BoardCopperLayerCount	-	-
 M	BOARD_ITEM	BoardLayerCount	method	()	_items.py	BOARD_ITEM.BoardLayerCount	-	-
 M	BOARD_ITEM	BoardLayerSet	method	()	_items.py	BOARD_ITEM.BoardLayerSet	-	-
-M	BOARD_ITEM	Flip	method	(centre, direction)	_items.py	BOARD_ITEM.Flip	-	board
+M	BOARD_ITEM	Flip	method	(centre, direction)	_items.py	BOARD_ITEM.Flip	-	board,kelvin
 M	BOARD_ITEM	GetBoundingBox	method	()	_items.py	BOARD_ITEM.GetBoundingBox	-	-
 M	BOARD_ITEM	GetCenter	method	()	_items.py	BOARD_ITEM.GetCenter	-	-
 M	BOARD_ITEM	GetFPRelativePosition	method	()	_items.py	BOARD_ITEM.GetFPRelativePosition	-	-
@@ -633,7 +633,7 @@ M	BOARD_ITEM	GetY	method	()	_items.py	BOARD_ITEM.GetY	-	-
 M	BOARD_ITEM	IsLocked	method	()	_items.py	BOARD_ITEM.IsLocked	-	-
 M	BOARD_ITEM	IsOnCopperLayer	method	()	_items.py	BOARD_ITEM.IsOnCopperLayer	-	-
 M	BOARD_ITEM	IsOnLayer	method	(layer)	_items.py	BOARD_ITEM.IsOnLayer	-	-
-M	BOARD_ITEM	Move	method	(offset)	_items.py	BOARD_ITEM.Move	-	board
+M	BOARD_ITEM	Move	method	(offset)	_items.py	BOARD_ITEM.Move	-	board,kelvin
 M	BOARD_ITEM	Rotate	method	(centre, angle)	_items.py	BOARD_ITEM.Rotate	-	board
 M	BOARD_ITEM	SetLayer	method	(layer)	_items.py	BOARD_ITEM.SetLayer	-	board
 M	BOARD_ITEM	SetLocked	method	(locked)	_items.py	BOARD_ITEM.SetLocked	-	board
@@ -1088,7 +1088,7 @@ M	FOOTPRINT	AddNative	method	(item, mode=0, skip_connectivity=False)	_items_foot
 M	FOOTPRINT	AllowMissingCourtyard	method	()	_items_footprint.py	FOOTPRINT.AllowMissingCourtyard	-	-
 M	FOOTPRINT	AllowSolderMaskBridges	method	()	_items_footprint.py	FOOTPRINT.AllowSolderMaskBridges	-	-
 M	FOOTPRINT	Clone	method	()	_items_footprint.py	FOOTPRINT.Clone	-	-
-M	FOOTPRINT	Duplicate	method	(addToParentGroup, aCommit=None)	_items_footprint.py	FOOTPRINT.Duplicate	-	-
+M	FOOTPRINT	Duplicate	method	(addToParentGroup=True, aCommit=None)	_items_footprint.py	FOOTPRINT.Duplicate	-	-
 M	FOOTPRINT	FindPadByNumber	method	(number, *_hint)	_items_footprint.py	FOOTPRINT.FindPadByNumber	-	-
 M	FOOTPRINT	GetArea	method	(padding=0)	_items_footprint.py	FOOTPRINT.GetArea	-	-
 M	FOOTPRINT	GetAttributes	method	()	_items_footprint.py	FOOTPRINT.GetAttributes	-	-
@@ -1931,7 +1931,7 @@ M	PAD_GEOMETRY	GetEffectiveShape	method	(layer, flash=0)	_item_geometry.py	PAD_G
 M	PAD_GEOMETRY	GetSolderMaskExpansion	method	(layer)	_item_geometry.py	PAD_GEOMETRY.GetSolderMaskExpansion	-	-
 M	PAD_GEOMETRY	GetSolderPasteMargin	method	(layer)	_item_geometry.py	PAD_GEOMETRY.GetSolderPasteMargin	-	-
 M	PAD_GEOMETRY	HitTest	method	(*arguments)	_item_geometry.py	PAD_GEOMETRY.HitTest	-	kelvin
-M	PAD_GEOMETRY	TransformHoleToPolygon	method	(buffer, clearance, error, error_loc)	_item_geometry.py	PAD_GEOMETRY.TransformHoleToPolygon	-	-
+M	PAD_GEOMETRY	TransformHoleToPolygon	method	(buffer, clearance, error, error_loc=1)	_item_geometry.py	PAD_GEOMETRY.TransformHoleToPolygon	-	-
 M	PAD_GEOMETRY	TransformShapeToPolygon	method	(buffer, layer, clearance, error, error_loc, ignore_line_width=False)	_item_geometry.py	PAD_GEOMETRY.TransformShapeToPolygon	-	-
 M	PAD_READS	CanHaveNumber	method	()	_padstack_reads.py	PAD_READS.CanHaveNumber	-	-
 M	PAD_READS	GetEffectiveHoleShape	method	()	_padstack_reads.py	PAD_READS.GetEffectiveHoleShape	-	-
@@ -2426,7 +2426,6 @@ M	PCB_VIA	GetFriendlyName	method	()	_items.py	PCB_VIA.GetFriendlyName	-	-
 M	PCB_VIA	GetIsFree	method	()	_items.py	PCB_VIA.GetIsFree	-	-
 M	PCB_VIA	GetIsNotFree	method	()	_items.py	PCB_VIA.GetIsNotFree	-	-
 M	PCB_VIA	GetLayer	method	()	_items.py	PCB_VIA.GetLayer	-	-
-M	PCB_VIA	GetLayerName	method	()	_items.py	PCB_VIA.GetLayerName	-	-
 M	PCB_VIA	GetLength	method	()	_items.py	PCB_VIA.GetLength	-	-
 M	PCB_VIA	GetPosition	method	()	_items.py	PCB_VIA.GetPosition	-	-
 M	PCB_VIA	GetSecondaryDrillSize	method	()	_items.py	PCB_VIA.GetSecondaryDrillSize	-	-
@@ -2618,7 +2617,7 @@ M	SETTINGS_MANAGER	IsProjectOpen	method	(*arguments)	_settings.py	SETTINGS_MANAG
 M	SETTINGS_MANAGER	IsProjectOpenNotDummy	method	(*arguments)	_settings.py	SETTINGS_MANAGER.IsProjectOpenNotDummy	-	-
 M	SETTINGS_MANAGER	IsSettingsPathValid	static	(*arguments)	_settings.py	SETTINGS_MANAGER.IsSettingsPathValid	-	-
 M	SETTINGS_MANAGER	Load	method	(*arguments)	_settings.py	SETTINGS_MANAGER.Load	-	-
-M	SETTINGS_MANAGER	LoadProject	method	(*arguments)	_settings.py	SETTINGS_MANAGER.LoadProject	-	raises
+M	SETTINGS_MANAGER	LoadProject	method	(aFullPath, aSetActive=True)	_settings.py	SETTINGS_MANAGER.LoadProject	-	-
 M	SETTINGS_MANAGER	MigrateFromPreviousVersion	method	(*arguments)	_settings.py	SETTINGS_MANAGER.MigrateFromPreviousVersion	-	raises
 M	SETTINGS_MANAGER	Prj	method	(*arguments)	_settings.py	SETTINGS_MANAGER.Prj	-	-
 M	SETTINGS_MANAGER	ReloadColorSettings	method	(*arguments)	_settings.py	SETTINGS_MANAGER.ReloadColorSettings	-	-
@@ -3025,7 +3024,7 @@ M	SwigPyObject	disown	method	()	_structs.py	SwigPyObject.disown	-	-
 M	SwigPyObject	next	method	()	_structs.py	SwigPyObject.next	-	-
 M	SwigPyObject	own	method	()	_structs.py	SwigPyObject.own	-	-
 M	TEARDROP_READS	GetDisplayNetname	method	()	_item_reads.py	TEARDROP_READS.GetDisplayNetname	-	-
-M	TEARDROP_READS	GetLocalClearance	method	()	_item_reads.py	TEARDROP_READS.GetLocalClearance	-	-
+M	TEARDROP_READS	GetLocalClearance	method	(_source='')	_item_reads.py	TEARDROP_READS.GetLocalClearance	-	-
 M	TEARDROP_READS	GetNetnameMsg	method	()	_item_reads.py	TEARDROP_READS.GetNetnameMsg	-	-
 M	TEARDROP_READS	GetTeardropAllowSpanTwoTracks	method	()	_item_reads.py	TEARDROP_READS.GetTeardropAllowSpanTwoTracks	-	-
 M	TEARDROP_READS	GetTeardropBestLengthRatio	method	()	_item_reads.py	TEARDROP_READS.GetTeardropBestLengthRatio	-	-
@@ -3224,54 +3223,54 @@ M	VIA_VIEW	SetLayerSet	method	(aLayerSet)	_items_view.py	VIA_VIEW.SetLayerSet	-	
 M	VIA_VIEW	ViewBBox	method	()	_items_view.py	VIA_VIEW.ViewBBox	-	-
 M	VIA_VIEW	ViewGetLayers	method	()	_items_view.py	VIA_VIEW.ViewGetLayers	-	-
 M	ZONE	GetAssignedPriority	method	()	_items.py	ZONE.GetAssignedPriority	-	-
-M	ZONE	GetBorderHatchPitch	method	(original=..., key='border_hatch_pitch')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetBorderHatchPitch	method	(*args, original=..., key='border_hatch_pitch')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetBoundingBox	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
 M	ZONE	GetCenter	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
 M	ZONE	GetCornerPosition	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
-M	ZONE	GetCornerRadius	method	(original=..., key='corner_radius')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetCornerSmoothingType	method	(original=..., key='corner_smoothing')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetCornerRadius	method	(*args, original=..., key='corner_radius')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetCornerSmoothingType	method	(*args, original=..., key='corner_smoothing')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetDefaultHatchPitch	method	()	_items.py	ZONE.GetDefaultHatchPitch	-	-
-M	ZONE	GetDoNotAllowFootprints	method	(original=..., key='keepout_footprints')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetDoNotAllowPads	method	(original=..., key='keepout_pads')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetDoNotAllowTracks	method	(original=..., key='keepout_tracks')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetDoNotAllowVias	method	(original=..., key='keepout_vias')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetDoNotAllowZoneFills	method	(original=..., key='keepout_zone_fills')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetFillMode	method	(original=..., key='fill_mode')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetDoNotAllowFootprints	method	(*args, original=..., key='keepout_footprints')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetDoNotAllowPads	method	(*args, original=..., key='keepout_pads')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetDoNotAllowTracks	method	(*args, original=..., key='keepout_tracks')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetDoNotAllowVias	method	(*args, original=..., key='keepout_vias')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetDoNotAllowZoneFills	method	(*args, original=..., key='keepout_zone_fills')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetFillMode	method	(*args, original=..., key='fill_mode')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetFilledArea	method	()	_items.py	ZONE.GetFilledArea	-	-
 M	ZONE	GetFilledPolysList	method	(layer)	_items.py	ZONE.GetFilledPolysList	-	-
 M	ZONE	GetFirstLayer	method	()	_items.py	ZONE.GetFirstLayer	-	-
 M	ZONE	GetFriendlyName	method	()	_items.py	ZONE.GetFriendlyName	-	-
-M	ZONE	GetHatchBorderAlgorithm	method	(original=..., key='hatch_border_algorithm')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchGap	method	(original=..., key='hatch_gap')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchHoleMinArea	method	(original=..., key='hatch_hole_min_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchOrientation	method	(original=..., key='hatch_orientation')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchSmoothingLevel	method	(original=..., key='hatch_smoothing_level')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchSmoothingValue	method	(original=..., key='hatch_smoothing_value')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchStyle	method	(original=..., key='border_style')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetHatchThickness	method	(original=..., key='hatch_thickness')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetIsRuleArea	method	(original=..., key='is_rule_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetIslandRemovalMode	method	(original=..., key='island_mode')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchBorderAlgorithm	method	(*args, original=..., key='hatch_border_algorithm')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchGap	method	(*args, original=..., key='hatch_gap')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchHoleMinArea	method	(*args, original=..., key='hatch_hole_min_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchOrientation	method	(*args, original=..., key='hatch_orientation')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchSmoothingLevel	method	(*args, original=..., key='hatch_smoothing_level')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchSmoothingValue	method	(*args, original=..., key='hatch_smoothing_value')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchStyle	method	(*args, original=..., key='border_style')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetHatchThickness	method	(*args, original=..., key='hatch_thickness')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetIsRuleArea	method	(*args, original=..., key='is_rule_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetIslandRemovalMode	method	(*args, original=..., key='island_mode')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetLayer	method	()	_items.py	ZONE.GetLayer	-	-
 M	ZONE	GetLayerSet	method	()	_items.py	ZONE.GetLayerSet	-	-
-M	ZONE	GetLocalClearance	method	(original=..., key='local_clearance')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetLocalFlags	method	(original=..., key='local_flags')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetMinIslandArea	method	(original=..., key='min_island_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetMinThickness	method	(original=..., key='min_thickness')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetLocalClearance	method	(*args, original=..., key='local_clearance')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetLocalFlags	method	(*args, original=..., key='local_flags')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetMinIslandArea	method	(*args, original=..., key='min_island_area')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetMinThickness	method	(*args, original=..., key='min_thickness')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetNumCorners	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
 M	ZONE	GetOutlineArea	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
-M	ZONE	GetPadConnection	method	(original=..., key='pad_connection')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetPlacementAreaEnabled	method	(original=..., key='placement_enabled')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetPlacementAreaSource	method	(original=..., key='placement_source')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetPlacementAreaSourceType	method	(original=..., key='placement_source_type')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetPadConnection	method	(*args, original=..., key='pad_connection')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetPlacementAreaEnabled	method	(*args, original=..., key='placement_enabled')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetPlacementAreaSource	method	(*args, original=..., key='placement_source')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetPlacementAreaSourceType	method	(*args, original=..., key='placement_source_type')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetPosition	method	(*arguments, original=...)	_zone_geometry.py	install_synced_readers.<locals>.reader	-	kelvin
-M	ZONE	GetThermalReliefGap	method	(original=..., key='thermal_gap')	_zone_extra.py	install_overlays.<locals>.getter	-	-
-M	ZONE	GetThermalReliefSpokeWidth	method	(original=..., key='thermal_spoke_width')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetThermalReliefGap	method	(*args, original=..., key='thermal_gap')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	GetThermalReliefSpokeWidth	method	(*args, original=..., key='thermal_spoke_width')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	GetZoneName	method	()	_items.py	ZONE.GetZoneName	-	-
 M	ZONE	HasFilledPolysForLayer	method	(layer)	_items.py	ZONE.HasFilledPolysForLayer	-	-
 M	ZONE	HasKeepoutParametersSet	method	()	_items.py	ZONE.HasKeepoutParametersSet	-	-
 M	ZONE	IsConflicting	method	()	_items.py	ZONE.IsConflicting	-	-
 M	ZONE	IsConnected	method	()	_items.py	ZONE.IsConnected	-	-
-M	ZONE	IsFilled	method	(original=..., key='is_filled')	_zone_extra.py	install_overlays.<locals>.getter	-	-
+M	ZONE	IsFilled	method	(*args, original=..., key='is_filled')	_zone_extra.py	install_overlays.<locals>.getter	-	-
 M	ZONE	IsOnCopperLayer	method	()	_items.py	ZONE.IsOnCopperLayer	-	-
 M	ZONE	IsOnLayer	method	(layer)	_items.py	ZONE.IsOnLayer	-	-
 M	ZONE	IsTeardropArea	method	()	_items.py	ZONE.IsTeardropArea	-	-

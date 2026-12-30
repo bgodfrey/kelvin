@@ -79,6 +79,7 @@ struct Seen {
     mods: Mods,
     center: [f64; 2],
     scale: f64,
+    rotation: f64,
 }
 
 pub struct PointEdit {
@@ -201,7 +202,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
 
 fn seen(s: &State, point: [f32; 2], mods: Mods) -> Seen {
     let canvas = &s.canvases[super::editor(s).canvas()];
-    Seen { point, mods, center: canvas.center, scale: canvas.points_per_nm }
+    Seen { point, mods, center: canvas.center, scale: canvas.points_per_nm, rotation: canvas.rotation_deg }
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {

@@ -101,8 +101,14 @@ fn a_library_loads_again_when_its_file_changed() {
     std::fs::write(project.dir.join("Device.kicad_sym"), SYMBOLS.replace("(symbol \"R_Small\"", "(symbol \"R_Tiny\"").replace("\"R_Small\"", "\"R_Tiny\"")).unwrap();
     std::fs::write(project.dir.join("Resistor_SMD.pretty/R_1206.kicad_mod"), footprint("R_1206", "Resistor SMD 1206", &["1", "2"])).unwrap();
     std::thread::sleep(super::manager::RECHECK_AFTER + std::time::Duration::from_millis(100));
-    assert_eq!(manager.symbol_library("Device").unwrap().infos[1].name, "R_Tiny");
-    assert_eq!(manager.footprint_library("Resistor_SMD").unwrap().infos.len(), footprints.infos.len() + 1);
+    let late_preview = manager.share();
+    let refreshed = manager.share();
+    assert_eq!(refreshed.symbol_library("Device").unwrap().infos[1].name, "R_Tiny");
+    assert_eq!(refreshed.footprint_library("Resistor_SMD").unwrap().infos.len(), footprints.infos.len() + 1);
+    manager.adopt(refreshed);
+    manager.adopt(late_preview);
+    assert_eq!(chooser_search(&manager, LibraryKind::Symbol, "R_Tiny", 1).hits[0].lib_id, "Device:R_Tiny");
+    assert_eq!(chooser_search(&manager, LibraryKind::Footprint, "R_1206", 1).hits[0].lib_id, "Resistor_SMD:R_1206");
 }
 
 #[test]
@@ -145,6 +151,26 @@ fn search_ranks_by_name_then_score_and_filters_footprints_by_symbol() {
     std::fs::rename(project.dir.join("Resistor_SMD.pretty/R_0603.kicad_mod"), project.dir.join("Resistor_SMD.pretty/R_0604.kicad_mod")).unwrap();
     assert_eq!(stored(LibraryKind::Symbol, "res"), ["R", "R_Tiny"]);
     assert_eq!(stored(LibraryKind::Footprint, "060"), ["R_0604"]);
+    std::fs::write(project.dir.join("Resistor_SMD.pretty/R_0603_1608Metric.kicad_mod"), footprint("R_0603_1608Metric", "Resistor", &["1", "2"])).unwrap();
+    let choices = |text: &str| {
+        let manager = project.manager();
+        super::part_query::part_choices(text).into_iter().map(|mut c| {
+            c.resolve(&manager, true);
+            (c.value, c.footprint, c.label, c.availability)
+        }).collect::<Vec<_>>()
+    };
+    use super::part_query::Availability::{MissingFootprint, Ready};
+    let row = |value: &str, footprint: &str, label: &str, state| (Some(value.to_string()), format!("Resistor_SMD:{footprint}"), label.to_string(), state);
+    assert_eq!(
+        choices("10k 0603"),
+        [
+            row("10k", "R_0603_1608Metric", "10 kΩ · 0603 imperial · 1.6 × 0.8 mm", Ready),
+            row("10k", "R_0201_0603Metric", "10 kΩ · 0603 metric · 0.6 × 0.3 mm", MissingFootprint),
+        ]
+    );
+    assert_eq!(choices("4k7 1608metric resistor"), [row("4k7", "R_0603_1608Metric", "4.7 kΩ · 1608 metric · 1.6 × 0.8 mm", Ready)]);
+    assert!(choices("10k 0603 RC0603FR").is_empty() && choices("100nF res 0603").is_empty() && choices("0603").is_empty());
+    assert!(choices("10k 0603metric imperial").is_empty() && choices("metric 0603imperial 10k").is_empty());
 }
 
 const LEGACY_FOOTPRINTS: &str = "PCBNEW-LibModule-V1  2024-01-01\n# encoding utf-8\nUnits mm\n$INDEX\nA\n$EndINDEX\n$MODULE A\nPo 0 0 0 15 00000000 00000000 ~~\nLi A\nCd test\nSc 00000000\nAR\nOp 0 0 0\nT0 0 -1 1 1 0 0.1 N V 21 N \"REF**\"\nT1 0 1 1 1 0 0.1 N V 21 N \"A\"\n$PAD\nSh \"1\" R 1 1 0 0 0\nDr 0.5 0 0\nAt STD N 00E0FFFF\nNe 0 \"\"\nPo 0 0\n$EndPAD\n$EndMODULE A\n$EndLIBRARY\n";

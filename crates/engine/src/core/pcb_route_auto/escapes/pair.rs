@@ -88,6 +88,7 @@ impl Pair {
             job: pass.job,
             keepouts: plan.dfm.then_some(&plan.keepouts),
             experiment: plan.experiment,
+            directions: None,
             plane: plan.map.penalty(plan, self.nets[0], false, None),
             no_via: &|_| true,
             net,
@@ -101,7 +102,7 @@ impl Pair {
             diameter: self.diameter,
             drill: self.drill,
             vias: false,
-            via_cost: plan.via_cost,
+            via_cost: plan.pair_via_cost,
             retry_max: plan.retry_max,
             at_end: &|p| p == from || p == to,
             own: None,
@@ -210,7 +211,7 @@ pub(super) fn recover(pass: &mut Pass, board: &Board, log: &mut Vec<Entry>, fail
             continue;
         };
 
-        for &layer in plan.searched_layers().iter().rev() {
+        for &layer in plan.searched.iter().rev() {
             if [F_CU, B_CU].contains(&layer)
                 || nets
                     .iter()

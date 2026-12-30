@@ -1,61 +1,24 @@
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::path::PathBuf;
-
-use super::scenes::{setup_at, write_repository};
-use super::Setup;
 use crate::shell::State;
-
-fn serve(directory: PathBuf) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            let mut request = vec![0u8; 4096];
-            let read = stream.read(&mut request).unwrap_or(0);
-            let head = String::from_utf8_lossy(&request[..read]).into_owned();
-            let target = head.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_owned();
-            let reply = match std::fs::read(directory.join(&target)) {
-                Ok(body) => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes(), body].concat(),
-                Err(_) => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
-            };
-            let _ = stream.write_all(&reply);
-        }
-    });
-    base
-}
-
-fn served(name: &str) -> (PathBuf, Setup) {
-    let root = crate::test_ref::scratch(name);
-    let base = serve(root.join("repo"));
-    let url = write_repository(&root, &|file: &str| format!("{base}/{file}"));
-    let setup = setup_at(&root, &url);
-    (root, setup)
-}
-
-fn opened(name: &str) -> (State, PathBuf) {
-    let (root, setup) = served(name);
-    let mut s = State::blank();
-    s.open_pcm_with(setup);
-    (s, root)
-}
 
 #[test]
 fn a_download_keeps_the_file_only_when_the_hash_matches() {
-    let (s, root) = opened("download");
+    let mut s = State::blank();
+    let setup = super::scenes::local_setup(&mut s, "download");
+    let file = setup.cache_dir.join("saved.zip");
+    s.open_pcm_with(setup);
     let row = s.pcm.as_ref().unwrap().rows().into_iter().find(|row| row.package.identifier == "org.example.fancy").unwrap().clone();
     let version = row.package.versions.iter().find(|v| v.download_url.is_some()).unwrap();
     let url = version.download_url.clone().unwrap();
-    let file = root.join("saved.zip");
-    super::work::download_to(&url, version.download_sha256.as_deref(), &file).unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    super::work::download_to(&url, version.download_sha256.as_deref(), &file, &cancel).unwrap();
     assert_eq!(std::fs::read(&file).unwrap().len() as u64, version.download_size.unwrap());
-    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, b"previous download").unwrap();
     let wrong = "0".repeat(64);
-    assert!(super::work::download_to(&url, Some(&wrong), &file).unwrap_err().contains("hash does not match"));
-    assert!(!file.exists(), "a mismatch writes no file");
-    assert!(super::work::download_to(&format!("{}x", url), None, &file).is_err());
-    let _ = std::fs::remove_dir_all(root);
+    assert!(super::work::download_to(&url, Some(&wrong), &file, &cancel).unwrap_err().contains("hash does not match"));
+    assert_eq!(std::fs::read(&file).unwrap(), b"previous download");
+    assert!(super::work::download_to(&format!("{}x", url), None, &file, &cancel).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"previous download");
 }
 
 #[test]

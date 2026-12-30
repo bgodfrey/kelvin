@@ -236,6 +236,7 @@ pub fn activate(s: &mut State, path: &Path) {
             super::jobset::open(s, &path);
             s.manager.shown = true;
         }
+        _ if s.refused_view_only("External editor not opened") => {}
         FileKind::DrawingSheet => {
             if let Err(error) = start_drawing_sheet_editor(Some(&path)) {
                 s.say(Kind::Refusal { near: None }, "Drawing Sheet Editor", format!("Could not start the drawing sheet editor: {error}"));
@@ -309,6 +310,7 @@ fn vcs_items(rows: Vec<MenuRow>) -> Vec<MenuItem> {
 }
 
 pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
+    let writable = !s.view_only();
     let Some(files) = s.manager.files.as_mut() else { return };
     if !files.is_selected(path) {
         files.select(path, Mods::default());
@@ -325,7 +327,7 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
         rows.push(item("Switch to this Project", "Close all editors, and switch to the selected project", true, TreePick::SwitchProject(paths[0].clone())));
         rows.push(MenuItem::Separator);
     }
-    if allowed.create_new_directory {
+    if writable && allowed.create_new_directory {
         rows.push(item("New Folder\u{2026}", "Create a New Folder", true, TreePick::NewDirectory(paths[0].clone())));
     }
     if allowed.open_directory {
@@ -333,17 +335,17 @@ pub fn context_menu(s: &mut State, path: &Path, at: [f32; 2]) {
         let label = if many { format!("Open Folders in {manager}") } else { format!("Open Folder in {manager}") };
         rows.push(item(&label, "Opens the folder in the default file manager", true, TreePick::OpenDirectory(paths.clone())));
     }
-    if allowed.edit {
+    if writable && allowed.edit {
         rows.push(item("Edit in a Text Editor", "Open the file in a Text Editor", true, TreePick::EditText(paths.clone())));
     }
-    if allowed.run_jobs && !many {
+    if writable && allowed.run_jobs && !many {
         rows.push(item("Run Jobs", "Run the jobs of the jobset file", true, TreePick::RunJobs(paths[0].clone())));
     }
-    let rename = allowed.rename && !many;
+    let rename = writable && allowed.rename && !many;
     if rename {
         rows.push(item("Rename File...", "Rename file", true, TreePick::Rename(paths[0].clone())));
     }
-    if allowed.delete {
+    if writable && allowed.delete {
         if allowed.switch_to_project || allowed.create_new_directory || allowed.open_directory || allowed.edit || rename {
             rows.push(MenuItem::Separator);
         }

@@ -177,6 +177,10 @@ impl Board {
         layer.standard_name()
     }
 
+    pub fn power_layers(&self) -> Vec<PcbLayerId> {
+        self.enabled_layers.cu_stack().into_iter().filter(|&layer| self.layer_type(layer) == LayerType::Power).collect()
+    }
+
     pub fn layer_type(&self, layer: PcbLayerId) -> LayerType {
         if self.is_layer_enabled(layer) {
             return self.layers[layer.0 as usize].layer_type;

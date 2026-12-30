@@ -139,7 +139,7 @@ pub fn dialog_with(s: &State, window: [f32; 2], spec: Spec, body: Body, footer: 
                 .child(body)
                 .child(foot(s, footer, width, &mut layer)),
         );
-    let scrim = el().key(spec.scrim).transition(motion::at_once()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_wheel(|s: &mut State, e: rune::WheelEvent, tx: &mut Tx| s.palette.form.is_some() && super::stage::wheel_under_dialog(s, &e, tx));
+    let scrim = el().key(spec.scrim).transition(motion::at_once()).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     let scrim = if modal {
         scrim.fill(c.scrim).modal_tx(spec.click_outside, move |s: &mut State, tx| {
             if let Some(close) = close {
@@ -148,7 +148,13 @@ pub fn dialog_with(s: &State, window: [f32; 2], spec: Spec, body: Body, footer: 
             }
         })
     } else {
-        scrim
+        scrim.on_wheel(|s: &mut State, e: rune::WheelEvent, tx: &mut Tx| {
+            let settings = super::stage::scroll(s);
+            let clock = tx.clock();
+            super::stage::beside_dialog(s, e.x, e.y, tx, |canvas, x, y| canvas.scroll_by(&e.at(x, y), &settings, clock))
+        }).on_magnify(|s: &mut State, e: rune::MagnifyEvent, tx: &mut Tx| {
+            super::stage::beside_dialog(s, e.x, e.y, tx, |canvas, x, y| canvas.pinch_by(&e.at(x, y)))
+        })
     };
     scrim.child(match (at, spec.top) {
         (Some([x, y]), _) => el().pin(Some(x), Some(y), None, None).child(sheet),

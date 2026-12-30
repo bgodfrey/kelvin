@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::route_costs::RouteCosts;
 use serde_json::{Value, json};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,31 +9,6 @@ pub(super) enum Scope {
     Whole,
     Selected,
     Nets(BTreeSet<String>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Favour {
-    FewerVias,
-    Balanced,
-    ShorterTracks,
-}
-
-impl Favour {
-    pub(super) fn via_cost(self) -> i64 {
-        match self {
-            Favour::FewerVias => 60_000_000,
-            Favour::Balanced => 30_000_000,
-            Favour::ShorterTracks => 12_000_000,
-        }
-    }
-
-    pub(super) fn index(self) -> usize {
-        match self {
-            Favour::FewerVias => 0,
-            Favour::Balanced => 1,
-            Favour::ShorterTracks => 2,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +49,7 @@ pub(super) struct Options {
     pub(super) shove: bool,
     pub(super) pairs: bool,
     pub(super) vias: bool,
-    pub(super) favour: Favour,
+    pub(super) costs: RouteCosts,
     pub(super) limit: Limit,
     pub(super) preview: bool,
     pub(super) full_check: bool,
@@ -90,7 +66,7 @@ impl Default for Options {
             shove: false,
             pairs: false,
             vias: true,
-            favour: Favour::Balanced,
+            costs: RouteCosts::default(),
             limit: Limit::None,
             preview: true,
             full_check: true,
@@ -122,8 +98,8 @@ impl Options {
         if !self.vias {
             args["vias"] = Value::Bool(false);
         }
-        if self.favour != Favour::Balanced {
-            args["via_cost"] = json!(self.favour.via_cost());
+        if let Some(mm) = self.costs.via_mm {
+            args["via_cost"] = json!((mm * 1e6).round() as i64);
         }
         if self.limit_set || self.limit != Limit::None {
             args["max_seconds"] = json!(self.limit.seconds());

@@ -38,7 +38,10 @@ impl State {
         fe.appearance.flipped = !fe.appearance.flipped;
         let canvas = &mut self.canvases[FOOTPRINT];
         pcb.flip(&mut canvas.scene, board, fe.appearance.flipped);
-        canvas.center[0] = -canvas.center[0];
+        canvas.flip_view();
+        if let Some(Active::Measure(m)) = &mut self.tools.active {
+            m.flip_view();
+        }
     }
 
     pub fn shown_layers(&self) -> &[LayerRow] {

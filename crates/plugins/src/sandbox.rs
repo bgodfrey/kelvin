@@ -49,8 +49,14 @@ struct Job {
     answers: Receiver<String>,
 }
 
+struct IdleWorker {
+    id: u64,
+    jobs: Sender<Job>,
+    ready: bool,
+}
+
 pub(crate) struct Pool {
-    idle: Mutex<Vec<(u64, Sender<Job>)>>,
+    idle: Mutex<Vec<IdleWorker>>,
     spares: usize,
     idle_for: Duration,
     workers: AtomicU64,
@@ -70,7 +76,7 @@ impl Pool {
         })
     }
 
-    fn idle(&self) -> MutexGuard<'_, Vec<(u64, Sender<Job>)>> {
+    fn idle(&self) -> MutexGuard<'_, Vec<IdleWorker>> {
         self.idle.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -78,16 +84,35 @@ impl Pool {
         let mut idle = self.idle();
         let room = idle.len() < self.spares;
         if room {
-            idle.push((id, jobs.clone()));
+            idle.push(IdleWorker { id, jobs: jobs.clone(), ready: false });
         }
         room
+    }
+
+    fn mark_ready(&self, id: u64) {
+        if let Some(worker) = self.idle().iter_mut().find(|worker| worker.id == id) {
+            worker.ready = true;
+        }
     }
 
     fn withdraw(&self, id: u64) -> bool {
         let mut idle = self.idle();
         let held = idle.len();
-        idle.retain(|(other, _)| *other != id);
+        idle.retain(|worker| worker.id != id);
         idle.len() != held
+    }
+
+    fn take_idle(&self) -> Option<(u64, Sender<Job>)> {
+        let mut idle = self.idle();
+        if let Some(pos) = idle.iter().rposition(|worker| worker.ready) {
+            let worker = idle.remove(pos);
+            return Some((worker.id, worker.jobs));
+        }
+        if idle.len() >= self.spares && !idle.is_empty() {
+            let worker = idle.remove(0);
+            return Some((worker.id, worker.jobs));
+        }
+        None
     }
 
     fn dispatch(self: &Arc<Pool>, mut job: Job) -> std::io::Result<u64> {
@@ -95,7 +120,7 @@ impl Pool {
         let usual = limits.stack <= Limits::default().stack;
         if usual {
             loop {
-                let Some((id, jobs)) = self.idle().pop() else { break };
+                let Some((id, jobs)) = self.take_idle() else { break };
                 match jobs.send(job) {
                     Ok(()) => return Ok(id),
                     Err(SendError(back)) => job = back,
@@ -129,6 +154,7 @@ fn work(pool: &Pool, id: u64, first: Job, reusable: bool) {
             return;
         }
         prebuilt = Interpreter::prebuilt();
+        pool.mark_ready(id);
         job = match queue.recv_timeout(pool.idle_for) {
             Ok(job) => job,
             Err(RecvTimeoutError::Timeout) if pool.withdraw(id) => return,

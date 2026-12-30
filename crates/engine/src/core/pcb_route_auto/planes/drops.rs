@@ -4,6 +4,7 @@ use crate::core::pcb_route_limits::{CopperIds, ViaBan, apply_to_board, written};
 use crate::core::pcb_route_verify::{PLACEMENT, SIZES, window::Window};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{Item, ItemRef};
@@ -22,6 +23,10 @@ pub(super) fn nearby_fill(zone: &crate::pcb::zone::Zone, layer: crate::pcb::laye
                 Some(V2::new(from.x.checked_add(x * step * CELL)?, from.y.checked_add(y * step * CELL)?))
             })
     }).filter(move |&at| fill.contains(at, -1, 0, false))
+}
+
+fn end_lies_inside(fill: &ShapePolySet, at: V2, radius: i32) -> bool {
+    [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().all(|(x, y)| fill.contains(V2::new(at.x + x * radius, at.y + y * radius), -1, 0, false))
 }
 
 pub(in crate::core::pcb_route_auto) fn drop_to_plane(
@@ -52,8 +57,10 @@ pub(in crate::core::pcb_route_auto) fn drop_to_plane(
         let size = pad.size(layer);
         let neck = size.x.min(size.y).max(minimum).max(plan.net_intent(net).map_or(minimum, |intent| intent.width(minimum)));
         let fallback = (!sizes.explicit_width && preferred.is_none() && neck < width).then_some(neck);
-        let sites: Vec<_> = nearby_fill(zone, layer, from).collect();
+        let fill = zone.fill_poly_set(layer);
+        let mut sites: Vec<_> = nearby_fill(zone, layer, from).collect();
         for candidate in std::iter::once(width).chain(fallback) {
+            sites.sort_by_cached_key(|&at| !end_lies_inside(&fill, at, candidate / 2));
             for &at in &sites {
                 if worlds.job.cancelled() { return Err(STOPPED.into()); }
                 if candidate < width && (at - from).euclidean_norm() > size.x.max(size.y) { continue; }

@@ -1,5 +1,9 @@
 # Progress
 
+## Editor workflow 0.3.3, 30 December
+
+[Approved scope and verification](docs/progress/feel033.md) · Work continues on ux/editor-feel-033 from b670284999. Windows and Linux evidence covers selection, editing, navigation, View only, library repair, grid alignment, [Undo and draft recovery](docs/progress/feel033-undo.md), [wiring and copper](docs/progress/feel033-wiring.md), [routing through two vias](docs/progress/feel033-routing.md) and [part placement](docs/progress/feel033-place.md). [Board rotation](docs/progress/feel033-rotation.md) passed the first geometry and GPU comparisons. [Workspace recovery](docs/progress/feel033-workspace.md) now covers three process starts, split views, missing sheets and invalid cameras. The latest passes cover [measurement entry](docs/progress/feel033.md#measurement-entry), project controls and [first launch](docs/progress/feel033-start.md). [Proposal review](docs/progress/feel033-review.md) keeps Accept out of the path of a second click and guards key repeat. [Setup fields](docs/progress/feel033-settings.md) now keep invalid edits out of saved files. [Plugin setup](docs/progress/feel033-plugins.md) passed installation, consent and removal for 20 pinned packages on Linux. Runtime setup, plugin actions and the integrated replay are in progress.
+
 ## GitHub analytics, 29 December
 
 The daily PostHog job failed from 25 December when the release history outgrew Linux’s argument limit. The workflow now pipes release pages to jq and builds the batch from a file. Six local comparisons produced identical events for 0, 2 and 13 releases with and without traffic data. A 130-release test produced 971 events. The missed runs left no historical download counts to replay.
@@ -858,3 +862,13 @@ The worktree survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-1
 - Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.
 - Canvas on the Intel UHD 770: 16.6 ms per frame for 1,260,988 primitives at scale 1, so 120 fps is not reached there at that size. Next step: a compute pass that culls off-screen primitives, and a cached board image while the camera moves. Layers have no reorder function yet, and one layer holds at most 2,796,202 primitives.
 - The MacBook Pro is linked. A preparation thread is checking its toolchain; `docs/handoff.md` has the transfer procedure.
+
+## Plugin setup on a fresh desktop
+
+A Linux desktop without KiCad or Python exposed two issues the headless scenes missed. The release script supplied an X11 keyboard library absent from the package. The Python plugin bridge required kipy even after wxPython loaded. [The plugin notes](docs/progress/feel033-plugins.md) record the reproductions and the completed update rollback checks. Package, restart and first execution verification are in progress on `ux/editor-feel-033`.
+
+The Linux package now starts in the private Ubuntu desktop without the build machine’s X11 keyboard libraries. The six offline Linux package tests passed. The first keyboard replay exposed a missing Documents folder in the Windows test profile. The package manager replay and the end-to-end test with the additional Python libraries are in progress. See [package evidence](docs/progress/feel033-plugins.md).
+
+The Windows plugin manager passed 82/82 navigation and permission checks, including both editors and the 800 px layout. The updated Python setup survived a Linux restart and opened the Interactive Html Bom window in a clean Ubuntu profile. The default palette hid the imported action and reopening lost it even from menu search. Recheck both paths and the export on the packaged build. See `docs/progress/feel033-plugins.md`.
+
+The Linux restart and disable replays passed for Interactive HTML BOM. The actual assembly page highlighted only C1’s two expected pads. The latest Windows runner passed 68/68 package trials and `cargo check --workspace --all-targets --locked`. Continue with the complete app suite and remaining clean profile plugin tasks. See `docs/progress/feel033-plugins.md`.

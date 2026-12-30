@@ -26,7 +26,7 @@ lib_properties/view.rs	6
 library_tables/options.rs	3
 library_tables/view.rs	1
 library_tree.rs	2
-pcm_dialog/view.rs	11
+pcm_dialog/view.rs	8
 preferences/action_plugins.rs	4
 preferences/field_names.rs	1
 preferences/view.rs	24

@@ -37,7 +37,11 @@ pub(super) fn tracks(engine: &Engine) -> (usize, usize) {
 
 #[test]
 pub(super) fn a_route_session_commits_once_when_a_fix_reaches_the_end_pad() {
-    let mut engine = board("route-end", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    let pour = "eeeeeeee-0000-4000-8000-0000000000a1";
+    let zone = format!(r#"(zone (net "") (layer "F.Cu") (uuid "{pour}") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 15 7) (xy 25 7) (xy 25 14) (xy 15 14))))"#);
+    let mut engine = board("route-end", &format!("{} {} {zone}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
+    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+    assert!(engine.dirty_zones().is_empty());
     let revision = engine.revision();
 
     let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
@@ -48,17 +52,23 @@ pub(super) fn a_route_session_commits_once_when_a_fix_reaches_the_end_pad() {
     assert!(fixed.routing && fixed.applied.is_none(), "a fix short of the end changes only the session");
     assert_eq!(engine.revision(), revision);
 
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    let ended = step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    assert!(!ended.routing);
+    let end = json!({ "at": mm(30.0, 21.0), "mouse": mm(30.0, 20.2) });
+    step(&mut engine, "route.move", end.clone());
+    let ended = step(&mut engine, "route.fix", end);
+    assert!(!ended.routing, "the pointer hit the pad even though the nearest grid point missed it");
     let applied = ended.applied.expect("the fix on the end pad commits the route");
     assert_eq!(applied.description, "Routing");
     assert!(!applied.diff.added.is_empty());
     let (segments, vias) = tracks(&engine);
     assert!(segments >= 2 && vias == 0, "{segments} segments, {vias} vias");
 
+    let touched: Vec<_> = engine.stale_pours().map(|id| id.to_string()).collect();
+    assert_eq!(touched, [pour], "a committed route must mark the pour crossing its first segment");
     engine.undo().unwrap();
+    assert!(engine.dirty_zones().is_empty());
     assert_eq!(tracks(&engine), (0, 0), "the route is one undo entry");
+    engine.redo().unwrap();
+    assert_eq!(engine.stale_pours().map(|id| id.to_string()).collect::<Vec<_>>(), [pour]);
 }
 
 #[test]

@@ -149,6 +149,19 @@ impl NumericEvaluator {
     }
 
     pub fn process(&mut self, text: &str) -> bool {
+        self.evaluate(text, false)
+    }
+
+    pub fn checked_value(units: EdaUnits, text: &str) -> Option<f64> {
+        let text = text.trim();
+        let mut evaluator = Self::new(units);
+        if text.is_empty() || !evaluator.evaluate(text, true) || evaluator.pos != text.len() {
+            return None;
+        }
+        evaluator.result().parse::<f64>().ok().filter(|v| v.is_finite())
+    }
+
+    fn evaluate(&mut self, text: &str, checked: bool) -> bool {
         self.clear();
         self.original_text = text.to_string();
         self.input = text.as_bytes().to_vec();
@@ -163,7 +176,15 @@ impl NumericEvaluator {
         }
 
         loop {
+            let start = self.pos;
             let tok = self.get_token();
+            if checked {
+                match tok {
+                    Tok::Unit(0.0) => self.parse_error = true,
+                    Tok::Value(n) if !n.is_finite() || !self.input[start..self.pos].iter().any(u8::is_ascii_digit) => self.parse_error = true,
+                    _ => {}
+                }
+            }
             let ends = tok == Tok::Ends;
             self.parse(grammar::major(&tok), grammar::minor(tok));
             if self.parse_finished || ends {

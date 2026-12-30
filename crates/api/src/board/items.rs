@@ -95,11 +95,12 @@ pub fn pack_group(ctx: &BoardCtx, group: &Group, footprint: Option<Kiid>) -> bt:
 }
 
 pub fn unpack_group(msg: bt::Group, resolves: impl Fn(Kiid) -> bool) -> Result<Group, UnpackError> {
+    let mut seen = std::collections::HashSet::new();
     Ok(Group {
         uuid: kiid_or_random(msg.id.as_ref()),
         name: msg.name,
         locked: is_locked(msg.locked),
-        members: msg.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter(|id| resolves(*id)).collect(),
+        members: msg.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter(|id| seen.insert(*id) && resolves(*id)).collect(),
         lib_id: msg.lib_id.map(|id| LibId { library: id.library_nickname, item: id.entry_name }.format()),
     })
 }

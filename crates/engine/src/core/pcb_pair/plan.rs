@@ -8,7 +8,6 @@ use crate::pcb::track::BoardTrack;
 
 use super::super::CommandError;
 use super::super::job::Job;
-use super::super::pcb_escape::chip::signal_stack;
 use super::super::pcb_escape::frame::Frame;
 use super::super::pcb_escape::laid::{Refused, push_track, refused, through_via};
 use super::super::pcb_escape::lattice::{Block, SHUT};
@@ -81,7 +80,7 @@ pub(super) fn sizes_of(spec: &mut Spec, design: &BoardDesignSettings, layers: &[
 }
 
 pub(super) fn clearance_near(spec: &mut Spec, layers: &[PcbLayerId], net: i32, near: Near) -> i32 {
-    let on = layers.iter().enumerate().filter(|(index, _)| near.layers >> index & 1 == 1);
+    let on = layers.iter().enumerate().filter(|(index, _)| near.layers == 0 || near.layers >> index & 1 == 1);
     on.map(|(_, &layer)| spec.clearance_to(net, layer, near.at, (near.net, near.beside))).max().unwrap_or_default()
 }
 
@@ -177,12 +176,11 @@ fn wall_at(bad: &Refused, style: &Style, layers: &[PcbLayerId]) -> Wall {
     Wall { layers: mask, vias: mask == 0, block }
 }
 
-pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, dense: bool, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
+pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, layers: &[PcbLayerId], dense: bool, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
     let pace = Pace::new(job, share);
     let every: BTreeSet<i32> = (1..board.nets.len() as i32).collect();
     let mut spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
     let design = BoardDesignSettings::load(inputs.project_file(), board);
-    let layers = signal_stack(board);
     let mut couples = couples(board, &spec);
     let mode = if !dense {
         Mode::Standard
@@ -193,7 +191,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     };
     couples.retain(|nets| wanted.is_none_or(|wanted| nets.iter().any(|net| wanted.contains(net))));
     let reserved = if mode == Mode::Close {
-        super::landing::reserve(board, inputs, &mut spec, &design, &layers, &couples, job)?
+        super::landing::reserve(board, inputs, &mut spec, &design, layers, &couples, job)?
     } else {
         Vec::new()
     };
@@ -202,7 +200,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     couples.retain(|nets| !reserved.iter().any(|j| j.nets == *nets));
     let exits = Exits::plan(&board, inputs, &couples, &mut spec, mode, (job, &pace))?;
     board.tracks.extend(exits.copper.values().flatten().cloned());
-    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits, mode);
+    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, layers, &couples, &exits, mode);
     if worlds.is_empty() {
         return Ok(reserved.into_iter().chain(links.iter().map(|link| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid: Err("the board is too large for the search of pairs") })).collect());
     }
@@ -212,7 +210,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     if job.cancelled() {
         return Err(CommandError::Refused("the pairs were stopped: nothing changed".to_string()));
     }
-    let drawn = |link: usize, duo: &Duo| copper(duo, &shapes[style_of[link]], &layers, links[link].nets);
+    let drawn = |link: usize, duo: &Duo| copper(duo, &shapes[style_of[link]], layers, links[link].nets);
     let drawn_all = |weaver: &Weaver| -> Vec<Vec<BoardTrack>> { (0..links.len()).map(|link| weaver.duo(link).map_or_else(Vec::new, |duo| drawn(link, duo))).collect() };
     let refused_of = |laid: &[Vec<BoardTrack>]| -> Result<BTreeSet<usize>, CommandError> { Ok(refused(&board, inputs, &owned_by_link(laid), job)?.into_iter().map(|bad| bad.owner).collect()) };
     for _ in 0..REPAIRS {
@@ -221,7 +219,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
         if bad.is_empty() || pace.is_over() {
             break;
         }
-        let walls: Vec<Wall> = bad.iter().map(|bad| wall_at(bad, &shapes[style_of[bad.owner]], &layers)).collect();
+        let walls: Vec<Wall> = bad.iter().map(|bad| wall_at(bad, &shapes[style_of[bad.owner]], layers)).collect();
         weaver.repair(&bad.iter().map(|bad| bad.owner).collect(), &walls);
     }
     for _ in 0..PASSES {

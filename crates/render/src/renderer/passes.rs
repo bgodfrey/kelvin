@@ -316,7 +316,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
             ],
         });
-        Board { texture, view, bind, format, linear, size, fresh: false, camera: Camera { center: [0.0; 2], pixels_per_nm: 1.0 }, used: (1, 1) }
+        Board { texture, view, bind, format, linear, size, fresh: false, camera: Camera { center: [0.0; 2], pixels_per_nm: 1.0, rotation_deg: 0.0 }, used: (1, 1) }
     }
 
     pub(super) fn shift_board(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, [moved_x, moved_y]: [i32; 2]) {
@@ -409,7 +409,7 @@ impl Renderer {
                 let quad = Quad {
                     rect: [pixel(image.min, 0), pixel(image.min, 1), pixel(image.max, 0), pixel(image.max, 1)],
                     target_size: [size.0 as f32, size.1 as f32],
-                    pad: [0.0; 2],
+                    turn: [camera.turn().cos as f32, camera.turn().sin as f32],
                 };
                 queue.write_buffer(&image.quad, 0, bytemuck::bytes_of(&quad));
                 pass.set_bind_group(0, &image.bind, &[]);

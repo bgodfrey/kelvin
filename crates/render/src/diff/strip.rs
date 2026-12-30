@@ -146,6 +146,7 @@ fn camera(area: &Box2I, smallest: i32, size: (u32, u32), room: f64) -> Camera {
     Camera {
         center: [(f64::from(area.left()) + f64::from(area.right())) / 2.0, (f64::from(area.top()) + f64::from(area.bottom())) / 2.0],
         pixels_per_nm: f64::from(size.0) / w,
+        rotation_deg: 0.0,
     }
 }
 

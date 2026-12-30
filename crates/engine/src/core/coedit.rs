@@ -433,6 +433,7 @@ mod tests {
         left.remove(TRACKS[0]);
         assert_eq!(starts(&engine), left);
         assert!(!engine.can_undo(), "the agent's change is not the person's to undo with Ctrl+Z");
+        assert!(engine.has_unsaved_changes(), "the agent's change still has to be saved");
         let seq = engine.coedit().log().since(0, "pcb").0.iter().find(|change| change.actor == "agent:one").unwrap().seq;
         engine.undo_change(seq).unwrap();
         assert_eq!(starts(&engine), before);

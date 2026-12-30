@@ -9,7 +9,7 @@ use crate::router::pns_item::{ItemId, ItemRef, NetHandle, ARC_T, SEGMENT_T, SOLI
 use crate::router::pns_node::{CollisionSearchOptions, NodeId, World};
 use crate::router::pns_router::{Router, RouterMode, RouterState};
 
-use super::RouterTool;
+use super::{RouterTool, ViaType};
 
 const NEAR_MINIMUM: i32 = 600_000;
 const OUTLINE_ERROR: i32 = 5_000;
@@ -30,7 +30,16 @@ pub struct RouteNet {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct RouteVia {
+    pub target: PcbLayerId,
+    pub kind: ViaType,
+    pub diameter: i32,
+    pub drill: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct RouteMeter {
+    pub via: Option<RouteVia>,
     pub length: i64,
     pub nets: Vec<RouteNet>,
     pub skew: Option<i64>,
@@ -64,6 +73,15 @@ impl RouterTool {
                 (sizes.track_width, None, sizes.clearance)
             };
             let layer = router.get_current_layer();
+            let via = router.is_placing_via().then(|| {
+                let destination = sizes.layer_after_via(layer);
+                RouteVia {
+                    target: PcbLayerId(router.get_interface().get_board_layer_from_pns_layer(destination)),
+                    kind: sizes.via_type,
+                    diameter: sizes.via_diameter,
+                    drill: sizes.via_drill,
+                }
+            });
             let layer = PcbLayerId(router.get_interface().get_board_layer_from_pns_layer(layer).max(0));
             let world = router.get_world();
             let iface = router.get_interface();
@@ -91,6 +109,7 @@ impl RouterTool {
             let heads: Vec<ItemRef<'_>> = heads.items.iter().map(|entry| entry.get(world)).collect();
             let near = near_obstacles(router, head_node, &heads, &nets, clearance);
             Some(RouteMeter {
+                via,
                 length,
                 nets: routed,
                 skew,

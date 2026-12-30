@@ -85,8 +85,8 @@ fn frames_that_drop_the_channels_with_nothing_in_view_equal_frames_that_keep_eve
     let size = (160, 96);
     for mirror in [false, true] {
         for split_ms in [0.0, 200.0] {
-            let near = Camera { center: [0.0, 0.0], pixels_per_nm: 160.0 / 1_300_000.0 };
-            let all = Camera { center: [f64::from(APART * CLUSTERS / 2), 0.0], pixels_per_nm: 160.0 / f64::from(APART * (CLUSTERS + 1)) };
+            let near = Camera { center: [0.0, 0.0], pixels_per_nm: 160.0 / 1_300_000.0, rotation_deg: 0.0 };
+            let all = Camera { center: [f64::from(APART * CLUSTERS / 2), 0.0], pixels_per_nm: 160.0 / f64::from(APART * (CLUSTERS + 1)), rotation_deg: 0.0 };
             let mut cameras = vec![near; 4];
             for step in 1..90 {
                 cameras.push(panned(near, f64::from(step * 23), f64::from(step % 3)));

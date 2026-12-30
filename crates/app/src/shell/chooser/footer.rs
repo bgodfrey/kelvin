@@ -23,6 +23,40 @@ pub(super) fn block_footer(s: &State, empty: bool) -> El {
         .child(row().h(space::CONTROL).items_center().child(spacer()).child(cancel).child(el().w(8.0)).child(create))
 }
 
+pub(super) fn dock_buttons(s: &State, chooser: &Chooser) -> El {
+    let k = kit(&s.theme.c);
+    let online = super::super::chooser_online::action(chooser);
+    let missing = chooser.choice().filter(|choice| !chooser.placeable(choice));
+    let pickable = chooser.hit().is_some_and(|hit| !hit.lib_id.is_empty()) && missing.is_none();
+    let checking = missing.is_some_and(|choice| choice.availability == super::Availability::Checking);
+    let (label, enabled) = online.unwrap_or((if checking { "Checking libraries…" } else { "Start placing" }, pickable));
+    let help = match missing {
+        Some(_) if checking => "Checking the selected part in your libraries.".to_owned(),
+        Some(choice) if choice.availability == super::Availability::MissingSymbol => format!("{} is not in your libraries.", choice.symbol),
+        Some(choice) => format!("{} is not in your libraries.", choice.footprint),
+        None if online.is_some() => "LCSC uses the network.".to_owned(),
+        None if !enabled => "Choose a part first.".to_owned(),
+        None => "Place the selected part on the canvas.".to_owned(),
+    };
+    let ok = crate::shell::chrome::button_caps_if(&k, &s.theme.c, "chooser-ok", label, vec!["Enter".into()], crate::shell::chrome::Weight::Primary, enabled)
+        .w_full().label(label).help(help)
+        .on_press_tx(|s: &mut State, tx| {
+            pick(s, None);
+            super::panel::focus_canvas(s, tx);
+        });
+    let toggle = |s: &mut State, tx: &mut rune::Tx, keep| {
+        flip(s, keep);
+        if !tx.focus_visible() {
+            tx.focus(super::FILTER, false);
+        }
+    };
+    let units = chooser.show_units(s).then(|| Checkbox::new(chooser.all_units).label("Place all units")
+        .on_toggle_tx(move |s: &mut State, tx| toggle(s, tx, false)).build(&k).key("chooser-all-units").help("Place each unit in turn."));
+    let keep = Checkbox::new(chooser.keep).label("Place repeated copies")
+        .on_toggle_tx(move |s: &mut State, tx| toggle(s, tx, true)).build(&k).key("chooser-keep").help("Keep placing the same part until Esc.");
+    col().key("chooser-buttons").gap(space::ROW_PAD).child(keep).children(units).child(ok)
+}
+
 pub(super) fn buttons(s: &State, chooser: &Chooser) -> El {
     let k = kit(&s.theme.c);
     let keep = Checkbox::new(chooser.keep).label("Place repeated copies").on_toggle(|s: &mut State| flip(s, true)).build(&k).key("chooser-keep").help("Keep the symbol selected for subsequent clicks.");

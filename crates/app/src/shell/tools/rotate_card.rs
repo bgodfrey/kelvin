@@ -32,13 +32,13 @@ pub struct RotateCard {
 }
 
 #[derive(Debug, PartialEq)]
-enum Typed {
+pub(super) enum Typed {
     Empty,
     Angle(f64),
     Bad,
 }
 
-fn typed(text: &str) -> Typed {
+pub(super) fn typed(text: &str) -> Typed {
     let trimmed = text.trim().trim_end_matches('\u{b0}').trim_end_matches("deg").trim();
     if matches!(trimmed, "" | "-" | "+" | "." | "-." | "+.") {
         return Typed::Empty;

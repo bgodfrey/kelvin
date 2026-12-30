@@ -5,7 +5,7 @@ use crate::kiid::Kiid;
 
 use super::commit::Picker;
 use super::design::DocId;
-use super::{Applied, Author, Draft, Engine, Named};
+use super::{Applied, Author, Draft, Engine, Named, pcb_commit, pcb_zone_damage};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Checkpoint {
@@ -35,6 +35,7 @@ pub struct RunUndone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunUndoError {
     Busy,
+    ViewOnly,
     Nothing,
     NotThisRuns { who: String, label: String },
     NoCheckpoint(String),
@@ -51,7 +52,48 @@ pub(super) struct Entry {
     pub run: Option<u64>,
     pub after: Vec<String>,
     pub dirty: Dirty,
+    pub clean: Clean,
     pub saved: BTreeSet<PathBuf>,
+}
+
+#[derive(Debug)]
+pub(super) struct Clean {
+    revision: u64,
+    docs: Vec<DocId>,
+}
+
+impl Clean {
+    pub(super) fn mark(revision: u64, modified: &mut BTreeSet<DocId>, pickers: &[Picker]) -> Self {
+        let mut docs = Vec::new();
+        for picker in pickers {
+            if let Some(doc) = picker.doc() {
+                if modified.insert(doc) && matches!(doc, DocId::Board | DocId::Screen(_)) {
+                    docs.push(doc);
+                }
+            } else if matches!(picker, Picker::Schematic { .. }) {
+                modified.insert(DocId::Screen(0));
+            }
+        }
+        Self { revision, docs }
+    }
+
+    pub(super) fn then(&mut self, next: Self) {
+        self.docs.extend(next.docs);
+    }
+
+    pub(super) fn restore(self, engine: &mut Engine) {
+        for doc in self.docs {
+            if engine.save_points.get(&doc).is_none_or(|&saved| saved < self.revision) {
+                engine.modified.remove(&doc);
+            }
+        }
+    }
+}
+
+pub struct PlacementHistory {
+    depth: usize,
+    revision: u64,
+    redo: Vec<Entry>,
 }
 
 #[derive(Debug)]
@@ -143,13 +185,13 @@ impl Engine {
         if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }
 
-    pub(super) fn push_entry(&mut self, label: String, author: Author, pickers: Vec<Picker>, named: Named, dirty: Dirty) {
+    pub(super) fn push_entry(&mut self, label: String, author: Author, pickers: Vec<Picker>, named: Named, dirty: Dirty, clean: Clean) {
         let run = match author {
             Author::Agent { .. } => self.agent_run,
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty, saved: BTreeSet::new() });
+        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty, clean, saved: BTreeSet::new() });
         self.clear_redo_after();
         self.record_newest();
     }
@@ -171,6 +213,21 @@ impl Engine {
         for entry in self.undo.iter_mut().chain(self.redo.iter_mut()) {
             entry.after.retain(|mark| mark != name);
         }
+    }
+
+    pub fn hold_redo_for_placement(&mut self) -> PlacementHistory {
+        PlacementHistory {
+            depth: self.undo.len(),
+            revision: self.revision,
+            redo: std::mem::take(&mut self.redo),
+        }
+    }
+
+    pub fn restore_cancelled_placement(&mut self, before: PlacementHistory) {
+        if self.undo.len() != before.depth || (self.revision != before.revision && self.redo.len() != 1) {
+            return;
+        }
+        self.redo = before.redo;
     }
 
     pub fn checkpoint(&mut self, name: &str) {
@@ -219,6 +276,9 @@ impl Engine {
         if self.drafting.is_some() {
             return Err(RunUndoError::Busy);
         }
+        if self.view_only() {
+            return Err(RunUndoError::ViewOnly);
+        }
         let run = self.agent_run.ok_or(RunUndoError::Nothing)?;
         let start = match to {
             None => 0,
@@ -249,14 +309,15 @@ impl Engine {
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, mut saved, .. } = first;
+        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, mut clean, mut saved, .. } = first;
         for entry in folded {
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
+            clean.then(entry.clean);
             saved.extend(entry.saved);
         }
-        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty, saved });
+        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty, clean, saved });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
@@ -264,5 +325,29 @@ impl Engine {
             return;
         }
         self.fold_undo_from(depth, label);
+    }
+
+    pub fn hold_nets(&mut self, hold: bool) {
+        self.design.holds_nets = hold;
+    }
+
+    pub fn settle_nets_since(&mut self, depth: usize) {
+        if self.undo.len() <= depth || self.drafting.is_some() || self.view_only || (!self.mingled && !self.redo.is_empty()) {
+            return;
+        }
+        let Some((label, author, actor)) = self.undo.last().map(|entry| (entry.label.clone(), entry.author.clone(), entry.actor.clone())) else { return };
+        let pickers = pcb_commit::settle_every_net(&mut self.design);
+        if pickers.is_empty() {
+            return;
+        }
+        let diff = self.diff(&pickers);
+        let clean = self.record(&pickers, &diff);
+        let before = self.dirty_zones.clone();
+        pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
+        let dirty = Dirty::between(before, self.dirty_zones.clone());
+        self.edits.note(self.revision, Some(author.clone()), &label, &diff);
+        let before = self.act_as(&actor);
+        self.push_entry(label, author, pickers, Named::default(), dirty, clean);
+        self.act_as(&before);
     }
 }

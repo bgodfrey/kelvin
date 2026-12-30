@@ -13,6 +13,7 @@ use crate::router::pns_kicad_iface::BoardChange;
 
 use super::super::CommandError;
 use super::super::job::Job;
+use super::super::pcb_escape::chip::signal_stack;
 use super::super::pcb_escape::whole::Whole;
 use super::super::pcb_pair;
 use super::super::pcb_route::RouterInputs;
@@ -33,14 +34,25 @@ pub(super) struct Couple {
     pub(super) copper: Vec<BoardTrack>,
 }
 
-pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, dense: bool, job: &Job) -> Result<Vec<Couple>, CommandError> {
+fn pair_layers(base: &Board, plan: &Plan, nets: &BTreeSet<i32>) -> Vec<PcbLayerId> {
+    signal_stack(base).into_iter().filter(|&layer| nets.iter().any(|&net| plan.allows(net, layer))).collect()
+}
+
+pub(super) fn couples(base: &Board, inputs: &RouterInputs, plan: &Plan, nets: &BTreeSet<i32>, dense: bool, job: &Job) -> Result<Vec<Couple>, CommandError> {
+    let layers = pair_layers(base, plan, nets);
+    if layers.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut ids = CopperIds::new(base, []);
-    let joined = match pcb_pair::plan(base, inputs, Some(nets), dense, (job, SHARE)) {
+    let joined = match pcb_pair::plan(base, inputs, Some(nets), &layers, dense, (job, SHARE)) {
         Err(_) if job.cancelled() => return Ok(Vec::new()),
         joined => joined?,
     };
     Ok(joined.into_iter().filter(|joined| joined.nets.iter().all(|net| nets.contains(net))).filter_map(|joined| {
         let mut copper = joined.laid.ok()?.copper;
+        if copper.iter().any(|item| matches!(item, BoardTrack::Track(track) if !plan.allows(track.net, track.layer))) {
+            return None;
+        }
         copper.iter_mut().for_each(|item| ids.assign(item));
         Some(Couple { nets: joined.nets, copper })
     }).collect())
@@ -75,7 +87,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
             break;
         }
         let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
-        let mut fresh = couples(&anchored, inputs, &missing, true, job)?;
+        let mut fresh = couples(&anchored, inputs, plan, &missing, true, job)?;
         if fresh.is_empty() {
             break;
         }
@@ -319,7 +331,7 @@ pub(super) fn again(request: &Request<'_>, finished: &Board, couples: &[&Couple]
         index += 1;
         index <= fixed || !nets.contains(&item.net())
     });
-    self::couples(&board, request.inputs, nets, request.plan.connections.len() > super::DENSE, request.job)
+    self::couples(&board, request.inputs, request.plan, nets, request.plan.connections.len() > super::DENSE, request.job)
 }
 
 pub(super) fn blockers(couples: &[&Couple], mesh: &Mesh<'_>, in_the_way: impl FnOnce(&BTreeSet<i32>) -> Result<BTreeSet<usize>, CommandError>) -> Result<BTreeSet<usize>, CommandError> {

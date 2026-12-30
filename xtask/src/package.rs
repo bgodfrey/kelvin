@@ -172,6 +172,23 @@ fn check_root(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn stage_x11(folder: &Path, licenses: &Path) -> Result<(), String> {
+    let prefix = env::var_os("KELVIN_X11_PREFIX").map_or_else(|| PathBuf::from("/usr"), PathBuf::from);
+    let libraries = prefix.join("lib/x86_64-linux-gnu");
+    let destination = folder.join("lib/x11");
+    fs::create_dir_all(&destination).map_err(io("create the X11 library folder"))?;
+    for (library, package) in [("libxkbcommon-x11.so.0", "libxkbcommon-x11-0"), ("libxcb-xkb.so.1", "libxcb-xkb1")] {
+        let from = libraries.join(library);
+        fs::copy(&from, destination.join(library))
+            .map_err(|e| format!("{}: {e}. Set KELVIN_X11_PREFIX to the usr folder containing {package}.", from.display()))?;
+        let copyright = prefix.join("share/doc").join(package).join("copyright");
+        fs::copy(&copyright, licenses.join(format!("{package}.txt")))
+            .map_err(|e| format!("{}: {e}", copyright.display()))?;
+    }
+    Ok(())
+}
+
 fn stage_unit(options: &Options) -> Result<(), String> {
     let built = env::current_exe().map_err(io("current exe"))?.parent().ok_or("the program has no folder")?.to_path_buf();
     let bin = program_folder(&options.folder);
@@ -239,6 +256,8 @@ fn stage_unit(options: &Options) -> Result<(), String> {
     stage_pcbnew(&pcbnew_source(repository), &pcbnew_folder(&options.folder))?;
     let licenses = license_folder(&options.folder);
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    stage_x11(&options.folder, &licenses)?;
     fs::copy(repository.join("LICENSE"), licenses.join("Kelvin-LICENSE.txt")).map_err(io("copy LICENSE"))?;
     fs::copy(repository.join("NOTICE"), licenses.join("Kelvin-NOTICE.txt")).map_err(io("copy NOTICE"))?;
     fs::copy(repository.join("docs").join("credits").join("KICAD-AUTHORS.txt"), licenses.join("KiCad-AUTHORS.txt")).map_err(io("copy KiCad authors"))?;

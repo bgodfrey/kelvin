@@ -311,6 +311,8 @@ plot_settings.set	gerber output options and plot directory
 component_classes.set	group components into classes by condition
 custom_rules.set	advanced conditional constraints text from board setup
 board_layers.set	rename inner layers as signal or power plane
+board_layers.set_track_direction	Manhattan routing: horizontal tracks on one layer, vertical on the other
+board_layers.set_route_costs	autorouter weights: fewer vias, or straighter tracks along the layer direction
 board_defaults.set	default silkscreen text size and line thickness for new items
 board_stackup.set	copper weight dielectric thickness and layer count|FR4 build up
 board_finish.set	ENIG or HASL surface plating and edge bevel
@@ -718,3 +720,4 @@ text.extents	how wide will this label be before I place it|room a string needs o
 board.set_signal_type	these nets are USB, make the traces the right width|set the trace width for HDMI, Ethernet or a 50 ohm antenna
 board.signal_widths	how wide must a USB pair be on this board|trace width and gap for 90 ohm on my stackup
 board.signal_marks	where is a fast trace the wrong width or over a gap in the ground plane
+board.check_signals	find gaps in the ground under fast traces|spot long via stubs and coupled lines on a clock or data bus

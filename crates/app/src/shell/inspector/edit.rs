@@ -33,6 +33,7 @@ pub struct Draft {
     pub popup: Option<Popup>,
     pub scope: Option<Scope>,
     pub original: String,
+    pub stamp: Option<kelvin_engine::core::Stamp>,
     pub reveal: bool,
 }
 
@@ -76,6 +77,15 @@ impl State {
             Units::Inch => EdaUnits::Inch,
         };
         Doc { schematic: self.ui.view == View::Schematic, units, origin: Some(self.display_origin_transforms()) }
+    }
+
+    pub(super) fn edits_free_text(&self) -> bool {
+        use kelvin_engine::properties::ItemRef;
+        if self.ui.inspect.row.as_deref() != Some("Text") {
+            return false;
+        }
+        let picked = self.picked(&self.ui.inspect.ids);
+        !picked.is_empty() && picked.iter().all(|picked| matches!(picked.item, ItemRef::PcbText(_) | ItemRef::PcbTextBox(_) | ItemRef::PcbTableCell(_) | ItemRef::SchText(_) | ItemRef::SchTextBox(_)))
     }
 
     fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
@@ -195,8 +205,6 @@ impl State {
     fn settle(&mut self, name: &str, result: Result<(), String>, tx: &mut Tx) -> bool {
         match result {
             Ok(()) => {
-                let scope = self.draft_scope(&self.shown_selection());
-                self.ui.inspect_held.forget(&scope, name);
                 *self.ui.inspect = Draft::default();
                 true
             }
@@ -223,8 +231,56 @@ impl State {
         Some(dialog.title)
     }
 
+    fn field_start(&self, p: &Property, ids: &[Kiid]) -> (Option<properties::Display>, String) {
+        if self.is_pin_row(ids) {
+            return match &p.value {
+                PropValue::Text(text) => (None, text.clone()),
+                PropValue::Distance { iu, .. } => (Some(PIN_TEXT_SIZE.display), value::field_text(&PIN_TEXT_SIZE, &Value::Int(*iu as i32), self.doc_kind())),
+                _ => (None, String::new()),
+            };
+        }
+        let picked = self.picked(ids);
+        let prop = picked.first().and_then(|front| properties::find_for(&front.cx(), &front.item, &p.name)).map(|listed| listed.prop);
+        let current = picked.first().and_then(|front| properties::get(&front.cx(), &front.item, &p.name).ok());
+        let text = match (prop, current) {
+            (Some(prop), Some(v)) if p.value != PropValue::Mixed => value::field_text(prop, &v, self.doc_kind()),
+            (None, _) => match &p.value {
+                PropValue::Text(text) => text.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        (prop.map(|p| p.display), text)
+    }
+
+    fn open_field(&mut self, text: String, from: usize) {
+        let mut field = TextEdit::new(text);
+        field.set_selection(from, field.text.len());
+        field.focused = true;
+        self.ui.inspect.field = field;
+    }
+
+    pub fn resume_held(&mut self, name: &str, tx: &mut Tx) {
+        if self.editing_object().is_some() || self.refused_view_only("Editing is off") || !self.commit_edit(tx) {
+            return;
+        }
+        let Some(p) = self.inspected(name).filter(|p| p.edit == Edit::Field).cloned() else { return };
+        let ids = self.inspected_selection();
+        let scope = self.draft_scope(&ids);
+        let (_, current) = self.field_start(&p, &ids);
+        let Some(engine) = self.engine.as_ref() else { return };
+        if self.ui.inspect_held.moved_on(&scope, name, &current, engine.stamp()) {
+            return;
+        }
+        let Some(kept) = self.ui.inspect_held.take(&scope, name) else { return };
+        self.begin_edit(name, tx);
+        let from = kept.text.len();
+        self.open_field(kept.text, from);
+        self.ui.inspect.error = kept.error;
+    }
+
     pub fn begin_edit(&mut self, name: &str, tx: &mut Tx) {
-        if self.editing_object().is_some() {
+        if self.editing_object().is_some() || self.refused_view_only("Editing is off") {
             return;
         }
         if self.ui.inspect.row.as_deref() == Some(name) && self.ui.inspect.popup.is_none() && self.ui.inspect.field.focused {
@@ -234,7 +290,7 @@ impl State {
             return;
         }
         let Some(p) = self.inspected(name).cloned() else { return };
-        let ids = self.shown_selection();
+        let ids = self.inspected_selection();
         tx.scroll_into_view(row_key(name));
         let scope = self.draft_scope(&ids);
         let draft = Draft { row: Some(p.name.clone()), ids: ids.clone(), scope: Some(scope.clone()), ..Draft::default() };
@@ -254,35 +310,11 @@ impl State {
             }
             Edit::Field => {
                 *self.ui.inspect = draft;
-                let text = if self.is_pin_row(&ids) {
-                    match &p.value {
-                        PropValue::Text(text) => text.clone(),
-                        PropValue::Distance { iu, .. } => {
-                            self.ui.inspect.display = Some(PIN_TEXT_SIZE.display);
-                            value::field_text(&PIN_TEXT_SIZE, &Value::Int(*iu as i32), self.doc_kind())
-                        }
-                        _ => String::new(),
-                    }
-                } else {
-                    let prop = self.picked(&ids).first().and_then(|front| properties::find_for(&front.cx(), &front.item, name)).map(|listed| listed.prop);
-                    self.ui.inspect.display = prop.map(|p| p.display);
-                    match (prop, self.front_value(name)) {
-                        (Some(prop), Some(v)) if p.value != PropValue::Mixed => value::field_text(prop, &v, self.doc_kind()),
-                        (None, _) => match &p.value {
-                            PropValue::Text(text) => text.clone(),
-                            _ => String::new(),
-                        },
-                        _ => String::new(),
-                    }
-                };
-                let kept = self.ui.inspect_held.take(&scope, &p.name).filter(|kept| kept.original == text);
+                let (display, text) = self.field_start(&p, &ids);
+                self.ui.inspect.display = display;
                 self.ui.inspect.original = text.clone();
-                let mut field = TextEdit::new(kept.as_ref().map_or(text, |kept| kept.text.clone()));
-                let from = if kept.is_some() { field.text.len() } else { 0 };
-                field.set_selection(from, field.text.len());
-                field.focused = true;
-                self.ui.inspect.field = field;
-                self.ui.inspect.error = kept.and_then(|kept| kept.error);
+                self.ui.inspect.stamp = self.engine.as_ref().map(|engine| engine.stamp());
+                self.open_field(text, 0);
             }
             Edit::Choice { list, current } => {
                 *self.ui.inspect = draft;
@@ -328,6 +360,7 @@ impl State {
             *self.ui.inspect = Draft::default();
             return true;
         }
+        let scope = self.ui.inspect.scope.take();
         let doc = self.doc_kind();
         let result = if self.is_pin_row(&ids) {
             self.write_pin(&name, &ids, &text, None)
@@ -336,7 +369,13 @@ impl State {
         } else {
             self.write(&name, &ids, |prop| value::parse(prop, &text, doc))
         };
-        self.settle(&name, result, tx)
+        let done = self.settle(&name, result, tx);
+        if !done {
+            self.ui.inspect.scope = scope;
+        } else if let Some(scope) = scope {
+            self.ui.inspect_held.committed(&scope, &name, &text);
+        }
+        done
     }
 
     pub fn cancel_edit(&mut self, tx: &mut Tx) {

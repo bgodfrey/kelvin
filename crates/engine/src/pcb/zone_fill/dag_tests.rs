@@ -84,3 +84,23 @@ fn an_inner_pool_thread_has_room_for_the_fills_of_every_zone_thread_nested_on_it
     zone_threads.install(|| run_dag(&successors, &in_degree, &seeds, &work));
     eprintln!("deepest nesting on an inner pool thread: {}", deepest.load(Ordering::Relaxed));
 }
+
+#[test]
+fn a_pool_thread_that_steals_a_zone_with_the_outlines_it_already_triangulates_finishes() {
+    use crate::pcb::board::Board;
+    use crate::pcb::connectivity::algo::cache_zone_fill_triangulation;
+    use crate::pcb::layer::F_CU;
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let board = Board::default();
+        let mut stolen = false;
+        inner_pool().install(|| {
+            cache_zone_fill_triangulation(&board, 0, F_CU, Vec::new(), |_| {
+                cache_zone_fill_triangulation(&board, 1, F_CU, Vec::new(), |_| stolen = true);
+            });
+        });
+        sender.send((stolen, board.zone_triangulations.entries().len())).unwrap();
+    });
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(10)), Ok((true, 2)));
+}

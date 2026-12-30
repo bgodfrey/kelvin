@@ -162,10 +162,10 @@ Nm pin.helper dx dy grid
 Nm route.break_track at
 Nm route.drag at
 Nm route.drag_fix at
-Nm route.fix at
-Nm route.move at
+Nm route.fix at mouse
+Nm route.move at mouse
 Nm route.set_sizes diff_pair_gap diff_pair_via_gap diff_pair_width via_diameter via_drill width
-Nm route.start at via_diameter via_drill width
+Nm route.start at mouse via_diameter via_drill width
 Nm route.start_ribbon at
 Nm rule_area.add points
 Nm sch_item.move_point to

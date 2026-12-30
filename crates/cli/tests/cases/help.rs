@@ -1,10 +1,4 @@
-#[path = "common/folder.rs"]
-mod folder;
-#[path = "common/run.rs"]
-mod run;
-
-use folder::folder;
-use run::kelvin;
+use crate::common::{folder::folder, run::kelvin};
 
 const KICAD_PATHS: &str = "version
 fp; fp export; fp export svg; fp upgrade

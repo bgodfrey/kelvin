@@ -533,30 +533,22 @@ pub(crate) fn stackup_rank(id: LayerId) -> (u8, u8) {
 }
 
 pub(crate) fn delay_ps(raw: &str) -> Option<i64> {
-    let mut evaluator = NumericEvaluator::new(EdaUnits::Ps);
-    if !evaluator.process(raw) {
-        return None;
-    }
-    let value: f64 = evaluator.result().parse().ok()?;
-    value.is_finite().then(|| value.round() as i64)
+    let value = NumericEvaluator::checked_value(EdaUnits::Ps, raw)?;
+    (i64::MIN as f64..i64::MAX as f64).contains(&value).then(|| value.round() as i64)
 }
 
 pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
-    let (eda, scale) = match units {
-        Units::Mm => (EdaUnits::Mm, 1e6),
-        Units::Mil => (EdaUnits::Mils, 25_400.0),
-        Units::Inch => (EdaUnits::Inch, 25_400_000.0),
-    };
-    let mut evaluator = NumericEvaluator::new(eda);
-    if !evaluator.process(raw) {
-        return None;
-    }
-    let value: f64 = evaluator.result().parse().ok()?;
-    value.is_finite().then(|| (value * scale).round() as i64)
+    crate::measurement::integer(&PCB_IU_SCALE, units.eda(), raw, EdaDataType::Distance)
 }
 
 pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     (message_text_from_value(&PCB_IU_SCALE, units.eda(), nm as f64, false, EdaDataType::Distance), units.short_name())
+}
+
+pub(super) fn compact_length(nm: i64, units: Units) -> String {
+    let (number, unit) = length(nm, units);
+    let value = if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.') } else { &number };
+    format!("{value} {unit}")
 }
 
 pub fn field_length(nm: i64, units: Units) -> String {

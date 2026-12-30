@@ -24,6 +24,7 @@ use kelvin_engine::pcb::trigo::EdaAngle;
 use kelvin_engine::settings::layer_ids::*;
 
 use super::geometry::*;
+use super::labels::Label;
 use super::shape::{dashed_outline, line_thickness, stroke_pattern, stroke_segment};
 use super::{deps, Painter, LOD_HIDE, LOD_SHOW};
 use crate::pcb::color::ItemClass;
@@ -371,21 +372,7 @@ impl Painter<'_> {
         self.draw_glyphs(&glyphs, pen.max(1.0));
     }
 
-    fn text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
-        let unforced = self.unforced_text_lod(text, fp, layer, field);
-        if field.is_some() && fp.is_some_and(|fp| self.st.display.force_show_fields_when_fp_selected && self.st.selected_footprints.contains(&fp.uuid)) {
-            return LOD_SHOW;
-        }
-        unforced
-    }
-
-    pub fn selection_changes_field(&self, text: &Text, fp: &Footprint, field: FieldId) -> bool {
-        self.st.display.force_show_fields_when_fp_selected
-            && text.base.visible
-            && self.text_view_layers(text, Some(fp)).into_iter().any(|layer| self.unforced_text_lod(text, Some(fp), layer, Some(field)) == LOD_HIDE)
-    }
-
-    fn text_view_layers(&self, text: &Text, fp: Option<&Footprint>) -> Vec<i32> {
+    pub(super) fn text_view_layers(&self, text: &Text, fp: Option<&Footprint>) -> Vec<i32> {
         let mut layers = vec![text.layer.0];
         if text.locked || fp.is_some_and(|f| f.locked) {
             layers.push(LAYER_LOCKED_ITEM_SHADOW);
@@ -394,7 +381,7 @@ impl Painter<'_> {
         layers
     }
 
-    fn unforced_text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
+    pub(super) fn unforced_text_lod(&self, text: &Text, fp: Option<&Footprint>, layer: i32, field: Option<FieldId>) -> f64 {
         if field == Some(FieldId::Value) && !self.is_layer_visible(LAYER_FP_VALUES) {
             return LOD_HIDE;
         }
@@ -431,11 +418,12 @@ impl Painter<'_> {
             ItemClass::Text
         };
         self.deps |= deps::VISIBILITY | deps::ACTIVE_LAYER;
-        if field.is_some() {
+        if field.is_some() || (fp.is_some() && Label::of(text, field).is_some()) {
             self.deps |= deps::SELECTION;
         }
+        let selected = fp.is_some_and(|fp| self.st.selected_footprints.contains(&fp.uuid));
         for view_layer in self.text_view_layers(text, fp) {
-            let lod = self.text_lod(text, fp, view_layer, field);
+            let lod = self.text_lod(text, fp, view_layer, field, selected);
             if lod == LOD_HIDE {
                 continue;
             }

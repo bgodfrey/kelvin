@@ -49,7 +49,7 @@
     #[ignore = "release: Split zoom/pan gesture rests on whole-draw pixels; multi-camera GPU sequence"]
     fn the_frame_at_the_rest_of_a_split_zoom_and_pan_gesture_equals_a_whole_draw_of_its_camera() {
         let size = (120, 80);
-        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         for mirror in [false, true] {
             let scene = busy_scene(mirror);
             let mut cameras = vec![start, start];
@@ -60,35 +60,38 @@
             }
             for pan in [[2.4, -1.7], [0.3, 0.2]] {
                 let at: Camera = *cameras.last().expect("a start camera");
-                cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+                cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm, rotation_deg: 0.0 });
             }
             let last = cameras.last().expect("a gesture");
             let whole = render_rgba(&scene, last, size);
+            let last_step = render_rgba_cameras(Frames::Shared(&scene), &cameras[cameras.len() - 2..], size, false, None, true);
             let preview = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some((1, 40.0)), false);
             let rested = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some((1, 40.0)), true);
             let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(differ(&last_step, &whole), 0, "a subpixel pan must settle at the requested center, mirror {mirror}");
             assert!(differ(&preview, &whole) > 100, "the gesture's last frame shows the preview, mirror {mirror}");
             assert_eq!(differ(&rested, &whole), 0, "pixels that differ between the rested and the whole frame, mirror {mirror}");
         }
     }
 
     #[test]
-    #[ignore = "release: Panned frames equal whole draws over seven pans and both mirrors; multi-frame GPU"]
+    #[ignore = "release: Panned frames equal whole draws over seven pans, rotations and mirrors; multi-frame GPU"]
     fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
         let size = (120, 80);
-        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
-        for mirror in [false, true] {
+        for (mirror, rotation_deg) in [(false, 0.0), (true, 0.0), (false, 25.0), (true, -90.0)] {
+            let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg };
             let scene = busy_scene(mirror);
             let mut cameras = vec![start];
             for pan in [[7.0, 0.0], [0.0, -5.0], [-3.0, 4.0], [12.0, 9.0], [-30.0, -2.0], [2.4, -1.7], [0.3, 0.2]] {
                 let at: Camera = *cameras.last().expect("a start camera");
-                cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+                let [x, y] = at.turn().undo(pan);
+                cameras.push(Camera { center: [at.center[0] + x / at.pixels_per_nm, at.center[1] + y / at.pixels_per_nm], ..at });
             }
             let panned = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, None, false);
             let whole = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, true, None, false);
             assert!(whole.chunks(4).filter(|p| p[1] > 150).count() > 50, "the scene draws");
             let different = panned.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
-            assert_eq!(different, 0, "pixels that differ between the panned and the whole frame, mirror {mirror}");
+            assert_eq!(different, 0, "pixels that differ between the panned and the whole frame, mirror {mirror}, rotation {rotation_deg}");
         }
     }
 
@@ -104,7 +107,7 @@
 
     fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
         let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         let (mut scene, handles) = probed_scene(mirror);
         let before = render_rgba(&scene, &camera, size);
         let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
@@ -138,7 +141,7 @@
     #[ignore = "release: Wide edit stays split then rests on whole draw while small edit draws in place; multi-frame GPU"]
     fn an_edit_whose_damage_costs_more_than_a_part_is_drawn_split_and_rests_on_a_whole_draw() {
         let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
         let by = V2::new(30_000, -20_000);
         for mirror in [false, true] {
@@ -235,7 +238,7 @@
             let probe = BoardScene::build(&board, &plain, view.clone(), 1e-5);
             let (lo, hi) = probe.bounds().expect("the board has bounds");
             let pixels_per_nm = f64::from(size.0) / f64::from(hi.x - lo.x).max(f64::from(hi.y - lo.y) * 1.5);
-            let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm };
+            let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm, rotation_deg: 0.0 };
             let mut builder = BoardScene::build(&board, &plain, view.clone(), pixels_per_nm);
             let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
             let mut waiting: Option<Scene> = None;
@@ -281,7 +284,7 @@
     #[ignore = "release: Drag offset drawing equals moved-one-by-one in pixels, hits, queries and bounds over probe grid"]
     fn a_drag_drawn_with_the_moving_offset_equals_the_shapes_moved_one_by_one_in_picture_hits_and_queries() {
         let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         let steps = [V2::new(30_000, 10_000), V2::new(25_000, -40_000), V2::new(-5_000, 60_000)];
         let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
         let points: Vec<V2> = (-20..20).flat_map(|x| (-15..15).map(move |y| V2::new(x * 35_000 + 3_000, y * 30_000 - 7_000))).collect();
@@ -348,7 +351,7 @@
     fn a_highlight_lane_taken_by_another_layer_during_a_split_draw_keeps_no_old_highlight() {
         use crate::scene::Emphasis;
         let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         for mirror in [false, true] {
             let mut scene = Scene::new([0.1, 0.1, 0.1]);
             scene.mirror = mirror;
@@ -376,7 +379,7 @@
     #[test]
     fn a_part_that_draws_many_bands_at_once_leaves_none_of_them_out() {
         let size = (120, 80);
-        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0, rotation_deg: 0.0 };
         let scene = busy_scene(false);
         let whole = render_rgba(&scene, &camera, size);
         let (device, queue) = headless_device();
@@ -393,7 +396,7 @@
     #[ignore = "release: Pan over 1,000,000-shape culled layer keeps small earlier layer; huge scene GPU render"]
     fn pans_over_a_large_culled_layer_keep_the_small_layer_drawn_before_it() {
         let size = (480, 320);
-        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 480.0 / 1_300_000.0 };
+        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 480.0 / 1_300_000.0, rotation_deg: 0.0 };
         let mut scene = Scene::new([0.1, 0.1, 0.1]);
         let style = |color| LayerStyle { color, opacity: 0.9, visible: true };
         let large = scene.add_layer(style([0.2, 0.9, 0.2]));
@@ -410,7 +413,7 @@
         let mut cameras = vec![start];
         for pan in [[17.0, 0.0], [0.0, -11.0], [-9.0, 7.0]] {
             let at: Camera = *cameras.last().expect("a start camera");
-            cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+            cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm, rotation_deg: 0.0 });
         }
         let unchecked = wgpu::InstanceDescriptor::new_without_display_handle().flags - wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
         let (device, queue) = super::request_device_flagged(unchecked, false).expect("a device made as Rune makes it, without indirect-call validation");
@@ -429,7 +432,7 @@
     #[test]
     fn an_edit_that_adds_prims_within_the_room_keeps_the_cull_buffers_and_the_picture_of_a_fresh_renderer() {
         let size = (160, 96);
-        let camera = Camera { center: [-700_000.0, -400_000.0], pixels_per_nm: 160.0 / 400_000.0 };
+        let camera = Camera { center: [-700_000.0, -400_000.0], pixels_per_nm: 160.0 / 400_000.0, rotation_deg: 0.0 };
         let mut scene = Scene::new([0.0; 3]);
         let layer = scene.add_layer(LayerStyle { color: [0.9, 0.5, 0.2], opacity: 0.9, visible: true });
         for k in 0..1_000_i32 {

@@ -32,7 +32,6 @@ shell/saving.rs|eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", sta
 shell/tools/route/loan.rs|eprintln!("kelvin: route start shown {:.1} ms after the input", sent.elapsed().as_secs_f64() * 1000.0);
 shell/tools/route/loan.rs|eprintln!("kelvin: {} shown {:.1} ms after the pointer", name.replace('.', " "), (now - r.sent_at) * 1000.0);
 shell/tools/route_hud.rs|(Some(format!("\u{2248} {:.0} \u{3a9}{kind}", z.ohms)), format!("{name} {}{assumed}", planes.join(" and ")))
-shell/tools/select.rs|eprintln!("kelvin: headless pick wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
 shell/workspace/bom.rs|let digits = format!("{value:.4}");
 shell/workspace/bom.rs|return format!("${value:.2}");
 shell/workspace/mod.rs|eprintln!("kelvin: {} added {:.0} MB resident", s.doc.project, added as f64 / 1e6);

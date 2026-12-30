@@ -72,6 +72,7 @@ pub struct XrayState {
     open: bool,
     checks_were_open: bool,
     job: Option<Solving>,
+    saving: Arc<()>,
     stop: Stop,
     chip_job: Option<(usize, ChipSolving)>,
     base: Option<Base>,
@@ -110,6 +111,10 @@ struct Painted {
 }
 
 impl XrayState {
+    pub(super) fn saving(&self) -> bool {
+        Arc::strong_count(&self.saving) > 1
+    }
+
     fn route(&self) -> Option<&Route> {
         self.base.as_ref()?.report.paths.get(self.selected)
     }
@@ -200,7 +205,7 @@ impl State {
         self.stop_widening();
         self.xray_unpaint();
         let restore = !self.xray.checks_were_open;
-        *self.xray = XrayState::default();
+        *self.xray = XrayState { saving: self.xray.saving.clone(), ..Default::default() };
         if self.ui.view == View::Board3d {
             dock::set_viewer_column(self, false);
             if restore {
@@ -250,9 +255,12 @@ impl State {
         let earlier = self.xray.base.as_ref().map(|base| base.xray.clone());
         let (send, receive) = channel();
         let waker = self.waker.clone();
+        let saving = answer.as_ref().map(|_| self.xray.saving.clone());
         kelvin_engine::threads::run_on_thread_or_here("kelvin-xray", move || {
             let schematic = board_file.map_or_else(Schematic::default, |path| Schematic::beside(&path).0);
-            let solved = answers::stored(project.as_deref(), &board, &schematic, answer).map_err(Failure::Other).and_then(|stored| solve::base(&board, &schematic, stored.as_deref(), earlier.as_deref(), &stop));
+            let stored = answers::stored(project.as_deref(), &board, &schematic, answer);
+            drop(saving);
+            let solved = stored.map_err(Failure::Other).and_then(|stored| solve::base(&board, &schematic, stored.as_deref(), earlier.as_deref(), &stop));
             let emc = match &solved {
                 Ok(base) => base.report.emc.clone(),
                 Err(_) => return_paths(&board),
@@ -497,6 +505,9 @@ impl State {
     }
 
     pub(super) fn answer_supply(&mut self) {
+        if self.refused_view_only("Supply unchanged") {
+            return;
+        }
         let Some((index, candidate)) = self.xray.asking.as_ref().and_then(|asking| asking.chosen.and_then(|at| Some((at, asking.candidates.get(at)?.clone())))) else { return };
         let Some(volts) = self.xray.fields.get(&format!("volts-{index}")).and_then(|field| answers::number(&field.text)) else {
             return self.refuse("Type how many volts come in, above zero.");
@@ -744,6 +755,9 @@ impl State {
     }
 
     fn answer(&mut self, change: impl FnOnce(&mut kelvin_engine::xray::Setup, &[Route])) {
+        if self.refused_view_only("X-ray settings unchanged") {
+            return;
+        }
         let Some(base) = self.xray.base.as_mut() else { return };
         change(&mut base.setup, &base.report.paths);
         let (setup, keep_old) = (base.setup.clone(), base.rejected.take().is_some());

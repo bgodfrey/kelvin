@@ -96,8 +96,18 @@ fn away_queue_equivalence_cases() {
     let depth = |rt: &rune::Runtime<State>| rt.state.engine.as_ref().unwrap().undo_depth();
     assert_eq!(depth(&burst), depth(&one), "the undo depth");
     let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
-    assert!(depth(&one) == 2 && toasts(&one).iter().any(|(title, _)| title.starts_with("Delete")), "the drop and the delete ran: depth {}, {:?}", depth(&one), toasts(&one));
+    assert_eq!(depth(&one), 2, "the drop and rotation remain after undo and redo");
     assert_eq!(toasts(&burst), toasts(&one), "the toasts");
+    for rt in [&mut burst, &mut one] {
+        let engine = rt.state.engine.as_mut().unwrap();
+        let before = &engine.design().pcb().footprints;
+        let count = before.len();
+        let moved = before.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
+        engine.redo().expect("the delete is next to redo");
+        let after = &engine.design().pcb().footprints;
+        assert_eq!(after.len(), count - 1);
+        assert!(after.iter().all(|fp| fp.uuid != moved), "redo removes the footprint that was moved");
+    }
 }),
         ("schematic_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time", || {
     let ((mut burst, _), (mut one, _)) = (board(), board());

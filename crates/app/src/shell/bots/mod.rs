@@ -107,7 +107,7 @@ pub struct Chat {
 
 struct Back {
     view: View,
-    cameras: Vec<([f64; 2], f64, bool)>,
+    cameras: Vec<crate::shell::view_events::Bookmark>,
 }
 
 #[derive(Default)]
@@ -226,7 +226,7 @@ pub(super) fn enter(s: &mut State) {
     if s.bots.shown { return; }
     s.ui.palette_open = false;
     s.palette.menu = None;
-    s.bots.back = Some(Back { view: s.ui.view, cameras: s.canvases.iter().map(|canvas| (canvas.center, canvas.points_per_nm, canvas.fitted)).collect() });
+    s.bots.back = Some(Back { view: s.ui.view, cameras: s.bookmarks() });
     s.bots.shown = true;
     s.bots.drawer = false;
     if s.bots.store.home.is_none() {
@@ -253,12 +253,7 @@ pub(super) fn leave(s: &mut State) {
     if s.ui.view != back.view {
         s.set_view(back.view);
     }
-    for (canvas, (center, zoom, fitted)) in s.canvases.iter_mut().zip(back.cameras) {
-        if (canvas.center, canvas.points_per_nm) != (center, zoom) {
-            canvas.jump_to((center, zoom));
-        }
-        canvas.fitted = fitted;
-    }
+    s.restore_bookmarks(back.cameras);
 }
 
 pub(super) fn open_accounts(s: &mut State) {

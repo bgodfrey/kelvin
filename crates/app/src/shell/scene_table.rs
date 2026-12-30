@@ -1,5 +1,4 @@
-use super::*;
-use crate::shell::feedback::Kind;
+use super::{feedback::Kind, *};
 
 mod stage;
 mod steps;
@@ -101,6 +100,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("palette-commands", stage::palette_commands),
     ("selection", select_first_component),
     ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("snap-to-grid", tools::snap_grid_scene),
     ("grid-menu", |s| palette::menu::open_grid_menu(s, [40.0, 1040.0])),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
     ("parts-offer", |s| chooser_online::scene(s, "C25804", false, false)),
@@ -167,10 +167,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
     ("net-colors-many", |s| s.net_colors_many_scene()),
-    ("toolbar-icons-large", |s| {
-        s.set_view(View::Board);
-        s.ui.common.appearance_toolbar_icon_size = 32;
-    }),
+    ("toolbar-icons-large", stage::toolbar_icons_large),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -178,6 +175,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("move-individually", |s| tools::individually_scene(s)),
     ("bench-drag", tools::bench_drag_scene),
     ("move-free-pad", tools::free_pad_scene),
+    ("move-tracks-stay", tools::tracks_stay_scene),
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("update-notice", crate::update_notice::ready_scene),
@@ -563,7 +561,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("route-sizes-error", |s| tools::sizes_scene(s, "error")), ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
     ("route-via-layer", tools::via_scene),
     ("hold-distance", tools::measure::scene), ("rotate-angle", |s| tools::rotate_scene(s, "U1", "45")),
-    ("rotate-angle-invalid", |s| tools::rotate_scene(s, "U1", "4x")),
+    ("rotate-angle-invalid", |s| tools::rotate_scene(s, "U1", "4x")), ("view-angle-25", |s| tools::view_angle::scene(s, 25.0)), ("view-angle-negative", |s| tools::view_angle::scene(s, -90.0)),
     ("break-track-locked", tools::break_scene),
     ("inspect-pick-clearance", tools::inspect_pick_scene),
     ("layer-pair", |s| tools::pair_scene(s, "open")),
@@ -1029,7 +1027,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
         s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
         inspector::scene(s, "via", false);
     }),
-    ("inspect-track", |s| inspector::scene(s, "track", false)), ("inplace-value", |s| tools::inplace_scene(s, "value")), ("inplace-footprint-field", |s| tools::inplace_scene(s, "footprint-field")), ("inplace-label", |s| tools::inplace_scene(s, "label")), ("inplace-track", |s| tools::inplace_scene(s, "track")), ("inplace-pad", |s| tools::inplace_scene(s, "pad")), ("inplace-footprint", |s| tools::inplace_scene(s, "footprint")), ("inplace-value-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "value"))), ("inplace-track-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "track"))),
+    ("inspect-track", |s| inspector::scene(s, "track", false)), ("inplace-value", |s| tools::inplace_scene(s, "value")), ("inplace-values", |s| tools::inplace_scene(s, "values")), ("inplace-board-values", |s| tools::inplace_scene(s, "board-values")), ("inplace-footprint-field", |s| tools::inplace_scene(s, "footprint-field")), ("inplace-label", |s| tools::inplace_scene(s, "label")), ("inplace-track", |s| tools::inplace_scene(s, "track")), ("inplace-pad", |s| tools::inplace_scene(s, "pad")), ("inplace-footprint", |s| tools::inplace_scene(s, "footprint")), ("inplace-value-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "value"))), ("inplace-track-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "track"))),
     ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
     ("inspect-via", |s| inspector::scene(s, "via", false)),
     ("inspect-via-edit", |s| inspector::scene(s, "via", true)),
@@ -1257,6 +1255,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", stage::sheet_tool_wire),
+    ("sheet-wire-near-miss", tools::near_miss_scene),
     ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
     ("sheet-tool-wire-45", stage::sheet_tool_wire_45),
     ("sheet-tool-wire-free", stage::sheet_tool_wire_free),
@@ -1735,7 +1734,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("pcm-pending", crate::pcm_dialog::scenes::pending),
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
-    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download),
+    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download), ("pcm-setup", crate::pcm_dialog::scenes::setup), ("pcm-trust", crate::pcm_dialog::scenes::trust),
     ("pcm-repositories", stage::pcm_repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),

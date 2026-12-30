@@ -88,23 +88,21 @@ pub(super) fn prepare_interactive(iface: &KicadIface<'_>, router: &mut Router<'_
 }
 
 pub(super) fn update_end_item(iface: &KicadIface<'_>, router: &Router<'_>, state: &mut ToolState) {
+    state.end_item = None;
+    state.end_snap = state.pointer.grid;
+    let Some(mouse) = state.pointer.mouse else { return };
     let nets = router.get_current_nets();
     if router.settings().mode() != PnsMode::MarkObstacles && nets.first().is_none_or(|net| net.is_null()) {
-        state.end_item = None;
-        state.end_snap = state.mouse;
         return;
     }
 
     let layer = if router.is_placing_via() { -1 } else { router.get_current_layer() };
     let top_layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
     let avoid: Vec<ItemId> = state.start_item.into_iter().collect();
-    let end_item = nets.iter().find_map(|net| pick_single_item(router, state.mouse, *net, layer, top_layer, false, &avoid));
+    let end_item = nets.iter().find_map(|net| pick_single_item(router, mouse, *net, layer, top_layer, false, &avoid));
     if check_snap(router, state, end_item) {
         state.end_item = end_item;
-        state.end_snap = snap_to_item(router, end_item, state.mouse);
-    } else {
-        state.end_item = None;
-        state.end_snap = state.mouse;
+        state.end_snap = snap_to_item(router, end_item, mouse);
     }
 }
 
@@ -149,7 +147,7 @@ pub(super) fn switch_layer_on_via_placement(iface: &KicadIface<'_>, router: &mut
     if current_layer != active_layer {
         router.switch_layer(active_layer);
     }
-    let new_layer = router.sizes().paired_layer(current_layer).unwrap_or_else(|| router.sizes().get_layer_top());
+    let new_layer = router.sizes().layer_after_via(current_layer);
     router.switch_layer(new_layer);
     update_sizes_after_router_event(iface, router, new_layer, state.end_snap);
 }

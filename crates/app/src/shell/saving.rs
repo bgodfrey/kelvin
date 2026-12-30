@@ -86,7 +86,21 @@ impl State {
         self.save_from(super::project_less_save::editor(self))
     }
 
+    pub(crate) fn carrying_placement(&self) -> bool {
+        matches!(&self.tools.active, Some(super::tools::Active::Move(m)) if m.placing())
+    }
+
+    pub(crate) fn finish_placement_for_save(&mut self) {
+        if self.carrying_placement() {
+            super::tools::end_active(self);
+        }
+    }
+
     pub(crate) fn request_save(&mut self, editor: Editor) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
+        self.finish_placement_for_save();
         super::project_less_save::save_then(self, editor, move |s| {
             s.save_from(editor);
         });
@@ -108,9 +122,10 @@ impl State {
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
         self.finish_saving();
-        if super::workspace::shared::holds_back_save(self) {
+        if self.refused_view_only("Not saved") || super::workspace::shared::holds_back_save(self) {
             return false;
         }
+        self.finish_placement_for_save();
         let Some(engine) = self.engine.as_mut() else { return false };
         let mut outside: Option<Vec<PathBuf>> = None;
         let saved = engine.save_board_later(editor).map_err(|error| {
@@ -228,7 +243,7 @@ impl State {
         self.written(files);
     }
 
-    fn mark_the_window_unsaved_or_saved(&mut self) {
+    pub(super) fn mark_the_window_unsaved_or_saved(&mut self) {
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.settings_modified());
     }
 
@@ -332,6 +347,9 @@ impl State {
     }
 
     pub(super) fn save_all(&mut self) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         if self.save_after_the_backup(State::save_all) {
             return;
         }

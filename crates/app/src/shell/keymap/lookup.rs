@@ -10,6 +10,7 @@ impl Scope {
     pub fn applies(self, area: Area) -> bool {
         match self {
             Scope::Everywhere => true,
+            Scope::Design => matches!(area, Area::Board | Area::Schematic),
             Scope::Board => area == Area::Board,
             Scope::BoardOrGerber => matches!(area, Area::Board | Area::Gerber),
             Scope::Schematic => matches!(area, Area::Schematic | Area::Symbol),

@@ -259,13 +259,13 @@ impl Pass<'_> {
         tool.use_command_settings();
         let layers = std::iter::once(track.layer).chain(
             self.plan
-                .searched_layers()
+                .searched
                 .iter()
                 .copied()
                 .filter(|l| inner && *l != track.layer && !matches!(*l, F_CU | B_CU)),
         );
         for layer in layers {
-            if !self.plan.allows(track.net, layer) || (inner && !self.plan.searched_layers().contains(&layer)) {
+            if !self.plan.allows(track.net, layer) || (inner && !self.plan.searched.contains(&layer)) {
                 continue;
             }
             let t = Track { layer, ..track.clone() };

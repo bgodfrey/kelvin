@@ -246,7 +246,7 @@ fn track_layers(engine: &Engine, net: &str) -> std::collections::BTreeSet<String
 }
 
 #[test]
-fn new_tracks_stay_on_the_given_layers_and_a_net_with_its_own_layers_uses_those() {
+fn new_tracks_follow_the_given_layers_the_power_layers_and_the_track_directions_and_a_net_with_its_own_layers_uses_those() {
     let items = [outline((90.0,90.0),(120.0,110.0)),
         drilled(1,(100.0,97.0),"A"), drilled(2,(110.0,97.0),"A"),
         drilled(3,(100.0,103.0),"B"), drilled(4,(110.0,103.0),"B")].concat();
@@ -257,6 +257,95 @@ fn new_tracks_stay_on_the_given_layers_and_a_net_with_its_own_layers_uses_those(
         for (net, layer) in [("A",all),("B",own)] {
             assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),[layer],"{net}");
         }
+    }
+    let pair = [outline((90.0,90.0),(120.0,110.0)),
+        drilled(1,(100.0,97.0),"A"), drilled(2,(110.0,97.0),"A"),
+        drilled(3,(100.0,103.0),"D_P"), drilled(4,(110.0,103.0),"D_P"),
+        drilled(5,(100.0,105.0),"D_N"), drilled(6,(110.0,105.0),"D_N")].concat();
+    let typed_power = |items: &str, power: &str| {
+        let (engine, file) = on_disk("layers-power", items, "", "{}");
+        drop(engine);
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace(&format!("\"{power}\" signal"), &format!("\"{power}\" power"))).unwrap();
+        let engine = Engine::open(&file).unwrap();
+        assert_eq!(engine.design().pcb().power_layers().len(),1);
+        engine
+    };
+    let on_the_front = [outline((90.0,90.0),(120.0,110.0)),
+        smd(1,(100.0,97.0),(1.0,1.0),"A"), smd(2,(110.0,97.0),(1.0,1.0),"A"),
+        drilled(3,(100.0,103.0),"B"), drilled(4,(110.0,103.0),"B")].concat();
+    let mut engine = typed_power(&on_the_front, "F.Cu");
+    let report = run(&mut engine,json!({}));
+    assert_eq!((&report["routed"],&report["failed"][0]["kind"]),(&json!(1),&json!("no_pad_layer")),"{report}");
+    assert_eq!(report["failed"][0]["fix"],"Set the type of F.Cu to signal in Board Setup.");
+    assert!(track_layers(&engine,"A").is_empty());
+    for (power, signal) in [("F.Cu","B.Cu"),("B.Cu","F.Cu")] {
+        let mut engine = typed_power(&pair, power);
+        assert!(engine.apply_batch(&[call("board.autoroute", json!({"layers":["F.Cu","B.Cu"]}))]).is_err());
+        let report = run(&mut engine,json!({}));
+        assert_eq!(report["routed"],3,"{report}");
+        for net in ["A","D_P","D_N"] {
+            assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),[signal],"{power} is a power layer: {net}");
+        }
+        let (mut engine, _) = on_disk("layers-pair", &pair, "", "{}");
+        run(&mut engine,json!({"layers":[signal]}));
+        for net in ["D_P","D_N"] {
+            assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),[signal],"only {signal} was given: {net}");
+        }
+    }
+    let upright = [outline((90.0,90.0),(120.0,140.0)),
+        smd(1,(95.0,95.0),(1.0,1.0),"A"), smd(2,(95.0,135.0),(1.0,1.0),"A"),
+        smd(3,(110.0,95.0),(0.5,0.5),"D_P"), smd(4,(110.0,135.0),(0.5,0.5),"D_P"),
+        smd(5,(117.0,95.0),(0.5,0.5),"D_N"), smd(6,(117.0,135.0),(0.5,0.5),"D_N")].concat();
+    for (front, back, costs, crosses) in [("none","none",json!({}),false),("vertical","horizontal",json!({}),false),("horizontal","vertical",json!({}),true),("horizontal","vertical",json!({"via_mm":30}),false),("horizontal","vertical",json!({"across_percent":0}),false)] {
+        let (mut engine, _) = on_disk("layers-direction", &upright, "", "{}");
+        for (layer, direction) in [("F.Cu",front),("B.Cu",back)] {
+            engine.apply_batch(&[call("board_layers.set_track_direction",json!({"layer":layer,"direction":direction}))]).unwrap();
+        }
+        engine.apply_batch(&[call("board_layers.set_route_costs",costs.clone())]).unwrap();
+        let report = run(&mut engine,json!({}));
+        assert_eq!(report["routed"],3,"{report}");
+        assert_eq!(track_layers(&engine,"A").contains("B.Cu"),crosses,"F.Cu prefers {front}, costs {costs}: {report}");
+        for net in ["D_P","D_N"] {
+            assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),["F.Cu"],"F.Cu prefers {front}: {net}");
+        }
+    }
+    let cut = [outline((90.0,90.0),(120.0,110.0)), pour(1,"GND","B.Cu",(90.0,97.0),(120.0,103.0)),
+        drilled(1,(95.0,100.0),"GND"), drilled(2,(115.0,100.0),"GND"),
+        drilled(3,(105.0,91.0),"A"), drilled(4,(105.0,109.0),"A")].concat();
+    let mut engine = typed_power(&cut, "F.Cu");
+    engine.apply_batch(&[call("zone.fill",json!({}))]).unwrap();
+    let report = run(&mut engine,json!({}));
+    for net in ["A","GND"] {
+        assert!(!track_layers(&engine,net).contains("F.Cu"),"{net}: {report}");
+    }
+    let chip_pads: String = (0..16).map(|pin| format!("(pad \"{pin}\" smd rect (at {} {}) (size 0.4 1) (layers \"F.Cu\") (net \"N{pin}\") (uuid \"{}\"))", f64::from(pin % 8) * 0.8, f64::from(pin / 8) * 5.0, id(6,pin + 1))).collect();
+    let ends: String = (0..16).map(|pin| drilled(10 + pin, (92.0 + 3.0 * f64::from(pin % 8), if pin < 8 { 92.0 } else { 118.0 }), &format!("N{pin}"))).collect();
+    let chip = [outline((90.0,90.0),(120.0,120.0)), ends, format!("(footprint \"U\" (layer \"F.Cu\") (uuid \"{}\") (at 100 103) (property \"Reference\" \"U1\" (at 0 0) (layer \"F.SilkS\") (uuid \"{}\")) {chip_pads})", id(1,90), id(1,91))].concat();
+    let tight = [outline((90.0,90.0),(120.0,110.0)),
+        smd(1,(100.05,100.0),(0.18,1.0),"A"), smd(2,(99.65,100.0),(0.18,1.0),"X"), smd(3,(100.45,100.0),(0.18,1.0),"Y"),
+        drilled(4,(112.0,100.0),"A"), drilled(5,(95.0,95.0),"B"), drilled(6,(112.0,95.0),"B")].concat();
+    let mut engine = typed_power(&tight, "F.Cu");
+    run(&mut engine,json!({}));
+    assert!(track_layers(&engine,"A").is_empty());
+    let long = [outline((90.0,90.0),(120.0,110.0)), smd(1,(95.0,100.0),(0.5,0.5),"A"), smd(2,(115.0,100.0),(0.5,0.5),"A"),
+        format!("(segment (start 95 100) (end 115 100) (width 0.2) (layer \"F.Cu\") (net \"A\") (uuid \"{}\"))", id(7,1))].concat();
+    let fan = [outline((90.0,90.0),(120.0,110.0)), pour(1,"GND","B.Cu",(90.0,90.0),(120.0,110.0)).replace("(fill yes", "(fill yes (island_removal_mode 1)"),
+        smd(1,(97.0,100.0),(1.0,1.0),"GND")].concat();
+    for (power, takes) in [("F.Cu",false),("B.Cu",true)] {
+        let mut engine = typed_power(&chip, power);
+        let named = engine.apply_batch(&[call("board.escape", json!({"chips":["U1"],"preview":false}))]);
+        assert_eq!(named.is_ok(),takes,"{power} is a power layer: {:?}",named.err());
+        engine.apply_batch(&[call("board.escape", json!({"preview":false}))]).unwrap();
+        let on: std::collections::BTreeSet<String> = (0..16).flat_map(|pin| track_layers(&engine,&format!("N{pin}"))).collect();
+        assert_eq!(on.into_iter().collect::<Vec<_>>(),if takes { vec!["F.Cu"] } else { Vec::new() },"{power} is a power layer");
+        let mut engine = typed_power(&fan, power);
+        engine.apply_batch(&[call("zone.fill",json!({}))]).unwrap();
+        engine.apply_batch(&[call("board.fanout", json!({"nets":["GND"],"preview":false}))]).unwrap();
+        assert_eq!(track_layers(&engine,"GND").contains("F.Cu"),takes,"{power} is a power layer");
+        let mut engine = typed_power(&long, power);
+        engine.apply_batch(&[call("board.match_lengths", json!({"nets":["A"],"target":24_000_000,"preview":false}))]).unwrap();
+        assert_eq!(engine.design().pcb().tracks.iter().count() > 1,takes,"{power} is a power layer");
     }
 }
 

@@ -238,7 +238,7 @@ struct GpuImage {
 struct Quad {
     rect: [f32; 4],
     target_size: [f32; 2],
-    pad: [f32; 2],
+    turn: [f32; 2],
 }
 
 struct Culls {
@@ -705,8 +705,12 @@ impl Renderer {
         }
     }
 
+    fn needs_exact_frame(&self) -> bool {
+        self.exact_due || (self.pending.is_none() && self.base.as_ref().is_some_and(|base| Some(base.camera) != self.camera))
+    }
+
     pub fn pending(&self) -> bool {
-        self.pending.is_some() || self.exact_due || self.changed
+        self.pending.is_some() || self.needs_exact_frame() || self.changed
     }
 
     pub(crate) fn redraw_all(&mut self) {
@@ -858,8 +862,9 @@ impl Renderer {
 fn warp(board: &Board, now: &Camera, used: (u32, u32), mirror: bool) -> [f32; 4] {
     let k = board.camera.pixels_per_nm / now.pixels_per_nm;
     let side = if mirror { -1.0 } else { 1.0 };
+    let moved = now.turn().apply([now.center[0] - board.camera.center[0], now.center[1] - board.camera.center[1]]);
     let offset = |axis: usize, sign: f64, have: u32, need: u32| {
-        f64::from(have) / 2.0 - f64::from(need) / 2.0 * k + sign * (now.center[axis] - board.camera.center[axis]) * board.camera.pixels_per_nm
+        f64::from(have) / 2.0 - f64::from(need) / 2.0 * k + sign * moved[axis] * board.camera.pixels_per_nm
     };
     let [tx, ty] = [offset(0, side, board.used.0, used.0), offset(1, 1.0, board.used.1, used.1)];
     [k as f32, tx as f32, ty as f32, if k == 1.0 { 1.0 } else { 0.0 }]

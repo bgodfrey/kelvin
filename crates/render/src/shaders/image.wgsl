@@ -1,7 +1,7 @@
 struct Quad {
     rect: vec4<f32>,
     target_size: vec2<f32>,
-    pad: vec2<f32>,
+    turn: vec2<f32>,
 };
 
 struct Corner {
@@ -15,7 +15,13 @@ struct Corner {
 @vertex
 fn image_vertex(@builtin(vertex_index) vi: u32) -> Corner {
     let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u));
-    let p = mix(quad.rect.xy, quad.rect.zw, corner) / quad.target_size;
+    var at = mix(quad.rect.xy, quad.rect.zw, corner);
+    if quad.turn.y != 0.0 || quad.turn.x != 1.0 {
+        let half = quad.target_size * 0.5;
+        let offset = at - half;
+        at = half + vec2<f32>(quad.turn.x * offset.x - quad.turn.y * offset.y, quad.turn.y * offset.x + quad.turn.x * offset.y);
+    }
+    let p = at / quad.target_size;
     return Corner(vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0), corner);
 }
 

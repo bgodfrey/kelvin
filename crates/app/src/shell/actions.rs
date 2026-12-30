@@ -9,12 +9,23 @@ impl State {
         self.wake_next_frame();
         let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
         self.ui.feedback.command = keymap::action_id(a); self.run_unflashed(a);
+        tools::hold_view_only(self);
         if let Some(before) = before {
             status_flash::note(self, &before);
         }
     }
 
     pub(super) fn run_unflashed(&mut self, a: Action) {
+        if self.view_only() {
+            if a == Action::Properties {
+                self.show_inspector();
+                return;
+            }
+            if view_only::needs_edit(a) {
+                self.refused_view_only("Editing is off");
+                return;
+            }
+        }
         if tools::rotate_swallows(self, a) {
             return;
         }
@@ -40,6 +51,9 @@ impl State {
         }
         if self.toggle_appearance(a) {
             return;
+        }
+        if matches!(a, Action::Delete | Action::Cut) && self.tools.select.picking() {
+            return self.say(feedback::Kind::Refusal { near: None }, "Choose an item first", "Finish the selection or press Esc.");
         }
         if matches!(a, Action::Properties | Action::Copy | Action::Cut | Action::Delete) {
             tools::edit_keys::target(self);
@@ -202,6 +216,7 @@ impl State {
                 }
             }
             Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FocusLeftHalf | Action::FocusRightHalf | Action::SplitViewModel | Action::SplitSchematic3d | Action::SwapSplitSides | Action::ToggleSplitLink | Action::SplitWithSchematic | Action::SplitWithBoard | Action::SplitWith3d | Action::CloseSplit | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
+            Action::ViewOnly => self.toggle_view_only(),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -229,9 +244,8 @@ impl State {
             Action::SelectNode => tools::select_node(self),
             Action::RepeatItem if self.ui.view == View::Symbol => self.symbol_repeat_pin(),
             Action::RepeatItem => repeat::repeat(self),
-            Action::SelectOnSchematic | Action::SelectOnPcb if self.shown_selection().is_empty() => {}
-            Action::SelectOnSchematic => self.set_view(View::Schematic),
-            Action::SelectOnPcb => self.set_view(View::Board),
+            Action::SelectOnSchematic => self.show_counterpart(View::Schematic),
+            Action::SelectOnPcb => self.show_counterpart(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::FindSimilar => self.find_similar(),
             Action::DeselectNet => tools::deselect_net(self),
@@ -466,31 +480,33 @@ impl State {
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64 / tools::editor(self).nm_per_iu();
                 let canvas = &mut self.canvases[view];
-                let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-                let (dx, dy) = match a {
-                    Action::PanUp => (0.0, -step),
-                    Action::PanDown => (0.0, step),
-                    Action::PanLeft => (-mirror * step, 0.0),
-                    _ => (mirror * step, 0.0),
-                };
+                let [dx, dy] = canvas.world_direction(match a {
+                    Action::PanUp => [0.0, -step],
+                    Action::PanDown => [0.0, step],
+                    Action::PanLeft => [-step, 0.0],
+                    _ => [step, 0.0],
+                });
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
+            Action::EditValues => tools::inplace::edit_values(self),
+            Action::Nudge(dx, dy, fine) => tools::route::nudge::run(self, dx, dy, fine),
             Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
                 let step = self.grid() as f64 / tools::editor(self).nm_per_iu() * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
                 let [point_x, point_y] = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
-                let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
+                let [dx, dy] = self.canvases[view].grid_direction(dx, dy);
+                let (across, down) = (f64::from(dx) * step, f64::from(dy) * step);
                 let from = self.canvases[view].world_at([f64::from(point_x), f64::from(point_y)]);
-                let carried = tools::arrow_key(self, dx, dy, fast, V2::new((mirror * f64::from(dx) * step).round() as i32, (f64::from(dy) * step).round() as i32));
+                let carried = tools::arrow_key(self, dx, dy, fast, V2::new(across.round() as i32, down.round() as i32));
                 let to = carried.unwrap_or_else(|| {
-                    let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
+                    let moved = V2::new((from[0] + across).round() as i32, (from[1] + down).round() as i32);
                     self.ui.pointer = Some(tools::screen(self, moved));
                     tools::pointer_snapped(self).unwrap_or(moved)
                 });
                 let mut at = tools::screen(self, to);
                 if at[0] < 0.0 || at[1] < 0.0 || f64::from(at[0]) > width || f64::from(at[1]) > height {
                     let canvas = &mut self.canvases[view];
-                    canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
+                    canvas.jump_to(([canvas.center[0] + across, canvas.center[1] + down], canvas.points_per_nm));
                     at = tools::screen(self, to);
                 }
                 self.place_pointer(at);
@@ -591,7 +607,7 @@ impl State {
                 }
             }
             Action::AcceptProposal if self.proposal_stale() => self.say(feedback::Kind::Refusal { near: None }, "This proposal no longer applies", "Dismiss it, or ask the agent to propose it again."),
-            Action::AcceptProposal => self.settle_proposal(true),
+            Action::AcceptProposal => agentbar::accept_or_review(self),
             Action::AgentWorkspace => agentbar::tasks::toggle(self),
             Action::AgentBar => agentbar::toggle(self), Action::AgentMode => agentbar::show_mode_menu(self), Action::WhatsNew => whats_new::open_list(self),
             Action::StopAgent => self.stop_agent(),
@@ -653,7 +669,7 @@ impl State {
             Action::EmbeddedFiles => self.open_embedded_files(),
             Action::ShowBusSyntaxHelp => self.show_bus_syntax_help(),
             Action::ConvertImage => self.open_image_converter(),
-            Action::PluginContentManager => self.open_pcm(),
+            Action::PluginContentManager | Action::ManagePlugins => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
             Action::ShowPythonConsole => self.toggle_python_console(),

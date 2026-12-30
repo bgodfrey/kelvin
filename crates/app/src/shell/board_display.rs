@@ -77,6 +77,7 @@ impl State {
             show_page_limits: p.pcb_display_show_page_borders,
             ratsnest_thickness: if self.tour.is_some() { p.pcb_display_ratsnest_thickness.max(TOUR_RATSNEST_THICKNESS) } else { p.pcb_display_ratsnest_thickness },
             pad_keyline: self.tour.is_some(),
+            legible_labels: !self.appearance.exact_labels,
             printing: false,
             plotting: false,
         }

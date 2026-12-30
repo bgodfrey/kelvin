@@ -145,7 +145,7 @@ fn schematic(request: &Request, pair: &Pair) -> Result<(Diff, Vec<Page>, Option<
 }
 
 pub fn build(request: Request) -> Result<Box<Built>, String> {
-    let project = VcsProject { dir: request.dir.clone(), name: request.name.clone() };
+    let project = VcsProject { dir: request.dir.clone(), name: request.name.clone(), view_only: false };
     let pair = pair(&request)?;
     let (diff, mut pages, detail) = match request.kind {
         DocKind::Board => board(&request, &pair)?,

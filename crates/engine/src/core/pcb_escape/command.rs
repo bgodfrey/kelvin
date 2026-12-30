@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::layer::LayerType;
 use crate::pcb::track::BoardTrack;
 
 use super::super::CommandError;
@@ -15,7 +16,7 @@ use super::super::design::{DocId, Item};
 use super::super::job::Job;
 use super::super::pcb_item::BoardItem;
 use super::super::pcb_route::RouterInputs;
-use super::chip::dense;
+use super::chip::{dense, side};
 use super::plan::{ChipPlan, Planner, Stuck};
 use super::whole::Whole;
 
@@ -30,7 +31,7 @@ pub(in crate::core) const ESCAPE: CommandDef = CommandDef {
                   has a zone on another layer gets a via to it. All pins of a chip are solved together, in an order that keeps \
                   the nets from crossing outside, and the copper passes the design rules of the board before it is offered. \
                   Pins that copper already leads out of the chip stay as they are. Without chips, every dense chip of the board \
-                  is planned. preview is true when not given and writes nothing; preview false adds the copper as one undo step. \
+                  is planned, except on a power layer, which takes no tracks. preview is true when not given and writes nothing; preview false adds the copper as one undo step. \
                   The output gives for each chip the pins out, the layers and sizes used, and each stuck pin with its reason; \
                   full names the places that stop more pins with these vias. Example: {\"chips\":[\"U1\"]}, then \
                   {\"chips\":[\"U1\"],\"preview\":false}.",
@@ -50,7 +51,14 @@ fn chosen(board: &Board, names: &[String]) -> Result<Vec<usize>, CommandError> {
         let found = board.footprints.iter().position(|footprint| footprint.reference() == *name);
         found.ok_or_else(|| CommandError::argument("chips", format!("{name:?} is not a footprint of this board")))
     };
-    names.iter().map(find).collect()
+    let found = names.iter().map(find).collect::<Result<Vec<_>, _>>()?;
+    for &chip in &found {
+        let owner = &board.footprints[chip];
+        if board.layer_type(side(owner)) == LayerType::Power {
+            return Err(CommandError::argument("chips", format!("{} is on {}, a power layer, which takes no tracks", owner.reference(), board.layer_name(side(owner)))));
+        }
+    }
+    Ok(found)
 }
 
 fn escape(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

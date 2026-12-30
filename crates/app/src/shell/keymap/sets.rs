@@ -102,7 +102,7 @@ pub(super) fn label([first, second]: [Chord; 2], platform: KeyPlatform) -> Strin
     format!("{}, {}", first.label_on(platform), second.label_on(platform))
 }
 
-fn overlap(a: Scope, b: Scope) -> bool {
+pub(super) fn overlap(a: Scope, b: Scope) -> bool {
     AREAS.iter().any(|area| a.applies(*area) && b.applies(*area))
 }
 
@@ -132,7 +132,14 @@ pub(super) fn apply(preset: Preset, mut binds: Vec<Binding>, user: Option<&HashM
     }
     if let Some(user) = user {
         for (at, binding) in binds.iter_mut().enumerate() {
-            let (Some(action), Some(&(primary, alternate))) = (find_action(binding.id), user.get(binding.id)) else { continue };
+            let Some(&(primary, alternate)) = user.get(binding.id) else { continue };
+            if matches!(binding.action, Action::Nudge(..) | Action::EditValues) {
+                if primary != 0 || alternate != 0 {
+                    ranks[at] = 2;
+                }
+                continue;
+            }
+            let Some(action) = find_action(binding.id) else { continue };
             if primary == action.get_default_hot_key() && alternate == action.get_default_hot_key_alt() {
                 continue;
             }

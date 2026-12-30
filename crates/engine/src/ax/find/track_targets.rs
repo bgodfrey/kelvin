@@ -1,58 +1,87 @@
 use crate::geom::rtree::RTree;
 
-use super::{Box2I, Filter, V2};
+use super::{Box2I, Filter, Target};
 
-pub(super) struct Index {
-    boxes: RTree<Box2I, i32>,
+pub(super) struct Targets<'a> {
+    target: &'a Target,
     radius: i64,
+    tree: Option<RTree<Box2I, i32>>,
 }
 
 fn safe_for_cross_products(value: i32) -> bool {
     value.saturating_abs() <= i32::MAX / 2
 }
 
-pub(super) fn index(filter: &Filter) -> Option<Index> {
-    let (target, radius) = filter.near.as_ref()?;
-    if target.boxes.len() < 32 || *radius < 0 {
-        return None;
-    }
-    let mut boxes = RTree::new();
-    for &bbox in &target.boxes {
-        let (left, top, right, bottom) = (bbox.left(), bbox.top(), bbox.right(), bbox.bottom());
-        if left > right || top > bottom || ![left, top, right, bottom].into_iter().all(safe_for_cross_products) {
-            return None;
-        }
-        boxes.insert([left, top], [right, bottom], bbox);
-    }
-    Some(Index { boxes, radius: *radius })
+fn box_safe(bbox: &Box2I) -> bool {
+    let (left, top, right, bottom) = (bbox.left(), bbox.top(), bbox.right(), bbox.bottom());
+    bbox.width() >= 0
+        && bbox.height() >= 0
+        && i64::from(left) + bbox.width() == i64::from(right)
+        && i64::from(top) + bbox.height() == i64::from(bottom)
+        && [left, top, right, bottom].into_iter().all(safe_for_cross_products)
 }
 
-impl Index {
-    pub(super) fn keep(&self, filter: &Filter, bbox: &Box2I, points: &[V2], width: i32, measure: impl Fn(&Box2I) -> i64) -> Option<Option<i64>> {
-        if filter.area.is_some_and(|area| !area.intersects(bbox)) {
+fn build_tree(items: &[Box2I]) -> Option<RTree<Box2I, i32>> {
+    let mut boxes = RTree::new();
+    for &bbox in items {
+        if !box_safe(&bbox) {
             return None;
         }
-        let Some(&first) = points.first() else { return filter.keep(bbox, measure) };
-        let (mut lo, mut hi) = (first, first);
-        for point in points {
-            lo.x = lo.x.min(point.x);
-            lo.y = lo.y.min(point.y);
-            hi.x = hi.x.max(point.x);
-            hi.y = hi.y.max(point.y);
-        }
-        if ![lo.x, lo.y, hi.x, hi.y].into_iter().all(safe_for_cross_products) {
-            return filter.keep(bbox, measure);
-        }
-        let reach = self.radius + i64::from(width.max(0) / 2);
-        let low = |x: i32| (i64::from(x) - reach).max(i64::from(i32::MIN)) as i32;
-        let high = |x: i32| (i64::from(x) + reach).min(i64::from(i32::MAX)) as i32;
-        let min = [low(lo.x), low(lo.y)];
-        let max = [high(hi.x), high(hi.y)];
-        let mut nearest = i64::MAX;
-        self.boxes.search(min, max, |target| {
-            nearest = nearest.min(measure(&target));
-            nearest != 0
-        });
-        (nearest <= self.radius).then_some(Some(nearest))
+        boxes.insert([bbox.left(), bbox.top()], [bbox.right(), bbox.bottom()], bbox);
     }
+    Some(boxes)
+}
+
+pub(super) fn targets<'a>(filter: &'a Filter<'_>) -> Option<Targets<'a>> {
+    let (target, radius) = filter.near.as_ref()?;
+    let tree = (*radius >= 0 && target.boxes.len() > 8).then(|| build_tree(&target.boxes)).flatten();
+    Some(Targets { target, radius: *radius, tree })
+}
+
+impl Targets<'_> {
+    pub(super) fn radius(&self) -> i64 {
+        self.radius
+    }
+
+    pub(super) fn distance_within(&self, bounds: &Box2I, extra: i64, limit: i64, mut measure: impl FnMut(&Box2I) -> i64) -> Option<i64> {
+        if limit < 0 {
+            return None;
+        }
+        let mut nearest = i64::MAX;
+        if let Some(tree) = &self.tree
+            && box_safe(bounds)
+        {
+            let reach = limit.saturating_add(extra.max(0)).saturating_add(1);
+            let low = |x: i32| (i64::from(x).saturating_sub(reach)).max(i64::from(i32::MIN)) as i32;
+            let high = |x: i32| (i64::from(x).saturating_add(reach)).min(i64::from(i32::MAX)) as i32;
+            let min = [low(bounds.left()), low(bounds.top())];
+            let max = [high(bounds.right()), high(bounds.bottom())];
+            tree.search(min, max, |target| {
+                nearest = nearest.min(measure(&target));
+                nearest != 0
+            });
+        } else {
+            for target in &self.target.boxes {
+                nearest = nearest.min(measure(target));
+                if nearest == 0 {
+                    break;
+                }
+            }
+        }
+        (nearest <= limit).then_some(nearest)
+    }
+}
+
+pub(super) fn keep(filter: &Filter<'_>, targets: Option<&Targets<'_>>, bbox: &Box2I, bounds: &Box2I, extra: i64, measure: impl FnMut(&Box2I) -> i64) -> Option<Option<i64>> {
+    if filter.area.is_some_and(|area| !area.intersects(bbox)) {
+        return None;
+    }
+    match targets {
+        Some(targets) => targets.distance_within(bounds, extra, targets.radius, measure).map(Some),
+        None => Some(None),
+    }
+}
+
+pub(super) fn keep_box(filter: &Filter<'_>, targets: Option<&Targets<'_>>, bbox: &Box2I) -> Option<Option<i64>> {
+    keep(filter, targets, bbox, bbox, 0, |target| target.distance_box(bbox))
 }

@@ -161,5 +161,5 @@ class TEARDROP_READS:
         name = unescape(self.GetNetname())
         return f"[{name}]" if name else "[<no net>]"
 
-    def GetLocalClearance(self):
+    def GetLocalClearance(self, _source=""):
         return None

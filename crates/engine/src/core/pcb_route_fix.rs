@@ -201,8 +201,11 @@ pub(super) fn fix_for(d: &mut FailureDiagnostic, board: &Board, plan: &Plan, ind
         NoPadLayer => {
             let end = if plan.layers_for[index].source.is_empty() { connection.source } else { connection.target };
             d.identify(end_name(board, end));
-            if let Some(&layer) = layers_of(board, end).first() {
+            let own = layers_of(board, end);
+            if let Some(layer) = plan.protect.off_power(&own) {
                 d.suggest(format!("Add {} to the layers for {net}.", board.layer_name(layer)));
+            } else if let Some(&layer) = own.first() {
+                d.suggest(format!("Set the type of {} to signal in Board Setup.", board.layer_name(layer)));
             }
         }
         RuleForbids if d.blocker.is_none() => d.identify(reason.to_owned()),

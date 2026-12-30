@@ -444,6 +444,9 @@ impl State {
     }
 
     pub fn save_open_symbol(&mut self) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         if !self.commit_symbol_field() {
             return;
         }

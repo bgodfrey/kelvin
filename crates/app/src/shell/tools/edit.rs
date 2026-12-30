@@ -6,10 +6,11 @@
 use std::collections::HashSet;
 
 use kelvin_app::canvas::guides::Guided;
-use kelvin_engine::core::Call;
-use kelvin_engine::geom::V2;
+use kelvin_engine::core::{Call, PlacementHistory};
+use kelvin_engine::geom::{V2, box2::Box2I};
 use kelvin_engine::geom::point_types::{PT_END, PT_ON_ELEMENT};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
 use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
@@ -17,18 +18,19 @@ use serde_json::json;
 use super::super::engine_away::Preview;
 use super::super::palette::form::sheet_of;
 use super::super::{SHEET, State, View};
-use super::draw_marks;
 use super::grid::{self, Anchor, Snapper};
-use super::measure::{dimension_label, units};
 use super::select::{self, Modifiers};
 use super::smart_guides;
 use super::{Active, editor, on_top, per_point, pick, revision, screen, world};
 use crate::shell::feedback::Kind;
 
 mod carry;
+mod readout;
+mod scenes;
 mod wired;
 
 pub use carry::{delete, turn};
+pub use scenes::{bench_drag_scene, reference_scene, tracks_stay_scene};
 
 const GRIP_MARGIN: f64 = 20.0;
 
@@ -59,11 +61,13 @@ pub struct Move {
     api_client: Option<String>,
     api_connection: u64,
     pub(super) net_collision: super::net_collision::NetCollision,
+    leaves_tracks: bool,
     pub(super) boxes: Option<grid::PartBoxes>,
     guides: Guides,
     preview: Option<Box<wired::DragPreview>>,
     pivot: Option<V2>,
     held: Option<u64>,
+    history: Option<PlacementHistory>,
     turns: Vec<Call>,
 }
 
@@ -126,10 +130,10 @@ fn keyed(s: &State, point: [f32; 2]) -> bool {
 }
 
 enum Placing {
-    Footprint(String),
+    Footprint(super::footprint_place::Placement),
     Command(Call),
     Paste(Call),
-    Duplicate(Call, Vec<Kiid>),
+    Duplicate(Call, Vec<Kiid>, String),
     Symbol(Call),
     PinWire(Call),
 }
@@ -223,7 +227,9 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     let mouse = world(s, point);
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let origin = reference.unwrap_or_else(|| drag_origin(s, &moving.handles, &set, mouse));
+    let leaves_tracks = s.ui.view == View::Board && s.board().is_some_and(|board| has_tracks(board, &set));
     s.tools.active = Some(Active::Move(Move {
+        leaves_tracks,
         grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
         eat_first_up: !from_drag,
         button_down: from_drag,
@@ -239,22 +245,51 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     }
 }
 
-pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
-    let real = editor(s).mirror(s, at);
-    let call = Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [real.x, real.y] }) };
-    if let Err(error) = s.engine_apply(call) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
+fn has_tracks(board: &Board, moving: &HashSet<Kiid>) -> bool {
+    !super::route::measure::contacts(board, moving).is_empty()
+}
+
+pub(super) fn release_for_drag(s: &mut State) -> Option<V2> {
+    if s.ui.view != View::Board {
+        return None;
+    }
+    let Some(Active::Move(m)) = &s.tools.active else { return None };
+    if !m.can_switch_to_drag() {
+        return None;
+    }
+    let (origin, ids) = (m.origin, m.ids.clone());
+    let draggable = super::route::routable(s, &ids) || s.board().is_some_and(|b| ids.iter().all(|id| b.footprints.iter().any(|f| f.uuid == *id)));
+    if !draggable {
+        return None;
+    }
+    cancel(s);
+    s.set_selection(ids.into_iter().collect());
+    Some(origin)
+}
+
+pub(super) fn start_placing(s: &mut State, placement: super::footprint_place::Placement, at: V2) -> bool {
+    let Some(engine) = s.engine.as_mut() else { return false };
+    let history = engine.hold_redo_for_placement();
+    if let Err(error) = s.engine_apply(placement.call.clone()) {
+        if let Some(engine) = &mut s.engine {
+            engine.restore_cancelled_placement(history);
+        }
+        s.say(Kind::Refusal { near: None }, "Couldn’t place footprint", error);
         return false;
     }
     let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
     if added.is_empty() {
+        if let Some(engine) = &mut s.engine {
+            engine.restore_cancelled_placement(history);
+        }
         return false;
     }
     s.set_selection(added);
     let moving = editor(s).moving(s);
     s.tools.active = Some(Active::Move(Move {
-        placing: Some(Placing::Footprint(lib_id)),
+        placing: Some(Placing::Footprint(placement)),
         held: revision(s),
+        history: Some(history),
         ..Move::new(moving.ids, moving.handles, at)
     }));
     true
@@ -269,6 +304,10 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
+pub(super) fn pick_point(s: &State) -> Option<[f32; 2]> {
+    s.ui.pointer.or_else(|| s.selection_bounds().map(|(lo, hi)| screen(s, Box2I::by_corners(lo, hi).center())))
+}
+
 pub fn duplicate(s: &mut State) {
     if s.tools.active.as_ref().is_some_and(|active| super::same_tool(active, "move")) || !matches!(s.ui.view, View::Board | View::Footprint | View::Schematic) {
         return;
@@ -278,20 +317,32 @@ pub fn duplicate(s: &mut State) {
     if originals.is_empty() {
         return;
     }
+    let Some(point) = pick_point(s) else { return };
+    let at = super::pick::snapped(s, world(s, point), Mods::default());
     let command = match s.ui.view {
         View::Footprint => "footprint_item.duplicate",
         View::Schematic => "item.duplicate",
         _ => "board_item.duplicate",
     };
     let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
+    let reference = readout::duplicate_reference(s, &originals);
+    let Some(engine) = s.engine.as_mut() else { return };
+    let history = engine.hold_redo_for_placement();
     s.engine_send(call.clone(), Preview::None, move |s| {
         let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
-        if added.is_empty() {
-            return;
+        if !added.is_empty() {
+            s.set_selection(added);
+            carry(s, Placing::Duplicate(call, originals.clone(), reference), at);
+            if let Some(Active::Move(m)) = &mut s.tools.active {
+                m.history = Some(history);
+                return;
+            }
+            s.put_back();
+            s.set_selection(originals.into_iter().collect());
         }
-        s.set_selection(added);
-        if let Some(at) = super::pointer_snapped(s) {
-            carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+        if let Some(engine) = &mut s.engine {
+            engine.restore_cancelled_placement(history);
+            s.mark_the_window_unsaved_or_saved();
         }
     });
 }
@@ -309,13 +360,15 @@ pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
 }
 
 fn carry(s: &mut State, placing: Placing, at: V2) {
+    if s.ui.view == View::Board {
+        s.finish_board_rebuild();
+    }
     let moving = editor(s).moving(s);
     if moving.ids.is_empty() {
         return;
     }
     let pivot = match &placing {
         Placing::Duplicate(..) => Some(drag_origin(s, &moving.handles, &moving.ids.iter().copied().collect(), at)),
-        Placing::Paste(call) if call.command == "item.duplicate" => None,
         _ => Some(at),
     };
     s.tools.active = Some(Active::Move(Move {
@@ -361,11 +414,13 @@ impl Move {
             api_client: None,
             api_connection: 0,
             net_collision: Default::default(),
+            leaves_tracks: false,
             boxes: None,
             guides: Guides::default(),
             preview: None,
             pivot: Some(origin),
             held: None,
+            history: None,
             turns: Vec::new(),
         }
     }
@@ -395,6 +450,14 @@ impl Move {
 
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
+    }
+
+    fn can_switch_to_drag(&self) -> bool {
+        self.placing.is_none() && self.individually.is_none() && self.held.is_none() && self.drop.is_none() && !self.patterned
+    }
+
+    pub fn leaves_tracks(&self) -> bool {
+        self.leaves_tracks
     }
 
     pub fn moves_with_wires(&self) -> bool {
@@ -649,11 +712,12 @@ pub fn cancel(s: &mut State) {
     let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
     m.boxes = None;
     if let Some(placing) = &m.placing {
-        carry::take_back(s, &m);
-        if let Placing::Duplicate(_, originals) = placing {
+        let history = m.history.take();
+        carry::take_back(s, &m, history);
+        if let Placing::Duplicate(_, originals, _) = placing {
             s.set_selection(originals.iter().copied().collect());
         }
-        if matches!(placing, Placing::Footprint(_)) {
+        if matches!(placing, Placing::Footprint(placement) if !placement.repeat) {
             super::footprint_place::wait(s);
         }
         if matches!(placing, Placing::Symbol(call) if call.command == "lib_text.add") {
@@ -672,7 +736,13 @@ pub fn cancel(s: &mut State) {
 
 pub(crate) fn carried_offset(s: &State) -> Option<[f64; 2]> {
     let Some(Active::Move(m)) = &s.tools.active else { return None };
-    if s.ui.view != View::Board || !m.placing() || m.ids.len() != 1 || !s.selected.contains(&m.ids[0]) {
+    if m.ids.len() != 1 || !s.selected.contains(&m.ids[0]) {
+        return None;
+    }
+    if s.ui.view == View::Schematic {
+        return Some([f64::from(m.shown.x), f64::from(m.shown.y)]);
+    }
+    if s.ui.view != View::Board {
         return None;
     }
     let (x, y) = offset(s, m);
@@ -793,13 +863,8 @@ pub(in crate::shell) fn commit(s: &mut State) {
     }
 }
 
-fn duplicate_reference(s: &State, originals: &[Kiid]) -> String {
-    let found = s.board().and_then(|board| board.footprints.iter().find(|footprint| originals.contains(&footprint.uuid)).map(|footprint| footprint.reference().to_owned()));
-    found.filter(|reference| !reference.is_empty()).unwrap_or_else(|| "selection".to_owned())
-}
-
 pub(super) fn duplicate_outside(s: &State, m: &Move) -> bool {
-    if !matches!(m.placing, Some(Placing::Duplicate(..))) {
+    if s.ui.view != View::Board || !matches!(m.placing, Some(Placing::Duplicate(..))) {
         return false;
     }
     let Some((lo, hi)) = s.selection_bounds() else { return false };
@@ -808,7 +873,7 @@ pub(super) fn duplicate_outside(s: &State, m: &Move) -> bool {
     if outline.width() == 0 || outline.height() == 0 {
         return false;
     }
-    lo.x + m.shown.x < outline.left() || lo.y + m.shown.y < outline.top() || hi.x + m.shown.x > outline.right() || hi.y + m.shown.y > outline.bottom()
+    lo.x < outline.left() || lo.y < outline.top() || hi.x > outline.right() || hi.y > outline.bottom()
 }
 
 pub(super) fn duplicating_status(s: &State, m: &Move) -> String {
@@ -816,46 +881,9 @@ pub(super) fn duplicating_status(s: &State, m: &Move) -> String {
     format!("Duplicate · click to place the copy{warn} · Esc cancels the duplicate")
 }
 
-fn carry_overlay(s: &State, m: &Move) -> Vec<El> {
-    let Some((cursor, _)) = m.cursor else { return Vec::new() };
-    if m.shown == V2::ZERO {
-        return Vec::new();
-    }
-    let c = &s.theme.c;
-    let [at_x, at_y] = screen(s, cursor);
-    let mut shape = Shape::new();
-    if let Some((lo, hi)) = s.selection_bounds() {
-        let corners = [lo + m.shown, V2::new(hi.x + m.shown.x, lo.y + m.shown.y), hi + m.shown, V2::new(lo.x + m.shown.x, hi.y + m.shown.y)].map(|p| screen(s, p)).to_vec();
-        shape = draw_marks::dashed(shape, &corners, true, 2.0, c.accent);
-    }
-    let arm = 9.0;
-    shape = shape.line([at_x - arm, at_y], [at_x + arm, at_y], 2.0, LineCap::Round, c.accent).line([at_x, at_y - arm], [at_x, at_y + arm], 2.0, LineCap::Round, c.accent);
-    let mut out = vec![canvas(shape).key("carry").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
-    let nm = editor(s).nm_per_iu();
-    let words = match &m.placing {
-        Some(Placing::Duplicate(_, originals)) => format!("copy of {} \u{b7} {} \u{b7} {}", duplicate_reference(s, originals), dimension_label("x", f64::from(cursor.x) * nm, units(s), true), dimension_label("y", f64::from(cursor.y) * nm, units(s), true)),
-        _ => format!("{} \u{b7} {}", dimension_label("x", f64::from(cursor.x) * nm, units(s), true), dimension_label("y", f64::from(cursor.y) * nm, units(s), true)),
-    };
-    out.push(draw_marks::value_pill(s, words, [at_x + 12.0, at_y + 12.0]));
-    out
-}
-
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
-    let carried = m.placing.is_some();
-    let mut out = if carried { carry_overlay(s, m) } else { Vec::new() };
+    let mut out = readout::outline(s, m);
     out.extend(super::courtyard::overlay(s, &m.shades));
-    if !m.shade_label.is_empty()
-        && let Some(first) = m.shades.first().filter(|outline| !outline.is_empty())
-    {
-        let mut acc = [0.0f32, 0.0f32];
-        for point in first {
-            let [at_x, at_y] = screen(s, editor(s).mirror(s, *point));
-            acc[0] += at_x;
-            acc[1] += at_y;
-        }
-        let count = first.len() as f32;
-        out.push(draw_marks::value_pill(s, m.shade_label.clone(), [acc[0] / count + 12.0, acc[1] / count + 12.0]));
-    }
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
     out.extend(m.pattern_preview.iter().map(|moved| super::meander::moved_overlay(s, moved)));
     out.extend(super::net_collision::overlay(s, &m.net_collision));
@@ -870,7 +898,13 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
         let color = s.theme.c.accent;
         out.push(canvas(Shape::new().stroke_with(ring, true, 3.0, LineCap::Butt, color)).key("drop-sheet").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     }
+    out.extend(readout::details(s, m));
     out
+}
+
+pub fn stay_words(s: &State) -> String {
+    let caps = s.keymap.caps(crate::shell::keymap::Action::DragTrack45);
+    if caps.is_empty() || !matches!(&s.tools.active, Some(Active::Move(m)) if m.can_switch_to_drag()) { "Tracks stay here".to_owned() } else { format!("Tracks stay here \u{b7} {} drags them", caps.join("+")) }
 }
 
 pub fn drop_scene(s: &mut State) {

@@ -1,6 +1,16 @@
 use super::sets;
 use super::*;
 
+use std::collections::HashMap;
+
+pub struct Keymap {
+    pub preset: Preset,
+    pub binds: Vec<Binding>,
+    pub(super) user: Vec<BoundAction<'static>>,
+    pub(super) by_chord: HashMap<String, Vec<KeyHit>>,
+    pub pending: Option<rune::Chord>, pub previous: Option<Preset>,
+}
+
 impl Keymap {
     pub(in crate::shell) fn with_hotkeys(preset: Preset, user: Option<UserHotkeys>) -> Keymap {
         let (kicad, bound) = user.map(|user| (Some(user.keys), user.bound)).unwrap_or_default();
@@ -14,8 +24,12 @@ impl Keymap {
                 if action == Action::Delete {
                     keys = keys.on(KeyPlatform::Mac, "backspace");
                 }
-                if let (Some(kicad), Some(_)) = (&applied, kicad_action) {
-                    let (primary, alternate) = kicad.get(id).copied().unwrap_or_default();
+                let custom = if matches!(action, Action::Nudge(..) | Action::EditValues) {
+                    kicad.as_ref().and_then(|keys| keys.get(id).copied())
+                } else {
+                    applied.as_ref().filter(|_| kicad_action.is_some()).map(|keys| keys.get(id).copied().unwrap_or_default())
+                };
+                if let Some((primary, alternate)) = custom {
                     let chords: Vec<String> = [primary, alternate].into_iter().filter_map(kicad_chord).collect();
                     let spec = if chords.is_empty() { "none".to_owned() } else { chords.join(", ") };
                     keys = Keybind::new(&spec);
@@ -23,8 +37,12 @@ impl Keymap {
                 if matches!(action, Action::RepeatItem | Action::Command("pcbnew.PointEditor.addCorner")) {
                     keys = keys.on(KeyPlatform::Mac, "f1");
                 }
-                if action == Action::ShowContextMenu {
-                    keys = keys.on(KeyPlatform::Mac, "none");
+                if action == Action::ShowContextMenu && custom.is_none() {
+                    keys = if preset == Preset::Kelvin {
+                        Keybind::new("menu, shift+f10").on(KeyPlatform::Mac, "shift+f10")
+                    } else {
+                        keys.on(KeyPlatform::Mac, "none")
+                    };
                 }
                 let keys = platform::mac_keys(action, keys);
                 Binding { action, id, name, group, scope, keys, seq: Vec::new() }

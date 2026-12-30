@@ -28,6 +28,7 @@ use serde_json::Value;
 pub use line::Line;
 pub use place::{covered_above, covered_below, layer, occupies_palette, palette_button};
 pub use review::preview_hidden;
+pub(in crate::shell) use review::{accept_or_review, inspector as review_inspector, reset_review, review_in_dock, review_marker, review_panel};
 pub(super) use view::WIDTH;
 
 use kelvin_ax::access::Level;
@@ -119,6 +120,7 @@ pub struct Bar {
     listing: Option<(String, std::sync::mpsc::Receiver<Result<models::Catalog, String>>)>,
     pub preview_off: Option<u64>,
     pub edit_at: usize,
+    issue_at: Option<usize>,
     pub edit: TextEdit,
     pub home: Option<Home>,
     pub agents: Vec<Agent>,

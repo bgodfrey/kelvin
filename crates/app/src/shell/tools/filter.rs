@@ -188,7 +188,7 @@ fn flashed_rows(s: &State, canvas: usize, now: f64) -> Vec<Row> {
 }
 
 fn expanded(s: &State, flashed: &[Row]) -> bool {
-    dock::layout_of(s).filter_open || (!flashed.is_empty() && s.ui.panels && dock::stored_open(s, home(s)))
+    dock::layout_of(s).filter_open || (!flashed.is_empty() && s.ui.panels && dock::side_visible(s, home(s)))
 }
 
 const COLUMNS: usize = 2;
@@ -266,7 +266,7 @@ pub fn toggle_filter(s: &mut State) {
         return;
     }
     let side = home(s);
-    let hidden = !s.ui.panels || !dock::stored_open(s, side);
+    let hidden = !s.ui.panels || !dock::side_visible(s, side);
     let opened = hidden || !dock::layout_of(s).filter_open;
     if hidden {
         dock::set_open(s, side, true, dock::via_of(s));

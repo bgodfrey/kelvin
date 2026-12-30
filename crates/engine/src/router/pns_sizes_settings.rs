@@ -77,6 +77,10 @@ impl SizesSettings {
         self.layer_pairs.get(&layer_id).copied()
     }
 
+    pub(super) fn layer_after_via(&self, layer: i32) -> i32 {
+        self.paired_layer(layer).unwrap_or_else(|| self.get_layer_top())
+    }
+
     pub fn get_layer_top(&self) -> i32 {
         match self.layer_pairs.iter().next() {
             Some((first, _)) => *first,

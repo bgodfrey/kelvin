@@ -10,6 +10,9 @@ pub fn run() -> ExitCode {
     for ((package, target_args), names) in &groups {
         let mut command = Command::new("cargo");
         command.args(["test", "-p", package]);
+        if package != "kelvin-app" {
+            command.args(["-p", "kelvin-app"]);
+        }
         command.args(target_args);
         command.args(["--", "--ignored", "--exact"]);
         command.args(names);
@@ -212,6 +215,7 @@ fn walk_source(source: &str, source_dir: &Path, module_dir: &Path, prefix: &[Str
     let mut inline: Vec<(String, i32)> = Vec::new();
     let mut depth: i32 = 0;
     let mut pending_release = false;
+    let mut mac_only = false;
     let mut module_path = None;
     let mut in_block_comment = false;
     for raw_line in source.lines() {
@@ -223,6 +227,8 @@ fn walk_source(source: &str, source_dir: &Path, module_dir: &Path, prefix: &[Str
         if line.trim_start().starts_with("#[") {
             if let Some(path) = trimmed.strip_prefix("#[path").and_then(|s| s.trim_start().strip_prefix('=')).and_then(|s| s.trim().strip_suffix(']')) {
                 module_path = Some(source_dir.join(unquote(path)));
+            } else if trimmed == r#"#[cfg(target_os = "macos")]"# {
+                mac_only = true;
             } else if trimmed.starts_with("#[ignore") {
                 pending_release = release_ignore_attr(trimmed);
             }
@@ -232,6 +238,7 @@ fn walk_source(source: &str, source_dir: &Path, module_dir: &Path, prefix: &[Str
         if line.trim().is_empty() {
             continue;
         }
+        let on_host = !std::mem::take(&mut mac_only) || cfg!(target_os = "macos");
         let explicit_path = module_path.take();
         let mut current_prefix: Vec<String> = prefix.to_vec();
         current_prefix.extend(inline.iter().map(|(name, _)| name.clone()));
@@ -258,7 +265,7 @@ fn walk_source(source: &str, source_dir: &Path, module_dir: &Path, prefix: &[Str
             continue;
         }
         if let Some(function) = function_name(&line) {
-            if pending_release {
+            if pending_release && on_host {
                 let mut full = current_prefix.clone();
                 full.push(function);
                 found.push(full.join("::"));
@@ -406,9 +413,19 @@ mod tests {
     }
 
     #[test]
-    fn an_ignore_before_the_test_attribute_and_inside_an_inline_module_is_found() {
-        let source = "mod inner {\n    #[ignore = \"release: guards the matcher\"]\n    #[test]\n    fn matched_case() {}\n}\n";
-        assert_eq!(scan_source(source, &["cli"]), ["cli::inner::matched_case"]);
+    fn an_ignored_macos_test_counts_only_on_a_mac_and_the_next_test_always_counts() {
+        let source = concat!(
+            "mod inner {\n",
+            "#[cfg(target_os = \"macos\")]\n#[test]\n#[ignore = \"release: disk image\"]\nfn image() {}\n",
+            "#[ignore = \"release: guards the matcher\"]\n#[test]\nfn matched_case() {}\n",
+            "}\n",
+        );
+        let found = scan_source(source, &["cli"]);
+        if cfg!(target_os = "macos") {
+            assert_eq!(found, ["cli::inner::image", "cli::inner::matched_case"]);
+        } else {
+            assert_eq!(found, ["cli::inner::matched_case"]);
+        }
     }
 
 }

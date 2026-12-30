@@ -64,7 +64,7 @@ fn package(identifier: &str, name: &str, kind: &str, description: &str, full: &s
     })
 }
 
-pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> String {
+fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> String {
     let repo = root.join("repo");
     std::fs::create_dir_all(&repo).expect("the repository folder is writable");
     let v1 = package_zip("org.example.fancy", "Fancy Footprints", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")"), ("footprints/user.txt", "one")]);
@@ -106,17 +106,13 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
     url("repository.json")
 }
 
-pub(super) fn setup_at(root: &Path, repository_url: &str) -> Setup {
-    Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), repository_url.to_owned())] }
-}
-
 pub(super) fn local_setup(s: &mut State, name: &str) -> Setup {
     let scene_dir = crate::shell::scene_dir::SceneDir::new(name);
     let root = scene_dir.path().to_path_buf();
     s.manager.scene_dir = Some(scene_dir);
     let repo = root.join("repo");
     let url = write_repository(&root, &|file: &str| file_url(&repo.join(file)));
-    setup_at(&root, &url)
+    Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), url)] }
 }
 
 fn opened(s: &mut State, name: &str, installed: bool) {
@@ -172,6 +168,7 @@ pub fn open(s: &mut State) {
 pub fn details(s: &mut State) {
     opened(s, "scene-details", true);
     s.pcm_select_package("org.example.fancy");
+    s.pcm_toggle_versions();
     s.pcm_show_all_versions();
 }
 
@@ -220,4 +217,58 @@ pub fn progress_download(s: &mut State) {
 pub fn repositories(s: &mut State) {
     opened(s, "scene-repositories", false);
     s.pcm_manage_open();
+}
+
+fn html_bom() -> kelvin_engine::project::pcm_data::Package {
+    let mut package: kelvin_engine::project::pcm_data::Package = serde_json::from_value(json!({
+        "name": "Interactive Html Bom",
+        "description": "Generate interactive html BOM to assist with manual pcb assembly",
+        "description_full": "This plugin generates a convenient Bill of Materials (BOM) listing with the ability to visually correlate and easily search for components and their placements on the PCB.",
+        "identifier": "org.openscopeproject.InteractiveHtmlBom",
+        "type": "plugin",
+        "author": { "name": "qu1ck", "contact": { "email": "mail@qu1ck.org" } },
+        "license": "MIT",
+        "resources": { "Github": "https://github.com/openscopeproject/InteractiveHtmlBom" },
+        "versions": [{
+            "version": "2.13.0",
+            "status": "stable",
+            "kicad_version": "6.0",
+            "kicad_version_max": "10",
+            "platforms": ["linux", "macos", "windows"],
+            "download_size": 154756u64,
+            "install_size": 750417u64,
+        }],
+    }))
+    .expect("the catalog entry parses");
+    kelvin_engine::project::pcm::prepare_package(&mut package);
+    package
+}
+
+fn without_wx(s: &mut State) {
+    let pcm = s.pcm.as_mut().expect("open");
+    pcm.probe = Some(super::preflight::Probe { interpreter: "python3".into(), python: Some((3, 13, 1)), wx: false, bridge: true, kikit: false });
+    pcm.offer_python = true;
+}
+
+pub fn setup(s: &mut State) {
+    opened(s, "scene-setup", false);
+    let pcm = s.pcm.as_mut().expect("open");
+    let repository_name = "KiCad official repository".to_owned();
+    pcm.repository_rows = vec![super::Row { package: html_bom(), state: kelvin_engine::project::pcm::PackageState::Available, current: String::new(), update: None, pinned: false, repository_id: "official".to_owned(), repository_name }];
+    s.pcm_category(Category::Plugins);
+    without_wx(s);
+}
+
+pub fn trust(s: &mut State) {
+    s.set_view(View::Board);
+    let setup = local_setup(s, "scene-trust");
+    let (mut manager, _) = setup.manager();
+    let mut zip = ZipWriter::new(Vec::new());
+    zip.add("plugins/__init__.py", LocalTime { year: 2026, month: 12, day: 29, hour: 12, minute: 0, second: 0 }, b"").expect("the archive writes");
+    let package = html_bom();
+    manager.install_archive(&package, "2.13.0", "", &zip.finish().expect("the archive closes"), false).expect("the stand-in installs");
+    manager.save_installed_packages().expect("the installed list saves");
+    s.open_pcm_with(setup);
+    s.pcm_category(Category::Installed);
+    without_wx(s);
 }

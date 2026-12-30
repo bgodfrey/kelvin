@@ -4,7 +4,7 @@ use kelvin_engine::core::{AppRequest, Call, Engine};
 use kelvin_engine::kiid::Kiid;
 
 use super::info::validate_document;
-use super::items::resolve_item;
+use super::items::ItemResolver;
 use super::{board, PcbHandler};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
@@ -46,7 +46,8 @@ impl PcbHandler {
             return Err(without_app("InteractiveMoveItems"));
         }
         let (_, board) = board(engine)?;
-        let ids: Vec<Kiid> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter(|&id| resolve_item(board, self.board_uuid, id).is_some()).collect();
+        let resolver = ItemResolver::new(board, self.board_uuid, request.items.len());
+        let ids: Vec<Kiid> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter(|&id| resolver.resolve(id).is_some()).collect();
         if ids.is_empty() {
             return Err(bad_request("None of the given items exist on the board"));
         }

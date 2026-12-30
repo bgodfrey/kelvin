@@ -445,11 +445,14 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return };
         match engine.apply(Transaction { label: label.clone(), author: Author::Human, calls }) {
             Ok(applied) => {
-                self.setup = None;
                 pages.dedup();
-                let sections = pages.len();
-                let noun = if sections == 1 { "section" } else { "sections" };
-                self.say(crate::shell::feedback::Kind::HiddenEdit { undo: true }, label, format!("{sections} settings {noun} changed."));
+                let message = if let [index] = pages.as_slice() {
+                    format!("{} updated.", d.pages[*index].title)
+                } else {
+                    format!("Updated {} sections.", pages.len())
+                };
+                self.setup = None;
+                self.say(crate::shell::feedback::Kind::HiddenEdit { undo: true }, label, message);
                 self.refresh_after(&applied.diff);
                 self.refresh_net_colors();
             }
@@ -680,13 +683,23 @@ fn page_view(s: &State, d: &Dialog, layer: &mut Vec<El>) -> El {
         }
         _ => content,
     };
+    let preview = match &page.body {
+        Body::Constraints(draft) => draft.preview(d.units),
+        Body::MaskPaste(draft) => draft.preview(d.units),
+        Body::Formatting(draft) => draft.preview(),
+        Body::SchFormatting(draft) => draft.preview(),
+        _ => None,
+    };
     col()
         .key(format!("setup-body-{}", d.current))
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .h_full()
-        .child(row().h(HEADER_H).px(24.0).items_center().child(text(page.title).font(ty::BODY_STRONG).color(s.theme.c.ink)))
+        .child(row().h(HEADER_H).px(24.0).gap(16.0).items_center()
+            .child(text(page.title).font(ty::BODY_STRONG).color(s.theme.c.ink))
+            .children(preview.map(|value| text(&value).key("setup-result").role("status").min_w(0.0)
+                .font(ty::FIGURE).color(s.theme.c.ink_muted).truncate().help_when_truncated(value))))
         .child(crate::shell::chrome::scrolled(col().key(format!("setup-scroll-{}", d.current)).grow(1.0).min_h(0.0).px(24.0).pb(24.0)).child(content))
 }
 

@@ -19,7 +19,12 @@ pub(super) fn words(s: &State, target: &Target) -> Vec<&'static str> {
     let mut out = Vec::new();
     match target {
         Target::Command(super::super::keymap::Action::TurnAiOn | super::super::keymap::Action::TurnAiOff) => out.push("AI agents"),
-        Target::Command(action) => of_id(s.keymap.binding(*action).id, &mut out),
+        Target::Command(action) => {
+            of_id(s.keymap.binding(*action).id, &mut out);
+            if *action == super::super::keymap::Action::RefreshPlugins {
+                out.push("Reload plugins");
+            }
+        }
         Target::Engine(name) => {
             if let Some(def) = find_command(name) {
                 out.push(def.title);
@@ -69,7 +74,7 @@ pub(super) fn command_hits(s: &State, all: Vec<Runnable>, pq: &Query, q: &str, l
         let by_label = fuzzy_score(pq, &r.label);
         let by_name = r.name.and_then(|name| fuzzy_score(pq, name)).map(|score| score - 10);
         let by_alias = r.aliases.iter().filter_map(|word| fuzzy_score(pq, word)).map(|score| score - 10).max();
-        let plugin = matches!(r.target, Target::Native(_)).then_some("plugin");
+        let plugin = matches!(r.target, Target::Native(_) | Target::Plugin(_)).then_some("plugin");
         let by_keyword = kicad_words::words_of(&r.target).chain(plugin).filter_map(|word| fuzzy_score(pq, word)).map(|score| score + KEYWORD_BONUS).max();
         let Some((score, labelled)) = [(by_label, true), (by_name, false), (by_alias, false), (by_keyword, false)].into_iter().filter_map(|(score, labelled)| Some((score?, labelled))).reduce(|a, b| if b.0 > a.0 { b } else { a }) else { continue };
         let engine = if matches!(r.target, Target::Engine(_)) { ENGINE_RANK } else { 0 };

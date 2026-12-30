@@ -429,47 +429,67 @@ fn execute_in_reference(argv: &[String]) -> thread::Result<kelvin_ax::cli::Outco
     outcome
 }
 
+enum Roundtrip {
+    Identical,
+    Legacy,
+    TrailingContent,
+    Rejected,
+}
+
+fn roundtrip_file(path: &Path, custom: bool) -> Result<Roundtrip, String> {
+    let mut source = fs::read_to_string(path).map_err(|_| "not UTF-8".to_owned())?;
+    if custom && source.contains("\r\n") {
+        source = source.replace("\r\n", "\n");
+    }
+    let negative = !custom && path.ends_with("qa/data/pcbnew/plugins/fakeboard.kicad_pcb") && source == "A fake Board file for testing";
+    match sexpr::parse(&source) {
+        Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::NoRootList, offset: 0 }) if negative => return Ok(Roundtrip::Rejected),
+        Ok(_) if negative => return Err("accepted the invalid board fixture".to_owned()),
+        Ok(_) => {}
+        Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, .. }) if path.extension().is_some_and(|e| e == "kicad_pcb" || e == "kicad_mod") => {
+            return Ok(Roundtrip::TrailingContent);
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    let modes = [FormatMode::Normal, FormatMode::CompactTextProperties];
+    if modes.iter().any(|mode| sexpr::prettify(&source, *mode) == source) {
+        Ok(Roundtrip::Identical)
+    } else {
+        Ok(Roundtrip::Legacy)
+    }
+}
+
 fn roundtrip(filter: Option<&str>) -> ExitCode {
+    let custom = env::var_os("KELVIN_CORPUS_ROOT").is_some();
+    let mut cases: Vec<_> = corpus(&DESIGN_EXTENSIONS)
+        .into_iter()
+        .filter(|path| filter.is_none_or(|f| path.to_string_lossy().replace('\\', "/").contains(f)))
+        .map(|path| (path, None))
+        .collect();
+    let workers = thread::available_parallelism().map_or(1, usize::from).min(4).min(cases.len());
+    let (large, small): (Vec<_>, Vec<_>) = cases.iter_mut().partition(|(path, _)| path.metadata().is_ok_and(|m| m.len() >= 32 * 1024 * 1024));
+    let pending = Mutex::new(small.into_iter());
+    let next = || std::iter::from_fn(|| pending.lock().expect("the work queue is intact").next());
+    let check = |(path, result): &mut (PathBuf, _)| *result = Some(roundtrip_file(path, custom));
+    thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(|| next().for_each(check));
+        }
+        large.into_iter().chain(next()).for_each(check);
+    });
     let (mut identical, mut legacy, mut rejected, mut failed) = (0, 0, 0, Vec::new());
-    for path in corpus(&DESIGN_EXTENSIONS) {
-        if filter.is_some_and(|f| !path.to_string_lossy().replace('\\', "/").contains(f)) {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(&path) else {
-            failed.push((path, "not UTF-8".to_string()));
-            continue;
-        };
-        let source = if env::var_os("KELVIN_CORPUS_ROOT").is_some() { source.replace("\r\n", "\n") } else { source };
-        let negative = env::var_os("KELVIN_CORPUS_ROOT").is_none()
-            && path.ends_with("qa/data/pcbnew/plugins/fakeboard.kicad_pcb")
-            && source == "A fake Board file for testing";
-        match sexpr::parse(&source) {
-            Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::NoRootList, offset: 0 }) if negative => {
-                rejected += 1;
-                continue;
-            }
-            Ok(_) if negative => {
-                failed.push((path, "accepted the invalid board fixture".to_owned()));
-                continue;
-            }
-            Ok(_) => {}
-            Err(sexpr::ParseError { kind: sexpr::ParseErrorKind::TrailingContent, .. }) if path.extension().is_some_and(|e| e == "kicad_pcb" || e == "kicad_mod") => {
+    for (path, result) in cases {
+        match result.expect("each file was checked") {
+            Ok(Roundtrip::Identical) => identical += 1,
+            Ok(Roundtrip::Rejected) => rejected += 1,
+            Ok(Roundtrip::TrailingContent) => legacy += 1,
+            Ok(Roundtrip::Legacy) => {
                 legacy += 1;
-                continue;
+                if custom {
+                    println!("LEGACY {}", path.display());
+                }
             }
-            Err(error) => {
-                failed.push((path, error.to_string()));
-                continue;
-            }
-        }
-        let modes = [FormatMode::Normal, FormatMode::CompactTextProperties];
-        if modes.iter().any(|mode| sexpr::prettify(&source, *mode) == source) {
-            identical += 1;
-        } else {
-            legacy += 1;
-            if env::var_os("KELVIN_CORPUS_ROOT").is_some() {
-                println!("LEGACY {}", path.display());
-            }
+            Err(reason) => failed.push((path, reason)),
         }
     }
     println!("byte-identical: {identical}, legacy format: {legacy}, rejected as expected: {rejected}, failed: {}", failed.len());

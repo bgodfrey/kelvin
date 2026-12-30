@@ -12,7 +12,7 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::{ItemRef, fill_outlines_poly_set};
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::item_bbox::pad_bbox;
-use crate::pcb::layer::{B_CU, F_CU, PcbLayerId};
+use crate::pcb::layer::{B_CU, F_CU, LayerType, PcbLayerId};
 use crate::pcb::pad::Pad;
 use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::router::pns_kicad_iface::net_handle;
@@ -148,6 +148,10 @@ impl<'a> Placer<'a> {
         let mut refusals = Refusals::default();
         let name = self.board.net_name(pad.net).to_string();
         for layer in layers {
+            if self.board.layer_type(layer) == LayerType::Power {
+                refusals.note(1, || format!("{} is a power layer, which takes no tracks", self.board.layer_name(layer)).into());
+                continue;
+            }
             if !self.planes.iter().any(|(net, plane, fill)| *net == pad.net && *plane != layer && fill.outline_count() > 0) {
                 refusals.note(1, || format!("{name} has no filled zone on another copper layer").into());
                 continue;

@@ -29,7 +29,7 @@ pub(super) fn extend(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Che
         return;
     }
     let dense = request.plan.connections.len() > super::DENSE;
-    let Ok(extras) = couples::couples(&board, request.inputs, &nets, dense, mesh.job) else { return };
+    let Ok(extras) = couples::couples(&board, request.inputs, request.plan, &nets, dense, mesh.job) else { return };
     let mut kept = desk.couples.to_vec();
     for extra in &extras {
         let trial = couples::with_couples(&board, &[extra]);

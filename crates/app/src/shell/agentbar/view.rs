@@ -132,15 +132,16 @@ pub(super) fn send_button(s: &State) -> El {
 }
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if s.agent_bar.edit.is_composing() {
+        return false;
+    }
     let nothing_typed = s.agent_bar.edit.text.is_empty() && !s.agent_bar.edit.has_history();
     let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::AgentWorkspace | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
     if let Some(action) = passed {
+        if tx.key_repeat() && matches!(action, Action::AcceptProposal | Action::RejectProposal) { return true; }
         tx.instant();
         s.run(action);
         return true;
-    }
-    if s.agent_bar.edit.is_composing() {
-        return false;
     }
     if super::tasks::mention_key(s, ev, tx) { return true; }
     match ev.key {
@@ -162,7 +163,7 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     }
 }
 
-pub(super) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
+pub(in crate::shell) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
     if let Some(menu) = close_menu(s) {
         tx.return_focus(trigger_key(menu), true);
         return true;

@@ -1,4 +1,6 @@
-use crate::ax::geometry::{arc_points, point_box_distance, segment_box_distance};
+use std::cell::OnceCell;
+
+use crate::ax::geometry::{arc_points, point_box_distance, points_box, segment_box_distance};
 use crate::ax::mm;
 use crate::ax::names::drawing_name;
 use crate::geom::V2;
@@ -9,38 +11,73 @@ use crate::pcb::item::Drawing;
 use crate::pcb::layer::EDGE_CUTS;
 use crate::pcb::shape::{Shape, ShapeType};
 
+use super::track_targets::{self, Targets};
 use super::{Candidate, Cell, Filter};
 
 const CHAINING_EPSILON_NM: i64 = 10_000;
 
-pub(super) fn shapes(board: &Board, filter: &Filter) -> Vec<Candidate> {
+pub(super) fn shapes(board: &Board, filter: &Filter, targets: Option<&Targets<'_>>, mut include: impl FnMut() -> bool) -> Vec<Candidate> {
     let max_error = board.design.max_error;
-    let outline = Outline::of(board);
+    let outline = OnceCell::new();
     let drawn: Vec<(Option<&str>, &Drawing)> = match &filter.reference {
         Some(glob) => board.footprints.iter().filter(|footprint| glob.matches(footprint.reference())).flat_map(|footprint| footprint.drawings.iter().map(|drawing| (Some(footprint.reference()), drawing))).collect(),
         None => board.drawings.iter().map(|drawing| (None, drawing)).collect(),
     };
+    let spatial = filter.area.is_some() || targets.is_some();
     drawn
         .into_iter()
         .filter_map(|(owner, drawing)| {
             let Drawing::Shape(shape) = drawing else { return None };
-            if filter.layer.is_some_and(|layer| shape.layer != layer) {
+            if filter.layer.is_some_and(|layer| shape.layer != layer)
+                || filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(shape.uuid, None, None))
+            {
                 return None;
             }
-            let bbox = shape.base.bounding_box(max_error);
-            let distance_to = |target: &Box2I| reach(shape, max_error, &bbox, target);
-            if !filter.keeps_area(distance_to) {
-                return None;
-            }
-            let distance = filter.keep(&bbox, distance_to)?;
+            let (bbox, distance) = if !spatial {
+                if !include() {
+                    return None;
+                }
+                (shape.base.bounding_box(max_error), None)
+            } else {
+                let bbox = shape.base.bounding_box(max_error);
+                let base = &shape.base;
+                let curve = match base.shape {
+                    ShapeType::Arc => Some(arc_points(base.start, base.arc_mid(), base.end)),
+                    ShapeType::Bezier => Some(base.bezier_points(max_error)),
+                    ShapeType::Ellipse if !base.is_any_fill() => Some(base.ellipse_points(max_error)),
+                    ShapeType::EllipseArc => Some(base.ellipse_points(max_error)),
+                    _ => None,
+                };
+                let measure = |target: &Box2I| reach(shape, &bbox, curve.as_deref(), target);
+                if !filter.keeps_area(measure) {
+                    return None;
+                }
+                let bounds = curve.as_ref().map_or(bbox, |points| points_box(points));
+                let extra = i64::from(base.width().max(0) / 2);
+                let distance = track_targets::keep(filter, targets, &bbox, &bounds, extra, measure)?;
+                if filter.near.is_none() && !include() {
+                    return None;
+                }
+                (bbox, distance)
+            };
             let (points, more) = shape_numbers(shape);
             let ends = path_ends(shape);
             let [from, to] = ends.unwrap_or_else(|| {
                 let drawn = bbox.inflated_by(-(shape.base.width() / 2));
                 [V2::new(drawn.left(), drawn.top()), V2::new(drawn.right(), drawn.bottom())]
             });
-            let loose = if owner.is_none() && shape.layer == EDGE_CUTS { ends.map_or_else(Vec::new, |ends| outline.loose(shape.uuid, ends)) } else { Vec::new() };
-            let gap = loose.iter().filter_map(|&point| outline.gap(shape.uuid, point)).reduce(f64::min);
+            let loose = if owner.is_none() && shape.layer == EDGE_CUTS {
+                let outline = outline.get_or_init(|| Outline::of(board));
+                ends.map_or_else(Vec::new, |ends| outline.loose(shape.uuid, ends))
+            } else {
+                Vec::new()
+            };
+            let gap = if loose.is_empty() {
+                None
+            } else {
+                let outline = outline.get_or_init(|| Outline::of(board));
+                loose.iter().filter_map(|&point| outline.gap(shape.uuid, point)).reduce(f64::min)
+            };
             let round = shape.base.shape == ShapeType::Circle;
             let mut row = vec![
                 ("ref", owner.map_or(Cell::Empty, |owner| Cell::Text(owner.to_owned()))),
@@ -72,17 +109,14 @@ pub(super) fn shapes(board: &Board, filter: &Filter) -> Vec<Candidate> {
         .collect()
 }
 
-fn reach(shape: &Shape, max_error: i32, bbox: &Box2I, target: &Box2I) -> i64 {
+fn reach(shape: &Shape, bbox: &Box2I, curve: Option<&[V2]>, target: &Box2I) -> i64 {
     let base = &shape.base;
-    let centre = match base.shape {
-        ShapeType::Segment => segment_box_distance(base.start, base.end, target),
-        ShapeType::Arc => trail(&arc_points(base.start, base.arc_mid(), base.end), false, target),
-        ShapeType::Bezier => trail(&base.bezier_points(max_error), false, target),
-        ShapeType::Ellipse if !base.is_any_fill() => trail(&base.ellipse_points(max_error), true, target),
-        ShapeType::EllipseArc => trail(&base.ellipse_points(max_error), false, target),
-        ShapeType::Rectangle if !base.is_any_fill() => trail(&base.rect_corners(), true, target),
-        ShapeType::Poly if !base.is_any_fill() => base.poly.iter().flatten().map(|chain| trail(&chain.points, chain.closed, target)).min().unwrap_or(i64::MAX),
-        ShapeType::Circle if !base.is_any_fill() => ring(base.start, i64::from(base.radius()), target),
+    let centre = match (curve, base.shape) {
+        (Some(points), kind) => trail(points, kind == ShapeType::Ellipse, target),
+        (_, ShapeType::Segment) => segment_box_distance(base.start, base.end, target),
+        (_, ShapeType::Rectangle) if !base.is_any_fill() => trail(&base.rect_corners(), true, target),
+        (_, ShapeType::Poly) if !base.is_any_fill() => base.poly.iter().flatten().map(|chain| trail(&chain.points, chain.closed, target)).min().unwrap_or(i64::MAX),
+        (_, ShapeType::Circle) if !base.is_any_fill() => ring(base.start, i64::from(base.radius()), target),
         _ => return target.distance_box(bbox),
     };
     (centre - i64::from(base.width() / 2)).max(0)
@@ -228,7 +262,7 @@ mod tests {
 
     #[test]
     fn an_open_outline_names_the_two_loose_ends_and_the_gap_between_them() {
-        let found = shapes(&square_with_gap(0.05), &bare());
+        let found = shapes(&square_with_gap(0.05), &bare(), None, || true);
         assert_eq!(found.len(), 4);
         for at in [1, 2] {
             assert_eq!(*cell(&found[at], "loose"), Cell::Empty, "a corner that meets its neighbour is not loose");
@@ -243,13 +277,13 @@ mod tests {
 
     #[test]
     fn a_gap_within_the_chaining_tolerance_of_kicad_is_closed() {
-        let found = shapes(&square_with_gap(0.01), &bare());
+        let found = shapes(&square_with_gap(0.01), &bare(), None, || true);
         assert!(found.iter().all(|candidate| *cell(candidate, "loose") == Cell::Empty));
     }
 
     fn by_box(board: &Board, area: [f64; 4]) -> usize {
         let area = Box2I::by_corners(V2::new(nm(area[0]), nm(area[1])), V2::new(nm(area[2]), nm(area[3])));
-        shapes(board, &Filter { area: Some(area), ..bare() }).len()
+        shapes(board, &Filter { area: Some(area), ..bare() }, None, || true).len()
     }
 
     #[test]

@@ -38,6 +38,14 @@ fn staged_item(commit: &mut Commit, args: &Value) -> Result<BoardItem, CommandEr
 
 fn add_typed(commit: &mut Commit, args: &Value) -> Result<(), CommandError> {
     let item = staged_item(commit, args)?;
+    if let BoardItem::Group(group) = &item {
+        for &id in &group.members {
+            if commit.design().locate(DocId::Board, id).is_none() {
+                return Err(CommandError::UnknownItem(id));
+            }
+            super::pcb_group::leave_group(commit, id)?;
+        }
+    }
     commit.add(DocId::Board, Item::Board(item))
 }
 

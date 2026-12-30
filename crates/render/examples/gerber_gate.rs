@@ -33,7 +33,7 @@ fn compare(path: &Path, png: Option<&Path>) -> Option<Count> {
     let (scene_image, size) = (&image, (view.width, view.height));
     let (mut scene, drawn) = build(&[scene_image], [0.0; 3], &DisplayOptions::default());
     drawn.show(&mut scene, &Look { colors: &[[1.0; 3]], opacity: 1.0, visible: &[true], diff: &[false], order: &[0], ghost: None, dcodes: None, page: &[] });
-    let camera = Camera { center: [view.origin_x + f64::from(size.0) * pitch / 2.0, view.origin_y + f64::from(size.1) * pitch / 2.0], pixels_per_nm: 1.0 / pitch };
+    let camera = Camera { center: [view.origin_x + f64::from(size.0) * pitch / 2.0, view.origin_y + f64::from(size.1) * pitch / 2.0], pixels_per_nm: 1.0 / pitch, rotation_deg: 0.0 };
     let rgba = render_rgba(&scene, &camera, size);
     let gpu = |x: u32, y: u32| rgba[((y * size.0 + x) * 4) as usize] >= 128;
     let cpu = |x: i64, y: i64| x >= 0 && y >= 0 && x < i64::from(size.0) && y < i64::from(size.1) && bitmap.get(x as u32, y as u32);

@@ -3,7 +3,7 @@ use rune::{Align, Color, Cursor, El, Icon, Key, KeyEvent, LiveRegion, Side, Tx, 
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, SegmentedControl};
 
 use super::edit::{CheckPick, pick_now};
-use super::list::{focus_canvas, list, marker_ids, subtitle};
+use super::list::{back, list, subtitle};
 use super::run::{Checker, Problem, Section};
 use super::{panel_kit, severity_mark};
 use super::super::chrome::{Weight, icon_button, scrolled};
@@ -202,7 +202,7 @@ fn filters(s: &State, c: &Colors) -> Option<El> {
             s.show_page(back);
         })
     });
-    let chips = row().key("checks-filters").flex_wrap().gap(step::HALF).items_center().child(error_chip).child(warning_chip).children(excluded_chip).children(ignored_chip);
+    let chips = row().key("checks-filters").flex_wrap().gap(step::HALF).items_center().children((errors.0 > 0 || !super::library::library_only(s)).then_some(error_chip)).child(warning_chip).children(excluded_chip).children(ignored_chip);
     let stale = s.tour.is_some() && (*s.checks.ran_at).is_some_and(|ran| s.engine.as_ref().is_some_and(|engine| engine.revision() != ran));
     Some(if stale { col().key("checks-previous").gap(step::HALF).child(text("Previous check").font(ty::LABEL).color(c.ink_muted)).child(chips) } else { chips })
 }
@@ -278,6 +278,7 @@ fn status(s: &State, k: &Kit, c: &Colors, problem: Option<&Problem>) -> Vec<El> 
     let mut lines = Vec::new();
     lines.extend(problem.map(|problem| problem_card(k, c, problem)));
     lines.extend(progress_block(s, c));
+    lines.extend(super::library::summary(s, k, c));
     if let Some(note) = s.checks.ran().then(|| s.checked_rules_note()).flatten() {
         lines.push(text(note).key("checks-rules-note").font(ty::LABEL).color(c.ink_muted).wrap().px(step::S4).py(step::S1));
     }
@@ -296,6 +297,7 @@ fn status(s: &State, k: &Kit, c: &Colors, problem: Option<&Problem>) -> Vec<El> 
             let what = if s.checks.shown == Checker::Design { "Board" } else { "Design" };
             lines.push(warning_line(c, "checks-stale", format!("{what} changed since the last {short}.")));
         }
+        Some((_, false)) if super::library::library_only(s) => {}
         Some((seconds, false)) => lines.push(text(format!("Checked {}", ago(s))).help(format!("Completed in {}", elapsed(seconds))).key("checks-stamp").font(ty::LABEL).color(c.ink_muted).px(step::S4).py(step::S1)),
         None => {}
     }
@@ -341,7 +343,7 @@ fn step_bar(s: &State, c: &Colors) -> Option<El> {
     if s.checks.page() == Section::Ignored {
         return None;
     }
-    let markers = marker_ids(s);
+    let markers = s.checks.page_ids();
     if markers.is_empty() {
         return None;
     }
@@ -385,7 +387,7 @@ fn run_bar(s: &State, k: &Kit, c: &Colors) -> El {
         let why = run_why(s);
         let guided = s.tour_run_primary();
         Button::new(format!("Run {}", s.checks.shown.short()))
-            .variant(Weight::of(s.tour.is_none() || guided).variant())
+            .variant(Weight::of((s.tour.is_none() || guided) && s.checks.library.selected().is_none()).variant())
             .control_size(ControlSize::Regular)
             .disabled(why.is_some())
             .help(why.unwrap_or_else(|| s.action_name(action)))
@@ -507,16 +509,28 @@ fn finding_page(s: &State, k: &Kit, c: &Colors, width: f32, height: f32) -> El {
         .gap(step::S2)
         .children(s.tour.is_none().then(|| segments(s, k)))
         .children(problem.is_none().then(|| filters(s, c)).flatten());
-    let detail = selected.map(|v| {
+    let compact = super::library::compact(s);
+    let cause = s.checks.library.selected().filter(|_| !show_note && s.checks.page() != Section::Ignored);
+    let (detail, actions) = match (selected, cause) {
+        (Some(v), _) => (Some(super::detail::finding(s, v, k, c)), None),
+        (_, Some(index)) => {
+            let (body, actions) = super::library::detail(s, index, k, c);
+            (Some(body), actions)
+        }
+        _ => (None, None),
+    };
+    let reviewing = actions.is_some() && s.checks.library.reviewing();
+    let detail = detail.map(|body| {
+        let panel = col().key("checks-detail");
         scrolled(
-            col().key("checks-detail")
-                .shrink()
-                .max_h(height * DETAIL_SHARE)
+            (if actions.is_some() { panel } else { panel.shrink() })
+                .max_h(height * if reviewing { 0.6 } else { DETAIL_SHARE })
                 .px(step::S4)
-                .py(step::S3)
+                .pt(step::S3)
+                .pb(if actions.is_some() { step::S2 } else { step::S3 })
                 .border_sides([0.5, 0.0, 0.0, 0.0], c.rule),
         )
-        .child(super::detail::finding(s, v, k, c))
+        .child(body)
     });
     col().key("checks-body")
         .grow(1.0).min_h(0.0).min_w(0.0)
@@ -525,11 +539,16 @@ fn finding_page(s: &State, k: &Kit, c: &Colors, width: f32, height: f32) -> El {
         .children(status(s, k, c, problem))
         .children(show_note.then(|| note_block(shown, available, c)))
         .children(show_empty.then(|| col().key("checks-empty").px(step::S4).pt(if s.tour.is_some() { TOUR_EMPTY_TOP } else { step::S2 }).pb(step::S2).child(text(empty_page(s)).font(ty::LABEL).color(c.ink_muted).wrap())))
-        .children((!show_note).then(|| step_bar(s, c)).flatten())
-        .children((!show_note && !s.checks.rows.is_empty()).then(|| list(s, width)))
+        .children((!show_note && !super::library::library_only(s) && !reviewing).then(|| step_bar(s, c)).flatten())
+        .children((!show_note && !s.checks.rows.is_empty()).then(|| {
+            let rows = list(s, width);
+            if reviewing { rows.max_h(height * 0.4) } else { rows }
+        }))
         .children((show_note || s.checks.rows.is_empty()).then(|| el().grow(1.0)))
         .children(detail)
-        .child(run_bar(s, k, c))
+        .children(actions)
+        .children(compact.then(spacer))
+        .children((!reviewing).then(|| run_bar(s, k, c)))
 }
 
 fn report_page(report: El) -> El {
@@ -549,7 +568,7 @@ pub fn right_panel(s: &State, width: f32, height: f32) -> El {
         .w(width).h(height).min_w(0.0)
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape {
-                focus_canvas(s, tx);
+                back(s, tx);
                 true
             } else {
                 false

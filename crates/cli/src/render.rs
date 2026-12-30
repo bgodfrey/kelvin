@@ -107,7 +107,7 @@ impl Frame {
 
     fn picture(&self, scene: &Scene) -> (Value, Vec<u8>) {
         let (lo, hi) = (self.lo, self.hi);
-        let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: self.pixels_per_iu };
+        let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: self.pixels_per_iu, rotation_deg: 0.0 };
         let png = kelvin_render::render_png(scene, &camera, self.size);
         let to_mm = |v: i32| f64::from(v) / self.iu_per_mm;
         let numbers = json!({

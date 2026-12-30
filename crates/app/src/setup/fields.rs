@@ -1,12 +1,12 @@
 // Port of KiCad 10.0.8 common/widgets/unit_binder.cpp (GetValue, SetValue, IsNull) and
 // common/widgets/margin_offset_binder.cpp for the fields of the setup pages.
 
-use kelvin_engine::libeval::numeric::NumericEvaluator;
-use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, double_value_from_string_units, format_g};
-use kelvin_engine::properties::units::{string_from_value, value_from_string};
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, format_g};
+use kelvin_engine::properties::units::string_from_value;
 use rune::{El, TextEdit, text};
 use rune_kit::{Kit, TextInput};
 
+use crate::measurement;
 use crate::shell::{State, parts};
 use crate::theme::{Colors, space, text as ty};
 
@@ -47,6 +47,13 @@ impl Length {
         Length { edit: TextEdit::new(&shown), shown, value, kind, scale }
     }
 
+    pub(super) fn preview(&self, label: &str, units: EdaUnits) -> Option<String> {
+        calculation(&self.edit, label, || {
+            let value = self.get(units).ok()??;
+            Some(string_from_value(self.scale, units, value as f64, true, self.kind))
+        })
+    }
+
     pub fn changed(&self) -> bool {
         self.edit.text != self.shown
     }
@@ -59,11 +66,12 @@ impl Length {
         if typed.is_empty() {
             return Ok(None);
         }
-        let mut evaluator = NumericEvaluator::new(units);
-        if !evaluator.process(typed) {
-            return Err("The text is not a length.".to_owned());
-        }
-        Ok(Some(value_from_string(self.scale, units, evaluator.result(), self.kind)))
+        measurement::integer(self.scale, units, typed, self.kind).map(Some).ok_or_else(|| match self.kind {
+            EdaDataType::Area => "Enter an area such as 4 mm².",
+            EdaDataType::Time => "Enter a time in ps or fs.",
+            EdaDataType::LengthDelay => "Enter a delay per unit of length.",
+            _ => "Enter a length such as 0.2 mm.",
+        }.to_owned())
     }
 }
 
@@ -85,19 +93,9 @@ impl Number {
         if self.edit.text == self.shown {
             return Ok(self.value);
         }
-        let typed = self.edit.text.trim();
-        if typed.is_empty() {
-            return Err("The text is not a number.".to_owned());
-        }
-        let mut evaluator = NumericEvaluator::new(EdaUnits::Unscaled);
-        if !evaluator.process(typed) {
-            return Err("The text is not a number.".to_owned());
-        }
-        evaluator
-            .result()
-            .parse::<f64>()
+        scalar(&self.edit.text)
             .map(|value| value.clamp(self.range.0, self.range.1))
-            .map_err(|_| "The text is not a number.".to_owned())
+            .ok_or_else(|| format!("Enter a number from {} to {}.", self.range.0, self.range.1))
     }
 }
 
@@ -110,6 +108,13 @@ pub struct Ratio {
 
 const UNITY: IuScale = IuScale::new(1.0);
 
+fn scalar(input: &str) -> Option<f64> {
+    if !input.trim().bytes().all(|ch| ch.is_ascii_digit() || b" .,+-*/()eE".contains(&ch)) {
+        return None;
+    }
+    measurement::value(&UNITY, EdaUnits::Unscaled, input, EdaDataType::Unitless)
+}
+
 impl Ratio {
     pub fn new(value: f64) -> Ratio {
         let shown = string_from_value(&UNITY, EdaUnits::Unscaled, value, false, EdaDataType::Distance);
@@ -118,7 +123,15 @@ impl Ratio {
 
     pub fn angle(value: f64) -> Ratio {
         let shown = crate::shell::model::field_angle(value);
-        Ratio { edit: TextEdit::new(&shown), shown, value, units: EdaUnits::Unscaled }
+        Ratio { edit: TextEdit::new(&shown), shown, value, units: EdaUnits::Degrees }
+    }
+
+    pub(super) fn preview(&self, label: &str) -> Option<String> {
+        calculation(&self.edit, label, || {
+            let value = self.get().ok()?;
+            let display = if self.units == EdaUnits::Percent { value * 100.0 } else { value };
+            Some(string_from_value(&UNITY, self.units, display, true, EdaDataType::Unitless))
+        })
     }
 
     pub fn percent(fraction: f64) -> Ratio {
@@ -131,18 +144,14 @@ impl Ratio {
             return Ok(self.value);
         }
         let typed = self.edit.text.trim();
-        if typed.is_empty() {
-            return Err("The text is not a number.".to_owned());
+        match self.units {
+            EdaUnits::Percent => scalar(typed.strip_suffix('%').unwrap_or(typed))
+                .map(|percent| percent / 100.0)
+                .ok_or_else(|| "Enter a percentage such as 25%.".to_owned()),
+            EdaUnits::Degrees => measurement::value(&UNITY, self.units, typed, EdaDataType::Unitless)
+                .ok_or_else(|| "Enter an angle such as 45°.".to_owned()),
+            _ => scalar(typed).ok_or_else(|| "Enter a number or an expression such as 1/2.".to_owned()),
         }
-        let mut evaluator = NumericEvaluator::new(EdaUnits::Unscaled);
-        if !evaluator.process(typed) {
-            return Err("The text is not a number.".to_owned());
-        }
-        let value = double_value_from_string_units(&UNITY, self.units, &self.edit.text, EdaDataType::Distance);
-        if !value.is_finite() {
-            return Err("The text is not a number.".to_owned());
-        }
-        Ok(if self.units == EdaUnits::Percent { value / 100.0 } else { value })
     }
 }
 
@@ -159,6 +168,14 @@ impl Margin {
         Margin { edit: TextEdit::new(&shown), shown, offset, ratio }
     }
 
+    pub(super) fn preview(&self, units: EdaUnits) -> Option<String> {
+        calculation(&self.edit, "Solder paste clearance", || {
+            let (offset, ratio) = self.get(units).ok()?;
+            let display = format_margin(offset, ratio, units);
+            Some(if display.is_empty() { "0".to_owned() } else { display })
+        })
+    }
+
     pub fn get(&self, units: EdaUnits) -> Result<(Option<i64>, Option<f64>), String> {
         if self.edit.text == self.shown {
             return Ok((self.offset, self.ratio));
@@ -169,7 +186,7 @@ impl Margin {
 
 fn format_margin(offset: Option<i64>, ratio: Option<f64>, units: EdaUnits) -> String {
     let mut result = match offset {
-        Some(offset) if offset != 0 => string_from_value(&PCB_IU_SCALE, units, offset as f64, false, EdaDataType::Distance),
+        Some(offset) if offset != 0 => string_from_value(&PCB_IU_SCALE, units, offset as f64, true, EdaDataType::Distance),
         _ => String::new(),
     };
     if let Some(ratio) = ratio.filter(|ratio| ratio.abs() > 1e-9) {
@@ -186,54 +203,36 @@ fn format_margin(offset: Option<i64>, ratio: Option<f64>, units: EdaUnits) -> St
 }
 
 fn parse_margin(input: &str, units: EdaUnits) -> Result<(Option<i64>, Option<f64>), String> {
-    let mut normalized = String::new();
-    let mut last_was_operator = true;
-    for ch in input.trim().chars() {
-        if (ch == '+' || ch == '-') && !last_was_operator {
-            normalized.push(' ');
-            normalized.push(ch);
-            normalized.push(' ');
-            last_was_operator = true;
-        } else {
-            normalized.push(ch);
-            last_was_operator = ch == '+' || ch == '-';
-        }
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok((None, None));
     }
-    let (mut offset, mut ratio) = (0.0, 0.0);
-    let (mut has_offset, mut has_ratio) = (false, false);
-    let mut sign = 1.0;
-    for term in normalized.split(' ').map(str::trim).filter(|term| !term.is_empty()) {
-        match term {
-            "+" => {
-                sign = 1.0;
-                continue;
+    let invalid = || "Enter a length, a percentage or both, such as 0.1 mm - 5%.".to_owned();
+    let (mut offset, mut ratio) = (None::<i64>, None::<f64>);
+    let (mut start, mut depth, mut sign_allowed) = (0, 0, true);
+    for (end, ch) in input.char_indices().chain([(input.len(), ' ')]) {
+        if end == input.len() || (depth == 0 && !sign_allowed && matches!(ch, '+' | '-')) {
+            let term = input[start..end].trim();
+            if let Some(percent) = term.strip_suffix('%') {
+                let sum = ratio.unwrap_or_default() + scalar(percent).ok_or_else(invalid)? / 100.0;
+                if !sum.is_finite() { return Err(invalid()); }
+                ratio = Some(sum);
+            } else {
+                let value = measurement::integer(&PCB_IU_SCALE, units, term, EdaDataType::Distance).ok_or_else(invalid)?;
+                offset = Some(offset.unwrap_or_default().checked_add(value).ok_or_else(invalid)?);
             }
-            "-" => {
-                sign = -1.0;
-                continue;
-            }
+            start = end;
+        }
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
             _ => {}
         }
-        if let Some(number) = term.strip_suffix('%') {
-            match number.trim().parse::<f64>() {
-                Ok(value) => {
-                    ratio += sign * value / 100.0;
-                    has_ratio = true;
-                }
-                Err(_) => return Err("The text is not a length.".to_owned()),
-            }
-        } else {
-            let mut evaluator = NumericEvaluator::new(units);
-            if evaluator.process(term) && evaluator.result().parse::<f64>().is_ok() {
-                offset += sign * value_from_string(&PCB_IU_SCALE, units, term, EdaDataType::Distance) as f64;
-                has_offset = true;
-            } else {
-                return Err("The text is not a length.".to_owned());
-            }
+        if !ch.is_whitespace() {
+            sign_allowed = matches!(ch, '+' | '-' | '*' | '/' | '(' | 'e' | 'E');
         }
-        sign = 1.0;
     }
-    Ok((has_offset.then_some(offset as i64), has_ratio.then_some(ratio)))
+    Ok((offset, ratio))
 }
 
 pub fn required(length: &Length, units: EdaUnits, field: &str) -> Result<i64, (String, String)> {
@@ -253,6 +252,23 @@ pub fn number(value: &Number, field: &str) -> Result<f64, (String, String)> {
 
 pub fn ratio(value: &Ratio, field: &str) -> Result<f64, (String, String)> {
     value.get().map_err(|message| (field.to_owned(), message))
+}
+
+fn calculation(edit: &TextEdit, label: &str, result: impl FnOnce() -> Option<String>) -> Option<String> {
+    if !edit.focused || !edit.text.contains(['+', '-', '/', '*', '(', '"']) && !edit.text.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    let value = result()?;
+    (value != edit.text.trim()).then(|| format!("{} = {value}", label.trim_end_matches(':')))
+}
+
+fn checked(input: TextInput, invalid: bool) -> TextInput {
+    if !invalid { return input; }
+    input.invalid(true).on_change(|s: &mut State, _| {
+        let d = super::dialog(s);
+        let page = d.current;
+        d.fault = d.pages[page].body.args(d.units).err().map(|(field, message)| super::Fault { page, field, message });
+    })
 }
 
 fn spoken(key: &str) -> String {
@@ -279,13 +295,12 @@ fn spoken(key: &str) -> String {
 }
 
 pub fn input(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static) -> El {
-    TextInput::new(edit).width(Some(width)).invalid(invalid).label(spoken(&key)).on_edit(on_edit).build(k).key(key)
+    checked(TextInput::new(edit), invalid).width(Some(width)).label(spoken(&key)).on_edit(on_edit).build(k).key(key)
 }
 
 pub fn unit_input(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, unit: &'static str, on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static) -> El {
-    TextInput::new(edit)
+    checked(TextInput::new(edit), invalid)
         .width(Some(width))
-        .invalid(invalid)
         .label(format!("{}, {unit}", spoken(&key)))
         .text_style(ty::FIGURE)
         .trailing(text(unit).font(ty::LABEL).color(k.c.text_muted))
@@ -321,13 +336,29 @@ mod tests {
         let mut length = Length::new(Some(500_000), EdaUnits::Mm);
         assert_eq!(length.get(EdaUnits::Mm), Ok(Some(500_000)));
         length.edit = TextEdit::new("abc");
-        assert_eq!(length.get(EdaUnits::Mm), Err("The text is not a length.".to_owned()));
+        assert!(length.get(EdaUnits::Mm).is_err());
         length.edit = TextEdit::new("");
         assert_eq!(length.get(EdaUnits::Mm), Ok(None));
         length.edit = TextEdit::new("0.5 + 0.5");
         assert_eq!(length.get(EdaUnits::Mm), Ok(Some(1_000_000)));
         length.edit = TextEdit::new("0.5mm");
         assert_eq!(length.get(EdaUnits::Mm), Ok(Some(500_000)));
+
+        let mut dash = Ratio::new(12.0);
+        dash.edit = TextEdit::new("12+1/2");
+        assert_eq!(dash.get(), Ok(12.5));
+        dash.edit = TextEdit::new("3mm");
+        assert!(dash.get().is_err());
+        let mut offset = Ratio::percent(0.2);
+        offset.edit = TextEdit::new("25%");
+        assert_eq!(offset.get(), Ok(0.25));
+        assert_eq!(parse_margin("1/4 mm - 5%", EdaUnits::Mm), Ok((Some(250_000), Some(-0.05))));
+        assert_eq!(parse_margin("-5% + 3 mil", EdaUnits::Mm), Ok((Some(76_200), Some(-0.05))));
+        for invalid in ["1/0", "3°", "1mm3", "0.1+", "1e100"] {
+            length.edit = TextEdit::new(invalid);
+            assert!(length.get(EdaUnits::Mm).is_err(), "{invalid}");
+            assert!(parse_margin(invalid, EdaUnits::Mm).is_err(), "{invalid}");
+        }
     }
 
 }

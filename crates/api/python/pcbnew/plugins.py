@@ -1,5 +1,6 @@
 import importlib
 import inspect
+import json
 import os
 import sys
 import traceback
@@ -188,8 +189,10 @@ def LoadPlugins(bundlepath=None, userpath=None, thirdpartypath=None):
 
     global KICAD_PLUGINS
 
+    held = {os.path.normcase(os.path.abspath(path)) for path in json.loads(os.environ.get("KELVIN_HELD_PLUGINS", "[]"))}
+
     for plugins_dir in plugin_directories:
-        if not os.path.isdir(plugins_dir):
+        if not os.path.isdir(plugins_dir) or os.path.normcase(os.path.abspath(plugins_dir)) in held:
             continue
 
         if plugins_dir not in sys.path:
@@ -197,6 +200,9 @@ def LoadPlugins(bundlepath=None, userpath=None, thirdpartypath=None):
 
         for module in os.listdir(plugins_dir):
             fullPath = os.path.join(plugins_dir, module)
+
+            if os.path.normcase(os.path.abspath(fullPath)) in held:
+                continue
 
             if os.path.isdir(fullPath):
                 if os.path.exists(os.path.join(fullPath, "__init__.py")):

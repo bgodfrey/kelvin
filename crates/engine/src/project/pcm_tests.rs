@@ -206,6 +206,28 @@ fn install_from_file_reads_its_metadata_and_folders_without_records_count_as_ins
     assert!(!fixture.root.join("3rdparty/README.md").exists());
     assert_eq!(pcm.installed["org.example.local"].repository_name, "Local file");
 
+    let (settings, third) = (fixture.root.join("settings"), fixture.root.join("3rdparty"));
+    pcm.install_from_file(&package_zip("org.example.tool", "1.0", &[("plugins/tool.py", "one")])).unwrap();
+    assert_eq!(super::pcm::held_plugin_folders(&settings, &third), [third.join("plugins/org_example_tool")], "a new plugin waits for trust");
+    super::pcm::trust_package(&settings, "org.example.tool").unwrap();
+    let (_, _, reports) = pcm.install_from_file(&package_zip("org.example.tool", "2.0", &[("plugins/tool.py", "two"), ("resources/half.txt", "partial"), ("plugins/../escape.py", "")])).unwrap();
+    assert!(reports.iter().any(|report| matches!(report, super::archiver::Report::Error(_))), "{reports:?}");
+    assert_eq!(std::fs::read_to_string(third.join("plugins/org_example_tool/tool.py")).unwrap(), "one", "a failed update keeps the working version");
+    assert_eq!(pcm.installed["org.example.tool"].current_version, "1.0");
+    assert!(super::pcm::held_plugin_folders(&settings, &third).is_empty(), "the earlier trust stays");
+    assert!(!third.join("resources/org_example_tool").exists(), "a failed upgrade left behind new folders");
+
+    pcm.install_from_file(&package_zip("org.example.tool", "2.0", &[("plugins/tool.py", "two")])).unwrap();
+    assert_eq!(super::pcm::held_plugin_folders(&settings, &third), [third.join("plugins/org_example_tool")], "new code needs its own consent");
+    pcm.save_installed_packages().unwrap();
+    let registry = settings.join("installed_packages.json");
+    std::fs::write(&registry, "{broken").unwrap();
+    let (mut damaged, _) = ContentManager::new(third.clone(), settings.clone(), fixture.root.join("cache"));
+    damaged.uninstall("org.example.tool");
+    assert!(damaged.save_installed_packages().is_err());
+    assert_eq!(std::fs::read_to_string(&registry).unwrap(), "{broken");
+    assert_eq!(std::fs::read_to_string(third.join("plugins/org_example_tool/tool.py")).unwrap(), "two");
+
     std::fs::create_dir_all(fixture.root.join("3rdparty/plugins/com_github_someone_tool")).unwrap();
     let (fresh, _) = ContentManager::new(fixture.root.join("3rdparty"), fixture.root.join("settings"), fixture.root.join("cache"));
     let found = &fresh.installed["com.github.someone.tool"];

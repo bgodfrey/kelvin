@@ -172,22 +172,22 @@ impl Spawned {
     }
 
     pub fn finish(self) -> ProcessResult {
-        self.finish_inner(None)
+        self.finish_inner(None).0
     }
 
     pub fn finish_timeout(self, limit: Duration) -> ProcessResult {
+        self.finish_inner(Some(limit)).0
+    }
+
+    pub fn output_timeout(self, limit: Duration) -> (ProcessResult, String) {
         self.finish_inner(Some(limit))
     }
 
-    fn finish_inner(mut self, limit: Option<Duration>) -> ProcessResult {
+    fn finish_inner(mut self, limit: Option<Duration>) -> (ProcessResult, String) {
         let stdout = self.child.stdout.take();
         let stderr = self.child.stderr.take();
         let error_reader = std::thread::spawn(move || stderr.map(|stream| drain(stream, MAX_OUTPUT_LEN)).unwrap_or_default());
-        let output_reader = std::thread::spawn(move || {
-            if let Some(stream) = stdout {
-                drain(stream, MAX_OUTPUT_LEN);
-            }
-        });
+        let output_reader = std::thread::spawn(move || stdout.map(|stream| drain(stream, MAX_OUTPUT_LEN)).unwrap_or_default());
         let mut timed_out = false;
         let mut reaped = false;
         let code = match limit {
@@ -229,9 +229,9 @@ impl Spawned {
         if reaped {
             self.killer.exited.store(true, Ordering::SeqCst);
         }
-        let _ = output_reader.join();
+        let output = output_reader.join().unwrap_or_default();
         let error = error_reader.join().unwrap_or_default();
-        ProcessResult { code, error, stopped: self.killer.stopped(), timed_out }
+        (ProcessResult { code, error, stopped: self.killer.stopped(), timed_out }, output)
     }
 }
 

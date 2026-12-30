@@ -40,6 +40,13 @@ pub fn index_of(key: &str) -> usize {
 }
 
 impl Draft {
+    pub(super) fn preview(&self, units: EdaUnits) -> Option<String> {
+        self.fields.iter().zip(all()).find_map(|(field, meta)| match field {
+            Field::Length(length) => length.preview(meta.label, units),
+            _ => None,
+        })
+    }
+
     pub(super) fn labels(&self) -> Vec<&str> {
         CONSTRAINTS.iter().flat_map(|group| {
             std::iter::once(group.title).chain(group.fields.iter().filter(|field| field.key != HIDDEN).map(|field| field.label))

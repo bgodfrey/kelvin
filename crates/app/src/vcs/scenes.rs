@@ -375,7 +375,7 @@ fn stand_in_review<'a>(file: &str, pins: impl Iterator<Item = (&'a [f64; 2], &'a
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         std::fs::write(dir.join(file), "").map_err(|error| error.to_string())?;
         let name = Path::new(file).file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-        let project = VcsProject { dir: dir.clone(), name };
+        let project = VcsProject { dir: dir.clone(), name, view_only: false };
         for (spot, note) in pins {
             vcs_call(Some(&project), "vcs.pin_add", &json!({ "note": note, "x_mm": spot[0], "y_mm": spot[1], "file": file, "author": "Ada Lovelace" })).map_err(|error| error.to_string())?;
         }

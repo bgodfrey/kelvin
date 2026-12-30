@@ -143,6 +143,10 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     snap(s, at, mods, snapper, keep, kind, now_ms, true)
 }
 
+fn measuring(s: &State) -> bool {
+    matches!(s.tools.active.as_ref(), Some(Active::Measure(ruler)) if !ruler.is_offset())
+}
+
 pub fn snap_point(s: &State, at: V2, mods: Mods) -> V2 {
     snap(s, at, mods, &mut Snapper::default(), &|_| true, GridHelperGrids::Current, construction::now_ms(), false).0
 }
@@ -153,8 +157,12 @@ fn snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid
     let pixel = per_point(s);
     let grid = s.grid() as f64 / editor.nm_per_iu();
     let snap_scale = SNAP_SIZE * pixel;
-    let snap_range = if use_grid { snap_scale.min(grid) } else { snap_scale }.round();
-    let hysteresis = (SNAP_HYSTERESIS * pixel).round();
+    let mut snap_range = if use_grid { snap_scale.min(grid) } else { snap_scale }.round();
+    let mut hysteresis = (SNAP_HYSTERESIS * pixel).round();
+    if measuring(s) {
+        snap_range = snap_range.max(hysteresis);
+        hysteresis = hysteresis.min(snap_range / 5.0);
+    }
     let (snap_in, snap_out) = ((snap_range - hysteresis).max(0.0), snap_range + hysteresis);
     let grid_step = grid_size(s, kind) as f64 / editor.nm_per_iu();
     let nearest_grid = if use_grid { align(at, grid_step, editor.grid_origin(s)) } else { at };
@@ -340,8 +348,14 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
         footprint_anchors(s, &host, f, &mut out);
     }
     let magnetic = Magnetic::of(s);
+    let (pads, tracks, _) = magnetic_settings(s);
+    let ruler = measuring(s);
     for item in items {
-        item_anchors(b, item, magnetic, &mut out);
+        match item.view(b) {
+            ItemRef::Pad(pad) if ruler && !magnetic.pads && pads != NO_EFFECT => out.push(Anchor { pos: pad.pos, types: PT_CENTER }),
+            ItemRef::Via(via) if ruler && !magnetic.tracks && tracks != NO_EFFECT => out.push(Anchor { pos: via.pos, types: PT_CENTER }),
+            _ => item_anchors(b, item, magnetic, &mut out),
+        }
     }
     for anchor in &mut out {
         anchor.pos = board::mirror(s, anchor.pos);

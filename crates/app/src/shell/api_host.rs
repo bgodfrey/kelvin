@@ -474,6 +474,14 @@ impl State {
         self.say_kept("Text variables not restored", error, RESTORE);
     }
 
+    pub(crate) fn plugin_locks_board(&self) -> bool {
+        self.live_undo_start().is_some()
+    }
+
+    fn plugin_undo_start(&self) -> Option<usize> {
+        self.live_undo_start().or_else(|| self.plugins.window_edits.as_ref().map(|(_, from)| *from))
+    }
+
     pub fn take_api(&mut self) -> bool {
         if self.autosave.restoring.is_some() {
             let ended = self.continue_restore();
@@ -483,6 +491,7 @@ impl State {
             return ended;
         }
         let selected: Vec<_> = self.selection_order.iter().filter(|id| self.selected.contains(id)).copied().collect();
+        let plugin_start = self.plugin_undo_start();
         let Some(mut host) = self.api.take() else { return false };
         let held = !host.waiting.is_empty();
         host.waiting.extend(host.requests.try_iter());
@@ -585,7 +594,12 @@ impl State {
                         server.set_view(view);
                     }
                     let engine = self.engine.as_mut().unwrap_or(&mut idle);
+                    if let Some(depth) = plugin_start.filter(|_| server.saves(&request.bytes)) {
+                        engine.settle_nets_since(depth);
+                    }
+                    engine.hold_nets(plugin_start.is_some());
                     let reply = server.handle_with(engine, request.connection, &request.bytes);
+                    engine.hold_nets(false);
                     view = server.view().or(view);
                     if let Some(previous) = server.take_reverted() {
                         self.after_revert(previous, "A plugin reverted the project");
@@ -686,7 +700,49 @@ mod tests {
         let (after, moved) = state(&s);
         assert_eq!(after, depth + 1, "the end of the commit writes one entry");
         assert_ne!(moved, start, "the footprint is where the user dropped it");
-        assert_eq!(s.engine.as_mut().unwrap().step_in_order(false).expect("the entry").description, "Undo Moved by script");
+        s.plugins.window_edits = Some((directory.join("pic_programmer.kicad_pcb"), depth));
+        let second = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
+        let agent = kelvin_engine::core::Author::Agent { name: "script".to_owned() };
+        s.engine.as_mut().unwrap().apply(kelvin_engine::core::Transaction { label: "Moved by window".to_owned(), author: agent, calls: vec![second] }).unwrap();
+        s.take_plugin_run();
+        assert_eq!(state(&s).0, depth + 1, "edits from a plugin window that stays open join the run's undo step");
+        assert_eq!(s.engine.as_mut().unwrap().step_in_order(false).expect("the entry").description, "Undo Apply Action Script");
+
+        use kelvin_api::kiapi::board::types as bt;
+        let pcb = |s: &crate::shell::State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.clone();
+        let before = pcb(&s);
+        let pad = before.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| before.net_name(pad.net) == "GND").expect("a ground pad");
+        let point = |dx: i64| Some(ct::Vector2 { x_nm: i64::from(pad.pos.x) + dx, y_nm: i64::from(pad.pos.y) });
+        let track = |id: kelvin_engine::kiid::Kiid, reach: i64| bt::Track {
+            id: Some(ct::Kiid { value: id.to_string() }),
+            start: point(0),
+            end: point(reach),
+            width: Some(ct::Distance { value_nm: 200_000 }),
+            layer: bt::BoardLayer::BlBCu as i32,
+            net: Some(bt::Net { code: None, name: "VCC".to_owned() }),
+            ..Default::default()
+        };
+        let create = |id, reach| request_bytes(&token, "script", &cmd::CreateItems { header: header(), items: vec![kelvin_api::utils::pack_any(&track(id, reach))], container: None });
+        let net_on = |board: &kelvin_engine::pcb::board::Board, id| {
+            let track = board.tracks.iter().find(|track| track.uuid() == id).expect("the new track");
+            board.net_name(track.net()).to_owned()
+        };
+        let [id, last] = [0; 2].map(|_| kelvin_engine::kiid::Kiid::random());
+        s.plugins.window_edits = Some((directory.join("pic_programmer.kicad_pcb"), depth));
+        let reply = ask(&mut s, create(id, 100_000));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert_eq!(net_on(&pcb(&s), id), "VCC", "a batch in the middle of a plugin run changes no net");
+        let copy = directory.join("copy.kicad_pcb");
+        let options = Some(cmd::SaveOptions { overwrite: true, include_project: false });
+        let reply = ask(&mut s, request_bytes(&token, "script", &cmd::SaveCopyOfDocument { document: Some(board.clone()), path: copy.display().to_string(), options }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert_eq!(net_on(kelvin_engine::core::Engine::open(&copy).unwrap().design().pcb(), id), "GND", "a file that a plugin saves in the middle of its run has settled nets");
+        let reply = ask(&mut s, create(last, -100_000));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert_eq!(net_on(&pcb(&s), last), "VCC", "the nets are held again after the save");
+        s.take_plugin_run();
+        assert_eq!(net_on(&pcb(&s), last), "GND", "the end of the run settles the nets once");
+        assert_eq!(state(&s).0, depth + 1, "the settled nets belong to the run's undo step");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -747,6 +803,10 @@ mod tests {
         let (moved, depth) = (at(&s), s.engine.as_ref().unwrap().undo_depth());
         assert_ne!(moved, start, "the edit");
         let request = request_bytes(&token, "script", &cmd::RevertDocument { document: Some(board_document()) });
+        s.engine.as_mut().unwrap().set_view_only(true).unwrap();
+        client.request(&mut s, request.clone());
+        assert_eq!((at(&s), s.engine.as_ref().unwrap().view_only()), (moved, true), "View only refuses the revert");
+        s.engine.as_mut().unwrap().set_view_only(false).unwrap();
         let reply = client.request(&mut s, request.clone());
         let mut headless = Engine::open(&file).unwrap();
         assert_eq!(reply, ApiServer::for_session(&headless, &token).handle_with(&mut headless, 1, &request), "the reply is the one without the recovery point");

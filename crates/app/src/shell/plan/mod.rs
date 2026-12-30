@@ -107,12 +107,14 @@ fn fit_beside_the_overview(s: &mut State) {
     let centre = tools::board::mirror(s, edges.centre());
     let canvas = &mut s.canvases[BOARD];
     let [across, down] = canvas.viewport();
-    let (width, height) = (edges.width() as f64, edges.height() as f64);
+    let turn = canvas.turn();
+    let [width, height] = turn.span([edges.width() as f64, edges.height() as f64]);
     if width <= 0.0 || height <= 0.0 || across < LEAST_CANVAS[0] || down < LEAST_CANVAS[1] {
         return;
     }
     let scale = ((across - TAKEN[0]) / width).min((down - TAKEN[1]) / height);
-    canvas.jump_to(([f64::from(centre.x) + SHIFT[0] / scale, f64::from(centre.y) - SHIFT[1] / scale], scale));
+    let [right, down] = turn.undo([SHIFT[0] / scale, -SHIFT[1] / scale]);
+    canvas.jump_to(([f64::from(centre.x) + right, f64::from(centre.y) + down], scale));
 }
 
 fn go_to_layer(s: &mut State, name: &str) -> bool {

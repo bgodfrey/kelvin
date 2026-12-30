@@ -69,6 +69,7 @@ fn start(s: &mut State, action: Action) {
         })
     } else {
         if !has_result(s) || stale(s) { return; }
+        if action != Action::Upload && s.refused_view_only("Sketch not saved") { return; }
         let port = if action == Action::Upload {
             if task(s).turn != s.agent_bar.history.active.turns.len() { state(s).confirm = None; return; }
             if cfg!(test) || rune::is_headless() {

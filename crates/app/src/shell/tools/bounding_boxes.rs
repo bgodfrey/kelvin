@@ -14,7 +14,7 @@ use rune::{Color, El, LineCap, Shape, canvas, el, text};
 use crate::theme::{space, text as ty};
 
 use super::super::{SHEET, State, View};
-use super::{board, screen, world};
+use super::{board, screen};
 
 const SELECTED: Color = Color { r: 1.0, g: 0.2, b: 0.2, a: 1.0 };
 const CYAN: Color = Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 };
@@ -80,8 +80,8 @@ fn symbol_boxes(schematic: &Schematic, screen: &Screen, resolver: &TextResolver,
 fn painted_items(s: &State, host: &board::Host<'_>) -> Vec<kelvin_render::pcb::ItemId> {
     let scene = &s.canvases[host.canvas].scene;
     let [width, height] = s.canvases[host.canvas].viewport();
-    let (lo, hi) = (world(s, [0.0, 0.0]), world(s, [width as f32, height as f32]));
-    let (lo, hi) = (V2::new(lo.x.min(hi.x), lo.y.min(hi.y)), V2::new(lo.x.max(hi.x), lo.y.max(hi.y)));
+    let (lo, hi) = super::canvas(s).world_bounds([0.0, 0.0, width, height]);
+    let (lo, hi) = (V2::new(lo[0].round() as i32, lo[1].round() as i32), V2::new(hi[0].round() as i32, hi[1].round() as i32));
     scene.query(lo, hi).into_iter().filter_map(|h| host.pcb.item_of(h)).collect::<BTreeSet<_>>().into_iter().collect()
 }
 

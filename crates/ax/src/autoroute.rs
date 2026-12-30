@@ -29,6 +29,7 @@ spacing, --not-hv NET routes it by the project's own rules. Repeat them for more
 --max-seconds limits the whole command: opening, search, checks, zone refill and save. When the time runs\n\
 out, the routes that passed the checks are kept and saved, the rest is listed as not routed, and the\n\
 exit code is 2. --retry tries checked alternatives within the time limit. Lengths are in millimetres.\n\
+--via-cost replaces the project's own via cost, or the usual one: 30 mm, or 10 mm with track directions.\n\
 Ctrl-C ends the run at once; the board file is written only at the end, so it stays untouched.\n\
 Exit code 2 with --require-complete when a connection stays open, is skipped, or was not tried, or when\n\
 time ran out. Nothing is written then, nor when the checks that do {save: true} runs hold the change (new DRC or ERC\n\

@@ -133,7 +133,12 @@ impl Git {
     pub(crate) fn run_with(&self, args: &[&str], env: &[(&str, &str)], input: &[u8], limit: Option<Duration>) -> Result<String, VcsError> {
         use std::io::{Read, Write};
         let mut command = self.command(args);
-        command.envs(env.iter().copied()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.envs(env.iter().copied());
+        if input.is_empty() && limit.is_none() {
+            let output = command.output().map_err(VcsError::Launch)?;
+            return checked(args, output).map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn().map_err(VcsError::Launch)?;
         let mut stdin = child.stdin.take().expect("standard input is piped");
         let input = input.to_vec();
@@ -204,9 +209,17 @@ pub struct Repo {
 impl Repo {
     pub fn discover(dir: &Path) -> Result<Repo, VcsError> {
         let here = Git::new(dir);
-        let top = here.try_run(&["rev-parse", "--show-toplevel"]).ok_or_else(|| VcsError::NotRepository(dir.to_path_buf()))?;
-        let prefix = here.try_run(&["rev-parse", "--show-prefix"]).unwrap_or_default().trim_end_matches(['\n', '\r']).to_string();
-        let workdir = PathBuf::from(top.trim_end_matches(['\n', '\r']));
+        let output = here.try_run(&["rev-parse", "--show-toplevel", "--show-prefix"]).ok_or_else(|| VcsError::NotRepository(dir.to_path_buf()))?;
+        let mut lines = output.lines();
+        let top = lines.next().unwrap_or_default();
+        let prefix = lines.next().unwrap_or_default();
+        let (workdir, prefix) = if lines.next().is_some() {
+            let top = here.try_run(&["rev-parse", "--show-toplevel"]).ok_or_else(|| VcsError::NotRepository(dir.to_path_buf()))?;
+            let prefix = here.try_run(&["rev-parse", "--show-prefix"]).unwrap_or_default();
+            (PathBuf::from(top.trim_end_matches(['\n', '\r'])), prefix.trim_end_matches(['\n', '\r']).to_string())
+        } else {
+            (PathBuf::from(top), prefix.to_string())
+        };
         Ok(Repo { git: Git::new(&workdir), workdir, prefix })
     }
 

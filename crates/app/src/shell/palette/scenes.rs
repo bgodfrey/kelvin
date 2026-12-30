@@ -129,7 +129,6 @@ pub fn context_footprint(s: &mut State) {
     let footprint = s.board().and_then(|board| board.footprints.iter().find(|f| !f.pads.is_empty()).map(|f| f.uuid));
     select_found(s, footprint);
     super::menu::open(s, [720.0, 120.0]);
-    open_submenu(s, "Position");
 }
 
 fn footprint_editor_pad(s: &mut State) {

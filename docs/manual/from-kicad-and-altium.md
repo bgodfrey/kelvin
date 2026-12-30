@@ -35,7 +35,11 @@ Kelvin's default navigation differs from KiCad's in three ways, all of which **W
 
 ### Settings and libraries
 
-On first run, Kelvin detects existing KiCad installations and offers to import their settings, keys, colors, and libraries. Kelvin only reads your KiCad folders and keeps its own configuration in `~/Library/Preferences/kelvin/10.0` on macOS, `%APPDATA%\kelvin\10.0` on Windows, and `~/.config/kelvin/10.0` on Linux. Open **Preferences > Program > Maintenance** for **Bring in KiCad settings again**, **Remove what was brought over**, **Show the first run screen**, and **Save my setup report**.
+If you open a project, board or schematic before setting up Kelvin, you can continue straight to that file. With no KiCad settings available, press Enter to use the defaults. You can also open another project or locate your KiCad settings folder.
+
+If Kelvin finds KiCad settings, switch each part of the import on or off, then select **Continue**. Review the changes before you apply them. To skip the import, choose **Start fresh**.
+
+Kelvin only reads your KiCad folders and keeps its own configuration in `~/Library/Preferences/kelvin/10.0` on macOS, `%APPDATA%\kelvin\10.0` on Windows, and `~/.config/kelvin/10.0` on Linux. Open **Preferences > Program > Maintenance** for **Bring in KiCad settings again**, **Remove what was brought over**, **Show the first run screen**, and **Save my setup report**. If you reopen setup while editing, **Cancel** takes you back to your drawing. Press Esc to go back one step or close setup from the first step.
 
 Kelvin bundles KiCad's stock symbol libraries, footprint libraries, and project templates. It leaves out the 3D models: install KiCad's models to see exact part shapes, or let the **3D** view fetch what a board needs and draw stand-in bodies for the rest.
 

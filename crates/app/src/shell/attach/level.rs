@@ -129,6 +129,10 @@ impl State {
             "vcs" => kelvin_plugins::operation(&name).is_some_and(|op| op.command),
             _ => !matches!(name.as_str(), "project.templates" | "project.import_board_layers" | "project.tree" | "project.recent" | "project.lock" | "pcm.repositories" | "pcm.packages" | "pcm.installed"),
         };
+        if writes && self.view_only() {
+            let _ = reply.send(Err(kelvin_engine::core::VIEW_ONLY.to_owned()));
+            return;
+        }
         if writes && !reviewed && self.mode_of(session).applies_at_once() {
             return self.propose_file_call(session, tool, args.clone(), reply);
         }

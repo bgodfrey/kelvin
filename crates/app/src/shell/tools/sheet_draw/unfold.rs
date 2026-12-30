@@ -8,6 +8,25 @@ use crate::shell::palette::form::sheet_of;
 use crate::shell::tools::Active;
 use crate::shell::View;
 
+pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
+    use kelvin_engine::sch::items::{Line, LineLayer};
+    let design = s.engine.as_ref()?.design();
+    let doc = design.document(&sheet_of(s).0?).ok()?;
+    let buses: Vec<&Line> = design.screen(doc).items.iter().filter_map(|item| match item {
+        SchItem::Line(line) if line.layer == LineLayer::Bus => Some(line),
+        _ => None,
+    }).collect();
+    let selected = s.shown_selection();
+    let pointer = s.ui.pointer.map(|point| super::world(s, point));
+    let margin = (8.0 * super::super::per_point(s)).round() as i32;
+    let chosen = match (selected.as_slice(), pointer) {
+        ([only], _) if buses.iter().any(|line| line.uuid == *only) => buses.iter().find(|line| line.uuid == *only),
+        (_, Some(at)) => buses.iter().find(|line| kelvin_engine::sch::wires::line_hit_test(line, at, margin)),
+        _ => None,
+    }?;
+    Some((chosen.uuid, pointer.unwrap_or(chosen.start)))
+}
+
 impl super::Draw {
     pub fn unfold_member(&self) -> Option<&str> {
         self.unfold.as_ref().map(|unfold| unfold.member.as_str())

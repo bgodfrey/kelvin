@@ -84,6 +84,7 @@ fn part(s: &State, name: &str) -> Option<String> {
 fn proposed(s: &mut State, calls: Vec<Call>, asked: Vec<Call>) {
     s.set_view(View::Board);
     s.agents.seat(1, "Claude");
+    s.follow_agent(1);
     let (reply, _) = std::sync::mpsc::channel();
     s.propose(1, calls, Some(asked), None, reply.into());
     s.agent_status("edit".into());
@@ -495,7 +496,7 @@ fn tasks(s: &mut State, direction: super::tasks::Direction) {
     tick_until(s, |s| s.agents.ghost.as_ref().is_some_and(|ghost| ghost.drc != Drc::Checking));
     let reply = match s.agents.ghost.as_ref().map(|g| &g.drc) {
         Some(Drc::Delta { new, .. }) if !new.is_empty() => {
-            let collision = new.iter().find_map(|issue| issue.strip_prefix("courtyards_overlap: ")).and_then(|parts| parts.split_once(", "));
+            let collision = new.iter().find(|issue| issue.rule == "courtyards_overlap").and_then(|issue| issue.items.split_once(", "));
             if let Some((left, right)) = collision {
                 format!("No. The space reserved for **{left}** would overlap **{right}**. I’d keep {left} in place and check the other side for the capacitor.")
             } else {

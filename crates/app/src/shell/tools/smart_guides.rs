@@ -14,11 +14,11 @@ use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_F
 use kelvin_engine::pcb::text::Text;
 use rune::{El, LineCap, Shape, canvas, col, row, text};
 
-use super::super::model::length_text;
+use super::super::model::compact_length;
 use super::super::pcb::visible_layers;
 use super::super::{BOARD, State, View};
 use super::box_grid::BoxGrid;
-use super::{board, canvas as view_of, screen, world};
+use super::{board, canvas as view_of, screen};
 use crate::theme::{motion, radius, text as ty};
 
 const REACH_POINTS: f64 = 6.0;
@@ -272,7 +272,8 @@ pub fn solve(s: &State, smart: &Smart, raw: V2, grid: V2, magnet: [bool; 2], alt
     }
     let reach = (wide.min(tall) / 2.0).clamp(SMALLEST_REACH_POINTS, REACH_POINTS);
     let [width, height] = view_of(s).viewport();
-    let window = Extent::new(world(s, [0.0, 0.0]), world(s, [width as f32, height as f32]));
+    let (lo, hi) = view_of(s).world_bounds([0.0, 0.0, width, height]);
+    let window = Extent::new(V2::new(lo[0].floor() as i32, lo[1].floor() as i32), V2::new(hi[0].ceil() as i32, hi[1].ceil() as i32));
     let (targets, obstacles) = near(smart, smart.moving.moved(grid), window, ppn);
     let request = guides::Request { moving: smart.moving, targets: &targets, bodies: &smart.bodies, obstacles: &obstacles, raw, grid, tolerance: (reach / ppn).round() as i32, magnet };
     if !alt || magnet != [true; 2] {
@@ -410,9 +411,14 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     let color = s.theme.c.guide;
     let mut bands = Shape::new();
     let mut strokes: Vec<([f32; 2], [f32; 2])> = Vec::new();
-    let mut ticked = |from: [f32; 2], to: [f32; 2], axis: usize| {
+    let mut ticked = |from: [f32; 2], to: [f32; 2]| {
+        let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+        let length = dx.hypot(dy);
+        if length == 0.0 {
+            return;
+        }
         strokes.push((from, to));
-        let [side_x, side_y] = if axis == 0 { [0.0, TICK] } else { [TICK, 0.0] };
+        let (side_x, side_y) = (-dy / length * TICK, dx / length * TICK);
         for end in [from, to] {
             strokes.push(([end[0] - side_x, end[1] - side_y], [end[0] + side_x, end[1] + side_y]));
         }
@@ -420,20 +426,25 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     let mut labels = Vec::new();
     let mut labelled = [false; 2];
     let mut label = |from: [f32; 2], to: [f32; 2], axis: usize, length: i64, pitch: Option<i64>| {
-        if labelled[axis] || (to[axis] - from[axis]).abs() < SMALLEST_GAP {
+        if labelled[axis] || (to[0] - from[0]).hypot(to[1] - from[1]) < SMALLEST_GAP {
+            return;
+        }
+        let viewport = view_of(s).viewport().map(|v| v as f32);
+        if (0..2).any(|i| from[i].max(to[i]) < 0.0 || from[i].min(to[i]) > viewport[i]) {
             return;
         }
         labelled[axis] = true;
-        let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-        let said = |word: &str, value: i64| format!("{word} {}", tidy(&length_text(value, s.doc.cursor.units)));
+        let middle = [0, 1].map(|i| (from[i].clamp(0.0, viewport[i]) + to[i].clamp(0.0, viewport[i])) / 2.0);
+        let said = |word: &str, value: i64| format!("{word} {}", compact_length(value, s.doc.cursor.units));
         let lines: Vec<String> = std::iter::once(said("Gap", length)).chain(pitch.map(|pitch| said("Pitch", pitch))).collect();
-        labels.push(length_pill(s, format!("guide-gap-{axis}"), middle, axis, lines));
+        let vertical = (to[1] - from[1]).abs() > (to[0] - from[0]).abs();
+        labels.push(length_pill(s, format!("guide-gap-{axis}"), middle, vertical, lines));
     };
     let mut best: [Option<i32>; 2] = [None; 2];
     let decided = |axis: usize| guided.gaps.iter().any(|gap| gap.axis == axis);
     for line in guided.lines.iter().filter(|line| *best[line.axis].get_or_insert(line.at) == line.at && !decided(line.axis)) {
         let [from, to] = line.span.map(|n| screen(s, if line.axis == 0 { V2::new(line.at, n) } else { V2::new(n, line.at) }));
-        ticked(from, to, 1 - line.axis);
+        ticked(from, to);
         if guided.gaps.is_empty() {
             label(from, to, 1 - line.axis, i64::from(line.span[1]) - i64::from(line.span[0]), None);
         }
@@ -446,7 +457,7 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         let corner = |along: i32, across: i32| screen(s, if gap.axis == 0 { V2::new(along, across) } else { V2::new(across, along) });
         let [low, high] = gap.span;
         bands = bands.fill(vec![corner(gap.from, low), corner(gap.to, low), corner(gap.to, high), corner(gap.from, high)], color.alpha(BAND));
-        ticked(from, to, gap.axis);
+        ticked(from, to);
         label(from, to, gap.axis, i64::from(gap.to) - i64::from(gap.from), Some(i64::from(gap.pitch)));
     }
     let casing = s.theme.c.ground;
@@ -459,10 +470,11 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     out
 }
 
-fn length_pill(s: &State, key: String, at: [f32; 2], axis: usize, lines: Vec<String>) -> El {
+fn length_pill(s: &State, key: String, at: [f32; 2], vertical: bool, lines: Vec<String>) -> El {
     let glyphs = lines.iter().map(|line| line.chars().count()).max().unwrap_or(0);
     let rows = lines.len();
     let c = &s.theme.c;
+    let holder = centred_on(s, at, &key, vertical, glyphs, rows);
     let pill = col()
         .key(key)
         .px(crate::theme::step::S1H)
@@ -472,36 +484,30 @@ fn length_pill(s: &State, key: String, at: [f32; 2], axis: usize, lines: Vec<Str
         .transition(motion::at_once())
         .instant_changes()
         .children(lines.into_iter().enumerate().map(|(k, line)| text(line).font(ty::BODY_STRONG.features("'tnum' 1")).color(if k == 0 { c.ink } else { c.ink_muted })));
-    centred_on(s, at, axis, glyphs, rows).child(pill)
+    holder.child(pill)
 }
 
-fn centred_on(s: &State, [x, y]: [f32; 2], axis: usize, glyphs: usize, rows: usize) -> El {
+fn centred_on(s: &State, [x, y]: [f32; 2], key: &str, vertical: bool, glyphs: usize, rows: usize) -> El {
     let [width, height] = view_of(s).viewport();
     let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
-    let [room_x, room_y] = [LABEL_ROOM[0], LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
+    let [room_x, room_y] = [LABEL_ROOM[0].min(width as f32), LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
     let wide = (glyphs as f32 * 7.2 + 16.0).min(room_x);
-    let holder = row().key(format!("guide-gap-room-{axis}")).transition(motion::at_once()).instant_changes();
-    if axis == 0 {
+    let left = |x: f32| x.clamp(0.0, width as f32 - room_x).round();
+    let top = |y: f32| y.clamp(0.0, (floor - room_y).max(0.0)).round();
+    let holder = row().key(format!("{key}-room")).transition(motion::at_once()).instant_changes();
+    if !vertical {
         let below = y + TICK + 4.0;
-        let top = if below + room_y <= floor { below } else { y - TICK - 4.0 - room_y };
-        holder.pin(Some((x - room_x / 2.0).round()), Some(top.max(0.0).round()), None, None).w(room_x).justify_center()
+        let y = if below + room_y <= floor { below } else { y - TICK - 4.0 - room_y };
+        holder.pin(Some(left(x - room_x / 2.0)), Some(top(y)), None, None).w(room_x).justify_center()
     } else {
-        let top = (y - room_y / 2.0).min(floor - room_y).max(0.0).round();
+        let top = top(y - room_y / 2.0);
         let right = x + TICK + 4.0;
         if right + wide <= width as f32 {
-            holder.pin(Some(right.round()), Some(top), None, None).h(room_y).items_center()
+            holder.pin(Some(right.round()), Some(top), None, None).max_w((width as f32 - right).max(0.0)).h(room_y).items_center()
         } else {
-            holder.pin(Some((x - TICK - 4.0 - room_x).round()), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
+            holder.pin(Some(left(x - TICK - 4.0 - room_x)), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
         }
     }
-}
-
-fn tidy(said: &str) -> String {
-    let Some((value, unit)) = said.split_once(' ') else { return said.to_owned() };
-    if !value.contains('.') {
-        return said.to_owned();
-    }
-    format!("{} {unit}", value.trim_end_matches('0').trim_end_matches('.'))
 }
 
 fn gap_ends(s: &State, gap: &Gap) -> ([f32; 2], [f32; 2]) {

@@ -14,6 +14,7 @@ use rune::{Cursor, El, LineCap, Shape, canvas, col, el, row, spacer, text};
 use serde_json::{Value, json};
 
 use super::autoroute_card;
+use super::autoroute_keep::Marking;
 use super::autoroute_panel::{Pairs, connections_word, length_mm, mm_trim, mm_two, routes_word, seconds_text};
 use super::super::State;
 use super::super::View;
@@ -33,7 +34,7 @@ pub(super) struct AutorouteReview {
     pub(super) hover: Option<String>,
     finish_at: Option<V2>,
     pub(super) area: Option<Box2I>,
-    pub(super) drawing: bool,
+    pub(super) drawing: Marking,
 }
 
 impl AutorouteReview {
@@ -59,7 +60,7 @@ pub(super) fn store(s: &mut State, done: Autorouted, pairs: Pairs) {
         hover: None,
         finish_at: None,
         area: None,
-        drawing: false,
+        drawing: Marking::Idle,
     });
     crate::shell::dock::open_tab(s, crate::shell::dock::BottomTab::Autoroute, crate::shell::dock::Via::Key);
 }
@@ -628,7 +629,8 @@ pub(super) fn overlay(s: &State) -> Vec<El> {
             }
         }
     }
-    if let Some(area) = review.area {
+    let live = review.drawing.preview();
+    if let Some(area) = live.or(review.area) {
         let corners = [
             V2::new(area.left(), area.top()),
             V2::new(area.right(), area.top()),
@@ -641,7 +643,7 @@ pub(super) fn overlay(s: &State) -> Vec<El> {
                 to_screen(s, corners[(i + 1) % 4]),
                 2.0,
                 LineCap::Round,
-                c.ink,
+                if live.is_some() { c.accent } else { c.ink },
             );
         }
     }

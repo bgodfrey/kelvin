@@ -38,6 +38,10 @@ impl Scene {
         self.hits(at, slop, &|_| true, false, false).into_iter().map(|(handle, distance, _)| (handle, distance)).collect()
     }
 
+    pub(crate) fn is_backdrop(&self, handle: Handle) -> bool {
+        self.slots.get(handle.index()).is_some_and(|slot| self.layers[slot.layer().index()].backdrop)
+    }
+
     pub fn handle_shown(&self, handle: Handle) -> bool {
         self.slots.get(handle.0 as usize).is_some_and(|slot| self.layers[slot.layer().index()].style.visible)
     }

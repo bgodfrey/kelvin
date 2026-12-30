@@ -1002,7 +1002,7 @@ pub struct Coverage {
     pub area: Option<f64>,
 }
 
-fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
+pub(super) fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
     Some(match item {
         ItemId::Footprint(f) => Candidate::Item(BoardRef::Footprint(board.footprints.get(f as usize)?)),
         ItemId::Pad { footprint, pad } => {

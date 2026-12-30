@@ -727,6 +727,10 @@ impl State {
     }
 
     pub fn propose(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Answer) {
+        self.offer_proposal(session, calls, asked, named, reply, self.auto_review(session));
+    }
+
+    fn offer_proposal(&mut self, session: u64, calls: Vec<Call>, asked: Option<Vec<Call>>, named: Option<Out>, reply: Answer, may_apply: bool) {
         if self.agents.pending.is_some() || self.agents.proposing.is_some() {
             let _ = reply.send(Err("another proposal waits for review".into()));
             return;
@@ -741,7 +745,7 @@ impl State {
             let _ = reply.send(Err(outside::said(&failure, named)));
             return;
         }
-        if self.auto_review(session) && in_memory_only(&calls) {
+        if may_apply && in_memory_only(&calls) {
             return self.apply_agent_now(session, calls, named, reply);
         }
         let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
@@ -763,7 +767,11 @@ impl State {
             return true;
         };
         if self.engine.as_ref().is_none_or(|engine| engine.revision() != revision) {
-            self.propose(session, calls, asked, named, reply);
+            if self.engine.is_some() {
+                self.offer_proposal(session, calls, asked, named, reply, false);
+            } else {
+                let _ = reply.send(Err("The design closed before the preview finished.".into()));
+            }
             return true;
         }
         self.proposed(session, calls, asked, named, reply, preview);
@@ -817,15 +825,17 @@ impl State {
         self.agents.ghost_for = None;
         self.agents.sheet_ghost = SheetGhost::default();
         self.agents.pending = Some(Pending { project: self.project_key(), session, author, revision, change: Change::Calls(calls), asked, changed, bounds: None, was: None, named, reply: Some(reply) });
-        self.start_ghost(sheet.is_none());
-        if sheet.is_some() {
+        super::agentbar::reset_review(self);
+        let follow = self.followed_agent() == Some(session) || self.reviewing_sample();
+        self.start_ghost(sheet.is_none() && follow);
+        if follow && sheet.is_some() {
             self.set_view(View::Schematic);
         }
         match sheet {
-            Some(k) if self.sheets.as_ref().is_some_and(|s| s.current != k) => self.go_to_sheet(k),
+            Some(k) if follow && self.sheets.as_ref().is_some_and(|s| s.current != k) => self.go_to_sheet(k),
             _ => self.rebuild_sheet(),
         }
-        if self.ui.view == View::Schematic {
+        if follow && self.ui.view == View::Schematic {
             self.frame_sheet_ghost();
         }
     }
@@ -855,7 +865,8 @@ impl State {
             (fresh, _) if job.frame => fresh.filter(|ghost| !ghost.is_empty() || ghost.stale.is_some()),
             (fresh, _) => fresh,
         };
-        if let (true, Some(area)) = (job.frame, self.agents.ghost.as_ref().and_then(|ghost| ghost.bounds())) {
+        let follow = self.agents.pending.as_ref().is_some_and(|pending| self.followed_agent() == Some(pending.session)) || self.reviewing_sample();
+        if let (true, Some(area)) = (job.frame && follow, self.agents.ghost.as_ref().and_then(|ghost| ghost.bounds())) {
             if self.ui.view != View::Board {
                 self.set_view(View::Board);
             }
@@ -886,6 +897,9 @@ impl State {
 
     pub fn settle_proposal(&mut self, accept: bool) {
         self.settle_ended();
+        if accept && self.agents.pending.is_some() && self.refused_view_only("Not applied") {
+            return;
+        }
         if accept && let Some(session) = self.agents.pending.as_ref().map(|pending| pending.session)
             && !super::bots::accept::before_accept(self, session) {
             return self.settle_proposal(false);
@@ -932,7 +946,7 @@ impl State {
         engine.set_agent_run(Some(session * 2));
         if engine.revision() != revision {
             self.say(Kind::Info, "The design changed", "The proposal now shows what it does to the current design. Review it again.");
-            return self.propose(session, calls, Some(asked), named, reply);
+            return self.offer_proposal(session, calls, Some(asked), named, reply, false);
         }
         let agent = Author::Agent { name: author.clone() };
         let board = match outside::apply_for_agent(engine, calls, agent, named) {

@@ -537,6 +537,9 @@ impl State {
     }
 
     pub fn library_tables_ok(&mut self) {
+        if self.refused_view_only("Library tables not saved") {
+            return;
+        }
         if let Some(tables) = self.library_tables.as_mut() {
             options::flush(tables);
         }
@@ -562,6 +565,9 @@ impl State {
         if !failed.is_empty() {
             self.library_tables = Some(tables);
             panel(self).status = Some(format!("Error saving library table: {}", failed.join("; ")));
+        } else if let Some(engine) = &mut self.engine {
+            engine.refresh_library_tables();
+            crate::shell::chooser::tables_changed(self);
         }
     }
 }

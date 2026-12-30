@@ -48,7 +48,7 @@ impl Camera {
     }
 
     fn view(&self) -> kelvin_render::Camera {
-        kelvin_render::Camera { center: self.center, pixels_per_nm: self.pixels_per_iu }
+        kelvin_render::Camera { center: self.center, pixels_per_nm: self.pixels_per_iu, rotation_deg: 0.0 }
     }
 
     pub fn of(engine: &Engine) -> Option<Camera> {

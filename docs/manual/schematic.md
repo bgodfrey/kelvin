@@ -31,6 +31,10 @@ While drawing a wire or bus, press `Backspace` to remove the last segment, press
 
 ## Edit
 
+Select several symbols and choose **Edit values** to edit them in reference order, for example R1, R2, R10. `Tab` saves and advances. `Shift+Tab` saves and goes back. You can also click a reference in the list. `Tab` on the last value finishes. `Esc` cancels just the current entry.
+
+When naming a label, type a prefix to see existing names. Use the arrow keys to highlight a name and `Enter` to put it in the field. Press `Enter` again to place it. With no suggestion highlighted, `Enter` uses exactly what you typed.
+
 - **Move and orient items:** Press `M` to move the selection, or `G` to drag while keeping connections. Press `R` to rotate counterclockwise and `Shift+R` to rotate clockwise. Press `X` to mirror horizontally, `Y` to mirror vertically, and `Alt+S` to swap two symbols. Wires follow a symbol you move.
 - **Edit a reference, value or footprint:** press `U`, `V` or `F`, or double-click the text. A small box opens on the drawing. `Enter` saves, `Escape` takes it back, `Tab` saves and moves to the next of the three. **All properties** (`Cmd+Enter`, `Ctrl+Enter` outside macOS) opens the full window, and **Choose…** picks a footprint.
 - **Name a label:** place a net, global or hierarchical label, type its name in the box and press `Enter`. It uses your last shape and style; **All properties** changes them.

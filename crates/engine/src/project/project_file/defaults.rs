@@ -126,7 +126,8 @@ fn board_defaults() -> Value {
 
 fn board_severities() -> Value {
     let settings = BoardDesignSettings::load(None, &Board::default());
-    let rows = DrcCode::with_severities().iter().map(|&code| {
+    let kicad_10 = DrcCode::with_severities().iter().copied().filter(|code| !matches!(code, DrcCode::NetChainReturnPath | DrcCode::NetChainStubLength));
+    let rows = kicad_10.map(|code| {
         let name = match settings.severity(code) {
             crate::libeval::drc_rule::Severity::Ignore => "ignore",
             crate::libeval::drc_rule::Severity::Warning => "warning",

@@ -12,9 +12,9 @@ struct View {
     also: vec4<f32>,
     visible_layers: vec4<u32>,
     elements: u32,
+    turn_cos: f32,
+    turn_sin: f32,
     pad0: u32,
-    pad1: u32,
-    pad2: u32,
 };
 
 struct VisPred {
@@ -202,8 +202,38 @@ fn line_offset(a: vec2<i32>, d: vec2<i32>, len: f32, far: bool) -> f32 {
     return cross2(vec2<f32>(d), rel(a)) / len;
 }
 
+fn is_turned() -> bool {
+    return view.turn_sin != 0.0 || view.turn_cos != 1.0;
+}
+
+fn turned(q: vec2<f32>) -> vec2<f32> {
+    if !is_turned() {
+        return q;
+    }
+    return vec2<f32>(view.turn_cos * q.x - view.turn_sin * q.y, view.turn_sin * q.x + view.turn_cos * q.y);
+}
+
+fn unturned(q: vec2<f32>) -> vec2<f32> {
+    if !is_turned() {
+        return q;
+    }
+    return vec2<f32>(view.turn_cos * q.x + view.turn_sin * q.y, view.turn_cos * q.y - view.turn_sin * q.x);
+}
+
+fn unturned_box(box: vec4<f32>) -> vec4<f32> {
+    if !is_turned() {
+        return box;
+    }
+    let half = (box.zw - box.xy) * 0.5;
+    let centre = unturned((box.xy + box.zw) * 0.5);
+    let c = abs(view.turn_cos);
+    let s = abs(view.turn_sin);
+    let span = vec2<f32>(c * half.x + s * half.y, s * half.x + c * half.y);
+    return vec4<f32>(centre - span, centre + span);
+}
+
 fn clip_of(q: vec2<f32>) -> vec4<f32> {
-    let p = (q + view.anchor) / view.size;
+    let p = (turned(q) + view.anchor) / view.size;
     return vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
 }
 
@@ -268,12 +298,16 @@ fn tint_of(shape: u32) -> u32 {
     return 2u * tint + select(0u, 1u, tint != 0u && base_tone(shape).x == view.dim);
 }
 
+fn board_box(clip: vec4<f32>) -> vec4<f32> {
+    return unturned_box(vec4<f32>(clip.xy - view.anchor - vec2<f32>(2.0), clip.zw - view.anchor + vec2<f32>(2.0)));
+}
+
 fn screen_lo() -> vec2<f32> {
-    return view.clip.xy - view.anchor - vec2<f32>(2.0);
+    return board_box(view.clip).xy;
 }
 
 fn screen_hi() -> vec2<f32> {
-    return view.clip.zw - view.anchor + vec2<f32>(2.0);
+    return board_box(view.clip).zw;
 }
 
 fn box_corner(lo: vec2<f32>, hi: vec2<f32>, corner: vec2<f32>) -> vec4<f32> {
@@ -495,7 +529,8 @@ fn off_screen(p: Prim, kind: u32) -> bool {
 }
 
 fn outside(lo: vec2<f32>, hi: vec2<f32>, clip: vec4<f32>) -> bool {
-    return any(hi < clip.xy - view.anchor - vec2<f32>(2.0)) || any(lo > clip.zw - view.anchor + vec2<f32>(2.0));
+    let seen = board_box(clip);
+    return any(hi < seen.xy) || any(lo > seen.zw);
 }
 
 fn tri_off_screen(t: Tri) -> bool {
@@ -630,7 +665,7 @@ fn lean_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
 }
 
 fn lean_cover(i: LeanOut) -> f32 {
-    let d = i.pos.xy - view.anchor;
+    let d = unturned(i.pos.xy - view.anchor);
     let dir = i.a.xy;
     let n = vec2<f32>(-dir.y, dir.x);
     let v = dot(d, dir);
@@ -733,7 +768,7 @@ fn cross_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
 }
 
 fn prim_cover(i: PrimOut) -> f32 {
-    let d = i.pos.xy - view.anchor;
+    let d = unturned(i.pos.xy - view.anchor);
     var c = 0.0;
     switch i.kind & 255u {
         case 1u, 2u: { c = segment_coverage(i, d); }
@@ -853,7 +888,7 @@ fn edge_coverage(e: vec4<f32>, d: vec2<f32>) -> f32 {
 }
 
 fn tri_cover(i: TriOut) -> f32 {
-    let d = i.pos.xy - view.anchor;
+    let d = unturned(i.pos.xy - view.anchor);
     var c = 1.0;
     if (i.edges & 1u) != 0u {
         c = min(c, edge_coverage(i.e0, d));

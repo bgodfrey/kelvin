@@ -58,16 +58,15 @@ impl Habits {
         habits
     }
 
+    pub(crate) fn write_to(&self, settings: &mut Value) {
+        let section = crate::kelvin_json::section_mut(settings, "habits");
+        section["two_finger_pans"] = json!(self.two_finger_pans);
+        section["smooth_motion"] = json!(self.smooth_motion);
+        section["steady_zoom"] = json!(self.steady_zoom);
+    }
+
     pub fn save(&self, dir: &Path) {
-        if let Err(error) = crate::kelvin_json::update(dir, |settings| {
-            let section = &mut settings["habits"];
-            if !section.is_object() {
-                *section = json!({});
-            }
-            section["two_finger_pans"] = json!(self.two_finger_pans);
-            section["smooth_motion"] = json!(self.smooth_motion);
-            section["steady_zoom"] = json!(self.steady_zoom);
-        }) {
+        if let Err(error) = crate::kelvin_json::update(dir, |settings| self.write_to(settings)) {
             eprintln!("kelvin: navigation settings could not be saved: {error}");
         }
     }

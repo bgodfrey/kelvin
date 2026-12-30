@@ -26,11 +26,12 @@ pub struct VcsCommandDef {
 pub struct VcsProject {
     pub dir: PathBuf,
     pub name: String,
+    pub view_only: bool,
 }
 
 impl VcsProject {
     pub fn of(engine: &Engine) -> VcsProject {
-        VcsProject { dir: engine.design().dir.clone(), name: engine.project.as_ref().map_or_else(String::new, |project| project.name.clone()) }
+        VcsProject { dir: engine.design().dir.clone(), name: engine.project.as_ref().map_or_else(String::new, |project| project.name.clone()), view_only: engine.view_only() }
     }
 }
 
@@ -752,6 +753,9 @@ pub fn vcs_command(engine: Option<&Engine>, name: &str, args: &Value) -> Result<
 
 pub fn vcs_call(project: Option<&VcsProject>, name: &str, args: &Value) -> Result<Value, CommandError> {
     if let Some(def) = find_vcs_command(name) {
+        if project.is_some_and(|project| project.view_only) {
+            return Err(CommandError::Refused(super::VIEW_ONLY.to_string()));
+        }
         return (def.run)(project, &Args::parse(def.args, args)?);
     }
     let def = VCS_QUERIES.iter().find(|def| def.name == name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;

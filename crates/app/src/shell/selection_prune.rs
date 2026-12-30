@@ -12,7 +12,7 @@ impl State {
         self.drop_deleted(&mut ids);
         let shown = self.doc.selection.take();
         self.set_selection(ids);
-        if self.board_awaits_rebuild() && !self.selected.is_empty() {
+        if self.board_awaits_rebuild() && !self.selected.is_empty() && self.doc.selection.is_none() {
             self.doc.selection = shown;
         }
     }

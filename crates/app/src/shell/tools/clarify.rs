@@ -159,7 +159,7 @@ fn entry(s: &State, choice: Choice, label: String, cap: Option<String>) -> El {
 pub fn view(s: &State, menu: &Menu) -> El {
     let c = &s.theme.c;
     let count = menu.count();
-    let items = col().children(menu.picked.kept.iter().take(count).enumerate().map(|(k, cand)| entry(s, Choice::Item(k), cand.label.clone(), (k < 9).then(|| (k + 1).to_string()))));
+    let items = col().children(menu.picked.kept.iter().take(count).enumerate().map(|(k, cand)| entry(s, Choice::Item(k), super::hover::track_label(s, cand.id).unwrap_or_else(|| cand.label.clone()), (k < 9).then(|| (k + 1).to_string()))));
     let items = if count as f32 > VISIBLE_ROWS { crate::shell::chrome::scrolled(items.max_h(space::ROW_H * VISIBLE_ROWS)) } else { items };
     let rows = (count as f32).min(VISIBLE_ROWS) + 1.0 + f32::from(!menu.picked.more.is_empty());
     let height = rows * space::ROW_H + 9.0 + 8.0;
@@ -174,7 +174,7 @@ pub fn view(s: &State, menu: &Menu) -> El {
         .w(MENU_W)
         .padding(4.0)
         .role("menu")
-        .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+        .transition(motion::at_once())
         .child(items)
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .child(entry(s, Choice::All, "Select All".into(), Some("A".into())))

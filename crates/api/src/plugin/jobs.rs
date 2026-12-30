@@ -101,8 +101,28 @@ impl Shared {
         self.busy.retain(|identifier| queued.contains(identifier.as_str()) || self.running_pids.contains_key(identifier.as_str()));
     }
 
-    pub(super) fn process_plugin_dependencies(&mut self, plugins: &BTreeMap<String, ApiPlugin>) {
+    fn index_python_plugins(&mut self, plugins: &BTreeMap<String, ApiPlugin>) {
         self.python_plugins = plugins.values().filter(|plugin| plugin.runtime == PluginRuntimeType::Python).map(|plugin| (plugin.identifier.clone(), plugin.base_path().to_path_buf())).collect();
+    }
+
+    pub(super) fn restore_ready_plugins(&mut self, plugins: &BTreeMap<String, ApiPlugin>) {
+        self.index_python_plugins(plugins);
+        for (id, plugin) in plugins {
+            if plugin.runtime == PluginRuntimeType::Python {
+                let log = super::setup_log_path(&self.environments, id);
+                let Some(environment) = python::python_environment(&self.environments, id) else { continue };
+                if !matches!(super::setup::read_log(&log), Some(Ok(()))) || !self.usable(&environment) { continue; }
+            }
+            self.ready.insert(id.clone());
+        }
+    }
+
+    fn usable(&self, environment: &Path) -> bool {
+        environment.join("pyvenv.cfg").is_file() && python::is_venv_usable(environment) && !python::is_venv_stale(environment, &self.interpreter.to_string_lossy())
+    }
+
+    pub(super) fn process_plugin_dependencies(&mut self, plugins: &BTreeMap<String, ApiPlugin>) {
+        self.index_python_plugins(plugins);
         for (identifier, plugin) in plugins {
             if self.busy.contains(identifier) {
                 continue;
@@ -112,10 +132,11 @@ impl Shared {
                 continue;
             }
             let plugin_path = plugin.base_path().to_path_buf();
+            let _ = fs::remove_file(super::setup_log_path(&self.environments, identifier));
             let Some(environment) = python::python_environment(&self.environments, identifier) else { continue };
             if self.offline {
                 self.refuse(identifier);
-                if environment.join("pyvenv.cfg").is_file() && python::is_venv_usable(&environment) && !python::is_venv_stale(&environment, &self.interpreter.to_string_lossy()) {
+                if self.usable(&environment) {
                     self.ready.insert(identifier.clone());
                 } else {
                     self.report_offline(identifier);
@@ -205,11 +226,19 @@ impl Shared {
         kelvin_engine::offline::record_refusal(&format!("pip {identifier}"));
     }
 
+    fn log(&mut self, identifier: &str, text: &str) {
+        if let Err(error) = fs::create_dir_all(&self.environments).and_then(|()| fs::write(super::setup_log_path(&self.environments, identifier), text)) {
+            self.messages.push(format!("Plugin '{identifier}': its setup log could not be saved: {error}"));
+        }
+    }
+
     fn report_offline(&mut self, identifier: &str) {
+        self.log(identifier, &format!("failed\nThe Python environment is not made, {}", kelvin_engine::offline::REFUSAL));
         self.messages.push(format!("Plugin '{identifier}': its Python environment is not made, {}", kelvin_engine::offline::REFUSAL));
     }
 
     fn report(&mut self, job: &Job, message: &str) {
+        self.log(&job.identifier, &format!("failed\n{message}"));
         self.messages.push(format!("Plugin '{}': {message}", job.identifier));
     }
 
@@ -266,6 +295,7 @@ impl Shared {
             JobType::SetupEnv => self.jobs.push_back(Job { kind: JobType::InstallRequirements, ..job.clone() }),
             JobType::InstallRequirements => {
                 self.ready.insert(job.identifier.clone());
+                self.log(&job.identifier, "ok\n");
                 self.busy.remove(&job.identifier);
             }
         }

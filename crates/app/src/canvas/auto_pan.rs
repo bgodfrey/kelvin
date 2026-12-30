@@ -51,10 +51,8 @@ impl Canvas {
         let seconds = self.auto_panned_at.map_or(0.0, |last| (clock - last).clamp(0.0, MAX_STEP_SECONDS));
         self.auto_panned_at = Some(clock);
         self.flight = None;
-        self.center = [
-            self.center[0] + self.mirror_x() * self.auto_pan[0] * seconds / self.points_per_nm,
-            self.center[1] + self.auto_pan[1] * seconds / self.points_per_nm,
-        ];
+        let [x, y] = self.offset_to_world([self.auto_pan[0] * seconds, self.auto_pan[1] * seconds]);
+        self.center = [self.center[0] + x, self.center[1] + y];
         true
     }
 }

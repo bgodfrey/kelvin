@@ -2,7 +2,7 @@ name: Kelvin board diff
 description: Draw what a pull request changes on KiCad boards and schematics, and keep one comment with the pictures up to date.
 inputs:
   version:
-    description: Kelvin release to use, such as 0.3.1. "latest" takes the newest release.
+    description: Kelvin release to use, such as 0.3.2. "latest" takes the newest release.
     default: latest
   token:
     description: Token for the comment and the picture branch.

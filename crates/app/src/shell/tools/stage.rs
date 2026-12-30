@@ -1,5 +1,10 @@
 use super::*;
 
+pub fn via_scene(s: &mut State) {
+    route_scene(s, "head");
+    via_card::open(s, "through");
+}
+
 pub fn sheet_scene_at(s: &mut State, [at_x, at_y]: [f64; 2], points_per_mm: f64) {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;

@@ -68,8 +68,17 @@ pub(super) fn gerber_rows(s: &State) -> Vec<Row> {
     vec![Row::Submenu { title: "Highlight", rows: sub }, Row::Separator, Row::Submenu { title: "Zoom", rows: zoom_rows(s) }, Row::Separator, Row::Submenu { title: "Grid", rows: grid_rows(s) }]
 }
 
+const GAP: f32 = 6.0;
+
+pub(super) fn popup_room([left, top, right, bottom]: [f32; 4], width: f32, window: [f32; 2]) -> f32 {
+    if left.max(window[0] - right) >= width + space::EDGE + GAP {
+        window[1] - 2.0 * space::EDGE
+    } else {
+        top.max(window[1] - bottom) - space::EDGE - GAP
+    }
+}
+
 pub(crate) fn place_popup(anchor: [f32; 4], size: [f32; 2], avoid: Option<[f32; 4]>, window: [f32; 2]) -> [f32; 2] {
-    const GAP: f32 = 6.0;
     let edge = space::EDGE;
     let max_x = (window[0] - size[0] - edge).max(edge);
     let max_y = (window[1] - size[1] - edge).max(edge);
@@ -99,8 +108,17 @@ pub(crate) fn place_popup(anchor: [f32; 4], size: [f32; 2], avoid: Option<[f32; 
         let y = anchor[1].clamp(edge, max_y);
         let right = avoid[2] + GAP;
         let left = avoid[0] - GAP - size[0];
-        let x = if right + size[0] <= window[0] - edge { right } else if left >= edge { left } else { at[0] };
-        at = [x.clamp(edge, max_x), y];
+        let below = avoid[3] + GAP;
+        let above = avoid[1] - GAP - size[1];
+        if right <= max_x {
+            at = [right.max(edge), y];
+        } else if left >= edge {
+            at = [left.min(max_x), y];
+        } else if below <= max_y {
+            at[1] = below.max(edge);
+        } else if above >= edge {
+            at[1] = above.min(max_y);
+        }
     }
     at
 }

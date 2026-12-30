@@ -80,7 +80,7 @@ const SEPARATOR: f32 = 9.0;
 const SLOT: f32 = space::STRIP_GAP;
 const PADDING: f32 = 2.0 * step::S1;
 const CORNER_W: f32 = 120.0;
-const GROUPED_W: f32 = 32.0;
+const COMPACT_W: f32 = 80.0;
 const CORNER_GAP: f32 = 8.0;
 const MIN_PALETTE_W: f32 = 340.0;
 const WIDE_PALETTE_W: f32 = 480.0;
@@ -228,7 +228,42 @@ fn action_tool(s: &State, spec: &Palette, action: Action, size: f32) -> El {
         .on_press(move |s: &mut State| s.run(action))
 }
 
+fn inspection(s: &State, spec: &Palette, extras: Extras, room: f32) -> El {
+    let c = &s.theme.c;
+    let size = toolbar_button(s).max(space::ICON_BUTTON);
+    let board = matches!(s.ui.view, View::Board | View::Footprint);
+    let find = s.ui.view != View::Footprint;
+    let fixed = PADDING + 2.0 * SEPARATOR + (2.0 + if extras.agent.is_some() { 1.0 } else { 0.0 }) * (size + SLOT);
+    let label = fixed + if board && find { 172.0 } else { 96.0 } <= room;
+    let button = |action, key: &str, name: &'static str, glyph, width| {
+        let active = spec.running == Some(action);
+        let key = format!("{}-{key}", spec.prefix);
+        let button = if label && width > 0.0 {
+            labeled_tool_button(c, key, glyph, name, width, active)
+        } else {
+            tool_button(c, key, glyph, size, active)
+        };
+        button.label(name).help(name).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action))
+    };
+    let mut items = vec![extras.select, separator(s, format!("{}-gap-select", spec.key))];
+    if find {
+        items.push(button(Action::Find, "find", "Find", &rune_kit::glyphs::SEARCH, 68.0));
+    }
+    if board {
+        items.push(button(Action::Measure, "measure", "Measure", &icons::RULER, 96.0));
+    }
+    items.push(button(Action::ZoomFit, "fit", "Zoom to fit", &icons::ZOOM_FIT, 0.0));
+    if let Some(agent) = extras.agent {
+        items.push(separator(s, format!("{}-gap-agent", spec.key)));
+        items.push(agent);
+    }
+    pill(c).key(spec.key).px(step::S1).gap(SLOT).children(items)
+}
+
 pub(super) fn palette(s: &State, spec: &Palette, extras: Extras, entries: Vec<Entry>, room: f32) -> El {
+    if s.view_only() {
+        return inspection(s, spec, extras, room);
+    }
     let c = &s.theme.c;
     let size = toolbar_button(s).max(space::ICON_BUTTON);
     let agent_w = if extras.agent.is_some() { SEPARATOR + size + SLOT } else { 0.0 };
@@ -293,10 +328,13 @@ pub(super) fn bottom_row(s: &State, frame: &frame::Frame, key: &'static str, str
     frame.pin_in_focus(s, stack, None, Some(0.0), Some(frame::PALETTE_BOTTOM), Some(0.0))
 }
 
-pub(super) struct Corners {
-    pub grouped: bool,
-    pub cursor: bool,
-    pub reserve: f32,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Corners {
+    Menu,
+    Stacked,
+    Compact,
+    Full,
+    Cursor,
 }
 
 fn cursor_w(s: &State) -> f32 {
@@ -306,15 +344,15 @@ fn cursor_w(s: &State) -> f32 {
 pub(super) fn corners_for(s: &State, focus_w: f32) -> Corners {
     let beside = |reserve: f32| focus_w - 2.0 * (space::EDGE + reserve + CORNER_GAP);
     if super::agentbar::occupies_palette(s) && beside(CORNER_W) < super::agentbar::WIDTH {
-        return Corners { grouped: true, cursor: false, reserve: GROUPED_W };
-    }
-    let with_cursor = CORNER_W + CORNER_GAP + cursor_w(s);
-    if beside(with_cursor) >= WIDE_PALETTE_W {
-        Corners { grouped: false, cursor: true, reserve: with_cursor }
+        Corners::Menu
+    } else if beside(CORNER_W + CORNER_GAP + cursor_w(s)) >= WIDE_PALETTE_W {
+        Corners::Cursor
     } else if beside(CORNER_W) >= MIN_PALETTE_W {
-        Corners { grouped: false, cursor: false, reserve: CORNER_W }
+        Corners::Full
+    } else if beside(COMPACT_W) >= 240.0 {
+        Corners::Compact
     } else {
-        Corners { grouped: true, cursor: false, reserve: GROUPED_W }
+        Corners::Stacked
     }
 }
 
@@ -324,5 +362,16 @@ pub(super) fn corners_shown(s: &State, frame: &frame::Frame) -> bool {
 
 pub(super) fn palette_room(s: &State, frame: &frame::Frame) -> f32 {
     let focus_w = frame.focus_rect(s)[2];
-    if corners_shown(s, frame) { (focus_w - 2.0 * (space::EDGE + corners_for(s, focus_w).reserve + CORNER_GAP)).max(0.0) } else { (focus_w - 2.0 * space::EDGE).max(0.0) }
+    let reserve = if corners_shown(s, frame) {
+        match corners_for(s, focus_w) {
+            Corners::Menu => 32.0 + CORNER_GAP,
+            Corners::Stacked => 0.0,
+            Corners::Compact => COMPACT_W + CORNER_GAP,
+            Corners::Full => CORNER_W + CORNER_GAP,
+            Corners::Cursor => CORNER_W + cursor_w(s) + 2.0 * CORNER_GAP,
+        }
+    } else {
+        0.0
+    };
+    (focus_w - 2.0 * (space::EDGE + reserve)).max(0.0)
 }

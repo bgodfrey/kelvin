@@ -229,12 +229,12 @@ pub(super) fn adopt(plan: &Plan, base: &Board, current: &Routed, found: &Found) 
     let (vias, length) = added_copper(base, &found.changes);
     out.output["vias"] = json!(vias);
     out.output["length_nm"] = json!(length);
-    out.output["routed"] = json!(current.output["routed"].as_u64().unwrap_or(0) + found.gain as u64);
     let mut after = base.clone();
     apply_to_board(&mut after, &found.changes);
     let joins = Joins::new(&after);
     let done = made(&after, &out.open.retriable, &joins);
     let closed: Vec<Want> = out.open.retriable.iter().zip(&done).filter(|(_, done)| **done).map(|(want, _)| *want).collect();
+    out.output["routed"] = json!(current.output["routed"].as_u64().unwrap_or(0) + closed.len() as u64);
     out.open.retriable.retain(|want| !closed.iter().any(|done| (done.from, done.to) == (want.from, want.to)));
     if let Some(rows) = out.output["failed"].as_array_mut() {
         rows.retain(|row| !closed.iter().any(|want| row["at"] == json!([want.from.x, want.from.y]) && row["to"] == json!([want.to.x, want.to.y])));

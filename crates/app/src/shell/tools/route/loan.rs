@@ -237,17 +237,17 @@ pub(super) fn fix_lent(s: &mut State, point: [f32; 2], mods: Mods, clicks: u32) 
     let Some(loan) = engine.lend_route_tool() else { return false };
     let generation = engine.route_generation();
     let cursor = snapped(s, point, mods).expect("the route was checked above");
-    let at = at(s, cursor);
+    let pointer = super::pointer_args(s, cursor, point, mods);
     let closing = if route(s).is_some_and(|r| r.dragging) {
-        ("route.drag_fix", drag_fix_args(at.clone(), mods))
+        ("route.drag_fix", drag_fix_args(at(s, cursor), mods))
     } else if clicks >= 2 {
         ("route.finish", json!({}))
     } else {
-        ("route.fix", json!({ "at": at }))
+        ("route.fix", pointer.clone())
     };
     let name = closing.0;
     let now = s.ui.now;
-    send(s, waker, (loan, vec![("route.move", super::move_args(at.clone(), mods)), closing]));
+    send(s, waker, (loan, vec![("route.move", super::move_args(pointer, mods)), closing]));
     if let Some(r) = route(s) {
         r.pending = None;
         r.sent_at = now;

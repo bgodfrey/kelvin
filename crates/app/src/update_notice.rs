@@ -61,12 +61,15 @@ pub fn section(dir: &Path, name: &str) -> serde_json::Map<String, Value> {
 }
 
 pub fn remember_in(dir: &Path, name: &str, key: &str, value: Value) {
-    let section = name.to_owned();
-    let key = key.to_owned();
+    remember_many(dir, name, [(key, value)]);
+}
+
+pub fn remember_many<'a>(dir: &Path, name: &str, values: impl IntoIterator<Item = (&'a str, Value)>) {
     if let Err(error) = crate::kelvin_json::update(dir, |settings| {
-        let mut held = settings.get(&section).and_then(Value::as_object).cloned().unwrap_or_default();
-        held.insert(key, value);
-        settings[&section] = Value::Object(held);
+        let section = crate::kelvin_json::section_mut(settings, name);
+        for (key, value) in values {
+            section[key] = value;
+        }
     }) {
         eprintln!("kelvin: the {name} setting could not be saved to {FILE}: {error}");
     }

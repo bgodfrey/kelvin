@@ -277,7 +277,7 @@ fn strip(s: &State, room: f32) -> Option<El> {
         .on_press(|s: &mut State| tools::selection_tool(s));
     let editor = if footprint { ToolbarEditor::Footprint } else { ToolbarEditor::Board };
     let entries = if footprint || s.ui.toolbars.customized(editor) { view_strip::flat_entries(s, editor) } else { curated() };
-    let plugins: Vec<(usize, String, El)> = if footprint {
+    let plugins: Vec<(usize, String, El)> = if footprint || s.view_only() {
         Vec::new()
     } else {
         super::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins)

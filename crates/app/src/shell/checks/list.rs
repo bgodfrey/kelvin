@@ -2,7 +2,7 @@ use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, Tx, col, el, icon, row,
 
 use super::edit::{CheckPick, pick, pick_now};
 use super::measure::measure_of;
-use super::run::{Row, without_severity};
+use super::run::{Checker, Row, Section, without_severity};
 use super::{row_key, severity_mark};
 use super::super::chrome::{Cut, cut, scrolled};
 use super::super::model::{Place, Severity, Violation, length};
@@ -11,6 +11,7 @@ use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
 const FINDING_H: f32 = 48.0;
 const GROUP_H: f32 = 26.0;
+const CAUSE_H: f32 = space::ROW_H + step::S1;
 const MARK_CELL: f32 = 16.0;
 const LIST_KEY: &str = "checks-list";
 
@@ -67,13 +68,13 @@ pub(super) fn location(s: &State, v: &Violation) -> String {
 
 fn grouped_with_previous(s: &State, index: usize, v: &Violation) -> bool {
     match index.checked_sub(1).and_then(|previous| s.checks.rows.get(previous)) {
-        Some(Row::Group { .. }) => true,
+        Some(Row::Group { .. } | Row::Cause(_)) => true,
         Some(Row::Marker(id)) => s.doc.violations.iter().find(|held| held.id == *id).is_some_and(|held| held.rule == v.rule),
         _ => false,
     }
 }
 
-fn group_row(key: String, title: String, count: u32, first: Option<u32>, width: f32, c: &Colors) -> El {
+fn group_row(key: String, title: String, count: u32, first: Option<u32>, width: f32, c: &Colors, single: bool) -> El {
     let base = row().key(key)
         .h(GROUP_H)
         .px(space::ROW_PAD)
@@ -82,9 +83,9 @@ fn group_row(key: String, title: String, count: u32, first: Option<u32>, width: 
         .pb(step::HALF)
         .role("heading")
         .label(format!("{title}, {count}"))
-        .child(cut(text(&title).font(ty::LABEL).color(c.ink_muted), &title, Cut::Tail).shrink())
+        .child(cut(text(&title).font(if first.is_none() { ty::BODY_STRONG } else { ty::LABEL }).color(if first.is_none() { c.ink } else { c.ink_muted }), &title, Cut::Tail).shrink())
         .child(spacer())
-        .child(text(count.to_string()).font(ty::FIGURE).color(c.ink));
+        .children((!single).then(|| text(count.to_string()).font(ty::FIGURE).color(c.ink)));
     match first {
         Some(id) => base
             .cursor(Cursor::Pointer)
@@ -121,7 +122,10 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
     let objects = subtitle(s, v);
     let measure = measure_of(&v.message);
     let detail = measure.as_ref().map_or_else(|| without_severity(&v.message).to_owned(), |m| format!("{} of {} {}", m.actual, m.limit, m.bound.word()));
-    let (title, second) = if let Some(cliff) = super::price_cliffs::row_texts(v) {
+    let link = s.checks.library.expanded_item(id);
+    let (title, second) = if let Some(item) = link {
+        (objects, item.to_owned())
+    } else if let Some(cliff) = super::price_cliffs::row_texts(v) {
         cliff
     } else if under_group && !objects.is_empty() {
         (objects, if detail == v.rule { location(s, v) } else { detail })
@@ -137,7 +141,8 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
     };
     let trailing = (!under_group).then(|| measure.map(|m| m.actual)).flatten();
     let title_color = if excluded { c.ink_muted } else { c.ink };
-    row().key(row_key(id))
+    let line = row().key(row_key(id));
+    (if link.is_some() { line } else { line.help(&v.message) })
         .h(FINDING_H)
         .px(space::ROW_PAD)
         .gap(step::S2H)
@@ -151,7 +156,6 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
         .role("option")
         .checked(selected)
         .label(format!("{severity}, {title}: {second}"))
-        .help(&v.message)
         .children(super::super::tour::Cue::Finding(id).mark(s))
         .on_press_tx(move |s: &mut State, tx| {
             let mods = tx.mods();
@@ -168,17 +172,50 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
             }
         })
         .on_secondary_press_local(move |s: &mut State, at, _| super::edit::marker_menu(s, id, super::edit::row_rect(at, width)))
-        .child(el().w(MARK_CELL).center().child(severity_mark(v.severity, c)))
+        .child(el().w(MARK_CELL).center().children(link.is_none().then(|| severity_mark(v.severity, c))))
         .child(
             col().grow(1.0).shrink().min_w(0.0)
                 .child(cut(text(&title).font(if selected { ty::BODY_MEDIUM } else { ty::BODY }).color(title_color), &title, Cut::Tail))
-                .child(cut(text(&second).font(ty::LABEL).color(c.ink_muted), &second, Cut::Tail)),
+                .child(cut(text(&second).font(ty::LABEL).color(c.ink_muted), &second, if link.is_some() { Cut::Middle } else { Cut::Tail })),
         )
         .children(commented.then(|| icon(&icons::ANNOTATE, 12.0).color(c.ink_muted).a11y_hidden()))
         .children(trailing.map(|actual| text(actual).font(ty::FIGURE).color(c.ink_muted)))
 }
 
-fn list_row(s: &State, i: usize, width: f32) -> El {
+fn cause_key(s: &State, part: &str, index: usize) -> String {
+    format!("checks-{part}-{}-{}", s.checks.library.title(index), s.checks.library.nickname(index))
+}
+
+fn cause_row(s: &State, index: usize, c: &Colors, single: bool) -> El {
+    let selected = s.ui.selected_violation.is_none() && s.checks.library.selected() == Some(index);
+    let name = s.checks.library.nickname(index).to_owned();
+    let count = s.checks.library.causes[index].ids.len();
+    row().key(cause_key(s, "cause", index))
+        .h(CAUSE_H)
+        .px(space::ROW_PAD)
+        .gap(step::S2H)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if selected { c.active } else { Color::TRANSPARENT })
+        .hover(c.hover)
+        .press(c.pressed)
+        .motion(motion::FAST)
+        .cursor(Cursor::Pointer)
+        .role("option")
+        .checked(selected)
+        .label(format!("{}, {name}, {count} findings", s.checks.library.title(index)))
+        .on_press_tx(move |s: &mut State, tx| {
+            if tx.by_keys() {
+                tx.instant();
+            }
+            go(s, tx, Stop::Cause(index));
+        })
+        .children((!single).then(|| el().w(MARK_CELL).center().child(severity_mark(s.checks.library.severity(index), c))))
+        .child(col().grow(1.0).shrink().min_w(0.0).child(cut(text(&name).font(if selected { ty::BODY_MEDIUM } else { ty::BODY }).color(c.ink), &name, Cut::Tail)))
+        .child(text(count.to_string()).font(ty::FIGURE).color(c.ink))
+}
+
+fn list_row(s: &State, i: usize, width: f32, single: bool) -> El {
     let c = &s.theme.c;
     match s.checks.rows[i] {
         Row::Marker(id) => match s.doc.violations.iter().find(|v| v.id == id) {
@@ -187,9 +224,11 @@ fn list_row(s: &State, i: usize, width: f32) -> El {
         },
         Row::Group { first, count } => {
             let title = s.doc.violations.iter().find(|v| v.id == first).map(|v| v.rule.clone()).unwrap_or_default();
-            group_row(format!("checks-group-{first}"), title, count, Some(first), width, c)
+            group_row(format!("checks-group-{first}"), title, count, Some(first), width, c, false)
         }
-        Row::Page { section, count } => group_row(format!("checks-page-{section:?}"), section.full_title().to_owned(), count, None, width, c),
+        Row::Page { section, count } => group_row(format!("checks-page-{section:?}"), section.full_title().to_owned(), count, None, width, c, false),
+        Row::CauseHeading { first, count } => group_row(cause_key(s, "heading", first), s.checks.library.title(first), count, None, width, c, single),
+        Row::Cause(index) => cause_row(s, index, c, single),
         Row::Ignored(index) => ignored_row(s, index, c),
     }
 }
@@ -199,12 +238,35 @@ fn list_key(s: &State, i: usize) -> String {
         Row::Marker(id) => row_key(id),
         Row::Group { first, .. } => format!("checks-group-{first}"),
         Row::Page { section, .. } => format!("checks-page-{section:?}"),
+        Row::CauseHeading { first, .. } => cause_key(s, "heading", first),
+        Row::Cause(index) => cause_key(s, "cause", index),
         Row::Ignored(index) => format!("checks-ignored-{index}"),
     }
 }
 
-pub(super) fn marker_ids(s: &State) -> Vec<u32> {
-    s.checks.rows.iter().filter_map(|row| match row { Row::Marker(id) => Some(*id), _ => None }).collect()
+#[derive(Clone, Copy)]
+enum Stop {
+    Marker(u32),
+    Cause(usize),
+}
+
+fn stops(s: &State) -> Vec<Stop> {
+    s.checks.rows.iter().filter_map(|row| match row {
+        Row::Marker(id) => Some(Stop::Marker(*id)),
+        Row::Cause(index) => Some(Stop::Cause(*index)),
+        _ => None,
+    }).collect()
+}
+
+fn go(s: &mut State, tx: &mut Tx, stop: Stop) {
+    match stop {
+        Stop::Marker(id) => travel(s, tx, id),
+        Stop::Cause(index) => {
+            super::library::select(s, index);
+            tx.scroll_into_view_in(LIST_KEY, cause_key(s, "cause", index));
+            tx.focus(LIST_KEY, tx.focus_visible());
+        }
+    }
 }
 
 fn travel(s: &mut State, tx: &mut Tx, id: u32) {
@@ -215,7 +277,15 @@ fn travel(s: &mut State, tx: &mut Tx, id: u32) {
     tx.focus(LIST_KEY, tx.focus_visible());
 }
 
-pub(super) fn focus_canvas(s: &State, tx: &mut Tx) {
+pub(super) fn back(s: &mut State, tx: &mut Tx) {
+    if s.checks.library.cancel_preview() {
+        tx.focus(LIST_KEY, tx.by_keys());
+    } else {
+        focus_canvas(s, tx);
+    }
+}
+
+fn focus_canvas(s: &State, tx: &mut Tx) {
     if let Some(canvas) = super::super::canvas_key(s) {
         tx.focus(canvas, tx.focus_visible());
     }
@@ -223,75 +293,101 @@ pub(super) fn focus_canvas(s: &State, tx: &mut Tx) {
 
 fn list_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
-        focus_canvas(s, tx);
+        back(s, tx);
         return true;
     }
-    let markers = marker_ids(s);
-    if markers.is_empty() {
+    let stops = stops(s);
+    if stops.is_empty() {
         return false;
     }
-    let current = s.ui.selected_violation.and_then(|id| markers.iter().position(|held| *held == id));
-    let at = |index: usize| markers[index];
-    match ev.key {
-        Key::Down => {
-            let next = current.map_or(0, |index| (index + 1).min(markers.len() - 1));
-            travel(s, tx, at(next));
-            true
+    let cause = s.checks.library.selected();
+    let current = stops.iter().position(|stop| match *stop {
+        Stop::Marker(id) => s.ui.selected_violation == Some(id),
+        Stop::Cause(index) => s.ui.selected_violation.is_none() && cause == Some(index),
+    });
+    let here = stops[current.unwrap_or(0)];
+    match (&ev.key, here) {
+        (Key::Down, _) => go(s, tx, stops[current.map_or(0, |index| (index + 1).min(stops.len() - 1))]),
+        (Key::Up, _) => go(s, tx, stops[current.map_or(stops.len() - 1, |index| index.saturating_sub(1))]),
+        (Key::Home, _) => go(s, tx, stops[0]),
+        (Key::End, _) => go(s, tx, stops[stops.len() - 1]),
+        (Key::Right | Key::Left, Stop::Cause(index)) => {
+            super::library::select(s, index);
+            super::library::expand(s, ev.key == Key::Right);
         }
-        Key::Up => {
-            let next = current.map_or(markers.len() - 1, |index| index.saturating_sub(1));
-            travel(s, tx, at(next));
-            true
+        (Key::Enter, Stop::Cause(index)) => {
+            super::library::select(s, index);
+            super::library::review(s, tx);
         }
-        Key::Home => {
-            travel(s, tx, at(0));
-            true
-        }
-        Key::End => {
-            travel(s, tx, at(markers.len() - 1));
-            true
-        }
-        Key::Enter if ev.mods.shift => {
-            let id = at(current.unwrap_or(0));
+        (Key::Enter, Stop::Marker(id)) if ev.mods.shift => {
             s.ui.by_key = true;
             s.zoom_to_violation(id);
             s.ui.by_key = false;
             tx.scroll_into_view_in(LIST_KEY, row_key(id));
-            true
         }
-        Key::Enter => {
-            let id = at(current.unwrap_or(0));
+        (Key::Enter, Stop::Marker(id)) => {
             if current.is_none() {
                 travel(s, tx, id);
             }
             focus_canvas(s, tx);
-            true
         }
-        Key::Text(ref text) if text == " " => {
-            let id = at(current.unwrap_or(0));
+        (Key::Text(words), Stop::Marker(id)) if words == " " => {
             if s.checks.subject(id).is_some_and(|subject| subject.excluded) {
                 pick_now(s, CheckPick::RemoveExclusion(id));
             } else {
                 pick(s, &CheckPick::Comment(id), tx);
             }
-            true
         }
-        Key::Delete => {
-            let id = at(current.unwrap_or(0));
+        (Key::Delete, Stop::Marker(id)) => {
             pick_now(s, CheckPick::Delete(id));
             tx.focus(LIST_KEY, tx.focus_visible());
-            true
         }
-        _ => false,
+        _ => return false,
+    }
+    true
+}
+
+impl State {
+    pub(super) fn update_check_rows(&mut self) {
+        let violations = &self.doc.violations;
+        let checks = &self.checks;
+        let listed_rows = |ids: &[u32]| checks.library.rows(ids, violations);
+        self.checks.rows = match (checks.shown, checks.page()) {
+            (_, Section::Ignored) => (0..checks.ignored().len()).map(Row::Ignored).collect(),
+            (Checker::Design, Section::Violations) => {
+                let sections = checks.sections();
+                let mut rows = Vec::new();
+                for section in [Section::Violations, Section::Unconnected] {
+                    let ids = sections.iter().find(|(held, _)| *held == section).map_or_else(Vec::new, |(_, ids)| ids.clone());
+                    if !ids.is_empty() {
+                        rows.push(Row::Page { section, count: ids.len() as u32 });
+                        rows.extend(listed_rows(&ids));
+                    }
+                }
+                if rows.len() > 1 && super::library::only_causes(&rows[1..]) {
+                    rows.remove(0);
+                }
+                rows
+            }
+            _ => listed_rows(&checks.page_ids()),
+        };
     }
 }
 
 pub(super) fn list(s: &State, width: f32) -> El {
     let count = s.checks.rows.len();
-    let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(count, FINDING_H, |s: &State, i| list_key(s, i).into(), move |s: &State, i| list_row(s, i, width));
+    let mut panel = col().key(LIST_KEY).min_h(0.0).min_w(0.0);
+    let compact = super::library::compact(s);
+    let single = compact && s.checks.rows.iter().skip(1).all(|r| matches!(r, Row::Cause(_)));
+    if compact {
+        let height: f32 = s.checks.rows.iter().map(|r| if matches!(r, Row::Cause(_)) { CAUSE_H } else { GROUP_H }).sum();
+        panel = panel.h(height + step::S1).shrink();
+    } else {
+        panel = panel.grow(1.0);
+    }
+    let rows = col().key("violations").growth(GrowthSpec::default()).virtual_rows(count, FINDING_H, |s: &State, i| list_key(s, i).into(), move |s: &State, i| list_row(s, i, width, single));
     scrolled(
-        col().key(LIST_KEY)
-            .grow(1.0).min_h(0.0).min_w(0.0)
+        panel
             .px(step::S1)
             .pb(step::S1)
             .role("listbox")

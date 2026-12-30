@@ -64,7 +64,7 @@ crates/engine/src/vcs/tests_remote.rs::connection_types_and_remote_addresses_fol
 crates/engine/src/vcs/tests_remote.rs::setup_remote_creates_then_updates_origin	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::a_process_killed_during_autosave_save_or_restore_leaves_whole_files	the test prints what it measures; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::the_child_that_writes_until_it_is_killed	the test returns early when its environment variable is unset; seeded 2026-12-09
-crates/engine/tests/undo_redo_save.rs::a_random_walk_of_edits_undos_redos_and_saves_loses_nothing	the test prints what it measures; seeded 2026-12-09
+crates/engine/tests/cases/undo_redo_save.rs::a_random_walk_of_edits_undos_redos_and_saves_loses_nothing	the test prints what it measures; seeded 2026-12-09
 crates/plugins/src/tests.rs::an_agent_names_no_worksheet_outside_the_project	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/plugins/src/trust.rs::a_link_into_a_folder_named_like_finder_data_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/plugins/src/trust.rs::an_entry_in_repository_data_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09

@@ -4,6 +4,7 @@ pub mod footprint;
 mod index;
 pub mod manager;
 pub mod migrate;
+pub mod part_query;
 pub mod pattern;
 pub mod search;
 pub mod symbol;

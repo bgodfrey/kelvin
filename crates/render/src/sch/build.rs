@@ -97,7 +97,10 @@ pub struct SheetScene {
 pub struct SheetLayers {
     scene: u64,
     by_key: HashMap<(i32, [u32; 4], bool, bool), LayerId>,
-    order: Vec<((usize, bool), LayerId)>,
+    pub(super) order: Vec<((usize, bool), LayerId)>,
+    pub(super) mark_color: [f32; 4],
+    pub(super) mark_layer: Option<LayerId>,
+    pub(super) marks: Vec<Handle>,
 }
 
 impl SheetLayers {
@@ -126,7 +129,7 @@ impl SheetLayers {
             Some(&layer) => layer,
             None => {
                 let layer = scene.add_layer(LayerStyle { color: [color[0], color[1], color[2]], opacity: color[3], visible: true });
-                scene.layers[layer.0 as usize].backdrop = prim.halo;
+                scene.layers[layer.index()].backdrop = prim.halo;
                 self.by_key.insert(key, layer);
                 let rank = draw_order().iter().position(|&view| view == prim.layer).unwrap_or(usize::MAX);
                 let place = (rank, !prim.halo);
@@ -183,7 +186,8 @@ pub fn build_sheet_scene(sheet: &SheetContext, settings: &SchRenderSettings, sch
         .reduce(|(lo, hi), (a, b)| (V2::new(lo.x.min(a.x), lo.y.min(a.y)), V2::new(hi.x.max(b.x), hi.y.max(b.y))));
     let background = settings.background();
     let mut scene = Scene::new([background.r as f32, background.g as f32, background.b as f32]);
-    let mut layers = SheetLayers { scene: scene.serial(), ..SheetLayers::default() };
+    let mark = settings.layer_color(LAYER_SELECTION_SHADOWS);
+    let mut layers = SheetLayers { scene: scene.serial(), mark_color: [mark.r as f32, mark.g as f32, mark.b as f32, 1.0], ..SheetLayers::default() };
     let mut by_layer: HashMap<i32, Vec<usize>> = HashMap::new();
     for (k, prim) in prims.iter().enumerate() {
         by_layer.entry(prim.layer).or_default().push(k);

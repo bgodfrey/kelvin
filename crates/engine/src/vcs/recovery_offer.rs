@@ -347,8 +347,17 @@ impl LocalHistory {
             if super::relative_to_project(&self.project, source).is_some_and(|relative| draft.moved.contains(&relative)) {
                 lines.remove(&key);
             } else if hash(copy).as_ref() == Some(wanted) {
+                let base = hash(source).unwrap_or_default();
+                if base != *wanted && let Ok(saved) = std::fs::metadata(source).and_then(|file| file.modified())
+                    && let Ok(file) = std::fs::symlink_metadata(copy)
+                    && file.is_file() && file.modified().is_ok_and(|time| time == saved)
+                    && let Err(error) = std::fs::File::options().write(true).open(copy).and_then(|draft| draft.set_modified(saved + Duration::from_micros(1)))
+                {
+                    eprintln!("Could not mark '{}' newer than the saved file. {error}", copy.display());
+                    return false;
+                }
                 let kind = if draft.route_candidate { ROUTE_CANDIDATE } else { DRAFTED };
-                lines.insert(key, format!("{wanted}\t{}\t{kind}", hash(source).unwrap_or_default()));
+                lines.insert(key, format!("{wanted}\t{base}\t{kind}"));
             }
         }
         let record: String = lines.iter().map(|(source, about)| format!("{about}\t{source}\n")).collect();

@@ -351,7 +351,7 @@ impl State {
         }
         self.footprint_viewer = None;
         self.set_view(View::Board);
-        tools::footprint_chosen(self, lib_id);
+        tools::footprint_chosen(self, lib_id, None, false);
     }
 }
 

@@ -153,6 +153,10 @@ pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayer
     let hash = outlines_hash(&outlines);
     let mut pending = state.pending.lock().expect("no thread panics while it holds the zone triangulations");
     let (twin, mut producer) = match pending.entry(hash) {
+        Entry::Occupied(_) if rayon::current_thread_index().is_some() => {
+            drop(pending);
+            (None, None)
+        }
         Entry::Occupied(entry) => {
             let waiting = entry.get().clone();
             drop(pending);

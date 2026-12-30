@@ -53,7 +53,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
     let target = layers_of(board, b);
     let mut spec = Spec::read(board, &plan.file, pass.inputs.project_file(), pass.inputs.rules(), &[net].into(), None);
     let layers: Vec<_> = plan
-        .searched_layers()
+        .searched
         .iter()
         .copied()
         .filter(|&l| (!outer || [F_CU, B_CU].contains(&l)) && plan.allows(net, l) && spec.allows_track(net, l, from))
@@ -69,6 +69,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
     if drill <= 0 || diameter <= drill || diameter > sizes.via_diameter || width <= 0 {
         return Ok(None);
     }
+    let paired = spec.net(net).is_some_and(|net| net.partner.is_some());
     let mut tool = pass.inputs.build(board)?;
     tool.use_command_settings();
     let mut ban = ViaBan::of(board, &[], diameter, drill, tool.hole_to_hole_min());
@@ -89,6 +90,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
         job: pass.job,
         keepouts: plan.dfm.then_some(&plan.keepouts),
         experiment: plan.experiment,
+        directions: (!paired).then_some(&plan.directions),
         plane: plan.map.penalty(plan, net, false, None),
         no_via: &blocked,
         net: net_handle(net),
@@ -102,7 +104,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
         diameter,
         drill,
         vias: true,
-        via_cost: plan.via_cost,
+        via_cost: if paired { plan.pair_via_cost } else { plan.via_cost },
         retry_max: plan.retry_max,
         at_end: &|p| p == from || p == to,
         own: None,
@@ -147,7 +149,7 @@ pub(super) fn recover(pass: &mut Pass, log: &mut Vec<Entry>, failed: &mut BTreeM
     let mut changed = planes::bridge(pass, log, failed)?;
     let mut drawing = changed.is_some();
     let plan = pass.plan;
-    if !plan.whole || !plan.field || !plan.vias || !plan.full_check || plan.repair.is_some() || plan.searched_layers().len() < 3 || pass.job.cancelled() {
+    if !plan.whole || !plan.field || !plan.vias || !plan.full_check || plan.repair.is_some() || plan.searched.len() < 3 || pass.job.cancelled() {
         return Ok(changed);
     }
     let rules = pass.rules;

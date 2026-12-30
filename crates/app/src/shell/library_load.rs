@@ -97,12 +97,19 @@ pub fn for_preview(s: &mut State, lib_id: &str, footprint: bool) -> bool {
 }
 
 impl State {
-    pub(super) fn take_libraries(&mut self) -> bool {
-        let previewed = chooser::take_preview(self);
+    pub(super) fn take_libraries(&mut self, tx: &mut rune::Tx) -> bool {
+        let previewed = chooser::take_preview(self, tx);
         let Some(load) = &self.library_load else { return previewed };
-        let received = if rune::is_headless() { load.result.recv().map_err(|_| TryRecvError::Disconnected) } else { load.result.try_recv() };
+        let received = if rune::is_headless() {
+            let waited = std::time::Instant::now();
+            let received = load.result.recv().map_err(|_| TryRecvError::Disconnected);
+            eprintln!("kelvin: headless library wait {} ms at {} ms", waited.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+            received
+        } else {
+            load.result.try_recv()
+        };
         let manager = match received {
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return previewed,
             Err(TryRecvError::Disconnected) => None,
             Ok(manager) => Some(manager),
         };
@@ -116,7 +123,7 @@ impl State {
             Then::SymbolEditor => self.expanded_all_symbol_libraries(),
             Then::FootprintEditor => self.expanded_all_footprint_libraries(),
             Then::Chooser => chooser::expanded_all(self),
-            Then::Search(_) => chooser::search_again(self),
+            Then::Search(_) => chooser::index_ready(self),
             Then::Preview => chooser::refresh_preview(self),
         }
         true

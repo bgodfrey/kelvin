@@ -9,6 +9,7 @@ pub mod viewports;
 #[cfg(test)]
 mod foot_tests;
 
+use kelvin_engine::pcb::layer_direction::TrackDirection;
 use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::{Checkbox, glyphs};
@@ -94,7 +95,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
     } else {
         color_mark
     };
-    row().key(format!("layer{}", id.0))
+    let direction = (id.is_copper() && s.ui.view == View::Board).then(|| layer_menu::direction(s, id)).flatten();
+    let line = row().key(format!("layer{}", id.0))
         .h(space::ROW_H)
         .pl(8.0)
         .pr(2.0)
@@ -111,10 +113,22 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
         .child(color_mark)
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
+        .children(direction.map(|direction| {
+            let (mark, words) = match direction {
+                TrackDirection::Horizontal => ("H", "Prefers horizontal tracks"),
+                TrackDirection::Vertical => ("V", "Prefers vertical tracks"),
+            };
+            text(mark).label(words).help(words).font(ty::FIGURE).color(c.ink)
+        }))
         .children((l.opacity != 100).then(|| {
             text(format!("{}%", l.opacity)).help(format!("{}% opacity", l.opacity)).font(ty::FIGURE).color(c.ink)
         }))
-        .child(eye)
+        .child(eye);
+    if id.is_copper() && s.ui.view == View::Board {
+        line.on_secondary_press(move |s: &mut State, at, _| layer_menu::open_on(s, [at.x, at.y], id))
+    } else {
+        line
+    }
 }
 
 fn activate(s: &mut State, id: LayerId) {
@@ -158,7 +172,7 @@ pub fn choice(s: &State, key: &str, labels: &[(&'static str, &'static str)], cho
             })
             .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, i == chosen, if i == chosen { c.ink } else { c.ink_muted }))
     });
-    row().key(key).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
+    row().key(key).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).children((chosen < labels.len()).then_some(mark)).children(cells)
 }
 
 pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {
@@ -261,6 +275,10 @@ fn display_options(s: &State) -> Vec<El> {
         check_row(s, "flip-board", "Flip board view", s.shown_appearance().flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
     ];
     if s.ui.view != View::Footprint {
+        shared.push(check_row(s, "exact-board-labels", "Exact board labels", s.appearance.exact_labels, Vec::new(), |s| {
+            s.appearance.exact_labels ^= true;
+            s.apply_board_display();
+        }).help("Show references and values as drawn on every visible layer"));
         shared.push(palette);
         shared.extend(new_theme);
         shared.push(open_folder);
@@ -365,7 +383,7 @@ fn display_options_height(s: &State) -> f32 {
         return 2.0 * space::ROW_H + 4.0 + CHECK_ROW_H;
     }
     let new_theme = f32::from(u8::from(s.ui.user_theme.is_none()));
-    (4.0 + new_theme) * space::ROW_H + 4.0 + CHECK_ROW_H
+    (4.0 + new_theme) * space::ROW_H + 4.0 + 2.0 * CHECK_ROW_H
 }
 
 const CHECK_ROW_H: f32 = space::ROW_H + 4.0;
@@ -481,6 +499,9 @@ impl State {
         self.appearance.flipped = !self.appearance.flipped;
         let canvas = &mut self.canvases[super::BOARD];
         pcb.flip(&mut canvas.scene, board, self.appearance.flipped);
-        canvas.center[0] = -canvas.center[0];
+        canvas.flip_view();
+        if self.ui.view == super::View::Board && let Some(super::tools::Active::Measure(m)) = &mut self.tools.active {
+            m.flip_view();
+        }
     }
 }

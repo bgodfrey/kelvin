@@ -132,8 +132,7 @@ struct KeymapRow {
 fn keymap() -> HashMap<String, Vec<KeymapRow>> {
     let text = fs::read_to_string(root().join(KEYMAP)).unwrap_or_else(|error| panic!("{KEYMAP}: {error}"));
     let mut rows: HashMap<String, Vec<KeymapRow>> = HashMap::new();
-    for line in text.lines() {
-        let Some(row) = line.trim_start().strip_prefix("Row(Action::") else { continue };
+    for row in text.split("Row(Action::").skip(1) {
         let variant: String = row.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
         let mut strings = row.split('"').skip(1).step_by(2);
         let (Some(action), Some(command)) = (strings.next(), strings.next()) else { continue };

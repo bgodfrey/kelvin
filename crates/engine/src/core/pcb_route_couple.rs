@@ -281,7 +281,7 @@ pub(super) fn route_group(worlds: &mut Worlds, board: &Board, plan: &Plan, layer
         worlds.reset(start.clone())?;
         let leader = group.nets[attempt % 2];
         let mut cheap = plan.clone();
-        cheap.via_cost = plan.via_cost.min(VIA_COSTS[(attempt / 4) % 2]);
+        cheap.cap_via_cost(VIA_COSTS[(attempt / 4) % 2]);
         let duet = Duet { board, plan: &cheap, layers, nets: group.nets, pitch };
         let (mut entries, mut done) = if attempt == 0 && plan.field { trunks(worlds, board, plan, &legs, stats) } else { (Vec::new(), Vec::new()) };
         let mut complete = true;

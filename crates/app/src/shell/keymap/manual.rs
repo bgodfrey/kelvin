@@ -12,6 +12,7 @@ const END: &str = "<!-- shortcuts:end -->";
 
 const SCOPES: &[(Scope, &str)] = &[
     (Scope::Everywhere, "Everywhere"),
+    (Scope::Design, "Board and schematic editors"),
     (Scope::Board, "Board editor"),
     (Scope::BoardOrGerber, "Board editor and Gerber viewer"),
     (Scope::Schematic, "Schematic and symbol editor"),

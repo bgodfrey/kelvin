@@ -119,7 +119,7 @@ Kelvin can look for a newer release on GitHub and install it for you. The first-
 - **Check for Kelvin updates** turns the check on or off. Kelvin checks each time it starts and every hour while it is open.
 - **Install Kelvin updates automatically** lets Kelvin download a new version in the background and install it when you restart. With it off, Kelvin waits until you press **Download update**.
 
-When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.3.1**. Click it to open or close the card:
+When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.3.2**. Click it to open or close the card:
 
 | State | Choices |
 | --- | --- |

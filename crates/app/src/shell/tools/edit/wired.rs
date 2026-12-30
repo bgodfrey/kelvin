@@ -17,6 +17,7 @@ impl DragPreview {
     pub(super) fn withdraw(self, s: &mut State) {
         if let Some(patch) = self.patch {
             patch.undo(&mut s.canvases[SHEET].scene);
+            s.emphasize();
         }
     }
 }

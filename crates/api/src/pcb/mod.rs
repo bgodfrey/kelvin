@@ -58,6 +58,8 @@ use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus};
 use crate::server::{bad_request, run, unhandled, ApiResult, SaveGate};
 
+use items::ItemResolver;
+
 pub use commit::type_name_from_any;
 pub use info::connected_item;
 pub(crate) use info::title_block_arguments;
@@ -362,12 +364,8 @@ impl PcbHandler {
             return Err(unhandled());
         }
         let (_, board) = board(engine)?;
-        let items: Vec<ItemRef> = request
-            .items
-            .iter()
-            .filter_map(|id| Kiid::parse(&id.value))
-            .filter_map(|id| resolve_item(board, self.board_uuid, id))
-            .collect();
+        let resolver = ItemResolver::new(board, self.board_uuid, request.items.len());
+        let items: Vec<ItemRef> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter_map(|id| resolver.resolve(id)).collect();
         if items.is_empty() {
             return Err(bad_request("none of the requested IDs were found or valid"));
         }

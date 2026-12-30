@@ -265,5 +265,5 @@ fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {
     let [room_x, room_y] = [(f64::from(size.0) - 2.0 * margin).max(1.0), (f64::from(size.1) - 2.0 * margin).max(1.0)];
     let scale = (room_x / bbox.width() as f64).min(room_y / bbox.height() as f64);
     let centre = bbox.centre();
-    Some(Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm: scale })
+    Some(Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm: scale, rotation_deg: 0.0 })
 }

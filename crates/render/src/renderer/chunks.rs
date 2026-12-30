@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use super::*;
+use crate::camera::Turn;
 use crate::encode::{KIND_ARC, KIND_CROSS, KIND_DISC};
 
 const CHUNK: usize = CULL_GROUP as usize;
@@ -119,7 +120,20 @@ impl Chunks {
         let point_px = scale / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
         let pad = NEAR_PAD_PX + CROSS_ARM * point_px;
         let [anchor_x, anchor_y] = view.anchor.map(f64::from);
-        let screens: Vec<[f64; 4]> = views.iter().map(|v| v.clip.map(f64::from)).map(|[x0, y0, x1, y1]| [x0 - anchor_x, y0 - anchor_y, x1 - anchor_x, y1 - anchor_y]).collect();
+        let turn = Turn { cos: f64::from(view.turn[0]), sin: f64::from(view.turn[1]) };
+        let inverse = Turn { sin: -turn.sin, ..turn };
+        let screens: Vec<[f64; 4]> = views
+            .iter()
+            .map(|v| v.clip.map(f64::from))
+            .map(|[x0, y0, x1, y1]| {
+                if turn == Turn::NONE {
+                    return [x0 - anchor_x, y0 - anchor_y, x1 - anchor_x, y1 - anchor_y];
+                }
+                let [x, y] = turn.undo([(x0 + x1) / 2.0 - anchor_x, (y0 + y1) / 2.0 - anchor_y]);
+                let [w, h] = inverse.span([x1 - x0, y1 - y0]);
+                [x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0]
+            })
+            .collect();
         let [center_x, center_y] = view.center.map(i64::from);
         let near = |b: &[i32; 4]| {
             if *b == NO_BOUND {
@@ -210,7 +224,9 @@ impl Reach {
     pub(super) fn new(camera: &Camera, size: (u32, u32), view: &View, moved: [i32; 2]) -> Reach {
         let nm_per_px = 1.0 / camera.pixels_per_nm;
         let point_px = f64::from(view.scale) / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
-        let [half_w, half_h] = [size.0, size.1].map(|n| (f64::from(n) / 2.0 + NEAR_PAD_PX + CROSS_ARM * point_px + 1.0) * nm_per_px);
+        let turn = camera.turn();
+        let inverse = Turn { sin: -turn.sin, ..turn };
+        let [half_w, half_h] = inverse.span([size.0, size.1].map(|n| (f64::from(n) / 2.0 + NEAR_PAD_PX + CROSS_ARM * point_px + 1.0) * nm_per_px));
         let [x, y] = camera.center;
         Reach { need: [x - half_w, y - half_h, x + half_w, y + half_h], margin: half_w.min(half_h), moved: moved.map(f64::from) }
     }

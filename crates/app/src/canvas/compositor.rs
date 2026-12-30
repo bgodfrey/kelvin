@@ -173,6 +173,7 @@ impl<S: 'static> CanvasCompositor<S> {
                 }
             }
             canvas.calm = calm;
+            if canvas.pixels_per_point != scale { canvas.stop_momentum(); }
             let moved = canvas.step(clock);
             self.moving |= moved;
             let Some(rect) = slot else { continue };

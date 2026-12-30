@@ -124,15 +124,15 @@ fn place(s: &mut State, report: &ArchiveReport) {
     match (&report.symbol_id, &report.footprint_id) {
         (_, Some(footprint)) if board => {
             s.set_view(View::Board);
-            tools::footprint_chosen(s, footprint.clone());
+            tools::footprint_chosen(s, footprint.clone(), None, false);
         }
         (Some(symbol), _) => {
             s.set_view(View::Schematic);
-            tools::start_symbol_place_chosen(s, symbol.clone(), false, false, false, None);
+            tools::start_symbol_place_chosen(s, symbol.clone(), false, false, false, None, None);
         }
         (None, Some(footprint)) => {
             s.set_view(View::Board);
-            tools::footprint_chosen(s, footprint.clone());
+            tools::footprint_chosen(s, footprint.clone(), None, false);
         }
         (None, None) => {}
     }

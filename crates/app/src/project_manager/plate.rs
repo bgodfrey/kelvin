@@ -237,7 +237,7 @@ fn drawn_afresh(board_file: &Path, [room_x, room_y]: [f32; 2], margin: f32) -> O
     let edge = (f64::from(margin) * factor).round() as u32;
     let fine = |length: f64| ((length * pixels_per_nm).round() as u32).div_ceil(SUPER) * SUPER;
     let size = (fine(span_x) + 2 * edge, fine(span_y) + 2 * edge);
-    let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm };
+    let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm, rotation_deg: 0.0 };
     let paint = render_rgba(&BoardScene::build(&board, &inputs, channels(), pixels_per_nm).scene, &camera, size);
     let shape = render_rgba(&BoardScene::build(&board, &inputs, silhouette(), pixels_per_nm).scene, &camera, size);
     let look = materials_of(&board);

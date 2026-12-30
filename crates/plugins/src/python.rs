@@ -1,3 +1,6 @@
+pub(crate) mod bundle;
+pub(crate) mod runtime;
+
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::hash::{BuildHasher, RandomState};

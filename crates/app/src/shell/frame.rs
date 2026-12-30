@@ -32,10 +32,6 @@ impl Frame {
         Frame { window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail, tabs: super::workspace::tab_strip::height(s), entry: s.tour_entry_row().max(s.whats_new_row()).max(s.tutorial_row()) }
     }
 
-    pub fn bar_x(&self) -> f32 {
-        self.sidebar
-    }
-
     pub fn below_tabs(&self) -> f32 {
         BAR_H + self.tabs
     }
@@ -156,9 +152,7 @@ fn save(frame: &SavedFrame) {
     };
     let bounds = [("x", json!(frame.x)), ("y", json!(frame.y)), ("width", json!(frame.width)), ("height", json!(frame.height))];
     let state = [("maximized", json!(frame.maximized)), ("full_screen", json!(frame.full_screen))];
-    for (key, value) in bounds.into_iter().filter(|_| !frame.full_screen).chain(state) {
-        crate::update_notice::remember_in(&dir, "window", key, value);
-    }
+    crate::update_notice::remember_many(&dir, "window", bounds.into_iter().filter(|_| !frame.full_screen).chain(state));
 }
 
 fn clamp(saved: &SavedFrame, displays: &[rune::Display]) -> Option<Placement> {

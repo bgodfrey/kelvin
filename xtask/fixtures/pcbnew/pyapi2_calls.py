@@ -218,6 +218,7 @@ P2_PAD_EXPRS = [
     "item.BuildEffectiveShapes()",
     "p2_transform(item, 'TransformShapeToPolygon', pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE)",
     "p2_transform(item, 'TransformShapeToPolygon', pcbnew.F_Cu, 100000, 10000, pcbnew.ERROR_OUTSIDE)",
+    "p2_transform(item, 'TransformHoleToPolygon', 0, 5000)",
     "p2_transform(item, 'TransformHoleToPolygon', 0, 5000, pcbnew.ERROR_INSIDE)",
     "p2_transform(item, 'TransformHoleToPolygon', 50000, 10000, pcbnew.ERROR_OUTSIDE)",
     "p2_poly(item.GetCustomShapeAsPolygon(pcbnew.F_Cu))",
@@ -642,6 +643,21 @@ for item in sample(p2_zones, uuid_of)[:3]:
     for name, text in P2_ZONE_MUTATIONS:
         clone = pcbnew.ZONE(board)
         call(f"zone3.mut[{uuid_of(item)}].{name}", lambda text=text, clone=clone, item=item: eval(text, globals(), {"clone": clone, "item": item}))
+
+
+def p2_zone_net(track, layer):
+    zone = pcbnew.ZONE(board)
+    zone.SetLayer(layer)
+    zone.SetNetCode(track.GetNetCode())
+    return [zone.GetLayer(), zone.GetLayerName(), zone.GetNetCode(), zone.GetNetname()]
+
+
+p2_connected = next((track for track in p2_tracks if track.GetNetCode() > 0), None)
+if p2_connected is not None:
+    call("zone3.before_add.net", lambda: p2_zone_net(p2_connected, pcbnew.B_Cu))
+    call("zone3.before_add.silk", lambda: p2_zone_net(p2_connected, pcbnew.F_SilkS))
+    call("track2.clearance.source", lambda: p2_connected.GetLocalClearance(p2_connected.GetClass()))
+call("zone3.clearance.source", lambda: pcbnew.ZONE(board).GetLocalClearance("ZONE"))
 
 
 def p2_export(settings, full):

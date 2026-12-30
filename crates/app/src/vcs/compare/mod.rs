@@ -84,6 +84,7 @@ pub struct Compare {
     pub kinds: Vec<DocKind>,
     dir: PathBuf,
     name: String,
+    view_only: bool,
     pub from: Option<String>,
     pub to: Option<String>,
     pub commits: Vec<Commit>,
@@ -166,7 +167,7 @@ impl Compare {
     }
 
     fn project(&self) -> VcsProject {
-        VcsProject { dir: self.dir.clone(), name: self.name.clone() }
+        VcsProject { dir: self.dir.clone(), name: self.name.clone(), view_only: self.view_only }
     }
 
     fn read_review(&mut self) {
@@ -219,6 +220,7 @@ impl State {
             kinds,
             dir: project.dir,
             name: project.name,
+            view_only: project.view_only,
             from,
             to,
             commits: Vec::new(),

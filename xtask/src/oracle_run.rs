@@ -46,7 +46,11 @@ pub(crate) fn run_child(command: &mut Command, limit: Duration) -> Result<i32, S
                 count_child_end(Some(status));
                 return Ok(status.code().unwrap_or(-1));
             }
-            Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
+            Ok(None) if started.elapsed() < limit => {
+                let elapsed = started.elapsed();
+                let pause = if elapsed < Duration::from_secs(1) { 20 } else { 200 };
+                thread::sleep(Duration::from_millis(pause).min(limit.saturating_sub(elapsed)));
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();

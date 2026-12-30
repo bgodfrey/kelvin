@@ -75,6 +75,7 @@ pub struct Picked {
 }
 
 struct Press {
+    preview: Option<super::hover::Pick>,
     at: [f32; 2],
     due: f64,
     mods: Modifiers,
@@ -83,14 +84,21 @@ struct Press {
 
 enum Stage {
     Warm(Receiver<()>),
-    Guess(Receiver<board::Decided>, Arc<PickGeometry>, V2),
+    Guess(Receiver<board::Decided>, Arc<PickGeometry>),
+}
+
+pub(super) struct BoardQuery {
+    point: [f32; 2],
+    at: V2,
+    mods: Modifiers,
+    since: f64,
+    revision: Option<u64>,
+    stage: Option<Stage>,
 }
 
 struct Pending {
-    at: [f32; 2],
-    mods: Modifiers,
-    since: f64,
-    stage: Stage,
+    query: BoardQuery,
+    preview: Option<super::hover::Pick>,
 }
 
 struct CellDrag {
@@ -148,8 +156,12 @@ impl Select {
         self.press.as_ref().filter(|p| !p.fired && p.due.is_finite()).map(|p| p.due)
     }
 
+    pub fn picking(&self) -> bool {
+        self.pending.is_some() || self.clarify.is_some()
+    }
+
     pub fn busy(&self, now: f64) -> bool {
-        self.pending.as_ref().is_some_and(|pending| now >= pending.since + BUSY_DELAY)
+        self.pending.as_ref().is_some_and(|pending| now >= pending.query.since + BUSY_DELAY)
     }
 }
 
@@ -177,6 +189,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     }
     match d.phase {
         Phase::Down => {
+            let preview = super::hover::previewed(s);
+            super::hover::clear(s);
             s.ui.marquee = None;
             s.tools.select.pending = None;
             if s.tools.select.clarify.take().is_some() {
@@ -185,7 +199,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             }
             let on_handle = !mods.any() && super::point_edit::on_handle(s, [d.x, d.y]);
             let due = if on_handle { f64::INFINITY } else { tx.clock() + DISAMBIGUATION_DELAY };
-            s.tools.select.press = Some(Press { at: [d.x, d.y], due, mods, fired: false });
+            s.tools.select.press = Some(Press { preview, at: [d.x, d.y], due, mods, fired: false });
             if !on_handle {
                 tx.wake_at(due);
             }
@@ -229,7 +243,10 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
-                _ if pressed.is_some() => pick(s, [d.x, d.y], mods),
+                _ if let Some(press) = pressed => {
+                    let preview = press.preview.filter(|_| !mods.any() && !mods.skip_heuristics);
+                    pick(s, [d.x, d.y], mods, preview);
+                }
                 _ => {}
             }
         }
@@ -426,6 +443,7 @@ pub fn click(s: &mut State, point: [f32; 2], double: bool) {
 
 fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     s.finish_board_rebuild();
+    if !mods.any() && super::inplace::board_value(s, point) { return; }
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);
     }
@@ -497,40 +515,85 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
     }
 }
 
-fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
-    let now = s.ui.now;
-    pick_since(s, point, mods, now);
-}
+impl BoardQuery {
+    pub(super) fn new(s: &State, point: [f32; 2], mods: Modifiers) -> Self {
+        Self { point, mods, since: s.ui.now, at: world(s, point), revision: super::revision(s), stage: None }
+    }
 
-fn pick_since(s: &mut State, point: [f32; 2], mods: Modifiers, since: f64) {
-    s.tools.select.pending = None;
-    if cfg!(test) || s.ui.view != View::Board {
-        select_point(s, point, mods);
-        return;
+    pub(super) fn valid(&self, s: &State) -> bool {
+        s.ui.view == View::Board && self.revision == super::revision(s) && self.at == world(s, self.point) && s.pcb.is_some()
     }
-    let (at, accuracy) = (world(s, point), ACCURACY_PIXELS * per_point(s));
-    let under = board::under(s, at, accuracy);
-    if let Some(warmed) = board::warm_later(s, at, accuracy, &under) {
-        s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Warm(warmed) });
-        return;
-    }
-    board::leave_group_outside(s, at);
-    match board::gather_under(s, at, accuracy, mods, &under) {
-        board::Gathered::Picked(picked) => choose(s, point, at, mods, picked, |_, _| true, |_, _, _| {}),
-        board::Gathered::Guess(guess) => {
-            let (decided, geometry) = board::guess_later(s, guess);
-            s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Guess(decided, geometry, at) });
+
+    pub(super) fn advance(&mut self, s: &State, delay: f64) -> Option<Picked> {
+        let ready = self.since + delay;
+        match &self.stage {
+            Some(Stage::Warm(warmed)) => {
+                if matches!(wait(warmed, ready, s.ui.now, "pick"), Err(TryRecvError::Empty)) {
+                    return None;
+                }
+            }
+            Some(Stage::Guess(decided, geometry)) => match wait(decided, ready, s.ui.now, "pick") {
+                Ok(decision) => {
+                    if let Some(picked) = board::finish_later(s, geometry, decision) {
+                        return Some(picked);
+                    }
+                }
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {}
+            },
+            None => {}
+        }
+        let accuracy = ACCURACY_PIXELS * per_point(s);
+        let under = board::under(s, self.at, accuracy);
+        if let Some(warmed) = board::warm_later(s, self.at, accuracy, &under) {
+            self.stage = Some(Stage::Warm(warmed));
+            return None;
+        }
+        match board::gather_under(s, self.at, accuracy, self.mods, &under) {
+            board::Gathered::Picked(picked) => Some(picked),
+            board::Gathered::Guess(guess) => {
+                let (decided, geometry) = board::guess_later(s, guess);
+                self.stage = Some(Stage::Guess(decided, geometry));
+                None
+            }
         }
     }
 }
 
-fn wait<T>(done: &Receiver<T>, since: f64, now: f64) -> Result<T, TryRecvError> {
-    match (rune::is_headless(), now >= since + HEADLESS_PICK_WAIT) {
+fn pick(s: &mut State, point: [f32; 2], mods: Modifiers, preview: Option<super::hover::Pick>) {
+    s.tools.select.pending = None;
+    if s.ui.view != View::Board {
+        return select_point(s, point, mods);
+    }
+    board::leave_group_outside(s, world(s, point));
+    let pending = Pending { query: BoardQuery::new(s, point, mods), preview };
+    advance_pick(s, pending);
+}
+
+fn advance_pick(s: &mut State, mut pending: Pending) {
+    let delay = if pending.preview.is_some() { BUSY_DELAY } else { HEADLESS_PICK_WAIT };
+    let picked = if cfg!(test) {
+        board::point(s, pending.query.at, ACCURACY_PIXELS * per_point(s), pending.query.mods)
+    } else if let Some(picked) = pending.query.advance(s, delay) {
+        picked
+    } else {
+        s.tools.select.pending = Some(pending);
+        return;
+    };
+    let BoardQuery { point, at, mods, .. } = pending.query;
+    let keep = |_: &State, item: &Candidate| !matches!(pending.preview, Some(super::hover::Pick::Chosen(id)) if item.id != id);
+    if pending.preview.is_none() || picked.kept.iter().any(|item| keep(s, item)) {
+        choose(s, point, at, mods, picked, keep, |_, _, _| {});
+    }
+}
+
+pub(super) fn wait<T>(done: &Receiver<T>, ready: f64, now: f64, task: &str) -> Result<T, TryRecvError> {
+    match (rune::is_headless(), now >= ready) {
         (true, false) => Err(TryRecvError::Empty),
         (true, true) => {
             let started = std::time::Instant::now();
             let found = done.recv().map_err(|_| TryRecvError::Disconnected);
-            eprintln!("kelvin: headless pick wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
+            eprintln!("kelvin: headless {task} wait {} ms at {} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
             found
         }
         (false, _) => done.try_recv(),
@@ -538,24 +601,15 @@ fn wait<T>(done: &Receiver<T>, since: f64, now: f64) -> Result<T, TryRecvError> 
 }
 
 pub fn take_pick(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(pending) = &s.tools.select.pending else { return false };
-    let waited = match &pending.stage {
-        Stage::Warm(warmed) => wait(warmed, pending.since, s.ui.now).map(|()| None),
-        Stage::Guess(decided, ..) => wait(decided, pending.since, s.ui.now).map(Some),
-    };
-    if matches!(waited, Err(TryRecvError::Empty)) {
-        let busy_at = pending.since + BUSY_DELAY;
+    let Some(pending) = s.tools.select.pending.take() else { return false };
+    if !pending.query.valid(s) {
+        return true;
+    }
+    let busy_at = pending.query.since + BUSY_DELAY;
+    advance_pick(s, pending);
+    if s.tools.select.pending.is_some() {
         tx.wake_at(if rune::is_headless() || s.ui.now >= busy_at { s.ui.now + BUSY_DELAY } else { busy_at });
         return s.ui.now >= busy_at;
-    }
-    let Some(Pending { at, mods, stage, since }) = s.tools.select.pending.take() else { return false };
-    let finished = match (waited, stage) {
-        (Ok(Some(decided)), Stage::Guess(_, geometry, world)) => board::finish_later(s, &geometry, decided).map(|picked| (picked, world)),
-        _ => None,
-    };
-    match finished {
-        Some((picked, world)) => choose(s, at, world, mods, picked, |_, _| true, |_, _, _| {}),
-        None => pick_since(s, at, mods, since),
     }
     true
 }
@@ -630,16 +684,19 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = *s.selected != selection;
     s.set_selection(selection);
-    if changed {
-        }
     s.probe_other = true;
 }
 
 fn select_rect(s: &mut State, rect: [f32; 4], mods: Modifiers) {
-    let (a, b) = (world(s, [rect[0], rect[1]]), world(s, [rect[2], rect[3]]));
-    let area = Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching: rect[2] < rect[0] };
+    let touching = rect[2] < rect[0];
+    let area = if super::canvas(s).rotation_deg == 0.0 {
+        let (a, b) = (world(s, [rect[0], rect[1]]), world(s, [rect[2], rect[3]]));
+        Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching }
+    } else {
+        let [x0, y0, x1, y1] = rect;
+        Area::Lasso { points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|corner| world(s, corner)).to_vec(), touching }
+    };
     select_multiple(s, &area, mods);
 }
 
@@ -660,10 +717,7 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = *s.selected != selection;
     s.set_selection(selection);
-    if changed {
-        }
     s.probe_other = true;
 }
 
@@ -701,7 +755,7 @@ pub fn inside(points: &[V2], p: V2) -> bool {
 }
 
 pub fn crosses(a: V2, b: V2, c: V2, d: V2) -> bool {
-    let side = |p: V2, q: V2, r: V2| (i128::from(q.x - p.x) * i128::from(r.y - p.y) - i128::from(q.y - p.y) * i128::from(r.x - p.x)).signum();
+    let side = |p: V2, q: V2, r: V2| ((i128::from(q.x) - i128::from(p.x)) * (i128::from(r.y) - i128::from(p.y)) - (i128::from(q.y) - i128::from(p.y)) * (i128::from(r.x) - i128::from(p.x))).signum();
     side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
 }
 
@@ -918,6 +972,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else {
         let mut out = cells_overlay(s);
         out.extend(super::hover::overlay(s));
+        out.extend(super::hover::cue(s));
         out.extend(super::point_edit::overlay(s));
         return out;
     };
@@ -933,4 +988,3 @@ pub fn overlay(s: &State) -> Vec<El> {
     shape = shape.stroke_with(screen_points, true, 1.0, LineCap::Round, c.accent.alpha(if touching { 0.5 } else { 0.9 }));
     vec![canvas(shape).key("lasso").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }
-

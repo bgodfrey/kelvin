@@ -1,18 +1,18 @@
 // Port of KiCad 10.0.8 common/properties/pg_editors.cpp (PG_UNIT_EDITOR, PG_RATIO_EDITOR), common/properties/pg_properties.cpp (PGPROPERTY_STRING, PGPROPERTY_ANGLE), common/widgets/unit_binder.cpp (GetValue, GetDoubleValue, ChangeValue) and include/properties/property_validators.h (VALIDATION_ERROR::Format).
 
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
-use kelvin_engine::libeval::numeric::NumericEvaluator;
-use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, double_value_from_string_units, format_g};
-use kelvin_engine::properties::units::{string_from_value, value_from_string};
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE, format_g};
+use kelvin_engine::properties::units::string_from_value;
 use kelvin_engine::sch::common::Color as Rgba;
 use kelvin_engine::properties::{Display, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::unescape_string;
 use serde_json::{Value as Json, json};
 
+use crate::measurement;
 use super::super::origin::OriginTransforms;
 use super::super::props::trimmed;
 
-pub const NOT_A_VALUE: &str = "You have entered invalid value. Press ESC to cancel editing.";
+pub const NOT_A_VALUE: &str = "Enter a number or expression. Esc cancels.";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Doc {
@@ -75,11 +75,6 @@ pub fn field_text(prop: &Prop, value: &Value, doc: Doc) -> String {
     }
 }
 
-fn evaluated(text: &str, units: EdaUnits) -> String {
-    let mut eval = NumericEvaluator::new(units);
-    if !text.is_empty() && eval.process(text) { eval.result().to_owned() } else { text.to_owned() }
-}
-
 fn optional(kind: ValueKind) -> bool {
     matches!(kind, ValueKind::OptInt | ValueKind::OptDouble)
 }
@@ -107,14 +102,19 @@ pub fn parse(prop: &Prop, text: &str, doc: Doc) -> Result<Value, String> {
     }
     match prop.display {
         Display::Size | Display::Coord | Display::Area => {
-            let entered = value_from_string(doc.scale(), doc.units, &evaluated(text, doc.units), data_type(prop.display));
+            let input = if prop.display == Display::Size && text.is_empty() { "0" } else { text };
+            let entered = measurement::integer(doc.scale(), doc.units, input, data_type(prop.display)).ok_or(NOT_A_VALUE)?;
             let internal = doc.origin.filter(|_| prop.display == Display::Coord).map_or(entered, |origin| origin.from_display(entered as f64, prop.coord).round() as i64);
+            if kind == ValueKind::Long {
+                internal.checked_mul(json_scale(prop, doc)).ok_or(NOT_A_VALUE)?;
+            }
             integer(kind, internal)
         }
-        Display::Time => integer(kind, value_from_string(doc.scale(), EdaUnits::Ps, &evaluated(text, EdaUnits::Ps), EdaDataType::Distance)),
+        Display::Time => integer(kind, measurement::integer(doc.scale(), EdaUnits::Ps, text, EdaDataType::Time).ok_or(NOT_A_VALUE)?),
         Display::Degree | Display::Decidegree => {
-            let degrees = double_value_from_string_units(doc.scale(), EdaUnits::Degrees, &evaluated(text, EdaUnits::Degrees), EdaDataType::Distance);
+            let degrees = measurement::value(doc.scale(), EdaUnits::Degrees, text, EdaDataType::Distance).ok_or(NOT_A_VALUE)?;
             let scaled = degrees * decidegrees(prop.display);
+            if !scaled.is_finite() { return Err(NOT_A_VALUE.to_owned()); }
             let value = match kind {
                 ValueKind::Angle => Value::Angle(degrees),
                 ValueKind::Double => Value::Double(scaled),
@@ -132,25 +132,30 @@ fn plain(kind: ValueKind, text: &str) -> Result<Value, String> {
         NOT_A_VALUE.to_owned()
     }
     let t = text.trim();
+    let finite = || t.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| NOT_A_VALUE.to_owned());
     match kind {
         ValueKind::Str => Ok(Value::Str(escape_string(text, EscapeContext::QuotedStr))),
         ValueKind::Int => t.parse::<i64>().map_err(bad).and_then(|v| i32::try_from(v).map(Value::Int).map_err(bad)),
         ValueKind::OptInt => t.parse::<i64>().map_err(bad).and_then(|v| i32::try_from(v).map(|v| Value::OptInt(Some(v))).map_err(bad)),
         ValueKind::Long => t.parse::<i64>().map(Value::Long).map_err(bad),
         ValueKind::Uint => t.parse::<u64>().map_err(bad).and_then(|v| u32::try_from(v).map(Value::Uint).map_err(bad)),
-        ValueKind::Double => t.parse::<f64>().map(Value::Double).map_err(bad),
-        ValueKind::OptDouble => t.parse::<f64>().map(|v| Value::OptDouble(Some(v))).map_err(bad),
-        ValueKind::Angle => t.parse::<f64>().map(Value::Angle).map_err(bad),
+        ValueKind::Double => finite().map(Value::Double),
+        ValueKind::OptDouble => finite().map(|v| Value::OptDouble(Some(v))),
+        ValueKind::Angle => finite().map(Value::Angle),
         ValueKind::Bool | ValueKind::Enum(_) | ValueKind::Color => Err(NOT_A_VALUE.to_owned()),
     }
 }
 
-pub fn to_json(prop: &Prop, value: &Value, doc: Doc) -> Json {
-    let per = match prop.display {
+fn json_scale(prop: &Prop, doc: Doc) -> i64 {
+    match prop.display {
         Display::Size | Display::Coord => doc.nm(),
         Display::Area => doc.nm() * doc.nm(),
         _ => 1,
-    };
+    }
+}
+
+pub fn to_json(prop: &Prop, value: &Value, doc: Doc) -> Json {
+    let per = json_scale(prop, doc);
     match *value {
         Value::Int(v) | Value::OptInt(Some(v)) => json!(i64::from(v) * per),
         Value::Long(v) => json!(v * per),
@@ -207,6 +212,17 @@ mod tests {
         assert_eq!(parse(&position_x, "-2.5", shifted), Ok(Value::Int(12_500_000)));
         assert_eq!(parse(&position_y, "3", shifted), Ok(Value::Int(23_000_000)));
         assert_eq!(parse(&position_x, "-2.5", MM), Ok(Value::Int(-2_500_000)));
+        for text in ["4x#", "4mm?", "1+", "35ps", "35°", "5 + 1fs", "2.5.2", ".", "2+.", " ", "1/0", "0/0", "1e309", "1e32"] {
+            assert!(parse(&position_x, text, shifted).is_err(), "{text:?}");
+        }
+        assert_eq!(parse(&position_x, "2,5 mm", shifted), Ok(Value::Int(7_500_000)));
+        assert_eq!(parse(&position_x, "100mils", shifted), Ok(Value::Int(7_460_000)));
+        assert_eq!(parse(&position_y, "2500µm", shifted), Ok(Value::Int(22_500_000)));
+        assert_eq!(parse(&position_y, "2.5e-3", shifted), Ok(Value::Int(20_002_500)));
+        let angle = prop(ValueKind::Angle, Display::Degree);
+        assert!(parse(&angle, "25mm", MM).is_err());
+        assert_eq!(parse(&angle, "25°", MM), Ok(Value::Angle(25.0)));
+        assert_eq!(parse(&angle, "1.5707963267948966 rad", MM), Ok(Value::Angle(90.0)));
         let size = prop(ValueKind::Int, Display::Size);
         assert_eq!(field_text(&size, &Value::Int(12_500_000), shifted), "12.5");
     }

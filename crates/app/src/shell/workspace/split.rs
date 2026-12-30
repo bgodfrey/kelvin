@@ -290,6 +290,15 @@ pub fn view_changed(s: &mut State) {
     settle(s);
 }
 
+pub fn refocused(s: &mut State) {
+    dock::reflect(s);
+    if showing_both(s) {
+        pane_viewports(s);
+    } else {
+        settle(s);
+    }
+}
+
 pub fn on_view_chosen(s: &mut State, view: View) {
     let split = split(s);
     if !split.on || !SPLITTABLE.contains(&view) {

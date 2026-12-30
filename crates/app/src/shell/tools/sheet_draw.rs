@@ -13,6 +13,7 @@ use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::point_types::PT_END;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::library::part_query::PartChoice;
 use kelvin_render::Emphasis;
 use rune::{Drag, El, Key, LineCap, Mods, Phase, Shape, Tx, canvas, text};
 use serde_json::json;
@@ -28,14 +29,19 @@ use super::{Active, screen, world};
 
 mod cues;
 mod edge;
+mod near;
+pub use near::scene as near_miss_scene;
+mod placement;
+use placement::{after_placement, ghost, place_call};
+pub use placement::{put_cursor, selected_symbol, start_block, start_linked_block, start_next_unit, start_placing, start_placing_chosen, start_placing_shape, start_unit_of};
 mod preview;
 mod scenes;
 mod unfold;
 use cues::cues;
-use edge::sheet_edge;
+use edge::{sheet_edge, sheet_pins};
 use preview::preview;
 pub use scenes::{scene_unfold, scene_next_unit, scene_drag, scene_drag_collision, scene_sheet_import_staged, scene_image_staged, scene_label_staged, scene_class_label_form, scene_sheet_pin_template, scene_sheet_from_file, scene_sheet_form, scene_sheet_pin, wire_zoom};
-pub use unfold::start_unfold;
+pub use unfold::{find_bus, start_unfold};
 use unfold::unfold_start;
 
 fn staged(s: &mut State, command: &str, args: serde_json::Value) {
@@ -88,11 +94,12 @@ pub struct Placing {
     pub mirror: &'static str,
     pub keep: bool,
     pub chain: bool,
+    pub part: Option<PartChoice>,
 }
 
 impl Placing {
     fn plain(lib_id: String) -> Placing {
-        Placing { lib_id, unit_of: None, unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none", keep: true, chain: false }
+        Placing { lib_id, unit_of: None, unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none", keep: true, chain: false, part: None }
     }
 }
 
@@ -190,6 +197,7 @@ pub struct Draw {
     staged_bounds: Option<(V2, V2)>,
     quit_on_draw: bool,
     source_segment: Option<Kiid>,
+    offer: Option<near::Offer>,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -197,22 +205,7 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, staged_bounds: None, quit_on_draw: false, source_segment: None }
-    }
-
-    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None, staged_bounds: None, quit_on_draw: false, source_segment: None };
-        if kind.corners().is_some() {
-            draw.corners = points.to_vec();
-        } else if let Some(&first) = points.first() {
-            draw.click(first);
-            for &point in &points[1..] {
-                draw.follow(point);
-                draw.click(point);
-            }
-            draw.follow(cursor);
-        }
-        draw
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, staged_bounds: None, quit_on_draw: false, source_segment: None, offer: None }
     }
 
     pub fn kind(&self) -> Kind {
@@ -229,54 +222,6 @@ impl Draw {
 
     pub fn drawing(&self) -> bool {
         !self.segments.is_empty() || !self.corners.is_empty() || self.staged.is_some()
-    }
-
-    pub fn hint(&self) -> String {
-        if self.placing.is_none() && matches!(self.kind, Kind::Symbol | Kind::Power) && self.staged.is_none() {
-            return "click to choose the next symbol".to_owned();
-        }
-        if let Some(placing) = &self.placing {
-            if placing.unit_of.is_some() {
-                return format!("click to place the next unit of {}", placing.lib_id);
-            }
-            if placing.linked {
-                return "click to place another copy of the design block that the group links to".to_owned();
-            }
-            if placing.block {
-                return format!("click to place the design block {}", placing.lib_id);
-            }
-            return format!("click to place {}; R turns it, X and Y mirror it", placing.lib_id);
-        }
-        if self.staged.is_some() {
-            return "click where it goes; Esc drops it".to_owned();
-        }
-        if self.unfold.is_some() {
-            return "click where the label goes; more clicks bend the wire; a pin, double-click or Enter ends it".to_owned();
-        }
-        let hint = match (self.kind, self.drawing()) {
-            (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
-            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner; Shift+Space changes the line mode",
-            (Kind::Junction, _) => "click to place a junction",
-            (Kind::Text, _) => "click where the text goes",
-            (Kind::SheetPin, _) => "click on the edge of a sheet",
-            (Kind::BusEntry, _) => "click to place the entry; R turns it, X and Y mirror it",
-            (Kind::Rectangle | Kind::Sheet, false) => "click the first corner",
-            (Kind::Rectangle | Kind::Sheet, true) => "click the opposite corner",
-            (Kind::Circle, false) => "click the center",
-            (Kind::Circle, true) => "click a point on the circle",
-            (Kind::Arc, false) => "click the start",
-            (Kind::Arc, true) => "click the next point of the arc",
-            (Kind::Bezier, false) => "click the start of the curve",
-            (Kind::Bezier, true) => "click the two control points, then the end",
-            (Kind::TextBox | Kind::Table, false) => "click the first corner",
-            (Kind::TextBox | Kind::Table, true) => "click the opposite corner",
-            (Kind::RuleArea, false) => "click the first corner",
-            (Kind::RuleArea, true) => "click the next corner; double-click or Enter closes the area",
-            (Kind::Image, _) => "click where the center of the image goes",
-            (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
-            _ => "click where the label goes",
-        };
-        hint.to_owned()
     }
 
     fn follow(&mut self, at: V2) {
@@ -476,25 +421,6 @@ pub fn refresh(s: &mut State) {
     }
 }
 
-fn sheet_pins(s: &State) -> Vec<(V2, bool)> {
-    use kelvin_engine::sch::screen::SchItem;
-    use kelvin_engine::sch::sheet::SheetSide;
-    let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return Vec::new() };
-    let Some(doc) = sheet_of(s).0.and_then(|document| design.document(&document).ok()) else { return Vec::new() };
-    design
-        .screen(doc)
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Sheet(sheet) => Some(sheet),
-            _ => None,
-        })
-        .flat_map(|sheet| sheet.pins.iter())
-        .filter(|pin| matches!(pin.side, SheetSide::Left | SheetSide::Right))
-        .map(|pin| (pin.text.pos, pin.side == SheetSide::Left))
-        .collect()
-}
-
 fn sync_line_mode(s: &mut State) {
     let mode = s.ui.eeschema.drawing_line_mode;
     let grid = (s.grid() / 100) as i32;
@@ -510,16 +436,18 @@ fn sync_line_mode(s: &mut State) {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    if near::toward_button(s, point) {
+        return true;
+    }
     sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return false };
-    let (at, anchored) = snap(s, kind, point, mods);
-    let mut moved_to = false;
-    if let Some(d) = draw(s) {
-        moved_to = d.cursor.map(|(p, _)| p) != Some(at);
-        d.cursor = Some((at, anchored));
-        d.track(at);
-    }
+    let cursor = snap(s, kind, point, mods);
+    let Some(d) = draw(s) else { return false };
+    let moved_to = d.cursor != Some(cursor);
+    d.cursor = Some(cursor);
+    d.track(cursor.0);
     if moved_to {
+        near::refresh(s, None);
         ghost(s);
     }
     true
@@ -574,6 +502,9 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         return;
     }
     let Some((layer, _)) = kind.chain() else { return place(s, kind, at, tx) };
+    if let Some(d) = draw(s) {
+        d.offer = None;
+    }
     let ends_here = draw(s).is_some_and(|d| d.drawing()) && terminal(s, layer, at);
     let Some(d) = draw(s) else { return };
     if d.drawing() && ends_here {
@@ -585,6 +516,7 @@ fn press(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     }
     d.click(at);
     d.follow(at);
+    near::refresh(s, None);
 }
 
 impl Draw {
@@ -882,211 +814,6 @@ fn sheet_pin(s: &mut State, at: V2) {
 
 const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 
-fn place_call(s: &mut State, at: V2) -> Option<Call> {
-    let document = sheet_of(s).0?;
-    let annotate = s.ui.eeschema.annotation_automatic;
-    let power_symbols = s.ui.eeschema.drawing_new_power_symbols;
-    let autoplace = s.ui.eeschema.autoplace_fields_enable;
-    let Some(Active::SheetDraw(tool)) = &s.tools.active else { return None };
-    let placing = tool.placing.as_ref()?;
-    if placing.linked {
-        return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
-    }
-    if placing.block {
-        return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
-    }
-    if let Some(id) = placing.unit_of {
-        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at), "unit": placing.unit }) });
-    }
-    let mut args = json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "unit": placing.unit.unwrap_or(1), "body_style": placing.body_style.unwrap_or(1), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols });
-    if let Some(footprint) = placement_footprint(s, &placing.lib_id) {
-        args["footprint"] = json!(footprint);
-    }
-    Some(Call { command: "symbol.place".into(), args })
-}
-
-fn placement_footprint(s: &State, lib_id: &str) -> Option<String> {
-    let engine = s.engine.as_ref()?;
-    let file = &engine.project.as_ref()?.file;
-    footprint_defaults::lookup(file, lib_id)?;
-    let lib = engine.design().library_manager.symbol(lib_id).ok()?;
-    let own = lib.field(FieldId::Footprint).map_or("", |field| field.text.text.as_str());
-    footprint_defaults::placement_default(file, lib_id, own)
-}
-
-pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
-    use kelvin_engine::sch::screen::SchItem;
-    let design = s.engine.as_ref()?.design();
-    let doc = design.document(&sheet_of(s).0?).ok()?;
-    let selected = s.shown_selection();
-    let mut symbols = design.screen(doc).items.iter().filter_map(|item| match item {
-        SchItem::Symbol(symbol) if selected.contains(&symbol.uuid) => Some((symbol.uuid, symbol.lib_id.format())),
-        _ => None,
-    });
-    let first = symbols.next()?;
-    (selected.len() == 1).then_some(first)
-}
-
-pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
-    use kelvin_engine::sch::items::{Line, LineLayer};
-    use kelvin_engine::sch::screen::SchItem;
-    let design = s.engine.as_ref()?.design();
-    let doc = design.document(&sheet_of(s).0?).ok()?;
-    let buses: Vec<&Line> = design.screen(doc).items.iter().filter_map(|item| match item {
-        SchItem::Line(line) if line.layer == LineLayer::Bus => Some(line),
-        _ => None,
-    }).collect();
-    let selected = s.shown_selection();
-    let pointer = s.ui.pointer.map(|point| world(s, point));
-    let margin = (8.0 * super::per_point(s)).round() as i32;
-    let chosen = match (selected.as_slice(), pointer) {
-        ([only], _) if buses.iter().any(|line| line.uuid == *only) => buses.iter().find(|line| line.uuid == *only),
-        (_, Some(at)) => buses.iter().find(|line| kelvin_engine::sch::wires::line_hit_test(line, at, margin)),
-        _ => None,
-    }?;
-    Some((chosen.uuid, pointer.unwrap_or(chosen.start)))
-}
-
-pub fn start_block(s: &mut State, block: String, sheet: bool) {
-    if sheet {
-        start(s, Kind::Sheet);
-        if let Some(d) = draw(s) {
-            d.block = Some(block);
-        }
-        return;
-    }
-    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
-        return;
-    }
-    start_with(s, Kind::Symbol, Placing { block: true, ..Placing::plain(block) });
-}
-
-pub fn start_linked_block(s: &mut State, group: String) {
-    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
-        return;
-    }
-    start_with(s, Kind::Symbol, Placing { block: true, linked: true, ..Placing::plain(group) });
-}
-
-pub fn start_next_unit(s: &mut State) {
-    let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { unit_of: Some(id), ..Placing::plain(lib_id) });
-}
-
-pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
-    let Some((_, lib_id)) = selected_symbol(s).filter(|(selected, _)| *selected == id) else { return };
-    start_with(s, Kind::Symbol, Placing { unit_of: Some(id), unit: Some(unit), ..Placing::plain(lib_id) });
-}
-
-pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
-    start_placing_shape(s, lib_id, power, None, None);
-}
-
-pub fn start_placing_shape(s: &mut State, lib_id: String, power: bool, unit: Option<i32>, body_style: Option<i32>) {
-    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
-        return;
-    }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { unit, body_style, ..Placing::plain(lib_id) });
-}
-
-pub fn start_placing_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool, unit: Option<i32>) {
-    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
-        return;
-    }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { keep, chain: all_units, unit, ..Placing::plain(lib_id) });
-}
-
-fn units_remain(s: &State, id: Kiid) -> bool {
-    s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::unplaced_units_of_symbol(engine.design(), id)).is_some_and(|missing| !missing.is_empty())
-}
-
-fn after_placement(s: &mut State, placed: Option<Kiid>) {
-    let Some(p) = draw(s).and_then(|d| d.placing.as_ref()) else { return };
-    if p.block || (p.unit_of.is_some() && !p.chain) {
-        cancel(s);
-        return;
-    }
-    let (keep, chain) = (p.keep, p.chain);
-    let next_unit = placed.filter(|&id| chain && units_remain(s, id));
-    let Some(p) = draw(s).and_then(|d| d.placing.as_mut()) else { return };
-    if next_unit.is_some() || keep {
-        p.unit_of = next_unit;
-        if chain {
-            p.unit = None;
-        }
-        ghost(s);
-        return;
-    }
-    if let Some(d) = draw(s) {
-        d.placing = None;
-    }
-    s.rebuild_sheet();
-}
-
-fn start_with(s: &mut State, kind: Kind, placing: Placing) {
-    super::take_over(s);
-    let mut tool = Draw::new(kind);
-    tool.placing = Some(placing);
-    if let Some(point) = s.ui.pointer.or(s.ui.pointer_held) {
-        let at = world(s, point);
-        tool.cursor = Some((at, false));
-    }
-    s.tools.active = Some(Active::SheetDraw(tool));
-    ghost(s);
-}
-
-pub fn put_cursor(s: &mut State, at: V2) {
-    if let Some(d) = draw(s) {
-        d.cursor = Some((at, false));
-    }
-    ghost(s);
-}
-
-fn ghost(s: &mut State) {
-    let Some(cursor) = draw(s).and_then(|d| d.cursor).map(|(at, _)| at) else { return };
-    if let Some(call) = draw(s).and_then(|d| d.staged.as_ref()).map(|call| staged_at(call, cursor)) {
-        show_preview(s, call);
-        return;
-    }
-    let Some(call) = place_call(s, cursor) else { return };
-    show_preview(s, call);
-}
-
-pub(super) fn show_preview(s: &mut State, call: Call) {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
-    let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
-    let built = engine.preview_batch_with(&[call], |design, diff| {
-        let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
-        design.schematic.as_ref().map(|schematic| (sheets.scene_of(schematic, colors, &s.ui.eeschema), changed))
-    });
-    let Ok((_, Some((mut built, changed)))) = built else { return };
-    let marked: Vec<_> = built.items.iter().filter(|item| changed.contains(&item.uuid)).flat_map(|item| item.handles.iter().copied()).collect();
-    for &handle in marked.iter().filter(|h| !built.backgrounds.contains(h)) {
-        built.scene.set_emphasis(handle, Emphasis::Highlight);
-    }
-    let importing = draw(s).is_some_and(|d| d.kind == Kind::Import);
-    if importing {
-        let marked_set: HashSet<_> = marked.iter().copied().collect();
-        for item in &built.items {
-            for &handle in item.handles.iter().filter(|h| !marked_set.contains(h) && !built.backgrounds.contains(h)) {
-                built.scene.set_emphasis(handle, Emphasis::Dim);
-            }
-        }
-    }
-    let bounds = importing.then(|| {
-        marked.iter().filter_map(|&handle| built.scene.bounds(handle)).fold(None::<(V2, V2)>, |all, (lo, hi)| {
-            Some(match all {
-                None => (lo, hi),
-                Some((old_lo, old_hi)) => (V2::new(old_lo.x.min(lo.x), old_lo.y.min(lo.y)), V2::new(old_hi.x.max(hi.x), old_hi.y.max(hi.y))),
-            })
-        })
-    }).flatten();
-    s.canvases[SHEET].scene = built.scene;
-    if let Some(d) = draw(s) {
-        d.staged_bounds = bounds;
-    }
-}
-
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
     let (kind, mut points, quit, source_segment) = (d.kind, d.points(), d.quit_on_draw, d.source_segment.take());
@@ -1107,12 +834,14 @@ fn finish(s: &mut State) {
     if points.len() < 2 {
         return;
     }
+    let loose = (kind == Kind::Wire).then(|| points[points.len() - 1]).filter(|&end| !terminal(s, "wire", end));
     let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
     let mut args = json!({ "document": document, "points": points });
     if let Some(source) = source_segment {
         args["source"] = json!(source.to_string());
     }
     s.run_command(command, args);
+    near::refresh(s, loose);
     if quit {
         s.tools.active = None;
     }
@@ -1130,6 +859,9 @@ fn finish_polygon(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, key: &Key) -> bool {
+    if matches!(key, Key::Tab) && near::snap_to_pin(s) {
+        return true;
+    }
     let Some(d) = draw(s) else { return false };
     if d.kind == Kind::RuleArea && matches!(key, Key::Enter | Key::End) && d.drawing() {
         finish_polygon(s);
@@ -1145,6 +877,7 @@ pub fn on_key(s: &mut State, key: &Key) -> bool {
 pub fn cancel(s: &mut State) {
     match draw(s) {
         Some(d) if d.drawing() => {
+            d.offer = None;
             let staged = d.staged.take().is_some();
             let import = d.kind == Kind::Import;
             d.segments.clear();
@@ -1212,6 +945,8 @@ pub fn action(s: &mut State, a: Action) -> bool {
         Action::SheetPosture if d.drawing() => d.switch_posture(),
         _ => return false,
     }
+    d.offer = None;
+    near::refresh(s, None);
     true
 }
 
@@ -1221,6 +956,7 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let p = screen(s, cursor);
     let mut out = draw_marks::preview_and_cross(s, preview(s, draw, cursor), p);
     out.extend(cues(s, draw, cursor));
+    out.extend(near::cue(s, draw));
     if draw.kind == Kind::TextBox
         && let [first] = draw.corners.as_slice()
     {
@@ -1243,85 +979,4 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn v(x: i32, y: i32) -> V2 {
-        V2::new(x, y)
-    }
-
-    
-
-#[test]
-    fn wire_segment_cases() {
-        let label = "the_first_corner_follows_the_longer_leg_then_keeps_its_posture";
-        let mut d = Draw::new(Kind::Wire);
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        assert_eq!(d.segments, vec![(v(0, 0), v(100, 0)), (v(100, 0), v(100, 40))], "{label}");
-        d.follow(v(60, 90));
-        assert_eq!(d.segments, vec![(v(0, 0), v(60, 0)), (v(60, 0), v(60, 90))], "{label}");
-        d.follow(v(30, 0));
-        assert_eq!(d.points(), vec![v(0, 0), v(30, 0)], "{label}");
-        let label = "a_wire_from_a_sheet_pin_leaves_horizontally_and_steps_off_the_edge";
-        let mut d = Draw::new(Kind::Wire);
-        d.pins = vec![(v(0, 0), false)];
-        d.grid = 10;
-        d.click(v(0, 0));
-        d.follow(v(0, 50));
-        assert_eq!(d.points(), vec![v(0, 0), v(10, 0), v(10, 50)], "{label}");
-        let mut left = Draw::new(Kind::Wire);
-        left.pins = vec![(v(0, 0), true)];
-        left.grid = 10;
-        left.click(v(0, 0));
-        left.follow(v(0, 50));
-        assert_eq!(left.points(), vec![v(0, 0), v(-10, 0), v(-10, 50)], "{label}");
-        let label = "free_mode_draws_one_diagonal_segment_per_click";
-        let mut d = Draw::new(Kind::Wire);
-        d.mode = LINE_MODE_FREE;
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)], "{label}");
-        d.click(v(100, 40));
-        d.follow(v(150, 90));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40), v(150, 90)], "{label}");
-        assert!(d.undo_last_segment(), "{label}");
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 40)], "{label}");
-        let label = "forty_five_mode_bends_at_forty_five_degrees_and_places_both_segments_at_a_click";
-        let mut d = Draw::new(Kind::Wire);
-        d.mode = LINE_MODE_45;
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(60, 0), v(100, 40)], "{label}");
-        d.posture = true;
-        d.follow(v(100, 40));
-        assert_eq!(d.points(), vec![v(0, 0), v(40, 40), v(100, 40)], "{label}");
-        d.click(v(100, 40));
-        assert_eq!(d.segments.len(), 4, "{label}");
-        d.follow(v(100, 90));
-        assert_eq!(d.points().first(), Some(&v(0, 0)), "{label}");
-        assert_eq!(d.points().last(), Some(&v(100, 90)), "{label}");
-        let label = "a_click_keeps_the_corner_and_the_posture_key_turns_it";
-        let mut d = Draw::new(Kind::Wire);
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        d.click(v(100, 40));
-        d.follow(v(100, 90));
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)], "{label}");
-        let mut d = Draw::new(Kind::Wire);
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        d.switch_posture();
-        assert_eq!(d.segments, vec![(v(0, 0), v(0, 40)), (v(0, 40), v(100, 40))], "{label}");
-        let label = "undo_last_segment_drops_the_pending_segment_and_keeps_the_stretched_one_and_stops_at_two";
-        let mut d = Draw::new(Kind::Wire);
-        d.click(v(0, 0));
-        d.follow(v(100, 40));
-        d.click(v(100, 40));
-        d.follow(v(100, 90));
-        assert!(d.undo_last_segment(), "{label}");
-        assert_eq!(d.points(), vec![v(0, 0), v(100, 0), v(100, 90)], "{label}");
-        assert!(!d.undo_last_segment(), "{label}");
-    }
-
-}
+mod tests;

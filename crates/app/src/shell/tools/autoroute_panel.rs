@@ -16,7 +16,7 @@ use rune_kit::TextInput;
 use serde_json::{Value, json};
 
 use super::{autoroute_card, autoroute_intent};
-use super::autoroute_options::{Favour, Limit, Options, Scope};
+use super::autoroute_options::{Limit, Options, Scope};
 use super::autoroute_review::{self, AutorouteReview};
 use super::super::layers_panel::{check_row, choice, disclosure, radio_row};
 use super::route;
@@ -26,6 +26,8 @@ use super::super::chrome::{Weight, button_caps_if};
 use super::super::parts::section_heading;
 use super::super::State;
 use crate::theme::{radius, space, step, text as ty};
+
+mod costs;
 
 const ROUTER_STACK: usize = 8 << 20;
 const ROWS_SHOWN: f32 = 6.0;
@@ -38,6 +40,7 @@ pub(super) struct AutorouteState {
     pub(super) options: Options,
     pub(super) repair: super::autoroute_repair::Prompt,
     pub(super) filter: TextEdit,
+    costs: costs::Drafts,
     pub(super) whole: Option<Value>,
     pub(super) selected_desc: Option<Value>,
     pub(super) nets_desc: Option<Value>,
@@ -60,6 +63,7 @@ impl Default for AutorouteState {
             repair: Default::default(),
             options: Options::default(),
             filter: TextEdit::new(""),
+            costs: Default::default(),
             whole: None,
             selected_desc: None,
             nets_desc: None,
@@ -160,6 +164,20 @@ fn selected_key(revision: u64, ids: &[Kiid]) -> String {
 
 fn nets_key(revision: u64, scope: &Scope) -> String {
     format!("{revision}|{scope:?}")
+}
+
+fn first_reading(s: &State) -> bool {
+    let a = &s.tools.autoroute;
+    let scope_of = |key: &str| key.split_once('|').map(|(_, scope)| scope.to_owned());
+    let unread = |held: &Option<String>, wanted: String| held.as_deref().and_then(scope_of) != scope_of(&wanted);
+    a.reading && match &a.options.scope {
+        Scope::Whole => a.whole.is_none(),
+        Scope::Selected => {
+            let ids = routable(s);
+            !ids.is_empty() && unread(&a.selected_for, selected_key(0, &ids))
+        }
+        Scope::Nets(set) => !set.is_empty() && unread(&a.nets_for, nets_key(0, &a.options.scope)),
+    }
 }
 
 fn needs(s: &State) -> (bool, bool, bool) {
@@ -273,6 +291,7 @@ pub(super) fn refresh(s: &mut State) {
 }
 
 pub(super) fn take_plan(s: &mut State) {
+    costs::follow(s);
     if let Some(reply) = s.tools.autoroute.plan.as_ref().map(|plan| plan.try_recv()) {
         match reply {
             Ok(reply) => {
@@ -336,6 +355,7 @@ fn open_with(s: &mut State, again: bool, nets: Vec<String>) {
         s.tools.autoroute.options.scope = if routable(s).is_empty() { Scope::Whole } else { Scope::Selected };
     }
     s.tools.autoroute.open = true;
+    costs::follow(s);
     crate::shell::dock::open_tab(s, crate::shell::dock::BottomTab::Autoroute, crate::shell::dock::via_of(s));
     refresh(s);
 }
@@ -360,7 +380,7 @@ fn count_of(s: &State) -> usize {
 
 fn status_text(s: &State) -> String {
     let a = &s.tools.autoroute;
-    if a.reading {
+    if first_reading(s) {
         return "Reading the board".to_string();
     }
     if a.found().is_none()
@@ -391,7 +411,7 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
     if s.ui.view != View::Board || !crate::shell::dock::bottom_visible(s) || crate::shell::dock::bottom_tab(s) != crate::shell::dock::BottomTab::Autoroute {
         return false;
     }
-    if tx.focused().is_some_and(|key| key.starts_with("autoroute-filter")) {
+    if tx.focused().is_some_and(|key| key.starts_with("autoroute-filter") || key.starts_with(costs::FIELD_KEY)) {
         return false;
     }
     if can_route(s) {
@@ -414,6 +434,9 @@ pub(super) fn start_run(s: &mut State) {
     }
     if s.tools.active.is_some() {
         return s.say(Kind::Refusal { near: None }, "Autoroute", "Finish the current tool, then route.");
+    }
+    if !costs::keep(s) {
+        return;
     }
     let options = s.tools.autoroute.options.clone();
     let selected = routable(s);
@@ -518,10 +541,6 @@ fn pick_nets(s: &mut State) {
         s.tools.autoroute.options.scope = Scope::Nets(BTreeSet::new());
     }
     refresh(s);
-}
-
-fn pick_favour(s: &mut State, index: usize) {
-    s.tools.autoroute.options.favour = [Favour::FewerVias, Favour::Balanced, Favour::ShorterTracks][index];
 }
 
 fn pick_limit(s: &mut State, index: usize) {
@@ -820,7 +839,7 @@ fn right_cell(s: &State) -> El {
             },
         ))
         .child(scope_label(s, "Favour"))
-        .child(row().pb(4.0).child(choice(s, "autoroute-favour", &[("Fewer vias", "A via costs as much as 60 mm of track"), ("Balanced", "A via costs as much as 30 mm of track"), ("Shorter", "Shorter tracks. A via costs as much as 12 mm of track")], o.favour.index(), pick_favour)))
+        .child(costs::section(s))
         .child(scope_label(s, "Time limit"))
         .child(row().pb(4.0).child(choice(s, "autoroute-limit", &[("None", "No time limit"), ("1 min", "Stop after 1 minute and keep what is routed"), ("5 min", "Stop after 5 minutes and keep what is routed"), ("15 min", "Stop after 15 minutes and keep what is routed")], o.limit.index(), pick_limit)))
         .child(check_row(s, "autoroute-preview", "Preview before keeping", o.preview, Vec::new(), toggle_preview)
@@ -841,7 +860,7 @@ fn right_cell(s: &State) -> El {
         .child(el().w(1.0).h_full().fill(c.rule))
         .child(col().key("autoroute-right-col").grow(1.0).min_w(0.0).min_h(0.0).h_full()
             .child(col().key("autoroute-right-body").grow(1.0).min_w(0.0).min_h(0.0).px(8.0).pt(4.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(16.0)
-                .children(a.reading.then(|| el().h(2.0).w_full().my(4.0).fill(c.rule)))
+                .children(first_reading(s).then(|| el().h(2.0).w_full().my(4.0).fill(c.rule)))
                 .child(check_row(s, "autoroute-shove", "Allow moving existing tracks", o.shove, Vec::new(), toggle_shove).help("Off: every track and via on the board stays exactly as it is."))
                 .child(disclosure(s, "autoroute-more", "More options", None, a.more, toggle_more))
                 .children(a.more.then(|| more_rows)))

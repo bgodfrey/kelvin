@@ -17,12 +17,21 @@ fn a_board_only_change_writes_the_board_and_leaves_every_older_format_sheet_unto
     let dir = pic_programmer("board-only");
     let sheets: Vec<Vec<u8>> = SHEETS.iter().map(|sheet| fs::read(dir.join(sheet)).unwrap()).collect();
     let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
-    engine.mark_unsaved(DocId::Board);
+    retitle(&mut engine, "First revision");
     let written = engine.save().unwrap();
     assert_eq!(written, [dir.join("pic_programmer.kicad_pcb")]);
     for (sheet, before) in SHEETS.iter().zip(&sheets) {
         assert_eq!(&fs::read(dir.join(sheet)).unwrap(), before, "{sheet} changed");
     }
+    let saved = engine.design().render(DocId::Board);
+    retitle(&mut engine, "Second revision");
+    engine.mark_unsaved(DocId::Screen(0));
+    let written = engine.save_all_but_board().unwrap();
+    assert!(written.contains(&dir.join(SHEETS[0])) && !written.contains(&dir.join("pic_programmer.kicad_pcb")));
+    assert!(engine.modified().contains(&DocId::Board));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), saved);
+    assert!(!engine.modified().contains(&DocId::Board), "the sheet save did not move the board's save point");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -69,7 +78,7 @@ fn touched_outside(file: &std::path::Path) {
 }
 
 #[test]
-fn a_save_refuses_a_design_file_that_changed_on_disk_and_writes_nothing() {
+fn a_save_refused_by_view_only_or_an_outside_change_writes_nothing_and_keeps_the_edit() {
     let dir = pic_programmer("changed-on-disk");
     let (project, board) = (dir.join("pic_programmer.kicad_pro"), dir.join("pic_programmer.kicad_pcb"));
     let mut ours = Engine::open(&project).unwrap();
@@ -78,6 +87,13 @@ fn a_save_refuses_a_design_file_that_changed_on_disk_and_writes_nothing() {
     theirs.save().unwrap();
     retitle(&mut ours, "ours");
     let before = everything(&dir);
+    let (depth, revision) = (ours.undo_depth(), ours.revision());
+    ours.set_view_only(true).unwrap();
+    let locked = super::Call { command: "board.set_page_settings".into(), args: serde_json::json!({ "title": "locked" }) };
+    assert!(ours.apply_batch(&[locked]).is_err() && ours.undo().is_none() && ours.save().is_err() && ours.save_board_copy(&dir.join("copy.kicad_pcb"), false).is_err());
+    assert!((ours.undo_depth(), ours.revision()) == (depth, revision) && everything(&dir) == before, "view only changes neither the history nor a file");
+    ours.set_view_only(false).unwrap();
+    assert_eq!((ours.undo_depth(), ours.revision()), (depth, revision), "a refused edit does not run when view only ends");
     let refused = ours.save().unwrap_err();
     assert_eq!(refused.changed_on_disk(), Some([board.clone()].as_slice()), "{refused}");
     assert!(refused.to_string().contains("pic_programmer.kicad_pcb was written on disk"), "{refused}");

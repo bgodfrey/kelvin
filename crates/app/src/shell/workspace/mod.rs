@@ -23,7 +23,6 @@ pub use memory::resident_bytes;
 pub struct Workspace {
     tabs: Vec<Tab>,
     active: usize,
-    pub split_dock: Option<super::dock::Layout>,
     pub bom: bom::Bom,
     pub circuit: Option<circuit::Clip>,
     pub written: Vec<PathBuf>,
@@ -124,10 +123,8 @@ fn hand_tab_over(from: &mut State, to: &mut State, viewports: bool) {
 
 fn hand_tab_to(from: &mut State, to: &mut State) {
     hand_tab_over(from, to, true);
-    if to.split.on || from.split.on {
-        super::dock::reflect(to);
-        split::settle(to);
-    }
+    super::dock::reflect(to);
+    split::settle(to);
     hand_agents_back(from, to);
     super::agentbar::chat::hand_over(from, to);
 }
@@ -330,6 +327,9 @@ pub(super) fn park_and_add(s: &mut State) {
     s.workspace.ensure_first();
     settle(s);
     let mut fresh = Box::new(State::blank());
+    fresh.ui.docks.clone_from(&s.ui.docks);
+    fresh.ui.split_dock = s.ui.split_dock;
+    fresh.ui.panels = s.ui.panels;
     let left = s.workspace.active;
     hand_tab_to(s, &mut fresh);
     std::mem::swap(s, &mut *fresh);
@@ -529,6 +529,7 @@ pub fn left(s: &mut State) {
         let Some(parked) = tab.parked.as_deref_mut() else { continue };
         parked.shutdown_plugin_processes();
         parked.finish_saving();
+        split_memory::save_views(parked);
         parked.write_view_settings();
         let keep = parked.unsaved_work() && !parked.answered(tab.resolved);
         parked.close_autosave(keep);

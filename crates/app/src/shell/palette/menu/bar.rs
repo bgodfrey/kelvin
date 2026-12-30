@@ -64,11 +64,12 @@ pub(super) fn bar_key_on(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx, 
 
 pub(in crate::shell) fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
-        Action::ToggleInspector => Some(super::super::super::dock::stored_open(s, super::super::super::dock::Side::Right)),
-        Action::ToggleLeftDock => Some(super::super::super::dock::stored_open(s, super::super::super::dock::Side::Left)),
+        Action::ViewOnly => Some(s.view_only()),
+        Action::ToggleInspector => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Right)),
+        Action::ToggleLeftDock => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Left)),
         Action::ProjectFiles => Some(super::super::super::dock::files::shown(s)),
-        Action::ToggleBottomDock => Some(super::super::super::dock::stored_open(s, super::super::super::dock::Side::Bottom)),
-        Action::ToggleLayers | Action::ToggleHierarchy => Some(super::super::super::dock::stored_open(s, super::super::super::dock::Side::Left) && !super::super::super::dock::files::shown(s)),
+        Action::ToggleBottomDock => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Bottom)),
+        Action::ToggleLayers | Action::ToggleHierarchy => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Left) && !super::super::super::dock::files::shown(s)),
         Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleNetInspector => Some(s.net_inspector.is_some()),
         Action::ToggleSearch => Some(crate::shell::search_pane::shown(s, s.ui.view)),

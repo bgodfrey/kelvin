@@ -241,6 +241,10 @@ impl Autosave {
         self.writing.take()
     }
 
+    pub(crate) fn writing_project(&self) -> bool {
+        self.unmarked.as_ref().is_some_and(|work| !work.is_finished()) || self.writing.as_ref().is_some_and(|work| !work.is_finished())
+    }
+
     fn writing(&mut self) -> bool {
         if self.writing.as_ref().is_some_and(Job::is_finished) {
             self.finish();
@@ -469,7 +473,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Autosave failed", format!("Kelvin could not write its recovery copy of your unsaved changes. Save with {save} to keep them."));
             return true;
         }
-        if self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
+        if self.carrying_placement() || self.engine.as_ref().is_some_and(Engine::first_save_backup_running) {
             return false;
         }
         let Some(engine) = self.engine.as_ref().filter(|engine| !engine.drafting() && engine.poisoned().is_none()) else { return false };
@@ -539,7 +543,7 @@ impl State {
             return;
         }
         let baseline = commits.then(|| self.autosave.unmarked.take()).flatten();
-        let unsaved = ((commits || !newer.is_empty()) && !engine.modified().is_empty() && !engine.drafting()).then(|| snapshot(engine));
+        let unsaved = ((commits || !newer.is_empty()) && !engine.modified().is_empty() && !engine.drafting() && !self.carrying_placement()).then(|| snapshot(engine));
         let files_at_open = self.autosave.files_at_open.clone();
         let saved = saved.to_vec();
         let work = move || {
@@ -604,6 +608,7 @@ impl State {
 
     pub(crate) fn recovery_copy(&mut self, copy: &mut RecoveryCopy, project_file: bool) -> Poll<bool> {
         if !self.autosave.writing() {
+            self.finish_placement_for_save();
             let of = (self.engine_nonce, self.engine.as_ref().map_or(0, Engine::revision));
             if let Some(done) = copy.done.take() {
                 let kept = done.try_recv().unwrap_or(false);
@@ -648,6 +653,7 @@ impl State {
     }
 
     pub fn close_autosave(&mut self, keep_unsaved: bool) {
+        self.finish_placement_for_save();
         self.autosave.finish();
         let Some(engine) = self.engine.as_mut() else { return };
         engine.wait_for_first_save_backup();

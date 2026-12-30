@@ -39,6 +39,8 @@ KELVIN_OFFLINE=1 cargo +stable test --locked -p kelvin-engine \
 
 To run just the text evaluation tests, use `cargo +stable test --locked -p kelvin-engine --test fixtures text_eval_`.
 
+Run the CLI command tests with `cargo +stable test --locked -p kelvin-cli -p kelvin-app --test commands`. Add `cases::mcp::` to run just the MCP cases. The simulation tests have separate targets.
+
 For editor changes, read the [design bar](docs/design-bar.md), [capture the changed screen](docs/development.md#capture-a-window-without-opening-it) and try the interaction with a real design. Include before and after images and the input method you used.
 
 For website changes, use Node.js 24 and pnpm 12.28.0.

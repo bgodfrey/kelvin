@@ -83,6 +83,9 @@ pub fn create(s: &mut State, path: &Path) {
 }
 
 fn create_empty(s: &mut State, path: &Path) {
+    if s.refused_view_only("Jobset not created") {
+        return;
+    }
     let jobset = Jobset::new(Vec::new(), Vec::new());
     match kelvin_engine::atomic_file::replace_entry(path, jobset.to_text().as_bytes()) {
         Ok(()) => show_jobset(s, path, jobset),
@@ -135,6 +138,9 @@ fn edit(s: &mut State, change: impl FnOnce(&mut Editor)) {
 }
 
 fn edit_jobset(s: &mut State, change: impl FnOnce(&mut Editor)) {
+    if s.refused_view_only("Jobset unchanged") {
+        return;
+    }
     edit(s, |editor| {
         change(editor);
         editor.dirty = editor.jobset.to_text() != editor.saved;
@@ -142,6 +148,9 @@ fn edit_jobset(s: &mut State, change: impl FnOnce(&mut Editor)) {
 }
 
 pub fn save(s: &mut State) -> bool {
+    if s.refused_view_only("Jobset not saved") {
+        return false;
+    }
     let Some(editor) = s.manager.editor.as_mut() else { return false };
     let text = editor.jobset.to_text();
     match kelvin_engine::atomic_file::write(&editor.path, text.as_bytes()) {

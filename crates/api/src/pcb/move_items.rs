@@ -12,7 +12,8 @@ use serde_json::json;
 
 use super::commit::{call, item_status};
 use super::flip::{item_ref, unported};
-use super::{board, resolve_item, ItemRef, PcbHandler};
+use super::items::ItemResolver;
+use super::{board, ItemRef, PcbHandler};
 use crate::board::BoardCtx;
 use crate::editor::PendingCommit;
 use crate::kiapi::board::commands as bc;
@@ -71,11 +72,12 @@ impl PcbHandler {
         let mut changed_items = Vec::new();
         {
             let (_, board) = board(engine)?;
+            let resolver = ItemResolver::new(board, self.board_uuid, ids.len());
             let ctx = BoardCtx::new(board, self.board_uuid);
             let max_error = board.design.max_error;
             for id in ids {
                 let uuid = Kiid::parse(&id.value);
-                let Some(found) = uuid.and_then(|uuid| resolve_item(board, self.board_uuid, uuid)) else {
+                let Some(found) = uuid.and_then(|uuid| resolver.resolve(uuid)) else {
                     let message = format!("an item with UUID {} does not exist", id.value);
                     response.moved_items.push(bc::KelvinItemMoveResult { status: Some(item_status(cmd::ItemStatusCode::IscNonexistent, message)), item: None });
                     continue;

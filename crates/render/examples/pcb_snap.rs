@@ -306,7 +306,7 @@ fn main() {
 
 fn supersampled_png(scene: &kelvin_render::Scene, camera: &Camera, size: (u32, u32), factor: u32) -> Vec<u8> {
     let (width, height) = (size.0 as usize, size.1 as usize);
-    let fine = Camera { center: camera.center, pixels_per_nm: camera.pixels_per_nm * f64::from(factor) };
+    let fine = Camera { center: camera.center, pixels_per_nm: camera.pixels_per_nm * f64::from(factor), rotation_deg: 0.0 };
     let tile = (TILE_FINE_PX / factor) as usize;
     let mut sum = vec![0u32; width * height * 4];
     let f = factor as usize;
@@ -314,7 +314,7 @@ fn supersampled_png(scene: &kelvin_render::Scene, camera: &Camera, size: (u32, u
         for x0 in (0..width).step_by(tile) {
             let (tw, th) = (tile.min(width - x0), tile.min(height - y0));
             let at = |origin: usize, extent: usize, whole: usize, centre: f64| centre + ((origin * f + extent * f / 2) as f64 - (whole * f / 2) as f64) / fine.pixels_per_nm;
-            let tile_camera = Camera { center: [at(x0, tw, width, fine.center[0]), at(y0, th, height, fine.center[1])], pixels_per_nm: fine.pixels_per_nm };
+            let tile_camera = Camera { center: [at(x0, tw, width, fine.center[0]), at(y0, th, height, fine.center[1])], pixels_per_nm: fine.pixels_per_nm, rotation_deg: 0.0 };
             let rgba = render_rgba(scene, &tile_camera, ((tw * f) as u32, (th * f) as u32));
             for fy in 0..th * f {
                 for fx in 0..tw * f {

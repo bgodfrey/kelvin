@@ -126,7 +126,19 @@ pub(super) fn recalculate(design: &mut Design, pickers: &mut Vec<Picker>) {
     if !pickers.iter().any(|picker| picker.doc() == Some(DocId::Board)) {
         return;
     }
-    let Some(changes) = design.recalculate_board().filter(|changes| !changes.is_empty()) else { return };
+    let changes = design.recalculate_board();
+    capture_nets(design, pickers, changes);
+}
+
+pub(super) fn settle_every_net(design: &mut Design) -> Vec<Picker> {
+    let mut pickers = Vec::new();
+    let changes = design.recalculate_every_net();
+    capture_nets(design, &mut pickers, changes);
+    pickers
+}
+
+fn capture_nets(design: &Design, pickers: &mut Vec<Picker>, changes: Option<Vec<(ItemRef, i32)>>) {
+    let Some(changes) = changes.filter(|changes| !changes.is_empty()) else { return };
     let mut latest = Latest::default();
     for (at, net) in changes {
         let slot = holder(at);

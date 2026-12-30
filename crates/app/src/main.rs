@@ -46,6 +46,7 @@ mod preferences;
 mod calculator;
 mod setup;
 mod project_manager;
+mod measurement;
 mod shell;
 mod test_ref;
 #[cfg(test)]

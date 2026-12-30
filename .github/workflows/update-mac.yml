@@ -28,16 +28,14 @@ env:
   RUSTFLAGS: "-Copt-level=0"
 
 jobs:
-  programs:
+  update:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &rust
-        run: rustup update stable --no-self-update
+      - run: rustup update stable --no-self-update
       - name: Fetch the newest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,25 +44,24 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/release.json
           gh release download "$(jq -r .tag_name release/release.json)" -R "$GITHUB_REPOSITORY" -D release -p Kelvin-macos-arm64.dmg -p 'SHA256SUMS*'
       - run: cargo +stable build --locked -p kelvin-cli -p kelvin-app
-      - name: Update a private copy while agents are connected
-        run: python3 tools/release/mac_update_with_agent.py target/debug/kelvin release
+      - name: Test the swap while updating a private copy with agents connected
+        run: |
+          cat > crates/engine/tests/mac_update.rs <<'RUST'
+          pub use kelvin_engine::{command_line, http_lib, offline, vcs};
+          #[path = "../src/fs_retry.rs"]
+          pub mod fs_retry;
+          #[path = "../src/test_ref.rs"]
+          pub mod test_ref;
+          #[path = "../src/update/mod.rs"]
+          pub mod update;
+          #[path = "../src/update_check.rs"]
+          pub mod update_check;
+          RUST
+          python3 tools/release/mac_update_with_agent.py target/debug/kelvin release &
+          agents=$!
+          status=0
+          KELVIN_OFFLINE=1 cargo +stable test --locked -p kelvin-engine -p kelvin-cli -p kelvin-app --test mac_update -- update:: || status=$?
+          wait "$agents"
+          exit "$status"
       - uses: actions/upload-artifact@v4
         with: {name: mac-programs, path: "target/debug/kelvin*", retention-days: 1}
-
-  swap:
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - *checkout
-      - *rust
-      - name: Test the swap on a Mac
-        env:
-          KELVIN_OFFLINE: "1"
-        run: 'cargo +stable test --locked -p kelvin-engine --lib update::'
-
-  update:
-    needs: [programs, swap]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    steps:
-      - run: test "${{ needs.programs.result }}" = success && test "${{ needs.swap.result }}" = success

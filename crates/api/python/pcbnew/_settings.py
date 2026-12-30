@@ -165,8 +165,8 @@ class SETTINGS_MANAGER:
             raise TypeError("SETTINGS_MANAGER.GetPreviousVersionPaths() takes at most 1 argument")
         return pointer("std::vector< wxString,std::allocator< wxString > >")
 
-    def LoadProject(self, *arguments):
-        raise _wrong("LoadProject", 2, "wxString const &")
+    def LoadProject(self, aFullPath, aSetActive=True):
+        return os.path.isfile(os.path.splitext(str(aFullPath))[0] + ".kicad_pro")
 
     def SaveProjectAs(self, *arguments):
         raise _wrong("SaveProjectAs", 2, "wxString const &")

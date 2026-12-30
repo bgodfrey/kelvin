@@ -494,8 +494,13 @@ fn a_supply_pad_facing_its_capacitors_same_layer_pour_gets_a_real_rail() {
     assert_eq!(out["routed"], 1, "{out}");
     let pcb = engine.design().pcb();
     let rail = pcb.find_net_by_name("VDD").unwrap();
-    assert!(pcb.tracks.iter().any(|t| matches!(t, crate::pcb::track::BoardTrack::Track(t)
-        if t.net == rail && t.start.x.min(t.end.x) == 102_000_000 && t.start.x.max(t.end.x) == 104_000_000)));
+    let pour_edge = 103_000_000;
+    assert!(
+        pcb.tracks.iter().any(|t| matches!(t, crate::pcb::track::BoardTrack::Track(t)
+            if t.net == rail && t.width >= 300_000 && t.start.x.min(t.end.x) == 102_000_000 && t.start.x.max(t.end.x) - t.width / 2 >= pour_edge)),
+        "the rail runs from the pad until its whole end lies in the pour: {:?}",
+        pcb.tracks
+    );
     engine.save().unwrap();
     assert_eq!(crate::core::route_critic_tests::drc(&file).get("UnconnectedItems"), Some(&1));
 }

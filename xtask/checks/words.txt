@@ -43,7 +43,6 @@ crates/app/src/image_converter/mod.rs|raw-error|error.to_string()
 crates/app/src/lib_links/mod.rs|identifier|lib_id
 crates/app/src/library_tables/options.rs|modifier|Option
 crates/app/src/library_tables/options.rs|modifier|Option Choices
-crates/app/src/pcm_dialog/mod.rs|raw-error|Could not save the list of installed packages: {error}
 crates/app/src/pcm_dialog/mod.rs|raw-error|error.to_string()
 crates/app/src/preferences/appearance.rs|raw-error|The choice could not be saved: {error}. Try again.
 crates/app/src/preferences/mod.rs|identifier|The appearance could not be saved to kelvin.json.

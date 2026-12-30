@@ -256,8 +256,8 @@ fn sheet_items(s: &State, schematic: &Schematic) -> (Vec<(pb::CommentItem, Bound
 fn in_view(s: &State, view: View) -> Bounds {
     let canvas = &s.canvases[view.canvas()];
     let [width, height] = canvas.viewport();
-    let (a, b) = (canvas.world_at([0.0, 0.0]), canvas.world_at([width, height]));
-    let shown = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
+    let (low, high) = canvas.world_bounds([0.0, 0.0, width, height]);
+    let shown = [low[0], low[1], high[0], high[1]];
     if flipped(s, view) { mirrored(shown) } else { shown }
 }
 
@@ -334,7 +334,7 @@ fn picture_size([x0, y0, x1, y1]: Bounds) -> (Camera, (u32, u32)) {
     let (width, height) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
     let scale = LONG_SIDE / width.max(height);
     let side = |length: f64| (length * scale).round().max(1.0) as u32;
-    (Camera { center: [(x0 + x1) / 2.0, (y0 + y1) / 2.0], pixels_per_nm: scale }, (side(width), side(height)))
+    (Camera { center: [(x0 + x1) / 2.0, (y0 + y1) / 2.0], pixels_per_nm: scale, rotation_deg: 0.0 }, (side(width), side(height)))
 }
 
 fn take(mut shot: Shot, socket: &Path, comment: &mut pb::Comment) -> Result<(), String> {

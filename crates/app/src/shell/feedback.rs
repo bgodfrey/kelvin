@@ -63,6 +63,8 @@ pub(crate) const SAVED_HOLD: f64 = 1.2;
 
 #[derive(Default)]
 pub struct Feedback {
+    pub(super) history_note: Option<Box<history::Note>>,
+    pub(super) history_before: Option<history::Before>,
     pub history_open: bool,
     pub history_expanded: Option<usize>,
     pub caption_flash: Option<(String, f64)>,
@@ -233,9 +235,19 @@ impl State {
     }
 
     pub(crate) fn say_history(&mut self, redo: bool, applied: Result<String, &'static str>) {
+        let before = self.ui.feedback.history_before.take();
         match applied {
-            Ok(description) => self.say(if redo { Kind::Redo } else { Kind::Undo }, format!("{}: {description}", if redo { "Redid" } else { "Undid" }), ""),
-            Err(reason) => self.say(Kind::Info, if redo { "Nothing to redo" } else { "Nothing to undo" }, reason),
+            Ok(description) => {
+                let label = description.strip_prefix(if redo { "Redo " } else { "Undo " }).unwrap_or(&description);
+                let outcome = format!("{} {label}", if redo { "Redid" } else { "Undid" });
+                self.say(if redo { Kind::Redo } else { Kind::Undo }, &outcome, "");
+                if let Some(before) = before {
+                    self.note_history(before, outcome);
+                } else {
+                    self.note_history_message(outcome);
+                }
+            }
+            Err(reason) => self.note_history_message(format!("{} did not run. {reason}", if redo { "Redo" } else { "Undo" })),
         }
     }
 
@@ -324,7 +336,7 @@ pub(crate) fn saved_lit(s: &State) -> bool {
 }
 
 pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = toasts::expire(&mut s.ui.toasts, now);
+    let mut changed = toasts::expire(&mut s.ui.toasts, now) | s.expire_history_note(now, tx);
     if super::footprint_offer::show_next(s) {
         changed = true;
     }

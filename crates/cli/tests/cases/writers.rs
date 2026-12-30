@@ -2,16 +2,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-#[path = "common/folder.rs"]
-mod folder;
-#[path = "common/run.rs"]
-mod run;
-#[path = "common/two_nets.rs"]
-mod two_nets;
-
-use folder::folder;
-use run::kelvin;
-use two_nets::two_nets;
+use crate::common::{folder::folder, run::kelvin, two_nets::two_nets};
 
 fn track_plugin(dir: &Path, id: &str, end: [i64; 2]) {
     let (code, out, err) = kelvin(dir, &["plugin", "scaffold", id, "--dir", "."]);

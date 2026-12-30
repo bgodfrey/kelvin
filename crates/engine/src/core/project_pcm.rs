@@ -92,7 +92,6 @@ pub fn install(args: &Args) -> Result<Value, CommandError> {
     };
     let update = pcm.installed.contains_key(package_id);
     let list = pcm.download_and_install(&id, package_id, &version, update).map_err(refused)?;
-    pcm.save_installed_packages().map_err(refused)?;
     Ok(json!({ "package": package_id, "version": version, "update": update, "report": crate::core::project::reports(list) }))
 }
 
@@ -101,7 +100,6 @@ pub fn install_file(args: &Args) -> Result<Value, CommandError> {
     let path = PathBuf::from(args.text("archive"));
     let bytes = std::fs::read(&path).map_err(|_| CommandError::Refused("Could not open archive file.".into()))?;
     let (package, update, list) = pcm.install_from_file(&bytes).map_err(refused)?;
-    pcm.save_installed_packages().map_err(refused)?;
     Ok(json!({ "package": package.identifier, "version": package.versions[0].version, "update": update, "report": crate::core::project::reports(list) }))
 }
 
@@ -110,7 +108,6 @@ pub fn uninstall(args: &Args) -> Result<Value, CommandError> {
     let package_id = args.text("package");
     require_installed(&pcm, package_id)?;
     let list = pcm.uninstall(package_id);
-    pcm.save_installed_packages().map_err(refused)?;
     Ok(json!({ "report": crate::core::project::reports(list) }))
 }
 

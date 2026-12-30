@@ -112,6 +112,10 @@ fn eye(s: &State, id: i32, label: &str, visible: bool) -> El {
             }
             let visible = s.shown_appearance().visible(id);
             s.shown_appearance_mut().set_visible(id, !visible);
+            if !visible && s.ui.view == View::Board && !s.appearance.exact_labels && matches!(id, LAYER_FP_REFERENCES | LAYER_FP_TEXT | LAYER_FP_VALUES) {
+                s.appearance.exact_labels = true;
+                s.apply_board_display();
+            }
             s.show_shown_appearance();
         })
         .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !visible, 16.0, if visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }))

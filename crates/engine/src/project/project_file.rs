@@ -317,6 +317,10 @@ impl ProjectFile {
         json::set(&mut self.document, path, value);
     }
 
+    pub fn remove(&mut self, path: &str) {
+        json::remove(&mut self.document, path);
+    }
+
     pub fn changed_sections(&self, other: &ProjectFile) -> Vec<String> {
         fn walk(a: &Value, b: &Value, path: &str, depth: usize, out: &mut Vec<String>) {
             match (a, b) {

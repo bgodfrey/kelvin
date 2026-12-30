@@ -52,7 +52,7 @@ pub(super) fn fixtures(name: &str, versions: &[&str]) -> (Machine, PathBuf, Path
 }
 
 fn fixtures_with(name: &str, versions: &[&str], history: &str) -> (Machine, PathBuf, PathBuf) {
-    let home = std::env::temp_dir().join("kelvin-first-run-scene").join(name);
+    let home = crate::test_ref::scene_dir("first-run").join(name);
     let _ = std::fs::remove_dir_all(&home);
     for version in versions {
         kicad_folder(&home, version, history);
@@ -97,7 +97,8 @@ pub fn kicad(s: &mut State) {
 
 pub fn choose_parts(s: &mut State) {
     kicad(s);
-    s.first_run_choose_parts();
+    s.first_run_toggle(Part::Keys);
+    s.first_run_toggle(Part::Colours);
 }
 
 pub fn two_versions(s: &mut State) {
@@ -172,7 +173,7 @@ fn open_scan(s: &mut State, name: &str, scan: Scan, installed: Option<PathBuf>) 
 }
 
 fn empty_machine(name: &str) -> Machine {
-    let home = std::env::temp_dir().join("kelvin-first-run-scene").join(name);
+    let home = crate::test_ref::scene_dir("first-run").join(name);
     put(&home.join(".kelvin-scene-home"), "");
     let mut machine = Machine::at(&home);
     machine.os = Os::Mac;

@@ -25,14 +25,17 @@ pub fn reason_for_action(s: &State, action: Action) -> Option<&'static str> {
 pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let open = matches!(s.opening, Opening::Ready) && s.engine.is_some();
     let action = match target {
+        Target::Command(action) if s.view_only() && super::super::view_only::needs_edit(*action) => return Some("View only"),
+        Target::Native(_) | Target::Plugin(_) if s.view_only() => return Some("View only"),
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
         Target::Menu("pcbnew.EditorControl.rescueAutosave") => return Some("Kelvin offers to recover a newer autosave when you open the project."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
         Target::Layout(_) => return super::super::layouts::busy(s),
+        Target::Plugin(_) if !open || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) => return Some("Open a board first."),
         Target::Native(_) if !open => return Some("Open a project first."),
-        Target::Native(_) if s.native.running() => return Some("A plugin is running."),
-        Target::Native(_) if s.agents.pending.is_some() => return Some("Review the proposal first."),
+        Target::Native(_) | Target::Plugin(_) if s.plugin_runs() => return Some("A plugin is running."),
+        Target::Native(_) | Target::Plugin(_) if s.agents.pending.is_some() => return Some("Review the proposal first."),
         _ => return None,
     };
     let engine = s.engine.as_ref();
@@ -40,6 +43,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     match action {
         Action::EditAdvancedConfig if !crate::advanced_config_dialog::enabled() => Some("Set the environment variable KICAD_EDIT_ADVANCED_CFG to 1 to turn this command on."),
         Action::KicadImport if !has_carry_over_ledger() => Some("Nothing was brought over."),
+        Action::EditValues => (!tools::inplace::values_available(s)).then_some("Select two or more symbols or unlocked footprints."),
+        Action::Nudge(..) => tools::route::nudge::unavailable(s),
         Action::Undo if tools::undo_ends_gesture(s) => None,
         Action::Undo if s.ui.view == View::Gerber && s.ds.is_none() => (!s.gerbview.can_undo_clear()).then_some("Nothing to undo."),
         Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc | Action::RunDrc if !open => Some("Open a project first."),

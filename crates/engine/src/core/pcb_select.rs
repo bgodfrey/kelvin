@@ -545,10 +545,11 @@ impl<'a> Scope<'a> {
     }
 
     fn pad_flashes(&self, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> bool {
+        let Some(connectivity) = self.connectivity else { return true };
         let board = self.board;
         let index = board.footprints.iter().position(|item| std::ptr::eq(&**item, footprint)).expect("a footprint of the board");
         let pad = footprint.pads.iter().position(|item| std::ptr::eq(item, pad)).expect("a pad of the footprint");
-        self.connectivity().flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
+        connectivity.flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
     }
 
     pub(super) fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
@@ -683,12 +684,26 @@ fn to_i32(value: i64) -> Result<i32, CommandError> {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Hitter<'p> {
+pub enum Hitter<'p> {
     Rect(Area),
     Lasso(&'p ShapeLineChain, bool),
 }
 
-impl Hitter<'_> {
+impl<'p> Hitter<'p> {
+    pub fn on_board(self, board: &'p Board, connectivity: Option<&'p ConnectivityData>) -> impl Fn(ItemId) -> Option<bool> + 'p {
+        let scope = Scope::of_board(board, connectivity, SelectionFilter::ALL, None).expect("no entered group needs resolving");
+        move |item| {
+            if let ItemId::FpZone { footprint, zone } = item {
+                let zone = board.footprints.get(footprint as usize)?.zones.get(zone as usize)?;
+                return Some(match self {
+                    Hitter::Rect(area) => zone_hit_area(zone, area, 0),
+                    Hitter::Lasso(poly, contained) => zone_hit_poly(zone, poly, contained),
+                });
+            }
+            scope.hit(super::pcb_select_point::candidate_of(board, item)?, self)
+        }
+    }
+
     fn contained(self) -> bool {
         match self {
             Hitter::Rect(area) => area.contained,

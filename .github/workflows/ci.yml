@@ -59,6 +59,14 @@ jobs:
           - { name: Rust workspace (Windows), os: ubuntu-24.04, kind: cross, target: x86_64-pc-windows-msvc }
           - { name: File and engine tests, os: ubuntu-24.04, kind: test }
     steps:
+      - name: Update stable during checkout
+        if: matrix.kind != 'test' || github.event_name != 'pull_request'
+        working-directory: ${{ runner.temp }}
+        run: |
+          unset CARGO_HOME
+          exec 9>rustup.log
+          flock 9
+          (rustup update stable --no-self-update && touch rustup.ready) </dev/null >&9 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -77,8 +85,14 @@ jobs:
           fi
       - id: rust
         if: &build_needed steps.changes.outputs.skip != 'true'
+        working-directory: ${{ runner.temp }}
         run: |
-          rustup update stable --no-self-update
+          if [ -f rustup.log ]; then
+            flock -w 300 rustup.log cat rustup.log
+            test -f rustup.ready
+          else
+            rustup update stable --no-self-update
+          fi
           echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache

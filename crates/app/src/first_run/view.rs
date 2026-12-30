@@ -10,17 +10,14 @@ use super::boards::{self, Board, Plate, Source};
 use super::{Blocked, FirstRun, Step, rows, talk};
 use crate::ai_switch::Use;
 use crate::project_manager::wordmark::wordmark;
-use crate::shell::{BOARD, State, agentbar, canvases};
+use crate::shell::{BOARD, SHEET, State, View, agentbar, canvases};
 use crate::theme::{Colors, motion, radius, space, step, stroke, text as ty};
 
 const PANEL_W: f32 = 440.0;
-const PAD_TOP: f32 = 88.0;
 const PAD_SIDE: f32 = 52.0;
-const PAD_BOTTOM: f32 = 36.0;
 const BRAND_W: f32 = 64.0;
 const DOT: [f32; 2] = [18.0, 2.0];
 const DOT_GAP: f32 = 5.0;
-const CONTENT_TOP: f32 = 44.0;
 const HEADING_GAP: f32 = 12.0;
 const LEAD_GAP: f32 = 30.0;
 const PRIMARY_H: f32 = 38.0;
@@ -71,7 +68,8 @@ fn radio(c: &Colors, on: bool) -> El {
 
 pub(super) fn choice(c: &Colors, key: &str, title: &str, words: &str, on: bool) -> El {
     let face = col().key(key)
-        .padding(step::S4)
+        .px(step::S4)
+        .py(step::S2H)
         .radius(radius::CHOICE)
         .role("radio")
         .label(title)
@@ -89,11 +87,12 @@ pub(super) fn choice(c: &Colors, key: &str, title: &str, words: &str, on: bool) 
 
 fn agent_lines(open: &FirstRun, c: &Colors) -> El {
     let found: Vec<_> = open.agents.found().collect();
-    let list = col().mt(step::S3).pt(step::S2H).gap(ROW_GAP).border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule);
+    let list = col().mt(step::S1).gap(ROW_GAP);
     if found.is_empty() {
-        return list.child(text("None found yet. Kelvin is ready when you install one.").font(ty::LABEL).color(c.ink_muted).wrap());
+        return list.child(text("No agents found. You can connect one later.").font(ty::LABEL).color(c.ink_muted).wrap());
     }
-    let list = list.children(found.into_iter().map(|agent| {
+    let connections = if found.iter().any(|agent| agent.ticked) { "Kelvin will connect to available agents" } else { "Agents on this computer" };
+    let list = list.child(text(connections).font(ty::LABEL_STRONG).color(c.ink)).children(found.into_iter().map(|agent| {
         let kept = matches!(agent.seen.link, Link::Different(_)).then(|| text("keeps its own entry").font(ty::LABEL).color(c.ink_muted));
         row().key(format!("first-run-agent-{}", agent.seen.client.id()))
             .gap(step::S4)
@@ -114,10 +113,10 @@ fn ai_step(open: &FirstRun, c: &Colors) -> El {
             Use::Off => "first-run-ai-off",
         };
         choice(c, key, wanted.title(), wanted.words(), chosen == wanted)
-            .children((chosen == wanted && wanted != Use::Off).then(|| agent_lines(open, c)))
             .on_press(move |s: &mut State| s.first_run_use(wanted))
     });
-    col().gap(step::S2H).role("radiogroup").label("AI in Kelvin").children(choices)
+    col().gap(step::S2).child(col().gap(step::S2).role("radiogroup").label("AI in Kelvin").children(choices))
+        .children(open.ai.then(|| agent_lines(open, c)))
 }
 
 fn tray(c: &Colors, board: &Board) -> El {
@@ -210,12 +209,22 @@ fn demos(open: &FirstRun, c: &Colors) -> El {
 fn gate_column(s: &State, open: &FirstRun, blocked: &Blocked) -> El {
     let c = &s.theme.c;
     let (title, lead, body): (String, String, El) = match blocked {
+        Blocked::NoKicad if open.reopened() => (
+            "Find KiCad settings".to_owned(),
+            "Kelvin found no settings to import. Choose your KiCad settings folder, or cancel to keep working.".to_owned(),
+            col(),
+        ),
+        Blocked::NoKicad if open.requested().is_some() => (
+            "Start with defaults".to_owned(),
+            "Kelvin found no KiCad settings. You can import them later in Preferences.".to_owned(),
+            col(),
+        ),
         Blocked::NoKicad => {
             let lead = match &open.installed {
-                Some(path) => format!("KiCad is installed at {} but has not been run yet, so there are no settings to bring over.", path.display()),
-                None => "Kelvin opens KiCad projects as they are. No KiCad settings were found on this computer, so it starts with its own.".to_owned(),
+                Some(path) => format!("KiCad at {} has no settings to import yet. Kelvin will use its defaults.", path.display()),
+                None => "Open a KiCad project or create one in Kelvin. You can import KiCad settings later in Preferences.".to_owned(),
             };
-            ("Open a board to begin.".to_owned(), lead, demos(open, c))
+            ("Open your first project".to_owned(), lead, demos(open, c))
         }
         Blocked::TooNew => {
             let name = open.too_new.first().map_or("KiCad 11.0", |name| name.as_str());
@@ -240,22 +249,24 @@ fn gate_column(s: &State, open: &FirstRun, blocked: &Blocked) -> El {
 fn gate_footer(s: &State, open: &FirstRun, blocked: &Blocked) -> El {
     let c = &s.theme.c;
     let (label, left, right): (String, Option<El>, Option<El>) = match blocked {
-        Blocked::Unreadable => (
-            "Choose the folder yourself\u{2026}".to_owned(),
+        _ if open.reopened() || *blocked == Blocked::Unreadable => (
+            "Choose KiCad settings folder\u{2026}".to_owned(),
             None,
-            Some(if open.again { link(c, "first-run-cancel", "Cancel").on_press(|s: &mut State| s.first_run_cancel()) } else { link(c, "first-run-fresh", "Start fresh").on_press(|s: &mut State| s.first_run_start_fresh()) }),
+            Some(if open.reopened() { link(c, "first-run-cancel", "Cancel").on_press(|s: &mut State| s.first_run_cancel()) } else { link(c, "first-run-fresh", "Start fresh").on_press(|s: &mut State| s.first_run_start_fresh()) }),
+        ),
+        _ if let Some(name) = open.requested() => (
+            format!("Continue to {name}"),
+            Some(link(c, "first-run-other", "Open another project\u{2026}").on_press(|s: &mut State| s.first_run_gate_open_project())),
+            Some(link(c, "first-run-folder", "Find KiCad settings\u{2026}").on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx))),
         ),
         _ => (
             "Open a project\u{2026}".to_owned(),
             Some(link(c, "first-run-new", "New project").on_press(|s: &mut State| s.first_run_gate_new_project())),
-            Some(link(c, "first-run-folder", "Look for KiCad in another folder\u{2026}").on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx))),
+            Some(link(c, "first-run-folder", "Find KiCad settings\u{2026}").on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx))),
         ),
     };
-    let face = primary(c, label, !open.busy());
-    let face = match blocked {
-        Blocked::Unreadable => face.on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx)),
-        _ => face.on_press(|s: &mut State| s.first_run_gate_open_project()),
-    };
+    let label = if open.busy() { "Setting up Kelvin…".to_owned() } else { label };
+    let face = primary(c, label, !open.busy()).on_press_tx(|s: &mut State, tx| s.first_run_gate_primary(tx));
     col().key("first-run-footer")
         .pt(step::S3)
         .gap(step::S2)
@@ -345,13 +356,15 @@ fn report_footer(s: &State, open: &FirstRun) -> El {
         .child(row().h(space::BUTTON_H).mx(ALT_BLEED).items_center().child(remove).child(spacer()).child(again))
 }
 
-fn step_column(s: &State, open: &FirstRun, shown: Step, which: Step) -> El {
+fn step_column(s: &State, open: &FirstRun, shown: Step, which: Step, lead_gap: f32) -> El {
     let c = &s.theme.c;
     let (title, lead, body) = match which {
-        Step::Kicad if open.again => ("Bring in your KiCad settings again.", "Kelvin keeps a copy of what it replaces, so you can undo this.", rows::view(s, open)),
-        Step::Kicad => ("We found your KiCad.", "All of this comes with you. Kelvin only reads your KiCad folder and never changes it.", rows::view(s, open)),
-        Step::Ai => ("Use AI in Kelvin?", "Agents can read your design, run the checks and propose edits. Kelvin works the same without them.", ai_step(open, c)),
-        Step::Talk => ("How much electronics do you know?", "Bots explain and ask to suit you. The design and the checks are the same.", talk::step(open, c)),
+        Step::Kicad if matches!(open.entry, super::Entry::Reimport) => ("Import from KiCad", "Kelvin keeps a copy of what it replaces, so you can undo this.", rows::view(s, open)),
+        Step::Kicad => ("Import from KiCad", "Your KiCad settings stay unchanged.", rows::view(s, open)),
+        Step::Ai => ("Use AI in Kelvin?", "Agents can read your design, run checks and propose edits.", ai_step(open, c)),
+        Step::Talk => ("How much detail?", "Choose how agents explain electronics. The design checks stay the same.", talk::step(open, c)),
+        Step::Boards if open.reopened() => ("Review setup", "Apply these settings to Kelvin and return to your work.", rows::summary(open, c)),
+        Step::Boards if let Some(name) = open.requested() => ("Review setup", name, rows::summary(open, c)),
         Step::Boards => {
             let lead = if !open.has_recent_board { "Kelvin found no recent board." } else { "Your last boards from KiCad. Pick one." };
             ("Open a board.", lead, boards_step(open, c))
@@ -365,7 +378,7 @@ fn step_column(s: &State, open: &FirstRun, shown: Step, which: Step) -> El {
         .opacity_motion(motion::MODERATE)
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_edge_fade(2.0 * space::ROW_PAD)
-        .child(col().key(format!("first-run-step-{which:?}-content")).child(heading(c, title, &lead)).child(body.mt(LEAD_GAP)));
+        .child(col().key(format!("first-run-step-{which:?}-content")).child(heading(c, title, &lead)).child(body.mt(lead_gap)));
     if current { column } else { column.inert().a11y_hidden() }
 }
 
@@ -375,15 +388,15 @@ fn primary(c: &Colors, label: String, enabled: bool) -> El {
         .items_center()
         .justify_center()
         .radius(radius::CONTROL)
-        .fill(c.primary_fill)
-        .role("button")
+        .fill(if enabled { c.primary_fill } else { c.active })
+        .role(if enabled { "button" } else { "status" })
         .label(&label)
         .focus_ring(2.0, 2.0, c.accent)
-        .child(crate::shell::chrome::cut(text(&label).font(ty::BODY_MEDIUM).color(c.primary_ink), &label, crate::shell::chrome::Cut::Middle));
+        .child(crate::shell::chrome::cut(text(&label).font(ty::BODY_MEDIUM).color(if enabled { c.primary_ink } else { c.ink }), &label, crate::shell::chrome::Cut::Middle));
     if enabled {
         face.cursor(Cursor::Pointer).hover(c.ground.alpha(0.1)).press(c.ground.alpha(0.18)).motion(motion::FAST)
     } else {
-        face.disabled(true).group_opacity(motion::DISABLED_OPACITY, motion::DISABLED_OPACITY)
+        face.disabled(true)
     }
 }
 
@@ -395,7 +408,7 @@ fn improve(s: &State, open: &FirstRun) -> Option<El> {
         .child(text(label).font(ty::LABEL_STRONG).color(c.ink))
         .child(text("Share only how fast Kelvin runs, what fails and how setup went. Never your designs, file names or prompts.").font(ty::LABEL).color(c.ink_muted).wrap().mt(space::STRIP_GAP))
         .child(text("Basic anonymous counts are on. See Preferences.").font(ty::LABEL).color(c.ink_muted).wrap().mt(step::S2));
-    (!open.again).then(|| row().gap(step::S2H).items_start().pb(step::S2).child(toggle).child(words))
+    (!open.reopened()).then(|| row().gap(step::S2H).items_start().pb(step::S2).child(toggle).child(words))
 }
 
 fn footer(s: &State, open: &FirstRun) -> El {
@@ -407,25 +420,27 @@ fn footer(s: &State, open: &FirstRun) -> El {
     }
     let c = &s.theme.c;
     let board = open.board().map(|board| middle(&board.name));
-    let slow = open.bringing_slowly(s.ui.now);
     let label = match open.step {
+        Step::Kicad if open.busy() => "Setting up Kelvin…".to_owned(),
         Step::Kicad | Step::Ai | Step::Talk => "Continue".to_owned(),
-        Step::Boards | Step::Failed if slow => "Bringing it over\u{2026}".to_owned(),
-        Step::Boards if open.again => "Bring it over".to_owned(),
+        Step::Boards | Step::Failed if open.busy() => "Importing settings…".to_owned(),
+        Step::Boards if open.reopened() => "Apply settings".to_owned(),
+        Step::Boards if let Some(name) = open.requested() => format!("Continue to {name}"),
         Step::Boards => board.map_or_else(|| "Bring it over".to_owned(), |name| format!("Open {name}")),
         Step::Failed if open.everything_failed => "Try again".to_owned(),
-        Step::Failed if open.again => "Continue".to_owned(),
+        Step::Failed if open.reopened() => "Continue".to_owned(),
         Step::Failed => board.map_or_else(|| "Continue".to_owned(), |name| format!("Open {name}")),
     };
     let back = || Some(link(c, "first-run-back", "Back").on_press(|s: &mut State| s.first_run_back()));
     let fresh = || Some(link(c, "first-run-fresh", "Start fresh").on_press(|s: &mut State| s.first_run_start_fresh()));
     let cancel = || Some(link(c, "first-run-cancel", "Cancel").on_press(|s: &mut State| s.first_run_cancel()));
-    let fresh_or_cancel = || if open.again { cancel() } else { fresh() };
+    let fresh_or_cancel = || if open.reopened() { cancel() } else { fresh() };
     let remove = || Some(link(c, "first-run-remove", "Remove what was brought over").on_press(|s: &mut State| s.first_run_remove()));
     let (left, right): (Option<El>, Option<El>) = match open.step {
-        Step::Kicad => ((open.again && open.has_ledger).then(remove).flatten(), fresh_or_cancel()),
+        Step::Kicad => ((open.reopened() && open.has_ledger).then(remove).flatten(), fresh_or_cancel()),
         Step::Ai => ((open.first_step() < Step::Ai).then(back).flatten(), None),
         Step::Talk => (back(), None),
+        Step::Boards if open.reopened() => (back(), cancel()),
         Step::Boards => (back(), Some(link(c, "first-run-other", "Open another project").on_press_tx(|s: &mut State, tx| s.first_run_browse_project(tx)))),
         Step::Failed => ((!open.everything_failed).then(|| link(c, "first-run-retry", "Try again").on_press(|s: &mut State| s.first_run_retry(true))), fresh_or_cancel()),
     };
@@ -451,7 +466,7 @@ fn masthead(c: &Colors, step: Option<(Step, bool)>) -> El {
     row().key("first-run-masthead").items_center().child(wordmark(BRAND_W, c.ink)).child(spacer()).children(marks)
 }
 
-fn panel(s: &State, open: &FirstRun) -> El {
+fn panel(s: &State, open: &FirstRun, [width, height]: [f32; 2]) -> El {
     let c = &s.theme.c;
     let steps = [Step::Kicad, Step::Ai, Step::Talk, Step::Boards, Step::Failed].into_iter().filter(|which| match which {
         Step::Kicad => open.source().is_some(),
@@ -459,34 +474,50 @@ fn panel(s: &State, open: &FirstRun) -> El {
         Step::Failed => open.step == Step::Failed,
         _ => true,
     });
+    let alone = open.blocked.is_some() && open.requested().is_none() && open.boards.is_empty() && !(open.reopened() && s.engine.is_some());
+    let x = if alone { ((width - PANEL_W) * 0.5).max(0.0) } else { 0.0 };
+    let inset = if alone { ((height - 492.0) * 0.5).max(0.0) } else { 0.0 };
+    let extra = ((height - 2.0 * inset - 640.0) / 260.0).clamp(0.0, 1.0);
+    let top = 36.0 + extra * 52.0;
+    let gap = 24.0 + extra * 20.0;
+    let lead_gap = if height < 720.0 { step::S4 } else { LEAD_GAP };
     let area = if open.report.is_some() { "first-run-report".into() } else if open.blocked.is_some() { "first-run-gate".into() } else { format!("first-run-step-{:?}", open.step) };
     let overflow = rune::memo::layout_size(&area).zip(rune::memo::layout_size(&format!("{area}-content"))).is_some_and(|(frame, content)| content[1] > frame[1]);
     let footer = footer(s, open);
     col().key("first-run-panel")
-        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .pin(Some(x), Some(inset), None, None)
+        .h(height - 2.0 * inset)
         .w(PANEL_W)
-        .pt(PAD_TOP)
+        .pt(top)
         .px(PAD_SIDE)
-        .pb(PAD_BOTTOM)
-        .fill(c.panel)
-        .border_sides([0.0, stroke::HAIRLINE, 0.0, 0.0], c.rule)
+        .pb(20.0 + extra * 16.0)
+        .fill(if alone { c.ground } else { c.panel })
+        .border_sides([0.0, if alone { 0.0 } else { stroke::HAIRLINE }, 0.0, 0.0], c.rule)
         .transition(motion::drawer_aside())
         .role("region")
         .label("Set up Kelvin")
-        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), None).h(PAD_TOP).window_drag())
-        .child(masthead(c, open.report.is_none().then_some((open.step, open.ai))))
-        .children(open.report.as_ref().map(|ledger| el().key("first-run-report-area").grow(1.0).min_h(0.0).mt(CONTENT_TOP).child(report_column(s, ledger))))
-        .children((open.report.is_none() && open.blocked.is_some()).then(|| el().key("first-run-gate-area").grow(1.0).min_h(0.0).mt(CONTENT_TOP).child(gate_column(s, open, open.blocked.as_ref().expect("blocked")))))
-        .children((open.report.is_none() && open.blocked.is_none()).then(move || el().grow(1.0).min_h(0.0).mt(CONTENT_TOP).children(steps.map(|which| step_column(s, open, open.step, which)))))
+        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), None).h(top).window_drag())
+        .child(masthead(c, (open.report.is_none() && open.blocked.is_none()).then_some((open.step, open.ai))))
+        .children(open.report.as_ref().map(|ledger| el().key("first-run-report-area").grow(1.0).min_h(0.0).mt(gap).child(report_column(s, ledger))))
+        .children((open.report.is_none() && open.blocked.is_some()).then(|| el().key("first-run-gate-area").grow(1.0).min_h(0.0).mt(gap).child(gate_column(s, open, open.blocked.as_ref().expect("blocked")))))
+        .children((open.report.is_none() && open.blocked.is_none()).then(move || el().grow(1.0).min_h(0.0).mt(gap).children(steps.map(|which| step_column(s, open, open.step, which, lead_gap)))))
         .child(if overflow { footer.border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule) } else { footer })
 }
 
 fn no_drag(_: &mut State, _: &Drag, _: &mut Tx) {}
 
-fn stage(s: &State, open: &FirstRun) -> Vec<El> {
+fn stage(s: &State, open: &FirstRun, width: f32) -> Vec<El> {
     let c = &s.theme.c;
     let area = |key: &str| el().key(key).pin(Some(PANEL_W), Some(0.0), Some(0.0), Some(0.0));
     let mut layers = Vec::new();
+    if open.requested().is_some() || (open.reopened() && open.preview.shown.is_none() && s.engine.is_some()) {
+        let sheet = s.ui.view == View::Schematic && s.sheets.is_some();
+        if sheet || s.board_drawn() {
+            let (index, label) = if sheet { (SHEET, "Preview of the schematic") } else { (BOARD, "Preview of the board") };
+            let slot = canvas::slot(index, canvases, no_drag).key(format!("canvas{index}")).label(label);
+            layers.push(area("first-run-canvas").inert().child(slot));
+        }
+    }
     let preview = open.preview.shown.is_some();
     let board = open.board().map(|board| board.project.with_extension("kicad_pcb"));
     if preview {
@@ -497,15 +528,21 @@ fn stage(s: &State, open: &FirstRun) -> Vec<El> {
     }
     if open.step == Step::Ai && open.ai && s.agent_bar.open {
         let bar = col().key("first-run-agent").pin(Some(PANEL_W), None, Some(0.0), Some(BAR_BOTTOM)).inert().transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT));
-        layers.push(bar.items_center().children(agentbar::onboarding_preview(s, s.ui.window_size[0] - PANEL_W - 2.0 * space::EDGE)));
+        layers.push(bar.items_center().children(agentbar::onboarding_preview(s, width - PANEL_W - 2.0 * space::EDGE)));
     }
     if open.step == Step::Talk && open.blocked.is_none() && open.report.is_none() {
         layers.push(area("first-run-talk-ground").fill(c.ground).transition(motion::fade(motion::FAST, motion::MODERATE_EXIT)));
-        layers.extend(talk::stage(s, open.talk, s.ui.window_size[0] - PANEL_W).map(|shown| area("first-run-talk").center().child(shown)));
+        layers.extend(talk::stage(s, open.talk, width - PANEL_W).map(|shown| area("first-run-talk").center().child(shown)));
     }
     layers
 }
 
-pub fn view(s: &State, open: &FirstRun) -> El {
-    el().key("shell").w_full().h_full().fill(s.theme.c.ground).children(stage(s, open)).child(panel(s, open))
+pub fn view(s: &State, open: &FirstRun, window: [f32; 2]) -> El {
+    let shell = el().key("shell").w_full().h_full().fill(s.theme.c.ground).children(stage(s, open, window[0]));
+    let controls = panel(s, open, window);
+    if open.busy() {
+        shell.role("status").label("Setting up Kelvin").child(controls.inert())
+    } else {
+        shell.child(controls)
+    }
 }

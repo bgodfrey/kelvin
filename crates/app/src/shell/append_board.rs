@@ -11,6 +11,9 @@ use crate::shell::feedback::Kind;
 
 impl State {
     pub(super) fn request_append_board(&mut self) {
+        if self.refused_view_only("Not done") {
+            return;
+        }
         if self.ui.view == View::Board {
             self.append_board_requested = true;
         }

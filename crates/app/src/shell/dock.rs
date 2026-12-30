@@ -1,7 +1,12 @@
 pub(crate) mod files;
+mod narrow;
 pub(crate) mod properties;
+mod tabs;
 mod viewport;
 pub(super) use viewport::Offset; pub(crate) use viewport::keeping_still;
+pub(crate) use narrow::{narrow, toggle_pin, tucked};
+use narrow::sync_mirrors;
+use tabs::tabs_of;
 
 use std::path::Path;
 
@@ -17,6 +22,7 @@ use super::workspace::split;
 use super::{State, View, checks, design_blocks, footprint_editor, gerbview, hierarchy, icons, inspector, layers_panel, net_inspector, net_navigator, search_pane, symbol_editor, viewer3d};
 use crate::theme::{motion, space, text as ty};
 use crate::shell::feedback::Kind;
+use super::tools::snap_grid;
 
 pub(crate) const MIN_CANVAS_W: f32 = 480.0;
 const MIN_CANVAS_H: f32 = 240.0;
@@ -107,6 +113,8 @@ pub struct Layout {
     pub bottom: bool,
     pub tab: BottomTab,
     pub filter_open: bool,
+    pub pinned: bool,
+    pub raised: bool,
 }
 
 impl Layout {
@@ -122,6 +130,8 @@ impl Layout {
             bottom: false,
             tab: BottomTab::Search,
             filter_open: false,
+            pinned: kind >= 2,
+            raised: false,
         }
     }
 
@@ -141,6 +151,8 @@ impl Layout {
             "bottom": self.bottom,
             "tab": self.tab.id(),
             "filter_open": self.filter_open,
+            "pinned": self.pinned,
+            "raised": self.raised,
         })
     }
 
@@ -167,6 +179,8 @@ impl Layout {
             layout.bottom = false;
         }
         if let Some(open) = object.get("filter_open").and_then(Value::as_bool) { layout.filter_open = open }
+        if let Some(pinned) = object.get("pinned").and_then(Value::as_bool) { layout.pinned = pinned }
+        if let Some(raised) = object.get("raised").and_then(Value::as_bool) { layout.raised = raised }
         layout
     }
 }
@@ -200,26 +214,6 @@ fn kind_name(kind: usize) -> &'static str {
     }
 }
 
-const BOARD_TABS: [BottomTab; 4] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console];
-const BOARD_TABS_AND_PLAN: [BottomTab; 5] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console, BottomTab::Plan];
-const BOARD_TABS_IN_THE_HOST: [BottomTab; 6] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console, BottomTab::Plan, BottomTab::Agents];
-const SCHEMATIC_TABS_IN_THE_HOST: [BottomTab; 4] = [BottomTab::Search, BottomTab::Console, BottomTab::Parts, BottomTab::Agents];
-const SCHEMATIC_TABS: [BottomTab; 3] = [BottomTab::Search, BottomTab::Console, BottomTab::Parts];
-const LIBRARY_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
-const NO_TABS: [BottomTab; 0] = [];
-
-pub fn tabs_of(view: View) -> &'static [BottomTab] {
-    match view {
-        View::Board if crate::embed::on() => &BOARD_TABS_IN_THE_HOST,
-        View::Schematic if crate::embed::on() => &SCHEMATIC_TABS_IN_THE_HOST,
-        View::Board if kelvin_engine::backplane::compatible() => &BOARD_TABS_AND_PLAN,
-        View::Board => &BOARD_TABS,
-        View::Schematic => &SCHEMATIC_TABS,
-        View::Footprint | View::Symbol => &LIBRARY_TABS,
-        View::Gerber | View::Board3d => &NO_TABS,
-    }
-}
-
 pub(crate) const SPLIT_MIN_CANVAS_W: f32 = 2.0 * split::MIN_HALF + split::DIVIDER;
 const NARROW_WINDOW: f32 = 1100.0;
 
@@ -231,6 +225,8 @@ fn bottom_limit(height: f32, rail: f32) -> f32 {
 
 pub fn resolve(layout: &Layout, window: [f32; 2], rail: f32, want: (Option<f32>, Option<f32>), content: [bool; 3], focus: bool, min_canvas_w: f32) -> Resolved {
     let [width, height] = window;
+    let pin_checks = layout.pinned && layout.checks && width < NARROW_WINDOW && min_canvas_w == MIN_CANVAS_W && want == (None, None);
+    let min_canvas_w = if pin_checks { (width - SIDEBAR_MIN - CHECKS_MIN).clamp(440.0, min_canvas_w) } else { min_canvas_w };
     let side_open = layout.sidebar && content[0] && !focus;
     let mut sidebar = if side_open { layout.sidebar_w.clamp(SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 };
     if let Some(want) = want.0.filter(|_| side_open) {
@@ -239,12 +235,18 @@ pub fn resolve(layout: &Layout, window: [f32; 2], rail: f32, want: (Option<f32>,
     let right_open = (layout.inspector || layout.checks) && content[1] && !focus;
     let mut inspector = if right_open { layout.inspector_w.clamp(INSPECTOR_MIN, INSPECTOR_MAX) } else { 0.0 };
     if layout.checks && right_open {
-        inspector = layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min((width - MIN_CANVAS_W).max(CHECKS_MIN));
+        let room = width - min_canvas_w;
+        if pin_checks && sidebar > 0.0 {
+            sidebar = sidebar.min((room - CHECKS_MIN).max(SIDEBAR_MIN));
+        }
+        let limit = if pin_checks { room - sidebar } else { room };
+        inspector = layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min(limit.max(CHECKS_MIN));
     } else if let Some(want) = want.1.filter(|_| right_open) {
         inspector = want.min((width * 0.4).max(INSPECTOR_MIN));
     } else if width < NARROW_WINDOW {
         inspector = inspector.min((width / 4.0).max(INSPECTOR_MIN));
     }
+    [sidebar, inspector] = narrow::one_of(layout, width, want, [sidebar, inspector]);
     let bottom_max = bottom_limit(height, rail);
     let mut dock = if layout.bottom && content[2] && !focus { layout.bottom_h.clamp(BOTTOM_MIN, bottom_max) } else { 0.0 };
     if width - sidebar - inspector < min_canvas_w {
@@ -254,7 +256,7 @@ pub fn resolve(layout: &Layout, window: [f32; 2], rail: f32, want: (Option<f32>,
             sidebar = 0.0;
         }
     }
-    if width - sidebar - inspector < (if layout.checks { MIN_CANVAS_W } else { min_canvas_w }) {
+    if width - sidebar - inspector < (if layout.checks { MIN_CANVAS_W.min(min_canvas_w) } else { min_canvas_w }) {
         inspector = 0.0;
     }
     if height - BAR_H - rail - dock < MIN_CANVAS_H {
@@ -301,7 +303,7 @@ fn want_of(s: &State) -> (Option<f32>, Option<f32>) {
 
 pub(crate) fn layout_of(s: &State) -> &Layout {
     if split::stored_both(s) {
-        s.workspace.split_dock.as_ref().unwrap_or(&s.ui.docks[kind_of(s.ui.view)])
+        s.ui.split_dock.as_ref().unwrap_or(&s.ui.docks[kind_of(s.ui.view)])
     } else {
         &s.ui.docks[kind_of(s.ui.view)]
     }
@@ -309,7 +311,7 @@ pub(crate) fn layout_of(s: &State) -> &Layout {
 
 pub(crate) fn seed_split_layout(s: &mut State) {
     let focused = s.ui.docks[kind_of(s.ui.view)];
-    s.workspace.split_dock.get_or_insert(focused);
+    s.ui.split_dock.get_or_insert(focused);
     reflect(s);
 }
 
@@ -319,8 +321,21 @@ fn min_canvas_w(s: &State) -> f32 {
 
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
     let mut layout = *layout_of(s);
+    layout.pinned |= !matches!(s.ui.view, View::Board | View::Schematic) || s.tour.is_some() || s.native.panel.is_some() || s.native.assembly.is_some();
     properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
-    chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
+    let mut resolved = resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s));
+    let chooser = super::chooser::panel_width(s);
+    if snap_grid::showing(s) || chooser.is_some() {
+        resolved.inspector = chooser.unwrap_or_else(|| layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min((window[0] - MIN_CANVAS_W).max(CHECKS_MIN))).min(window[0]);
+        if window[0] < NARROW_WINDOW || window[0] - resolved.sidebar - resolved.inspector < min_canvas_w(s) {
+            resolved.sidebar = 0.0;
+        }
+        return resolved;
+    }
+    if resolved.inspector == 0.0 && resolved.sidebar == 0.0 && super::agentbar::review_in_dock(s) {
+        resolved.inspector = layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min(window[0]);
+    }
+    chat::reserve(s, window[0], resolved)
 }
 
 pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f32; 2] {
@@ -341,12 +356,13 @@ pub(super) fn board_resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved
     let panel = s.native.panel.is_some() || s.native.assembly.is_some();
     let tabbed = properties::takes_them(s) && !panel;
     let right = layout.checks || panel || tabbed && layout.inspector;
+    layout.pinned |= s.tour.is_some() || panel;
     properties::fit(&mut layout, window[0], MIN_CANVAS_W, tabbed, false);
     chat::reserve(s, window[0], resolve(&layout, window, rail, (None, None), [true, right, true], !s.ui.panels, MIN_CANVAS_W))
 }
 
 pub(crate) fn checks_open(s: &State) -> bool {
-    !chat::shown(s) && s.ui.panels && layout_of(s).checks
+    !snap_grid::showing(s) && !chat::shown(s) && s.ui.panels && layout_of(s).checks
 }
 
 pub(super) fn open_checks(s: &mut State, _via: Via) {
@@ -364,6 +380,10 @@ pub(super) fn set_viewer_column(s: &mut State, open: bool) {
 }
 
 pub(super) fn toggle_checks(s: &mut State) -> bool {
+    if snap_grid::showing(s) {
+        snap_grid::cancel(s);
+        if checks_open(s) { return true; }
+    }
     let open = !checks_open(s);
     if chat::shown(s) { chat::set(s, false); }
     if open && !matches!(s.ui.view, View::Board | View::Schematic) {
@@ -392,12 +412,12 @@ pub fn via_of(s: &State) -> Via {
     if s.ui.action_by_key { Via::Key } else { Via::Pointer }
 }
 
-pub fn stored_open(s: &State, side: Side) -> bool {
-    let layout = layout_of(s);
+pub fn side_visible(s: &State, side: Side) -> bool {
+    let frame = Frame::of(s, s.ui.window_size);
     match side {
-        Side::Left => layout.sidebar,
-        Side::Right => layout.inspector && !(layout.checks && properties::docked(s)),
-        Side::Bottom => layout.bottom,
+        Side::Left => frame.sidebar > 0.0,
+        Side::Right => frame.inspector > 0.0 && !properties::behind_checks(s),
+        Side::Bottom => frame.dock > 0.0,
     }
 }
 
@@ -424,7 +444,7 @@ pub fn bottom_visible(s: &State) -> bool {
 pub(crate) fn layout_mut(s: &mut State) -> &mut Layout {
     if split::stored_both(s) {
         let focused = s.ui.docks[kind_of(s.ui.view)];
-        s.workspace.split_dock.get_or_insert(focused)
+        s.ui.split_dock.get_or_insert(focused)
     } else {
         let kind = kind_of(s.ui.view);
         &mut s.ui.docks[kind]
@@ -460,48 +480,6 @@ pub(crate) fn reflect(s: &mut State) {
     s.ui.seen_checks = s.ui.checks_open;
 }
 
-fn sync_mirrors(s: &mut State) {
-    let previous = Frame::of(s, s.ui.window_size);
-    let mut changed = false;
-    match s.ui.view {
-        View::Board | View::Gerber if s.ui.layers_open != s.ui.seen_layers => {
-            s.ui.seen_layers = s.ui.layers_open;
-            layout_mut(s).sidebar = s.ui.layers_open;
-            changed = true;
-        }
-        _ => {}
-    }
-    match s.ui.view {
-        View::Schematic if s.ui.hierarchy_open != s.ui.seen_hierarchy => {
-            s.ui.seen_hierarchy = s.ui.hierarchy_open;
-            layout_mut(s).sidebar = s.ui.hierarchy_open;
-            changed = true;
-        }
-        _ => {}
-    }
-    match s.ui.view {
-        View::Footprint | View::Symbol if s.ui.library_tree_open != s.ui.seen_library => {
-            s.ui.seen_library = s.ui.library_tree_open;
-            layout_mut(s).sidebar = s.ui.library_tree_open;
-            changed = true;
-        }
-        _ => {}
-    }
-    if s.ui.inspector_open != s.ui.seen_inspector {
-        s.ui.seen_inspector = s.ui.inspector_open;
-        layout_mut(s).inspector = s.ui.inspector_open;
-        changed = true;
-    }
-    if s.ui.checks_open != s.ui.seen_checks {
-        s.ui.seen_checks = s.ui.checks_open;
-        layout_mut(s).checks = s.ui.checks_open;
-        changed = true;
-    }
-    if changed {
-        viewport::preserve(s, previous);
-    }
-}
-
 pub fn poll(s: &mut State, now: f64) -> bool {
     let mut active = false;
     if let Some((_, started)) = s.ui.ring {
@@ -524,8 +502,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
 }
 
 pub fn toggle(s: &mut State, side: Side, via: Via) {
-    let returning = side == Side::Left && Frame::of(s, s.ui.window_size).sidebar == 0.0;
-    set_open(s, side, returning || !stored_open(s, side), via);
+    set_open(s, side, !side_visible(s, side), via);
 }
 
 pub fn set_open(s: &mut State, side: Side, open: bool, _via: Via) {
@@ -535,9 +512,13 @@ pub fn set_open(s: &mut State, side: Side, open: bool, _via: Via) {
     let tabbed = properties::docked(s);
     let layout = layout_mut(s);
     match side {
-        Side::Left => layout.sidebar = open,
+        Side::Left => {
+            layout.sidebar = open;
+            layout.raised &= !open;
+        }
         Side::Right => {
             layout.inspector = open;
+            layout.raised = open;
             if tabbed && open {
                 layout.checks = false;
             } else if navigation && open {
@@ -590,7 +571,7 @@ pub fn load(s: &mut State, dir: &Path) {
         chat::restore(s, value);
     }
     files::restore(s, &section);
-    s.workspace.split_dock = section.get("split").filter(|v| v.is_object()).map(|v| Layout::from_value(v, 0));
+    s.ui.split_dock = section.get("split").filter(|v| v.is_object()).map(|v| Layout::from_value(v, 0));
     reflect(s);
 }
 
@@ -610,12 +591,12 @@ pub fn save(s: &State) {
 
 fn set_width(s: &mut State, side: Side, value: f32, max_bottom: f32) {
     let previous = Frame::of(s, s.ui.window_size);
-    if side == Side::Right && chat::shown(s) {
+    if side == Side::Right && chat::shown(s) && !snap_grid::showing(s) {
         chat::resize(s, value);
         viewport::preserve(s, previous);
         return;
     }
-    let tabbed = properties::docked(s);
+    let tabbed = properties::docked(s) || snap_grid::showing(s);
     let layout = layout_mut(s);
     match side {
         Side::Left => layout.sidebar_w = value.clamp(SIDEBAR_MIN, SIDEBAR_MAX),
@@ -633,7 +614,7 @@ pub fn splitter(s: &State, side: Side, frame: &Frame) -> El {
     let bottom_max = bottom_limit(s.ui.window_size[1], rail_of(s));
     let (current, reset, label) = match side {
         Side::Left => (frame.sidebar, defaults.sidebar_w, "Resize sidebar"),
-        Side::Right if chat::shown(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
+        Side::Right if chat::shown(s) && !snap_grid::showing(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
         Side::Right if checks_open(s) => (frame.inspector, CHECKS_DEFAULT, "Resize Checks"),
         Side::Right if properties::docked(s) => (frame.inspector, CHECKS_DEFAULT, "Resize inspector"),
         Side::Right => (frame.inspector, defaults.inspector_w, "Resize inspector"),
@@ -724,7 +705,7 @@ pub fn splitters(s: &State, frame: &Frame) -> Vec<El> {
     if frame.sidebar > 0.0 {
         out.push(splitter(s, Side::Left, frame));
     }
-    if frame.inspector > 0.0 {
+    if frame.inspector > 0.0 && super::chooser::panel_width(s).is_none() {
         out.push(splitter(s, Side::Right, frame));
     }
     if frame.dock > 0.0 {
@@ -775,11 +756,29 @@ fn schematic_stack(s: &State, width: f32, room: f32) -> El {
     stack
 }
 
+fn review_on_left(s: &State, frame: &Frame) -> bool {
+    frame.sidebar > 0.0 && (frame.inspector == 0.0 || !properties::can_give_way(s)) && super::agentbar::review_in_dock(s)
+}
+
 pub fn left(s: &State, frame: &Frame) -> Option<El> {
     if frame.sidebar <= 0.0 {
         return None;
     }
     let c = &s.theme.c;
+    let body = if review_on_left(s, frame) { super::agentbar::review_panel(s)? } else { sidebar_contents(s, frame) };
+    Some(
+        el()
+            .key("sidebar")
+            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+            .w(frame.sidebar)
+            .fill(c.panel)
+            .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
+            .clip_rounded(0.0)
+            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(frame.sidebar).pt(BAR_H).min_w(0.0).child(body)),
+    )
+}
+
+fn sidebar_contents(s: &State, frame: &Frame) -> El {
     let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
@@ -815,7 +814,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
-    let body = if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) {
+    if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) {
         let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {
@@ -824,28 +823,19 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         inspector::navigator(s, width, content_h, upper)
     } else {
         body
-    };
-    Some(
-        el()
-            .key("sidebar")
-            .pin(Some(0.0), Some(0.0), None, Some(0.0))
-            .w(frame.sidebar)
-            .fill(c.panel)
-            .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-            .clip_rounded(0.0)
-            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).child(body)),
-    )
+    }
 }
 
 pub fn right(s: &State, frame: &Frame) -> Option<El> {
-    if frame.inspector <= 0.0 {
+    if frame.inspector <= 0.0 || super::chooser::panel_width(s).is_some() {
         return None;
     }
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock + frame.rail;
-    if chat::shown(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
+    if chat::shown(s) && !snap_grid::showing(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
     let tabbed = properties::docked(s);
-    let body: El = match s.ui.view {
+    let body = snap_grid::panel(s).unwrap_or_else(|| match s.ui.view {
+        _ if super::agentbar::review_in_dock(s) && !review_on_left(s, frame) => super::agentbar::review_panel(s).expect("a pending edit has a review"),
         _ if tabbed => properties::column(s, frame.inspector, content_h),
         _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
         View::Board | View::Schematic if checks_open(s) && s.versions_open() => super::versions::panel(s, frame.inspector, content_h),
@@ -861,7 +851,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
                 inspector_body(s)
             }
         }
-    };
+    });
     let filter = (!tabbed && !checks_open(s) && !matches!(s.ui.view, View::Board | View::Schematic)).then(|| super::tools::filter::panel(s, s.ui.now)).flatten();
     let width = frame.inspector;
     let mut column = col().key("inspector-body").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width).min_w(0.0).child(col().w_full().grow(1.0).min_h(0.0).min_w(0.0).child(body));

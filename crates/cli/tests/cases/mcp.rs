@@ -5,10 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-#[path = "common/folder.rs"]
-mod folder;
-
-use folder::folder;
+use crate::common::folder::folder;
 
 struct Client {
     child: Child,
@@ -161,10 +158,11 @@ fn an_agent_opens_changes_undoes_and_saves_a_project() {
     ] }));
     assert!(failed.unwrap_err().starts_with("Step 2 (item.move) failed: The argument 'dx'"));
 
+    client.call("save", json!({})).unwrap();
     let undone = client.call("undo", json!({})).unwrap();
     assert_eq!(undone["revision"], 2);
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());
-    let written = client.call("save", json!({})).unwrap();
+    let written = client.call("save", json!({ "accept": ["error:wire_dangling"] })).unwrap();
     let files: Vec<&str> = written["written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(files.contains(&"t.kicad_sch") && files.contains(&"child.kicad_sch"), "a sheet change writes every sheet, as eeschema's SaveProject does: {files:?}");
     let saved_root = std::fs::read_to_string(&root).unwrap();

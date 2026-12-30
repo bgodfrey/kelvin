@@ -106,6 +106,9 @@ pub fn name_words(kind: NameKind, path: &Path) -> (&'static str, String) {
 }
 
 pub fn commit_name(s: &mut State) {
+    if s.refused_view_only("Project files unchanged") {
+        return;
+    }
     let Some(Prompt::Name { kind, path }) = s.manager.prompt.clone() else { return };
     let name = s.manager.entry.text.trim().to_owned();
     if name.is_empty() {
@@ -148,6 +151,9 @@ fn rename(s: &mut State, path: &Path, name: &str) -> Result<(), String> {
 }
 
 pub fn delete(s: &mut State, path: &Path) {
+    if s.refused_view_only("File not deleted") {
+        return;
+    }
     match move_to_trash(path) {
         Ok(()) => {
             if let Some(files) = s.manager.files.as_mut() {
@@ -210,6 +216,9 @@ pub fn edit_in_text_editor(s: &mut State, paths: &[PathBuf]) {
 }
 
 pub(super) fn edit_with(s: &mut State, editor: Option<String>, paths: &[PathBuf]) {
+    if !paths.is_empty() && s.refused_view_only("Text editor not opened") {
+        return;
+    }
     match editor {
         Some(editor) => {
             if let Err(error) = open_with(&editor, paths) {

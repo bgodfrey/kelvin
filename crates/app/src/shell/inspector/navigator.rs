@@ -52,7 +52,7 @@ fn divide(height: f32, filter: f32, wanted: Option<f32>) -> Split {
 }
 
 fn split(s: &State, height: f32) -> Split {
-    let selection = s.doc.selection.as_ref().filter(|_| s.ui.inspector_open && s.tour.is_none() && !dock::properties::docked(s));
+    let selection = s.doc.selection.as_ref().filter(|_| s.tour.is_none() && (dock::tucked(s) || s.ui.inspector_open && !dock::properties::docked(s)));
     let mut split = divide(height, filter::height(s, s.ui.now, height * FILTER_SHARE), selection.map(|sel| wanted(s, sel)));
     if let Some(selection) = selection {
         let actions = actions_height(selection);

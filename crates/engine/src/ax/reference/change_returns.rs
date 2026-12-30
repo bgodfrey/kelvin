@@ -161,6 +161,8 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "symbol.update_from_editor" => applied!("output:[{changed:string[]}]"),
         "symbol.set_footprint_defaults" => applied!("output:[{defaults,count:number}]"),
         "schematic.tidy" => applied!("output:[{arranged:number,wires:number,labels:number,power_symbols:number,paper,left:string[],sections?:string[],look?:string[],at?:object,no_sections?}]"),
+        "board_layers.set_track_direction" => applied!("output:[{layer,direction}]"),
+        "board_layers.set_route_costs" => applied!("output:[{via_mm,across_percent}]"),
         "symbol.add_power_flag" => applied!("output:[{net,flag_id,angle,document}]"),
         "symbol_library.apply_fields_table" => applied!("output:[{created:string[],changed:string[]}]"),
         "pin.connect" => applied!("output:[{connected:[{pin,net,by}],removed:number}]"),

@@ -41,10 +41,10 @@ impl Plane {
 
     pub fn camera_matrix(&mut self, canvas: &Canvas) -> Matrix {
         self.view_position = canvas.center;
-        let x = if canvas.scene.mirror { -1.0 } else { 1.0 };
-        let y = -1.0;
-        let z = x * y;
-        [x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, self.view_position[0], self.view_position[1], 0.0, 1.0]
+        let [xx, xy] = canvas.world_direction([1.0, 0.0]);
+        let [yx, yy] = canvas.world_direction([0.0, -1.0]);
+        let z = if canvas.scene.mirror { 1.0 } else { -1.0 };
+        [xx, xy, 0.0, 0.0, yx, yy, 0.0, 0.0, 0.0, 0.0, z, 0.0, self.view_position[0], self.view_position[1], 0.0, 1.0]
     }
 
     pub fn pointer_position(&self, canvas: &Canvas, pointer: Option<[f32; 2]>) -> Point {
@@ -103,8 +103,8 @@ pub fn on_pan(canvas: &mut Canvas, common: &CommonSettings, x: f64, y: f64, z: f
     if common.spacemouse_reverse_pan_y {
         tz = -tz;
     }
-    let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-    let center = [canvas.center[0] + mirror * tx / canvas.points_per_nm / 40.0, canvas.center[1] - tz / canvas.points_per_nm / 40.0];
+    let [off_x, off_y] = canvas.offset_to_world([tx / 40.0, -tz / 40.0]);
+    let center = [canvas.center[0] + off_x, canvas.center[1] + off_y];
     let mut zoom = y * pan_factor;
     if common.spacemouse_reverse_zoom {
         zoom = -zoom;
@@ -131,7 +131,10 @@ mod tests {
     fn a_pan_of_the_cap_moves_the_view_and_another_move_in_between_makes_the_plugin_apply_only_the_delta() {
         let mut canvas = canvas();
         let mut plane = Plane::new(&canvas);
+        canvas.rotate_to(90.0, [400.0, 300.0]);
         let mut matrix = plane.camera_matrix(&canvas);
+        assert_eq!([matrix[0], matrix[1], matrix[4], matrix[5]], [0.0, -1.0, -1.0, 0.0], "screen right points up the board and screen up points left");
+        assert_eq!(plane.pointer_position(&canvas, Some([410.0, 305.0])).map(f64::round), [1_500_000.0, 1_000_000.0, 0.0]);
         matrix[12] += 5000.0;
         assert_eq!(plane.set_camera_matrix(&mut canvas, &matrix), Ok(()));
         assert_eq!(canvas.center, [1_005_000.0, 2_000_000.0]);

@@ -607,7 +607,15 @@ impl Pcb {
     }
 
     pub fn select_footprints(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>) {
-        self.with(scene, |b, inputs| b.set_selected_footprints(board, inputs, selected.clone()));
+        let previous = &self.builder.view().selected_footprints;
+        let labels: Vec<_> = previous.symmetric_difference(selected).filter_map(|id| match self.painted(id) {
+            [text @ (ItemId::FpField(..) | ItemId::FpDrawing(..))] => Some(*text),
+            _ => None,
+        }).collect();
+        self.with(scene, |b, inputs| {
+            b.set_selected_footprints(board, inputs, selected.clone());
+            if !labels.is_empty() { b.update_items(board, inputs, &labels); }
+        });
         scene.build_hit_index();
     }
 

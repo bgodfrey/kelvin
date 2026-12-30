@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 BOARD::ResolveItem of pcbnew/board.cpp, with the item lists that handleGetItems of
 // pcbnew/api/api_handler_pcb.cpp reads and the `Serialize` that each item's class gives.
 
+use std::collections::HashMap;
+
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::dimension::DimensionKind;
@@ -137,4 +139,97 @@ pub fn resolve_item(board: &Board, board_uuid: Kiid, id: Kiid) -> Option<ItemRef
         return Some(ItemRef::Point(point, None));
     }
     (id == board_uuid).then_some(ItemRef::Board)
+}
+
+const RESOLVE_MAP_THRESHOLD: usize = 192;
+
+fn resolve_items_map<'a>(board: &'a Board, board_uuid: Kiid) -> HashMap<Kiid, ItemRef<'a>> {
+    let capacity = board.groups.len()
+        + board.generators.len()
+        + board.tracks.len()
+        + board.zones.len()
+        + board.drawings.len()
+        + board.points.len()
+        + 1
+        + board
+            .footprints
+            .iter()
+            .map(|footprint| {
+                1 + footprint.pads.len()
+                    + footprint.fields.len()
+                    + footprint.drawings.len()
+                    + footprint.zones.len()
+                    + footprint.groups.len()
+                    + footprint.points.len()
+            })
+            .sum::<usize>();
+    let mut items = HashMap::with_capacity(capacity);
+    for group in &board.groups {
+        items.entry(group.uuid).or_insert(ItemRef::Group(group, None));
+    }
+    for generator in &board.generators {
+        items.entry(generator.uuid).or_insert(ItemRef::Generator(generator));
+    }
+    for track in &board.tracks {
+        items.entry(track.uuid()).or_insert(ItemRef::Track(track));
+    }
+    for footprint in &board.footprints {
+        items.entry(footprint.uuid).or_insert(ItemRef::Footprint(footprint));
+        for pad in &footprint.pads {
+            items.entry(pad.uuid).or_insert(ItemRef::Pad(pad, footprint));
+        }
+        for field in &footprint.fields {
+            items.entry(field.text.uuid).or_insert(ItemRef::Field(field, footprint));
+        }
+        for drawing in &footprint.drawings {
+            items.entry(drawing.uuid()).or_insert(ItemRef::Drawing(drawing, Some(footprint)));
+        }
+        for zone in &footprint.zones {
+            items.entry(zone.uuid).or_insert(ItemRef::Zone(zone, Some(footprint)));
+        }
+        for group in &footprint.groups {
+            items.entry(group.uuid).or_insert(ItemRef::Group(group, Some(footprint)));
+        }
+        for point in &footprint.points {
+            items.entry(point.uuid).or_insert(ItemRef::Point(point, Some(footprint)));
+        }
+    }
+    for zone in &board.zones {
+        items.entry(zone.uuid).or_insert(ItemRef::Zone(zone, None));
+    }
+    for drawing in &board.drawings {
+        if let Drawing::Table(table) = drawing {
+            for cell in &table.cells {
+                items.entry(cell.textbox.uuid).or_insert(ItemRef::Drawing(drawing, None));
+            }
+        }
+        items.entry(drawing.uuid()).or_insert(ItemRef::Drawing(drawing, None));
+    }
+    for point in &board.points {
+        items.entry(point.uuid).or_insert(ItemRef::Point(point, None));
+    }
+    items.entry(board_uuid).or_insert(ItemRef::Board);
+    items
+}
+
+pub(super) enum ItemResolver<'a> {
+    Scan(&'a Board, Kiid),
+    Map(HashMap<Kiid, ItemRef<'a>>),
+}
+
+impl<'a> ItemResolver<'a> {
+    pub(super) fn new(board: &'a Board, board_uuid: Kiid, batch_len: usize) -> ItemResolver<'a> {
+        if batch_len > RESOLVE_MAP_THRESHOLD {
+            ItemResolver::Map(resolve_items_map(board, board_uuid))
+        } else {
+            ItemResolver::Scan(board, board_uuid)
+        }
+    }
+
+    pub(super) fn resolve(&self, id: Kiid) -> Option<ItemRef<'a>> {
+        match self {
+            ItemResolver::Scan(board, board_uuid) => resolve_item(board, *board_uuid, id),
+            ItemResolver::Map(items) => items.get(&id).copied(),
+        }
+    }
 }

@@ -115,7 +115,7 @@ fn route(pass: &Pass, board: &Board, track: &Track, outer: bool, ids: &mut Coppe
     sizes.via_diameter = diameter;
     sizes.via_drill = drill;
     let layers: Vec<_> = plan
-        .searched_layers()
+        .searched
         .iter()
         .copied()
         .filter(|&l| {
@@ -131,6 +131,7 @@ fn route(pass: &Pass, board: &Board, track: &Track, outer: bool, ids: &mut Coppe
     if layers.is_empty() || outer && !layers.contains(&layer) {
         return Ok(None);
     }
+    let paired = spec.net(net).is_some_and(|net| net.partner.is_some());
     let mut tool = pass.inputs.build(board)?;
     tool.use_command_settings();
     let mut ban = ViaBan::of(board, &[], diameter, drill, tool.hole_to_hole_min());
@@ -140,6 +141,7 @@ fn route(pass: &Pass, board: &Board, track: &Track, outer: bool, ids: &mut Coppe
         job: pass.job,
         keepouts: plan.dfm.then_some(&plan.keepouts),
         experiment: plan.experiment,
+        directions: (!paired).then_some(&plan.directions),
         plane: plan.map.penalty(plan, net, false, None),
         no_via: &|p| !ban.clear(p),
         net: net_handle(net),
@@ -153,7 +155,7 @@ fn route(pass: &Pass, board: &Board, track: &Track, outer: bool, ids: &mut Coppe
         diameter,
         drill,
         vias: outer,
-        via_cost: plan.via_cost.max(i64::from(width) * 30),
+        via_cost: if paired { plan.pair_via_cost } else { plan.via_cost }.max(i64::from(width) * 30),
         retry_max: plan.retry_max,
         at_end: &|p| p == from || p == to,
         own: None,

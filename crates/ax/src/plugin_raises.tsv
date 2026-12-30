@@ -121,7 +121,6 @@ R	_plotter_object.py	PLOTTER.PlotImage	TypeError for every argument in Kelvin's 
 R	_plotter_object.py	PLOTTER.HyperlinkMenu	TypeError for every argument in Kelvin's pcbnew
 R	_seg.py	SEG.CanonicalCoefs	TypeError for every argument in Kelvin's pcbnew
 R	_seg.py	SEG.NearestPoints	TypeError for every argument in Kelvin's pcbnew
-R	_settings.py	SETTINGS_MANAGER.LoadProject	TypeError for every argument in Kelvin's pcbnew
 R	_settings.py	SETTINGS_MANAGER.SaveProjectAs	TypeError for every argument in Kelvin's pcbnew
 R	_settings.py	SETTINGS_MANAGER.SaveProjectCopy	TypeError for every argument in Kelvin's pcbnew
 R	_settings.py	SETTINGS_MANAGER.BackupProject	TypeError for every argument in Kelvin's pcbnew

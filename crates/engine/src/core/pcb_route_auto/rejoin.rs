@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::{CommandError, Connection, Entry, FieldStats, Job, Layers, Plan, PnsMode, RouterInputs, Spec, Worlds, layers_of, try_connection};
+use super::{CommandError, Connection, Entry, FieldStats, Job, Plan, PnsMode, RouterInputs, Spec, Worlds, layers_of, try_connection};
 use crate::core::pcb_route_limits::{CopperIds, ViaBan, apart, replaced, written};
 use crate::kiid::Kiid;
 use crate::core::pcb_route_verify::{BaseFills, Breach, Remedy, board_with};
@@ -185,7 +185,7 @@ impl<'a> Placer<'a> {
         let steps = STUB_REACH / NEAR_STEP;
         let mut tries: Vec<(i64, V2, V2, PcbLayerId)> = Vec::new();
         for &(item, from) in anchors {
-            for layer in layers_of(self.board, item).into_iter().filter(|layer| plan.searched_layers().contains(layer)) {
+            for layer in layers_of(self.board, item).into_iter().filter(|&layer| plan.allows(net, layer)) {
                 for dx in -steps..=steps {
                     for dy in -steps..=steps {
                         let at = V2::new(from.x + dx * NEAR_STEP, from.y + dy * NEAR_STEP);
@@ -274,7 +274,7 @@ pub(super) fn stitch(plan: &Plan, base: &Board, inputs: &RouterInputs, log: &[En
                 break;
             }
             let joined = [PnsMode::Walkaround, PnsMode::Shove].into_iter().flat_map(|mode| pairs.iter().map(move |connection| (mode, connection))).find_map(|(mode, connection)| {
-                let layers = Layers { source: layers_of(&board, connection.source), target: layers_of(&board, connection.target), middle: plan.searched_layers().to_vec(), planes: plan.planes().to_vec(), vias: plan.vias, bias: None, avoid_pour: None };
+                let layers = plan.layers_between(&board, connection);
                 match try_connection(&mut worlds, &board, connection, &layers, plan, mode, &mut stats) {
                     Ok(changes) if changes.iter().filter_map(replaced).any(|id| protected.contains(&id)) => worlds.forget(&changes).err().map(Err),
                     Ok(changes) => Some(Ok(changes)),

@@ -151,7 +151,7 @@ fn kux_a_bulk_highlight_of_joined_slots_draws_the_pixels_of_one_slot_for_each_sh
     let boxes = items.iter().flat_map(|&i| single.handles(i).to_vec()).filter_map(|h| single.scene.bounds(h));
     let (lo, hi) = boxes.reduce(|a, b| (V2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), V2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)))).unwrap();
     let size = (900, 600);
-    let camera = crate::camera::Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: (900.0 / f64::from(hi.x - lo.x)).min(600.0 / f64::from(hi.y - lo.y)) };
+    let camera = crate::camera::Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm: (900.0 / f64::from(hi.x - lo.x)).min(600.0 / f64::from(hi.y - lo.y)), rotation_deg: 0.0 };
     let draw = |scene: &BoardScene| crate::headless::render_rgba(&scene.scene, &camera, size);
     let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
     let plain = draw(&joined);

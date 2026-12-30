@@ -1,19 +1,16 @@
 use std::path::{Path, PathBuf};
 
-use rune::{Cursor, El, col, el, icon, row, spacer, text};
-use rune_kit::glyphs;
+use rune::{Cursor, El, row, spacer, text};
 use serde_json::{Value, json};
 
 use crate::shell::State;
-use crate::shell::chrome::surface;
-use crate::theme::{motion, radius, size, step, text as ty};
+use crate::theme::{motion, radius, space, step, text as ty};
 use crate::shell::feedback::Kind;
 
 pub const REPOSITORY: &str = "https://github.com/hridaya423/kelvin";
 pub const SPONSOR: &str = "https://github.com/sponsors/hridaya423";
 const FIRST_AT: u64 = 5;
 const LATER: u64 = 10;
-const WIDTH: f32 = 320.0;
 
 #[derive(Default)]
 pub struct Support {
@@ -83,7 +80,7 @@ impl State {
 }
 
 fn shown(s: &State) -> bool {
-    s.support.won && s.support.due.is_some() && !crate::shell::modal_open(s) && s.intro.is_none() && s.manager.prompt.is_none() && (crate::project_manager::welcome_shown(s) || s.engine.is_some())
+    s.support.won && s.support.due.is_some() && !crate::shell::modal_open(s) && s.intro.is_none() && s.manager.prompt.is_none() && s.crash.is_none() && !s.updates.card
 }
 
 fn link(s: &State, key: &'static str, label: &'static str, strong: bool) -> El {
@@ -103,49 +100,29 @@ fn link(s: &State, key: &'static str, label: &'static str, strong: bool) -> El {
         .child(text(label).font(ty::LABEL_STRONG).color(if strong { c.ink } else { c.ink_muted }))
 }
 
-pub fn card(s: &State) -> Option<El> {
-    if !shown(s) {
-        return None;
-    }
+pub fn card(s: &State, width: f32) -> Option<El> {
+    if !shown(s) { return None; }
     let c = &s.theme.c;
-    let close = el()
-        .key("support-close")
-        .size(step::S5, step::S5)
-        .center()
-        .radius(radius::KEYCAP)
-        .hover(c.hover)
-        .press(c.pressed)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label("Close and remind me later")
-        .focus_ring(2.0, 1.0, c.accent)
-        .on_press(|s: &mut State| s.support_later())
-        .child(icon(&glyphs::CLOSE, step::S3).color(c.ink_muted));
-    let primary = link(s, "support-star", "Star on GitHub", true).fill(c.active).on_press(|s: &mut State| s.support_visit(REPOSITORY));
-    let sponsor = link(s, "support-sponsor", "Sponsor", true).border(0.5, c.edge).on_press(|s: &mut State| s.support_visit(SPONSOR));
     Some(
-        surface(c)
-            .key("support-card")
-            .w(WIDTH)
-            .px(step::S3)
-            .py(step::S3)
+        row().key("support-card")
+            .w(width)
+            .h(space::CONTROL)
+            .px(step::S1)
             .gap(step::S2)
+            .items_center()
             .role("status")
-            .transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, size::DOT))
-            .child(row().px(step::S1).gap(step::S2).items_center().child(text("Enjoying Kelvin?").font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(close))
-            .child(col().px(step::S1).child(text("One person builds it. Your support keeps it going.").font(ty::LABEL).color(c.ink_muted).wrap()))
-            .child(row().gap(step::S2).pt(step::S1).child(primary).child(sponsor))
-            .child(
-                row().gap(step::S1)
-                    .child(link(s, "support-later", "Remind me later", false).on_press(|s: &mut State| s.support_later()))
-                    .child(link(s, "support-never", "Never show again", false).on_press(|s: &mut State| s.support_never())),
-            ),
+            .child(text("Enjoying Kelvin?").font(ty::LABEL_STRONG).color(c.ink))
+            .child(link(s, "support-star", "Star on GitHub", true).fill(c.active).on_press(|s: &mut State| s.support_visit(REPOSITORY)))
+            .child(link(s, "support-sponsor", "Sponsor", true).border(0.5, c.edge).on_press(|s: &mut State| s.support_visit(SPONSOR)))
+            .child(spacer())
+            .child(link(s, "support-later", "Remind me later", false).on_press(|s: &mut State| s.support_later()))
+            .child(link(s, "support-never", "Never show again", false).on_press(|s: &mut State| s.support_never())),
     )
 }
 
 pub fn scene(s: &mut State) {
     crate::project_manager::welcome::scene(s);
-    s.support = Support { due: Some((FIRST_AT, std::env::temp_dir().join("kelvin-support-scene"))), helper_launch: false, won: true };
+    s.support = Support { due: Some((FIRST_AT, crate::test_ref::scene_dir("support"))), helper_launch: false, won: true };
 }
 
 #[cfg(test)]

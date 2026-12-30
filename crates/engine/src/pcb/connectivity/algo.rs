@@ -696,6 +696,11 @@ impl ConnectivityAlgo {
         self.settled = false;
     }
 
+    pub fn unsettle_every_net(&mut self) {
+        self.settled = false;
+        self.zone_nets_for_every_via = true;
+    }
+
     pub fn take_nets_from(&mut self, board: &Board) {
         for &id in &self.list.order {
             if self.list.items[id].valid() {

@@ -70,6 +70,11 @@ pub fn path_field(c: &Colors, key: &str, input: El, edit: &TextEdit, kind: PathK
     let input = input.opacity(if overlay.is_some() { 0.0 } else { 1.0 }).grow(1.0).min_w(0.0);
     let boxed = if value.is_empty() { boxed } else { boxed.help(value) }.child(input).children(overlay);
     let button = icon_button(c, format!("{key}-browse"), &glyphs::FOLDER_OPEN, space::ICON_BUTTON, false)
+        .label(match kind {
+            PathKind::Folder => "Choose a folder",
+            PathKind::Open => "Choose a file",
+            PathKind::Save => "Choose where to save",
+        })
         .help("Browse\u{2026}")
         .on_press_tx(browse);
     let line = row().w_full().gap(space::BUTTON_GAP).items_center().child(boxed.grow(1.0).min_w(0.0)).child(button);

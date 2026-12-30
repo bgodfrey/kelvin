@@ -263,6 +263,7 @@ pub fn left(s: &mut State, _: &mut Tx) {
     super::palette::form_export::finish(s);
     s.finish_saving();
     let keep = s.unsaved_work() && !s.answered(resolved);
+    super::workspace::split_memory::save_views(s);
     s.write_view_settings();
     s.close_autosave(keep);
     crate::project_manager::release(s, keep);
@@ -325,6 +326,7 @@ impl State {
         self.ask_to_save(doing, save, move |s, _| {
             s.manager.editor = None;
             s.forget_work_beside_the_frame();
+            super::workspace::split_memory::save_views(s);
             s.write_view_settings();
             s.close_autosave(false);
             then(s);

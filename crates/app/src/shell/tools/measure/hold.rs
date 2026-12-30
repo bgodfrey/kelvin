@@ -25,7 +25,7 @@ pub(super) struct Pair {
 
 impl Pair {
     pub(super) fn capture(s: &State, a: V2, b: V2) -> Option<Self> {
-        if s.ui.view != View::Board || a == b { return None; }
+        if s.view_only() || s.ui.view != View::Board || a == b { return None; }
         let engine = s.engine.as_ref()?;
         let design = engine.design();
         let (first, fixed) = design.distance_anchor_at(board::mirror(s, a)).ok()?;
@@ -42,7 +42,7 @@ impl Pair {
     }
 
     pub(super) fn current(&self, s: &State) -> bool {
-        s.ui.view == View::Board && s.engine_nonce == self.engine && s.engine.as_ref().is_some_and(|e| e.revision() == self.revision)
+        !s.view_only() && s.ui.view == View::Board && s.engine_nonce == self.engine && s.engine.as_ref().is_some_and(|e| e.revision() == self.revision)
     }
 
     fn value(&self) -> Option<i32> {
@@ -99,8 +99,7 @@ fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub(in crate::shell::tools) fn view(s: &State) -> Option<El> {
-    let Some(Active::Measure(m)) = &s.tools.active else { return None };
+pub(super) fn view(s: &State, m: &super::Measure) -> Option<El> {
     let pair = m.pair.as_ref()?;
     let [a, b] = [m.origin, m.end].map(|p| screen(s, p));
     let (x, y) = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5);

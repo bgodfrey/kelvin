@@ -1,4 +1,5 @@
 use crate::geom::V2;
+use crate::pcb::layer_direction::{Pace, Tolls};
 
 use super::grid::{Grid, FREE, TAKEN};
 use super::path::{joined, AHEAD, LENGTH, TURNED};
@@ -15,6 +16,9 @@ pub(in crate::router) struct Field {
     grid: Grid,
     sheets: Vec<Vec<u8>>,
     drops: Vec<bool>,
+    ways: Vec<Option<Tolls>>,
+    paces: Vec<Pace>,
+    best: Pace,
     reached: Vec<u32>,
     came: Vec<u8>,
     waiting: Queue,
@@ -29,13 +33,16 @@ pub(in crate::router) struct Leg {
 }
 
 impl Field {
-    pub(in crate::router) fn new(grid: Grid, sheets: Vec<Vec<u8>>, drops: Vec<bool>, goal: V2, goal_layers: impl Fn(usize) -> bool, toward: (V2, usize)) -> Option<Field> {
+    pub(in crate::router) fn new(grid: Grid, sheets: Vec<Vec<u8>>, drops: Vec<bool>, ways: Vec<Option<Tolls>>, goal: V2, goal_layers: impl Fn(usize) -> bool, toward: (V2, usize)) -> Option<Field> {
         let count = grid.cells();
         let (x, y) = grid.split(grid.cell(toward.0)?);
         let states = count * sheets.len();
         let start = grid.cell(goal)?;
         let layers = 0..sheets.len();
-        let mut field = Field { grid, sheets, drops, reached: vec![UNSEEN; states], came: vec![HERE; states], waiting: Queue::default(), toward: (x, y, toward.1), goal, spent: 0 };
+        let pace = |tolls: Tolls| Pace::new(LENGTH[0], LENGTH[1], tolls);
+        let paces = ways.iter().map(|tolls| pace(tolls.unwrap_or_default())).collect();
+        let best = ways.iter().flatten().map(|&tolls| pace(tolls)).reduce(Pace::least).unwrap_or(pace([0; 8]));
+        let mut field = Field { grid, sheets, drops, ways, paces, best, reached: vec![UNSEEN; states], came: vec![HERE; states], waiting: Queue::default(), toward: (x, y, toward.1), goal, spent: 0 };
         for layer in layers.filter(|layer| goal_layers(*layer)) {
             field.offer(layer * count + start, 0, HERE);
         }
@@ -53,8 +60,9 @@ impl Field {
     fn left(&self, state: usize) -> u32 {
         let count = self.grid.cells();
         let (x, y) = self.grid.split(state % count);
-        let (dx, dy) = ((x - self.toward.0).unsigned_abs(), (y - self.toward.1).unsigned_abs());
-        LENGTH[0] * dx.abs_diff(dy) + LENGTH[1] * dx.min(dy) + if state / count == self.toward.2 { 0 } else { DROP }
+        let (dx, dy) = (x - self.toward.0, y - self.toward.1);
+        let moved = self.best.over(dx, dy) + DROP;
+        if state / count == self.toward.2 { moved.min(self.paces[state / count].over(dx, dy)) } else { moved }
     }
 
     fn offer(&mut self, state: usize, reached: u32, came: u8) {
@@ -84,7 +92,7 @@ impl Field {
             self.came[state] |= CLOSED;
             let (layer, cell) = (state / count, state % count);
             let (x, y) = self.grid.split(cell);
-            for (heading, (step_x, step_y)) in AHEAD.iter().enumerate() {
+            for (heading, (step_x, step_y), toll) in self.ways[layer].into_iter().flat_map(|tolls| (0..8).map(move |way| (way, AHEAD[way], tolls[way]))) {
                 let turn = if came >= HERE { 0 } else { let turn = (heading as u8).abs_diff(came); TURNED[turn.min(8 - turn) as usize] };
                 let (x, y) = (x + step_x, y + step_y);
                 if turn == u32::MAX || !(0..self.grid.wide).contains(&x) || !(0..self.grid.high).contains(&y) {
@@ -92,7 +100,7 @@ impl Field {
                 }
                 let next = y as usize * self.grid.wide as usize + x as usize;
                 if self.open(layer, next) {
-                    self.offer(layer * count + next, reached + LENGTH[heading % 2] + turn, heading as u8);
+                    self.offer(layer * count + next, reached + LENGTH[heading % 2] + toll + turn, heading as u8);
                 }
             }
             if self.drops[cell] {

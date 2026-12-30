@@ -20,6 +20,12 @@ pub fn try_read(dir: &Path) -> Result<Value, String> {
     }
 }
 
+pub(crate) fn section_mut<'a>(settings: &'a mut Value, name: &str) -> &'a mut Value {
+    let data = &mut settings[name];
+    if !data.is_object() { *data = json!({}); }
+    data
+}
+
 pub fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
     if crate::dialogs::practice() {
         return Ok(());
@@ -38,17 +44,24 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String>
 }
 
 fn rewrite(path: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
-    let mut settings = match std::fs::read_to_string(path) {
-        Ok(text) if text.trim().is_empty() => json!({}),
-        Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{}: not valid JSON; Kelvin left it as it is ({error})", path.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+    let original = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let mut settings = if original.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&original).map_err(|error| format!("{}: not valid JSON; Kelvin left it as it is ({error})", path.display()))?
     };
     if !settings.is_object() {
         return Err(format!("{}: not valid JSON; Kelvin left it as it is", path.display()));
     }
     change(&mut settings);
     let text = serde_json::to_string_pretty(&settings).expect("a JSON value serializes");
+    if text == original {
+        return Ok(());
+    }
     kelvin_engine::atomic_file::write(path, text.as_bytes()).map_err(|error| format!("{}: {error}", path.display()))
 }
 

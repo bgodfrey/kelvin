@@ -11,6 +11,7 @@ use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::design::{DocId, Item};
 use super::super::pcb_item::BoardItem;
+use super::super::pcb_escape::chip::signal_stack;
 use super::super::pcb_escape::whole::Whole;
 use super::super::pcb_route::RouterInputs;
 use super::plan::{Joined, plan};
@@ -55,7 +56,11 @@ fn route_pairs(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let project = commit.staged_project();
     let inputs = RouterInputs::of(design, project.as_deref(), None, None);
     let job = commit.run_job_arc();
-    let mut joined = plan(board, &inputs, nets.as_ref(), false, (&job, SHARE))?;
+    let layers = signal_stack(board);
+    if layers.is_empty() {
+        return Err(CommandError::Refused("Every copper layer of the board is a power or plane layer, so a pair has no layer to run on. Set the type of a layer to signal.".to_string()));
+    }
+    let mut joined = plan(board, &inputs, nets.as_ref(), &layers, false, (&job, SHARE))?;
     for link in joined.iter_mut().filter(|link| link.laid.as_ref().is_ok_and(|laid| laid.loose.len() == 2)) {
         link.laid = Err("both ends need single tracks, so it would join nothing");
     }

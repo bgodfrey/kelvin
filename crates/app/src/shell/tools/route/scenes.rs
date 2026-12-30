@@ -2,6 +2,14 @@ use kelvin_engine::core::job::Phase;
 
 use super::*;
 
+pub fn first_long_track(s: &State) -> Option<Kiid> {
+    let board = s.board()?;
+    board.tracks.iter().find_map(|t| match t {
+        BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(t.uuid),
+        _ => None,
+    })
+}
+
 pub fn unrouted_pad(s: &mut State) -> (Kiid, usize) {
     let track = {
         let board = s.board().unwrap();
@@ -566,7 +574,8 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
             BoardTrack::Track(t) if t.mid.is_none() && V2::new(t.end.x - t.start.x, t.end.y - t.start.y).squared_euclidean_norm() > 8_000_000i64 * 8_000_000 => {
                 let fraction = if free_angle { 0.0 } else { 0.5 };
                 let at = V2::new(t.start.x + ((t.end.x - t.start.x) as f64 * fraction) as i32, t.start.y + ((t.end.y - t.start.y) as f64 * fraction) as i32);
-                Some((t.uuid, board.layer_name(t.layer).to_string(), at, V2::new(at.x, at.y + 2_500_000)))
+                let across = if t.start.x == t.end.x { V2::new(2_500_000, 0) } else { V2::new(0, 2_500_000) };
+                Some((t.uuid, board.layer_name(t.layer).to_string(), at, at + across))
             }
             _ => None,
         })
@@ -575,6 +584,10 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     };
     if step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": free_angle, "mode": mode })) {
         step(s, "route.move", json!({ "at": [to.x, to.y] }));
+        if let Some(r) = route(s) {
+            r.drag_ids = vec![id];
+            r.cursor = Some((to, None));
+        }
     }
 }
 

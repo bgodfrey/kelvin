@@ -2,12 +2,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-#[path = "common/folder.rs"]
-mod folder;
-#[path = "common/run.rs"]
-mod run;
-
-use folder::folder;
+use crate::common::{folder::folder, run};
 
 const OUTLINE: &str = r#"(gr_rect (start 90 90) (end 150 140) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "aaaaaaaa-0000-4000-8000-0000000000e1"))"#;
 

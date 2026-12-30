@@ -144,6 +144,20 @@ pub fn at<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
+pub fn remove(root: &mut Value, path: &str) {
+    let Some(members) = root.as_object_mut() else { return };
+    match path.split_once('.') {
+        None => drop(members.remove(path)),
+        Some((key, rest)) => {
+            let Some(child) = members.get_mut(key) else { return };
+            remove(child, rest);
+            if child.as_object().is_some_and(Map::is_empty) {
+                members.remove(key);
+            }
+        }
+    }
+}
+
 pub fn set(root: &mut Value, path: &str, value: Value) {
     let mut node = root;
     for key in path.split('.') {

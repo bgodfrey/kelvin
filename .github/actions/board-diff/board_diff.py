@@ -51,7 +51,7 @@ def install(folder):
         fail("This action runs on Linux x86_64 runners. Set runs-on: ubuntu-latest.")
     version = os.environ.get("KELVIN_VERSION") or "latest"
     if version != "latest" and not re.fullmatch(r"v?\d+\.\d+\.\d+", version):
-        fail('The version input must be "latest" or a release number such as 0.3.1.')
+        fail('The version input must be "latest" or a release number such as 0.3.2.')
     releases = os.environ.get("KELVIN_RELEASES", RELEASES)
     base = f"{releases}/latest/download" if version == "latest" else f"{releases}/download/v{version.removeprefix('v')}"
     download(f"{base}/SHA256SUMS", folder / "SHA256SUMS")

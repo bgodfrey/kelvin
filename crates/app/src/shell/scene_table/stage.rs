@@ -596,3 +596,8 @@ pub(super) fn zone_corner(s: &mut State) {
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     s.canvases[crate::shell::BOARD].jump_to(([128_000_000.0, 98_000_000.0], 2e-5));
 }
+
+pub(in crate::shell) fn toolbar_icons_large(s: &mut State) {
+    s.set_view(View::Board);
+    s.ui.common.appearance_toolbar_icon_size = 32;
+}

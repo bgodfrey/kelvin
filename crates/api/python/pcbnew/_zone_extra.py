@@ -52,11 +52,11 @@ def install_overlays(zone_class):
     for name, key in GETTERS_WITH_OVERLAY.items():
         original = getattr(zone_class, name)
 
-        def getter(self, original=original, key=key):
+        def getter(self, *args, original=original, key=key):
             members = self.__dict__.get("_members")
             if members is not None and key in members:
                 return members[key]
-            return original(self)
+            return original(self, *args)
 
         getter.__name__ = name
         setattr(zone_class, name, getter)
@@ -378,8 +378,8 @@ class ZONE_EXTRA:
         return self.__dict__.get("_members", {}).get("teardrop_type") or SwigPyObject("TEARDROP_TYPE *")
 
     def SetNetCode(self, code, no_assert=False):
-        if self.m_Uuid.AsString():
-            super().SetNetCode(code)
+        if self.GetBoard() is not None:
+            super().SetNetCode(code if self.IsOnCopperLayer() else 0)
 
     def SameNet(self, other):
         if not isinstance(other, ZONE_EXTRA):

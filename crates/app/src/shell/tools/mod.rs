@@ -38,6 +38,8 @@ mod draw_import; mod draw_table; mod pair_card; mod break_card; mod inspect_pick
 mod via_card;
 mod via_net_card;
 mod rotate_card;
+pub(in crate::shell) mod snap_grid;
+pub(crate) mod view_angle;
 mod size_card;
 mod smart_guides;
 pub mod zone_settings;
@@ -50,7 +52,7 @@ pub(super) mod hint;
 mod local_ratsnest;
 pub(super) mod meander;
 mod microwave_line;
-mod footprint_place;
+pub(super) mod footprint_place;
 #[cfg(test)]
 mod board_pick_tests;
 #[cfg(test)]
@@ -82,7 +84,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, KeyEvent, Mods, Phase, PointerEvent, Tx};
 
 use lifecycle::{cancel_variant, same_tool};
-pub(crate) use lifecycle::{close_cards, end_active, take_over};
+pub(crate) use lifecycle::{close_cards, edits, end_active, hold_view_only, take_over};
 use super::{State, View, keymap::Action};
 
 pub use board::{BoardEditor, description, engine_item};
@@ -155,6 +157,9 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     rotate: Option<Box<rotate_card::RotateCard>>,
+    snap_grid: Option<Box<snap_grid::SnapGrid>>,
+    view_angle: Option<Box<view_angle::ViewAngle>>,
+    view_reset: Option<view_angle::Reset>,
     pair_card: bool,
     pair_picker: Option<pair_card::Side>,
     pair_names: Vec<rune::TextEdit>,
@@ -167,10 +172,11 @@ pub struct Tools {
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
-    camera: Option<(usize, [f64; 2], f64)>,
+    camera: Option<(usize, [f64; 2], f64, f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     pub symbol_history: Vec<String>,
+    pub keep_copies: bool,
     pub footprint_history: Vec<String>,
     pub design_block_history: Vec<String>,
     pub design_block_search: String,
@@ -198,18 +204,13 @@ pub fn screen(s: &State, at: V2) -> [f32; 2] {
 
 pub(super) fn screen_bounds(s: &State, lo: V2, hi: V2) -> [f32; 4] {
     let c = canvas(s);
-    let [left, top] = screen_on(c, lo);
-    let [right, bottom] = screen_on(c, hi);
+    let [left, top, right, bottom] = view_angle::unmirrored_bounds(c, lo, hi);
     let x = if c.scene.mirror { c.viewport()[0] as f32 - right } else { left };
     [x, top, right - left, bottom - top]
 }
 
 fn screen_on(c: &Canvas, at: V2) -> [f32; 2] {
-    let [width, height] = c.viewport();
-    [
-        ((f64::from(at.x) - c.center[0]) * c.points_per_nm + width / 2.0) as f32,
-        ((f64::from(at.y) - c.center[1]) * c.points_per_nm + height / 2.0) as f32,
-    ]
+    c.unmirrored_at([f64::from(at.x), f64::from(at.y)]).map(|side| side as f32)
 }
 
 pub fn per_point(s: &State) -> f64 {
@@ -244,7 +245,7 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
             true
         }
     };
-    inline_drag::sync_block(s);
+    inline_drag::sync_block(s); hold_view_only(s);
     handled
 }
 
@@ -257,8 +258,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         rotate_card::cancel(s);
-        hover::clear(s);
+        view_angle::close(s);
         if s.tools.active.is_some() {
+            hover::clear(s);
             s.finish_board_rebuild();
         }
         s.tools.press = Some(*d);
@@ -339,7 +341,7 @@ fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
 }
 
 pub fn show_context_menu(s: &mut State) {
-    if let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
+    if !super::palette::menu::part::open_for_selection(s) && let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
         secondary_at(s, local, window, &mut Tx::default());
     }
 }
@@ -479,7 +481,7 @@ pub fn moving(s: &State) -> bool {
 }
 
 fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
+    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || snap_grid::on_key(s, ev, tx) || view_angle::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
@@ -514,7 +516,7 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
-    symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
+    symbol_draw::on_key(s, &ev.key, tx) || ((ev.key != rune::Key::Tab || ev.mods == Mods::default()) && sheet_draw::on_key(s, &ev.key))
 }
 
 pub fn finishing_tool(s: &State) -> bool {
@@ -701,10 +703,19 @@ fn restart_move(s: &mut State, keep_connections: bool) -> bool {
 }
 
 pub fn start_move(s: &mut State) {
+    if let Some(point) = s.ui.pointer
+        && let Some((grab, footprints)) = route::release_to_move(s)
+    {
+        s.set_selection(footprints.into_iter().collect());
+        edit::start_with_reference(s, point, grab, false);
+        edit::carry_by_origin(s);
+        edit::moved(s, point, Mods::default());
+        return;
+    }
     let detaching = restart_move(s, false);
     if !s.tools.active.as_ref().is_some_and(|active| same_tool(active, "move"))
         && editing(s)
-        && let Some(point) = s.ui.pointer
+        && let Some(point) = edit::pick_point(s)
     {
         end_active(s);
         s.tools.select.cancel();
@@ -718,7 +729,7 @@ pub fn start_move(s: &mut State) {
 pub fn start_move_individually(s: &mut State) {
     if !s.tools.active.as_ref().is_some_and(|active| same_tool(active, "move"))
         && editing(s)
-        && let Some(point) = s.ui.pointer
+        && let Some(point) = edit::pick_point(s)
     {
         end_active(s);
         s.tools.select.cancel();
@@ -738,27 +749,11 @@ pub fn start_reference(s: &mut State, copy: bool) {
 
 pub use edit::free_pad_scene;
 
+pub use edit::{bench_drag_scene, reference_scene, tracks_stay_scene};
+
+pub use sheet_draw::near_miss_scene;
+
 pub use edit::individually_scene;
-
-pub fn reference_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let Some(footprint) = s.board().and_then(|b| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
-    s.set_selection(std::iter::once(footprint.0).collect());
-    s.ui.pointer = Some(screen(s, footprint.1));
-    reference::start(s, reference::Then::Move);
-    let at = screen(s, footprint.1 + V2::new(3_000_000, 2_000_000));
-    s.ui.pointer = Some(at);
-    reference::moved(s, at, Mods::default());
-}
-
-pub fn bench_drag_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let movable = |b: &kelvin_engine::pcb::board::Board, index: usize| !board::locked(b, kelvin_engine::pcb::expr::item::ItemId::Footprint(index as u32));
-    let Some((id, at)) = s.board().and_then(|b| b.footprints.iter().enumerate().filter(|&(index, _)| movable(b, index)).max_by_key(|(_, f)| f.pads.len()).map(|(_, f)| (f.uuid, f.pos))) else { return };
-    s.set_selection(std::iter::once(id).collect());
-    s.ui.pointer = Some(screen(s, at));
-    start_move(s);
-}
 
 pub fn start_move_at_origin(s: &mut State) {
     start_move(s);
@@ -904,6 +899,7 @@ pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
 }
 
 pub fn selection_tool(s: &mut State) {
+    super::chooser::dismiss_dock(s);
     if matches!(s.tools.active, Some(Active::Pick(_))) {
         s.tools.active = None;
     }
@@ -1101,9 +1097,7 @@ pub fn route_action(s: &mut State, a: Action) -> bool {
     footprint_place::action(s, a) || meander::action(s, a) || route::action(s, a)
 }
 
-pub use footprint_place::scene as footprint_place_scene;
-
-pub use footprint_place::chosen as footprint_chosen;
+pub use footprint_place::{chosen as footprint_chosen, scene as footprint_place_scene};
 
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     selection_tool(s);
@@ -1155,12 +1149,12 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    size_card::poll(s, tx); rotate_card::poll(s, tx); super::similar::poll(s, tx);
-    let edited = inplace::poll(s, tx);
+    size_card::poll(s, tx); rotate_card::poll(s, tx); view_angle::poll(s, tx); super::similar::poll(s, tx);
+    let edited = inplace::poll(s, tx) | snap_grid::poll(s);
     let routed = route::take_moved(s);
     route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
-    let expired = select::poll(s, now) || accepted;
+    let expired = select::poll(s, now) | hover::poll(s, now, tx) | accepted;
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
     }
@@ -1172,7 +1166,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let shown = s.tools.active.is_some() || s.tools.select.lasso.is_some();
     let index = editor(s).canvas();
     let c = &s.canvases[index];
-    let camera = shown.then_some((index, c.center, c.points_per_nm));
+    let camera = shown.then_some((index, c.center, c.points_per_nm, c.rotation_deg));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
     edited | routed | expired | moved | flash_ended | hint::watch(s)
@@ -1208,6 +1202,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     out.extend(super::ghost_diff::overlay(s).into_iter().chain(super::attach::show::overlay(s)).chain(super::attach::cursor::overlay(s)));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(snap_grid::overlay(s));
     out.extend(autoroute_card::overlay(s));
     out.extend(autoroute_review::overlay(s));
     out.extend(probe::card(s).or_else(|| hint::view(s)));
@@ -1242,7 +1237,7 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
-    out.extend(rotate_card::view(s).into_iter().chain(measure::hold::view(s)));
+    out.extend(rotate_card::view(s).into_iter().chain(measure::layer(s)));
     out.extend(pair_card::view(s));
     out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));
@@ -1254,15 +1249,11 @@ pub fn layer(s: &State) -> Vec<El> {
 pub use smart_guides::{alignment_scene as guides_scene, gap_scene as gap_guides_scene, slant_scene as slant_guides_scene};
 
 mod stage;
-pub use stage::{group_properties_scene, sheet_scene_at, table_properties_scene};
+pub use stage::{group_properties_scene, sheet_scene_at, table_properties_scene, via_scene};
 
 pub use {inplace::scene as inplace_scene, break_card::scene as break_scene, pair_card::scene as pair_scene, rotate_card::scene as rotate_scene, size_card::scene as sizes_scene, via_net_card::scene as via_nets_scene};
 pub(crate) use rotate_card::{cancel as cancel_rotate, swallows as rotate_swallows};
-
-pub fn via_scene(s: &mut State) {
-    route_scene(s, "head");
-    via_card::open(s, "through");
-}
+pub use snap_grid::{open as open_snap_grid, scene as snap_grid_scene};
 
 mod status;
 pub use status::{status, undo_ends_gesture};

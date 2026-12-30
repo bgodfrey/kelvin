@@ -428,7 +428,12 @@ fn run_job(job: &Job, out: &mut Outcome) -> i32 {
 pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
     if argv.len() == 2 && matches!(argv[1].as_str(), "--version" | "-v") {
         let mut out = Outcome::default();
-        print_version("plain", &mut out);
+        if std::env::var("KELVIN_PLOT_COMPAT").as_deref() == Ok("1") {
+            let (major, minor, patch) = kelvin_engine::project::pcm::KICAD_VERSION;
+            out.out(&format!("{major}.{minor}.{patch}"));
+        } else {
+            print_version("plain", &mut out);
+        }
         return (out, None);
     }
     let root = tree();

@@ -547,5 +547,27 @@ fn a_new_item_never_gets_an_id_that_another_item_holds() {
     send(&mut server, &cmd::CreateItems { header: Some(item_header(board_document("pic_programmer.kicad_pcb"))), items, container: None });
     let board = &server.engine.design().board.as_ref().expect("a board").1;
     assert!(board.footprints.iter().any(|footprint| footprint.uuid == later), "the later footprint keeps its id and the earlier pad gives way");
+
+    server.engine.set_keep_nets_on_commit(false);
+    let tracks: Vec<_> = server.engine.design().pcb().tracks.iter().take(2).map(|track| track.uuid()).collect();
+    let group = bt::Group {
+        name: "Fence".into(),
+        items: tracks.iter().map(|id| ct::Kiid { value: id.to_string() }).collect(),
+        ..Default::default()
+    };
+    let request = cmd::CreateItems { header: Some(item_header(board_document("pic_programmer.kicad_pcb"))), items: vec![pack_any(&group)], container: None };
+    let response = send(&mut server, &request);
+    let made = unpack_any::<cmd::CreateItemsResponse>(response.message.as_ref().unwrap()).unwrap();
+    let reply = &made.created_items[0];
+    let status = reply.status.as_ref().unwrap();
+    assert_eq!(status.code, cmd::ItemStatusCode::IscOk as i32, "{}", status.error_message);
+    let group = unpack_any::<bt::Group>(reply.item.as_ref().unwrap()).unwrap();
+    let id = kelvin_engine::kiid::Kiid::parse(&group.id.unwrap().value).expect("a plugin must get the id of the group it just created");
+    let fence = server.engine.design().pcb().groups.iter().find(|g| g.uuid == id).unwrap();
+    assert_eq!(fence.members, tracks);
+    assert_eq!(fence.name, "Fence");
+    server.engine.step_in_order(false).unwrap();
+    assert!(server.engine.design().pcb().groups.iter().all(|g| g.uuid != id));
+    assert!(tracks.iter().all(|id| server.engine.design().pcb().tracks.iter().any(|track| track.uuid() == *id)));
     let _ = fs::remove_dir_all(&directory);
 }

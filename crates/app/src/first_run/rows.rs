@@ -12,7 +12,7 @@ use crate::shell::inspector::switch;
 use crate::shell::keymap::Action;
 use crate::theme::{Colors, motion, radius, space, step, stroke, text as ty};
 
-const ROW_H: f32 = 56.0;
+const ROW_H: f32 = 48.0;
 const NAMED_THEMES: usize = 3;
 const NAMED_MISSING: usize = 4;
 const ENTER_STEP: [f32; 5] = [0.0, 0.05, 0.09, 0.12, 0.145];
@@ -43,15 +43,15 @@ pub fn sentence(s: &State, found: &Found, part: Part, on: bool) -> String {
     match part {
         Part::Settings => "Units, grid, mouse and display options.".to_owned(),
         Part::Keys if !on => format!("Kelvin's own keys. {} switches to KiCad's.", s.keymap.caps(Action::SwitchKeymap).join(" ")),
-        Part::Keys if found.keys.custom == 0 => "KiCad's keys. Kelvin will use them.".to_owned(),
-        Part::Keys => format!("KiCad's keys, with your {}. Kelvin will use them.", plural(found.keys.custom, "change", "changes")),
+        Part::Keys if found.keys.custom == 0 => "KiCad shortcuts.".to_owned(),
+        Part::Keys => format!("KiCad shortcuts with {}.", plural(found.keys.custom, "change", "changes")),
         Part::Colours => themes(&found.colours.themes),
         Part::Libraries if !on => "Kelvin uses KiCad's standard libraries.".to_owned(),
         Part::Libraries if found.libraries.symbol + found.libraries.footprint == 0 => "KiCad's standard libraries.".to_owned(),
         Part::Libraries => {
             let paths = found.settings.variables.len();
-            let paths = if paths > 0 { format!(", {}", plural(paths, "path of your own", "paths of your own")) } else { String::new() };
-            format!("{} symbol and {}{paths}.", found.libraries.symbol, plural(found.libraries.footprint, "footprint library", "footprint libraries"))
+            let paths = if paths > 0 { format!(" · {}", plural(paths, "custom path", "custom paths")) } else { String::new() };
+            format!("{} symbol, {} footprint{paths}.", found.libraries.symbol, found.libraries.footprint)
         }
     }
 }
@@ -67,6 +67,25 @@ fn shown_parts(found: &Found) -> impl Iterator<Item = Part> {
     [Part::Settings, Part::Keys, Part::Colours, Part::Libraries].into_iter().filter(move |part| *part != Part::Colours || colors)
 }
 
+fn selectable(found: &Found, part: Part) -> bool {
+    part != Part::Libraries || found.libraries.symbol + found.libraries.footprint > 0
+}
+
+pub(super) fn summary(open: &FirstRun, c: &Colors) -> El {
+    let row = |label: &str, value: &str| row().gap(step::S3).py(step::S2)
+        .border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule)
+        .child(text(label).w(100.0).font(ty::LABEL).color(c.ink_muted))
+        .child(text(value).grow(1.0).min_w(0.0).wrap().font(ty::LABEL_STRONG).color(c.ink));
+    let mode = crate::ai_switch::Use::of(open.ai, open.agent_mode);
+    let parts = open.source().and_then(|found| {
+        let selected = shown_parts(found).filter(|&part| selectable(found, part) && open.parts.holds(part)).map(part_name).collect::<Vec<_>>();
+        (!selected.is_empty()).then(|| row(&found.name, &selected.join(", ")))
+    });
+    let agents = open.agents.found().filter(|agent| agent.ticked).map(|agent| agent.seen.client.name()).collect::<Vec<_>>();
+    col().children(parts).child(row("AI", mode.title()))
+        .children((open.ai && !agents.is_empty()).then(|| row("Connect", &agents.join(", "))))
+}
+
 fn check_mark(c: &Colors, key: String, delay: f32) -> El {
     el().key(key).size(16.0, 16.0).center().transition(motion::fade(motion::SLOW, motion::FAST_EXIT)).enter_delay(delay).a11y_hidden().child(icon(&glyphs::CHECK_SMALL, 16.0).color(c.ink))
 }
@@ -75,16 +94,14 @@ struct Line {
     key: String,
     name: &'static str,
     words: String,
-    on: bool,
     first: bool,
     delay: f32,
 }
 
 fn ledger_row(c: &Colors, line: Line, control: Option<El>, under: Option<El>, below: Option<El>) -> El {
     let words = text(line.words).font(ty::LABEL).color(c.ink_muted).wrap().min_w(0.0);
-    let words = if line.on { words } else { words.opacity(motion::DISABLED_OPACITY) };
     let body = col().grow(1.0).min_w(0.0).child(text(line.name).font(ty::BODY_MEDIUM).color(c.ink)).child(words).children(under);
-    let head = row().min_h(ROW_H).py(step::S2).gap(step::S3).items_center().child(body).children(control);
+    let head = row().min_h(ROW_H).py(step::S1H).gap(step::S3).items_center().child(body).children(control);
     col().key(line.key)
         .border_sides([if line.first { stroke::HAIRLINE } else { 0.0 }, 0.0, stroke::HAIRLINE, 0.0], c.rule)
         .transition(motion::rise(motion::SLOW, motion::FAST_EXIT, 6.0))
@@ -119,7 +136,7 @@ fn libraries_under(s: &State, open: &FirstRun, found: &Found) -> Option<(El, Opt
     if missing.is_empty() || !open.parts.libraries {
         return None;
     }
-    let count = if missing.len() == 1 { "1 points to a folder that is missing.".to_owned() } else { format!("{} point to folders that are missing.", missing.len()) };
+    let count = plural(missing.len(), "missing folder", "missing folders");
     let see = link(c, "first-run-see-missing", if open.see_missing { "Hide" } else { "See which" }).ml(-step::S1H).on_press(|s: &mut State| s.first_run_see_missing());
     let line = row().gap(step::S2).items_center().flex_wrap().child(text(count).font(ty::LABEL).color(c.warning)).child(see);
     Some((line, open.see_missing.then(|| missing_list(c, missing))))
@@ -131,29 +148,24 @@ fn ledger(s: &State, open: &FirstRun, found: &Found) -> El {
     let mut at = 0;
     for part in shown_parts(found) {
         let on = open.parts.holds(part);
-        let control = if open.choosing {
-            let own = part != Part::Libraries || found.libraries.symbol + found.libraries.footprint > 0;
-            own.then(|| {
-                el().key(format!("first-run-switch-{}", part_name(part)))
-                    .padding(step::S1)
-                    .radius(radius::ROW)
-                    .role("switch")
-                    .label(format!("Bring over {}", part_name(part)))
-                    .checked(on)
-                    .cursor(Cursor::Pointer)
-                    .focus_ring(2.0, 0.0, c.accent)
-                    .on_press(move |s: &mut State| s.first_run_toggle(part))
-                    .child(switch(Some(on), c))
-            })
-        } else {
-            on.then(|| check_mark(c, format!("first-run-mark-{}", part_name(part)), ENTER_STEP[at] + MARK_AFTER))
-        };
+        let control = selectable(found, part).then(|| {
+            el().key(format!("first-run-switch-{}", part_name(part)))
+                .py(step::S1H).px(step::S1)
+                .radius(radius::ROW)
+                .role("switch")
+                .label(format!("Import {}", part_name(part)))
+                .checked(on)
+                .cursor(Cursor::Pointer)
+                .focus_ring(2.0, 0.0, c.accent)
+                .on_press(move |s: &mut State| s.first_run_toggle(part))
+                .child(switch(Some(on), c))
+        });
         let (under, below) = (part == Part::Libraries).then(|| libraries_under(s, open, found)).flatten().map_or((None, None), |(line, list)| (Some(line), list));
-        let line = Line { key: format!("first-run-row-{}", part_name(part)), name: part_name(part), words: sentence(s, found, part, on), on: on || !open.choosing, first: at == 0, delay: ENTER_STEP[at] };
+        let line = Line { key: format!("first-run-row-{}", part_name(part)), name: part_name(part), words: sentence(s, found, part, on), first: at == 0, delay: ENTER_STEP[at] };
         list = list.child(ledger_row(c, line, control, under, below));
         at += 1;
     }
-    let line = Line { key: "first-run-row-recent".into(), name: "Recent boards", words: recent_sentence(found), on: true, first: false, delay: ENTER_STEP[at] };
+    let line = Line { key: "first-run-row-recent".into(), name: "Recent boards", words: recent_sentence(found), first: false, delay: ENTER_STEP[at] };
     list.child(ledger_row(c, line, Some(check_mark(c, "first-run-mark-recent".into(), ENTER_STEP[at] + MARK_AFTER)), None, None))
 }
 
@@ -202,14 +214,12 @@ pub fn view(s: &State, open: &FirstRun) -> El {
     let c = &s.theme.c;
     let Some(found) = open.source() else { return col() };
     let note = |words: String| text(words).font(ty::LABEL).color(c.ink_muted).wrap().min_w(0.0);
-    let choose = (!open.choosing).then(|| link(c, "first-run-choose", "Choose what comes with you").on_press(|s: &mut State| s.first_run_choose_parts()));
-    let other = link(c, "first-run-folder", "Use another folder\u{2026}").on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx));
+    let other = link(c, "first-run-folder", "Change folder\u{2026}").on_press_tx(|s: &mut State, tx| s.first_run_browse_folder(tx));
     let error = open.folder_error.then(|| text("That folder holds no KiCad settings.").font(ty::LABEL).color(c.error));
-    col().gap(if found.version < NEW_FORMAT { step::S2 } else { step::S3 })
-        .child(sources(s, open))
+    col().gap(step::S2)
+        .child(row().mr(-step::S2).gap(step::S1).items_center().flex_wrap().child(sources(s, open)).child(spacer()).child(other))
         .children(format_note(open).map(note))
         .child(ledger(s, open, found))
-        .child(row().ml(-step::S2).gap(step::S1).items_center().flex_wrap().children(choose).child(spacer()).child(other))
         .children(error)
-        .child(note("Kelvin sends anonymous usage counts, never your designs or file names, and checks GitHub for a new version when it starts and every hour while it is open. Preferences has the settings for both.".to_owned()))
+        .child(note("Kelvin sends anonymous counts and checks GitHub for updates at startup and hourly. It never sends designs or file names. Change both in Preferences.".to_owned()))
 }

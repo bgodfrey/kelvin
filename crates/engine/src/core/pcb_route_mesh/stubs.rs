@@ -79,8 +79,9 @@ struct Ray {
 }
 
 impl Surveyor<'_> {
-    pub(super) fn stubs(&self, tool: &mut RouterTool, net: i32, style: &Style, walls: &Walls) -> Vec<Stub> {
+    pub(super) fn stubs(&self, tool: &mut RouterTool, (net, allowed): (i32, u32), style: &Style, walls: &Walls) -> Vec<Stub> {
         let board = self.board;
+        let index_of = |layer| self.lattice.layer_index(layer).filter(|index| allowed >> index & 1 == 1);
         let mut stubs = Vec::new();
         for (footprint, part) in board.footprints.iter().enumerate() {
             for (index, pad) in part.pads.iter().enumerate().filter(|(_, pad)| pad.net == net && pad.hit_test(pad.pos, 0, PAD_ERROR)) {
@@ -88,7 +89,7 @@ impl Surveyor<'_> {
                 let turn = pad.padstack.orientation.as_radians();
                 let (sin, cos) = libm::sincos(turn);
                 let length = pad.bounding_radius(PAD_ERROR) + BEYOND;
-                for layer in layers_of(board, item).into_iter().filter_map(|layer| self.lattice.layer_index(layer)) {
+                for layer in layers_of(board, item).into_iter().filter_map(index_of) {
                     if self.job.cancelled() {
                         return stubs;
                     }
@@ -108,7 +109,7 @@ impl Surveyor<'_> {
             }
         }
         for tip in self.tips.get(&net).into_iter().flatten() {
-            let Some(layer) = self.lattice.layer_index(tip.layer) else { continue };
+            let Some(layer) = index_of(tip.layer) else { continue };
             let ahead = libm::atan2(f64::from(tip.at.y - tip.back.y), f64::from(tip.at.x - tip.back.x));
             let rays = TIP_TURNS.map(|turn| {
                 let (sin, cos) = libm::sincos(ahead + turn);

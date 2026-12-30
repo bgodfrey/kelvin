@@ -260,6 +260,9 @@ impl State {
     }
 
     pub fn save_open_footprint(&mut self) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         if !self.commit_footprint_text() {
             return;
         }

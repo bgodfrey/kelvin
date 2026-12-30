@@ -32,7 +32,11 @@ impl Engine {
     pub fn apply_without_undo(&mut self, calls: &[Call]) -> Result<Applied, BatchError> {
         let depth = self.undo.len();
         let applied = self.apply_batch(calls)?;
-        self.undo.truncate(depth);
+        for entry in self.undo.drain(depth..) {
+            for doc in entry.pickers.iter().filter_map(Picker::doc) {
+                self.save_points.insert(doc, self.newest_revision);
+            }
+        }
         Ok(applied)
     }
 
@@ -88,6 +92,7 @@ impl Engine {
             let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
         }
+        self.refuse_edit(&tx.calls)?;
         let lend = self.lends_route_tool(&tx.calls);
         if !lend {
             self.end_route();
@@ -120,7 +125,7 @@ impl Engine {
             return Ok(Applied { revision: self.revision, description: tx.label, diff: Diff::default(), output });
         }
         let diff = self.diff(&pickers);
-        self.record(&pickers, &diff);
+        let clean = self.record(&pickers, &diff);
         if tx.calls.last().is_some_and(|call| matches!(call.command.as_str(), "board.autoroute" | "board.merge_autorouted"))
             && let Some(report) = output.iter().rev().find(|row| row["run_id"].is_string() && row["connections"].is_number())
         {
@@ -139,10 +144,11 @@ impl Engine {
                 previous.pickers.extend(pickers);
                 previous.named.join(Named::of(&tx.calls));
                 previous.dirty.then(dirty);
+                previous.clean.then(clean);
                 self.clear_redo_after();
                 self.record_newest();
             }
-            None => self.push_entry(tx.label.clone(), tx.author, pickers, Named::of(&tx.calls), dirty),
+            None => self.push_entry(tx.label.clone(), tx.author, pickers, Named::of(&tx.calls), dirty, clean),
         }
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
@@ -153,6 +159,9 @@ impl Engine {
 
     pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {
         use crate::design_block::FileOp;
+        if !files.is_empty() && (self.view_only || self.files_locked) {
+            return Err(super::VIEW_ONLY.to_string());
+        }
         let parts = files.iter().any(|op| matches!(op, FileOp::Parts(_)));
         if parts && self.parts_library_has_unsaved_edits() {
             return Err(format!("the library {} has unsaved edits; save or revert it first", crate::parts::LIBRARY_NICKNAME));
@@ -192,6 +201,14 @@ impl Engine {
         self.preview_batch_staged(calls, look).map(|(diff, seen, _)| (diff, seen))
     }
 
+    pub fn history_items(&self, redo: bool) -> impl Iterator<Item = (DocId, Kiid, &'static str)> + '_ {
+        let step = if redo { self.redo.last() } else { self.undo.last() };
+        step.into_iter().flat_map(|entry| &entry.pickers).filter_map(move |picker| {
+            let (doc, id) = picker.target()?;
+            self.design.holds_document(doc).then_some((doc, id, picker.kind()?))
+        })
+    }
+
     pub fn preview_typed_with<R>(&mut self, calls: &[Call], typed: typed_items::Typed, look: impl FnOnce(&Design) -> R) -> Result<R, BatchError> {
         let (pickers, _, _) = self.run(calls, typed)?;
         let seen = look(&self.design);
@@ -204,7 +221,7 @@ impl Engine {
         if _undo && self.panic_in_undo {
             panic!("test: undo panics");
         }
-        if self.drafting.is_some() {
+        if self.drafting.is_some() || self.view_only {
             return None;
         }
         self.end_route();
@@ -374,6 +391,9 @@ impl Engine {
 
     pub(super) fn draft_settings(&mut self, draft: &mut Draft, settings: Vec<task_merge::Setting>) -> Result<(), String> {
         use task_merge::Setting;
+        if self.view_only && !settings.is_empty() {
+            return Err(super::VIEW_ONLY.to_string());
+        }
         let mut pickers = Vec::new();
         for setting in settings {
             pickers.push(match setting {
@@ -426,7 +446,11 @@ impl Engine {
         }
         entry.dirty = runs::Dirty::between(current, self.dirty_zones.clone());
         let diff = self.diff(&pickers);
-        self.record(&pickers, &diff);
+        let clean = self.record(&pickers, &diff);
+        if !self.mingled {
+            entry.clean.restore(self);
+        }
+        entry.clean = clean;
         let description = format!("{verb} {}", entry.label);
         self.edits.note(self.revision, None, &description, &diff);
         let entry = Entry { pickers, ..entry };
@@ -440,27 +464,27 @@ impl Engine {
         self.revision = self.newest_revision;
     }
 
-    pub(super) fn record(&mut self, pickers: &[Picker], diff: &Diff) {
+    pub(super) fn record(&mut self, pickers: &[Picker], diff: &Diff) -> runs::Clean {
         let from = self.revision;
         self.next_revision();
         let board = self.design.board.is_some().then(|| self.design.name(DocId::Board));
         let project = self.project.as_ref().and_then(|p| p.path.file_name().and_then(|n| n.to_str()));
         let touch = lookup_carry::touch_of(diff, board.as_deref(), project);
         self.board_lineage.note(from, self.revision, touch);
-        self.mark_changed(pickers);
+        self.mark_changed(pickers)
     }
 
-    pub(super) fn mark_changed(&mut self, pickers: &[Picker]) {
-        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+    pub(super) fn mark_changed(&mut self, pickers: &[Picker]) -> runs::Clean {
+        let clean = runs::Clean::mark(self.revision, &mut self.modified, pickers);
         let footprints = &self.design.library_footprints;
         self.modified.retain(|doc| !matches!(doc, DocId::Footprint(index) if footprint_edit::library::unchanged(&footprints[*index])));
         if pickers.iter().any(|picker| matches!(picker, Picker::Schematic { .. })) {
-            self.modified.insert(DocId::Screen(0));
             let design = &self.design;
             self.modified.retain(|&doc| design.holds_document(doc));
         }
         self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
+        clean
     }
 
     pub(super) fn diff(&self, pickers: &[Picker]) -> Diff {

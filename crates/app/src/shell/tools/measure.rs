@@ -3,7 +3,8 @@
 // drawBacksideTicks), DimensionLabel and DrawTextNextToCursor of common/preview_items/preview_utils.cpp, and
 // TWO_POINT_GEOMETRY_MANAGER's 45-degree end.
 
-pub(super) mod hold;
+mod dimension;
+mod hold;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::geometry_utils::get_vector_snapped45;
@@ -29,6 +30,7 @@ const DRAG_SLOP: f32 = 4.0;
 #[derive(Default)]
 pub struct Measure {
     origin_set: bool,
+    pressed: Option<V2>,
     origin: V2,
     end: V2,
     visible: bool,
@@ -75,7 +77,20 @@ impl Measure {
         self.origin_set
     }
 
+    pub(crate) fn flip_view(&mut self) {
+        let flip = |p: V2| V2::new(p.x.saturating_neg(), p.y);
+        self.origin = flip(self.origin);
+        self.end = flip(self.end);
+        self.pressed = self.pressed.map(flip);
+        if let Some(offset) = &mut self.offset {
+            offset.fixed = flip(offset.fixed);
+        }
+        self.snapper = Snapper::default();
+        self.cursor = None;
+    }
+
     pub fn cancel(&mut self) {
+        self.pressed = None;
         self.pair = None;
         self.visible = false;
         self.origin_set = false;
@@ -127,17 +142,22 @@ fn set_end(m: &mut Measure, at: V2, mods: Mods) {
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     let at = snap(s, [d.x, d.y], mods);
     match d.phase {
-        Phase::Down => {}
+        Phase::Down => {
+            if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() {
+                m.pressed = (!m.origin_set).then_some(at);
+            }
+        }
         Phase::Move if d.dx.hypot(d.dy) <= DRAG_SLOP => {}
         Phase::Move => {
             let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
-            if m.origin_set {
-                set_end(m, at, mods);
-            } else {
-                m.start(at);
+            if let Some(origin) = m.pressed.take() {
+                m.start(origin);
             }
+            set_end(m, at, mods);
         }
-        Phase::Up if d.cancelled() => {}
+        Phase::Up if d.cancelled() => {
+            if let Some(super::Active::Measure(m)) = s.tools.active.as_mut() { m.cancel(); }
+        }
         Phase::Up => finish_click(s, at, mods),
     }
 }
@@ -149,6 +169,7 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
 
 fn finish_click(s: &mut State, at: V2, mods: Mods) {
     let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
+    m.pressed = None;
     if !m.origin_set {
         m.start(at);
         return;
@@ -198,8 +219,8 @@ pub fn short_range(low: f64, high: f64, units: EdaUnits) -> String {
 }
 
 pub fn dimension_strings(origin: V2, end: V2, units: EdaUnits) -> [String; 4] {
-    let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
-    let angle = -dy.atan2(dx).to_degrees();
+    let (dx, dy) = (f64::from(end.x) - f64::from(origin.x), f64::from(end.y) - f64::from(origin.y));
+    let angle = if dy == 0.0 && dx >= 0.0 { 0.0 } else { -dy.atan2(dx).to_degrees() };
     [
         dimension_label("x", dx, units, true),
         dimension_label("y", dy, units, true),
@@ -222,7 +243,13 @@ pub fn tick_format(pixels_per_iu: f64, units: EdaUnits) -> (f64, i32, i32) {
 pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     let c = &s.theme.c;
     let mut out = Vec::new();
-    out.extend(grid::guides(s, &m.snapper));
+    if dimension::shown(s, m) {
+        out.push(dimension::line(s, m));
+        return out;
+    }
+    if !m.visible || m.cursor.is_none_or(|(_, anchor)| anchor.is_none()) {
+        out.extend(grid::guides(s, &m.snapper));
+    }
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }
@@ -234,11 +261,11 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     let (o, e) = (screen(s, origin), screen(s, end));
     let mut shape = Shape::new().line(o, e, 1.0, LineCap::Butt, color);
     let pixels_per_iu = super::canvas(s).points_per_nm;
-    let (dx, dy) = (f64::from(end.x - origin.x), f64::from(end.y - origin.y));
+    let (dx, dy) = (f64::from(end.x) - f64::from(origin.x), f64::from(end.y) - f64::from(origin.y));
     let length = dx.hypot(dy);
     let mut labels = Vec::new();
     if length > 0.0 {
-        let [along_x, along_y] = [(dx / length) as f32, (dy / length) as f32];
+        let [along_x, along_y] = super::canvas(s).turn().apply([dx / length, dy / length]).map(|part| part as f32);
         let [tick_dir_x, tick_dir_y] = [-along_y, along_x];
         let (space, major, mid) = tick_format(pixels_per_iu, units);
         let ticks = (length / space).ceil() as i64;
@@ -259,8 +286,11 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
             };
             shape = shape.line(p, [p[0] + tick_dir_x * minor * factor, p[1] + tick_dir_y * minor * factor], 1.0, LineCap::Butt, color);
             if label {
-                let offset = minor * (MAJOR_TICK_LENGTH_FACTOR as f32 + 1.0);
-                labels.push((dimension_label("", space * i as f64, units, false), [p[0] + tick_dir_x * offset, p[1] + tick_dir_y * offset]));
+                let raw = dimension_label("", space * i as f64, units, false);
+                let label = if raw.contains('.') { raw.trim_end_matches('0').trim_end_matches('.') } else { &raw };
+                let half = label.chars().count() as f32 * 3.4;
+                let offset = minor * MAJOR_TICK_LENGTH_FACTOR as f32 + 4.0 + tick_dir_x.abs() * half + tick_dir_y.abs() * 7.0;
+                labels.push((label.to_owned(), [p[0] + tick_dir_x * offset - half, p[1] + tick_dir_y * offset - 7.0]));
             }
         }
         let back = (MINOR_TICK * MAJOR_TICK_LENGTH_FACTOR) as f32;
@@ -275,18 +305,25 @@ pub fn overlay(s: &State, m: &Measure) -> Vec<El> {
     out.push(canvas(shape).key("ruler").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if m.pair.as_ref().is_some_and(|pair| pair.current(s)) { return out; }
     for (k, (label, at)) in labels.into_iter().enumerate() {
-        out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0] - 2.0), Some(at[1] - 7.0), None, None));
+        out.push(text(label).key(format!("tick{k}")).font(ty::MICRO).color(color).pin(Some(at[0]), Some(at[1]), None, None));
     }
     let real = |at: V2| super::editor(s).mirror(s, at);
     out.push(readout(s, dimension_strings(real(origin), real(end), units).to_vec(), origin, end, e));
     out
 }
 
+pub(super) fn layer(s: &State) -> Option<El> {
+    let Some(super::Active::Measure(m)) = &s.tools.active else { return None };
+    if dimension::shown(s, m) { dimension::label(s, m) } else { hold::view(s, m) }
+}
+
 pub(super) fn readout(s: &State, strings: Vec<String>, origin: V2, end: V2, [at_x, at_y]: [f32; 2]) -> El {
     let c = &s.theme.c;
     let width = strings.iter().map(|line| line.chars().count() as f32 * 7.2 + 18.0).fold(132.0, f32::max);
     let height = LINE_PITCH * strings.len() as f32 + 8.0;
-    let pref = if super::tuning_tool(s) { [1, 1] } else { [if end.y < origin.y { -1 } else { 1 }, if end.x < origin.x { 1 } else { -1 }] };
+    let [x0, y0] = screen(s, origin);
+    let [x1, y1] = screen(s, end);
+    let pref = if super::tuning_tool(s) { [1, 1] } else { [if x1 >= x0 { -1 } else { 1 }, if y1 < y0 { 1 } else { -1 }] };
     let viewport = super::canvas(s).viewport();
     let floor = viewport[1] as f32 - crate::shell::frame::ABOVE_PALETTE;
     let place = |[qx, qy]: [i32; 2]| {

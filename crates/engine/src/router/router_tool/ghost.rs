@@ -1,8 +1,8 @@
-use crate::pcb::layer::{B_CU, F_CU};
+use crate::pcb::layer::{B_CU, F_CU, PcbLayerId};
 
 use super::super::ghost::{GhostEffort, Head, Quest};
 use super::super::maze::Patience;
-use super::super::pns_item::ItemRef;
+use super::super::pns_item::{ItemRef, NetHandle};
 use super::super::pns_kicad_iface::Preview;
 use super::super::pns_placement_algo::Placer;
 use super::super::pns_layerset::PnsLayerRange;
@@ -39,7 +39,9 @@ impl RouterTool {
             let net = router.get_current_nets()[0];
             let through = PnsLayerRange::new(iface.get_pns_layer_from_board_layer(F_CU.0), iface.get_pns_layer_from_board_layer(B_CU.0));
             let sizes = router.sizes().clone();
-            state.ghosts.find(&mut router.algo_ctx(), &sizes, Quest { net, target, goal, goal_layers, through }, &head, effort, &state.patience);
+            let paired = router.get_rule_resolver().is_some_and(|rules| rules.dp_coupled_net(net) != NetHandle::NULL);
+            let ways: Vec<_> = (through.start()..=through.end()).map(|layer| state.ghosts.ways(PcbLayerId(iface.get_board_layer_from_pns_layer(layer)), paired)).collect();
+            state.ghosts.find(&mut router.algo_ctx(), &sizes, Quest { net, target, goal, goal_layers, through, paired }, &head, &ways, effort, &state.patience);
             let ghost = state.ghosts.ghost.as_ref()?;
             Some((ghost.lines.iter().map(|line| line.line.length()).sum(), ghost.vias.len()))
         })

@@ -4,6 +4,7 @@ pub mod gal;
 mod barcode;
 mod geometry;
 mod image;
+mod labels;
 mod pad;
 mod shape;
 mod text;
@@ -67,6 +68,7 @@ pub struct DisplayOptions {
     pub show_page_limits: bool,
     pub ratsnest_thickness: f64,
     pub pad_keyline: bool,
+    pub legible_labels: bool,
     pub printing: bool,
     pub plotting: bool,
 }
@@ -89,6 +91,7 @@ impl Default for DisplayOptions {
             show_page_limits: true,
             ratsnest_thickness: 0.5,
             pad_keyline: false,
+            legible_labels: false,
             printing: false,
             plotting: false,
         }

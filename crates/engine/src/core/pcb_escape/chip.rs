@@ -16,7 +16,7 @@ fn copper(board: &Board, pad: &Pad) -> Lset {
     pad.padstack.layer_set.and(board.enabled_layers).copper_only()
 }
 
-fn side(footprint: &Footprint) -> PcbLayerId {
+pub(super) fn side(footprint: &Footprint) -> PcbLayerId {
     if footprint.is_flipped() { B_CU } else { F_CU }
 }
 
@@ -65,8 +65,7 @@ pub(super) fn signal_layers(board: &Board, footprint: &Footprint) -> Vec<PcbLaye
 pub(in crate::core) fn signal_stack(board: &Board) -> Vec<PcbLayerId> {
     let planes = planes::classify(board);
     let mut stack = board.enabled_layers.cu_stack();
-    let is_plane = |layer: PcbLayerId| planes.contains(&layer) || board.layer_type(layer) == LayerType::Power;
-    stack.retain(|&layer| layer.is_external_copper() || !is_plane(layer));
+    stack.retain(|&layer| board.layer_type(layer) != LayerType::Power && (layer.is_external_copper() || !planes.contains(&layer)));
     stack
 }
 

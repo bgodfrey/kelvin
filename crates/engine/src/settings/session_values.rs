@@ -33,3 +33,25 @@ impl CommonSettings {
         }
     }
 }
+
+pub fn save_python_interpreter(dir: &std::path::Path, previous: &str, chosen: &str) -> std::io::Result<()> {
+    use super::{common_settings::new_common_settings, json_settings::SettingsError};
+    use std::io::Error;
+
+    let mut settings = new_common_settings();
+    match settings.load_from_file(Some(dir)) {
+        Ok(()) | Err(SettingsError::Missing(_)) => {}
+        Err(error) => return Err(Error::other(error.to_string())),
+    }
+    if settings.values.api_interpreter_path == chosen {
+        return Ok(());
+    }
+    if settings.is_future_format || settings.values.api_interpreter_path != previous {
+        return Err(Error::other("Python preferences changed. Reopen Kelvin and try again."));
+    }
+    settings.values.api_interpreter_path = chosen.to_owned();
+    if !settings.try_save_to_file(Some(dir), false).map_err(|e| Error::other(e.to_string()))? {
+        return Err(Error::other("Check write access to Kelvin’s settings folder."));
+    }
+    Ok(())
+}

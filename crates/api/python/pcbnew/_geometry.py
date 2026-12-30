@@ -1036,6 +1036,14 @@ class EDA_ANGLE:
     def __mul__(self, factor):
         return EDA_ANGLE(self._degrees * factor)
 
+    __rmul__ = __mul__
+
+    def __truediv__(self, divisor):
+        return EDA_ANGLE(self._degrees / divisor)
+
+    def __abs__(self):
+        return EDA_ANGLE(abs(self._degrees))
+
     def __lt__(self, other):
         return self._degrees < other._degrees
 

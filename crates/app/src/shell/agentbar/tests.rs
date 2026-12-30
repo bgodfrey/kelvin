@@ -492,10 +492,11 @@ fn closing_the_bar_with_escape_never_settles_a_waiting_proposal() {
     rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
     frames(&mut rt, 3);
     assert!(waiting(&rt.state), "Escape left the proposal waiting");
-    assert!(on_screen(&rt, "agent-accept"), "the decision stays on screen");
+    let decision = |rt: &rune::Runtime<State>| on_screen(rt, "agent-reject") && ["agent-checking", "agent-accept", "agent-review-issues"].into_iter().any(|key| on_screen(rt, key));
+    assert!(decision(&rt), "the decision stays on screen");
     rt.update(|s: &mut State, _| close(s));
     frames(&mut rt, 3);
-    assert!(waiting(&rt.state) && on_screen(&rt, "agent-accept"), "closing the prompt is not approval and does not hide the decision");
+    assert!(waiting(&rt.state) && decision(&rt), "closing the prompt is not approval and does not hide the decision");
     assert_eq!(u2_x(&rt.state), start);
     rt.update(|s: &mut State, _| stop(s));
 }
@@ -506,27 +507,51 @@ fn narrow_review_lists_all_51_new_violations_and_blocks_stale_acceptance() {
     let mut rt = waiting_in_a_window("narrow-approval", 960.0, 640.0);
     rt.update(|s: &mut State, _| {
         until(s, "the U2 check", |s| s.agents.ghost.as_ref().is_some_and(|ghost| !matches!(ghost.drc, Drc::Checking)));
-        toggle_menu(s, Menu::Edits);
     });
+    frames(&mut rt, 3);
+    assert!(on_screen(&rt, "agent-review-issues") && !on_screen(&rt, "agent-accept"));
+    let start = u2_x(&rt.state);
+    let key = crate::shell::edit_tail_tests::key_of(&rt.state, "kelvin.Agent.accept");
+    rt.key(key);
     frames(&mut rt, 30);
+    assert!(waiting(&rt.state));
+    assert_eq!(u2_x(&rt.state), start, "the first shortcut only opens the findings");
     let Drc::Delta { new, .. } = &rt.state.agents.ghost.as_ref().unwrap().drc else { panic!("U2 needs a completed check") };
     assert_eq!(new.len(), 51);
     let elements = rt.elements();
-    let status = elements.iter().find(|e| e.key.as_deref() == Some("proposal-status")).unwrap();
+    let status = elements.iter().find(|e| e.key.as_deref() == Some("proposal-status")).expect("Review includes the local check summary");
     assert_eq!(status.text.as_deref(), Some("DRC near the change: 51 new, 0 cleared"));
     assert!(!on_screen(&rt, "ghost-drc"), "the canvas warning peeks out behind the details");
     for (index, finding) in new.iter().enumerate() {
         let key = format!("proposal-risk-{index}");
         let row = elements.iter().find(|e| e.key.as_deref() == Some(key.as_str())).expect("each new violation has a row");
-        assert_eq!(row.text.as_deref(), Some(finding.as_str()));
+        assert_eq!(row.text.as_deref(), Some(finding.label().as_str()));
     }
+    rt.repeat_key(crate::shell::edit_tail_tests::key_of(&rt.state, "kelvin.Agent.accept"));
+    frames(&mut rt, 3);
+    assert!(waiting(&rt.state), "holding the review shortcut accepted 51 new findings");
+    assert_eq!(u2_x(&rt.state), start, "review is not approval");
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    frames(&mut rt, 30);
+    assert!(on_screen(&rt, "agent-review-issues") && !on_screen(&rt, "agent-accept"), "Escape must close keyboard review without approving");
+    let [x, y, w, h] = rect_of(&rt, "agent-review-issues");
+    for _ in 0..2 {
+        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
+        frames(&mut rt, 2);
+        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
+        frames(&mut rt, 10);
+    }
+    assert!(waiting(&rt.state) && on_screen(&rt, "agent-accept"), "two clicks on Review must leave a separate decision");
+    assert_eq!(u2_x(&rt.state), start);
     let [left, y, width, h] = rect_of(&rt, "proposal-lines");
     rt.wheel_event(rune::WheelEvent::new(0.0, -5000.0).at(left + width / 2.0, y + h / 2.0));
     frames(&mut rt, 60);
     let last = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("proposal-risk-50")).unwrap();
     assert!(last.visible[3] > 0.0, "scrolling must reach the last violation");
-    let [_, top, _, height] = rect_of(&rt, "proposal");
-    assert!(top >= crate::shell::frame::BAR_H && top + height <= rect_of(&rt, "agent-bar")[1], "the details sit between the header and the line");
+    let [x, top, width, height] = rect_of(&rt, "proposal");
+    let [left, _, w, _] = rect_of(&rt, "agent-bar");
+    assert!(top >= crate::shell::frame::BAR_H && top + height <= 641.0 && x + width <= 961.0);
+    assert!(x >= left + w || x + width <= left, "the findings must not cover the pad at the center");
     let [x, y, w, h] = rect_of(&rt, "agent-accept");
     rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
     rt.update(|s: &mut State, _| {

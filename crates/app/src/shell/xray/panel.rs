@@ -63,6 +63,7 @@ pub(super) fn input(s: &State, key: String, label: String, placeholder: &str, wi
     let empty = TextEdit::default();
     let edit = s.xray.fields.get(&key).unwrap_or(&empty);
     TextInput::new(edit)
+        .disabled(s.view_only())
         .width(width)
         .label(label)
         .placeholder(placeholder)
@@ -86,7 +87,7 @@ pub(super) fn question(s: &State, k: &Kit, c: &Colors, asked: String, key: Strin
                 .child(input(s, key.clone(), asked, now, Some(AMOUNT_W), enter.clone(), c))
                 .child(text(unit).font(ty::LABEL).color(c.ink))
                 .child(el().grow(1.0))
-                .child(plain_button(k, &format!("xray-use-{key}"), "Use", press)),
+                .child(plain_button(k, &format!("xray-use-{key}"), "Use", press).disabled(s.view_only()).help(if s.view_only() { "Choose Edit to change this value" } else { "Save this value in the project" })),
         )
         .child(input(s, source_key, "Where the number comes from".to_string(), "Where from? (optional)", None, enter, c))
 }

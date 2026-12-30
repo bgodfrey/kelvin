@@ -13,7 +13,7 @@ const LOD_SLACK: f64 = 1e-6;
 #[derive(Clone)]
 pub(super) struct Built {
     view: ViewOptions,
-    pixels_per_nm: f64,
+    pub(super) pixels_per_nm: f64,
     uuids: Vec<Kiid>,
 }
 

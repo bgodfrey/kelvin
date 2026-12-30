@@ -17,4 +17,3 @@ crates/engine/src/update/unpack.rs	9	every program starts through run_with, whic
 crates/engine/src/vcs/secrets.rs	1	macOS and Linux only
 crates/launcher/src/launch.rs	1	starts kelvin-app detached; the command line launcher keeps the user's console
 crates/plugins/src/export/blender.rs	2	opens Blender itself for the user, which must show its window
-crates/plugins/src/enclosure/tools.rs	2	tar and Python start through run(), which hides the window

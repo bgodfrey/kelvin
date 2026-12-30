@@ -99,7 +99,7 @@ fn row(board: &Board, signal: &Signal) -> Value {
         State::Matched => ("matched", ""),
         State::Open => ("left_out", "it is not fully routed"),
         State::TooLong => ("too_long", "it is longer than the target"),
-        State::Short => ("short", "its straight tracks have no room for more, or its own length limit stops it"),
+        State::Short => ("short", "its straight tracks have no room for more or lie on a power layer, or its own length limit stops it"),
         State::Refused => ("refused", "the changed track would break a rule or a connection of the board"),
     };
     row["state"] = json!(state);

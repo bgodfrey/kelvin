@@ -452,5 +452,6 @@ pub fn view(s: &State, [window_w, window_h]: [f32; 2]) -> El {
         .children(shelf.is_some().then(|| el().h(if roomy { 72.0 } else { 40.0 })))
         .children(shelf)
         .child(el().grow(1.0))
+        .children(crate::support::card(s, width))
         .child(footer(s, c, width, first_run))
 }

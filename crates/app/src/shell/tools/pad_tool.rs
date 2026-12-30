@@ -72,7 +72,7 @@ fn footprint_pads(s: &State) -> Vec<&Pad> {
     s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).map(|footprint| footprint.pads.iter().collect()).unwrap_or_default()
 }
 
-fn outlines(pad: &Pad) -> Vec<Vec<V2>> {
+pub(in crate::shell) fn outlines(pad: &Pad) -> Vec<Vec<V2>> {
     let mut poly = ShapePolySet::new();
     pad.transform_shape_to_polygon(&mut poly, F_CU, 0, GHOST_ERROR, ErrorLoc::Inside, GHOST_ERROR);
     (0..poly.outline_count()).map(|index| poly.coutline(index).cpoints().to_vec()).collect()

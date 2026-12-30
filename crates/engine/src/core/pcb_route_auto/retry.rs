@@ -22,7 +22,7 @@ pub(super) fn reverse(plan: &Plan, base: &Board, inputs: &RouterInputs, laid: &m
     let mut alternate = plan.clone();
     alternate.retry_max = Some(max);
     let slack = max.saturating_sub(octile_length(connection.from, connection.to));
-    alternate.via_cost = plan.via_cost.min((slack / 2).max(3_000_000));
+    alternate.cap_via_cost((slack / 2).max(3_000_000));
     std::mem::swap(&mut connection.source, &mut connection.target);
     std::mem::swap(&mut connection.from, &mut connection.to);
     let mut layers = plan.layers_for[index].clone();

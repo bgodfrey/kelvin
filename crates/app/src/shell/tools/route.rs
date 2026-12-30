@@ -5,7 +5,6 @@
 
 use std::collections::VecDeque;
 
-use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::{Call, CommandError};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -24,8 +23,11 @@ use crate::shell::feedback::Kind;
 
 mod autoroute;
 mod bodies;
+pub(in crate::shell) mod nudge;
 pub(super) use autoroute::{apply_autoroute, commit_routes};
 mod ghost;
+mod pointer;
+use pointer::{drag_fix_args, move_args, pointer_args, snapped};
 mod ribbon;
 mod inspector;
 mod loan;
@@ -43,7 +45,7 @@ use tour::off_tour_pad;
 pub use tour::{tour_fix_at, tour_head_at, tour_move_to};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
-pub use scenes::{pair_dimensions_scene, scene, settings_scene};
+pub use scenes::{first_long_track, pair_dimensions_scene, scene, settings_scene};
 #[cfg(test)]
 use scenes::unrouted_pad;
 pub use worker::Worker;
@@ -113,6 +115,8 @@ pub struct Route {
     pub(super) hud: route_hud::Hud,
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
+    drag_ids: Vec<Kiid>,
+    contacts: std::sync::OnceLock<Vec<measure::Contact>>,
     drag_origin: V2,
     shaded_at: V2,
     dynamic_ratsnest: super::inline_drag::Lines,
@@ -211,7 +215,7 @@ pub fn start(s: &mut State, diff_pair: bool) {
     let Some(point) = s.ui.pointer else { return };
     moved(s, point, Mods::default());
     if diff_pair || !ribbon::begin(s) {
-        begin(s);
+        begin(s, Some((point, Mods::default())));
     }
 }
 
@@ -283,7 +287,7 @@ fn advance(s: &mut State) {
         if let Some(layer) = original {
             s.doc.active_layer = layer;
         }
-        begin(s);
+        begin(s, None);
         if route(s).is_some_and(|r| r.starting.is_some()) {
             return;
         }
@@ -372,14 +376,6 @@ fn track_locked(s: &State, id: Kiid) -> bool {
     board.is_some_and(|board| board.tracks.iter().any(|t| t.uuid() == id && matches!(t, BoardTrack::Track(t) if t.locked)))
 }
 
-pub fn first_long_track(s: &State) -> Option<Kiid> {
-    let board = s.board()?;
-    board.tracks.iter().find_map(|t| match t {
-        BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(t.uuid),
-        _ => None,
-    })
-}
-
 pub fn break_at(s: &mut State, id: Kiid, point: [f32; 2]) {
     if s.refused_while_autorouting() {
         return;
@@ -404,6 +400,11 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     if s.refused_while_autorouting() {
         return false;
     }
+    let carried = super::edit::release_for_drag(s);
+    if matches!(s.tools.active, Some(Active::Move(_))) {
+        return false;
+    }
+    let from = carried.map_or(point, |origin| screen(s, origin));
     super::end_active(s);
     let hover = s.shown_selection().is_empty();
     if hover {
@@ -418,7 +419,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     let started = (routable(s, &ids) || only_footprints(s, &ids)) && {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Route(Route { dragging: true, free_angle, ..Route::default() }));
-        moved(s, point, Mods::default());
+        moved(s, from, Mods::default());
         let at = route(s).and_then(|r| r.cursor).map(|(cursor, _)| cursor);
         let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone());
         match (at, layer) {
@@ -426,11 +427,14 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
                 let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
                 let mode = s.tools.router_mode.name();
                 let footprints = if only_footprints(s, &ids) { ids.clone() } else { Vec::new() };
-                let warp = s.ui.common.input_warp_mouse_on_move;
+                let warp = carried.is_none() && s.ui.common.input_warp_mouse_on_move;
                 let anchor = footprints.first().filter(|_| warp && footprints.len() == 1).and_then(|id| s.engine.as_ref()?.design().pcb().footprints.iter().find(|f| f.uuid == *id)).map(|f| f.pos);
+                let grab = anchor.map_or(at, |anchor| editor(s).mirror(s, anchor));
                 if let Some(r) = route(s) {
                     r.drag_footprints = footprints;
+                    r.drag_ids = ids.clone();
                     r.drag_origin = anchor.unwrap_or(at);
+                    r.start = Some(grab);
                 }
                 step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode, "warp_cursor": warp, "pair": !free_angle }))
             }
@@ -450,7 +454,17 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
         r.moved = false;
     }
     super::inline_drag::sync_block(s);
+    if carried.is_some() {
+        moved(s, point, Mods::default());
+    }
     true
+}
+
+pub fn release_to_move(s: &mut State) -> Option<(V2, Vec<Kiid>)> {
+    let r = route(s).filter(|r| r.dragging && !r.drag_footprints.is_empty())?;
+    let held = (r.start?, r.drag_footprints.clone());
+    cancel(s);
+    Some(held)
 }
 
 pub fn open_settings(s: &mut State) {
@@ -776,6 +790,9 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
                 advance(s);
             }
             refresh_hud(s);
+            if applied && !step.routing && route(s).is_none_or(|r| !r.routing && r.starting.is_none()) {
+                s.refill_after_route();
+            }
             true
         }
         Err(error) => {
@@ -825,13 +842,17 @@ fn highlight(s: &mut State, nets: &[i32]) {
     }
 }
 
-fn begin(s: &mut State) {
+fn begin(s: &mut State, source: Option<([f32; 2], Mods)>) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    let args = json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair });
+    let mut args = source.map_or_else(|| json!({ "at": at(s, cursor) }), |(point, mods)| pointer_args(s, cursor, point, mods));
+    args["layer"] = json!(layer);
+    args["via"] = json!(via);
+    args["mode"] = json!(mode);
+    args["diff_pair"] = json!(diff_pair);
     if start_lent(s, "route.start", args.clone(), cursor) {
         return;
     }
@@ -854,7 +875,7 @@ pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
         return;
     }
     moved(s, point, mods);
-    begin(s);
+    begin(s, Some((point, mods)));
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
@@ -864,23 +885,12 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     moved_to(s, point, mods, true)
 }
 
-fn snapped(s: &mut State, point: [f32; 2], mods: Mods) -> Option<V2> {
-    let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
-    let kind = if route(s).is_some_and(|r| r.placing_via) { GridHelperGrids::Vias } else { GridHelperGrids::Wires };
-    let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, kind);
-    let r = route(s)?;
-    r.snapper = snapper;
-    r.cursor = Some((cursor, anchor));
-    r.moved = r.dragging;
-    Some(cursor)
-}
-
 fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
     forget_ended(s);
     let Some(cursor) = snapped(s, point, mods) else { return false };
     let Some(r) = route(s) else { return false };
     if r.routing || r.starting.is_some() {
-        let args = move_args(at(s, cursor), mods);
+        let args = move_args(pointer_args(s, cursor, point, mods), mods);
         if lending && s.waker.is_some() && !s.loads_wait {
             send_move(s, args);
         } else {
@@ -915,22 +925,14 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
                     step(s, "route.drag_fix", drag_fix_args(at(s, cursor), mods));
                 }
             } else if !r.routing {
-                begin(s);
+                begin(s, Some(([d.x, d.y], mods)));
             } else if clicks >= 2 {
                 step(s, "route.finish", json!({}));
             } else {
-                step(s, "route.fix", json!({ "at": at(s, cursor) }));
+                step(s, "route.fix", pointer_args(s, cursor, [d.x, d.y], mods));
             }
         }
     }
-}
-
-pub(super) fn move_args(at: Value, mods: Mods) -> Value {
-    json!({ "at": at, "push_parts": mods.alt })
-}
-
-pub(super) fn drag_fix_args(at: Value, mods: Mods) -> Value {
-    json!({ "at": at, "commit_anyway": mods.cmd })
 }
 
 pub fn cancel(s: &mut State) {
@@ -973,6 +975,7 @@ pub fn board_installed(s: &mut State, settled: bool) {
     }
 }
 
+pub(super) mod measure;
 mod overlay;
 use bodies::refresh_shades;
 pub(super) use bodies::reshade;

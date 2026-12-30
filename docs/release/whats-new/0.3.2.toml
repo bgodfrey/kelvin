@@ -1,0 +1,29 @@
+version = "0.3.2"
+
+[[item]]
+id = "place-by-value"
+title = "Type a value and size to place a part"
+sentence = "Type 10k 0603 and press Enter. The part comes to the pointer with its value and footprint set, and the board stays in view while you search."
+button = "Place a part"
+action = "pcbnew.EditorControl.placeFootprint"
+
+[[item]]
+id = "autoroute-dense"
+title = "The autorouter finishes more boards"
+sentence = "It keeps both tracks of a pair together and gets out of crowded pads it used to leave open."
+button = "Open Autoroute"
+action = "pcbnew.InteractiveRouter.Autoroute"
+
+[[item]]
+id = "library-repair"
+title = "Fix a missing library from Checks"
+sentence = "Warnings that come from the same missing library are one row. Pick the row, read the change and apply it once."
+button = "Open Checks"
+action = "kelvin.Shell.checks"
+
+[[item]]
+id = "rotate-view"
+title = "Turn the view, not the board"
+sentence = "Look at the board from any angle and measure along a slanted edge. The parts and the file stay as they are."
+button = "Rotate the view"
+action = "kelvin.View.rotate"

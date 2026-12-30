@@ -1,6 +1,7 @@
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_arc::ShapeArc;
+use crate::geom::vector2d::V2L;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::Drawing;
@@ -9,6 +10,24 @@ use crate::pcb::shape::ShapeType;
 use crate::pcb::track::Track;
 
 const ARC_ERROR_NM: i32 = 1_000;
+
+pub(super) fn span_box(a: V2, b: V2) -> Box2I {
+    let min = V2::new(a.x.min(b.x), a.y.min(b.y));
+    let max = V2::new(a.x.max(b.x), a.y.max(b.y));
+    Box2I::new(min, V2L::new(i64::from(max.x) - i64::from(min.x), i64::from(max.y) - i64::from(min.y)))
+}
+
+pub(super) fn points_box(points: &[V2]) -> Box2I {
+    let Some(&first) = points.first() else { return Box2I::default() };
+    let (mut min, mut max) = (first, first);
+    for &point in &points[1..] {
+        min.x = min.x.min(point.x);
+        min.y = min.y.min(point.y);
+        max.x = max.x.max(point.x);
+        max.y = max.y.max(point.y);
+    }
+    Box2I::new(min, V2L::new(i64::from(max.x) - i64::from(min.x), i64::from(max.y) - i64::from(min.y)))
+}
 
 pub fn point_box_distance(p: V2, target: &Box2I) -> i64 {
     let gap = |low: i32, high: i32, at: i32| (i64::from(low) - i64::from(at)).max(i64::from(at) - i64::from(high)).max(0);
@@ -43,12 +62,37 @@ fn line_box_distance(points: &[V2], target: &Box2I) -> i64 {
     }
 }
 
+pub(super) enum TrackReach {
+    Line([V2; 2]),
+    Arc(Vec<V2>),
+}
+
+impl TrackReach {
+    pub(super) fn new(track: &Track) -> Self {
+        match track.mid {
+            None => Self::Line([track.start, track.end]),
+            Some(mid) => Self::Arc(arc_points(track.start, mid, track.end)),
+        }
+    }
+
+    pub(super) fn bounds(&self) -> Box2I {
+        match self {
+            Self::Line([a, b]) => span_box(*a, *b),
+            Self::Arc(points) => points_box(points),
+        }
+    }
+
+    pub(super) fn distance(&self, width: i32, target: &Box2I) -> i64 {
+        let centre = match self {
+            Self::Line([a, b]) => segment_box_distance(*a, *b, target),
+            Self::Arc(points) => line_box_distance(points, target),
+        };
+        (centre - i64::from(width / 2)).max(0)
+    }
+}
+
 pub fn track_box_distance(track: &Track, target: &Box2I) -> i64 {
-    let centre = match track.mid {
-        Some(mid) => line_box_distance(&arc_points(track.start, mid, track.end), target),
-        None => segment_box_distance(track.start, track.end, target),
-    };
-    (centre - i64::from(track.width / 2)).max(0)
+    TrackReach::new(track).distance(track.width, target)
 }
 
 pub fn drawing_meets(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, area: &Box2I) -> Option<Box2I> {

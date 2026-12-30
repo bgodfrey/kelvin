@@ -60,28 +60,23 @@ fn toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, on: bool
     let button = icon_button(c, key.into(), glyph, space::ROW_H, on).fill(Color::TRANSPARENT).role("switch").label(name).checked(on);
     match off {
         Some(reason) => disabled_with(button, Some(reason)),
-        None => button.help(s.action_name(action)).help_keys(s.keymap.caps(action)).on_press_tx(move |s: &mut State, tx| {
-            if tx.by_keys() {
+        None => {
+            let help = match (action, on) {
+                (Action::ToggleLeftDock, true) => s.tr("Hide Sidebar"),
+                (Action::ToggleInspector, true) => s.tr("Hide Properties"),
+                _ => s.tr(&s.keymap.binding(action).name),
+            };
+            button.help(help).help_keys(s.keymap.caps(action)).on_press_tx(move |s: &mut State, tx| {
                 tx.instant();
-            }
-            super::dock::run_by_key(s, tx.by_keys(), action);
-        }),
+                super::dock::run_by_key(s, tx.by_keys(), action);
+            })
+        }
     }
 }
 
-fn dock_toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, side: super::dock::Side, action: Action, off: Option<&'static str>) -> El {
-    let on = super::dock::stored_open(s, side);
-    toggle(s, key, glyph, name, on, action, off)
-}
-
-fn hidden_reason(s: &State, side: super::dock::Side, width: f32, none: &'static str) -> Option<&'static str> {
-    if !super::dock::has_content(s, side) {
-        Some(none)
-    } else if super::dock::stored_open(s, side) && width <= 0.0 && !(side == super::dock::Side::Left && super::dock::properties::can_give_way(s)) {
-        Some("Hidden while the window is this narrow")
-    } else {
-        None
-    }
+fn sidebar(s: &State, frame: &Frame) -> El {
+    let reason = (!super::dock::has_content(s, super::dock::Side::Left)).then_some("This view has no sidebar");
+    toggle(s, "bar-sidebar", &icons::SIDEBAR, "Sidebar", frame.sidebar > 0.0, Action::ToggleLeftDock, reason)
 }
 
 fn title_button(s: &State, room: f32) -> El {
@@ -121,7 +116,13 @@ fn title_button(s: &State, room: f32) -> El {
         .child(Cut::Middle.text(name).font(ty::BODY_STRONG).color(c.ink).min_w(0.0).shrink())
         .children(super::layouts::shared_sheet(s).filter(|sheet| (name_chars + sheet.chars().count()) as f32 * TITLE_CHAR_W + TITLE_CHROME_W * if edited { 2.0 } else { 1.0 } <= room).map(|sheet| Cut::Middle.text(sheet).font(ty::BODY).color(c.ink_muted).min_w(0.0).shrink()))
         .child(chevron)
-        .children(edited.then(|| text("Edited").font(ty::BODY).color(c.ink_muted)));
+        .children(edited.then(|| {
+            if room < TITLE_MIN + TITLE_CHROME_W {
+                el().key("title-edited").size(size::DOT, size::DOT).radius(radius::FULL).fill(c.ink_muted).help("Edited")
+            } else {
+                text("Edited").font(ty::BODY).color(c.ink_muted)
+            }
+        }));
     if list.len() > 1 {
         button = button.help_keys(s.keymap.caps(Action::NextTab));
     }
@@ -196,9 +197,7 @@ fn checks_button(s: &State, window_w: f32) -> El {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .on_press_tx(|s: &mut State, tx| {
-            if tx.by_keys() {
-                tx.instant();
-            }
+            tx.instant();
             super::dock::run_by_key(s, tx.by_keys(), Action::ToggleChecks);
         });
     let mut help = s.action_name(Action::ToggleChecks);
@@ -241,15 +240,14 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
         .help(help)
         .help_keys(s.keymap.caps(Action::SplitView))
         .on_press_tx(|s: &mut State, tx| {
-            if tx.by_keys() {
-                tx.instant();
-            }
+            tx.instant();
             super::dock::run_by_key(s, tx.by_keys(), Action::SplitView);
         })
         .on_secondary_press(|s: &mut State, _, _| toggle_split_menu(s));
+    let menu = if active { "Split view options" } else { "Choose the second editor" };
     let chevron = row()
         .key("view-split-menu")
-        .w(step::S3)
+        .w(step::S6)
         .h(space::ICON_BUTTON)
         .center()
         .radius(radius::BUTTON)
@@ -258,12 +256,12 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("button")
-        .label("Split view menu")
-        .help("Split view menu")
+        .label(menu)
+        .help(menu)
         .on_press(|s: &mut State| toggle_split_menu(s))
         .on_secondary_press(|s: &mut State, _, _| toggle_split_menu(s))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted));
-    Some(row().key(SPLIT_ANCHOR).h(space::ROW_H).gap(space::STRIP_GAP).items_center().child(main).children(active.then_some(chevron)))
+    Some(row().key(SPLIT_ANCHOR).h(space::ROW_H).gap(space::STRIP_GAP).items_center().child(main).child(chevron))
 }
 
 fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
@@ -278,6 +276,10 @@ fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
         .children(crate::ai_switch::agent_mode(s).then(|| super::agentbar::tasks::switch(s, window_w >= NARROW)))
         .children(split_control(s, frame).filter(|_| !touring))
         .child(hud::search_trigger(s).mr(4.0))
+        .children((editing && super::dock::narrow(s) && super::dock::properties::docked(s)).then(|| {
+            let on = frame.inspector > 0.0 && !super::dock::checks_open(s);
+            toggle(s, "bar-inspector", &icons::INSPECTOR, "Properties", on, Action::ToggleInspector, None)
+        }))
         .children(editing.then(|| checks_button(s, window_w)))
         .children(super::tour::leave_button(s))
 }
@@ -287,19 +289,29 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let window_w = cx.layout_size("shell").map_or(1440.0, |[w, _]| w);
     let editing = !s.manager.shown;
     let home = s.manager.shown && s.engine.is_none();
-    let local = |x: f32| x - frame.bar_x();
-    let toggle_x = (frame.sidebar - OPEN_TOGGLE_INSET).max(lead_start(cx));
-    let title_x = if editing { (frame.sidebar + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if frame.sidebar > 0.0 { frame.sidebar + 12.0 } else { bare_title_x(cx, !home) };
+    let left = frame.sidebar;
+    let local = |x: f32| x - left;
+    let toggle_x = (left - OPEN_TOGGLE_INSET).max(lead_start(cx));
+    let title_x = if editing { (left + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if left > 0.0 { left + 12.0 } else { bare_title_x(cx, !home) };
     let right_w = cx.layout_size("bar-right").map_or(RIGHT_UNMEASURED, |[w, _]| w);
     let switch_end = window_w - space::EDGE - right_w - GAP;
-    let switch_start = title_x + TITLE_MIN + GAP;
-    let centred_room = 2.0 * (window_w / 2.0 - switch_start).min(switch_end - window_w / 2.0);
+    let touring = s.tour.is_some();
+    let lock = editing && !touring && s.view_only();
+    let reserve = if lock { super::view_only::CHIP_W + GAP } else { 0.0 };
+    let switch_start = title_x + TITLE_MIN + reserve + GAP;
     let full = hud::switch_w(s);
-    let switch_w = if centred_room >= full { full } else { hud::collapsed_w() };
+    let switch_w = if switch_end - switch_start >= full { full } else { hud::collapsed_w() };
     let switch_x = ((window_w - switch_w) / 2.0).clamp(switch_start, (switch_end - switch_w).max(switch_start));
     let room = if home { switch_end - title_x } else { switch_x - GAP - title_x };
-    let touring = s.tour.is_some();
-    let title = if home { home_button(c) } else if touring { super::tour::title(s, room) } else { title_button(s, room) };
+    let title = if home {
+        home_button(c)
+    } else if touring {
+        super::tour::title(s, room)
+    } else {
+        row().gap(GAP).items_center()
+            .child(stop(title_button(s, (room - reserve).max(TITLE_MIN)), 1))
+            .children(lock.then(|| stop(super::view_only::control(s), 1)))
+    };
     let menu = (!cfg!(target_os = "macos") && !home && !touring).then(|| {
         let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::palette::menubar::BUTTON));
         let button = row()
@@ -323,9 +335,8 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
             .child(text("Menu").font(ty::BODY_MEDIUM).color(c.ink));
         stop(button, 1).absolute(local(space::EDGE), ITEM_Y)
     });
-    let sidebar_off = hidden_reason(s, super::dock::Side::Left, frame.sidebar, "This view has no sidebar");
-    let sidebar = editing.then(|| stop(dock_toggle(s, "bar-sidebar", &icons::SIDEBAR, "Sidebar", super::dock::Side::Left, Action::ToggleLeftDock, sidebar_off), 1).absolute(local(toggle_x), ITEM_Y));
-    band(c, frame.bar_x())
+    let sidebar = editing.then(|| stop(sidebar(s, frame), 1).absolute(local(toggle_x), ITEM_Y));
+    band(c, left)
         .children(menu)
         .children(sidebar)
         .child(stop(title, 1).absolute(local(title_x), ITEM_Y))

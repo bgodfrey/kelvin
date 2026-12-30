@@ -5,7 +5,9 @@ use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::{HotkeyStore, get_section_name};
 use kelvin_engine::action::hotkeys_basic::*;
-use kelvin_engine::action::{BoundAction, default_bindings};
+use kelvin_engine::action::BoundAction;
+#[cfg(test)]
+use kelvin_engine::action::default_bindings;
 use kelvin_engine::project::user_settings_dir;
 use rune::{Chord, Key, KeyEvent, KeyPlatform, TextEdit};
 
@@ -70,7 +72,7 @@ impl SetKeys {
 const RESERVED: [&str; 2] = ["Ctrl+Tab", "Ctrl+Shift+Tab"];
 
 pub fn bound_actions() -> Vec<BoundAction<'static>> {
-    let mut bound = default_bindings();
+    let mut bound = super::import::editable_bindings();
     if let Some(dir) = user_settings_dir() {
         read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
     }
@@ -272,6 +274,28 @@ impl Editor {
         self.change_hotkey(at, key, alternate);
     }
 
+    fn conflict_label(&self, at: (usize, usize), key: i32) -> Option<String> {
+        let selected = self.action_index(at);
+        let name = self.store.actions[selected].action.name;
+        if let Some(other) = self.store.check_key_conflicts(selected, key) {
+            let action = self.store.actions[other.actions[0]].action;
+            return Some(format!("'{}' in {}", self.translations.gettext(shown_name(action)), get_section_name(action)));
+        }
+        let chord = kicad_chord(key)?.parse::<Chord>().ok()?;
+        let platform = KeyPlatform::current();
+        let preset = self.set.as_ref().map_or(Preset::KiCad, |set| set.preset);
+        let mut store = self.store.clone();
+        store.save_all_hotkeys();
+        let keymap = Keymap::with_hotkeys(preset, Some(super::import::kicad_hotkeys_of(store.actions)));
+        let scope = keymap.binds.iter().find(|b| b.id == name)?.scope;
+        let other = keymap.binds.iter().find(|b| {
+            b.id != name && (b.id.starts_with("kelvin.Edit.") || name.starts_with("kelvin.Edit."))
+                && sets::overlap(b.scope, scope)
+                && b.keys.chords_on(platform).iter().any(|other| other.same_keys(&chord, platform))
+        })?;
+        Some(format!("'{}' in {}", self.translations.gettext(&other.name), preset.name()))
+    }
+
     fn change_hotkey(&mut self, at: (usize, usize), key: i32, alternate: bool) {
         let (_, exists) = key_name_from_key_code_found(key);
         let hotkey = &self.store.get_sections()[at.0].hot_keys[at.1];
@@ -280,15 +304,9 @@ impl Editor {
             return;
         }
         if key != 0
-            && let Some(other) = self.store.check_key_conflicts(self.action_index(at), key)
+            && let Some(other) = self.conflict_label(at, key)
         {
-            let action = self.store.actions[other.actions[0]].action;
-            let message = format!(
-                "'{}' is already assigned to '{}' in section '{}'. Both bindings are kept, but only one runs per key press. Continue?",
-                caps_of(key, KeyPlatform::current()),
-                self.translations.gettext(shown_name(action)),
-                get_section_name(action)
-            );
+            let message = format!("'{}' is already assigned to {other}. Only one action runs per key press. Continue?", caps_of(key, KeyPlatform::current()));
             self.conflict = Some(Conflict { at, alternate, key, message });
             return;
         }
@@ -436,6 +454,25 @@ mod tests {
         assert!(!reread.shown.contains(&Line::Hotkey(row.0, row.1)));
         editor.reset_all(false);
         assert!(!editor.columns(row)[0].ends_with(" *"));
+
+        let mut design = defaults();
+        design.store = HotkeyStore::init(super::super::import::editable_bindings(), true);
+        design.show_set(Preset::Kelvin);
+        let fine = at(&design, "kelvin.Edit.fineNudgeRight");
+        design.edit_item(fine, key_code_from_key_name("X"), false);
+        assert_eq!(design.conflict.as_ref().map(|conflict| conflict.at), Some(fine), "X starts a track in the PCB editor");
+        design.reject_conflict();
+        let custom = MD_ALT | MD_SHIFT | (WXK_F1 + 11);
+        design.edit_item(fine, custom, false);
+        assert_eq!(design.conflict, None);
+        design.write(&file).unwrap();
+        for preset in Preset::ALL {
+            let map = Keymap::in_settings_dir(preset, Some(&dir));
+            assert_eq!(map.actions(&crate::shell::test_keys::event_of("alt+shift+f12"), &rune::Tx::default(), super::super::Area::Board), [super::super::Action::Nudge(1, 0, true)]);
+        }
+        design.clear(fine, false);
+        design.write(&file).unwrap();
+        assert!(Keymap::in_settings_dir(Preset::Kelvin, Some(&dir)).caps(super::super::Action::Nudge(1, 0, true)).is_empty());
         kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
     }
 

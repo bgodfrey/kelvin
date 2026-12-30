@@ -64,16 +64,35 @@ fn a_tool_key_reaches_the_canvas_while_a_modeless_dialog_is_open() {
         rt.update(|s: &mut State, _| value = s.canvases[super::BOARD].points_per_nm);
         value
     };
+    rt.update(|s, _| {
+        s.ui.habits.two_finger_pans = false;
+        s.canvases[super::BOARD].set_viewport([f64::from(canvas[2]), f64::from(canvas[3])]);
+    });
     let before = scale(&mut rt);
-    rt.wheel_event(rune::WheelEvent::new(0.0, 10.0).at(x, y));
+    let pointer = [f64::from(x - canvas[0]), f64::from(y - canvas[1])];
+    let fixed = rt.state.canvases[super::BOARD].world_at(pointer);
+    let scroll = rune::WheelEvent::new(0.0, 10.0).at(x, y).precise(true);
+    rt.wheel_event(scroll.phase(rune::GesturePhase::Began));
     frames(&mut rt, 2);
     assert_ne!(scale(&mut rt), before, "the wheel beside the dialog zooms the canvas");
+    let after = rt.state.canvases[super::BOARD].screen_at(fixed);
+    let zoomed = scale(&mut rt);
+    rt.wheel_event(rune::WheelEvent::new(0.0, 0.0).at(x, y).precise(true).phase(rune::GesturePhase::Ended));
+    rt.wheel_event(scroll.phase(rune::GesturePhase::Began));
+    frames(&mut rt, 2);
+    assert!(scale(&mut rt) > zoomed, "the trackpad keeps coasting before another action");
     assert!(rt.state.palette.form.is_some(), "the wheel beside the dialog leaves it open");
     rt.state.set_selection(HashSet::from([footprint]));
     let rotate = key_of(&rt.state, "pcbnew.InteractiveEdit.rotateCcw");
     rt.key(rotate.clone());
     assert!(await_depth(&mut rt, 1), "the rotate key reaches the canvas tool while the dialog is open");
     assert!(rt.state.palette.form.is_some(), "the dialog is still open after the rotate");
+    let stopped = scale(&mut rt);
+    rt.wheel_event(scroll);
+    frames(&mut rt, 2);
+    let coasted = scale(&mut rt);
+    assert!((after[0] - pointer[0]).hypot(after[1] - pointer[1]) < 0.5, "wheel anchor {pointer:?} moved to {after:?}");
+    assert_eq!(coasted, stopped, "a tool key must stop trackpad momentum");
     rt.key(key_of(&rt.state, "common.Interactive.undo"));
     assert!(await_depth(&mut rt, 0), "the rotation undoes again");
     assert!(tab_to(&mut rt, "arg-"), "Tab reaches a dialog field: {:?}", focused(&rt));

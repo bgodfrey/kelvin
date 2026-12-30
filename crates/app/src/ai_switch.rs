@@ -53,30 +53,34 @@ pub fn agent_mode(s: &State) -> bool {
     on(s) && s.ui.agent_mode
 }
 
-fn save(s: &mut State, values: &[(&str, serde_json::Value)]) -> bool {
+fn save(enabled: Option<bool>, mode: Option<(bool, Talk)>) -> Result<(), String> {
     if crate::dialogs::session_only() {
-        return true;
+        return Ok(());
     }
-    let Some(dir) = kelvin_engine::project::user_settings_dir() else {
-        s.say(Kind::SaveFailed, "AI setting was not saved", "The settings folder is missing.");
-        return false;
-    };
-    if let Err(error) = crate::ledger::update(&dir, |settings| {
-        for (key, value) in values {
-            settings[*key] = value.clone();
+    let dir = kelvin_engine::project::user_settings_dir().ok_or("The settings folder is missing.")?;
+    let flag = |on| serde_json::json!(if on { "on" } else { "off" });
+    crate::ledger::update(&dir, |settings| {
+        if let Some(on) = enabled {
+            settings["ai"] = flag(on);
         }
-    }) {
-        s.say(Kind::SaveFailed, "AI setting was not saved", error);
-        return false;
-    }
-    true
+        if let Some((agent_mode, talk)) = mode {
+            settings["agent_mode"] = flag(agent_mode);
+            settings["talk"] = serde_json::json!(talk);
+        }
+    })
+}
+
+pub(crate) fn save_mode(enabled: Option<bool>, agent_mode: bool, talk: Talk) -> Result<(), String> {
+    save(enabled, Some((agent_mode, talk)))
 }
 
 pub fn keep(s: &mut State, agent_mode: bool, talk: Talk) {
-    if save(s, &[("agent_mode", serde_json::json!(if agent_mode { "on" } else { "off" })), ("talk", serde_json::json!(talk))]) {
-        s.ui.agent_mode = agent_mode;
-        s.ui.talk = talk;
+    if let Err(error) = save_mode(None, agent_mode, talk) {
+        s.say(Kind::SaveFailed, "AI setting was not saved", error);
+        return;
     }
+    s.ui.agent_mode = agent_mode;
+    s.ui.talk = talk;
 }
 
 pub fn choose(s: &mut State, wanted: Use) {
@@ -109,9 +113,15 @@ fn stop(s: &mut State) {
 }
 
 pub fn apply(s: &mut State, enabled: bool) -> bool {
-    if !save(s, &[("ai", serde_json::json!(if enabled { "on" } else { "off" }))]) {
+    if let Err(error) = save(Some(enabled), None) {
+        s.say(Kind::SaveFailed, "AI setting was not saved", error);
         return false;
     }
+    apply_saved(s, enabled);
+    true
+}
+
+pub(crate) fn apply_saved(s: &mut State, enabled: bool) {
     if enabled {
         s.ui.ai = true;
         s.start_agent_listener();
@@ -125,7 +135,6 @@ pub fn apply(s: &mut State, enabled: bool) -> bool {
             stop(tab);
         }
     }
-    true
 }
 
 pub fn set(s: &mut State, enabled: bool) {

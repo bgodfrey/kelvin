@@ -13,6 +13,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bin=kelvin-app=/STACK:8388608");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+        println!("cargo:rustc-link-arg-bin=kelvin-app=-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib/x11");
+    }
     refuse_under_the_disk_floor();
 }
 

@@ -43,11 +43,8 @@ pub(crate) fn migrate_once(dir: &Path) {
         Err(SettingsError::Missing(_)) => {}
         Err(_) => return,
     }
-    for (pending, marker) in [(auto_pan, AUTO_PAN_ON), (warp, WARP_OFF)] {
-        if pending {
-            crate::update_notice::remember_in(dir, "migrations", marker, json!(true));
-        }
-    }
+    let markers = [(auto_pan, AUTO_PAN_ON), (warp, WARP_OFF)];
+    crate::update_notice::remember_many(dir, "migrations", markers.into_iter().filter_map(|(pending, marker)| pending.then(|| (marker, json!(true)))));
 }
 
 impl State {

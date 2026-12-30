@@ -33,6 +33,10 @@ fn draft(s: &mut State) -> &mut Draft {
 }
 
 impl Draft {
+    pub(super) fn preview(&self) -> Option<String> {
+        self.dash.preview("Dash length").or_else(|| self.gap.preview("Gap length"))
+    }
+
     pub(super) fn labels(&self) -> Vec<&str> {
         let mut labels = STYLE_LABELS.to_vec();
         labels.extend(["Dashed lines", "Dash length", "Gap length", "When adding footprints to board"]);

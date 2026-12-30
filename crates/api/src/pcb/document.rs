@@ -136,6 +136,9 @@ impl PcbHandler {
 
     pub(super) fn handle_revert_document(&mut self, engine: &mut Engine, request: &cmd::RevertDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
+        if engine.view_only() {
+            return Err(bad_request(kelvin_engine::core::VIEW_ONLY));
+        }
         if backplane::compatible() && unsaved(engine, true) {
             return Err(bad_request("the schematic of this project has unsaved changes; save it before reverting the board"));
         }

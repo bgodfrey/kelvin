@@ -24,10 +24,8 @@ pub enum Event {
     Found { versions: Vec<String>, parts: usize },
     Imported { source_version: String, names: Vec<&'static str>, failed: usize },
     NewerTold(String),
-    StartedFresh,
     FirstBoard { own: bool, open_ms: u64, footprints: usize, layers: i32 },
     FirstCheck { ms: u64, violations: usize },
-    Keymap { preset: String, custom_keys: usize },
     Hint { id: String, shown_or_acted: Hint },
     Agent { stage: String },
     Reopened { from: String },
@@ -146,10 +144,8 @@ pub(crate) fn record_in(dir: &Path, event: Event, now: u64) {
             ("newer_told", json!(held.newer_told))
         }
         Event::Imported { source_version, names, failed } if held.imported.is_none() => ("imported", json!({ "source_version": source_version, "parts": names.len(), "names": names, "failed": failed, "at": at })),
-        Event::StartedFresh if held.started_fresh_at.is_none() => ("started_fresh_at", json!(at)),
         Event::FirstBoard { own, open_ms, footprints, layers } if held.first_board.is_none() => ("first_board", json!({ "own": own, "open_ms": open_ms, "footprints": footprints, "layers": layers, "at": at })),
         Event::FirstCheck { ms, violations } if held.first_check.is_none() => ("first_check", json!({ "ms": ms, "violations": violations, "at": at })),
-        Event::Keymap { preset, custom_keys } if held.keymap.is_none() => ("keymap", json!({ "preset": preset, "custom_keys": custom_keys, "at": at })),
         Event::Hint { id, shown_or_acted } => {
             let counts = held.hints.entry(id).or_default();
             let count = match shown_or_acted {
@@ -213,12 +209,19 @@ pub(crate) fn read_in(dir: &Path) -> Ledger {
 }
 
 pub(crate) fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
-    crate::kelvin_json::update(dir, |settings| {
-        if !settings["onboarding"].is_object() {
-            settings["onboarding"] = json!({});
-        }
-        change(&mut settings["onboarding"]);
-    })
+    crate::kelvin_json::update(dir, |settings| change(crate::kelvin_json::section_mut(settings, "onboarding")))
+}
+
+pub(crate) fn finish_setup(settings: &mut Value, fresh: bool, keys: Option<(&str, usize)>) {
+    let data = crate::kelvin_json::section_mut(settings, "onboarding");
+    let now = now_ms();
+    let at = now.saturating_sub(data["first_launch_at"].as_u64().unwrap_or(now));
+    if fresh && data["started_fresh_at"].is_null() {
+        data["started_fresh_at"] = json!(at);
+    }
+    if data["keymap"].is_null() && let Some((preset, custom_keys)) = keys {
+        data["keymap"] = json!({ "preset": preset, "custom_keys": custom_keys, "at": at });
+    }
 }
 
 pub(crate) fn forget_outside_review(dir: &Path) -> Result<(), String> {

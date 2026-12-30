@@ -58,7 +58,7 @@ fn draw(engine: &Engine, shown: &[PcbLayerId], centre: [f64; 2], pixels_per_nm: 
     };
     let mut scene = BoardScene::build(board, &inputs, view, pixels_per_nm);
     let mut gpu = Headless::new()?;
-    Ok(gpu.png(&mut scene.scene, &Camera { center: centre, pixels_per_nm }, size))
+    Ok(gpu.png(&mut scene.scene, &Camera { center: centre, pixels_per_nm, rotation_deg: 0.0 }, size))
 }
 
 fn plotted(engine: &Engine, reach: &Reach, written: &mut Outputs, args: &LayersArgs, shown: &[PcbLayerId], file: &str, extension: &str) -> Result<Value, Failure> {

@@ -307,7 +307,7 @@ fn main() {
         (0..frames)
             .map(|frame| {
                 let step = if frame % 2 == 0 { pan } else { 0.0 };
-                (Camera { center: [camera.center[0] + step / camera.pixels_per_nm, camera.center[1]], pixels_per_nm: camera.pixels_per_nm }, size)
+                (Camera { center: [camera.center[0] + step / camera.pixels_per_nm, camera.center[1]], pixels_per_nm: camera.pixels_per_nm, rotation_deg: 0.0 }, size)
             })
             .collect()
     };

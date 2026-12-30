@@ -9,7 +9,7 @@ use crate::shell::{State, View};
 
 #[derive(PartialEq)]
 struct Key {
-    camera: [u64; 3],
+    camera: [u64; 4],
     mirror: [i32; 2],
     pointer: [u32; 2],
     project: u64,
@@ -55,7 +55,7 @@ fn key(s: &State) -> Option<Key> {
     let mirror = editor(s).mirror(s, V2::new(1, 1));
     let settings = &s.ui.pcbnew;
     Some(Key {
-        camera: [origin_x.to_bits(), origin_y.to_bits(), view.points_per_nm.to_bits()],
+        camera: [origin_x.to_bits(), origin_y.to_bits(), view.points_per_nm.to_bits(), view.rotation_deg.to_bits()],
         mirror: [mirror.x, mirror.y],
         pointer: pointer.map(f32::to_bits),
         project: s.engine_nonce,

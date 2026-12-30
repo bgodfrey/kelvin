@@ -61,9 +61,14 @@ fn quiet(t: &str, help: &str, c: &Colors) -> El {
     text(t).font(ty::LABEL).color(c.ink_muted).help(help)
 }
 
-fn measure(scale: &IuScale, units: EdaUnits, iu: i64, data_type: EdaDataType, ink: Color, c: &Colors) -> El {
+fn measured(scale: &IuScale, units: EdaUnits, iu: i64, data_type: EdaDataType) -> (String, String) {
     let figure = message_text_from_value(scale, units, iu as f64, false, data_type);
     let unit = get_text(units, data_type).replace("mils", "mil");
+    (figure, unit)
+}
+
+fn measure(scale: &IuScale, units: EdaUnits, iu: i64, data_type: EdaDataType, ink: Color, c: &Colors) -> El {
+    let (figure, unit) = measured(scale, units, iu, data_type);
     row().gap(4.0).items_center().child(text(figure).font(ty::FIGURE).color(ink)).child(text(unit.trim()).font(ty::LABEL).color(c.ink_muted))
 }
 
@@ -98,7 +103,7 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
         PropValue::Text(t) => plain(t, ink),
         PropValue::Distance { iu, schematic, area } => {
             let iu = match p.name.as_str() {
-                "Position X" | "Position Y" if !*schematic && !*area => {
+                "Position X" | "Position Y" if !*area => {
                     let axis = usize::from(p.name == "Position Y");
                     *iu + super::tools::carried_offset(s).map_or(0, |delta| delta[axis].round() as i64)
                 }
@@ -109,11 +114,11 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
             measure(scale, s.doc.cursor.units.eda(), iu, data, ink, c)
         }
         PropValue::Time { iu } => measure(&PCB_IU_SCALE, EdaUnits::Ps, *iu, EdaDataType::Time, ink, c),
-        PropValue::Flag(on) if p.edit == Edit::Toggle => switch(Some(*on), c),
+        PropValue::Flag(on) if p.edit == Edit::Toggle && !s.view_only() => switch(Some(*on), c),
         PropValue::Flag(on) => plain(if *on { "Yes" } else { "No" }, ink),
         PropValue::Color { css, hex } => swatched(rune::color::hex(hex).unwrap_or(Color::TRANSPARENT), css, ink, c),
         PropValue::Layer { id, name } => swatched(s.layer_color(LayerId(*id as u8)), name, ink, c),
-        PropValue::Mixed if p.edit == Edit::Toggle => row().items_center().gap(space::ROW_PAD)
+        PropValue::Mixed if p.edit == Edit::Toggle && !s.view_only() => row().items_center().gap(space::ROW_PAD)
             .child(quiet("\u{2014} mixed \u{2014}", "The selected items have different values.", c)).child(switch(None, c)),
         PropValue::Mixed => quiet("\u{2014} mixed \u{2014}", "The selected items have different values.", c),
         PropValue::Unavailable => quiet("Unavailable", "Kelvin cannot read this property yet.", c),
@@ -124,7 +129,10 @@ fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(&ev.key, Key::Text(t) if t == "e") && s.ui.inspect.field.text == s.ui.inspect.original && super::tools::inplace::pressed_again(s, tx) {
         return true;
     }
+    let free_text = s.edits_free_text();
     match ev.key {
+        Key::Enter if free_text && (ev.mods.shift || ev.mods.alt) => return false,
+        Key::Up | Key::Down if free_text => return false,
         Key::Enter => {
             if s.commit_edit(tx) {
                 tx.focus(cell_key(name), true);
@@ -173,13 +181,13 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
     let input = text_input(&s.ui.inspect.field, face).color(c.ink)
         .key(FIELD)
         .label(name.to_owned())
-        .single_line()
         .grow(1.0)
         .min_w(0.0)
         .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
         .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
         .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));
+    let input = if s.edits_free_text() { input.help("Shift+Enter starts a new line") } else { input.single_line() };
     row().items_center().gap(crate::theme::step::S1).grow(1.0).min_w(0.0)
         .px(space::ROW_PAD)
         .py(3.0)
@@ -190,17 +198,48 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
         .children(unit.map(|unit| text(unit).font(ty::LABEL).color(c.ink_muted)))
 }
 
-fn unsaved(kept: &held::Kept, c: &Colors) -> El {
-    let note = match &kept.error {
-        Some(error) => format!("Unsaved edit, refused: {error}. Enter to continue, Escape to discard."),
-        None => "Unsaved edit. Enter to continue, Escape to discard.".to_owned(),
+fn unsaved(s: &State, kept: &held::Kept) -> El {
+    let c = &s.theme.c;
+    let (resume, discard) = (kept.name.clone(), kept.name.clone());
+    let why = if kept.changed {
+        Some("The applied value changed. Choose Resume again to open your draft.".to_owned())
+    } else {
+        kept.error.clone()
     };
-    Cut::Tail.text(&kept.text).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.accent }).help(note)
+    let title = if kept.text.is_empty() { "Draft clears this field".to_owned() } else { format!("Draft {}", kept.text) };
+    let controls = row().w_full().gap(crate::theme::step::S2).items_center()
+        .child(super::chrome::button(&s.theme.kit, format!("draft-resume-{}", kept.name), "Resume", super::chrome::Weight::Secondary)
+            .label(format!("Resume {} draft", kept.name))
+            .on_press_tx(move |s: &mut State, tx| s.resume_held(&resume, tx)))
+        .child(super::chrome::button(&s.theme.kit, format!("draft-discard-{}", kept.name), "Discard", super::chrome::Weight::Secondary)
+            .label(format!("Discard {} draft", kept.name))
+            .on_press(move |s: &mut State| { s.discard_held(&discard); }));
+    col().key(format!("draft-{}", kept.name)).w_full().min_w(0.0)
+        .px(space::ROW_PAD).py(crate::theme::step::S2).gap(crate::theme::step::S1H)
+        .child(Cut::Tail.text(title).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.ink }).min_w(0.0).w_full())
+        .children(why.map(|why| text(why).font(ty::LABEL).color(c.ink_muted).wrap().w_full().min_w(0.0).role("status")))
+        .child(controls)
+}
+
+fn copy_value(s: &State, p: &Property) -> Option<String> {
+    let quantity = |scale, units, n, data| {
+        let (number, unit) = measured(scale, units, n, data);
+        format!("{number} {}", unit.trim())
+    };
+    Some(match &p.value {
+        PropValue::Text(value) if !value.is_empty() => value.clone(),
+        PropValue::Distance { iu, schematic, area } => quantity(if *schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE }, s.doc.cursor.units.eda(), *iu, if *area { EdaDataType::Area } else { EdaDataType::Distance }),
+        PropValue::Time { iu } => quantity(&PCB_IU_SCALE, EdaUnits::Ps, *iu, EdaDataType::Time),
+        PropValue::Flag(flag) => if *flag { "Yes" } else { "No" }.to_owned(),
+        PropValue::Color { hex, .. } => hex.clone(),
+        PropValue::Layer { name, .. } => name.clone(),
+        _ => return None,
+    })
 }
 
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
-    let locked = s.editing_object().is_some();
+    let locked = s.editing_object().is_some() || s.view_only();
     let editing = !locked && d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
     let side = p.label.is_none() && matches!(p.edit, Edit::Choice { list: ChoiceList::Sides, .. });
     let label = s.tr(p.label.as_deref().unwrap_or(if side { "Side" } else { p.name.as_str() }));
@@ -210,6 +249,25 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let base = |control| super::parts::field_row(name, control, false)
         .key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(crate::theme::step::HALF).gap(8.0).radius(radius::ROW);
     let line = match &p.edit {
+        _ if s.view_only() => {
+            let shown = if toggle {
+                row().justify_end().child(value(s, p, c.ink, c))
+            } else {
+                el().grow(1.0).min_w(0.0).child(value(s, p, c.ink, c))
+            };
+            let row = base(shown);
+            if let Some(contents) = copy_value(s, p) {
+                let caption = format!("Copied {}", p.name);
+                row.role("button").label(format!("Copy {}, {contents}", p.name)).help(format!("Copy {}", p.name))
+                    .focusable(true).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed)
+                    .on_press_tx(move |s: &mut State, tx| {
+                        tx.copy(contents.clone());
+                        s.say(super::feedback::Kind::Info, caption.clone(), contents.clone());
+                    })
+            } else {
+                row
+            }
+        }
         _ if locked => {
             let shown = if toggle {
                 row().justify_end().child(value(s, p, c.ink_muted, c))
@@ -233,10 +291,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
             } else if toggle {
                 row().justify_end().child(value(s, p, c.ink, c))
             } else {
-                let shown = match s.ui.inspect_held.pending(&p.name).filter(|_| *edit == Edit::Field) {
-                    Some(kept) => unsaved(kept, c),
-                    None => value(s, p, c.ink, c),
-                };
+                let shown = value(s, p, c.ink, c);
                 super::chrome::field_state(row().grow(1.0).min_w(0.0).items_center().h(space::FIELD_H).px(space::ROW_PAD)
                     .radius(radius::ROW).child(shown), c, super::chrome::FieldState::Editable)
             };
@@ -257,7 +312,8 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     };
     let error = editing.then(|| d.error.clone()).flatten();
     let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(crate::theme::step::S1H).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
-    col().w_full().child(line).children(message)
+    let draft = s.ui.inspect_held.pending(&p.name).filter(|_| !editing && !locked && p.edit == Edit::Field).map(|kept| unsaved(s, kept));
+    col().w_full().child(line).children(message).children(draft)
 }
 
 fn action_button(s: &State, action: ItemAction, reference: &str) -> El {
@@ -505,6 +561,14 @@ fn list_scroll(s: &State, sel: &Selection, tail: Vec<El>) -> El {
 }
 
 fn actions_block(s: &State, sel: &Selection, c: &Colors) -> Option<El> {
+    if s.view_only() {
+        let (action, title) = s.counterpart()?;
+        let reveal = super::chrome::button(&s.theme.kit, "inspector-counterpart", s.tr(title), super::chrome::Weight::Secondary)
+            .w_full().h(space::ROW_H)
+            .help_keys(s.keymap.caps(action))
+            .on_press(move |s: &mut State| s.run(action));
+        return Some(col().px(8.0).py(8.0).child(reveal));
+    }
     (!sel.actions.is_empty()).then(|| {
         if sel.actions.len() <= ACTION_BUTTONS {
             col().px(8.0).py(8.0).child(row().gap(crate::theme::step::S1H).children(sel.actions.iter().map(|&a| action_button(s, a, &sel.reference))))

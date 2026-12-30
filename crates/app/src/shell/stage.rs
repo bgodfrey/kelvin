@@ -1,3 +1,5 @@
+mod host;
+
 use std::collections::{HashMap, HashSet};
 
 use kelvin_app::canvas::{self, Canvas, Insets};
@@ -243,6 +245,51 @@ impl State {
         }
     }
 
+    fn linked_parts(&self) -> impl Iterator<Item = &super::model::ComponentEntry> + Clone {
+        let current = self.sheets.as_ref().map(|s| s.current);
+        self.doc.components.iter().filter(move |part| {
+            let Some(id) = part.footprint_id else { return false };
+            match self.ui.view {
+                View::Board => current.is_some() && self.selected.contains(&id) && !part.symbols.is_empty(),
+                View::Schematic => self.pcb.is_some() && part.symbols.iter().any(|sym| Some(sym.sheet) == current && self.selected.contains(&sym.id)),
+                _ => false,
+            }
+        })
+    }
+
+    pub(super) fn counterpart(&self) -> Option<(super::Action, &'static str)> {
+        self.linked_parts().next()?;
+        Some(if self.ui.view == View::Board {
+            (super::Action::SelectOnSchematic, "Show in schematic")
+        } else {
+            (super::Action::SelectOnPcb, "Show on board")
+        })
+    }
+
+    pub(super) fn show_counterpart(&mut self, target: View) {
+        let (sheet, ids) = if target == View::Schematic {
+            let current = self.sheets.as_ref().map(|s| s.current);
+            let symbols = self.linked_parts().flat_map(|part| &part.symbols);
+            let Some(sheet) = symbols.clone().find(|sym| Some(sym.sheet) == current).or_else(|| symbols.clone().next()).map(|sym| sym.sheet) else { return };
+            (Some(sheet), symbols.filter(|sym| sym.sheet == sheet).map(|sym| sym.id).collect::<HashSet<_>>())
+        } else {
+            (None, self.linked_parts().filter_map(|part| part.footprint_id).collect())
+        };
+        if ids.is_empty() {
+            return;
+        }
+        self.probe_other = false;
+        self.set_view(target);
+        if let Some(sheet) = sheet {
+            self.go_to_sheet(sheet);
+        }
+        self.set_selection(ids);
+        self.start_cross_flash();
+        if let Some((lo, hi)) = self.selection_bounds() {
+            self.go_to(lo, hi, false);
+        }
+    }
+
     pub fn shown_selection(&self) -> Vec<Kiid> {
         match (self.ui.view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).chain(sheets.sub_selected(&self.selected)).collect(),
@@ -253,9 +300,16 @@ impl State {
         }
     }
 
+    pub(super) fn inspected_selection(&self) -> Vec<Kiid> {
+        if self.board_awaits_rebuild() && let Some(engine) = &self.engine {
+            return self.selection_order.iter().copied().filter(|id| engine.board_item(id).is_some()).collect();
+        }
+        self.shown_selection()
+    }
+
     pub(super) fn describe_selection(&self) -> Option<Selection> {
         let engine = self.engine.as_ref()?;
-        let shown = self.shown_selection();
+        let shown = self.inspected_selection();
         let first = *shown.first()?;
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
@@ -291,9 +345,10 @@ impl State {
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {
-            let members: Vec<_> = shown.iter().take(if shown.len() > 10 { 3 } else { 10 }).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
+            let mut members: Vec<_> = shown.iter().take(if shown.len() > 10 { 3 } else { 10 }).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
                 id, kind: "Item".into(), reference: id.to_string(), value: String::new(),
             })).collect();
+            members.sort_by(|a, b| kelvin_engine::sch::lib_symbol::str_num_cmp(&a.reference, &b.reference).then_with(|| a.id.cmp(&b.id)));
             return Some(Selection {
                 remaining: shown.len() - members.len(), members, kind: String::new(), reference: format!("{} objects selected", shown.len()),
                 value: String::new(), groups, actions, stand_in: None,
@@ -398,8 +453,7 @@ impl State {
         let canvas = &mut self.canvases[self.ui.view.canvas()];
         let [width, height] = canvas.viewport();
         let screen = [left, top, width - right, height - bottom];
-        let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-        let on_screen = [width / 2.0 + mirror * (at_x - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at_y - canvas.center[1]) * canvas.points_per_nm];
+        let on_screen = canvas.screen_at([at_x, at_y]);
         let shrink = (screen[2] - screen[0]) * margin;
         let mut centre_view = !contains([screen[0] + shrink, screen[1] + shrink, screen[2] - shrink, screen[3] - shrink], on_screen);
         if let Some([x0, y0, x1, y1]) = dialog {
@@ -413,7 +467,8 @@ impl State {
         let [free_x, free_y] = unobscured_centre(screen, band.as_slice());
         let scale = canvas.points_per_nm;
         canvas.fitted = false;
-        canvas.jump_to(([at_x - mirror * (free_x - width / 2.0) / scale, at_y - (free_y - height / 2.0) / scale], scale));
+        let [off_x, off_y] = canvas.offset_to_world([free_x - width / 2.0, free_y - height / 2.0]);
+        canvas.jump_to(([at_x - off_x, at_y - off_y], scale));
     }
 
     fn dialog_rect(&self) -> Option<[f64; 4]> {
@@ -541,41 +596,21 @@ impl State {
         self.frame(self.ui.view.canvas(), lo, hi, true);
     }
 
-    pub(crate) fn on_the_board(&self, id: Kiid) -> bool {
-        self.pcb.as_ref().is_some_and(|pcb| !pcb.on_board(&std::sync::Arc::new(HashSet::from([id]))).is_empty())
-    }
-
-    pub(crate) fn highlight_for_the_host(&mut self, nets: &[i32], connection: &str) {
-        self.set_net(nets.first().copied());
-        self.also_nets = nets.iter().skip(1).copied().collect();
-        self.highlight_schematic_net(connection);
-        self.emphasize();
-    }
-
-    pub(crate) fn bounds_for_the_host(&self, view: View, nets: &[i32]) -> Option<(V2, V2)> {
-        let on_nets = self.pcb.iter().filter(|_| view == View::Board).flat_map(|pcb| nets.iter().filter_map(|&net| pcb.net_bounds(&self.canvases[BOARD].scene, net)));
-        self.selection_bounds_in(view).into_iter().chain(on_nets).reduce(super::sheets::join)
-    }
-
-    pub(crate) fn centre_of_items(&self, view: View, ids: &std::collections::HashSet<kelvin_engine::kiid::Kiid>) -> Option<V2> {
-        let (lo, hi) = match (view, &self.sheets, &self.pcb) {
-            (View::Schematic, Some(sheets), _) => sheets.bounds(&self.canvases[SHEET].scene, ids),
-            (View::Board, _, Some(pcb)) => pcb.bounds(&self.canvases[BOARD].scene, ids),
-            _ => None,
-        }?;
-        Some(V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2))
-    }
-
-    pub(crate) fn frame_for_the_host(&mut self, view: View, lo: V2, hi: V2) {
-        self.frame(view.canvas(), lo, hi, false);
-    }
-
-    pub(crate) fn centre_for_the_host(&mut self, view: View, at: V2) {
-        let insets = self.panel_insets(view);
-        let canvas = &mut self.canvases[view.canvas()];
-        if !canvas.pinned() {
-            canvas.jump_to((canvas.centring(at, at, insets, canvas.points_per_nm), canvas.points_per_nm));
+    pub fn zoom_to_screen_rect(&mut self, from: [f32; 2], to: [f32; 2]) {
+        let insets = self.panel_insets(self.ui.view);
+        let canvas = &mut self.canvases[self.ui.view.canvas()];
+        if canvas.pinned() {
+            return;
         }
+        let [width, height] = canvas.viewport();
+        let free = [(width - insets[0] - insets[2]).max(1.0), (height - insets[1] - insets[3]).max(1.0)];
+        let drawn = [f64::from((to[0] - from[0]).abs()).max(1.0), f64::from((to[1] - from[1]).abs()).max(1.0)];
+        let [x, y] = canvas.world_at([f64::from(from[0] + to[0]) / 2.0, f64::from(from[1] + to[1]) / 2.0]);
+        let scale = canvas.points_per_nm * (free[0] / drawn[0]).min(free[1] / drawn[1]);
+        let middle = V2::new(x.round() as i32, y.round() as i32);
+        let target = (canvas.centring(middle, middle, insets, scale), scale);
+        canvas.fitted = false;
+        canvas.fly_to(target, motion::SLOW.into());
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
@@ -584,6 +619,7 @@ impl State {
         }
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];
+        canvas.fitted = false;
         if animate && canvas.viewport()[0] > 0.0 {
             let target = canvas.framing(lo, hi, insets);
             canvas.fly_to(target, motion::SLOW.into());
@@ -636,19 +672,22 @@ pub(super) fn window_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.ui.focused = focused;
     if !focused {
         s.ui.pan_pointer = None;
-        s.canvases.iter_mut().for_each(|canvas| canvas.set_auto_pan([0.0; 2], 0));
+        s.canvases.iter_mut().for_each(Canvas::cancel_navigation);
+        tools::touched(s, canvas::Touch::PanEnd);
     }
 }
 
-pub(super) fn wheel_under_dialog(s: &mut State, e: &rune::WheelEvent, tx: &mut Tx) -> bool {
+pub(super) fn beside_dialog(s: &mut State, x: f32, y: f32, tx: &mut Tx, apply: impl FnOnce(&mut Canvas, f32, f32)) -> bool {
     let index = match s.ui.view {
         View::Board if s.board_drawn() => BOARD,
         View::Schematic if s.sheets.is_some() => SHEET,
         _ => return false,
     };
-    let settings = scroll(s);
-    s.canvases[index].scroll_by(e, &settings, tx.clock());
-    tx.live_only();
+    let [left, top, width, height] = Frame::of(s, s.ui.window_size).focus_rect(s);
+    let (x, y) = (x - left, y - top);
+    if s.palette.form.is_none() || !(0.0..width).contains(&x) || !(0.0..height).contains(&y) { return false; }
+    apply(&mut s.canvases[index], x, y);
+    if !tools::touched(s, canvas::Touch::Zoom) { tx.live_only(); }
     true
 }
 
@@ -711,21 +750,28 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
                 tx.live_only();
                 return;
             }
-            auto_pan(s, index, [e.x, e.y]);
             let window = e.window();
+            let at = if s.tools.active.is_none() && s.tools.select.at_rest() && matches!(s.ui.view, View::Board | View::Schematic) {
+                let [x, y, ..] = super::frame::Frame::of(s, s.ui.window_size).focus_rect(s);
+                [window.x - x, window.y - y]
+            } else {
+                [e.x, e.y]
+            };
+            auto_pan(s, index, at);
             s.ui.pointer_window = Some([window.x, window.y]);
-            tools::moved(s, [e.x, e.y], tx)
+            tools::moved(s, at, tx)
         })
         .on_secondary_press_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| super::workspace::split::secondary_at(s, index, e, tx))
         .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
-                tools::hover::clear(s);
+                let changed = tools::hover::clear(s);
                 s.ui.pointer = None;
                 s.ui.pointer_window = None;
                 if !hold_at_edge(s, index) {
                     s.canvases[index].set_auto_pan([0.0; 2], 0);
                     s.ui.pan_pointer = None;
                 }
+                if changed { return; }
             }
             tx.live_only();
         })
@@ -830,6 +876,7 @@ pub fn view(s: &State, frame: &Frame, scale: f32) -> El {
     let fits = |shown: &super::first_picture::Shown| shown.fits([free_w, free_h], scale, s.adapter);
     let area = el()
         .key("canvas")
+        .instant_changes()
         .pin(Some(free_x), Some(free_y), Some(frame.inspector), Some(frame.dock + frame.rail))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0);
@@ -938,6 +985,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(super::versions::overlay(s));
     out.extend(super::crosstalk::overlay(s));
     out.extend(super::find_bar::match_ring(s));
+    out.extend(super::history::outline(s).filter(|_| canvas_shown));
     out.extend(super::autoplace::overlay(s));
     out.extend(super::plugins::overlay(s));
     out

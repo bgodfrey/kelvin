@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
+use crate::pcb::layer_direction::TrackDirections;
 use crate::core::pcb_route_auto::dfm::keepouts::Keepouts;
 use crate::core::pcb_route_auto::planes::PlaneMap;
 use crate::geom::V2;
@@ -42,6 +43,7 @@ pub(super) struct Key {
     vias: bool,
     via_cost: i64,
     experiment: [u32; 2],
+    directions: Option<TrackDirections>,
     plane: Option<(Held<PlaneMap>, Option<u32>, Option<(PcbLayerId, i32)>, bool)>,
     keepouts: Option<Held<Keepouts>>,
     strict: bool,
@@ -66,6 +68,7 @@ impl Key {
             vias: request.vias,
             via_cost: request.via_cost,
             experiment: [request.experiment.direction, request.experiment.turns],
+            directions: request.directions.cloned(),
             plane: request.plane.as_ref().map(|plane| plane.identity()).map(|(map, cost, avoid, returns)| (Held(map), cost, avoid, returns)),
             keepouts: request.keepouts.map(|keepouts| Held(keepouts.clone())),
             strict,

@@ -15,12 +15,12 @@ struct Camera {
     project: u64,
     view: View,
     sheet: Option<usize>,
-    target: ([f64; 2], f64),
+    target: crate::shell::view_events::Bookmark,
 }
 
 fn camera(s: &State) -> Camera {
     let view = s.ui.view;
-    Camera { project: s.engine_nonce, view, sheet: s.sheets.as_ref().map(|s| s.current), target: s.canvases[view.canvas()].destination() }
+    Camera { project: s.engine_nonce, view, sheet: s.sheets.as_ref().map(|s| s.current), target: s.bookmark(view.canvas()) }
 }
 
 pub(super) struct Follow {

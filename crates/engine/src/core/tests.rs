@@ -89,8 +89,9 @@ fn a_batch_with_a_failing_call_changes_nothing() {
 #[test]
 fn undo_and_redo_give_back_the_exact_text() {
     let mut engine = engine("undo");
-    let states = [text(&engine)];
-    let mut states = states.to_vec();
+    engine.save().unwrap();
+    let doc = DocId::Screen(0);
+    let mut states = vec![text(&engine)];
     for calls in [
         vec![call("item.move", json!({ "ids": [WIRE_A, LABEL], "dx": 1_270_000 }))],
         vec![call("item.delete", json!({ "ids": [WIRE_A] })), call("item.move", json!({ "ids": [WIRE_B], "dx": -100 }))],
@@ -102,12 +103,23 @@ fn undo_and_redo_give_back_the_exact_text() {
     for expected in states.iter().rev().skip(1) {
         engine.undo().unwrap();
         assert_eq!(&text(&engine), expected);
+        assert_eq!(engine.modified().contains(&doc), expected != &states[0]);
     }
     for expected in states.iter().skip(1) {
         engine.redo().unwrap();
         assert_eq!(&text(&engine), expected);
+        assert!(engine.modified().contains(&doc));
     }
     assert_eq!(engine.revision(), 1 + 3 + 3 + 3);
+    engine.save().unwrap();
+    engine.undo().unwrap();
+    assert!(engine.modified().contains(&doc), "undo moved away from the save");
+    engine.redo().unwrap();
+    assert!(!engine.modified().contains(&doc), "redo reached the save");
+    engine.undo().unwrap();
+    engine.mark_unsaved(doc);
+    engine.redo().unwrap();
+    assert!(engine.modified().contains(&doc), "an independent edit still needs a save");
 }
 
 #[test]

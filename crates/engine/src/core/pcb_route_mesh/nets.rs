@@ -54,6 +54,7 @@ pub(super) struct Net {
     pub(super) poured: bool,
     pub(super) returns: bool,
     pub(super) allowed: u32,
+    pub(super) paired: bool,
     pub(super) terminals: Vec<Terminal>,
     pub(super) groups: usize,
     pub(super) zones: BTreeMap<u32, usize>,
@@ -67,8 +68,8 @@ pub(super) struct Net {
 }
 
 impl Net {
-    pub(super) fn unset(code: i32, style: usize, allowed: u32, poured: bool, stubs: Vec<Stub>) -> Net {
-        Net { code, style, allowed, poured, returns: false, terminals: Vec::new(), groups: 0, zones: BTreeMap::new(), cover: None, detached: Vec::new(), stubs, paths: Vec::new(), tries: 0, mate: None, halo: Vec::new() }
+    pub(super) fn unset(code: i32, style: usize, allowed: u32, paired: bool, poured: bool, stubs: Vec<Stub>) -> Net {
+        Net { code, style, allowed, paired, poured, returns: false, terminals: Vec::new(), groups: 0, zones: BTreeMap::new(), cover: None, detached: Vec::new(), stubs, paths: Vec::new(), tries: 0, mate: None, halo: Vec::new() }
     }
 
     pub(super) fn bounds(&self, lattice: &Lattice) -> Option<Bounds> {

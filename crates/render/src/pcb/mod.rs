@@ -21,7 +21,8 @@ use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::layer::Lset;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::color4d::Color4d;
 
 pub use color::{HighContrastMode, ItemClass, Opacities, Paint, Palette, RenderSettings};
@@ -797,11 +798,15 @@ impl BoardScene {
             return;
         }
         let repaint = mode != HighContrastMode::Normal || self.view.high_contrast != HighContrastMode::Normal;
+        let labelled = Lset::of(&[PcbLayerId(layer), PcbLayerId(self.view.active_layer)]);
         self.view.active_layer = layer;
         self.view.high_contrast = mode;
         self.settings.set_active_layer(layer, mode);
         if repaint {
             self.repaint_where(board, inputs, |e| e.deps & deps::ACTIVE_LAYER != 0);
+        } else if self.view.display.legible_labels {
+            let label = deps::ACTIVE_LAYER | deps::SELECTION;
+            self.repaint_where(board, inputs, |e| e.deps & label == label && e.layers.0 & labelled.0 != 0);
         }
         self.restyle();
     }
@@ -849,21 +854,25 @@ impl BoardScene {
         self.view.selected_footprints = std::sync::Arc::new(selected);
         let st = self.state(board, inputs, &self.view);
         let painter = Painter::new(&st);
-        let fields: Vec<ItemId> = board
+        let labels: Vec<ItemId> = board
             .footprints
             .iter()
             .enumerate()
             .filter(|(_, fp)| changed.contains(&fp.uuid))
             .flat_map(|(f, fp)| {
                 let (items, painter) = (&self.items, &painter);
-                fp.fields.iter().enumerate().filter_map(move |(i, field)| {
-                    let item = ItemId::FpField(f, i);
+                let fields = fp.fields.iter().enumerate().map(move |(i, field)| (ItemId::FpField(f, i), &field.text, Some(field.id)));
+                let drawings = fp.drawings.iter().enumerate().filter_map(move |(i, drawing)| match drawing {
+                    Drawing::Text(text) => Some((ItemId::FpDrawing(f, i), text.as_ref(), None)),
+                    _ => None,
+                });
+                fields.chain(drawings).filter_map(move |(item, text, field)| {
                     let held = items.get(&Owner::of(item))?.deps;
-                    (held & deps::SELECTION != 0 && painter.selection_changes_field(&field.text, fp, field.id)).then_some(item)
+                    (held & deps::SELECTION != 0 && painter.selection_changes_label(text, fp, field)).then_some(item)
                 })
             })
             .collect();
-        self.update_items(board, inputs, &fields);
+        self.update_items(board, inputs, &labels);
     }
 
     pub fn set_palette(&mut self, palette: Palette, theme: Option<std::sync::Arc<HashMap<i32, Color4d>>>) {
@@ -912,7 +921,10 @@ impl BoardScene {
 
     pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
         let table = std::mem::take(&mut self.settings.net_color_table);
-        *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);
+        let zoom = self.pixels_per_nm;
+        let paint_zoom = if self.view.flipped != view.flipped { self.built.pixels_per_nm } else { zoom };
+        *self = BoardScene::build(board, inputs, view, paint_zoom);
+        self.set_zoom(zoom);
         self.settings.net_color_table = table;
         self.restyle();
     }

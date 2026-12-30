@@ -79,7 +79,7 @@ impl Exits {
         use super::super::pcb_escape::laid::{push_track, through_via};
         use super::super::pcb_escape::problem::Rules;
         use super::super::pcb_route_limits::{CopperIds, ViaBan};
-        use crate::pcb::layer::{B_CU, F_CU};
+        use crate::pcb::layer::{B_CU, F_CU, LayerType};
         use crate::router::pns_kicad_iface::net_handle;
         let mut prev = board.clone();
         let mut ids = CopperIds::new(board, []);
@@ -95,6 +95,9 @@ impl Exits {
         for chip in dense(board) {
             let part = &board.footprints[chip];
             let layer = if part.is_flipped() { B_CU } else { F_CU };
+            if board.layer_type(layer) == LayerType::Power {
+                continue;
+            }
             let mut by_net = BTreeMap::new();
             let mut many = BTreeSet::new();
             for (i, pad) in part.pads.iter().enumerate().filter(|(_, p)| p.net > 0 && p.is_on_layer(layer)) {

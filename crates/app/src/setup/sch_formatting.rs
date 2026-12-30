@@ -61,6 +61,13 @@ fn range_labels(list: &[&'static str]) -> Vec<&'static str> {
 }
 
 impl Draft {
+    pub(super) fn preview(&self) -> Option<String> {
+        self.lengths.iter().zip(LENGTHS).find_map(|(v, (_, label))| v.preview(label, self.units))
+            .or_else(|| self.percents.iter().zip(PERCENTS).find_map(|(v, (_, label, _))| v.preview(label)))
+            .or_else(|| self.dash.preview("Dash length"))
+            .or_else(|| self.gap.preview("Gap length"))
+    }
+
     pub fn load(value: &Value, units: EdaUnits) -> Draft {
         let length = |arg: &str| Length::schematic(value[arg].as_i64(), units);
         Draft {

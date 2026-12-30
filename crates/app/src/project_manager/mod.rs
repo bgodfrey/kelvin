@@ -511,6 +511,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     Ok(Some(editor)) => {
                         let editor = editor.to_string_lossy().into_owned();
                         tree_ops::set_text_editor(&editor);
+                        if !files.is_empty() && s.refused_view_only("Text editor not opened") {
+                            return;
+                        }
                         if let Err(error) = tree_ops::open_with(&editor, &files) {
                             s.say(Kind::Info, "Text editor", format!("Could not start the text editor: {error}"));
                         }
@@ -580,6 +583,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             });
         }
         Ask::Unarchive => {
+            if s.refused_view_only("Project not unarchived") {
+                return true;
+            }
             let options = FileDialogOptions { title: "Unarchive Project".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Zip file", &["zip"]);
             tx.open_file(options, |s: &mut State, result, tx| {
                 let Ok(Some(zip)) = result else { return };
@@ -587,6 +593,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 let options = FileDialogOptions { title: "Target Directory".into(), directory, ..Default::default() };
                 tx.open_folder(options, move |s: &mut State, result, _| {
                     let Ok(Some(dest)) = result else { return };
+                    if s.refused_view_only("Project not unarchived") {
+                        return;
+                    }
                     let result = project_op("project.unarchive", &json!({ "archive": zip, "dest": dest }));
                     report(s, "Project unarchived", result, |_| dest.display().to_string());
                     if let Some(files) = s.manager.files.as_mut() {

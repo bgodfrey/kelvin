@@ -8,9 +8,45 @@ pub fn fit_margin_px([width, height]: [f64; 2]) -> f64 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    pub cos: f64,
+    pub sin: f64,
+}
+
+impl Turn {
+    pub const NONE: Turn = Turn { cos: 1.0, sin: 0.0 };
+
+    pub fn degrees(angle: f64) -> Turn {
+        match angle.rem_euclid(360.0) {
+            0.0 => Turn::NONE,
+            90.0 => Turn { cos: 0.0, sin: 1.0 },
+            180.0 => Turn { cos: -1.0, sin: 0.0 },
+            270.0 => Turn { cos: 0.0, sin: -1.0 },
+            other => {
+                let (sin, cos) = other.to_radians().sin_cos();
+                Turn { cos, sin }
+            }
+        }
+    }
+
+    pub fn apply(self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [self.cos * x - self.sin * y, self.sin * x + self.cos * y]
+    }
+
+    pub fn undo(self, [x, y]: [f64; 2]) -> [f64; 2] {
+        [self.cos * x + self.sin * y, self.cos * y - self.sin * x]
+    }
+
+    pub fn span(self, [width, height]: [f64; 2]) -> [f64; 2] {
+        [self.cos.abs() * width + self.sin.abs() * height, self.sin.abs() * width + self.cos.abs() * height]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub center: [f64; 2],
     pub pixels_per_nm: f64,
+    pub rotation_deg: f64,
 }
 
 impl Camera {
@@ -20,14 +56,21 @@ impl Camera {
         Camera {
             center: [(f64::from(min.x) + f64::from(max.x)) / 2.0, (f64::from(min.y) + f64::from(max.y)) / 2.0],
             pixels_per_nm: (room_x / span_x.max(1.0)).min(room_y / span_y.max(1.0)),
+            rotation_deg: 0.0,
         }
     }
 
+    pub fn turn(&self) -> Turn {
+        Turn::degrees(self.rotation_deg)
+    }
+
+    pub fn world_half_span(&self, size: (u32, u32)) -> [f64; 2] {
+        self.turn().span([f64::from(size.0), f64::from(size.1)]).map(|side| side / 2.0 / self.pixels_per_nm)
+    }
+
     pub fn world_at(&self, pixel: [f64; 2], size: (u32, u32)) -> [f64; 2] {
-        [
-            self.center[0] + (pixel[0] - f64::from(size.0) / 2.0) / self.pixels_per_nm,
-            self.center[1] + (pixel[1] - f64::from(size.1) / 2.0) / self.pixels_per_nm,
-        ]
+        let [x, y] = self.turn().undo([pixel[0] - f64::from(size.0) / 2.0, pixel[1] - f64::from(size.1) / 2.0]);
+        [self.center[0] + x / self.pixels_per_nm, self.center[1] + y / self.pixels_per_nm]
     }
 
     pub fn zoom_about(&mut self, pixel: [f64; 2], size: (u32, u32), factor: f64) {
@@ -41,11 +84,13 @@ impl Camera {
         let limit = |v: f64| v.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX));
         let [whole_x, whole_y] = [limit(self.center[0]), limit(self.center[1])];
         let [frac_x, frac_y] = [self.center[0] - whole_x, self.center[1] - whole_y];
+        let turn = self.turn();
+        let [shift_x, shift_y] = turn.apply([frac_x, frac_y]);
         View {
             center: [whole_x as i32, whole_y as i32],
             anchor: [
-                (f64::from(size.0) / 2.0 - frac_x * self.pixels_per_nm) as f32,
-                (f64::from(size.1) / 2.0 - frac_y * self.pixels_per_nm) as f32,
+                (f64::from(size.0) / 2.0 - shift_x * self.pixels_per_nm) as f32,
+                (f64::from(size.1) / 2.0 - shift_y * self.pixels_per_nm) as f32,
             ],
             size: [size.0 as f32, size.1 as f32],
             scale: self.pixels_per_nm as f32,
@@ -58,7 +103,8 @@ impl Camera {
             also: [0.0, 0.0, size.0 as f32, size.1 as f32],
             visible_layers: [u32::MAX; 4],
             elements: u32::MAX,
-            pad: [0; 3],
+            turn: [turn.cos as f32, turn.sin as f32],
+            pad: 0,
         }
     }
 }
@@ -79,5 +125,6 @@ pub(crate) struct View {
     pub also: [f32; 4],
     pub visible_layers: [u32; 4],
     pub elements: u32,
-    pub pad: [u32; 3],
+    pub turn: [f32; 2],
+    pub pad: u32,
 }

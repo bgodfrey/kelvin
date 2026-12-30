@@ -3,6 +3,7 @@
 mod jobs;
 mod manifest;
 mod python;
+pub mod setup;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,7 +20,7 @@ use kelvin_engine::project::platform::user_document_path;
 use jobs::{State, lock, system_root};
 
 pub use manifest::{ApiPlugin, PluginAction, PluginActionScope, PluginRuntimeType};
-pub use python::{Killer, MAX_OUTPUT_LEN, Spawned, drain};
+pub use python::{Killer, MAX_OUTPUT_LEN, Spawned, drain, spawn_initialized};
 
 pub struct ActionHandle {
     pub thread: JoinHandle<()>,
@@ -41,6 +42,7 @@ pub struct PluginManager {
     plugins: BTreeMap<String, ApiPlugin>,
     cached: BTreeSet<String>,
     actions: BTreeMap<String, (String, usize)>,
+    held: Vec<PathBuf>,
     state: State,
 }
 
@@ -48,12 +50,16 @@ pub fn user_plugins_path() -> Option<PathBuf> {
     Some(user_document_path()?.join("plugins"))
 }
 
+pub fn setup_log_path(environments: &Path, identifier: &str) -> PathBuf {
+    environments.join(format!("{identifier}.log"))
+}
+
 pub fn python_environments_path() -> Option<PathBuf> {
     Some(user_cache_path()?.join("python-environments"))
 }
 
 pub fn plugin_directories(stock_plugins: Option<PathBuf>) -> Vec<PathBuf> {
-    let third_party = third_party_path(&Environment::from_process());
+    let third_party = third_party_path(&Environment::from_process()).map(|root| root.join("plugins"));
     stock_plugins.into_iter().chain(third_party).chain(user_plugins_path()).collect()
 }
 
@@ -106,6 +112,23 @@ fn action_message(action: &str, message: &str) -> Option<String> {
     (!message.is_empty()).then(|| format!("Plugin action '{action}': {message}"))
 }
 
+fn plot_profile(environment: &mut Vec<(String, String)>, home: &Path) -> std::io::Result<()> {
+    let profile = home.join("plot-profile");
+    let (root, settings) = if cfg!(windows) {
+        ("APPDATA", profile.join("kicad"))
+    } else if cfg!(target_os = "macos") {
+        ("HOME", profile.join("Library/Preferences/kicad"))
+    } else {
+        ("HOME", profile.join(".config/kicad"))
+    };
+    fs::create_dir_all(&settings)?;
+    environment.retain(|(key, _)| !key.eq_ignore_ascii_case(root) && !key.eq_ignore_ascii_case("KICAD_CONFIG_HOME"));
+    environment.push((root.to_owned(), profile.to_string_lossy().into_owned()));
+    environment.push(("KICAD_CONFIG_HOME".to_owned(), settings.to_string_lossy().into_owned()));
+    environment.push(("KELVIN_PLOT_COMPAT".to_owned(), "1".to_owned()));
+    Ok(())
+}
+
 fn process_environment() -> Vec<(String, String)> {
     std::env::vars().collect()
 }
@@ -117,11 +140,28 @@ impl PluginManager {
             plugins: BTreeMap::new(),
             cached: BTreeSet::new(),
             actions: BTreeMap::new(),
+            held: Vec::new(),
             state: Arc::new(Mutex::new(jobs::Shared::new(interpreter, environments))),
         })
     }
 
+    pub fn set_held(&mut self, folders: Vec<PathBuf>) {
+        self.held = folders;
+    }
+
     pub fn reload_plugins(&mut self, directories: &[PathBuf]) -> Vec<String> {
+        let messages = self.discover(directories);
+        lock(&self.state).process_plugin_dependencies(&self.plugins);
+        messages
+    }
+
+    pub fn restore_plugins(&mut self, directories: &[PathBuf]) -> Vec<String> {
+        let messages = self.discover(directories);
+        lock(&self.state).restore_ready_plugins(&self.plugins);
+        messages
+    }
+
+    fn discover(&mut self, directories: &[PathBuf]) -> Vec<String> {
         self.plugins.clear();
         self.cached.clear();
         self.actions.clear();
@@ -134,7 +174,7 @@ impl PluginManager {
         for directory in directories {
             let mut files = Vec::new();
             find_plugin_files(directory, &mut files);
-            for file in files {
+            for file in files.into_iter().filter(|file| !self.held.iter().any(|held| file.starts_with(held))) {
                 let plugin = ApiPlugin::load(&file, &self.validator);
                 if !plugin.valid {
                     if !plugin.error_message.is_empty() {
@@ -156,7 +196,6 @@ impl PluginManager {
                 self.plugins.insert(identifier, plugin);
             }
         }
-        lock(&self.state).process_plugin_dependencies(&self.plugins);
         messages
     }
 
@@ -177,9 +216,13 @@ impl PluginManager {
         self.take_messages()
     }
 
-    pub fn start_jobs(&self) -> JoinHandle<()> {
+    pub fn pending_jobs(&self) -> impl FnOnce() + Send + 'static {
         let state = Arc::clone(&self.state);
-        std::thread::spawn(move || jobs::run_queue(&state))
+        move || jobs::run_queue(&state)
+    }
+
+    pub fn start_jobs(&self) -> JoinHandle<()> {
+        std::thread::spawn(self.pending_jobs())
     }
 
     pub fn take_messages(&self) -> Vec<String> {
@@ -240,6 +283,12 @@ impl PluginManager {
                     return None;
                 }
                 if let Some(home) = python::python_environment(&environments, &plugin.identifier) {
+                    if plugin.identifier == "com.gitlab.dennevi.Board2Pdf"
+                        && let Err(error) = plot_profile(&mut environment, &home)
+                    {
+                        report(format!("Plugin action '{name}' could not prepare its private plot settings. {error}"));
+                        return None;
+                    }
                     environment.retain(|(key, _)| key != "VIRTUAL_ENV");
                     environment.push(("VIRTUAL_ENV".to_owned(), home.to_string_lossy().into_owned()));
                 }

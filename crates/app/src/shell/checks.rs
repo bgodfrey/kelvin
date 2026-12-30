@@ -6,6 +6,7 @@ pub(in crate::shell) mod datasheets;
 pub(in crate::shell) mod datasheets_scene;
 mod detail;
 mod host;
+pub(in crate::shell) mod library;
 mod list;
 mod measure;
 mod panel;

@@ -13,7 +13,7 @@ fn a_picture_is_the_same_without_a_shader_cache_with_a_kept_one_and_with_a_damag
     scene.insert(layer, &Shape::Circle { center: V2::new(-200_000, 0), radius: 150_000 });
     scene.insert(layer, &Shape::Rect { center: V2::new(200_000, 0), size: V2::new(300_000, 120_000), rotation: 0.4 });
     scene.insert(layer, &Shape::Polygon { outline: vec![V2::new(0, 300_000), V2::new(300_000, 400_000), V2::new(-300_000, 450_000)], holes: Vec::new() });
-    let (camera, size) = (Camera { center: [0.0, 0.0], pixels_per_nm: 100.0 / 1_000_000.0 }, (120, 120));
+    let (camera, size) = (Camera { center: [0.0, 0.0], pixels_per_nm: 100.0 / 1_000_000.0, rotation_deg: 0.0 }, (120, 120));
     let read = |paths: &[std::path::PathBuf]| -> Vec<(std::path::PathBuf, Vec<u8>)> { paths.iter().map(|path| (path.clone(), std::fs::read(path).expect("a kept shader reads"))).collect() };
     let compiled = render_rgba(&scene, &camera, size);
     let mut paths: Vec<_> = std::fs::read_dir(&directory).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|x| x == "fxc")).collect();

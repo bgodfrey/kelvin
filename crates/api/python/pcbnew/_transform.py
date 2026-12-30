@@ -76,12 +76,19 @@ def _vectors(message):
         yield message.textbox.top_left
         yield message.textbox.bottom_right
     elif kind is proto.Zone:
-        for polygon in message.outline.polygons:
+        for polygon in (*message.outline.polygons, *(polygon for fill in message.filled_polygons for polygon in fill.shapes.polygons)):
             yield from _chain_vectors(polygon.outline)
             for hole in polygon.holes:
                 yield from _chain_vectors(hole)
     elif kind is proto.Field:
         yield message.text.text.position
+    elif kind is proto.Track:
+        yield message.start
+        yield message.end
+    elif kind is proto.Arc:
+        yield message.start
+        yield message.mid
+        yield message.end
     elif kind is KelvinReferencePointPosition:
         yield message.position
 

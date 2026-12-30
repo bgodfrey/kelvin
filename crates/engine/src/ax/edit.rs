@@ -678,6 +678,9 @@ pub fn named(engine: &Engine, applied: &Applied) -> Edited {
 }
 
 pub fn undo(engine: &mut Engine, redo: bool, only: Option<&Author>, legacy: bool) -> Result<(Edited, Applied), AxError> {
+    if engine.view_only() {
+        return Err(AxError::new(Fault::Refused, None, crate::core::VIEW_ONLY, "ask the user to turn View only off"));
+    }
     let Some((label, author)) = engine.history_top(redo) else {
         return Err(match (redo, legacy) {
             (true, true) => AxError::new(Fault::Refused, None, "there is nothing to make again", "the undo tool takes a change back; undo with redo: true then makes it again"),
@@ -713,6 +716,7 @@ pub fn undo_run(engine: &mut Engine, to: Option<&str>) -> Result<(Edited, Applie
     let taken = engine.undo_run(to).map_err(|error| {
         let refused = |cause: String, hint: &str| AxError::new(Fault::Refused, to, cause, hint);
         match error {
+            RunUndoError::ViewOnly => refused(crate::core::VIEW_ONLY.to_owned(), "ask the user to turn View only off"),
             RunUndoError::Busy => refused("a plugin run is in progress".to_owned(), "wait for it or cancel it"),
             RunUndoError::Nothing => refused("there is nothing of this session's work to take back".to_owned(), "make a change first; kelvin.changes() lists what differs from the saved files"),
             RunUndoError::NotThisRuns { who, label } => refused(format!("the last change, {label:?}, is by {who}, and this session takes back only its own"), "ask the user to take back theirs first"),

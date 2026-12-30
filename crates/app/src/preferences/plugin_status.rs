@@ -128,9 +128,10 @@ impl State {
 
     pub fn preferences_set_interpreter(&mut self, found: String) {
         let preferences = panel(self);
-        let page = preferences.page;
+        let Some((page, row)) = PAGES.iter().enumerate().find_map(|(page, section)| {
+            section.rows.iter().position(|row| matches!(row, Row::Text(_, PATH))).map(|row| (page, row))
+        }) else { return };
         let file = PAGES[page].file;
-        let Some(row) = PAGES[page].rows.iter().position(|row| matches!(row, Row::Text(_, PATH))) else { return };
         preferences.edits[page][row] = rune::TextEdit::new(&found);
         preferences.put(file, PATH, Value::String(found));
     }

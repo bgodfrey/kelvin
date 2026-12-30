@@ -28,8 +28,12 @@ pub fn primary(s: &mut State, d: &Drag) {
 }
 
 pub fn finish(s: &mut State, from: [f32; 2], to: [f32; 2]) {
-    let (a, b) = (world(s, from), world(s, to));
-    s.zoom_to_area(V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    if s.canvases[s.ui.view.canvas()].rotation_deg == 0.0 {
+        let (a, b) = (world(s, from), world(s, to));
+        s.zoom_to_area(V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    } else {
+        s.zoom_to_screen_rect(from, to);
+    }
     s.tools.active = None;
 }
 

@@ -634,10 +634,6 @@ fn line_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     draw_lines(commit, args, LineLayer::Notes)
 }
 
-fn run_is_blocked(connections: &[V2], a: V2, b: V2) -> bool {
-    connections.iter().any(|&point| point != a && point != b && is_point_on_segment(a, b, point))
-}
-
 fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let doc = optional_document(design, args)?;
@@ -648,25 +644,8 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::bad_argument("to", "the two ends are at the same place"));
     }
     let screen = design.screen(doc);
-    let connections = wires::connections(&screen.items, &screen.lib_symbols);
     let horizontal_first = from_pin.as_ref().is_none_or(|pin| pin.outward.y == 0);
-    let corners = if start.x == end.x || start.y == end.y {
-        vec![None]
-    } else if horizontal_first {
-        vec![Some(V2::new(end.x, start.y)), Some(V2::new(start.x, end.y))]
-    } else {
-        vec![Some(V2::new(start.x, end.y)), Some(V2::new(end.x, start.y))]
-    };
-    let route = corners.into_iter().find_map(|corner| {
-        let points = match corner {
-            None => vec![start, end],
-            Some(corner) => vec![start, corner, end],
-        };
-        let blocked = points.windows(2).any(|pair| run_is_blocked(&connections, pair[0], pair[1]))
-            || corner.is_some_and(|corner| !wires::buses_and_wires(&screen.items, corner, false).is_empty());
-        (!blocked).then_some(points)
-    });
-    let Some(points) = route else {
+    let Some(points) = wires::connection_path(screen, start, end, horizontal_first) else {
         return Err(CommandError::Refused(
             "every straight or L-shaped route from `from` to `to` touches another connection point; give the corners to wire.add".to_string(),
         ));

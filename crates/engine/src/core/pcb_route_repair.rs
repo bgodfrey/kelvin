@@ -584,6 +584,7 @@ pub(super) fn prepare(
     let repair = scope.as_ref().filter(|scope| !scope.ripped.is_empty()).map(|scope| (scope, board));
     let mut plan = Plan::read_with_cuts(&base, file, args, repair, intent.as_deref())?;
     plan.prepared = prepared;
+    plan.follow_project(args, inputs.project_file());
     plan.set_intent(&base, intent);
     if let Some(scope) = scope {
         let mut index = 0;

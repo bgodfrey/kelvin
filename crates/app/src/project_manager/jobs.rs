@@ -20,6 +20,9 @@ pub fn run(s: &mut State, jobset: &Path) {
 }
 
 pub fn start(s: &mut State, jobset: &Path, destination: Option<&str>) {
+    if s.refused_view_only("Jobs not started") {
+        return;
+    }
     let Some(project) = s.manager.project().map(Path::to_path_buf) else { return };
     if s.manager.jobs.is_some() {
         return;

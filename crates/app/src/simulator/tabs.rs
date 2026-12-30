@@ -143,6 +143,9 @@ impl State {
     }
 
     pub fn simulator_save_workbook(&mut self) {
+        if self.refused_view_only("Workbook not saved") {
+            return;
+        }
         let Some(file) = self.workbook_file() else { return };
         let simulator = sim(self);
         let formats = match (simulator.run.as_ref(), simulator.cursors.is_empty()) {

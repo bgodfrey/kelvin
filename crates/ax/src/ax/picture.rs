@@ -802,7 +802,7 @@ fn camera(frame: Box2I, size: u32) -> (impl Fn(f64) -> i32 + Copy, Camera, (u32,
     let pixels_per_nm = f64::from(size) / width.max(height);
     let pixels = ((width * pixels_per_nm).round().max(1.0) as u32, (height * pixels_per_nm).round().max(1.0) as u32);
     let centre = frame.centre();
-    let camera = Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm };
+    let camera = Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm, rotation_deg: 0.0 };
     (move |px: f64| (px / pixels_per_nm).round() as i32, camera, pixels)
 }
 

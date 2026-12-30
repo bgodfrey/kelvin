@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use crate::pcb::layer_direction::{Pace, Tolls, TrackDirections};
 use crate::geom::seg::Seg;
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -50,6 +51,7 @@ const WIDEST_REACH: i32 = 4 * REACH;
 const BUDGET: usize = 3_000_000;
 const SEALED_CAP: usize = 1 << 16;
 const EFFORTS: [(u32, usize); 2] = [(4, BUDGET), (12, 10 * BUDGET)];
+const DIRECTED_EFFORTS: [(u32, usize); 2] = [(4, BUDGET), (5, 10 * BUDGET)];
 const DX: [i32; 8] = [1, 1, 0, -1, -1, -1, 0, 1];
 const DY: [i32; 8] = [0, 1, 1, 1, 0, -1, -1, -1];
 const START: u8 = 255;
@@ -77,6 +79,7 @@ impl Experiment {
 pub(super) struct Request<'r> {
     pub(super) keepouts: Option<&'r std::sync::Arc<super::pcb_route_auto::dfm::keepouts::Keepouts>>,
     pub(super) experiment: Experiment,
+    pub(super) directions: Option<&'r TrackDirections>,
     pub(super) plane: Option<super::pcb_route_auto::planes::Penalty<'r>>,
     pub(super) no_via: &'r dyn Fn(V2) -> bool,
     pub(super) net: NetHandle,
@@ -659,14 +662,15 @@ pub(super) fn search(tool: &mut RouterTool, request: &Request<'_>, strict: bool,
     let started = std::time::Instant::now();
     let mut before = Work::default();
     let mut reach = REACH;
+    let efforts = if request.directions.is_some_and(|directions| !directions.is_empty()) { DIRECTED_EFFORTS } else { EFFORTS };
     let mut outcome = loop {
-        let mut outcome = search_at(tool, request, strict, closed, store, (EFFORTS[0], reach), false);
+        let mut outcome = search_at(tool, request, strict, closed, store, (efforts[0], reach), false);
         let mut spent = false;
         if let Err(blocked) = &outcome {
             if blocked.spent {
                 spent = true;
                 before.add(blocked.work);
-                outcome = search_at(tool, request, strict, closed, store, (EFFORTS[1], reach), true);
+                outcome = search_at(tool, request, strict, closed, store, (efforts[1], reach), true);
             }
         }
         match outcome {
@@ -704,9 +708,17 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
     let reach = reach_nm / pitch;
     let (min_x, max_x) = (0.min(goal.0) - reach, 0.max(goal.0) + reach);
     let (min_y, max_y) = (0.min(goal.1) - reach, 0.max(goal.1) + reach);
-    let estimate = |layer: u8, x: i32, y: i32| octile(goal.0 - x, goal.1 - y) + if is_target[layer as usize] { 0 } else { via_cost };
-    let priority = |cost: u32, layer: u8, x: i32, y: i32| cost + octile(goal.0 - x, goal.1 - y) * greed / 4 + if is_target[layer as usize] { 0 } else { via_cost };
     let layers = request.layers.len();
+    let tolls: Vec<Option<Tolls>> = request.layers.iter().map(|&layer| request.directions.filter(|directions| directions.get(layer).is_some()).map(|directions| directions.tolls(layer, STEP))).collect();
+    let paces: Vec<Pace> = tolls.iter().map(|tolls| Pace::new(STEP, DIAGONAL, tolls.unwrap_or_default())).collect();
+    let best = paces.iter().copied().reduce(Pace::least).unwrap_or(Pace::new(STEP, DIAGONAL, [0; 8]));
+    let back = if is_target.iter().filter(|&&target| target).count() == 1 { via_cost } else { 0 };
+    let ahead = |greed: u32, layer: u8, x: i32, y: i32| {
+        let (dx, dy) = (goal.0 - x, goal.1 - y);
+        let moved = best.over(dx, dy) * greed / 4 + via_cost;
+        if is_target[layer as usize] { (moved + back).min(paces[layer as usize].over(dx, dy) * greed / 4) } else { moved }
+    };
+    let estimate = |layer: u8, x: i32, y: i32| ahead(4, layer, x, y);
 
     let place = |x: i32, y: i32| V2::new(request.from.x + x * pitch, request.from.y + y * pitch);
     let biased = |layer: u8, x: i32, y: i32| request.bias.map_or(0, |bias| bias.track(request.layers[layer as usize], place(x, y), request.width, request.diameter));
@@ -734,10 +746,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
         (None, None) => {
             let guarded = |layer: u8, x: i32, y: i32| if request.guard.is_some_and(|guard| guard.crowds(request.layers[layer as usize], place(x, y))) { STEP } else { 0 };
             let mut open = Open::default();
-            let entry = |cost: u32, layer: u8, x: i32, y: i32| {
-                let (distance, change) = (octile(goal.0 - x, goal.1 - y), if is_target[layer as usize] { 0 } else { via_cost });
-                Entry { priority: cost + distance * greed / 4 + change, estimate: distance + change, layer, x, y }
-            };
+            let entry = |cost: u32, layer: u8, x: i32, y: i32| Entry { priority: cost + ahead(greed, layer, x, y), estimate: estimate(layer, x, y), layer, x, y };
             let mut started = false;
             for &layer in &request.source {
                 let Some(layer) = layer_index(layer) else { continue };
@@ -758,7 +767,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
             let mut reached = None;
             let mut cut_by_window = false;
             while let Some(Entry { priority: queued, layer, x, y, .. }) = open.pop() {
-                let cost = queued.saturating_sub(priority(0, layer, x, y));
+                let cost = queued.saturating_sub(ahead(greed, layer, x, y));
                 let (tile, slot) = field.at(layer, x, y);
                 if field.tiles[tile][slot].cost != cost {
                     continue;
@@ -802,7 +811,7 @@ fn search_at(tool: &mut RouterTool, request: &Request<'_>, strict: bool, closed:
                         let Some(cost) = plane.step(request.layers[layer as usize],place(x,y),place(nx,ny)) else {continue};
                         cost * STEP
                     } else {0};
-                    let axis = request.experiment.direction_cost(request.layers[layer as usize], direction);
+                    let axis = tolls[layer as usize].map_or_else(|| request.experiment.direction_cost(request.layers[layer as usize], direction), |tolls| tolls[usize::from(direction)]);
                     let turn = turn + turn * request.experiment.turns / 100;
                     let next_cost = cost + split + axis + if direction % 2 == 0 { STEP } else { DIAGONAL } + turn + tight(next.slack) + biased(layer, nx, ny) + guarded(layer, nx, ny);
                     if next_cost < next.cost {

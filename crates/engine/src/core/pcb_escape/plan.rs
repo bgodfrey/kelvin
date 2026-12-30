@@ -11,7 +11,7 @@ use super::super::CommandError;
 use super::super::job::Job;
 use super::super::pcb_route::RouterInputs;
 use super::super::pcb_route_spec::{Sizes, Spec};
-use super::chip::{Joins, Planes, pitch, signal_layers, surface_pads};
+use super::chip::{Joins, Planes, pitch, side, signal_layers, surface_pads};
 use super::copper;
 use super::laid::{push_track, refused, through_via};
 use super::frame::Frame;
@@ -166,6 +166,9 @@ impl<'a> Planner<'a> {
         let owner = &self.board.footprints[footprint];
         let frame = Frame::of(owner);
         let layers = signal_layers(&self.board, owner);
+        if layers.first() != Some(&side(owner)) {
+            return None;
+        }
         let planes = Planes::new(&self.board, owner);
         let mut pads = Vec::new();
         let mut pins = Vec::new();

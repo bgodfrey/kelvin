@@ -83,7 +83,7 @@ fn label_of(s: &State, conflicts: &[Conflict], ids: &[Kiid]) -> Option<String> {
     let reference = other.reference();
     let name = if reference.is_empty() { "another footprint" } else { reference };
     let shown = dimension_label("", distance as f64 * editor(s).nm_per_iu(), units(s), true);
-    Some(format!("Overlapping {name} courtyard by {shown} \u{2014} move {dir} to clear"))
+    Some(format!("{name} courtyard · move {dir} {shown} to clear"))
 }
 
 pub fn shades_and_label(s: &State, ids: &[Kiid], offset: (i64, i64), highlight_moved: bool) -> (Vec<Vec<V2>>, Option<String>) {

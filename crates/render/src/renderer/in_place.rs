@@ -1,6 +1,7 @@
 use kelvin_engine::geom::V2;
 
 use super::*;
+use crate::camera::Turn;
 
 impl Renderer {
     #[allow(clippy::too_many_arguments)]
@@ -83,7 +84,7 @@ impl Renderer {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn keep_overview(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, camera: &Camera, size: (u32, u32), extent: Extent, rest: Vec<u8>) {
         let Some(board) = self.board.as_ref().filter(|b| b.fresh && b.camera == *camera && b.used == size) else { return };
-        let [half_x, half_y] = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
+        let [half_x, half_y] = camera.world_half_span(size);
         let window = Extent { lo: [camera.center[0] - half_x, camera.center[1] - half_y], hi: [camera.center[0] + half_x, camera.center[1] + half_y] };
         let inside = extent.area() > 0.0 && (0..2).all(|k| extent.lo[k] >= window.lo[k] && extent.hi[k] <= window.hi[k]);
         let wider = self.overview.as_ref().is_none_or(|o| camera.pixels_per_nm <= o.camera.pixels_per_nm);
@@ -162,7 +163,11 @@ pub(super) fn damage_regions(damage: &[(LayerId, (V2, V2))], view: &View, size: 
     let scale = f64::from(view.scale);
     let point_px = scale / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
     let margin = DAMAGE_MARGIN_PX + (CROSS_ARM * point_px + 1.5).min(f64::from(size.0.max(size.1)));
-    let px = |v: i32, k: usize| (f64::from(v) - f64::from(view.center[k])) * scale + f64::from(view.anchor[k]);
+    let turn = Turn { cos: f64::from(view.turn[0]), sin: f64::from(view.turn[1]) };
+    let px = |x: i32, y: i32| {
+        let [x, y] = turn.apply([(f64::from(x) - f64::from(view.center[0])) * scale, (f64::from(y) - f64::from(view.center[1])) * scale]);
+        [x + f64::from(view.anchor[0]), y + f64::from(view.anchor[1])]
+    };
     let mut rects: Vec<[u32; 4]> = Vec::new();
     for &(layer, (lo, hi)) in damage {
         let layer = layer.index();
@@ -171,8 +176,11 @@ pub(super) fn damage_regions(damage: &[(LayerId, (V2, V2))], view: &View, size: 
         }
         changed[layer] = true;
         let clamp = |v: f64, n: u32| v.clamp(0.0, f64::from(n)) as u32;
-        let (x0, y0) = (clamp((px(lo.x, 0) - margin).floor(), size.0), clamp((px(lo.y, 1) - margin).floor(), size.1));
-        let (x1, y1) = (clamp((px(hi.x, 0) + margin).ceil(), size.0), clamp((px(hi.y, 1) + margin).ceil(), size.1));
+        let corners = [px(lo.x, lo.y), px(hi.x, lo.y), px(hi.x, hi.y), px(lo.x, hi.y)];
+        let [left, top] = corners.into_iter().fold([f64::INFINITY; 2], |a, b| [a[0].min(b[0]), a[1].min(b[1])]);
+        let [right, bottom] = corners.into_iter().fold([f64::NEG_INFINITY; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+        let (x0, y0) = (clamp((left - margin).floor(), size.0), clamp((top - margin).floor(), size.1));
+        let (x1, y1) = (clamp((right + margin).ceil(), size.0), clamp((bottom + margin).ceil(), size.1));
         if x1 > x0 && y1 > y0 {
             rects.push([x0, y0, x1, y1]);
         }

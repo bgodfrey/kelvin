@@ -94,6 +94,7 @@ pub struct Session {
     Window pub report_drafts: std::collections::HashMap<Option<super::feedback::DocId>, report::Saved>,
     Window pub more: bool,
     Window pub menu: Option<menu::Menu>, Window pub text_menu: Option<rune::TextMenu>,
+    Window pub action_search: Option<menu::part::Search>,
     Window pub alt_down: Option<i64>,
     Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     Tab pub import_layers: Option<ImportLayers>,
@@ -155,14 +156,14 @@ pub(super) fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runna
         aliases: aliases::words(s, &Target::Engine(def.name)),
         meta: ENGINE_META.to_owned(),
     });
-    let mut all: Vec<Runnable> = actions.chain(commands).chain(natives(s)).chain(super::layouts::palette_rows(s).into_iter().map(|(choice, label)| Runnable { target: Target::Layout(choice), label, name: None, aliases: Vec::new(), meta: "Layouts".to_owned() })).collect();
+    let mut all: Vec<Runnable> = actions.chain(commands).chain(plugin_commands(s)).chain(super::layouts::palette_rows(s).into_iter().map(|(choice, label)| Runnable { target: Target::Layout(choice), label, name: None, aliases: Vec::new(), meta: "Layouts".to_owned() })).collect();
     if s.tour.is_some() {
         all.retain(|r| super::tour::search::allows(s, &r.target));
     }
     all
 }
 
-fn natives(s: &State) -> Vec<Runnable> {
+fn plugin_commands(s: &State) -> Vec<Runnable> {
     if !matches!(s.ui.view, View::Board | View::Schematic) {
         return Vec::new();
     }
@@ -175,7 +176,14 @@ fn natives(s: &State) -> Vec<Runnable> {
         Runnable { target: Target::Native(plugin.manifest.id.clone()), label: plugin.manifest.name.clone(), name: None, aliases: Vec::new(), meta: meta.to_owned() }
     });
     let broken = s.native.broken().iter().map(|broken| Runnable { target: Target::Native(broken.id.clone()), label: broken.id.clone(), name: None, aliases: Vec::new(), meta: "Plugin with an error".to_owned() });
-    listed.chain(broken).collect()
+    let external = s.plugins.entries.iter().filter(|_| s.ui.view == View::Board).map(|entry| Runnable {
+        target: Target::Plugin(entry.index),
+        label: entry.name.clone(),
+        name: None,
+        aliases: Vec::new(),
+        meta: entry.description.clone(),
+    });
+    listed.chain(broken).chain(external).collect()
 }
 
 #[cfg(test)]
@@ -454,7 +462,7 @@ pub fn search(s: &State) -> Vec<Group> {
         let coming = (s.keymap.preset == Preset::Kelvin && !s.palette.saw_kicad_keys).then_some(Action::ComingFromKicad);
         let suggested: Vec<Target> = SUGGESTED.into_iter().chain(coming).map(Target::Command).filter(|t| !s.palette.recent.contains(t)).collect();
         groups.push(Group { title: "Suggested".to_owned(), hits: pick(&suggested) });
-        let plugins: Vec<Target> = natives(s).into_iter().map(|r| r.target).filter(|t| !s.palette.recent.contains(t)).take(RECENT).collect();
+        let plugins: Vec<Target> = all.iter().filter(|r| matches!(r.target, Target::Native(_) | Target::Plugin(_))).map(|r| r.target.clone()).filter(|t| !s.palette.recent.contains(t)).take(RECENT).collect();
         groups.push(Group { title: "Plugins".to_owned(), hits: pick(&plugins) });
         groups.retain(|g| !g.hits.is_empty());
         return groups;
@@ -641,8 +649,9 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
             .fill(c.hover)
             .child(text(if on { "On" } else { "Off" }).font(ty::MICRO).color(c.ink_muted))
     });
-    let hide_group = s.tour.is_some() && matches!(hit.target, Target::Command(_));
+    let hide_group = matches!(hit.target, Target::Plugin(_)) || (s.tour.is_some() && matches!(hit.target, Target::Command(_)));
     let line = row().key(format!("hit{index}"))
+        .label(&hit.label)
         .h(ITEM_H)
         .px(12.0)
         .gap(12.0)

@@ -4,13 +4,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-#[path = "common/folder.rs"]
-mod folder;
-#[path = "common/two_nets.rs"]
-mod two_nets;
-
-use folder::folder;
-use two_nets::two_nets;
+use crate::common::{folder::folder, two_nets::two_nets};
 
 const TITLE: &str = "kelvin.apply('board.set_page_settings', {title: 'viaonce'}); return kelvin.query('setup', {page: 'title_block'}).title;";
 const SHORT: &str = "kelvin.apply('board.add_track', {layer: 'F.Cu', start: [105000000, 105000000], end: [125000000, 120000000], width: 250000}); return 1;";

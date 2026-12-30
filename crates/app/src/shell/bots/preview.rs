@@ -171,7 +171,7 @@ fn reload(request: Request) -> Update {
                 if !affected.is_empty() { pcb.emphasize(&mut scene, &affected, &[], false); }
                 Drawing { document: design.name(DocId::Board), scene, extent: pcb.extent }
             });
-            let sheet = opened.sheets.zip(opened.sheet_scene).map(|(sheets, mut scene)| {
+            let sheet = opened.sheets.zip(opened.sheet_scene).map(|(mut sheets, mut scene)| {
                 if !affected.is_empty() {
                     sheets.emphasize(&mut scene, &affected, &[]);
                     scene.dim_normal = false;

@@ -3,10 +3,11 @@
 // handleGetBoardEditorAppearanceSettings, handleSetBoardEditorAppearanceSettings), PCB_SELECTION_TOOL::select of
 // pcbnew/tools/pcb_selection_tool.cpp, and the enum conversions of pcbnew/api/api_pcb_enums.cpp.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::{
     parse_hex_bits, Lset, PcbLayerId, B_ADHES, B_CRTYD, B_CU, B_FAB, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, EDGE_CUTS,
     F_ADHES, F_CRTYD, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, IN1_CU, IN30_CU, MARGIN, RESCUE, USER_1,
@@ -14,7 +15,7 @@ use kelvin_engine::pcb::layer::{
 
 use super::info::parse_requested_item_types;
 use super::info::validate_document;
-use super::items::resolve_item;
+use super::items::ItemResolver;
 use super::{board, ItemRef, PcbHandler};
 use crate::board::{pack_layer_set, unpack_layer_set, BoardCtx};
 use crate::editor::apply_as;
@@ -130,17 +131,21 @@ impl PcbHandler {
         Some(EditorView { visible: self.session.visible?, active: self.session.active?, appearance: self.session.appearance? })
     }
 
-    fn selected_items(&self, engine: &Engine, filter: &BTreeSet<KicadT>) -> Result<Vec<prost_types::Any>, ApiResponseStatus> {
-        let (_, board) = board(engine)?;
+    fn selected_items_with(&self, board: &Board, resolver: &ItemResolver<'_>, filter: &BTreeSet<KicadT>) -> Vec<prost_types::Any> {
         let ctx = BoardCtx::new(board, self.board_uuid);
-        Ok(self
-            .session
+        self.session
             .selection
             .iter()
-            .filter_map(|id| resolve_item(board, self.board_uuid, *id))
+            .filter_map(|id| resolver.resolve(*id))
             .filter(|item| !matches!(item, ItemRef::Board) && (filter.is_empty() || item.kicad_type().is_some_and(|kind| filter.contains(&kind))))
             .map(|item| item.pack(&ctx))
-            .collect())
+            .collect()
+    }
+
+    fn selected_items(&self, engine: &Engine, filter: &BTreeSet<KicadT>) -> Result<Vec<prost_types::Any>, ApiResponseStatus> {
+        let (_, board) = board(engine)?;
+        let resolver = ItemResolver::new(board, self.board_uuid, self.session.selection.len());
+        Ok(self.selected_items_with(board, &resolver, filter))
     }
 
     fn selection_document(&self, engine: &Engine, header: Option<&crate::kiapi::common::types::ItemHeader>) -> Result<(), ApiResponseStatus> {
@@ -174,28 +179,32 @@ impl PcbHandler {
     pub(super) fn handle_add_to_selection(&mut self, engine: &Engine, request: &cmd::AddToSelection) -> Result<cmd::SelectionResponse, ApiResponseStatus> {
         self.selection_document(engine, request.header.as_ref())?;
         let (_, board) = board(engine)?;
+        let resolver = ItemResolver::new(board, self.board_uuid, request.items.len().saturating_add(self.session.selection.len()));
+        let mut present: HashSet<Kiid> = self.session.selection.iter().copied().collect();
         for id in &request.items {
             let Some(uuid) = Kiid::parse(&id.value) else { continue };
-            let Some(item) = resolve_item(board, self.board_uuid, uuid) else { continue };
+            let Some(item) = resolver.resolve(uuid) else { continue };
             let uuid = selected_id(item, uuid);
-            if matches!(item, ItemRef::Board) || self.session.selection.contains(&uuid) {
+            if matches!(item, ItemRef::Board) || present.contains(&uuid) {
                 continue;
             }
-            if footprint_of(item).is_some_and(|footprint| self.session.selection.contains(&footprint)) {
+            if footprint_of(item).is_some_and(|footprint| present.contains(&footprint)) {
                 continue;
             }
+            present.insert(uuid);
             self.session.selection.push(uuid);
         }
-        Ok(cmd::SelectionResponse { items: self.selected_items(engine, &BTreeSet::new())? })
+        Ok(cmd::SelectionResponse { items: self.selected_items_with(board, &resolver, &BTreeSet::new()) })
     }
 
     pub(super) fn handle_remove_from_selection(&mut self, engine: &Engine, request: &cmd::RemoveFromSelection) -> Result<cmd::SelectionResponse, ApiResponseStatus> {
         self.selection_document(engine, request.header.as_ref())?;
         let (_, board) = board(engine)?;
+        let resolver = ItemResolver::new(board, self.board_uuid, request.items.len().saturating_add(self.session.selection.len()));
         let removed: BTreeSet<Kiid> =
-            request.items.iter().filter_map(|id| Kiid::parse(&id.value)).map(|id| resolve_item(board, self.board_uuid, id).map_or(id, |item| selected_id(item, id))).collect();
+            request.items.iter().filter_map(|id| Kiid::parse(&id.value)).map(|id| resolver.resolve(id).map_or(id, |item| selected_id(item, id))).collect();
         self.session.selection.retain(|id| !removed.contains(id));
-        Ok(cmd::SelectionResponse { items: self.selected_items(engine, &BTreeSet::new())? })
+        Ok(cmd::SelectionResponse { items: self.selected_items_with(board, &resolver, &BTreeSet::new()) })
     }
 
     fn visible_layers(&self, engine: &Engine) -> Result<Lset, ApiResponseStatus> {

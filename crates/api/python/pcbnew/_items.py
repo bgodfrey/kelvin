@@ -253,7 +253,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     PyGetClass = GetClass
 
     def GetParent(self):
-        return self._parent if self._parent is not None else self._board
+        return self._parent if self._parent is not None else self.GetBoard()
 
     def GetBoard(self):
         if self._board is None and isinstance(self._parent, FOOTPRINT):
@@ -272,6 +272,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def Clone(self):
         copy = self.__class__(self._proto.__class__(), None)
         copy._proto.CopyFrom(self._proto)
+        copy._home = self.GetBoard()
         if hasattr(self._proto, "shape") and self._proto.shape.WhichOneof("geometry") == "arc":
             center = self.GetCenter()
             arc = self._proto.shape.arc
@@ -399,9 +400,10 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return parent.m_Uuid.AsString()
 
     def GetLayerName(self):
+        layer = C.F_Cu if isinstance(self, (ZONE, PCB_VIA)) else self.GetLayer()
         if self.GetBoard() is not None:
-            return self.GetBoard().GetLayerName(self.GetLayer())
-        return canonical_layer_name(self.GetLayer())
+            return self.GetBoard().GetLayerName(layer)
+        return canonical_layer_name(layer)
 
     def GetLayerSet(self):
         from ._lset import LSET
@@ -454,6 +456,9 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
             return
         if self._on_server(lambda session, kiid: session.move_items([kiid], offset.x, offset.y).moved_items[0].item):
             return
+        self._move_copy(offset)
+
+    def _move_copy(self, offset):
         self.SetPosition(self.GetPosition() + offset)
 
     def GetParentFootprint(self):
@@ -744,6 +749,10 @@ class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, S
     def SetPosition(self, position):
         self.SetStart(position)
 
+    def _move_copy(self, offset):
+        move_message(self._proto, offset.x, offset.y)
+        self._touch()
+
     def GetLength(self):
         start, end = self.GetStart(), self.GetEnd()
         return euclidean_norm(float(end.x - start.x), float(end.y - start.y), False)
@@ -854,6 +863,9 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         copy = super().Clone()
         copy._set_end_offset(*self._end_offset())
         return copy
+
+    def _move_copy(self, offset):
+        self.SetPosition(self.GetPosition() + offset)
 
     def Move(self, offset):
         end_offset = self._end_offset()
@@ -1009,11 +1021,6 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
 
     def HasDrilledHole(self):
         return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
-
-    def GetLayerName(self):
-        if self.GetBoard() is not None:
-            return self.GetBoard().GetLayerName(C.F_Cu)
-        return canonical_layer_name(C.F_Cu)
 
     def IsMicroVia(self):
         return self.GetViaType() == C.VIATYPE_MICROVIA
@@ -1408,6 +1415,12 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
             self._copy_of(source)
             self._members = dict(source.__dict__.get("_members", {}))
 
+    def _move_copy(self, offset):
+        self._sync_outline()
+        move_message(self._proto, offset.x, offset.y)
+        self._load_outline()
+        self._touch()
+
     @classmethod
     def _new_message(cls):
         message = proto.Zone()
@@ -1521,7 +1534,7 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
         values = self._board._cache.setdefault("zone_file_values", _read_zone_file_values(session.filename))
         return values.get(self.m_Uuid.AsString(), {})
 
-    def GetLocalClearance(self):
+    def GetLocalClearance(self, _source=""):
         return self._proto.copper_settings.clearance.value_nm
 
     def _copper(self):

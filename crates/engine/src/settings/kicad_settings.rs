@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::settings_struct;
 use super::params::{Param, Point, Size, lambda_json};
 use super::app_settings::AppSettingsBase;
-use super::json_settings::{JsonSettings, SettingsLoc};
+use super::json_settings::{JsonSettings, SettingsError, SettingsLoc};
 
 settings_struct! {
     pub struct KicadSettings {
@@ -38,4 +38,12 @@ pub const KICAD_SCHEMA_VERSION: i32 = 0;
 
 pub fn new_kicad_settings() -> JsonSettings<KicadSettings> {
     JsonSettings::new("kicad", SettingsLoc::User, KICAD_SCHEMA_VERSION)
+}
+
+pub fn read_manager_settings(dir: &std::path::Path) -> Result<JsonSettings<KicadSettings>, SettingsError> {
+    let mut settings = new_kicad_settings();
+    match settings.load_from_file(Some(dir)) {
+        Ok(()) | Err(SettingsError::Missing(_)) => Ok(settings),
+        Err(why) => Err(why),
+    }
 }

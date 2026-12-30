@@ -22,6 +22,7 @@ pub enum PreviewShape {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewItem {
     pub shape: PreviewShape,
+    pub net: i32,
     pub layer: PcbLayerId,
     pub clearance: i32,
     pub head: bool,
@@ -84,6 +85,7 @@ impl KicadIface<'_> {
         let on_track = kind & (SEGMENT_T | ARC_T | LINE_T | VIA_T) != 0;
         Some(PreviewItem {
             shape,
+            net: super::net_code(item.net()).max(0),
             layer: PcbLayerId(self.get_board_layer_from_pns_layer(layer).max(0)),
             clearance: if clearance >= 0 && on_track && !edit { clearance } else { 0 },
             head: flags & PNS_HEAD_TRACE != 0,

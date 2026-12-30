@@ -28,6 +28,7 @@ pub struct PlacedPin {
     pub kind: PinType,
     pub number: String,
     pub uuid: Kiid,
+    pub visible: bool,
 }
 
 pub fn symbol_pins(symbol: &Symbol, lib: Option<&LibSymbol>) -> Vec<PlacedPin> {
@@ -50,6 +51,7 @@ pub fn symbol_pins(symbol: &Symbol, lib: Option<&LibSymbol>) -> Vec<PlacedPin> {
             kind,
             number: pin.number.clone(),
             uuid: pin.uuid,
+            visible: lib_pin.visible,
         });
     }
     pins
@@ -413,6 +415,30 @@ pub fn connections(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>)
     let mut points: Vec<V2> = items.iter().flat_map(|item| connection_points(item, lib_symbols)).collect();
     sort_unique(&mut points);
     points
+}
+
+fn run_is_blocked(connections: &[V2], a: V2, b: V2) -> bool {
+    connections.iter().any(|&point| point != a && point != b && is_point_on_segment(a, b, point))
+}
+
+pub fn connection_path(screen: &super::screen::Screen, start: V2, end: V2, horizontal_first: bool) -> Option<Vec<V2>> {
+    let connections = connections(&screen.items, &screen.lib_symbols);
+    let corners = if start.x == end.x || start.y == end.y {
+        vec![None]
+    } else if horizontal_first {
+        vec![Some(V2::new(end.x, start.y)), Some(V2::new(start.x, end.y))]
+    } else {
+        vec![Some(V2::new(start.x, end.y)), Some(V2::new(end.x, start.y))]
+    };
+    corners.into_iter().find_map(|corner| {
+        let points = match corner {
+            None => vec![start, end],
+            Some(corner) => vec![start, corner, end],
+        };
+        let blocked = points.windows(2).any(|pair| run_is_blocked(&connections, pair[0], pair[1]))
+            || corner.is_some_and(|corner| !buses_and_wires(&screen.items, corner, false).is_empty());
+        (!blocked).then_some(points)
+    })
 }
 
 pub fn needed_junctions(items: &[SchItem], lib_symbols: &BTreeMap<String, LibSymbol>, changed: &[&SchItem]) -> Vec<V2> {

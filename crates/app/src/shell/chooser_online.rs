@@ -87,7 +87,7 @@ fn is_the_part(hit: &SearchHit, number: &PartNumber) -> bool {
 }
 
 fn request_for(chooser: &Chooser) -> Option<Request> {
-    if chooser.blocks.is_some() || chooser.unfold.is_some() || chooser.power {
+    if chooser.searching() || chooser.blocks.is_some() || chooser.unfold.is_some() || chooser.power {
         return None;
     }
     let filter = chooser.filter.text.trim();
@@ -98,6 +98,9 @@ fn request_for(chooser: &Chooser) -> Option<Request> {
 }
 
 pub fn selected(chooser: &Chooser) -> Option<usize> {
+    if matches!(chooser.online.stage(), Some(Stage::Offered(_))) && !chooser.explicit_selection() {
+        return None;
+    }
     chooser.cursor.checked_sub(chooser.hits.len()).filter(|&at| at < chooser.online.rows())
 }
 
@@ -114,13 +117,7 @@ pub fn follow_filter(s: &mut State) {
         drop_job(s);
     }
     let Some(chooser) = s.chooser.as_mut() else { return };
-    let nothing_to_pick = chooser.hits.iter().all(|hit| hit.lib_id.is_empty());
-    let online_first = match chooser.online.stage() {
-        Some(Stage::Offered(Request::Import(_))) => nothing_to_pick,
-        Some(Stage::Waiting(_) | Stage::Failed(..) | Stage::Found(_)) => true,
-        _ => false,
-    };
-    if online_first {
+    if matches!(chooser.online.stage(), Some(Stage::Waiting(_) | Stage::Failed(..) | Stage::Found(_))) {
         chooser.cursor = chooser.hits.len();
     }
 }
@@ -141,7 +138,7 @@ pub fn cancel(s: &mut State) -> bool {
 
 pub fn activate(s: &mut State, at: usize) {
     let Some(chooser) = s.chooser.as_mut() else { return };
-    chooser.cursor = chooser.hits.len() + at;
+    chooser.highlight(chooser.hits.len() + at);
     let request = match chooser.online.stage() {
         Some(Stage::Offered(request) | Stage::Failed(request, _)) => request.clone(),
         Some(Stage::Found(result)) => match result.parts.get(at).and_then(|part| PartNumber::parse(&part.number).ok()) {
@@ -323,22 +320,27 @@ fn offer(c: &Colors, base: El, label: String, hint: &str) -> El {
 }
 
 fn result_line(c: &Colors, base: El, part: &PartData) -> El {
-    base.label(format!("Import {} {}", part.number, part.mpn))
-        .child(el().w(64.0).child(text(part.number.clone()).font(ty::FIGURE).color(c.ink_muted)))
-        .child(el().w(180.0).child(text(part.mpn.clone()).font(ty::LABEL).color(c.ink).truncate_middle().help_when_truncated(part.mpn.clone())))
+    let stock = format!("{} in stock", grouped(part.stock));
+    let name = row().items_center().gap(8.0)
+        .child(words(part.mpn.clone(), c.ink))
+        .child(text(part.number.clone()).font(ty::FIGURE).color(c.ink_muted));
+    let details = row().items_center().gap(8.0)
         .child(words(part.package.clone(), c.ink_muted))
-        .child(el().w(104.0).justify_end().child(text(format!("{} in stock", grouped(part.stock))).font(ty::FIGURE).color(if part.stock == 0 { c.warning } else { c.ink })))
+        .child(text(stock.clone()).font(ty::FIGURE).color(if part.stock == 0 { c.warning } else { c.ink_muted }));
+    base.label(format!("Import {} {}, {}, {stock}", part.number, part.mpn, part.package))
+        .py(4.0).child(col().min_w(0.0).grow(1.0).child(name).child(details))
 }
 
 pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
     let c = &s.theme.c;
     let stage = chooser.online.stage()?;
+    let hint = if selected(chooser) == Some(0) { "Enter" } else if chooser.hits.is_empty() { "↓" } else { "" };
     let rows: Vec<El> = match stage {
-        Stage::Offered(Request::Import(number)) => vec![offer(c, line(s, chooser, 0), format!("Import {number} from LCSC"), "Enter")],
-        Stage::Offered(Request::Search(query)) => vec![offer(c, line(s, chooser, 0), format!("Search LCSC for \u{201c}{query}\u{201d}"), "")],
+        Stage::Offered(Request::Import(number)) => vec![offer(c, line(s, chooser, 0), format!("Import {number} from LCSC"), hint)],
+        Stage::Offered(Request::Search(query)) => vec![offer(c, line(s, chooser, 0), format!("Search LCSC for \u{201c}{query}\u{201d}"), hint)],
         Stage::Waiting(Request::Import(number)) => vec![offer(c, line(s, chooser, 0), format!("Importing {number} from LCSC\u{2026}"), "Esc cancels")],
         Stage::Waiting(Request::Search(_)) => vec![offer(c, line(s, chooser, 0), "Searching LCSC\u{2026}".to_owned(), "Esc cancels")],
-        Stage::Found(found) if found.parts.is_empty() => vec![row().key("chooser-online-none").h(space::ROW_H).px(space::ROW_PAD).items_center().child(words("LCSC lists no part for these words. Try the manufacturer part number.".to_owned(), c.ink_muted))],
+        Stage::Found(found) if found.parts.is_empty() => vec![col().key("chooser-online-none").px(space::ROW_PAD).child(text("No LCSC match. Try the manufacturer part number.").font(ty::LABEL).color(c.ink_muted).wrap())],
         Stage::Found(found) => found.parts.iter().take(RESULTS).enumerate().map(|(at, part)| result_line(c, line(s, chooser, at), part)).collect(),
         Stage::Failed(_, message) => vec![
             line(s, chooser, 0)

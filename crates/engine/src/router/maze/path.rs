@@ -5,7 +5,7 @@ use super::patience::Patience;
 use super::queue::Queue;
 
 pub(super) const AHEAD: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
-pub(super) const LENGTH: [u32; 2] = [40, 57];
+pub(in crate::router) const LENGTH: [u32; 2] = [40, 57];
 const OFF_COURSE: [u32; 2] = [4, 6];
 const PULL: [u32; 2] = [10, 14];
 pub(super) const TURNED: [u32; 5] = [0, 60, 240, u32::MAX, u32::MAX];

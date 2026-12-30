@@ -174,7 +174,7 @@ class PAD_GEOMETRY:
         answer = ask(self, "pad.shape_polygon", layer=_layer(layer), clearance=_int(clearance), error=_int(error), error_loc=_error_loc(error_loc, "PAD_TransformShapeToPolygon", 6))
         poly_set_from(answer, buffer)
 
-    def TransformHoleToPolygon(self, buffer, clearance, error, error_loc):
+    def TransformHoleToPolygon(self, buffer, clearance, error, error_loc=C.ERROR_INSIDE):
         _poly_set(buffer, "PAD_TransformHoleToPolygon", 2)
         answer = ask(self, "pad.hole_polygon", clearance=_int(clearance), error=_int(error), error_loc=_error_loc(error_loc, "PAD_TransformHoleToPolygon", 5))
         poly_set_from(answer, buffer)

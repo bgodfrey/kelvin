@@ -21,14 +21,24 @@ t package cargo run -q --release --locked --bin xtask -- package "$out/Kelvin" -
 cd "$out"
 echo "Windows package is unsigned"
 # People run the exe: its own extractor (7z.sfx) has no Deflate. The updater unpacks the zip with Windows' own tar.exe, which reads only Deflate on Windows Server 2022.
-t archive "$sevenzip" a -bso0 -bsp0 -t7z -mx=5 -mmt=8 -sfx7z.sfx "$exe" Kelvin
-t archive-zip "$sevenzip" a -bso0 -bsp0 -tzip -mm=Deflate -mx=5 -mmt=8 "$zip" Kelvin
-# 7zCon.sfx has the codecs of 7z.sfx and opens no window. 7z.exe has more, so it accepts an exe that cannot unpack itself.
-sfx=$(dirname "$sevenzip")
-{ cat "$sfx/7zCon.sfx"; tail -c "+$(($(stat -c %s "$sfx/7z.sfx") + 1))" "$exe"; } > "$scratch/unpack.exe"
-t unpack-check bash -c '"$1" -y "-o$2" > "$2.log" || { tail -5 "$2.log"; exit 1; }' _ "$scratch/unpack.exe" "$scratch/checked"
-mkdir "$scratch/shots"
-t unpack-shots /c/Windows/System32/tar.exe -xf "$zip" -C "$scratch/shots"
+(
+  t archive "$sevenzip" a -bso0 -bsp0 -t7z -mx=5 -mmt=8 -sfx7z.sfx "$exe" Kelvin
+  # 7zCon.sfx has the codecs of 7z.sfx and opens no window. 7z.exe has more, so it accepts an exe that cannot unpack itself.
+  sfx=$(dirname "$sevenzip")
+  { cat "$sfx/7zCon.sfx"; tail -c "+$(($(stat -c %s "$sfx/7z.sfx") + 1))" "$exe"; } > "$scratch/unpack.exe"
+  t unpack-check bash -c '"$1" -y "-o$2" > "$2.log" || { tail -5 "$2.log"; exit 1; }' _ "$scratch/unpack.exe" "$scratch/checked"
+) &
+exe_check=$!
+(
+  t archive-zip "$sevenzip" a -bso0 -bsp0 -tzip -mm=Deflate -mx=5 -mmt=8 "$zip" Kelvin
+  mkdir "$scratch/shots"
+  t unpack-shots /c/Windows/System32/tar.exe -xf "$zip" -C "$scratch/shots"
+) &
+zip_check=$!
+status=0
+wait "$exe_check" || status=$?
+wait "$zip_check" || status=$?
+if ((status)); then exit "$status"; fi
 t same-files git -c core.autocrlf=false diff --no-index --name-status "$scratch/checked" "$scratch/shots"
 t package-check bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/checked/Kelvin"
 unit=$(echo "$scratch"/shots/Kelvin/app-*)

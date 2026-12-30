@@ -642,7 +642,7 @@ mod tests {
         s.set_selection(std::iter::once(s.footprint_editor.board.as_ref().unwrap().footprints[0].pads[0].uuid).collect());
         dock::set_open(&mut s, dock::Side::Right, false, dock::Via::Pointer);
         assert!(!s.commit_footprint_text());
-        assert!(dock::stored_open(&s, dock::Side::Right) && view(&s).is_some(), "a refused field comes back over a hidden Inspector and a selected pad");
+        assert!(dock::side_visible(&s, dock::Side::Right) && view(&s).is_some(), "a refused field comes back over a hidden Inspector and a selected pad");
         s.set_view(View::Board);
         crate::shell::leaving::asked(&mut s, &mut Tx::default());
         assert!(s.ui.view == View::Footprint && view(&s).is_some(), "a window close on the board shows the field that holds it");

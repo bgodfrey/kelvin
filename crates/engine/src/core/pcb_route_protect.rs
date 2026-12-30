@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashSet};
 use super::CommandError;
 use super::args::Args;
 use super::pcb_property::layer_by_name;
-use super::pcb_route_auto::{Plan, RoutedNet, planes};
+use super::pcb_route_auto::{Connection, Layers, Plan, RoutedNet, layers_of, planes};
 use super::pcb_route_intent::DesignIntent;
 use crate::geom::{V2, box2::Box2I};
 use crate::pcb::{board::Board, item_bbox::track_bbox, layer::PcbLayerId, track::BoardTrack, units::mm_to_iu};
@@ -17,6 +17,7 @@ pub(super) struct Protect {
     unlock: Vec<Box2I>,
     shove: bool,
     layers: Option<Vec<PcbLayerId>>,
+    power: Vec<PcbLayerId>,
 }
 
 fn regions(args: &Args, key: &str) -> Result<Vec<Box2I>, CommandError> {
@@ -44,21 +45,27 @@ pub(super) fn nets(board: &Board, args: &Args, key: &str) -> Result<BTreeSet<i32
 }
 
 pub(super) fn copper_layers(board: &Board, key: &str, names: &[String]) -> Result<Vec<PcbLayerId>, CommandError> {
-    let copper = board.enabled_layers.cu_stack();
+    let power = board.power_layers();
+    let copper: Vec<_> = board.enabled_layers.cu_stack().into_iter().filter(|layer| !power.contains(layer)).collect();
     if names.is_empty() {
         return Err(CommandError::argument(key, "name at least one copper layer".into()));
     }
     names.iter().map(|name| {
-        layer_by_name(board, name).filter(|layer| copper.contains(layer)).ok_or_else(|| {
-            let known: Vec<_> = copper.iter().map(|&layer| board.layer_name(layer)).collect();
-            CommandError::argument(key, format!("{name:?} is not a copper layer of the board, which has {}", known.join(", ")))
+        let found = layer_by_name(board, name);
+        found.filter(|layer| copper.contains(layer)).ok_or_else(|| {
+            let known = copper.iter().map(|&layer| board.layer_name(layer)).collect::<Vec<_>>().join(", ");
+            CommandError::argument(key, if found.is_some_and(|layer| power.contains(&layer)) {
+                format!("{name:?} is a power layer, which takes no tracks; the layers for tracks are: {known}")
+            } else {
+                format!("{name:?} is not a copper layer of the board; the layers for tracks are: {known}")
+            })
         })
     }).collect()
 }
 
 impl Protect {
     pub(super) fn read(board: &Board, args: &Args) -> Result<Self, CommandError> {
-        let mut mask = Self::default();
+        let mut mask = Self { power: board.power_layers(), ..Self::default() };
         if args.declares("keep_nets") {
             mask.keep_nets = nets(board, args, "keep_nets")?;
             mask.keep = regions(args, "keep_regions_mm")?;
@@ -76,7 +83,20 @@ impl Protect {
 
     pub(super) fn allows(&self, intent: Option<&DesignIntent>, net: i32, layer: PcbLayerId) -> bool {
         let own = intent.and_then(|intent| intent.get(net)).and_then(|row| row.layers.as_ref());
-        own.or(self.layers.as_ref()).is_none_or(|layers| layers.contains(&layer))
+        !self.power.contains(&layer) && own.or(self.layers.as_ref()).is_none_or(|layers| layers.contains(&layer))
+    }
+
+    pub(super) fn off_power(&self, layers: &[PcbLayerId]) -> Option<PcbLayerId> {
+        layers.iter().copied().find(|layer| !self.power.contains(layer))
+    }
+
+    fn limit(&self, intent: Option<&DesignIntent>, connection: &Connection, layers: &mut Layers) {
+        let allowed = |layer: &PcbLayerId| self.allows(intent, connection.net, *layer);
+        layers.source.retain(allowed);
+        layers.middle.retain(allowed);
+        if !planes::is_drop(connection) {
+            layers.target.retain(allowed);
+        }
     }
 
     pub(super) fn shove_mode(&self) -> bool {
@@ -117,15 +137,16 @@ impl Plan {
         self.protect.allows(self.intent.as_deref(), net, layer)
     }
 
+    pub(super) fn layers_between(&self, board: &Board, connection: &Connection) -> Layers {
+        let mut layers = Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: self.searched.clone(), planes: self.planes().to_vec(), vias: self.vias, bias: None, avoid_pour: None };
+        self.protect.limit(self.intent.as_deref(), connection, &mut layers);
+        layers
+    }
+
     pub(super) fn limit_layers(&mut self) {
         let Plan { connections, layers_for, protect, intent, .. } = self;
         for (connection, layers) in connections.iter().zip(layers_for) {
-            let allowed = |layer: &PcbLayerId| protect.allows(intent.as_deref(), connection.net, *layer);
-            layers.source.retain(allowed);
-            layers.middle.retain(allowed);
-            if !planes::is_drop(connection) {
-                layers.target.retain(allowed);
-            }
+            protect.limit(intent.as_deref(), connection, layers);
         }
     }
 

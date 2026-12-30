@@ -60,6 +60,7 @@ pub struct Design {
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
     pub keep_nets_on_commit: bool,
+    pub(super) holds_nets: bool,
     pub ratsnest_later: bool,
     uuid_index: std::sync::Mutex<UuidIndex>,
     pad_boxes: std::sync::Mutex<Vec<PadBoxes>>,
@@ -144,6 +145,7 @@ impl Design {
             drawing_sheet: self.drawing_sheet.clone(),
             libraries: Vec::new(),
             keep_nets_on_commit: self.keep_nets_on_commit,
+            holds_nets: self.holds_nets,
             ratsnest_later: self.ratsnest_later,
             uuid_index: Default::default(),
             pad_boxes: Default::default(),
@@ -196,6 +198,7 @@ impl Design {
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
             keep_nets_on_commit: false,
+            holds_nets: false,
             ratsnest_later: false,
             uuid_index: Default::default(),
             pad_boxes: Default::default(),
@@ -667,7 +670,12 @@ impl Design {
     }
 
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
-        self.recalculate_ratsnest(self.keep_nets_on_commit)
+        self.recalculate_ratsnest(self.keep_nets_on_commit || self.holds_nets)
+    }
+
+    pub(super) fn recalculate_every_net(&mut self) -> Option<Vec<(ItemRef, i32)>> {
+        self.connectivity.as_mut()?.get_mut().algo.unsettle_every_net();
+        self.recalculate_board()
     }
 
     pub(super) fn refresh_board(&mut self) {

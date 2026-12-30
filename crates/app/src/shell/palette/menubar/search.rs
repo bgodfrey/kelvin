@@ -45,7 +45,10 @@ fn plugin_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
     for (entry, _) in &rows {
         let label = format!("{path}{}", entry.name);
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
-        hits.push(Hit { target: Target::Plugin(entry.index), label, matched, meta: entry.description.clone(), score, disabled: None });
+        let target = Target::Plugin(entry.index);
+        let disabled = disabled(s, &target);
+        let meta = disabled.unwrap_or(&entry.description).to_owned();
+        hits.push(Hit { target, label, matched, meta, score, disabled });
     }
 }
 

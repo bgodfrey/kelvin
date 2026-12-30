@@ -36,8 +36,8 @@ pub fn view_rect(s: &State) -> Option<[f64; 4]> {
     if size[0] <= 0.0 || size[1] <= 0.0 {
         return None;
     }
-    let (from, to) = (canvas.world_at([0.0, 0.0]), canvas.world_at(size));
-    Some([from[0].min(to[0]), from[1].min(to[1]), (from[0] - to[0]).abs(), (from[1] - to[1]).abs()])
+    let [w, h] = size.map(|side| side / canvas.points_per_nm);
+    Some([canvas.center[0] - w / 2.0, canvas.center[1] - h / 2.0, w, h])
 }
 
 fn same_view(viewport: &Viewport2d, rect: [f64; 4]) -> bool {

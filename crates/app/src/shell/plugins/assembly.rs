@@ -206,6 +206,9 @@ impl State {
     }
 
     pub fn mark_line(&mut self, at: usize) {
+        if self.refused_view_only("Assembly progress unchanged") {
+            return;
+        }
         let Some(assembly) = self.native.assembly.as_mut() else { return };
         let Some(line) = assembly.lines.get(at) else { return };
         let only = assembly.only.clone().filter(|_| assembly.chosen == at);
@@ -214,6 +217,9 @@ impl State {
     }
 
     fn mark_reference(&mut self, reference: String) {
+        if self.refused_view_only("Assembly progress unchanged") {
+            return;
+        }
         if let Some(assembly) = self.native.assembly.as_mut() {
             assembly.mark(&[reference]);
         }

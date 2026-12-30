@@ -1,0 +1,17 @@
+# Snap selected footprints to the board grid
+
+The grid menu and command search open a preview in the right column. The header counts selected footprints, even in a mixed selection. The current grid origin, connection override, units and KiCad rounding apply. A click centers a row. Click it again to frame the selection. Up and Down follow the list. Enter on the canvas or the Move button applies all proposed positions in one history step. Escape cancels.
+
+Kelvin checks an isolated copy of the board on a worker thread and keeps Cancel available. It excludes locked or grouped parts and pads touching routes, vias or other parts. It compares the original with the combined result after refilling zones, omits implicated parts and checks the remaining set again. A failed check or an unassigned new error withholds the remaining moves. Changing the board revision, selection or grid invalidates the preview. View only prevents opening or applying it.
+
+## Evidence from 30 December
+
+All paths start at `output/feel-033/implementation` in the original checkout. Windows debug builds used D3D12 on the Intel UHD 770. The automated input ran in Kelvin's headless Rune host.
+
+- The floating card in `pc-snap-base/mini.png` hid the board and repeated the selection in Properties. In `pc-snap4/mini.png` all six rows and all three markers fit at 800 × 540. The side panel replaces Properties until dismissal. The 1× light, 1.5× light and 2× dark captures include `pc-snap3/mini-lt.png`, `pc-snap4/down.png`, `arrows.png`, `dark-arrows.png`, `inch-zoom.png` and `batch.png`. The measurement leaves room for the part name. `pc-snap-areas/sel-up.png` shows Up scrolling the last of 63 parts into view.
+- Windows build fd74e45b rendered 34 of 34 cases in `pc-snap4`. All 11 source checks passed. `verify_snap.py pc-snap4` compared 13 saved boards, including 819 footprint IDs, positions and orientations. One Undo restored the original text after line-ending normalization. The Windows writer used CRLF on the LF fixture. The comparison also accounts for the writer putting injected grid, via and lock fields in canonical order.
+- Moving P101, P102 and P103 on a 1 mm grid changed only their origins. R1 through R3 stayed connected to the original tracks. Changing to 0.5 mm put P101 at 77.5 mm. The offset grid produced (77.125, 135.875) mm. The negative half step at −158.5 mm rounded to −159 mm. The `roll`, `down-enter` and `arrows-esc` cases cover revised previews, keyboard commit and cancellation.
+- I inspected `both-close.png`, `recheck.png`, `pc-snap2/hold.png`, `hit.png` and `busy.png`. Two otherwise safe moves created a courtyard collision together. Both stayed put and only P103 moved. An isolated via held R1 while the same detached pad without the via was eligible. Two grouped mounting holes stayed together. Eight additional cases in `pc-snap-areas` included separate footprint and pad exclusions and a control area outside the destination. `area-rules.png` showed P101 blocked. Applying moved only P102 and P103.
+- The earlier 43 of 43 `pc-snap3` and 25 of 25 `pc-snap2x` renders cover button, keyboard and precision cases. The panel follows host keyboard focus. Enter on a focused row performs its button action.
+
+These runs cover the PIC programmer demo and edited copies. Native window input, large-board wall time and every combination of zone rules remain unmeasured. Preview marks use the normal pad outline and a bounding frame for custom or multi-shape stacks. The engine verifies the actual shapes.

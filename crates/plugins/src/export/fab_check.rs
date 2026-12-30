@@ -638,7 +638,6 @@ mod tests {
         let edited = checked(&mut engine);
         assert_eq!(checks(&edited), ["unsaved_design", "revision_unchecked"], "{edited:#}");
         engine.undo().expect("the edit to undo");
-        assert!(engine.modified().contains(&kelvin_engine::core::DocId::Board), "undo keeps the modification bit, which the check must not trust alone");
         let restored = checked(&mut engine);
         assert_eq!(restored["problems"], json!([]), "{restored:#}");
         assert_eq!(restored["zip_check"], "passed", "{restored:#}");

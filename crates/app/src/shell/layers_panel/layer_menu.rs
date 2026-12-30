@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (rebuildLayerContextMenu, OnLayerContextMenu, and the built-in layer presets that the menu applies).
 
 use kelvin_engine::pcb::layer::{B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
+use kelvin_engine::pcb::layer_direction::{TrackDirection, TrackDirections};
 use kelvin_engine::settings::layer_id::is_copper_layer;
+use serde_json::json;
 
 use super::super::State;
 use super::super::palette::menu::{Menu, Pick, Row};
@@ -21,10 +23,26 @@ pub enum LayerPick {
     InnerCopper,
     Back,
     BackAssembly,
+    Direction(LayerId, Option<TrackDirection>),
 }
 
 fn item(label: &str, pick: LayerPick) -> Row {
     Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Layer(pick), disabled: None, checked: None }
+}
+
+pub fn direction(s: &State, id: LayerId) -> Option<TrackDirection> {
+    let project = s.engine.as_ref()?.project.as_ref()?;
+    TrackDirections::read(Some(&project.file)).get(PcbLayerId(i32::from(id.0)))
+}
+
+pub fn open_on(s: &mut State, at: [f32; 2], id: LayerId) {
+    open(s, at);
+    let current = direction(s, id);
+    let choices = [("No Preferred Direction", None), ("Prefer Horizontal Tracks", Some(TrackDirection::Horizontal)), ("Prefer Vertical Tracks", Some(TrackDirection::Vertical))];
+    let rows = choices.map(|(label, choice)| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Layer(LayerPick::Direction(id, choice)), disabled: None, checked: Some(choice == current) });
+    if let Some(menu) = &mut s.palette.menu {
+        menu.rows.splice(0..0, rows.into_iter().chain([Row::Separator]));
+    }
 }
 
 pub fn open(s: &mut State, at: [f32; 2]) {
@@ -69,6 +87,10 @@ fn copper_and_edge() -> Lset {
 }
 
 pub fn pick(s: &mut State, pick: LayerPick) {
+    if let LayerPick::Direction(id, choice) = pick {
+        s.run_command("board_layers.set_track_direction", json!({ "layer": PcbLayerId(i32::from(id.0)).name(), "direction": choice.map_or("none", TrackDirection::name) }));
+        return;
+    }
     let current = s.active_layer();
     let mut shown: Vec<(LayerId, bool)> = s.shown_layers().iter().map(|l| (l.id, l.visible)).collect();
     let layer = |id: LayerId| PcbLayerId(i32::from(id.0));

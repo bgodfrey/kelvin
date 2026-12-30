@@ -23,7 +23,6 @@ use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ZONE_T, PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, Lset, PcbLayerId};
-use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
 use kelvin_engine::properties::acc_eda::kicad_t;
@@ -40,7 +39,7 @@ use super::super::{BOARD, FOOTPRINT, State, View};
 use super::board_prune::{Entry, obscured};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};
-use super::select::{self, Area, Candidate, Modifiers, Picked};
+use super::select::{Area, Candidate, Modifiers, Picked};
 use super::{Editor, Moving};
 
 mod areas;
@@ -236,19 +235,19 @@ pub fn table_cell_ids(board: &Board, table: usize) -> Vec<Kiid> {
 }
 
 pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
+    if s.ui.view != View::Footprint {
+        let design = s.engine.as_ref()?.design();
+        let board = &design.board.as_ref()?.1;
+        if let Some((table, cell)) = cell_of(board, id) {
+            let item = ItemId::TableCell { table: table as u32, cell: cell as u32 };
+            return Some(("Table Cell".to_owned(), item_description(board, item, units(s))));
+        }
+        if let Some((_, item)) = design.board_items().find(|(_, item)| item.uuid() == id) {
+            return Some((item.kind().to_owned(), pcb_item::label(item, board)));
+        }
+    }
     let host = host(s)?;
     let board = host.board;
-    if !host.footprint_editor
-        && let Some((table, cell)) = cell_of(board, id)
-    {
-        let item = ItemId::TableCell { table: table as u32, cell: cell as u32 };
-        return Some(("Table Cell".to_owned(), item_description(board, item, units(s))));
-    }
-    if !host.footprint_editor
-        && let Some((_, item)) = s.engine.as_ref()?.design().board_items().find(|(_, item)| item.uuid() == id)
-    {
-        return Some((item.kind().to_owned(), pcb_item::label(item, s.engine.as_ref()?.design().pcb())));
-    }
     let child = host.pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
     let kind = KICAD_T.iter().find(|&&(t, _)| t == kicad_t(&child.view(board))).map_or("", |&(_, name)| name);
     Some((kind.to_owned(), item_description(board, child, units(s))))
@@ -340,7 +339,11 @@ pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64, (V2, 
 }
 
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
-    match gather(s, at, accuracy, mods) {
+    resolve(s, gather(s, at, accuracy, mods))
+}
+
+pub(super) fn resolve(s: &State, gathered: Gathered) -> Picked {
+    match gathered {
         Gathered::Picked(picked) => picked,
         Gathered::Guess(guess) => {
             let host = host(s).expect("a guess comes from a board host");
@@ -433,8 +436,9 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     if !host.footprint_editor {
         let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(s.shown_layers()) } else { Lset::of(&[PcbLayerId(i32::from(s.active_layer().0))]) };
         let canvas = &s.canvases[host.canvas];
-        let [half_x, half_y] = [canvas.viewport()[0] / canvas.points_per_nm / 2.0, canvas.viewport()[1] / canvas.points_per_nm / 2.0];
-        let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half_x) as i32, (canvas.center[1] - half_y) as i32), V2::new((canvas.center[0] + half_x) as i32, (canvas.center[1] + half_y) as i32));
+        let [width, height] = canvas.viewport();
+        let (lo, hi) = canvas.world_bounds([0.0, 0.0, width, height]);
+        let viewport = Box2I::by_corners(V2::new(lo[0] as i32, lo[1] as i32), V2::new(hi[0] as i32, hi[1] as i32));
         let narrowing = !mods.additive && !mods.subtractive && !mods.exclusive_or;
         let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
         let single = if selected.is_empty() { None } else { single_footprint_of(pcb, board, &selected) };

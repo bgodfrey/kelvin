@@ -366,7 +366,7 @@ pub(super) fn recover(
     job: &Job,
 ) -> Result<bool, CommandError> {
     if failed.is_empty()
-        || plan.searched_layers().len() < 3
+        || plan.searched.len() < 3
         || !plan.field
         || !plan.whole
         || !plan.vias

@@ -35,6 +35,7 @@ pub struct Appearance {
     pub opacity: Opacity,
     pub high_contrast: HighContrastMode,
     pub flipped: bool,
+    pub exact_labels: bool,
     pub zone_display: ZoneDisplayMode,
     pub ratsnest_mode: super::super::ratsnest::Mode,
     pub net_color_mode: super::super::ratsnest::NetColorMode,
@@ -73,6 +74,7 @@ impl Default for Appearance {
             opacity: Opacity::default(),
             high_contrast: HighContrastMode::Normal,
             flipped: false,
+            exact_labels: false,
             zone_display: ZoneDisplayMode::default(),
             ratsnest_mode: super::super::ratsnest::Mode::default(),
             net_color_mode: super::super::ratsnest::NetColorMode::default(),
@@ -252,7 +254,7 @@ impl State {
     }
 
     fn take_view_settings_failure(&mut self) -> Option<String> {
-        let engine = self.engine.as_mut()?;
+        let engine = self.engine.as_mut().filter(|engine| !engine.view_only())?;
         let existed = engine.project.as_ref().is_some_and(|project| project.local_settings.is_some());
         let file_name = engine.project.as_ref().map(|project| format!("{}.kicad_prl", project.name));
         match local_settings(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0)) {

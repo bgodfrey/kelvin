@@ -212,6 +212,7 @@ impl Engine {
     }
 
     pub fn extend_draft_until(&mut self, draft: &mut Draft, calls: &[Call], stop: &dyn Fn() -> bool) -> Result<Applied, BatchError> {
+        self.refuse_edit(calls)?;
         let mut calls = calls.to_vec();
         let fills_dirty = calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !draft.dirty_zones.is_empty() {
@@ -368,9 +369,9 @@ impl Engine {
             }
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
         }
-        self.drafting = None;
+        let Draft { pickers, dirty_zones, mut named, checkpoints, run, mut modified, .. } = draft;
+        modified.extend(self.drafting.take().into_iter().flatten());
         self.project_marked_in_draft = false;
-        let Draft { pickers, dirty_zones, mut named, checkpoints, run, .. } = draft;
         let current = std::mem::replace(&mut self.agent_run, run);
         let diff = self.diff(&pickers);
         let mut after = dirty_zones.clone();
@@ -393,7 +394,8 @@ impl Engine {
                 self.keep_checkpoint(name, checkpoint);
             }
             if !pickers.is_empty() {
-                self.push_entry(label.to_string(), author.clone(), pickers, named, dirty);
+                let clean = super::runs::Clean::mark(self.revision, &mut modified, &pickers);
+                self.push_entry(label.to_string(), author.clone(), pickers, named, dirty, clean);
             }
         }
         self.agent_run = current;
@@ -465,6 +467,9 @@ impl Engine {
     pub fn commit_parked(&mut self, parked: Parked, label: &str, author: Author) -> Result<Applied, String> {
         if parked.revision != self.revision {
             return Err(Stale.to_string());
+        }
+        if self.view_only {
+            return Err(super::VIEW_ONLY.to_string());
         }
         let mut draft = parked.draft;
         self.write_draft_files(&mut draft)?;

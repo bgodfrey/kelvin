@@ -11,10 +11,17 @@ impl Renderer {
         size: (u32, u32),
     ) {
         let size = (size.0.max(1), size.1.max(1));
+        let turned = self.camera.is_some_and(|c| c.rotation_deg != camera.rotation_deg);
+        if turned {
+            self.board = None;
+            self.overview = None;
+            self.base = None;
+            self.pending = None;
+        }
         let normal = View { visible_layers: self.visible_layers, elements: self.visible_elements, ..camera.view(size, scene) };
         let still = self.camera == Some(*camera) && self.used == size;
         self.still_frames = if still { self.still_frames + 1 } else { 0 };
-        let exact = self.exact_due && (self.still_frames >= REST_FRAMES || (still && self.base.is_none()));
+        let exact = self.needs_exact_frame() && (self.still_frames >= REST_FRAMES || (still && self.base.is_none()));
         let mut new_targets = false;
         let shift = self.base.as_ref().filter(|_| !exact).and_then(|base| pan_shift(base, camera, size));
         let view = match (&self.base, shift) {
@@ -269,7 +276,7 @@ impl Renderer {
         let parts = (full_ms / budget_ms).ceil().max(1.0) as u32;
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let opening = self.board.is_none();
-        let split = continuing || (reuse.is_none() && parts > 1 && (preview || opening));
+        let split = continuing || (!turned && reuse.is_none() && parts > 1 && (preview || opening));
         let over = reuse.is_none() && full_ms > budget_ms;
         if (split || over) && !continuing && !still && preview {
             self.base = None;
@@ -280,7 +287,7 @@ impl Renderer {
             board.fresh = false;
         }
         let groups_limit = device.limits().max_compute_workgroups_per_dimension;
-        let [half_x, half_y] = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
+        let [half_x, half_y] = camera.world_half_span(size);
         let window = Extent { lo: [camera.center[0] - half_x, camera.center[1] - half_y], hi: [camera.center[0] + half_x, camera.center[1] + half_y] };
         let mostly_off_screen = |extent: Extent| {
             let seen = Extent { lo: [extent.lo[0].max(window.lo[0]), extent.lo[1].max(window.lo[1])], hi: [extent.hi[0].min(window.hi[0]), extent.hi[1].min(window.hi[1])] };
@@ -472,12 +479,13 @@ pub(super) fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> 
 }
 
 pub(super) fn pan_shift(base: &Base, camera: &Camera, size: (u32, u32)) -> Option<[i32; 2]> {
-    if base.camera.pixels_per_nm != camera.pixels_per_nm || base.view.size != [size.0 as f32, size.1 as f32] {
+    if base.camera.pixels_per_nm != camera.pixels_per_nm || base.camera.rotation_deg != camera.rotation_deg || base.view.size != [size.0 as f32, size.1 as f32] {
         return None;
     }
     let mut shift = [0; 2];
+    let moved = camera.turn().apply([base.camera.center[0] - camera.center[0], base.camera.center[1] - camera.center[1]]);
     for k in 0..2 {
-        let whole = ((base.camera.center[k] - camera.center[k]) * camera.pixels_per_nm).round();
+        let whole = (moved[k] * camera.pixels_per_nm).round();
         let anchor = f64::from(base.view.anchor[k]) + whole;
         if whole.abs() > PAN_REBASE_PX || f64::from(anchor as f32) != anchor {
             return None;

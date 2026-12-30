@@ -17,7 +17,11 @@ AI is optional. Designing, checking, and exporting a board need no AI, no accoun
 
 ## Turn AI on or off
 
-The first-run screen asks **Use AI in Kelvin?** with three choices: **Agent mode** (bots plan, draw, lay out and check boards with you, and Kelvin opens with them), **Only in the editor** (a chat beside your board) and **No AI**. With the first two it then asks how much electronics you know, so that bots choose their words and questions to suit you. **Preferences > Common > AI and agents** changes both. You can also switch AI off and on from the command palette:
+During a KiCad import, **Use AI in Kelvin?** offers three choices. **Agent mode** opens Kelvin with bots that plan, draw, lay out and check boards. **Only in the editor** keeps the board in front with chat beside it. **No AI** skips the agent setup.
+
+The first two choices show which agent configurations Kelvin can update. You can choose how much technical detail you want in replies. Review those choices before you finish the import.
+
+Use **Preferences > Common > AI and agents** to change either setting later. The command palette also has two shortcuts.
 
 - **Turn AI off** closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks **Remove Kelvin from your agents too?** and lists their configuration files. Choose **Remove** or **Keep them**.
 - **Turn AI on** restores them.
@@ -70,7 +74,7 @@ Open the agent menu on the left of the floating bar and choose **Chat sidebar**.
 
 Click **4 steps** (the number varies) to see what the agent did for a request. You can select and copy any text. When you scroll up, a round arrow button takes you back to the latest message.
 
-While an agent works, you can type the next request. The send button is a stop button until the run ends. A proposed edit appears at the bottom with **Reject** and **Accept**, and a click on its title shows the details.
+While an agent works, you can type the next request. The send button is a stop button until the run ends. When a proposal arrives, click its title to inspect the changes. The bar shows who proposed them, the review mode and the design revision.
 
 The button with the small bar at the top of the sidebar moves the chat back to the floating bar, with the same draft and conversation. Opening Checks does the same.
 
@@ -128,15 +132,15 @@ An API key held in an environment variable is not passed on by itself. Name it i
 
 ### Review, accept, reject and undo
 
-Use the mode button on the right of the bar to choose how edits apply:
+Choose how edits apply with the mode button on the bar.
 
-- **Review** ("Accept or reject each proposal before it applies."): Each proposal appears as a card above the bar titled with the agent's name, for example **Proposal from Claude**. The card shows how many items were added, changed, and removed, whether DRC found anything new near the change (**DRC near the change**), and each field change as old value and new value. Kelvin previews the change on the canvas before you accept it; click the eye button to hide the preview.
-  - To apply the proposal, click **Accept** or press `Ctrl+Enter`.
-  - To discard it, click **Reject** or press `Ctrl+Backspace`.
-  - To step through the edits inside a proposal, click the arrows on the card.
-  - To stop a running agent, click **Stop** in the bar or press `Ctrl+.`.
-  - To undo an accepted proposal, press `Ctrl+Z`. A proposal containing several edits undoes in one step.
-  - When an agent asks to run a non-edit action (for example, a plugin or an operation), the buttons read **Allow** and **Don't allow**; **Allow** runs the operation once. If you edited the design while a proposal was waiting so it no longer fits, you can only dismiss it.
+- **Review** keeps each edit pending until you accept it. Click the title for details. Use the eye button to compare the proposed change with the original. **Show change** brings the proposal into view.
+  - For an edit with no new local violations, click **Accept** or press `Ctrl+Enter` (`Command+Enter` on Mac).
+  - If the preview finds new violations, **Review issues** opens the findings beside the drawing. Click a finding to mark it on the board. Use Up and Down in the list, or Home and End to jump to the first and last findings. The preview checks the area near the change. Use **Checks** for a full board check.
+  - If the check could not run, **Review change** opens the reason. After review, use **Accept** in the panel or press the shortcut again to apply the edit. Esc closes the details and leaves the proposal waiting.
+  - Use **Reject** or `Ctrl+Backspace` to discard a proposal. **Stop** or `Ctrl+.` stops a running agent. If the design has changed, refresh the preview when offered or dismiss the proposal.
+  - Undo an accepted proposal with `Ctrl+Z`. A proposal containing several edits takes one Undo.
+  - For a request to run an operation, **Allow** runs it once. **Don't allow** declines it.
 - **Auto-apply** ("Apply edits immediately. Keep or undo the whole run at the end."): Edits apply as the agent works, and the run ends with **Keep** (`Ctrl+Shift+Enter`) or **Undo run** (`Ctrl+Shift+Backspace`). **Undo run** reverts every edit made during the run.
 - **Trusted** ("Apply edits and save inside the project without asking. Undo the run any time."): Choose it when you trust the session. Edits apply as in **Auto-apply**, and the agent can also save the project, render with a save, scaffold a plugin, and let a script write files, all inside the project, without a proposal for each step. Writes outside the project folder are refused as in every mode. Version control actions and project-file writes by an attached agent, and runs of Python plugins, still wait for you. The run keeps its **Undo run** button. The mode menu is unavailable while a proposal is waiting for you, while a run is in progress, with AI off, with no agent set up, or with no project open.
 

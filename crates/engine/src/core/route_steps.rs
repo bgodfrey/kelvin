@@ -15,7 +15,7 @@ use crate::router::part_dragger::Blocked;
 use crate::router::pns_kicad_iface::{DiffPairSize, SizeChoice};
 use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_via::ViaType;
-use crate::router::router_tool::{GhostEffort, LayerEvent, RoutePatience, RouterTool};
+use crate::router::router_tool::{GhostEffort, LayerEvent, RoutePatience, RoutePointer, RouterTool};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_route::{copper_layer, mode, net, point, refusal, size, RouterInputs, Warm};
@@ -329,6 +329,19 @@ pub struct RouteStep {
 
 const AT: ArgDef = ArgDef::new("at", ArgKind::Point, "The mouse position, [x, y] in nanometres.").required();
 
+const MOUSE: ArgDef = ArgDef::new("mouse", ArgKind::Point, "Pointer before grid alignment, in nanometres. When present, check for copper here and use at as the grid fallback.");
+const SNAP: ArgDef = ArgDef::new("snap", ArgKind::Bool, "Capture copper under the pointer.").default("true");
+
+fn pointer(args: &Args) -> Result<RoutePointer, CommandError> {
+    let grid = point(args, "at")?;
+    let mouse = if args.bool("snap") {
+        Some(if args.opt_point("mouse").is_some() { point(args, "mouse")? } else { grid })
+    } else {
+        None
+    };
+    Ok(RoutePointer { grid, mouse })
+}
+
 pub static ROUTE_STEPS: &[StepDef] = &[
     StepDef {
         name: "route.start",
@@ -338,7 +351,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
                       net, or route.finish or route.cancel ends it. Nothing changes on the board until the route ends; \
                       then the fixed part is one transaction. Sizes given here act as the custom track and via size.",
         args: &[
-            AT,
+            AT, MOUSE, SNAP,
             ArgDef::new("net", ArgKind::Text, "A net name such as GND: only an item of this net starts the route. Omit to accept an item of any net at `at`; the route takes its net."),
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
             ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
@@ -424,11 +437,11 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         name: "route.move",
         title: "Move the head",
         description: "Moves the end of the head to `at`, as a mouse motion does while routing. While footprints are dragged, their tracks follow and tracks in the way make room; with `push_parts` the footprints in the way move aside too. A place where that is impossible leaves the last possible one.",
-        args: &[AT, ArgDef::new("push_parts", ArgKind::Bool, "Push other footprints aside while footprints are dragged.").default("false")],
+        args: &[AT, MOUSE, SNAP, ArgDef::new("push_parts", ArgKind::Bool, "Push other footprints aside while footprints are dragged.").default("false")],
         kicad_actions: &[],
         run: |tool, board, args| {
             tool.push_parts(args.bool("push_parts"));
-            tool.move_to(point(args, "at")?);
+            tool.move_to(pointer(args)?);
             Ok(blocked_words(tool, board))
         },
     },
@@ -448,10 +461,10 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         title: "Fix the route",
         description: "Fixes the head up to `at`, as a click does while routing. On an item of the route's net, the route \
                       ends and is committed; elsewhere the route goes on from the fixed end, on the other layer after a via.",
-        args: &[AT],
+        args: &[AT, MOUSE, SNAP],
         kicad_actions: &[],
         run: |tool, _, args| {
-            tool.fix(point(args, "at")?);
+            tool.fix(pointer(args)?);
             Ok(None)
         },
     },
@@ -753,7 +766,7 @@ fn no_route_in_progress(tool: &mut RouterTool) -> Result<(), CommandError> {
 }
 
 fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
-    let at = point(args, "at")?;
+    let at = pointer(args)?;
     let layer = copper_layer(board, args.text("layer"))?;
     let net = net(board, args.opt_text("net"))?;
     let (width, via_diameter, via_drill) = (size(args, "width")?, size(args, "via_diameter")?, size(args, "via_drill")?);

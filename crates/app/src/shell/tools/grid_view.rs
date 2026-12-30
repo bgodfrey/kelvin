@@ -7,9 +7,10 @@ use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_set
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
-use rune::{El, LineCap, Shape, canvas, memo};
+use kelvin_render::Turn;
+use rune::{El, LineCap, Shape, canvas, el, memo};
 
-use super::{editor_of, screen_on};
+use super::editor_of;
 use crate::shell::grid_slot;
 use crate::dialogs::save_app_settings;
 use crate::shell::{GERBER, State, View};
@@ -119,47 +120,61 @@ pub fn view_of(s: &State, view: View) -> Option<El> {
     if grid_nm <= 0 {
         return None;
     }
-    let (o, ux, uy) = (screen_on(canvas, V2::ZERO), screen_on(canvas, V2::new(1_000_000, 0)), screen_on(canvas, V2::new(0, 1_000_000)));
-    let (per_x, per_y) = (f64::from(ux[0] - o[0]) / 1e6, f64::from(uy[1] - o[1]) / 1e6);
-    let lattice = Lattice { viewport, o, per: (per_x, per_y), size: grid_nm as f64 / nm_per_iu, origin: (f64::from(origin.x), f64::from(origin.y)) };
+    let lattice = Lattice {
+        viewport, o: canvas.unmirrored_at([0.0; 2]), per: canvas.points_per_nm, turn: canvas.turn(),
+        size: grid_nm as f64 / nm_per_iu, origin: (f64::from(origin.x), f64::from(origin.y)),
+    };
     paint(settings, &lattice, s.theme.c.ink.alpha(0.28))
 }
 
 pub struct Lattice {
     pub viewport: [f64; 2],
-    pub o: [f32; 2],
-    pub per: (f64, f64),
+    pub o: [f64; 2],
+    pub per: f64,
+    pub turn: Turn,
     pub size: f64,
     pub origin: (f64, f64),
 }
 
 pub fn paint(settings: &GridSettings, lattice: &Lattice, color: rune::Color) -> Option<El> {
-    let Lattice { viewport, o, per: (per_x, per_y), size, origin: (ox, oy) } = *lattice;
-    if per_x == 0.0 || per_y == 0.0 {
+    let Lattice { viewport, o, per, turn, size, origin: (ox, oy) } = *lattice;
+    if per <= 0.0 {
         return None;
     }
     let mut step = size.max(100.0);
     let threshold = settings.min_spacing * if settings.style == STYLE_CROSSES { 2.0 } else { 1.0 };
-    while step * per_x.abs().min(per_y.abs()) <= threshold {
+    while step * per <= threshold {
         step *= TICK as f64;
     }
-    let index = |screen_start: f64, screen_end: f64, origin_screen: f32, per: f64, world_origin: f64| {
-        let a = ((screen_start - f64::from(origin_screen)) / per - world_origin) / step;
-        let b = ((screen_end - f64::from(origin_screen)) / per - world_origin) / step;
-        (a.min(b).floor() as i64 - 1, a.max(b).ceil() as i64 + 1)
+    let [width, height] = viewport;
+    let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]].map(|[x, y]| {
+        let [x, y] = turn.undo([x - o[0], y - o[1]]);
+        [(x / per - ox) / step, (y / per - oy) / step]
+    });
+    let range = |axis: usize| {
+        let (least, most) = corners.into_iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), at| (least.min(at[axis]), most.max(at[axis])));
+        (least.floor() as i64 - 1, most.ceil() as i64 + 1)
     };
-    let (i0, i1) = index(0.0, f64::from(viewport[0]), o[0], per_x, ox);
-    let (j0, j1) = index(0.0, f64::from(viewport[1]), o[1], per_y, oy);
-    if (i1 - i0 + 1) * (j1 - j0 + 1) > MAX_MARKS {
+    let ((i0, i1), (j0, j1)) = (range(0), range(1));
+    let turned = turn != Turn::NONE;
+    if (i1 - i0 + 1) * (j1 - j0 + 1) > if turned { 2 * MAX_MARKS } else { MAX_MARKS } {
         return None;
     }
-    let at = |i: i64, j: i64| [o[0] + ((i as f64 * step + ox) * per_x) as f32, o[1] + ((j as f64 * step + oy) * per_y) as f32];
+    let at = |i: i64, j: i64| {
+        let [x, y] = turn.apply([(i as f64 * step + ox) * per, (j as f64 * step + oy) * per]);
+        [(o[0] + x) as f32, (o[1] + y) as f32]
+    };
     let width = settings.line_width.max(1.0) as f32;
-    let version = ([step, ox, oy, per_x, per_y].map(f64::to_bits), [o[0], o[1], width, color.r, color.g, color.b, color.a].map(f32::to_bits), [i0, i1, j0, j1], settings.style);
-    Some(memo("grid", version, || marks(settings.style, at, (i0, i1), (j0, j1), width, color)))
+    let version = ([step, ox, oy, per, turn.cos, turn.sin, viewport[0], viewport[1], o[0], o[1]].map(f64::to_bits), [width, color.r, color.g, color.b, color.a].map(f32::to_bits), [i0, i1, j0, j1], settings.style);
+    Some(memo("grid", version, || {
+        let grid = marks(settings.style, at, lattice, (i0, i1), (j0, j1), width, color);
+        if turned { el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).clip_rounded(0.0).inert().child(grid) } else { grid }
+    }))
 }
 
-fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], (i0, i1): (i64, i64), (j0, j1): (i64, i64), width: f32, color: rune::Color) -> El {
+fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], lattice: &Lattice, (i0, i1): (i64, i64), (j0, j1): (i64, i64), width: f32, color: rune::Color) -> El {
+    let room = (lattice.turn != Turn::NONE).then(|| lattice.viewport.map(|side| side as f32));
+    let seen = |[x, y]: [f32; 2]| room.is_none_or(|[width, height]| x > -8.0 && y > -8.0 && x < width + 8.0 && y < height + 8.0);
     let heavy = |on: bool| if on { width * 2.0 } else { width };
     let mut shape = Shape::new();
     match style {
@@ -175,9 +190,12 @@ fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], (i0, i1): (i64, i64), (j
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     let [px, py] = at(i, j);
+                    if !seen([px, py]) {
+                        continue;
+                    }
                     let w = heavy(i % TICK == 0 && j % TICK == 0);
-                    let arm = 2.0 * w;
-                    shape = shape.line([px - arm, py], [px + arm, py], w, LineCap::Butt, color).line([px, py - arm], [px, py + arm], w, LineCap::Butt, color);
+                    let [x, y] = lattice.turn.apply([f64::from(2.0 * w), 0.0]).map(|v| v as f32);
+                    shape = shape.line([px - x, py - y], [px + x, py + y], w, LineCap::Butt, color).line([px + y, py - x], [px - y, py + x], w, LineCap::Butt, color);
                 }
             }
         }
@@ -185,10 +203,13 @@ fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], (i0, i1): (i64, i64), (j
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     let p = at(i, j);
+                    if !seen(p) {
+                        continue;
+                    }
                     shape = shape.line(p, [p[0] + 0.01, p[1]], heavy(i % TICK == 0 && j % TICK == 0), LineCap::Round, color);
                 }
             }
         }
     }
-    canvas(shape).key("grid").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }

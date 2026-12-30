@@ -9,7 +9,7 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::report::Violation;
-use crate::pcb::layer::PcbLayerId;
+use crate::pcb::layer::{LayerType, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 
 use super::super::CommandError;
@@ -505,7 +505,7 @@ pub(super) fn plan(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, g
 fn layers_of(board: &Board, signals: &[Signal]) -> Vec<PcbLayerId> {
     let own: BTreeSet<i32> = signals.iter().flat_map(|signal| signal.nets.iter().chain(&signal.partners)).copied().collect();
     let used: BTreeSet<PcbLayerId> = board.tracks.iter().filter_map(|item| match item {
-        BoardTrack::Track(track) if compatible() && own.contains(&track.net) => Some(track.layer),
+        BoardTrack::Track(track) if compatible() && own.contains(&track.net) && board.layer_type(track.layer) != LayerType::Power => Some(track.layer),
         _ => None,
     }).collect();
     let signal = signal_stack(board);

@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`981387581` (0.2.6 and later, merged 26 December 2026). Rust 1.99.1.
+`0f5d8aa98` (0.3.2 and later, merged 30 December 2026). Rust 1.99.1.
 
 With the switch on Kelvin sends no usage data (`usage.rs`, `counts`), whatever its settings say: not the counts that upstream shares by
 default, and not the daily count that has no setting. The windows inside Backplane also skip Kelvin's own start-up notices and update check.

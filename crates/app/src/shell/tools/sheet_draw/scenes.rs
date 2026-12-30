@@ -1,5 +1,22 @@
 use super::*;
 
+impl Draw {
+    pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
+        let mut draw = Draw { cursor: Some((cursor, anchored)), mode, ..Draw::new(kind) };
+        if kind.corners().is_some() {
+            draw.corners = points.to_vec();
+        } else if let Some(&first) = points.first() {
+            draw.click(first);
+            for &point in &points[1..] {
+                draw.follow(point);
+                draw.click(point);
+            }
+            draw.follow(cursor);
+        }
+        draw
+    }
+}
+
 pub fn scene_unfold(s: &mut State, chain: bool, label: &str) {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;

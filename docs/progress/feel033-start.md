@@ -1,0 +1,31 @@
+# Opening a design and importing settings
+
+## What changed
+
+When a project, board or schematic launches Kelvin, the primary button names it and Enter continues to it. A new profile without a file offers Open and New. A file opened from the system takes precedence over recent boards and demo previews. The welcome panel uses the live window size even when no canvas is present.
+
+The KiCad import has switches in the list itself. The last step shows selected settings, AI mode and agent connections when a file is already open. In Preferences, both ways into setup have Cancel. Reimport applies settings to the current project. It no longer asks the user to pick a board that the importer would ignore. Escape goes back or returns to the editor. Holding Enter cannot advance through the steps.
+
+The setup worker prepares files, key bindings and navigation settings while the primary button shows progress. The choice of AI mode and reply detail uses one update to the Kelvin preferences. A failed retry keeps the errors available. A failed import does not replace a user's KiCad settings.
+
+## What I ran
+
+Evidence is under `~/Honey/kelvin/output/feel-033/implementation`. Each native Linux run used a private Ubuntu home, an isolated X11 server, an offline process and a fresh copy of the pic_programmer demo. The Windows images are headless Rune scenes on D3D12.
+
+- In `pc-intro2/first-run-1-l960.png`, disclosure text ended 223 points below the footer. **No AI** ended 52 points below the footer on the next step. `pc-intro5` passed 48 of 48 renders and the setup checker. It checked 155 named controls, three mode selections, six import notices and 48 switch states. The checks reported zero failures or layout warnings. I inspected `first-run-1-l960.png`, `first-run-2-d960.png`, `first-run-unreadable-l960.png` and `first-run-none-l960.png` again in `pc-audit0`. Grade A for the actions at 960 × 640.
+- The first project used to disappear behind another project picker in `linux-reopen-base1/first.png`. In `linux-fit-board`, I inspected `project.png`, `t80.png`, `t3100.png`, `focus.png` and `reopen.png`. Enter continued to that board and the next captured frame at 80 ms showed the working state. Search for C1, quit, reopen kept the saved camera. A first-run tour prompt takes a row on the first open. Grade B for the initial load.
+- In `linux-fit-import`, I inspected `look.png`, `off.png`, `last.png`, `t100.png`, `settled.png` and `reopen.png`. The keys were Enter, Down, Down, Enter, Enter. The profile recorded AI off, the KiCad keymap and three shortcuts. The destination hotkeys matched the source byte for byte and all four KiCad source files retained their hashes. Initial fit now uses the editor area instead of the preview pane. The pass also exposed a standard-library label in the summary with no corresponding imported table. The summary now uses the same availability check as the switches.
+- In `linux-fresh-trace` the first Enter blocked the main thread for 2,188 ms. The same trace on `linux-fit-board` showed 18 setup sync calls on a worker. The Enter handler took 35 ms on this run. The earlier import held the key handler for 799 ms in `linux-import0`. `linux-fit-import` showed the progress state at the 100 ms sample. These are individual debug runs with variable disk load. Init, poll and window updates still have stalls.
+- I compared `linux-clean-solo/session.png` to `linux-fit-solo/welcome.png`, `size1440.png`, `size920.png`, `size960.png` and `linux-welcome-size/size920.png`. The first resize pass still logged a zero-height scroll area. Giving the panel an explicit height removed that warning and kept the heading and footer visible. The application minimum is 960 × 640. Grade A for resize.
+- With J1 on the schematic at 124%, I opened setup from command search. `linux-import-cancel0/after.png` showed a board after Escape. `linux-show-empty0/after.png` and `linux-show-kicad0/after.png` still showed setup. `linux-fit-esc`, `linux-show-empty1b`, `linux-show-kicad1` and `linux-import-again` now show the same schematic before, after and on reopen. I inspected the review, after and reopen states, including `linux-import-again/review2.png`. Applying the import changed the keymap and kept the sheet, center, zoom and telemetry opt-out. Grade A for return to work.
+- Five runs, `linux-fit-board`, `linux-fit-import`, `linux-show-empty1b`, `linux-show-kicad1` and `linux-import-again`, each matched the hashes of seven source files and kept the complete saved views equal across restart. The 68 selected Windows tests passed with three interactive tests ignored.
+
+## Limits
+
+Two Linux launches produced a black virtual desktop despite the app logging a first frame. See `linux-import1` and `linux-show-empty1/no-window.png`. The same launch succeeded on retry. Whether the window manager or the app lost the window is unresolved. The fixtures use private configurations. No external agent account was contacted. The desktop file picker, macOS and Windows process restart still need separate proof.
+
+## Fewer writes while starting
+
+Windows passed 78 focused tests with 3 ignored (`logs/pc-setup-batch.log`). I replayed the two Linux setup traces against the same disposable projects. `verify_prefs.py` checks the first 5.95 seconds after confirmation, with the process and worker separated by thread ID. Four writes for appearance, shortcuts and related choices became one. Worker fsync calls fell from 18 to 12 on a fresh profile and 34 to 28 on import. The UI thread made two calls for the tour on a fresh profile and none for import in both versions. This measures writes, not elapsed launch time.
+
+I inspected `linux-pref-clean1/{project,t80,t3100,t5800,focus,reopen}.png`, `linux-pref-import1/{look,last,t100,settled,reopen,off}.png`, `linux-pref-again1/{sheet,review,review2,after,exit,reopen}.png` and `linux-pref-solo1/{welcome,size1440,size920,size1100}.png`. The setup text and primary action fit. Enter continued to the original file. After restart, settings included the chosen preset, all three navigation preferences, the theme and the saved views. The import kept all four KiCad input files and copied the three custom bindings byte for byte. Importing from J1 preserved the same sheet and camera after restart. All four runs kept all seven project hashes.

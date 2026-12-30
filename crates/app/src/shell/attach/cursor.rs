@@ -205,8 +205,10 @@ pub(in crate::shell) fn overlay(s: &State) -> Vec<El> {
         let to = |at: V2| if board { to_screen(s, at) } else { screen(s, at) };
         let color = marks::agent_mark(COLORS[session as usize % COLORS.len()]);
         let boxes: Vec<[f32; 4]> = s.areas_of(cursor).into_iter().map(|(lo, hi)| {
-            let (a, b) = (to(lo), to(hi));
-            [a[0].min(b[0]) - PAD, a[1].min(b[1]) - PAD, a[0].max(b[0]) + PAD, a[1].max(b[1]) + PAD]
+            let corners = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].map(to);
+            let least = corners.into_iter().fold([f32::INFINITY; 2], |a, b| [a[0].min(b[0]), a[1].min(b[1])]);
+            let most = corners.into_iter().fold([f32::NEG_INFINITY; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+            [least[0] - PAD, least[1] - PAD, most[0] + PAD, most[1] + PAD]
         }).collect();
         let Some(&[_, _, right, bottom]) = boxes.first() else { continue };
         if cursor.lit {

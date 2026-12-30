@@ -294,6 +294,10 @@ pub(super) fn field_route(worlds: &mut Worlds, board: &Board, connection: &Conne
     result
 }
 
+fn is_paired(worlds: &Worlds, net: i32) -> bool {
+    worlds.rules.is_some_and(|rules| rules.borrow().net(net).is_some_and(|net| net.partner.is_some()))
+}
+
 fn thin_ends_first(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
     stats.thin_ends = crate::backplane::compatible();
     stats.thinned = false;
@@ -312,7 +316,7 @@ fn field_attempt(worlds: &mut Worlds, board: &Board, connection: &Connection, la
     let shared: Vec<PcbLayerId> = layers.source.iter().copied().filter(|layer| layers.target.contains(layer) && !every.contains(layer)).collect();
     every.extend(shared);
     every.sort_by_key(|layer| layer.0);
-    if every != quiet && !layers.source.iter().any(|layer| quiet.contains(layer)) {
+    if every != quiet && (plan.follows_directions(is_paired(worlds, connection.net)) || !layers.source.iter().any(|layer| quiet.contains(layer))) {
         return route_on(worlds, board, connection, layers, every, plan, stats, None);
     }
     let first = route_on(worlds, board, connection, layers, quiet.clone(), plan, stats, None);
@@ -594,6 +598,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
         field::Fit { width, diameter, drill, via: (diameter, drill) }
     };
     let banning = rules.filter(|rules| rules.borrow().has_disallows());
+    let paired = is_paired(worlds, connection.net);
     let allows = |layer: Option<PcbLayerId>, at: V2| {
         (!bridge || layer != Some(first) || apart(connection.from, at).min(apart(connection.to, at)) <= tile_reach)
             && banning.is_none_or(|rules| layer.map_or_else(|| rules.borrow_mut().allows_via(connection.net, at), |layer| rules.borrow_mut().allows_track(connection.net, layer, at)))
@@ -607,7 +612,7 @@ fn route_on(worlds: &mut Worlds, board: &Board, connection: &Connection, layers:
             board.tracks.iter().filter(move |track| !gone.contains(&track.uuid())).chain(worlds.kept.iter().filter_map(written))
         })
     });
-    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, plane:plan.map.penalty(plan,connection.net,stats.rung == 2 && intent.is_some_and(|i| i.inferred_role()),layers.avoid_pour.map(|net| (first, net))), job, no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end, own: own.as_ref().map(|own| own.probe(&own_free)), area: (sized.is_some() || ends.is_some()).then_some(&area), allows: (bridge || banning.is_some()).then_some(&allows), bias: layers.bias.as_ref(), guard: guard.as_ref() };
+    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, directions: (!paired).then_some(&plan.directions), plane:plan.map.penalty(plan,connection.net,stats.rung == 2 && intent.is_some_and(|i| i.inferred_role()),layers.avoid_pour.map(|net| (first, net))), job, no_via: &no_via, partner: None, net: net_handle(connection.net), from: connection.from, to: connection.to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width, diameter, drill, vias: layers.vias, via_cost: plan.via_cost, at_end: &at_end, own: own.as_ref().map(|own| own.probe(&own_free)), area: (sized.is_some() || ends.is_some()).then_some(&area), allows: (bridge || banning.is_some()).then_some(&allows), bias: layers.bias.as_ref(), guard: guard.as_ref() };
     stats.searched += 1;
     stats.neck = None;
     stats.narrowing = None;
@@ -920,7 +925,7 @@ pub(super) fn field_leg(worlds: &mut Worlds, board: &Board, plan: &Plan, leg: &s
             None => rules.allows_via(net, at),
         })
     });
-    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, plane:plan.map.penalty(plan,p.net,false,None), job: worlds.job, no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.via_cost, at_end: &|_| true, own: None, area: sized.is_some().then_some(&area), allows: banning.is_some().then_some(&allows), bias: None, guard: None };
+    let request = field::Request { retry_max: plan.retry_max, keepouts:plan.dfm.then_some(&plan.keepouts), experiment: plan.experiment, directions: None, plane:plan.map.penalty(plan,p.net,false,None), job: worlds.job, no_via: &no_via, net: net_handle(p.net), partner: Some(net_handle(n.net)), from, to, source: layers.source.clone(), target: layers.target.clone(), layers: route_layers, width: 2 * width + gap, diameter: pair_via, drill: via + via_gap + drill, vias: plan.vias, via_cost: plan.pair_via_cost, at_end: &|_| true, own: None, area: sized.is_some().then_some(&area), allows: banning.is_some().then_some(&allows), bias: None, guard: None };
     stats.searched += 1;
     let found = match field::search(&mut worlds.tool, &request, false, &[], &mut stats.tiles) {
         Ok(found) => found,

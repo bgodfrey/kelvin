@@ -56,11 +56,12 @@ impl Repo {
         if rev.starts_with('-') {
             return Err(VcsError::Git { command: "log".to_string(), code: None, message: "a revision does not start with a hyphen".to_string() });
         }
-        if rev == "HEAD" && self.git().head_is_unborn() {
-            return Ok(Vec::new());
-        }
         let limit = format!("--max-count={limit}");
-        let output = self.git().run(&["log", &limit, "--format=%H%x1f%an%x1f%at%x1f%B%x1e", rev, "--"])?;
+        let output = match self.git().run(&["log", &limit, "--format=%H%x1f%an%x1f%at%x1f%B%x1e", rev, "--"]) {
+            Ok(output) => output,
+            Err(_) if rev == "HEAD" && self.git().head_is_unborn() => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
         Ok(output
             .split('\x1e')
             .map(|record| record.trim_start_matches('\n'))
@@ -103,9 +104,6 @@ impl Repo {
     }
 
     pub fn project_dirs(&self) -> Vec<String> {
-        if self.git().head_is_unborn() {
-            return Vec::new();
-        }
         let Some(list) = self.git().try_run(&["ls-tree", "-r", "--name-only", "-z", "HEAD"]) else { return Vec::new() };
         let mut projects: Vec<String> = list
             .split('\0')

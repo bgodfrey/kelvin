@@ -52,6 +52,7 @@ pub fn status(s: &State) -> Option<String> {
             return Some(format!("{} \u{b7} wires follow; {again} again leaves them behind", s.action_name(Action::Move)));
         }
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,
+        Some(Active::Move(m)) if m.leaves_tracks() => return Some(format!("{} \u{b7} {}", s.action_name(Action::Move), edit::stay_words(s))),
         Some(Active::Move(_)) => Action::Move,
         Some(Active::Route(r)) if r.dragging() && r.free_angle() => Action::DragTrackFree,
         Some(Active::Route(r)) if r.dragging() => Action::DragTrack45,

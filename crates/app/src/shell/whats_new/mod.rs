@@ -24,7 +24,7 @@ pub(super) const BODY: &str = "whats-new-body";
 const SECTION: &str = "whats_new";
 const SEEN: &str = "seen";
 
-const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml"), include_str!("../../../../../docs/release/whats-new/0.2.4.toml"), include_str!("../../../../../docs/release/whats-new/0.2.5.toml"), include_str!("../../../../../docs/release/whats-new/0.2.6.toml"), include_str!("../../../../../docs/release/whats-new/0.2.7.toml"), include_str!("../../../../../docs/release/whats-new/0.2.8.toml"), include_str!("../../../../../docs/release/whats-new/0.2.9.toml"), include_str!("../../../../../docs/release/whats-new/0.3.0.toml"), include_str!("../../../../../docs/release/whats-new/0.3.1.toml")];
+const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml"), include_str!("../../../../../docs/release/whats-new/0.2.4.toml"), include_str!("../../../../../docs/release/whats-new/0.2.5.toml"), include_str!("../../../../../docs/release/whats-new/0.2.6.toml"), include_str!("../../../../../docs/release/whats-new/0.2.7.toml"), include_str!("../../../../../docs/release/whats-new/0.2.8.toml"), include_str!("../../../../../docs/release/whats-new/0.2.9.toml"), include_str!("../../../../../docs/release/whats-new/0.3.0.toml"), include_str!("../../../../../docs/release/whats-new/0.3.1.toml"), include_str!("../../../../../docs/release/whats-new/0.3.2.toml")];
 
 #[derive(Debug, Deserialize)]
 pub struct Item {

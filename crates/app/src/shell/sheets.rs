@@ -326,6 +326,7 @@ impl Sheets {
     }
 
     pub fn drag_patch(&mut self, scene: &mut Scene, paint: DragPaint, frame: &DragFrame) -> SheetPatch {
+        self.layers.mark_selection(scene, []);
         let gone = |id: &Kiid| paint.wanted.contains(id) || frame.removed.contains(id);
         let mut looks: HashMap<Kiid, Emphasis> = HashMap::new();
         let mut hidden = Vec::new();
@@ -380,7 +381,7 @@ impl Sheets {
         self.subs.iter().map(|sub| sub.id).filter(|id| selected.contains(id)).collect()
     }
 
-    pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>, brightened: &[Kiid]) {
+    pub fn emphasize(&mut self, scene: &mut Scene, selected: &HashSet<Kiid>, brightened: &[Kiid]) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid)) || self.subs.iter().any(|sub| selected.contains(&sub.id));
         scene.dim_normal = any;
         let carried: HashSet<Kiid> = selected.iter().filter(|&&id| self.groups.is_group(id)).flat_map(|&id| self.groups.descendants(id)).collect();
@@ -403,6 +404,9 @@ impl Sheets {
                 scene.set_emphasis(h, Emphasis::Highlight);
             }
         }
+        let items = self.items.iter().filter(|item| selected.contains(&item.uuid) && !self.groups.is_group(item.uuid)).map(|item| item.handles.as_slice());
+        let subs = self.subs.iter().filter(|sub| selected.contains(&sub.id)).map(|sub| sub.handles.as_slice());
+        self.layers.mark_selection(scene, items.chain(subs));
     }
 
     pub fn go(&mut self, index: usize) -> bool {

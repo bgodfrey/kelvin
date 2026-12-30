@@ -146,11 +146,11 @@ pub fn grid_overlay(s: &State) -> Option<El> {
     if !settings.show || viewport[0] <= 0.0 {
         return None;
     }
-    let [ox, oy] = screen(s, V2::ZERO);
     let lattice = crate::shell::tools::grid_view::Lattice {
         viewport,
-        o: [ox as f32, oy as f32],
-        per: (canvas.points_per_nm, canvas.points_per_nm),
+        o: screen(s, V2::ZERO),
+        per: canvas.points_per_nm,
+        turn: kelvin_render::Turn::NONE,
         size: f64::from(grid(s)),
         origin: (0.0, 0.0),
     };

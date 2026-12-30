@@ -136,12 +136,13 @@ impl Survey<'_> {
         let codes: Vec<i32> = starts.keys().copied().collect();
         let allowed: Vec<u32> = codes.iter().map(|&code| lattice.layers.iter().enumerate().filter(|&(_, &layer)| plan.allows(code, layer)).fold(0, |mask, (index, _)| mask | 1 << index)).collect();
         let returns: Vec<bool> = codes.iter().map(|&code| planes::returns(plan, code)).collect();
+        let paired: Vec<bool> = codes.iter().map(|&code| spec.borrow().net(code).is_some_and(|net| net.partner.is_some())).collect();
         let nets = crew.each(codes.len(), |tool, at| {
             let code = codes[at];
             let style = styles.of[&code];
-            let stubs = surveyor.stubs(tool, code, &styles.all[style], &walls[style]);
             let allowed = allowed[at];
-            Net { returns: returns[at], ..Net::unset(code, style, allowed, poured.contains(&code), stubs) }
+            let stubs = surveyor.stubs(tool, (code, allowed), &styles.all[style], &walls[style]);
+            Net { returns: returns[at], ..Net::unset(code, style, allowed, paired[at], poured.contains(&code), stubs) }
         });
         let via_costs = [recipe.first_via_length, recipe.via_length].map(|length| (length / lattice.pitch) as u32 * search::STEP);
         let room = [|style: &Style| style.width[0], |style: &Style| style.via.0].map(|size| styles.all.iter().map(size).max().unwrap_or(0) / 2);
@@ -179,6 +180,8 @@ impl Survey<'_> {
                 net.mate = Some(Mate { index, reach });
             }
         }
+        mesh.via_scales = [false, true].map(|paired| plan.via_cost_and_usual(paired));
+        mesh.tolls = lattice.layers.iter().map(|&layer| plan.directions.tolls(layer, search::STEP)).collect();
         mesh
     }
 

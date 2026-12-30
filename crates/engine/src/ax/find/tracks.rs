@@ -1,4 +1,4 @@
-use crate::ax::geometry::arc_points;
+use crate::ax::geometry::TrackReach;
 use crate::pcb::drc::describe::track_length;
 
 use super::*;
@@ -13,8 +13,7 @@ fn attached(board: &Board, glob: &Glob) -> HashMap<i32, Vec<Box2I>> {
     pads
 }
 
-pub(super) fn tracks(board: &Board, filter: &Filter, kind: Kind, items: &[BoardTrack], mut include: impl FnMut() -> bool) -> Vec<Candidate> {
-    let targets = track_targets::index(filter);
+pub(super) fn tracks(board: &Board, filter: &Filter, targets: Option<&track_targets::Targets<'_>>, kind: Kind, items: &[BoardTrack], mut include: impl FnMut() -> bool) -> Vec<Candidate> {
     let ends = filter.reference.as_ref().map(|glob| attached(board, glob));
     let on_pad = |net: i32, points: &[V2]| ends.as_ref().is_none_or(|ends| ends.get(&net).is_some_and(|boxes| boxes.iter().any(|bbox| points.iter().any(|&p| bbox.contains(p)))));
     items
@@ -22,22 +21,38 @@ pub(super) fn tracks(board: &Board, filter: &Filter, kind: Kind, items: &[BoardT
         .filter(|track| matches!((kind, track), (Kind::Track, BoardTrack::Track(_)) | (Kind::Via, BoardTrack::Via(_))))
         .filter(|track| filter.net.as_ref().is_none_or(|glob| net_matches(glob, board.net_name(net_of(track)))))
         .filter_map(|track| {
-            let bbox = track_bbox(board, track);
             match track {
                 BoardTrack::Track(segment) => {
-                    if filter.layer.is_some_and(|layer| segment.layer != layer) || !on_pad(segment.net, &[segment.start, segment.end]) || !filter.keeps_area(|area| track_box_distance(segment, area)) {
+                    if filter.layer.is_some_and(|layer| segment.layer != layer)
+                        || filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(segment.uuid, None, Some(segment.net)))
+                        || !on_pad(segment.net, &[segment.start, segment.end])
+                    {
                         return None;
                     }
-                    let measure = |target: &Box2I| track_box_distance(segment, target);
-                    let distance = match &targets {
-                        Some(index) => {
-                            let arc = segment.mid.map(|mid| arc_points(segment.start, mid, segment.end));
-                            let ends = [segment.start, segment.end];
-                            index.keep(filter, &bbox, arc.as_deref().unwrap_or(&ends), segment.width, measure)
+                    let distance = if filter.area.is_none() && targets.is_none() {
+                        if !include() {
+                            return None;
                         }
-                        None => filter.keep(&bbox, measure),
-                    }?;
-                    if filter.near.is_none() && !include() { return None; }
+                        None
+                    } else {
+                        if let Some(area) = filter.area
+                            && !area.intersects(&track_bbox(board, track))
+                        {
+                            return None;
+                        }
+                        let reach = TrackReach::new(segment);
+                        if !filter.keeps_area(|area| reach.distance(segment.width, area)) {
+                            return None;
+                        }
+                        let found = match targets {
+                            Some(targets) => Some(targets.distance_within(&reach.bounds(), i64::from(segment.width / 2), targets.radius(), |target| reach.distance(segment.width, target))?),
+                            None => None,
+                        };
+                        if filter.near.is_none() && !include() {
+                            return None;
+                        }
+                        found
+                    };
                     let mid = |pick: fn(V2) -> i32| segment.mid.map_or(Cell::Empty, |mid| Cell::Number(mm(pick(mid).into())));
                     let row = vec![
                         ("id", Cell::Text(segment.uuid.to_string())),
@@ -56,16 +71,36 @@ pub(super) fn tracks(board: &Board, filter: &Filter, kind: Kind, items: &[BoardT
                     Some(Candidate { distance, uuid: segment.uuid, part: None, net: Some(segment.net), row })
                 }
                 BoardTrack::Via(via) => {
-                    if filter.layer.is_some_and(|layer| !via.is_on_layer(layer, board)) || !on_pad(via.net, &[via.pos]) {
+                    if filter.layer.is_some_and(|layer| !via.is_on_layer(layer, board))
+                        || filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(via.uuid, None, Some(via.net)))
+                        || !on_pad(via.net, &[via.pos])
+                    {
                         return None;
                     }
                     let size = via.width(F_CU);
-                    let measure = |target: &Box2I| (point_box_distance(via.pos, target) - i64::from(size / 2)).max(0);
-                    let distance = match &targets {
-                        Some(index) => index.keep(filter, &bbox, &[via.pos], size, measure),
-                        None => filter.keep(&bbox, measure),
-                    }?;
-                    if filter.near.is_none() && !include() { return None; }
+                    let distance = if filter.area.is_none() && targets.is_none() {
+                        if !include() {
+                            return None;
+                        }
+                        None
+                    } else {
+                        if let Some(area) = filter.area
+                            && !area.intersects(&track_bbox(board, track))
+                        {
+                            return None;
+                        }
+                        let found = match targets {
+                            Some(targets) => {
+                                let point = Box2I::by_corners(via.pos, via.pos);
+                                Some(targets.distance_within(&point, i64::from(size.max(0) / 2), targets.radius(), |target| (point_box_distance(via.pos, target) - i64::from(size / 2)).max(0))?)
+                            }
+                            None => None,
+                        };
+                        if filter.near.is_none() && !include() {
+                            return None;
+                        }
+                        found
+                    };
                     let layers = crate::pcb::layer::Lset::all_cu().cu_stack().into_iter().filter(|&layer| via.is_on_layer(layer, board));
                     let row = vec![
                         ("id", Cell::Text(via.uuid.to_string())),

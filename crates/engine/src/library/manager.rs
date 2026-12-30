@@ -402,11 +402,14 @@ impl LibraryManager {
         found.into_iter().map(|slot| slot.into_inner().expect("every row is listed")).collect()
     }
 
-    pub fn adopt(&self, loaded: LibraryManager) {
-        take_new(&self.symbols, loaded.symbols);
-        take_new(&self.footprints, loaded.footprints);
-        take_new(&self.symbol_index, loaded.symbol_index);
-        take_new(&self.footprint_index, loaded.footprint_index);
+    pub fn adopt(&self, loaded: LibraryManager) -> bool {
+        if self.tables != loaded.tables {
+            return false;
+        }
+        take_new(&self.symbols, loaded.symbols)
+            | take_new(&self.footprints, loaded.footprints)
+            | take_new(&self.symbol_index, loaded.symbol_index)
+            | take_new(&self.footprint_index, loaded.footprint_index)
     }
 
     pub fn symbol(&self, lib_id: &str) -> Result<LibSymbol, LibraryError> {
@@ -442,11 +445,21 @@ fn holds<T>(cache: &Cache<T>, nickname: &str) -> bool {
     cache.lock().expect("a library load does not panic").contains_key(nickname)
 }
 
-fn take_new<T>(kept: &Cache<T>, loaded: Cache<T>) {
+fn take_new<T>(kept: &Cache<T>, loaded: Cache<T>) -> bool {
     let mut kept = kept.lock().expect("a library load does not panic");
+    let mut changed = false;
     for (nickname, library) in loaded.into_inner().expect("a library load does not panic") {
-        kept.entry(nickname).or_insert(library);
+        if let Some(previous) = kept.get(&nickname) {
+            if previous.checked >= library.checked {
+                continue;
+            }
+            changed |= previous.stamp != library.stamp || previous.result.is_ok() != library.result.is_ok();
+        } else {
+            changed = true;
+        }
+        kept.insert(nickname, library);
     }
+    changed
 }
 
 fn cached<T>(

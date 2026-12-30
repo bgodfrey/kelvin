@@ -128,9 +128,9 @@ pub(crate) fn copy_writable(from: &Path, to: &Path) {
     }
 }
 
-pub(crate) fn demo_copies() -> PathBuf {
+pub(crate) fn scene_dir(name: &str) -> PathBuf {
     remove_at_exit();
-    copies_of_this_process().join("demo-copies")
+    copies_of_this_process().join(name)
 }
 
 fn copies_of_this_process() -> PathBuf {

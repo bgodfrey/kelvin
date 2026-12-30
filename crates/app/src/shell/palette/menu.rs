@@ -24,6 +24,7 @@ mod footprint; pub(crate) mod text_menu;
 mod view_menus; mod view_rows;
 mod sch_tools;
 pub(crate) mod picked;
+pub(crate) mod part;
 mod measure;
 use measure::{height, item_h, row_h, width};
 pub(in crate::shell) use bar::{bar_key, toggle_bar};
@@ -390,6 +391,7 @@ pub enum Pick {
     OpenRecent(std::path::PathBuf),
     Branch,
     EditHistory,
+    MoreActions,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -707,8 +709,7 @@ pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path
 }
 
 pub(crate) fn open_grid_menu(s: &mut State, at: [f32; 2]) {
-    let row = Row::Item { label: s.tr("Edit Grids...").to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::EditGrids)), disabled: None, checked: None };
-    s.palette.menu = Some(Menu { at, rows: vec![row], open: None, open_sub: None, clear: None, anchor: Some("status-grid") });
+    s.palette.menu = Some(Menu { at, rows: view_menus::grid_actions(s), open: None, open_sub: None, clear: None, anchor: Some("status-grid") });
 }
 
 pub fn rows(s: &State) -> Vec<Row> {
@@ -730,140 +731,18 @@ pub fn rows(s: &State) -> Vec<Row> {
         View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
-    crate::embed::with_comment(s, view_menus::with_pad_route(s, crate::shell::similar::with_menu_row(s, evaluate(s, &entries))))
+    let mut rows = view_menus::with_pad_route(s, crate::shell::similar::with_menu_row(s, evaluate(s, &entries)));
+    if tools::inplace::values_available(s) {
+        let action = Action::EditValues;
+        rows.insert(0, Row::Item { label: s.tr("Edit values").to_owned(), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), checked: None, disabled: reason_for_action(s, action) });
+    }
+    crate::embed::with_comment(s, rows)
 }
 
 pub const SELECTION_MENU: &str = "Selection";
 
-fn split_before(mut entries: Vec<Entry>, name: &str) -> (Vec<Entry>, Vec<Entry>) {
-    let at = entries.iter().position(|entry| matches!(entry.kind, Kind::Action(action) if action == name)).unwrap_or(entries.len());
-    let tail = entries.split_off(at);
-    (entries, tail)
-}
-
-fn board_groups() -> Vec<(&'static str, Vec<Entry>)> {
-    let (moving, rest) = split_before(edit::tool_entries(), "pcbnew.InteractiveEdit.rotateCcw");
-    let (editing, clipboard) = split_before(rest, "pcbnew.EditorControl.EditFpInFpEditor");
-    [
-        ("Items and Groups", board_tools::selection_tool_entries()),
-        ("Move and Route", moving),
-        ("Edit Items", editing),
-        ("Footprints and Clipboard", clipboard),
-        ("Pads", board_tools::pad_tool_entries()),
-        ("Corners and Points", board_tools::point_editor_entries()),
-        ("Board", board_tools::board_editor_control_entries()),
-        ("Inspect", board_tools::inspection_entries()),
-        ("Arrange Items", board_tools::align_entries()),
-        ("Convert", board_tools::convert_entries()),
-        ("Generators", board_tools::generator_entries()),
-    ]
-    .into_iter()
-    .map(|(title, entries)| (title, ordered(entries)))
-    .collect()
-}
-
-fn schematic_groups() -> Vec<(&'static str, Vec<Entry>)> {
-    [
-        ("Items and Groups", sch_tools::selection_tool_entries()),
-        ("Bus Unfold", sch_tools::bus_unfold_entries()),
-        ("Move", sch_tools::move_entries()),
-        ("Arrange", sch_tools::align_entries()),
-        ("Modify Items", sch_tools::edit_entries()),
-        ("Tables", sch_tools::table_entries()),
-        ("Inspect", sch_tools::inspection_entries()),
-        ("Corners and Points", sch_tools::point_editor_entries()),
-    ]
-    .into_iter()
-    .map(|(title, entries)| (title, ordered(entries)))
-    .collect()
-}
-
-fn ordered(entries: Vec<Entry>) -> Vec<Entry> {
-    let mut e = Vec::new();
-    for entry in entries {
-        add_entry(&mut e, entry);
-    }
-    e
-}
-
-fn without(rows: Vec<Row>, elsewhere: &[Pick]) -> Vec<Row> {
-    let mut kept: Vec<Row> = Vec::new();
-    for row in rows {
-        match row {
-            Row::Item { ref pick, .. } if elsewhere.contains(pick) => {}
-            Row::Submenu { title, rows } => {
-                let rows = without(rows, elsewhere);
-                if !rows.is_empty() {
-                    kept.push(Row::Submenu { title, rows });
-                }
-            }
-            Row::Separator => {
-                if !matches!(kept.last(), None | Some(Row::Separator)) {
-                    kept.push(Row::Separator);
-                }
-            }
-            item => kept.push(item),
-        }
-    }
-    if kept.last() == Some(&Row::Separator) {
-        kept.pop();
-    }
-    kept
-}
-
-pub fn selection_rows(s: &State, elsewhere: &[Pick]) -> Vec<Row> {
-    let (groups, tools): (Vec<(&'static str, Vec<Entry>)>, Vec<(&'static str, Vec<Entry>)>) = match s.ui.view {
-        View::Board => (board_groups(), vec![("While Routing", router_menu()), ("While Drawing", draw_menu())]),
-        View::Schematic => (
-            schematic_groups(),
-            vec![("While Drawing Wires", wire_tool_menu()), ("While Drawing Shapes", drawing_tool_menu()), ("While Placing", other_tool_menu())],
-        ),
-        View::Symbol => (vec![("Symbol", symbol_menu())], vec![("While a Tool Runs", symbol_tool_menu())]),
-        View::Footprint => {
-            let (moving, rest) = split_before(footprint::menu(), "pcbnew.InteractiveEdit.rotateCcw");
-            let (editing, clipboard) = split_before(rest, "common.Interactive.cut");
-            (vec![("Move and Rotate", moving), ("Edit Items", editing), ("Clipboard and Pads", clipboard)], vec![("While a Tool Runs", draw_menu())])
-        }
-        _ => return Vec::new(),
-    };
-    let mut rows: Vec<Row> = Vec::new();
-    let mut listed: Vec<&str> = Vec::new();
-    for (title, entries) in &groups {
-        listed.extend(all_names(entries));
-        let own = without(evaluate_with(s, entries, true), elsewhere);
-        if !own.is_empty() {
-            rows.push(Row::Submenu { title: *title, rows: own });
-        }
-    }
-    let running = tools::any_active(s);
-    let mut while_running: Vec<Row> = Vec::new();
-    for (title, entries) in &tools {
-        let mut extra = Vec::new();
-        for name in all_names(entries) {
-            if listed.contains(&name) {
-                continue;
-            }
-            listed.push(name);
-            if let Some(mut item) = action_item(s, name, None).or_else(|| command_item(s, name, None)) {
-                if let Row::Item { disabled, .. } = &mut item
-                    && !running
-                {
-                    *disabled = Some(NOT_NOW);
-                }
-                extra.push(item);
-            }
-        }
-        let extra = without(extra, elsewhere);
-        if !extra.is_empty() {
-            while_running.push(Row::Submenu { title: *title, rows: extra });
-        }
-    }
-    if !while_running.is_empty() {
-        rows.push(Row::Separator);
-        rows.extend(while_running);
-    }
-    rows
-}
+mod selection;
+pub use selection::selection_rows;
 
 fn all_names(entries: &[Entry]) -> Vec<&'static str> {
     entries
@@ -877,7 +756,8 @@ fn all_names(entries: &[Entry]) -> Vec<&'static str> {
 }
 
 pub fn open(s: &mut State, at: [f32; 2]) {
-    let rows = rows(s);
+    s.palette.action_search = None;
+    let rows = part::compact(s).unwrap_or_else(|| rows(s));
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
@@ -908,7 +788,8 @@ pub fn toggle_flyout_after(s: &mut State, anchor: &'static str, first: &[Action]
 }
 
 pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
-    s.palette.menu = None;
+    let previous = s.palette.menu.take();
+    s.palette.action_search = None;
     if s.tour.is_some() && !super::super::tour::search::allows_pick(choice) && s.tour_closed() { return; }
     s.symbol_editor.actions_open = false;
     match choice {
@@ -962,6 +843,10 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             crate::project_manager::open(s, file, false);
         }
         Pick::EditHistory => s.ui.feedback.history_open = true,
+        Pick::MoreActions => {
+            s.palette.menu = previous;
+            part::start(s, "", tx);
+        }
         Pick::Branch => {
             s.manager.shown = false;
             if !s.vcs.open || crate::shell::dock::files::hidden(s) {
@@ -985,6 +870,11 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
 
 const OPEN_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
 const CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+
+fn dismiss(s: &mut State) {
+    s.palette.menu = None;
+    s.palette.action_search = None;
+}
 
 fn open_by_hover(s: &mut State, level: u8, i: usize) {
     let Some(menu) = s.palette.menu.as_mut() else { return };
@@ -1054,7 +944,10 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
         Row::Item { label, keys, pick: choice, disabled, checked } => {
             let off = disabled.is_some();
             let choice = choice.clone();
-            let mark = el().w(16.0).children(checked.filter(|on| *on).map(|_| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink)));
+            let mark = match choice {
+                Pick::MoreActions => icon(&rune_kit::glyphs::SEARCH, 14.0).color(c.ink_muted).w(16.0),
+                _ => el().w(16.0).children(checked.filter(|on| *on).map(|_| icon(&rune_kit::glyphs::CHECK, 14.0).color(c.ink))),
+            };
             let caption = Cut::Tail.text(crate::shell::chrome::ellipsis(label)).font(ty::BODY).color(if off { c.disabled_ink } else { c.ink }).max_lines(1);
             let cell = match disabled {
                 Some(reason) => col().grow(1.0).min_w(0.0).child(caption).child(Cut::Tail.text(*reason).font(ty::LABEL).color(c.ink_muted).max_lines(1)),
@@ -1166,14 +1059,9 @@ fn half_row_cut(rows: &[Row], room: f32, row_h: f32) -> f32 {
 
 fn selection_rect(s: &State) -> Option<[f32; 4]> {
     let (lo, hi) = s.selection_bounds()?;
-    let canvas = &s.canvases[s.ui.view.canvas()];
     let origin = super::super::frame::canvas_origin(s, s.ui.view.canvas());
-    let viewport_w = canvas.viewport()[0] as f32;
-    let mirrored = canvas.scene.mirror;
-    let place = |[px, py]: [f32; 2]| [origin[0] + if mirrored { viewport_w - px } else { px }, origin[1] + py];
-    let [ax, ay] = place(tools::screen(s, lo));
-    let [bx, by] = place(tools::screen(s, hi));
-    Some([ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)])
+    let [x, y, w, h] = tools::screen_bounds(s, lo, hi);
+    Some([origin[0] + x, origin[1] + y, origin[0] + x + w, origin[1] + y + h])
 }
 
 pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {
@@ -1192,7 +1080,7 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
         }
     };
     let [x, y] = at;
-    let main = sheet(s, SHEETS[0].into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None);
+    let main = part::view(s, menu, window).unwrap_or_else(|| sheet(s, SHEETS[0].into(), &menu.rows, menu.open, 0, Some(room)).pin(Some(x), Some(y), None, None));
     let mut sub = Vec::new();
     if let Some((i, Row::Submenu { rows, .. })) = menu.open.map(|i| (i, &menu.rows[i])) {
         let top = y + radius::SHEET_INSET + height(&menu.rows[..i], main_h) - 2.0 * radius::SHEET_INSET;
@@ -1216,9 +1104,10 @@ pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El>
         el().key("context-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(Color::TRANSPARENT)
-            .modal(true, |s: &mut State| s.palette.menu = None)
-            .on_press(|s: &mut State| s.palette.menu = None)
-            .on_secondary_press(|s: &mut State, _, _| s.palette.menu = None)
+            .modal(true, dismiss)
+            .on_key(part::type_to_find)
+            .on_press(dismiss)
+            .on_secondary_press(|s: &mut State, _, _| dismiss(s))
             .child(main)
             .children(sub),
     )

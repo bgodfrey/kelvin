@@ -128,6 +128,7 @@ impl Engine {
         if self.holds_unwritten_project() {
             again.start_board_project();
         }
+        again.view_only = self.view_only();
         Ok(again)
     }
 

@@ -49,7 +49,7 @@ use events::{idle_layer_event, prepare_interactive, update_end_item, on_track_vi
 pub use super::ghost::GhostEffort;
 pub use super::maze::Patience as RoutePatience;
 pub use field::FieldProbe;
-pub use meter::{RouteMeter, RouteNear, RouteNet};
+pub use meter::{RouteMeter, RouteNear, RouteNet, RouteVia};
 pub use optimize::{OptimizeEffort, OptimizeOptions, OptimizeReport};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,12 +84,24 @@ pub struct ToolStatus {
     pub placing_via: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct RoutePointer {
+    pub grid: V2,
+    pub mouse: Option<V2>,
+}
+
+impl From<V2> for RoutePointer {
+    fn from(point: V2) -> Self {
+        Self { grid: point, mouse: Some(point) }
+    }
+}
+
 struct ToolState {
     start_item: Option<ItemId>,
     start_snap: V2,
     end_item: Option<ItemId>,
     end_snap: V2,
-    mouse: V2,
+    pointer: RoutePointer,
     active_layer: PcbLayerId,
     original_active_layer: PcbLayerId,
     start_with_via: bool,
@@ -130,12 +142,12 @@ impl RouterTool {
             start_snap: V2::default(),
             end_item: None,
             end_snap: V2::default(),
-            mouse: V2::default(),
+            pointer: V2::default().into(),
             active_layer: F_CU,
             original_active_layer: F_CU,
             dirty: false,
             vias_at_least_board_minimum: false,
-            ghosts: GhostFinder::default(),
+            ghosts: GhostFinder::of(board, project),
             patience: Patience::default(),
             start_with_via: false,
             layer_pairs,
@@ -382,12 +394,14 @@ impl RouterTool {
         self.with(|_, _, state| state.active_layer = layer);
     }
 
-    pub fn start(&mut self, at: V2, net: NetHandle) -> Result<(), RouteFailure> {
+    pub fn start(&mut self, pointer: impl Into<RoutePointer>, net: NetHandle) -> Result<(), RouteFailure> {
+        let pointer = pointer.into();
         self.with(|iface, router, state| {
-            state.mouse = at;
+            state.pointer = pointer;
+            let at = pointer.mouse.unwrap_or(pointer.grid);
             let top_layer = iface.get_pns_layer_from_board_layer(state.active_layer.0);
-            state.start_item = pick_single_item(router, at, net, -1, top_layer, false, &[]);
-            state.start_snap = snap_to_item(router, state.start_item, at);
+            state.start_item = pointer.mouse.and_then(|mouse| pick_single_item(router, mouse, net, -1, top_layer, false, &[]));
+            state.start_snap = if state.start_item.is_some() { snap_to_item(router, state.start_item, at) } else { pointer.grid };
             let start_with_via = std::mem::take(&mut state.start_with_via);
             prepare_interactive(iface, router, state, at)?;
 
@@ -464,7 +478,7 @@ impl RouterTool {
                 _ => {}
             }
 
-            state.mouse = at;
+            state.pointer = at.into();
             let mode = if free_angle { DM_ANY | DM_FREE_ANGLE } else { DM_ANY };
             let tidy = first_is_footprint && router.settings().mode() != PnsMode::MarkObstacles;
             let started = if tidy {
@@ -493,7 +507,7 @@ impl RouterTool {
             if !router.routing_in_progress() {
                 return false;
             }
-            state.mouse = at;
+            state.pointer = at.into();
             update_end_item(iface, router, state);
             router.settle(&RoutePatience::default());
             router.fix_route(state.end_snap, state.end_item, false, force_commit)
@@ -518,24 +532,26 @@ impl RouterTool {
         })
     }
 
-    pub fn move_to(&mut self, to: V2) {
+    pub fn move_to(&mut self, to: impl Into<RoutePointer>) {
+        let to = to.into();
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
                 return;
             }
-            state.mouse = to;
+            state.pointer = to;
             update_end_item(iface, router, state);
             router.move_to(state.end_snap, state.end_item);
             state.moved_parts = router.part_dragger_mut().map(|dragger| dragger.offsets());
         });
     }
 
-    pub fn fix(&mut self, at: V2) -> bool {
+    pub fn fix(&mut self, at: impl Into<RoutePointer>) -> bool {
+        let pointer = at.into();
         let finished = self.with(|iface, router, state| {
             if !router.routing_in_progress() {
                 return false;
             }
-            state.mouse = at;
+            state.pointer = pointer;
             update_end_item(iface, router, state);
             let need_layer_switch = router.is_placing_via();
             if router.fix_route(state.end_snap, state.end_item, false, false) {
@@ -636,7 +652,7 @@ impl RouterTool {
             }
             let last = router.undo_last_segment();
             if let Some(last) = last {
-                state.mouse = last;
+                state.pointer = last.into();
             }
             update_end_item(iface, router, state);
             router.move_to(state.end_snap, state.end_item);

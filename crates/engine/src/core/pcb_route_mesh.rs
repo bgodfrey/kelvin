@@ -133,7 +133,7 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
     let dense = plan.connections.len() > DENSE;
     let timed = !plan.windows.is_empty();
     let shield = if dense && !timed { Some(row::screen(plan, original, inputs, spec, &wanted, job)?) } else { None };
-    let mut couples = couples::couples(shield.as_ref().unwrap_or(original), inputs, &wanted, dense, job)?;
+    let mut couples = couples::couples(shield.as_ref().unwrap_or(original), inputs, plan, &wanted, dense, job)?;
     let requested = shield.as_ref().map(|_| Hunt::counts(&couples));
     drop(shield);
     let mut fixed = Vec::new();

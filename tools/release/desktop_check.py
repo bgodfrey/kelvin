@@ -229,22 +229,40 @@ def bots():
     assert asked, "the message did not reach the model"
 
 
+def without_tracks(text):
+    while (start_at := text.find("(segment")) >= 0:
+        depth, end = 0, start_at
+        while True:
+            depth += {"(": 1, ")": -1}.get(text[end], 0)
+            end += 1
+            if depth == 0:
+                break
+        text = text[:start_at] + text[end:]
+    return text
+
+
 def new_things():
     program, _ = unpack(new_feed)
     set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
     project = f"{base}/project"
     shutil.rmtree(project, ignore_errors=True)
     shutil.copytree(os.environ["PROJECT"], project)
-    remote = f"{base}/remote.git"
-    git = lambda *arguments: subprocess.run(["git", "-c", "user.name=Ada Lovelace", "-c", "user.email=ada@example.com", *arguments], cwd=project, check=True, capture_output=True)
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True)
-    for arguments in (("init", "-q", "-b", "main"), ("config", "user.name", "Ada Lovelace"), ("config", "user.email", "ada@example.com"), ("add", "-A"), ("commit", "-qm", "First"), ("remote", "add", "origin", remote), ("push", "-qu", "origin", "main")):
-        git(*arguments)
-    pathlib.Path(f"{project}/notes.txt").write_text("a change\n")
-    start(program, glob.glob(f"{project}/*.kicad_pcb")[0])
+    board, = glob.glob(f"{project}/*.kicad_pcb")
+    rules, = glob.glob(f"{project}/*.kicad_pro")
+    pathlib.Path(rules).write_text("{}")
+    pathlib.Path(f"{settings}/fp-lib-table").write_text('(fp_lib_table (version 7) (lib (name "Resistor_SMD")(type "KiCad")(uri "${KICAD10_FOOTPRINT_DIR}/Resistor_SMD.pretty")(options "")(descr "")))\n')
+    pathlib.Path(f"{settings}/sym-lib-table").write_text('(sym_lib_table (version 7) (lib (name "Device")(type "KiCad")(uri "${KICAD10_SYMBOL_DIR}/Device.kicad_sym")(options "")(descr "")))\n')
+    before = without_tracks(pathlib.Path(board).read_text())
+    pathlib.Path(board).write_text(before)
+    start(program, board)
     shot("open")
     press_through(os.environ["STEPS"])
-    print(subprocess.run(["git", "log", "--oneline", "--all", "--decorate"], cwd=project, capture_output=True, text=True).stdout, flush=True)
+    after = pathlib.Path(board).read_text()
+    table = pathlib.Path(f"{project}/fp-lib-table")
+    print("0603 resistors", after.count('(footprint "Resistor_SMD:R_0603_1608Metric"'), "tracks", before.count("(segment"), "->", after.count("(segment"), "project table", table.read_text() if table.exists() else "none", flush=True)
+    assert '(footprint "Resistor_SMD:R_0603_1608Metric"' in after, "the resistor found by value and size is not on the board"
+    assert after.count("(segment") > before.count("(segment"), "Autoroute laid no track"
+    assert table.exists(), "the library repair wrote no table"
 
 
 try:

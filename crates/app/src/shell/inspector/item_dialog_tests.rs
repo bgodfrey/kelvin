@@ -23,10 +23,43 @@ fn a_draft_waits_for_its_item_when_the_selection_moves_and_checks_covering_it_wr
     assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth, "moving the selection wrote nothing");
     select_u1(&mut s);
     assert_eq!(s.ui.inspect_held.pending("Reference").map(|kept| kept.text.as_str()), Some("ZZ9"), "the draft waits on its own item");
-    s.begin_edit("Reference", &mut tx);
-    assert_eq!(s.ui.inspect.field.text, "ZZ9", "the field reopens with the draft");
+    s.resume_held("Reference", &mut tx);
+    assert_eq!(s.ui.inspect.field.text, "ZZ9", "Resume reopens the field with the draft");
     s.cancel_edit(&mut tx);
     assert!(s.ui.inspect_held.pending("Reference").is_none(), "Escape discards the draft");
+
+    {
+        let (mut rt, _) = super::super::right_drag_tests::board();
+        let s = &mut rt.state;
+        select_u1(s);
+        s.first_frame = true;
+        s.canvases[crate::shell::BOARD].set_viewport([1440.0, 848.0]);
+        s.begin_edit("Value", &mut tx);
+        s.ui.inspect.field = rune::TextEdit::new("LT1234");
+        s.ui.inspect.field.focused = true;
+        assert!(s.commit_edit(&mut tx));
+        s.finish_board_rebuild();
+        select_u1(s);
+        assert!(s.ui.inspect_held.pending("Value").is_none(), "a committed value must not reappear as a draft");
+
+        s.begin_edit("Value", &mut tx);
+        s.ui.inspect.field = rune::TextEdit::new("LT1235");
+        s.set_selection(Default::default());
+        select_u1(s);
+        s.begin_edit("Value", &mut tx);
+        assert_eq!(s.ui.inspect.field.text, "LT1234");
+        s.ui.inspect.field = rune::TextEdit::new("LT1236");
+        s.ui.inspect.field.focused = true;
+        assert!(s.commit_edit(&mut tx));
+        assert_eq!(s.doc.selection.as_ref().unwrap().value, "LT1236", "the inspector must show the applied value before the next paint");
+        assert_eq!(s.ui.inspect_held.pending("Value").map(|k| k.text.as_str()), Some("LT1235"), "a different commit must not consume the parked draft");
+        s.resume_held("Value", &mut tx);
+        assert!(s.ui.inspect.row.is_none(), "the first Resume reports the intervening change");
+        s.finish_board_rebuild();
+        s.resume_held("Value", &mut tx);
+        assert_eq!((s.ui.inspect.field.text.as_str(), s.ui.inspect.original.as_str()), ("LT1235", "LT1236"));
+        s.cancel_edit(&mut tx);
+    }
 
     let cover = |s: &mut crate::shell::State, name: &str, typed: &str| {
         let mut tx = rune::Tx::default();

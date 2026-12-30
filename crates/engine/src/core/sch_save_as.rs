@@ -18,6 +18,7 @@ fn copied_sheet_destination(source: &Path, old_root: &Path, new_root: &Path) -> 
 
 impl Engine {
     pub fn save_schematic_copy(&self, path: &Path) -> Result<(Vec<PathBuf>, Vec<String>), SaveError> {
+        self.refuse_write()?;
         let Some(schematic) = &self.design.schematic else { return Ok(Default::default()) };
         let target = ensure_extension(path, "kicad_sch");
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };

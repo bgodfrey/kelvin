@@ -277,6 +277,8 @@ const ARGS: &[(&str, &str)] = &[
     ("board_item.position_relative", r#"{ids, reference: "item", reference_item, dx: mm(dx), dy: mm(dy)}"#),
     ("board_item.set_track_via_properties", "{selection, width: mm(width)}"),
     ("board_layers.set", "{layers: [{id, enabled: true}]}"),
+    ("board_layers.set_track_direction", r#"{layer: "F.Cu", direction: "horizontal"}"#),
+    ("board_layers.set_route_costs", r#"{via_mm: 10, across_percent: 100}"#),
     ("board.set_signal_type", r#"{nets: ["/USB_D+", "/USB_D-"], signal: "usb2"}"#),
     ("board_stackup.impedance_targets", "{targets: [{netclass, ohms}]}"),
     ("board_stackup.set", "{copper_layers}"),

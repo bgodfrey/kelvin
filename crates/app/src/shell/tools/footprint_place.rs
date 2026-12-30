@@ -1,8 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp BOARD_EDITOR_CONTROL::PlaceFootprint (a click opens the footprint chooser, the chosen footprint follows the cursor on the front side at orientation 0 with no nets, a click places it as one "Place Footprint" step and the tool waits for the next click, Esc puts a footprint back and a second Esc ends the tool).
 
+use std::collections::HashSet;
+use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
+use kelvin_engine::library::part_query::{PartChoice, PartKind};
 use rune::{Drag, Mods, Phase, Shape, TextEdit, canvas};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::super::keymap::Action;
 use super::super::{State, View};
@@ -37,14 +40,54 @@ pub fn wait(s: &mut State) {
     s.tools.active = Some(Active::PlaceFootprint(PlaceFootprint));
 }
 
+pub(super) struct Placement {
+    pub call: Call,
+    pub repeat: bool,
+    pub choice: Option<PartChoice>,
+}
+
+pub(in crate::shell) fn next_reference(s: &State, kind: PartKind) -> String {
+    let prefix = kind.letter();
+    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref());
+    let references = board.into_iter().flat_map(|(_, board)| board.footprints.iter().map(|fp| fp.reference()))
+        .chain(s.doc.components.iter().map(|component| component.reference.as_str()));
+    let taken: HashSet<_> = references.filter_map(|reference| reference.strip_prefix(prefix)?.parse::<usize>().ok()).collect();
+    let number = (1..).find(|n| !taken.contains(n)).expect("a finite board has a free reference");
+    format!("{prefix}{number}")
+}
+
+pub(super) fn placed(s: &mut State, placement: Placement) {
+    if placement.repeat {
+        follow(s, placement);
+    } else {
+        wait(s);
+    }
+}
+
 pub fn primary(s: &mut State, d: &Drag) {
-    if matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= DRAG_SLOP {
+    if s.chooser.is_none()
+        && matches!(d.phase, Phase::Up) && !d.cancelled() && d.dx.hypot(d.dy) <= DRAG_SLOP {
         s.ui.pointer = Some([d.x, d.y]);
         super::super::chooser::open_footprints(s);
     }
 }
 
-pub fn chosen(s: &mut State, lib_id: String) {
+pub fn chosen(s: &mut State, lib_id: String, choice: Option<PartChoice>, repeat: bool) {
+    let mut args = json!({ "footprint": lib_id });
+    if let Some(value) = choice.as_ref().and_then(|choice| choice.value.as_deref()) {
+        args["value"] = json!(value);
+    }
+    let call = Call { command: "board.place_footprint".into(), args };
+    follow(s, Placement { call, repeat, choice });
+}
+
+fn follow(s: &mut State, mut placement: Placement) {
+    if s.ui.view != View::Board || s.view_only() {
+        return;
+    }
+    if let Some(choice) = &placement.choice {
+        placement.call.args["reference"] = json!(next_reference(s, choice.kind));
+    }
     let at = match s.ui.pointer.or(s.ui.pointer_held) {
         Some(point) => world(s, point),
         None => {
@@ -53,7 +96,9 @@ pub fn chosen(s: &mut State, lib_id: String) {
         }
     };
     let (at, _) = grid::best_snap(s, at, Mods::default(), &mut Snapper::default(), &|_| true);
-    if !super::edit::start_placing(s, lib_id, at) {
+    let real = editor(s).mirror(s, at);
+    placement.call.args["at"] = json!([real.x, real.y]);
+    if !super::edit::start_placing(s, placement, at) {
         wait(s);
     }
 }

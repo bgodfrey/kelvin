@@ -39,7 +39,7 @@ mod groups;
 mod auto_repeat;
 mod console; mod console_syntax;
 mod find_bar;
-mod zone_fill;
+mod zone_fill; mod view_only;
 pub mod ghost_diff;
 pub mod agentbar;
 pub mod bots;
@@ -245,19 +245,16 @@ pub(crate) mod toasts;
 pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
 pub(crate) mod viewer3d;
-
 use std::{collections::HashSet, path::PathBuf, sync::{OnceLock, mpsc::{Receiver, TryRecvError}}, time::Instant};
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::{core::{Call, Diff, DocId, Engine}, geom::V2, kiid::Kiid, threads::drop_later};
-use kelvin_engine::settings::{app_settings::default_grid_size_list, color4d::Color4d};
-use kelvin_engine::settings::common_settings::CommonSettings;
-use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
-use kelvin_engine::settings::footprint_editor_settings::FootprintEditorSettings;
-use kelvin_engine::settings::pl_editor_settings::PlEditorSettings;
-use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
-use kelvin_engine::settings::pcbnew_settings::PcbnewSettings;
-use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
+use kelvin_engine::settings::{
+    app_settings::default_grid_size_list, color4d::Color4d, common_settings::CommonSettings,
+    eeschema_settings::EeschemaSettings, footprint_editor_settings::FootprintEditorSettings,
+    gerbview_settings::new_gerbview_settings, pcbnew_settings::PcbnewSettings, pl_editor_settings::PlEditorSettings,
+    symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings},
+};
 use kelvin_render::{Scene, pcb::{ViewOptions, Visibility}};
 use rune::{Color, Cx, El, KeyEvent, LiveText, TextEdit, Tx, Waker, col, color, el, row};
 use serde_json::json;
@@ -299,38 +296,7 @@ const SCH_IU_NM: i32 = 100;
 
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum View {
-    Board,
-    Schematic,
-    Gerber,
-    Board3d,
-    Footprint,
-    Symbol,
-}
-
-impl View {
-    pub fn name(self) -> &'static str {
-        match self {
-            View::Board => "board",
-            View::Schematic => "schematic",
-            View::Gerber => "Gerber",
-            View::Board3d => "3D",
-            View::Footprint => "footprint",
-            View::Symbol => "symbol",
-        }
-    }
-
-    pub(crate) fn canvas(self) -> usize {
-        match self {
-            View::Board | View::Board3d => BOARD,
-            View::Schematic => SHEET,
-            View::Gerber => GERBER,
-            View::Footprint => FOOTPRINT,
-            View::Symbol => SYMBOL,
-        }
-    }
-}
+pub use view_events::View;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum List {
@@ -360,11 +326,13 @@ pub enum List {
 classified! {
 pub struct Ui {
     Tab pub view: View,
-    Window pub panels: bool,
+    Tab pub panels: bool,
     Window pub layers_open: bool,
     Window pub inspector_open: bool,
     Window pub show_empty_fields: bool,
-    Window pub docks: Box<[dock::Layout; 6]>, Window pub files_tab: bool,
+    Tab pub docks: Box<[dock::Layout; 6]>,
+    Tab pub split_dock: Option<dock::Layout>,
+    Window pub files_tab: bool,
     Tab pub dock_offsets: [Option<dock::Offset>; 5],
     Window pub action_by_key: bool,
     Window pub window_size: [f32; 2],
@@ -510,9 +478,9 @@ pub struct State {
     Tab pub gerbview: Box<gerbview::Gerbview>,
     Tab pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     Tab pub symbol_editor: Box<symbol_editor::SymbolEditor>,
-    Tab pub chooser: Option<chooser::Chooser>,
+    Tab pub chooser: Option<Box<chooser::Chooser>>,
     Tab pub design_blocks: Option<Box<design_blocks::Panel>>,
-    Tab pub sheet_pin: Option<sheet_pin::Prompt>,
+    Tab pub sheet_pin: Option<Box<sheet_pin::Prompt>>,
     Tab pub confirm: confirm::Confirm,
     Tab panic_reported: bool,
     Tab pub focus_items: Vec<Kiid>, Tab pub lens: lens::LensState, Tab pub xray: Box<xray::XrayState>, Tab pub crosstalk: Box<crosstalk::CrosstalkState>, Tab pub signal: Box<signals::SignalPick>, Tab pub versions: Box<versions::VersionsState>, Tab pub similar: Option<Box<similar::Similar>>,
@@ -626,7 +594,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.load_app_settings();
-    s.check_first_run();
+    s.check_first_run(path.as_deref());
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         s.ui.window_size = [width, height];
         let [_, _, free_w, free_h] = frame::Frame::of(&s, s.ui.window_size).free();
@@ -698,7 +666,9 @@ impl State {
                 layers_open: true,
                 inspector_open: true,
                 show_empty_fields: false,
-                docks: Box::new(dock::Layout::all_defaults()), files_tab: false,
+                docks: Box::new(dock::Layout::all_defaults()),
+                split_dock: None,
+                files_tab: false,
                 dock_offsets: [None; 5],
                 action_by_key: false,
                 window_size: [1440.0, 900.0],
@@ -955,7 +925,9 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
-        kelvin_engine::trace::mark("install: start"); self.close_xray();
+        kelvin_engine::trace::mark("install: start");
+        self.close_xray();
+        chooser::close(self);
         self.agents_forget_project();
         self.finish_saving();
         self.forget_work_beside_the_frame();
@@ -986,7 +958,7 @@ impl State {
         self.net_classes = opened.net_classes;
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
-        opened.engine.set_ratsnest_later(true);
+        opened.engine.set_ratsnest_later(true); view_only::carry(self.engine.as_ref(), &mut opened.engine);
         self.engine = Some(opened.engine);
         self.pcb_layouts = layouts::siblings(self).into();
         self.autosave.opened(opened.as_opened);
@@ -999,7 +971,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.canvases[BOARD].prepared = opened.board_ready;
+            self.canvases[BOARD].prepared = opened.board_ready; self.canvases[BOARD].rotation_deg = 0.0;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
@@ -1009,10 +981,13 @@ impl State {
         if opened.connected {
             self.refresh_net_colors();
         }
-        self.ui.view = if self.sheets.is_some() && (opened.requested_schematic || !self.board_drawn() || self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(file, _)| !file.exists())) { View::Schematic } else { View::Board };
-        if let Some(view) = self.keep_view.take() {
-            self.ui.view = view;
-        }
+        let requested = self.keep_view.take().or(opened.requested_view);
+        let board_exists = self.board_drawn() && self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_none_or(|(file, _)| file.exists());
+        self.ui.view = match requested {
+            Some(view) if view != View::Schematic || self.sheets.is_some() => view,
+            _ if self.sheets.is_some() && !board_exists => View::Schematic,
+            _ => View::Board,
+        };
         self.opening = Opening::Ready;
         self.ui.dock_offsets.fill(None);
         self.fit(View::Board, false);
@@ -1023,7 +998,7 @@ impl State {
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
         workspace::sync::baseline(self);
-        workspace::split_memory::restore(self);
+        workspace::split_memory::restore(self, requested);
         self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance); self.simulator_run_if_example(); old_files::report_converted(self);
         kelvin_engine::trace::mark("install: done");
     }
@@ -1150,7 +1125,7 @@ impl State {
         self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
         (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
         self.ui.view = view; self.size_new_canvas();
-        if split_open { workspace::split::view_changed(self); }
+        if split_open { workspace::split::refocused(self); }
         self.checks_follow_view(view); self.xray_follows_view(view);
         self.ui.marquee = None;
         let marked = std::mem::take(&mut self.probe_other);
@@ -1354,111 +1329,8 @@ pub fn frame_drawn(s: &mut State, presses: u64) {
     }
 }
 
-fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
-    if s.tools.active.is_some() {
-        return false;
-    }
-    let shown_board_current = || match (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-        (Some(pcb), Some((_, board))) if s.ui.view == View::Board => match s.shown_selection()[..] {
-            [] => false,
-            _ if pcb.indexes_board(board) => true,
-            [id] => pcb::top_level(board, id) && s.selected.iter().all(|&other| other == id || s.doc.components.iter().any(|c| c.symbols.iter().any(|r| r.id == other))),
-            _ => false,
-        },
-        _ => false,
-    };
-    let mut candidates = s.keymap.actions(ev, tx, s.area());
-    if s.tools.active.is_none() {
-        candidates.retain(|action| !matches!(action, Action::RouteUndoSegment | Action::DrawDeleteLastPoint));
-    }
-    if candidates.first() == Some(&Action::Delete) {
-        candidates.truncate(1);
-    }
-    match candidates.as_slice() {
-        [Action::Undo | Action::Redo] => true,
-        [Action::HighContrastToggle | Action::HighContrastCycle | Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom] => s.ui.view == View::Board,
-        [action] => edit_tail::defers(*action) && shown_board_current(),
-        _ => false,
-    }
-}
-
-pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.end_intro() || leaving::close_key(s, ev, tx) {
-        return true;
-    }
-    if !modal_open(s) && !s.confirm.is_open() && let Some(taken) = crate::vcs::compare::on_key(s, ev, tx) {
-        return taken;
-    }
-    if palette::menu::bar_key(s, ev, tx) || s.tour_escapes(ev, tx) { return true; }
-    s.finish_edit();
-    if !key_beside_rebuild(s, ev, tx) {
-        s.finish_board_rebuild();
-    }
-    if confirm::on_key(s, ev, tx) || crate::footprint_assignment::view::on_key(s, ev, tx) || sequence::on_key(s, ev, tx) {
-        return true;
-    }
-    if s.first_run.is_some() {
-        return crate::first_run::on_key(s, ev, tx);
-    }
-    if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
-    if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
-    if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
-        history::close(s);
-        return true;
-    }
-    if crate::multiboard::key(s, ev, tx) || viewer3d::switcher::on_key(s, ev, tx) || crate::simulator::keys::full_view(s, ev, tx) || attach::show::on_key(s, ev, tx) {
-        return true;
-    }
-    if let Some(calculator) = s.calculator.as_mut() {
-        if ev.key != rune::Key::Escape {
-            return false;
-        }
-        if calculator.menu.take().is_none() && !calculator.standalone {
-            s.calculator = None;
-        }
-        return true;
-    }
-    let modal = modal_open(s);
-    if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.native.running() {
-        s.cancel_plugin_run();
-        return true;
-    }
-    if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.tour.is_none() && tx.focused().is_some_and(|key| !key.starts_with("canvas")) && let Some(canvas) = canvas_key(s) {
-        tx.focus(canvas, tx.focus_visible());
-        return true;
-    }
-    let plain_tab = ev.key == rune::Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd;
-    let tab_is_a_tool_key = s.tools.active.is_some()
-        || s.shown_appearance().switcher.is_some()
-        || (s.ui.view == View::Schematic && s.net_navigator.is_some())
-        || (ev.mods.shift && s.ui.view == View::Board && !layers_panel::viewports::mru(s).is_empty());
-    if plain_tab && (!tab_is_a_tool_key || tx.focused().is_some_and(|key| !key.starts_with("canvas"))) {
-        return false;
-    }
-    s.auto_repeat.released();
-    if !palette::blocks_canvas_keys(s, tx) && !modal {
-        if ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) { return true; }
-        if crate::embed::comment_key(s, ev) || plan::key(s, ev) || tools::on_key(s, ev, tx) { return true; }
-    }
-    let mut candidates = s.keymap.actions(ev, tx, s.area());
-    candidates.retain(|action| crate::ai_switch::visible(s, *action));
-    let Some(a) = candidates.iter().copied().find(|a| palette::disabled(s, &palette::Target::Command(*a)).is_none()).or_else(|| candidates.first().copied()) else { return sequence::start(s, ev, tx) };
-    if candidates.contains(&Action::Undo) && crate::dialogs::pcb::footprint_checker::restore_deleted(s) { return true; }
-    if (palette::blocks_canvas_keys(s, tx) && a != Action::Palette) || modal { return false; }
-    tx.instant();
-    let idle = s.tools.active.is_none();
-    s.ui.action_by_key = true;
-    s.run_deferred(a);
-    s.ui.action_by_key = false;
-    if idle {
-        tools::prime(s, tx);
-    }
-    tools::hint::watch(s);
-    if s.edit_tail.is_some() || s.away.is_some() {
-        tx.live_only();
-    }
-    true
-}
+mod keyboard;
+pub use keyboard::on_key;
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let polled = s.compare_tick(now, tx) | poll_shell(s, now, tx);
@@ -1474,7 +1346,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return drawing_sheet_editor::poll(s, now, tx);
     }
     crate::intro::poll(s, now, tx);
-    let first_run = crate::first_run::poll(s, now, tx);
+    let first_run = crate::first_run::poll(s, tx);
     let restyled = s.follow_system_appearance();
     let before = s.ui.now;
     s.ui.now = now;
@@ -1496,7 +1368,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries(tx) | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -1511,7 +1383,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.multi_board_poll() | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | bots::replay(s, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | plan::panel::poll(s, now, tx) | crate::embed::poll(s, now, tx) | s.take_console_output();
+    let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | bots::replay(s, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_refresh() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | plan::panel::poll(s, now, tx) | crate::embed::poll(s, now, tx) | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
@@ -1573,11 +1445,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !modal_open(s) && !s.confirm.is_open() && let Some(compare) = crate::vcs::compare::view(s, cx) {
         return compare.children(palette::menu::text_menu::layer(s, cx.layout_size("compare").unwrap_or([1440.0, 900.0])));
     }
-    let [window_w, window_h] = cx.layout_size("shell").unwrap_or([1440.0, 900.0]);
-    if s.first_run.is_some() {
-        return crate::first_run::root(s, [window_w, window_h], cx.is_reduced_motion());
-    }
     let (width, height) = cx.viewport();
+    if s.first_run.is_some() {
+        return crate::first_run::root(s, [width, height], cx.is_reduced_motion());
+    }
+    let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
@@ -1625,6 +1497,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             has_notice = true;
         }
     }
+    free_notices = history::noticed(s, &frame, free_notices, &mut has_notice);
     if let Some(panel) = autoplace::panel(s) {
         free_notices = free_notices.child(row().key("autoplace").justify_center().child(panel));
         has_notice = true;
@@ -1638,7 +1511,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
         .children(agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice)))
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
-        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::update_notice::card(s)).children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
+        .children(rail::free_notices(s, &frame))
         .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
         .children(tools::layer(s)).children(sequence::view(s, &frame));
     overlays::over(root, s, cx, [window_w, window_h], simulator_over)

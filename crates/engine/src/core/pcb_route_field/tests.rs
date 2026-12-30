@@ -182,7 +182,7 @@ fn probe_tile(tool: &mut RouterTool, store: &mut TileStore, reuse: bool, net: i3
     let job = Job::default();
     let no_via = |_: V2| false;
     let at_end = |_: V2| false;
-    let request = Request { retry_max: None, keepouts:None, experiment: Default::default(), plane:None, job: &job, no_via: &no_via, net: net_handle(net), partner: None, from: corner, to: corner, source: vec![F_CU], target: vec![F_CU], layers: vec![F_CU, B_CU], width: 200_000, diameter: 600_000, drill: 300_000, vias: true, via_cost: 0, at_end: &at_end, own, area: None, allows: None, bias: None, guard: None };
+    let request = Request { retry_max: None, keepouts:None, experiment: Default::default(), directions: None, plane:None, job: &job, no_via: &no_via, net: net_handle(net), partner: None, from: corner, to: corner, source: vec![F_CU], target: vec![F_CU], layers: vec![F_CU, B_CU], width: 200_000, diameter: 600_000, drill: 300_000, vias: true, via_cost: 0, at_end: &at_end, own, area: None, allows: None, bias: None, guard: None };
     let radius = match probe {
         FieldProbe::Track { width, .. } => width / 2,
         FieldProbe::Via { diameter, .. } | FieldProbe::Blind { diameter, .. } => diameter / 2,

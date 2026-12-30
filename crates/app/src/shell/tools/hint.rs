@@ -40,7 +40,7 @@ pub fn name(s: &State) -> Option<String> {
 
 fn leaves_the_item_free(s: &State) -> bool {
     match &s.tools.active {
-        Some(Active::SheetDraw(d)) => !d.has_ghost(),
+        Some(Active::SheetDraw(d)) => !d.has_ghost() && !d.wire_feedback(s),
         Some(Active::MicrowaveLine(line)) => !line.started(),
         Some(Active::Move(_) | Active::PointEdit(_)) | None => false,
         Some(_) => true,
@@ -132,6 +132,13 @@ pub fn view(s: &State) -> Option<El> {
         Some(Active::Route(r)) => r.blocked(),
         _ => None,
     };
+    if let Some(Active::Route(route)) = &s.tools.active
+        && route.dragging()
+        && blocked.is_none()
+        && let Some(details) = super::route::measure::card(s, route)
+    {
+        return Some(details);
+    }
     if blocked.is_none() && s.ui.view == crate::shell::View::Board && s.net.is_some() && matches!(s.tools.active, None | Some(Active::HighlightNets | Active::Route(_))) {
         return super::route_hud::legend(s);
     }

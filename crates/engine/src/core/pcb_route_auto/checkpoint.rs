@@ -5,11 +5,13 @@ use std::time::{Duration, Instant};
 
 use super::{BaseFills, Board, Entry, Job, Plan, RouterInputs, added_length, joined, settle, vias_in, written};
 use crate::core::job::{Checkpoint, Stop};
-use crate::core::pcb_route_guard::Guard;
-use crate::core::pcb_route_limits::CopperIds;
+use crate::core::pcb_route_guard::{Guard, Harm, blamed};
+use crate::core::pcb_route_limits::{CopperIds, refuse};
+use crate::core::pcb_route_verify::{MEASURED, Remedy, board_with, breaches};
+use crate::pcb::track::BoardTrack;
 use crate::router::pns_kicad_iface::BoardChange;
-use crate::core::pcb_route_verify::board_with;
 
+const STUCK_ROUNDS: usize = 8;
 const BREAKS: &str = "the finished board would break a design rule or split a pad group";
 
 type Score = (usize, usize, Reverse<usize>, usize, i64);
@@ -49,6 +51,10 @@ impl Default for Checkpoints {
 
 fn routed(log: &[Entry]) -> usize {
     log.iter().map(|entry| entry.of.len()).sum()
+}
+
+fn copper(entry: &Entry) -> Vec<BoardTrack> {
+    entry.changes.iter().filter_map(written).cloned().collect()
 }
 
 impl Checkpoints {
@@ -156,12 +162,68 @@ impl Checkpoints {
         Ok(())
     }
 
+    pub(super) fn keep_sound(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: &[Entry], closed: &BTreeSet<i32>, job: &Job) {
+        if !self.strict || plan.repair.is_some() || routed(log) <= routed(&self.clean) {
+            return;
+        }
+        let start = Instant::now();
+        let sound = self.sound_part(plan, board, inputs, log.to_vec(), closed, job);
+        if let Some(mut sound) = sound {
+            let read = settle(plan, board, inputs, &mut sound, &mut BTreeMap::new(), job);
+            if routed(&sound) > routed(&self.clean)
+                && (read.unjoined + read.dangling_removed == 0 || self.holds(plan, board, inputs, &sound, job))
+                && crate::core::pcb_route_verify::high_voltage::check(plan, board, &sound, inputs, job).is_ok()
+                && job.stop() == Stop::Run
+            {
+                self.publish(board, sound, job);
+            }
+        }
+        self.last = job.elapsed();
+        self.fills.timing.checkpoint_s += start.elapsed().as_secs_f64();
+    }
+
+    fn sound_part(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, mut log: Vec<Entry>, closed: &BTreeSet<i32>, job: &Job) -> Option<Vec<Entry>> {
+        let guard = self.guard(plan, board, inputs, job)?;
+        let mut fills = BaseFills::default();
+        let (mut fewest, mut stuck) = (usize::MAX, 0);
+        while routed(&log) > routed(&self.clean) && stuck < STUCK_ROUNDS && !job.cancelled() {
+            let start = Instant::now();
+            let harms = guard.harms(&board_with(board, &log), job)?;
+            job.note_check(start.elapsed());
+            if harms.is_empty() {
+                return Some(log);
+            }
+            stuck = if harms.len() < fewest { 0 } else { stuck + 1 };
+            fewest = fewest.min(harms.len());
+            let before = log.len();
+            if harms.iter().any(|harm| matches!(harm, Harm::Rule(violation) if MEASURED.contains(&violation.code))) {
+                let mut found = breaches(plan, board, inputs, &log, &mut fills, job);
+                if job.stop() != Stop::Run {
+                    return None;
+                }
+                found.iter_mut().for_each(|(_, breach)| breach.remedy = Remedy::Refuse);
+                refuse(&mut log, &mut BTreeMap::new(), &plan.connections, closed, &found);
+            } else {
+                let laid: Vec<Vec<BoardTrack>> = log.iter().map(copper).collect();
+                let gone = blamed(&harms, &laid);
+                let mut slot = 0;
+                log.retain(|_| {
+                    slot += 1;
+                    !gone.contains(&(slot - 1))
+                });
+            }
+            if log.len() == before {
+                return None;
+            }
+        }
+        None
+    }
+
     pub(super) fn finish(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: Vec<Entry>, failed: &mut BTreeMap<usize, String>, job: &Job) -> Vec<Entry> {
         if log == self.clean {
             return log;
         }
         let was = joined(&log);
-        let copper = |entry: &Entry| entry.changes.iter().filter_map(written).cloned().collect();
         let kept = self.guard(plan, board, inputs, job).and_then(|guard| guard.keep(log, |log| board_with(board, log), copper, job));
         let kept = kept.and_then(|mut kept| {
             let read = settle(plan, board, inputs, &mut kept, failed, job);
@@ -238,5 +300,37 @@ impl Checkpoints {
         job.note_check(start.elapsed());
         self.last = job.elapsed();
         self.fills.timing.checkpoint_s += start.elapsed().as_secs_f64();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::core::args::Args;
+    use crate::core::pcb_route_auto::AUTOROUTE;
+    use crate::core::route_safety_tests::zone_board;
+    use crate::router::pns_kicad_iface::BoardChange;
+
+    #[test]
+    fn a_track_that_cuts_a_pour_does_not_keep_the_sound_tracks_from_being_saved() {
+        let pad = |id: u32, x: f64| format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-0000000006{id:02}\") (at {x} 97.5) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-0000000007{id:02}\"))) ");
+        let segment = |id: u32, net: &str, from: (f64, f64), to: (f64, f64)| format!("(segment (start {} {}) (end {} {}) (width 0.2) (layer \"F.Cu\") (net \"{net}\") (uuid \"eeeeeeee-0000-4000-8000-0000000008{id:02}\")) ", from.0, from.1, to.0, to.1);
+        let parts = [pad(1, 102.), pad(2, 106.), segment(1, "A", (110., 98.), (110., 112.)), segment(2, "B", (102., 97.5), (106., 97.5))];
+        let (engine, file) = zone_board("sound-part", (110., 112.), &parts);
+        let mut base = engine.design().pcb().clone();
+        let tracks = std::mem::take(&mut base.tracks).into_inner();
+        let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
+        let plan = Plan::read(&base, &file, &Args::parse(AUTOROUTE.args, &json!({"nets": ["A", "B"], "vias": false})).unwrap()).unwrap();
+        let of = |net: i32| plan.connections.iter().position(|connection| connection.net == net).unwrap();
+        let sound = base.nets.iter().position(|net| net == "B").unwrap() as i32;
+        let log: Vec<Entry> = tracks.into_iter().map(|item| Entry { of: vec![of(item.net())], changes: vec![BoardChange::Add { item, group: None }], narrowed: None }).collect();
+        assert_eq!(log.len(), 2);
+
+        let mut checkpoints = Checkpoints { strict: true, ..Checkpoints::default() };
+        checkpoints.keep_sound(&plan, &base, &inputs, &log, &BTreeSet::new(), &Job::default());
+
+        assert_eq!(joined(&checkpoints.clean), BTreeSet::from([of(sound)]));
     }
 }

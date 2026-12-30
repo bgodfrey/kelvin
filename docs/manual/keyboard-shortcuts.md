@@ -10,6 +10,12 @@ How to read the tables:
 - **Unbound commands:** Starting a tool from the tool strip or command palette runs the same command as its shortcut. Any command not listed here has no default shortcut; run it from the menus or the [command palette](window.md#search-and-the-command-palette).
 - **macOS keys:** On macOS, `Ctrl` maps to `Cmd` and `Alt` maps to `Option`, as shown in the **macOS** column.
 
+## While editing
+
+With **Kelvin** keys, press an arrow to move a selection by one grid step. The part keeps its original offset from the grid. With nothing selected, the arrows move the cursor. During Move, the arrows guide the preview. In a text field, they move the caret. For smaller steps, search for **Nudge** in **Preferences > Common > Hotkeys** and bind a direction to a tenth of a grid step.
+
+Press `Shift+F10` to open the selected part’s context menu. Start typing to search its actions. Press `Esc` to return to the short menu and again to close it.
+
 <!-- shortcuts:start -->
 
 ## Everywhere
@@ -42,7 +48,7 @@ How to read the tables:
 | Zoom Out at Cursor | `Ctrl+-` | `⌘-` |
 | Switch units | `Ctrl+U` | `⌘U` |
 | Show Datasheet | `D` | `D` |
-| Show Context Menu | `Menu` | none |
+| Show Context Menu | `Menu` or `Shift+F10` | `⇧F10` |
 | Reset Local Coordinates | `Space` | `Space` |
 | Switch to Next Grid | `N` | `N` |
 | Switch to Previous Grid | `Shift+N` | `⇧N` |

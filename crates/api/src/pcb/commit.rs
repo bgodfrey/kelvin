@@ -25,6 +25,7 @@ use prost_types::Any;
 use serde_json::json;
 
 use super::item_settings::ItemSettings;
+use super::items::ItemResolver;
 use super::{board, resolve_item, ItemRef, PcbHandler};
 use crate::board::*;
 use crate::editor::PendingCommit;
@@ -255,7 +256,7 @@ enum Unpacked {
     Undecodable,
 }
 
-fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, board_uuid: Kiid, nets: &mut Nets) -> Unpacked {
+fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, board_uuid: Kiid, resolver: &ItemResolver<'_>, nets: &mut Nets) -> Unpacked {
     let frame = match container {
         Container::Footprint(footprint) => Some((footprint.pos, footprint.layer)),
         _ => None,
@@ -299,10 +300,15 @@ fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, boa
             None => Unpacked::Undecodable,
         },
         KicadT::PcbGroup => match unpack_any::<bt::Group>(any) {
-            Some(msg) => match unpack_group(msg, |id| resolve_item(board, board_uuid, id).is_some()) {
-                Ok(group) => Unpacked::Item(NewItem::Group(group)),
-                Err(error) => Unpacked::Invalid(error.to_string()),
-            },
+            Some(msg) => {
+                let fallback = matches!(resolver, ItemResolver::Scan(..))
+                    .then(|| ItemResolver::new(board, board_uuid, msg.items.len()));
+                let lookup = fallback.as_ref().unwrap_or(resolver);
+                match unpack_group(msg, |id| lookup.resolve(id).is_some()) {
+                    Ok(group) => Unpacked::Item(NewItem::Group(group)),
+                    Err(error) => Unpacked::Invalid(error.to_string()),
+                }
+            }
             None => Unpacked::Undecodable,
         },
         KicadT::PcbFootprint => match unpack_any::<bt::FootprintInstance>(any) {
@@ -499,6 +505,7 @@ impl PcbHandler {
             taken.insert(self.board_uuid);
             taken.extend(footprints.iter().filter_map(|footprint| Kiid::parse(&footprint.id.as_ref()?.value)));
         }
+        let resolver = ItemResolver::new(board, self.board_uuid, items.len());
         let mut results = Vec::new();
         for any in items {
             let Some(mut kind) = type_name_from_any(any) else {
@@ -535,7 +542,7 @@ impl PcbHandler {
                 Some(Ok(Some(footprint))) => Unpacked::Item(NewItem::Footprint(footprint)),
                 Some(Ok(None)) => Unpacked::Undecodable,
                 Some(Err(error)) => Unpacked::Invalid(error.to_string()),
-                None => deserialize(kind, any, container, board, self.board_uuid, &mut Nets(&mut nets)),
+                None => deserialize(kind, any, container, board, self.board_uuid, &resolver, &mut Nets(&mut nets)),
             };
             let mut item = match unpacked {
                 Unpacked::Item(item) => item,
@@ -555,7 +562,7 @@ impl PcbHandler {
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, error.to_string()), any.clone()));
                 continue;
             }
-            let existing = resolve_item(board, self.board_uuid, item.uuid());
+            let existing = resolver.resolve(item.uuid());
             if create && existing.is_some() {
                 let message = format!("an item with UUID {} already exists", item.uuid());
                 results.push((item_status(cmd::ItemStatusCode::IscExisting, message), any.clone()));
@@ -569,11 +576,6 @@ impl PcbHandler {
             if create && !pcbnew_python_session && !board.enabled_layers.and(item.layer_set(board)).any() {
                 let message = "attempted to add item with no overlapping layers with the board";
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, message), any.clone()));
-                continue;
-            }
-            if matches!(item, NewItem::Group(_)) && matches!(container, Container::Board) && create {
-                let message = "Kelvin does not create a group of board items through the API yet";
-                results.push((item_status(cmd::ItemStatusCode::IscInvalidType, message), any.clone()));
                 continue;
             }
             let ok = item_status(cmd::ItemStatusCode::IscOk, "");
@@ -660,9 +662,10 @@ impl PcbHandler {
         items_to_delete: &mut BTreeMap<Kiid, cmd::ItemDeletionStatus>,
     ) -> Result<(), ApiResponseStatus> {
         let (_, board) = board(engine)?;
+        let resolver = ItemResolver::new(board, self.board_uuid, items_to_delete.len());
         let pending = self.commits.current(connection, client);
         for (id, status) in items_to_delete.iter_mut() {
-            let Some(item) = resolve_item(board, self.board_uuid, *id) else { continue };
+            let Some(item) = resolver.resolve(*id) else { continue };
             *status = cmd::ItemDeletionStatus::IdsOk;
             match item {
                 ItemRef::Footprint(footprint) => {

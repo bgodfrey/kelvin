@@ -1,7 +1,11 @@
 use crate::geom::box2::Box2I;
 use crate::geom::V2;
+use crate::pcb::board::Board;
+use crate::pcb::layer::PcbLayerId;
+use crate::pcb::layer_direction::{Tolls, TrackDirections};
+use crate::project::project_file::ProjectFile;
 
-use super::maze::{tidied, Field, Grid, Leg, Patience, TAKEN};
+use super::maze::{tidied, Field, Grid, Leg, Patience, LENGTH, TAKEN};
 use super::pns_algo_base::AlgoCtx;
 use super::pns_item::{ItemId, ItemRef, NetHandle, ANY_T};
 use super::pns_layerset::PnsLayerRange;
@@ -24,6 +28,7 @@ pub(super) struct Quest {
     pub(super) goal: V2,
     pub(super) goal_layers: PnsLayerRange,
     pub(super) through: PnsLayerRange,
+    pub(super) paired: bool,
 }
 
 pub(super) struct Head {
@@ -42,6 +47,8 @@ type Sizes = (i32, i32, i32);
 
 #[derive(Default)]
 pub(super) struct GhostFinder {
+    directions: TrackDirections,
+    power: Vec<PcbLayerId>,
     ground: Option<Ground>,
     pub(super) ghost: Option<Ghost>,
 }
@@ -88,7 +95,7 @@ impl Ground {
         Some(Ground { quest, sizes: sizes_of(sizes), fineness, grid: Grid::over(area, pitch, quest.goal)?, sheets: Vec::new(), field: None })
     }
 
-    fn grow(&mut self, world: &World<'_>, head: &Head, patience: &Patience) -> Option<&mut Field> {
+    fn grow(&mut self, world: &World<'_>, head: &Head, ways: &[Option<Tolls>], patience: &Patience) -> Option<&mut Field> {
         let (quest, first) = (self.quest, self.quest.through.start());
         let count = (quest.through.end() - first + 1) as usize;
         while self.field.is_none() && self.sheets.len() < 2 * count {
@@ -102,14 +109,22 @@ impl Ground {
         if self.field.is_none() {
             let drops = Grid::drops(&self.sheets.split_off(count));
             let toward = (head.end, (head.layer - first) as usize);
-            self.field = Field::new(self.grid.clone(), std::mem::take(&mut self.sheets), drops, quest.goal, |layer| quest.goal_layers.overlaps_layer(first + layer as i32), toward);
+            self.field = Field::new(self.grid.clone(), std::mem::take(&mut self.sheets), drops, ways.to_vec(), quest.goal, |layer| quest.goal_layers.overlaps_layer(first + layer as i32), toward);
         }
         self.field.as_mut()
     }
 }
 
 impl GhostFinder {
-    fn legs(&mut self, world: &World<'_>, sizes: &SizesSettings, quest: Quest, head: &Head, effort: GhostEffort, patience: &Patience) -> Option<Vec<Leg>> {
+    pub(super) fn of(board: &Board, project: Option<&ProjectFile>) -> GhostFinder {
+        GhostFinder { directions: TrackDirections::read(project).at_usual_extra(), power: board.power_layers(), ..GhostFinder::default() }
+    }
+
+    pub(super) fn ways(&self, layer: PcbLayerId, paired: bool) -> Option<Tolls> {
+        (!self.power.contains(&layer)).then(|| if paired { [0; 8] } else { self.directions.tolls(layer, LENGTH[0]) })
+    }
+
+    fn legs(&mut self, world: &World<'_>, sizes: &SizesSettings, quest: Quest, head: &Head, ways: &[Option<Tolls>], effort: GhostEffort, patience: &Patience) -> Option<Vec<Leg>> {
         if self.ground.as_ref().is_none_or(|ground| ground.quest != quest || ground.sizes != sizes_of(sizes) || ground.grid.cell(head.end).is_none()) {
             self.ground = Ground::new(sizes, quest, head, 0);
         }
@@ -118,7 +133,7 @@ impl GhostFinder {
             if effort == GhostEffort::Glance && ground.field.is_none() {
                 return None;
             }
-            let field = ground.grow(world, head, patience)?;
+            let field = ground.grow(world, head, ways, patience)?;
             let states = if effort == GhostEffort::Glance { GLANCE } else { EFFORT };
             let legs = field.way_home(head.end, (head.layer - quest.through.start()) as usize, states, patience);
             let finer = ground.fineness + 1;
@@ -129,13 +144,13 @@ impl GhostFinder {
         }
     }
 
-    pub(super) fn find(&mut self, ctx: &mut AlgoCtx<'_, '_>, sizes: &SizesSettings, quest: Quest, head: &Head, effort: GhostEffort, patience: &Patience) {
+    pub(super) fn find(&mut self, ctx: &mut AlgoCtx<'_, '_>, sizes: &SizesSettings, quest: Quest, head: &Head, ways: &[Option<Tolls>], effort: GhostEffort, patience: &Patience) {
         self.ghost = None;
         if head.end == quest.goal && quest.goal_layers.overlaps_layer(head.layer) {
             return;
         }
         let first = quest.through.start();
-        let Some(legs) = self.legs(ctx.world, sizes, quest, head, effort, patience) else { return };
+        let Some(legs) = self.legs(ctx.world, sizes, quest, head, ways, effort, patience) else { return };
         let vias: Vec<Via> = legs.windows(2).map(|pair| via(sizes, &quest, pair[1].points[0])).collect();
         let lines: Vec<Line> = legs
             .iter()

@@ -194,6 +194,8 @@ fn the_practice_board_takes_no_grid_change_and_no_edit_from_outside() {
 
 #[test]
 fn tour_agent_bar_never_starts_a_process_and_review_keeps_each_segment_identifiable_until_accept() {
+    use crate::shell::ghost_diff::Drc;
+    use crate::shell::keymap::Action;
     for with_project in [true, false] {
         let mut s = State::blank();
         s.ui.window_size = [1440.0, 900.0];
@@ -215,7 +217,7 @@ fn tour_agent_bar_never_starts_a_process_and_review_keeps_each_segment_identifia
         assert!(!s.agent_bar.open && s.agent_bar.running.is_none());
         assert_eq!(s.ui.view, View::Board);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while s.agents.ghost.is_none() && std::time::Instant::now() < deadline {
+        while s.agents.ghost.as_ref().is_none_or(|ghost| matches!(ghost.drc, Drc::Checking)) && std::time::Instant::now() < deadline {
             s.agent_events();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -227,7 +229,11 @@ fn tour_agent_bar_never_starts_a_process_and_review_keeps_each_segment_identifia
         assert_eq!(tracks, ghost.ids.added.iter().copied().collect());
         assert!(s.agents.sessions.is_empty());
         assert_eq!(s.tour_copper(), (0, 0));
-        s.run(crate::shell::keymap::Action::AcceptProposal);
+        let checked = std::mem::replace(&mut s.agents.ghost.as_mut().unwrap().drc, Drc::Checking);
+        s.run(Action::AcceptProposal);
+        assert_eq!(s.tour_copper(), (0, 0), "Accept must wait for the local check");
+        s.agents.ghost.as_mut().unwrap().drc = checked;
+        s.run(Action::AcceptProposal);
         assert_eq!(s.tour_copper(), (3, 15_330_256));
         s.run(crate::shell::keymap::Action::Undo);
         assert_eq!(s.tour_copper(), (0, 0));

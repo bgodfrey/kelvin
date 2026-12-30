@@ -35,10 +35,97 @@ impl Vertex {
     }
 }
 
+#[derive(Clone, Copy)]
+struct GridVertex {
+    idx: u32,
+    x: f64,
+    y: f64,
+}
+
+struct VertexGrid {
+    members: Vec<bool>,
+    min_x: f64,
+    min_y: f64,
+    inv_cell: f64,
+    nx: usize,
+    ny: usize,
+    offsets: Vec<u32>,
+    entries: Vec<GridVertex>,
+}
+
+impl VertexGrid {
+    fn new(vertices: &[Vertex], queue: &[usize]) -> Option<Self> {
+        if queue.len() < 64 || vertices.len() > u32::MAX as usize {
+            return None;
+        }
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &idx in queue {
+            let v = &vertices[idx];
+            min_x = min_x.min(v.x);
+            min_y = min_y.min(v.y);
+            max_x = max_x.max(v.x);
+            max_y = max_y.max(v.y);
+        }
+        if !(max_x > min_x || max_y > min_y) {
+            return None;
+        }
+        let dx = max_x - min_x;
+        let dy = max_y - min_y;
+        let target = queue.len().min(65_536) as f64;
+        let mut cell = ((dx * dy) / target).sqrt().max(dx.max(dy) / 4096.0);
+        let (nx, ny) = loop {
+            let nx = (dx / cell) as usize + 1;
+            let ny = (dy / cell) as usize + 1;
+            if nx * ny <= 65_536 {
+                break (nx, ny);
+            }
+            cell *= 1.05;
+        };
+        let mut grid = Self {
+            members: vec![false; vertices.len()],
+            min_x,
+            min_y,
+            inv_cell: 1.0 / cell,
+            nx,
+            ny,
+            offsets: vec![0; nx * ny + 1],
+            entries: vec![GridVertex { idx: 0, x: 0.0, y: 0.0 }; queue.len()],
+        };
+        for &idx in queue {
+            grid.members[idx] = true;
+            let v = &vertices[idx];
+            let (x, y) = grid.cell_of(v.x, v.y);
+            grid.offsets[y * nx + x + 1] += 1;
+        }
+        for c in 0..nx * ny {
+            grid.offsets[c + 1] += grid.offsets[c];
+        }
+        let mut cursor = grid.offsets.clone();
+        for &idx in queue {
+            let v = &vertices[idx];
+            let (x, y) = grid.cell_of(v.x, v.y);
+            let pos = &mut cursor[y * nx + x];
+            grid.entries[*pos as usize] = GridVertex { idx: idx as u32, x: v.x, y: v.y };
+            *pos += 1;
+        }
+        Some(grid)
+    }
+
+    fn cell_of(&self, x: f64, y: f64) -> (usize, usize) {
+        let cx = (((x - self.min_x) * self.inv_cell).floor() as isize).clamp(0, self.nx as isize - 1) as usize;
+        let cy = (((y - self.min_y) * self.inv_cell).floor() as isize).clamp(0, self.ny as isize - 1) as usize;
+        (cx, cy)
+    }
+}
+
 pub struct VertexSet {
     pub bbox: Box2I,
     pub vertices: Vec<Vertex>,
     simplification_level: i64,
+    grid: Option<VertexGrid>,
 }
 
 impl VertexSet {
@@ -47,6 +134,7 @@ impl VertexSet {
             bbox: Box2I::default(),
             vertices: Vec::new(),
             simplification_level: i64::from(simplification_level) * i64::from(simplification_level),
+            grid: None,
         }
     }
 
@@ -161,6 +249,7 @@ impl VertexSet {
             prev_elem = Some(elem);
         }
         self.vertices[prev_elem.unwrap()].next_z = None;
+        self.grid = VertexGrid::new(&self.vertices, &queue);
     }
 
     pub fn vertex_area(&self, this: usize, end: Option<usize>) -> f64 {
@@ -205,6 +294,37 @@ impl VertexSet {
         let min_ty = va.y.min(vb.y.min(vc.y));
         let max_tx = va.x.max(vb.x.max(vc.x));
         let max_ty = va.y.max(vb.y.max(vc.y));
+        if let Some(grid) = &self.grid
+            && grid.members[this]
+        {
+            let blocks = |e: &GridVertex| {
+                let q = e.idx as usize;
+                if q == this || q == a || q == c || e.x < min_tx || e.x > max_tx || e.y < min_ty || e.y > max_ty {
+                    return false;
+                }
+                let vq = &self.vertices[q];
+                let (Some(prev), Some(next)) = (vq.prev, vq.next) else {
+                    return false;
+                };
+                (!match_user_data || vq.user_data == user_data)
+                    && vq.in_triangle(va, vb, vc)
+                    && self.area(prev, q, next) >= 0.0
+            };
+            let (x0, y0) = grid.cell_of(min_tx, min_ty);
+            let (x1, y1) = grid.cell_of(max_tx, max_ty);
+            if (x1 - x0 + 1) * (y1 - y0 + 1) > (grid.nx * grid.ny) / 2 {
+                return !grid.entries.iter().any(blocks);
+            }
+            for cy in y0..=y1 {
+                let row = cy * grid.nx;
+                let start = grid.offsets[row + x0] as usize;
+                let end = grid.offsets[row + x1 + 1] as usize;
+                if grid.entries[start..end].iter().any(blocks) {
+                    return false;
+                }
+            }
+            return true;
+        }
         let min_z = self.z_order(min_tx, min_ty);
         let max_z = self.z_order(max_tx, max_ty);
         let blocks = |p: usize| {
@@ -372,6 +492,7 @@ impl VertexSet {
     }
 
     pub fn insert_vertex(&mut self, index: i32, pt: V2, last: Option<usize>) -> usize {
+        self.grid = None;
         self.vertices.push(Vertex::new(index, f64::from(pt.x), f64::from(pt.y)));
         let p = self.vertices.len() - 1;
         match last {

@@ -71,6 +71,20 @@ fn build(sheets: &Sheets, proposed: Proposed, colors: Vec<(i32, Color4d)>, eesch
 }
 
 impl State {
+    pub(in crate::shell) fn reveal_proposal(&mut self) {
+        let Some(pending) = self.agents.pending.as_ref() else { return };
+        self.agent_bar.preview_off = None;
+        let sheet = self.schematic().zip(self.sheets.as_ref()).and_then(|(design, sheets)| sheets.holding(design, &pending.changed));
+        if let Some(index) = sheet {
+            self.set_view(View::Schematic);
+            if self.sheets.as_ref().is_some_and(|sheets| sheets.current != index) { self.go_to_sheet(index); }
+            self.frame_sheet_ghost();
+        } else if let Some(area) = self.agents.ghost.as_ref().and_then(|ghost| ghost.bounds()) {
+            self.set_view(View::Board);
+            self.go_to(area.origin(), area.end(), true);
+        }
+    }
+
     pub fn ghost(&mut self) -> bool {
         if !self.pending_here() {
             self.agents.sheet_ghost = SheetGhost::default();
@@ -177,7 +191,7 @@ impl State {
             pending.was = pending.was.or(was);
         }
         self.canvases[SHEET].scene = scene;
-        self.tools.select.hover = None;
+        crate::shell::tools::hover::clear(self);
         self.agents.sheet_ghost.shown = true;
         if let (true, View::Schematic, Some((lo, hi))) = (frame, self.ui.view, bounds) {
             self.probe_to(lo, hi, true);

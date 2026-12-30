@@ -1,3 +1,9 @@
+# Kelvin editor workflow 0.3.3
+
+## 30 December 2026
+
+Work on `ux/editor-feel-033` in `~/Honey/kelvin-wt/033-editor-feel`. Keep the original checkout intact. The owner approved implementation of the 12 workflows. See [editor progress](progress/feel033.md) for commits, proof and remaining work. The local study, concepts, scene inputs, Windows and Linux screenshots and logs are in `~/Honey/kelvin/output/feel-033`. Use only private copies of the demo designs. No release or deployment is part of this work.
+
 # Kelvin 0.2.0 release integration
 
 ## 2026-12-17 · Editor integration

@@ -1,6 +1,6 @@
 use super::{Menu, Pick, Row, Target, board_tools, flyout_rows, grid_rows, reason_for_action, zoom_rows};
 use crate::shell::keymap::Action;
-use crate::shell::{State, tools};
+use crate::shell::{State, View, tools};
 
 fn action_row(s: &State, action: Action, running: Option<Action>) -> Row {
     Row::Item { label: s.action_name(action), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), disabled: reason_for_action(s, action), checked: running.map(|on| on == action) }
@@ -60,16 +60,39 @@ fn edit_grids(s: &State) -> Row {
     Row::Item { label: s.tr("Edit Grids...").to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::EditGrids)), disabled: None, checked: None }
 }
 
-fn grid_menu(s: &State) -> Vec<Row> {
-    let mut rows = grid_rows(s);
-    rows.push(Row::Separator);
+pub(super) fn grid_actions(s: &State) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if s.ui.view == crate::shell::View::Board {
+        rows.push(action_row(s, Action::Command("kelvin.Board.snapToGrid"), None));
+    }
     rows.push(edit_grids(s));
     rows
 }
 
+fn grid_menu(s: &State) -> Vec<Row> {
+    let mut rows = grid_rows(s);
+    rows.push(Row::Separator);
+    rows.extend(grid_actions(s));
+    rows
+}
+
 fn zoom_menu(s: &State) -> Vec<Row> {
-    let mut rows = vec![action_row(s, Action::ZoomFitObjects, None), action_row(s, Action::ZoomFit, None), Row::Separator];
-    rows.extend(zoom_rows(s));
+    let mut rows = vec![action_row(s, Action::ZoomFitObjects, None), action_row(s, Action::ZoomFit, None)];
+    if !s.shown_selection().is_empty() {
+        rows.push(action_row(s, Action::ZoomSelection, None));
+    }
+    rows.push(Row::Separator);
+    rows.push(action_row(s, Action::ZoomIn, None));
+    rows.push(action_row(s, Action::ZoomOut, None));
+    rows.push(Row::Submenu { title: "Zoom levels", rows: zoom_rows(s) });
+    if s.ui.view == View::Board {
+        rows.push(Row::Separator);
+        rows.push(action_row(s, Action::Command("kelvin.View.rotate"), None));
+        rows.push(action_row(s, Action::Command("kelvin.View.alignToEdge"), None));
+        if s.canvases[crate::shell::BOARD].rotation_deg != 0.0 {
+            rows.push(action_row(s, Action::Command("kelvin.View.resetRotation"), None));
+        }
+    }
     rows
 }
 
@@ -84,7 +107,9 @@ pub(in crate::shell) fn toggle_zoom(s: &mut State, anchor: &'static str) {
 }
 
 pub(in crate::shell) fn toggle_view(s: &mut State, anchor: &'static str) {
-    let rows = vec![action_row(s, Action::ZoomFitObjects, None), Row::Separator, Row::Submenu { title: "Grid", rows: grid_menu(s) }, Row::Submenu { title: "Zoom", rows: zoom_menu(s) }];
+    let mut rows = zoom_menu(s);
+    rows.push(Row::Separator);
+    rows.push(Row::Submenu { title: "Grid", rows: grid_menu(s) });
     open(s, anchor, rows);
 }
 

@@ -19,12 +19,13 @@ use crate::pcb::pad::Pad;
 use crate::pcb::track::BoardTrack;
 
 use super::error::{AxError, Fault};
-use super::geometry::{point_box_distance, track_box_distance};
-use super::names::{Names, id_of, layer, natural, pad_label, shown_net};
+use super::geometry::point_box_distance;
+use super::names::{Names, id_of, layer, pad_label, shown_net};
 use super::{Hint, mm, nm};
 
 mod glob;
 mod holes;
+mod nets;
 mod shapes;
 mod track_targets;
 mod tracks;
@@ -288,11 +289,24 @@ impl Target {
     }
 
     fn distance(&self, measure: impl Fn(&Box2I) -> i64) -> i64 {
-        self.boxes.iter().map(measure).min().unwrap_or(i64::MAX)
+        let mut nearest = i64::MAX;
+        for bbox in &self.boxes {
+            nearest = nearest.min(measure(bbox));
+            if nearest == 0 {
+                break;
+            }
+        }
+        nearest
+    }
+
+    pub(super) fn owns_item(&self, uuid: Kiid, part: Option<usize>, net: Option<i32>) -> bool {
+        (self.own_part.is_some() && part == self.own_part)
+            || (self.own_net.is_some() && net == self.own_net)
+            || (!self.own_items.is_empty() && self.own_items.contains(&uuid))
     }
 
     fn owns(&self, candidate: &Candidate) -> bool {
-        self.own_items.contains(&candidate.uuid) || (self.own_part.is_some() && candidate.part == self.own_part) || (self.own_net.is_some() && candidate.net == self.own_net)
+        self.owns_item(candidate.uuid, candidate.part, candidate.net)
     }
 }
 
@@ -556,14 +570,15 @@ fn collect_candidates(engine: &Engine, names: &Names, query: &Query, kind: Kind,
         kind => {
             let board = engine.design().board.as_ref().map(|(_, board)| &**board).ok_or_else(AxError::no_board)?;
             let filter = filter(engine, board, names, query, kind)?;
+            let targets = track_targets::targets(&filter);
             let mut found = match kind {
-                Kind::Part => parts(board, names, &filter, query.fields.iter().any(|field| field == "courtyard"), None),
-                Kind::Pad => pads(board, &filter, None, include),
-                Kind::Hole => holes::holes(board, &filter),
-                Kind::Net => nets(board, &filter),
-                Kind::Track | Kind::Via => tracks(board, &filter, kind, &board.tracks, include),
-                Kind::Zone => zones(board, &filter),
-                Kind::Shape => shapes::shapes(board, &filter),
+                Kind::Part => parts(board, names, &filter, targets.as_ref(), query.fields.iter().any(|field| field == "courtyard"), None, include),
+                Kind::Pad => pads(board, &filter, targets.as_ref(), None, include),
+                Kind::Hole => holes::holes(board, &filter, targets.as_ref(), include),
+                Kind::Net => nets::nets(board, &filter, targets.as_ref()),
+                Kind::Track | Kind::Via => tracks(board, &filter, targets.as_ref(), kind, &board.tracks, include),
+                Kind::Zone => zones(board, &filter, targets.as_ref(), include),
+                Kind::Shape => shapes::shapes(board, &filter, targets.as_ref(), include),
                 _ => unreachable!("schematic kinds are listed above"),
             };
             if let Some((target, _)) = &filter.near {
@@ -673,16 +688,29 @@ fn indexed<T>(items: &[T], only: Option<usize>) -> impl Iterator<Item = (usize, 
     range.map(move |i| (i, &items[i]))
 }
 
-fn parts(board: &Board, names: &Names, filter: &Filter, with_courtyard: bool, only: Option<usize>) -> Vec<Candidate> {
-    let boxes = only.is_none().then(|| names.part_boxes(board));
+fn parts(board: &Board, names: &Names, filter: &Filter, targets: Option<&track_targets::Targets<'_>>, with_courtyard: bool, only: Option<usize>, mut include: impl FnMut() -> bool) -> Vec<Candidate> {
+    let spatial = filter.area.is_some() || targets.is_some();
+    let boxes = (only.is_none() && spatial).then(|| names.part_boxes(board));
     indexed(&board.footprints, only)
+        .filter(|(index, footprint)| !filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(footprint.uuid, Some(*index), None)))
         .filter(|(_, footprint)| filter.reference.as_ref().is_none_or(|glob| glob.matches(footprint.reference())))
         .filter(|(_, footprint)| filter.value.as_ref().is_none_or(|glob| glob.matches(footprint.value())))
         .filter(|(_, footprint)| filter.layer.is_none_or(|layer| footprint.layer == layer))
         .filter(|(_, footprint)| filter.net.as_ref().is_none_or(|glob| footprint.pads.iter().any(|pad| net_matches(glob, board.net_name(pad.net)))))
         .filter_map(|(index, footprint)| {
-            let bbox = boxes.map_or_else(|| super::names::part_box(board, footprint), |boxes| boxes[index]);
-            let distance = filter.keep(&bbox, |target| target.distance_box(&bbox))?;
+            let (bbox, distance) = if !spatial {
+                if !include() {
+                    return None;
+                }
+                (super::names::part_box(board, footprint), None)
+            } else {
+                let bbox = boxes.map_or_else(|| super::names::part_box(board, footprint), |boxes| boxes[index]);
+                let distance = track_targets::keep_box(filter, targets, &bbox)?;
+                if filter.near.is_none() && !include() {
+                    return None;
+                }
+                (bbox, distance)
+            };
             let mut row = vec![
                 ("ref", Cell::Text(footprint.reference().to_owned())),
                 ("value", Cell::Text(footprint.value().to_owned())),
@@ -724,23 +752,46 @@ fn open_sides(pad: &Pad, front: PcbLayerId, back: PcbLayerId) -> &'static str {
     }
 }
 
-fn pads(board: &Board, filter: &Filter, only: Option<(usize, usize)>, mut include: impl FnMut() -> bool) -> Vec<Candidate> {
+fn pads(board: &Board, filter: &Filter, targets: Option<&track_targets::Targets<'_>>, only: Option<(usize, usize)>, mut include: impl FnMut() -> bool) -> Vec<Candidate> {
     let mut found = Vec::new();
     let max_error = board.design.max_error;
+    let spatial = filter.area.is_some() || targets.is_some();
     for (f, footprint) in indexed(&board.footprints, only.map(|(f, _)| f)) {
-        if filter.value.as_ref().is_some_and(|glob| !glob.matches(footprint.value())) {
+        if filter.near.as_ref().is_some_and(|(target, _)| target.own_part == Some(f))
+            || filter.value.as_ref().is_some_and(|glob| !glob.matches(footprint.value()))
+        {
             continue;
         }
         for (index, pad) in indexed(&footprint.pads, only.map(|(_, p)| p)) {
-            let name = pad_label(footprint, index);
-            let referenced = filter.reference.as_ref().is_none_or(|glob| glob.names_pad(footprint, &name));
-            let net = board.net_name(pad.net);
-            if !referenced || filter.net.as_ref().is_some_and(|glob| !net_matches(glob, net)) || filter.layer.is_some_and(|layer| !pad.is_on_layer(layer)) {
+            if filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(pad.uuid, Some(f), Some(pad.net))) {
                 continue;
             }
-            let bbox = pad_bbox(pad, max_error);
-            let Some(distance) = filter.keep(&bbox, |target| target.distance_box(&bbox)) else { continue };
-            if filter.near.is_none() && !include() { continue; }
+            let net = board.net_name(pad.net);
+            if filter.net.as_ref().is_some_and(|glob| !net_matches(glob, net)) || filter.layer.is_some_and(|layer| !pad.is_on_layer(layer)) {
+                continue;
+            }
+            let mut label = None;
+            if let Some(glob) = &filter.reference {
+                let name = pad_label(footprint, index);
+                if !glob.names_pad(footprint, &name) {
+                    continue;
+                }
+                label = Some(name);
+            }
+            let (bbox, distance) = if !spatial {
+                if !include() {
+                    continue;
+                }
+                (pad_bbox(pad, max_error), None)
+            } else {
+                let bbox = pad_bbox(pad, max_error);
+                let Some(distance) = track_targets::keep_box(filter, targets, &bbox) else { continue };
+                if filter.near.is_none() && !include() {
+                    continue;
+                }
+                (bbox, distance)
+            };
+            let name = label.unwrap_or_else(|| pad_label(footprint, index));
             let row = vec![
                 ("pad", Cell::Text(name)),
                 ("ref", Cell::Text(footprint.reference().to_owned())),
@@ -771,72 +822,7 @@ pub(super) fn net_matches(glob: &Glob, raw: &str) -> bool {
     glob.matches(raw) || raw.contains('{') && glob.matches(&shown_net(raw))
 }
 
-fn part_nets(board: &Board, glob: &Glob) -> HashSet<i32> {
-    board.footprints.iter().filter(|footprint| glob.matches(footprint.reference())).flat_map(|footprint| footprint.pads.iter().map(|pad| pad.net)).filter(|&net| net > 0).collect()
-}
-
-fn nets(board: &Board, filter: &Filter) -> Vec<Candidate> {
-    let count = board.nets.len();
-    let mut on_layer = vec![filter.layer.is_none(); count];
-    let mut nearest: Vec<Option<i64>> = vec![None; count];
-    let mut placed = vec![filter.near.is_none() && filter.area.is_none(); count];
-    let slot = |net: i32| usize::try_from(net).ok().filter(|&code| code < count);
-    if filter.layer.is_some() || filter.near.is_some() || filter.area.is_some() {
-        let mut offer = |net: i32, layered: bool, distance: &dyn Fn(&Box2I) -> i64| {
-            let Some(code) = slot(net) else { return };
-            on_layer[code] |= layered;
-            if (filter.near.is_some() || filter.area.is_some()) && filter.keeps_area(distance) {
-                match &filter.near {
-                    Some((target, radius)) => {
-                        let gap = target.distance(distance);
-                        if gap <= *radius {
-                            placed[code] = true;
-                            nearest[code] = Some(nearest[code].map_or(gap, |held| held.min(gap)));
-                        }
-                    }
-                    None => placed[code] = true,
-                }
-            }
-        };
-        for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads) {
-            offer(pad.net, filter.layer.is_some_and(|layer| pad.is_on_layer(layer)), &|target: &Box2I| target.distance_box(&pad_bbox(pad, board.design.max_error)));
-        }
-        for track in &board.tracks {
-            match track {
-                BoardTrack::Track(segment) => offer(segment.net, filter.layer == Some(segment.layer), &|target: &Box2I| track_box_distance(segment, target)),
-                BoardTrack::Via(via) => {
-                    let radius = i64::from(via.width(F_CU) / 2);
-                    offer(via.net, filter.layer.is_some_and(|layer| via.is_on_layer(layer, board)), &|target: &Box2I| (point_box_distance(via.pos, target) - radius).max(0));
-                }
-            }
-        }
-        for zone in &board.zones {
-            if let (Some(code), Some(layer)) = (slot(zone.net), filter.layer) {
-                on_layer[code] |= zone.layers.contains(layer);
-            }
-        }
-    }
-    let reached = filter.reference.as_ref().map(|glob| part_nets(board, glob));
-    let mut found: Vec<Candidate> = board
-        .nets
-        .iter()
-        .enumerate()
-        .skip(1)
-        .filter(|(code, name)| !name.is_empty() && on_layer[*code] && placed[*code] && filter.net.as_ref().is_none_or(|glob| net_matches(glob, name)))
-        .filter(|(code, _)| reached.as_ref().is_none_or(|reached| reached.contains(&(*code as i32))))
-        .map(|(code, name)| Candidate {
-            distance: nearest[code],
-            uuid: Kiid::default(),
-            part: None,
-            net: Some(code as i32),
-            row: vec![("net", Cell::Text(shown_net(name).into_owned()))],
-        })
-        .collect();
-    found.sort_by_key(|a| text_of(&a.row, "net").map(natural));
-    found
-}
-
-fn text_of<'a>(row: &'a [(&'static str, Cell)], field: &str) -> Option<&'a str> {
+pub(super) fn text_of<'a>(row: &'a [(&'static str, Cell)], field: &str) -> Option<&'a str> {
     row.iter().find(|(name, _)| *name == field).and_then(|(_, cell)| match cell {
         Cell::Text(text) => Some(text.as_str()),
         _ => None,
@@ -849,15 +835,15 @@ pub fn row_of(engine: &Engine, names: &Names, uuid: Kiid) -> Result<Option<(Kind
     let filter = Filter::default();
     let first = |kind, rows: Vec<Candidate>| Ok(rows.into_iter().next().map(|candidate| (kind, Row(candidate.row))));
     let kind = match item {
-        ItemId::Footprint(index) => return first(Kind::Part, parts(board, names, &filter, false, Some(index as usize))),
-        ItemId::Pad { footprint, pad } => return first(Kind::Pad, pads(board, &filter, Some((footprint as usize, pad as usize)), || true)),
+        ItemId::Footprint(index) => return first(Kind::Part, parts(board, names, &filter, None, false, Some(index as usize), || true)),
+        ItemId::Pad { footprint, pad } => return first(Kind::Pad, pads(board, &filter, None, Some((footprint as usize, pad as usize)), || true)),
         ItemId::Track(index) => {
             let track = &board.tracks[index as usize];
             let kind = match track {
                 BoardTrack::Via(_) => Kind::Via,
                 BoardTrack::Track(_) => Kind::Track,
             };
-            return first(kind, tracks(board, &filter, kind, std::slice::from_ref(track), || true));
+            return first(kind, tracks(board, &filter, None, kind, std::slice::from_ref(track), || true));
         }
         ItemId::Zone(_) => Kind::Zone,
         ItemId::Drawing(_) => Kind::Shape,
@@ -879,15 +865,28 @@ pub fn net_of(track: &BoardTrack) -> i32 {
     }
 }
 
-fn zones(board: &Board, filter: &Filter) -> Vec<Candidate> {
+fn zones(board: &Board, filter: &Filter, targets: Option<&track_targets::Targets<'_>>, mut include: impl FnMut() -> bool) -> Vec<Candidate> {
+    let spatial = filter.area.is_some() || targets.is_some();
     board
         .zones
         .iter()
+        .filter(|zone| !filter.near.as_ref().is_some_and(|(target, _)| target.owns_item(zone.uuid, None, Some(zone.net))))
         .filter(|zone| filter.net.as_ref().is_none_or(|glob| net_matches(glob, board.net_name(zone.net))))
         .filter(|zone| filter.layer.is_none_or(|layer| zone.layers.contains(layer)))
         .filter_map(|zone| {
-            let bbox = zone_bbox(zone);
-            let distance = filter.keep(&bbox, |target| target.distance_box(&bbox))?;
+            let (bbox, distance) = if !spatial {
+                if !include() {
+                    return None;
+                }
+                (zone_bbox(zone), None)
+            } else {
+                let bbox = zone_bbox(zone);
+                let distance = track_targets::keep_box(filter, targets, &bbox)?;
+                if filter.near.is_none() && !include() {
+                    return None;
+                }
+                (bbox, distance)
+            };
             let row = vec![
                 ("id", Cell::Text(zone.uuid.to_string())),
                 ("net", Cell::Text(shown_net(board.net_name(zone.net)).into_owned())),

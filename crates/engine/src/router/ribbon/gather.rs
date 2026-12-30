@@ -62,7 +62,7 @@ impl RibbonPlacer {
         let starts = self.starts();
         let open: Vec<u8> = loom.sheet.iter().map(|cell| if *cell == FREE { FREE } else { TAKEN }).collect();
         let drops = vec![false; open.len()];
-        let mut tree = Field::new(loom.grid.clone(), vec![open], drops, origin, |_| true, (starts[starts.len() / 2], 0))?;
+        let mut tree = Field::new(loom.grid.clone(), vec![open], drops, vec![Some([0; 8])], origin, |_| true, (starts[starts.len() / 2], 0))?;
         let mut home = |strand: usize| {
             let doors: Vec<V2> = Heading::all().filter_map(|leaving| loom.door(strand, starts[strand], leaving)).collect();
             let mut points = tree.way_from_any(&doors, self.allowed.get(), &self.patience)?;

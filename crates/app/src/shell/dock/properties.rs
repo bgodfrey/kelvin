@@ -40,7 +40,7 @@ pub(super) fn fit(layout: &mut Layout, width: f32, min_canvas: f32, tabbed: bool
     if properties {
         layout.inspector_w = layout.checks_w;
     }
-    if (properties || footprint && width < NARROW_WINDOW) && layout.sidebar && layout.inspector {
+    if (properties || footprint && width < NARROW_WINDOW) && layout.sidebar && layout.inspector && !layout.one_dock(width) {
         let room = width - min_canvas;
         layout.inspector_w = layout.inspector_w.min(room - layout.sidebar_w);
         layout.sidebar_w = layout.sidebar_w.min(room - super::INSPECTOR_MIN);
@@ -79,7 +79,25 @@ fn hide(s: &State, checks_shown: bool) -> El {
         .label(label)
         .help(label)
         .help_keys(s.keymap.caps(action))
-        .on_press_tx(move |s: &mut State, tx| super::run_by_key(s, tx.by_keys(), action))
+        .on_press_tx(move |s: &mut State, tx| {
+            tx.instant();
+            super::run_by_key(s, tx.by_keys(), action);
+        })
+}
+
+fn pin(s: &State) -> El {
+    let c = &s.theme.c;
+    let pinned = layout_of(s).pinned;
+    let label = if pinned { "Show one side panel at a time" } else { "Keep both side panels open" };
+    icon_button(c, "dock-pin".into(), &icons::BOTH_PANELS, space::ICON_BUTTON, pinned)
+        .label(label)
+        .help(label)
+        .checked(pinned)
+        .preserve_focus_on_press(true)
+        .on_press_tx(|s: &mut State, tx| {
+            tx.instant();
+            super::toggle_pin(s);
+        })
 }
 
 fn properties(s: &State, height: f32) -> El {
@@ -87,6 +105,8 @@ fn properties(s: &State, height: f32) -> El {
     if s.ui.view == View::Board3d {
         return row().px(space::DIALOG_PAD).pt(step::S3).child(text("Click the other pane to see its properties.").font(ty::LABEL).color(c.ink_muted).wrap());
     }
+    if let Some(review) = crate::shell::agentbar::review_inspector(s) { return review; }
+    if let Some(values) = crate::shell::tools::inplace::value_inspector(s) { return values; }
     match s.doc.selection.as_ref() {
         Some(selection) => inspector::details(s, selection, height),
         None => inspector::document(s),
@@ -95,14 +115,16 @@ fn properties(s: &State, height: f32) -> El {
 
 pub(super) fn column(s: &State, width: f32, height: f32) -> El {
     let checks_shown = layout_of(s).checks;
+    let tab_name = if s.doc.agent.proposal.is_some() { "Review" } else { "Properties" };
     let tabs = row().key("right-tabs")
         .h(space::HEADER_H)
         .px(step::S2)
         .gap(step::HALF)
         .items_center()
-        .child(tab(s, "Properties", !checks_shown, |s| set_open(s, Side::Right, true, via_of(s))))
+        .child(tab(s, tab_name, !checks_shown, |s| set_open(s, Side::Right, true, via_of(s))))
         .child(tab(s, "Checks", checks_shown, |s| s.run(Action::ToggleChecks)))
         .child(spacer())
+        .children((super::narrow(s) && !split::stored_both(s) && s.ui.window_size[0] >= 960.0).then(|| pin(s)))
         .child(hide(s, checks_shown));
     let room = height - space::HEADER_H;
     let body = if checks_shown { checks::right_panel(s, width, room) } else { properties(s, room) };

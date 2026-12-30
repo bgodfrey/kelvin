@@ -56,6 +56,10 @@ impl State {
 
     pub fn plugin_reload(&mut self) {
         self.refresh_plugins();
+    }
+
+    pub(crate) fn sync_plugin_list(&mut self) {
+        if self.preferences.is_none() { return; }
         let entries = self.plugins.entries.clone();
         let icons = self.plugins.icons();
         let trace = self.plugins.trace.clone();

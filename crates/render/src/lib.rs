@@ -12,7 +12,7 @@ mod renderer;
 mod scene;
 pub mod sch;
 
-pub use camera::{Camera, fit_margin_px};
+pub use camera::{Camera, Turn, fit_margin_px};
 pub use headless::{adapter_names, render_png, render_png_moves, render_rgba, render_timings, Edit, FrameTiming, Headless, MAX_PICTURE_SIDE};
 pub use renderer::{CompositeTarget, Memory, Overflow, PassStamps, Renderer, Staged, Stager, stamp_span};
 pub use scene::{Corners, Emphasis, Encoded, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape, SlotsStamp};

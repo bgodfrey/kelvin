@@ -52,9 +52,31 @@ fn added(before: &[Footprint], s: &State) -> Vec<Footprint> {
 
 #[test]
 fn redo_and_a_history_scrub_do_nothing_while_items_follow_the_pointer() {
-    let mut s = board();
+    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("cancel-duplicate");
     let before = footprints(&s);
     let start = depth(&s);
+    assert!(!s.unsaved_work());
+    select_footprints(&mut s, &["U1"]);
+    s.ui.pointer = None;
+    s.run(Action::Command("common.Interactive.duplicate"));
+    edit::cancel(&mut s);
+    assert!(added(&before, &s).is_empty(), "Escape left a copy over U1 when Duplicate ran without a pointer");
+    assert_eq!(depth(&s), start);
+    assert!(!s.engine.as_ref().unwrap().can_redo(), "Redo brought back the copy discarded with Escape");
+    assert!(!s.unsaved_work() && !s.doc.dirty, "Escape left an unedited board asking to save");
+    let moved_to = nudge(&mut s, "P1");
+    s.history_apply(false).unwrap();
+    duplicate_u1(&mut s);
+    edit::cancel(&mut s);
+    assert!(!s.unsaved_work() && !s.doc.dirty, "cancelling a copy at the save point left the board dirty");
+    s.history_apply(true).unwrap();
+    assert_eq!(named(&s, "P1").pos, moved_to, "a cancelled copy should preserve the previous Redo");
+    duplicate_u1(&mut s);
+    edit::cancel(&mut s);
+    assert!(s.unsaved_work() && s.doc.dirty, "a cancelled copy must preserve an earlier change");
+    assert_eq!(named(&s, "P1").pos, moved_to);
+    assert!(added(&before, &s).is_empty());
+    s.history_apply(false).unwrap();
     duplicate_u1(&mut s);
     s.scrub_to(start);
     assert_eq!(footprints(&s).len(), before.len() + 1, "the copy still follows the pointer");
@@ -63,6 +85,18 @@ fn redo_and_a_history_scrub_do_nothing_while_items_follow_the_pointer() {
     click_at(&mut s, [820.0, 470.0]);
     assert_eq!(added(&before, &s).len(), 1);
     assert_eq!(depth(&s), start + 1);
+
+    s.engine.as_mut().unwrap().save().unwrap();
+    select_footprints(&mut s, &["P1"]);
+    s.run(Action::Command("common.Interactive.duplicate"));
+    s.engine.as_mut().unwrap().save().unwrap();
+    edit::cancel(&mut s);
+    let saved = kelvin_engine::core::Engine::open(&directory.join("pic_programmer.kicad_pro")).unwrap();
+    assert_eq!(saved.design().pcb().footprints.len(), footprints(&s).len() + 1);
+    assert!(s.engine.as_ref().unwrap().modified().contains(&kelvin_engine::core::DocId::Board), "the copy saved before Escape needs another save to remove it");
+    drop(saved);
+    drop(s);
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 fn nudge(s: &mut State, reference: &str) -> V2 {

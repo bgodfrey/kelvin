@@ -35,7 +35,10 @@ impl Search<'_> {
         let count = connections.len();
         let done = joined(meshed);
         let searched = |index: &usize| self.checkpoints.tried.contains(&connections[*index].net);
-        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| (index, NO_ROOM.to_string())).collect();
+        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| {
+            let reason = no_pad_layer(self.base_board, &connections[index], &self.plan.layers_for[index], self.plan);
+            (index, reason.unwrap_or_else(|| NO_ROOM.to_string()))
+        }).collect();
         let mut best = Laid { failed, ..Laid::of(meshed.to_vec()) };
         let mut closed = BTreeSet::new();
         if let Some(more) = self.guarded(meshed).and_then(|kept| self.again(Some(&kept))).filter(|more| joined(&more.log).len() >= done.len()) {
@@ -57,6 +60,9 @@ impl Search<'_> {
         if joined(&self.checkpoints.clean).len() > joined(&best.log).len() {
             let done = joined(&self.checkpoints.clean);
             best.failed.retain(|index, _| !done.contains(index));
+            if crate::backplane::compatible() {
+                joined(&best.log).difference(&done).for_each(|&index| _ = best.failed.entry(index).or_insert_with(|| NO_ROOM.to_string()));
+            }
             best.log = self.checkpoints.clean.clone();
         }
         best
@@ -101,6 +107,7 @@ impl Search<'_> {
         let mut laid = lay(plan, base_board, inputs, tool, &limits, seeded, checkpoints, job, rules)?;
         if let Some(scope) = &plan.repair { scope.publish(&laid.log,job); }
         close_open_lengths(plan, base_board, inputs, &mut laid, closed, job, Some(rules));
+        let mut first_check = true;
         while job.stop() == Stop::Run && laid.log != checkpoints.clean {
             job.set_phase(Phase::Checking);
             checkpoints.fills.rejoin_first = plan.full_check && plan.whole;
@@ -111,6 +118,9 @@ impl Search<'_> {
             }
             let Some(first) = found.iter().map(|&(at, _)| at).min() else { break };
             laid.tool = None;
+            if std::mem::take(&mut first_check) {
+                checkpoints.keep_sound(plan, base_board, inputs, &laid.log, closed, job);
+            }
             if rejoin::mend(plan, base_board, inputs, &mut laid.log, &found, &mut checkpoints.fills, rules, job)? {
                 continue;
             }
@@ -171,5 +181,35 @@ fn close_open_lengths(plan: &Plan, base_board: &Board, inputs: &RouterInputs, la
                 closed.insert(plan.connections[index].net);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::args::Args;
+    use crate::core::route_safety_tests::zone_board;
+
+    #[test]
+    fn a_longer_saved_result_lists_the_connections_that_only_the_other_result_had() {
+        let pad = |id: u32, x: f64| format!("(footprint \"P\" (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-0000000007{id:02}\") (at {x} 97.5) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"B\") (uuid \"eeeeeeee-0000-4000-8000-0000000009{id:02}\"))) ");
+        let (engine, file) = zone_board("longer-saved-result", (110., 112.), &[pad(1, 102.), pad(2, 105.), pad(3, 108.)]);
+        let base = engine.design().pcb().clone();
+        let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
+        let plan = Plan::read(&base, &file, &Args::parse(AUTOROUTE.args, &json!({"nets": ["A", "B"], "vias": false})).unwrap()).unwrap();
+        let a = base.nets.iter().position(|net| net == "A").unwrap() as i32;
+        let (only, others): (Vec<usize>, Vec<usize>) = (0..plan.connections.len()).partition(|&index| plan.connections[index].net == a);
+        assert_eq!((only.len(), others.len()), (1, 2));
+        let entry = |of: &[usize]| Entry { of: of.to_vec(), changes: Vec::new(), narrowed: None };
+        let job = Job::default();
+        job.cancel();
+        let rules = RefCell::new(read_spec(&plan, &base, &inputs, None));
+        let mut checkpoints = Checkpoints::default();
+        checkpoints.clean = vec![entry(&others)];
+        checkpoints.strict = true;
+        let mut search = Search { plan: &plan, base_board: &base, inputs: &inputs, rules: &rules, job: &job, checkpoints: &mut checkpoints, closed: &mut BTreeSet::new() };
+        let laid = search.after_mesh(&[entry(&only)]);
+        assert_eq!(joined(&laid.log).into_iter().collect::<Vec<_>>(), others);
+        assert_eq!(laid.failed.contains_key(&only[0]), crate::backplane::compatible());
     }
 }

@@ -10,12 +10,16 @@ use crate::shell::feedback::Kind;
 
 impl State {
     pub(super) fn request_save_board(&mut self, copy: bool) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         let ready = self.engine.as_ref().is_some_and(|engine| match self.ui.view {
             View::Board => engine.design().board.is_some(),
             View::Schematic => engine.design().schematic.is_some(),
             _ => false,
         });
         if ready {
+            self.finish_placement_for_save();
             self.save_board_requested = Some(copy);
         } else {
             self.say(Kind::Refusal { near: None }, "Save", "Open a board or a schematic first.");
