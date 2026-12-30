@@ -1,0 +1,113 @@
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use super::{Call, DocId, Editor, Engine, TextKind};
+use crate::pcb::plan::BoardPlan;
+
+fn opened(name: &str) -> Option<(Engine, PathBuf)> {
+    if !crate::backplane::compatible() {
+        return None;
+    }
+    let dir = crate::test_ref::scratch(&format!("save-beside-{name}"));
+    fs::write(dir.join("t.kicad_pro"), "{\"meta\":{\"filename\":\"t.kicad_pro\",\"version\":3}}").unwrap();
+    fs::write(dir.join("t.kicad_pcb"), "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+    fs::write(dir.join("t.kicad_sch"), "(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"ffffffff-0000-4000-8000-000000000001\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))))").unwrap();
+    fs::write(dir.join("t.kicad_plan"), plan("first").text_for(&dir.join("t.kicad_pcb")).unwrap().unwrap().1).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
+    engine.skip_first_save_backup();
+    Some((engine, dir))
+}
+
+fn plan(note: &str) -> BoardPlan {
+    BoardPlan::from_json(&json!({ "notes": [{ "id": "n-1", "at": [1, 2], "text": note }] })).unwrap()
+}
+
+fn set_plan(engine: &mut Engine, note: &str) {
+    let plan = std::sync::Arc::new(plan(note));
+    engine.design.swap_board_plan(plan);
+    engine.modified.insert(DocId::Board);
+}
+
+#[test]
+fn a_routing_plan_that_changed_on_disk_is_not_overwritten() {
+    let Some((mut engine, dir)) = opened("changed") else { return };
+    set_plan(&mut engine, "mine");
+    let theirs = fs::read_to_string(dir.join("t.kicad_plan")).unwrap().replace("first", "written by another program");
+    fs::write(dir.join("t.kicad_plan"), &theirs).unwrap();
+    assert_eq!(engine.disk_changes(), [dir.join("t.kicad_plan")]);
+    let refused = engine.save().unwrap_err();
+    assert_eq!(refused.changed_on_disk().unwrap(), [dir.join("t.kicad_plan")]);
+    assert_eq!(fs::read_to_string(dir.join("t.kicad_plan")).unwrap(), theirs);
+    engine.accept_disk_changes();
+    engine.save().unwrap();
+    assert!(fs::read_to_string(dir.join("t.kicad_plan")).unwrap().contains("mine") && engine.disk_changes().is_empty(), "its own write is no change on disk");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_board_whose_routing_plan_could_not_be_written_stays_unsaved() {
+    for now in [true, false] {
+        let Some((mut engine, dir)) = opened(&format!("failed-{now}")) else { return };
+        set_plan(&mut engine, "mine");
+        let file = dir.join("t.kicad_plan");
+        fs::remove_file(&file).unwrap();
+        fs::create_dir_all(file.join("in the way")).unwrap();
+        engine.accept_disk_changes();
+        assert!(if now { engine.save().is_err() } else { engine.save_board_later(Editor::Board).is_err() }, "a folder stands where the plan goes");
+        assert!(engine.modified().contains(&DocId::Board), "the board is still unsaved");
+        fs::remove_dir_all(&file).unwrap();
+        engine.accept_disk_changes();
+        engine.save().unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("mine"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_project_file_that_was_not_written_does_not_count_as_the_settings_on_disk() {
+    let Some((mut engine, dir)) = opened("project") else { return };
+    let file = dir.join("t.kicad_pro");
+    let set = |engine: &mut Engine, key: &str, value: &str| {
+        engine.project.as_mut().unwrap().file.set(key, json!(value));
+        engine.project_modified = true;
+    };
+    engine.project_modified = true;
+    engine.save().unwrap();
+    set(&mut engine, "text_variables.MINE", "a");
+    let (_, writes) = engine.save_board_later(Editor::Board).unwrap();
+    assert!(writes.is_some(), "the write is handed out, and it fails");
+    engine.mark_text_unsaved(TextKind::Project);
+    let theirs = fs::read_to_string(&file).unwrap().replacen('{', "{ \"theirs\": \"b\",", 1);
+    fs::write(&file, theirs).unwrap();
+    engine.save().unwrap();
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("MINE") && saved.contains("theirs"), "{saved}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_agent_that_saves_one_document_leaves_open_library_edits_unsaved() {
+    let Some((mut engine, dir)) = opened("library") else { return };
+    engine.apply_batch(&[Call { command: "symbol_library.create".to_owned(), args: json!({ "path": "half.kicad_sym" }) }]).unwrap();
+    let edited: Vec<DocId> = engine.modified().iter().copied().filter(|doc| matches!(doc, DocId::SymbolLib(_))).collect();
+    assert_eq!(edited.len(), 1, "{:?}", engine.modified());
+    engine.mark_unsaved(DocId::Screen(0));
+    engine.save_every_sheet().unwrap();
+    engine.mark_unsaved(DocId::Board);
+    engine.save_only_board().unwrap();
+    assert!(!dir.join("half.kicad_sym").exists());
+    assert_eq!(engine.modified().iter().copied().collect::<Vec<_>>(), edited, "only the library is still unsaved");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_recovery_copy_of_a_board_holds_its_routing_plan() {
+    let Some((mut engine, dir)) = opened("recovery") else { return };
+    set_plan(&mut engine, "unsaved");
+    let files = crate::vcs::autosave_snapshot(&engine).rendered();
+    let copy = files.iter().find(|(relative, ..)| relative == "t.kicad_plan").map(|(.., text)| text.as_str());
+    assert!(copy.is_some_and(|text| text.contains("unsaved")), "{:?}", files.iter().map(|(relative, ..)| relative).collect::<Vec<_>>());
+    let _ = fs::remove_dir_all(&dir);
+}

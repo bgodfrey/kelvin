@@ -17,7 +17,7 @@ use super::library::{self, Shelf};
 use crate::shell::feedback::Kind;
 use crate::shell::open::Opening;
 use crate::shell::workspace::{self, shared};
-use crate::shell::{State, tools};
+use crate::shell::{State, tools, view_only};
 
 const LOOK: f64 = 0.5;
 const QUIET: f64 = 0.3;
@@ -69,7 +69,7 @@ fn complete(file: &Path) -> bool {
     let Ok(text) = std::fs::read(file) else { return false };
     match kind_of_file(file) {
         Some(_) => complete_sexpr(&text),
-        None => file.extension().is_none_or(|extension| extension != "kicad_pro") || serde_json::from_slice::<serde_json::Value>(&text).is_ok(),
+        None => file.extension().is_none_or(|extension| extension != "kicad_pro" && extension != "kicad_plan") || serde_json::from_slice::<serde_json::Value>(&text).is_ok(),
     }
 }
 
@@ -103,14 +103,28 @@ fn adopt(s: &mut State, session: &Session, engine: Engine, files: &[PathBuf]) {
     }
     shared::withdraw(s);
     let footprint = s.footprint_editor.open.clone();
-    if let Some(previous) = s.engine.replace(engine) {
-        s.after_revert(previous, "Reloaded from disk");
-    }
+    replace_engine(s, engine);
     library::reopen(s, footprint);
     workspace::sync::baseline(s);
     s.vcs_refresh();
     s.ui.toasts.retain(|toast| toast.title != REFUSED);
     post(session, EventType::EtDocumentReloaded, files);
+}
+
+fn replace_engine(s: &mut State, mut engine: Engine) {
+    view_only::carry(s.engine.as_ref(), &mut engine);
+    if let Some(previous) = s.engine.replace(engine) {
+        s.after_revert(previous, "Reloaded from disk");
+    }
+}
+
+fn free(s: &State) -> bool {
+    !workspace::busy(s) && !tools::any_active(s)
+}
+
+fn settings_wait(s: &State, files: &[PathBuf]) -> bool {
+    let settings = s.engine.as_ref().map(Engine::settings_files).unwrap_or_default();
+    !free(s) && files.iter().any(|file| settings.contains(file))
 }
 
 impl Watch {
@@ -162,6 +176,9 @@ impl Watch {
             self.pending = Some((version, now));
             return false;
         }
+        if settings_wait(s, &files) {
+            return false;
+        }
         if self.merge_settings(s, session, &files) {
             return true;
         }
@@ -171,14 +188,14 @@ impl Watch {
             post(session, EventType::EtReloadConflict, &files);
             return true;
         }
-        if !workspace::busy(s) && !tools::any_active(s) {
+        if free(s) {
             self.start(s, files, version);
         }
         false
     }
 
     fn merge_settings(&mut self, s: &mut State, session: &Session, files: &[PathBuf]) -> bool {
-        let free = !workspace::busy(s) && !tools::any_active(s);
+        let free = free(s);
         let unsaved = s.unsaved_work();
         let Some(engine) = s.engine.as_mut().filter(|_| free) else { return false };
         let (settings, others): (Vec<PathBuf>, Vec<PathBuf>) = files.iter().cloned().partition(|file| engine.settings_files().contains(file));
@@ -296,7 +313,36 @@ fn find(s: &State, session: &Session, kind: i32, path: &str) -> Answer<(Option<F
 
 #[cfg(test)]
 mod tests {
-    use super::complete_sexpr;
+    use super::*;
+
+    fn opened(name: &str) -> (PathBuf, State) {
+        let folder = crate::test_ref::scratch(name);
+        std::fs::write(folder.join("t.kicad_pro"), "{\"meta\":{\"filename\":\"t.kicad_pro\",\"version\":3}}").unwrap();
+        std::fs::write(folder.join("t.kicad_pcb"), "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
+        let mut s = State::blank();
+        s.engine = Some(Engine::open(&folder.join("t.kicad_pro")).unwrap());
+        (folder, s)
+    }
+
+    #[test]
+    fn a_reload_keeps_view_only() {
+        let (folder, mut s) = opened("reload-view-only");
+        s.set_view_only(true).unwrap();
+        replace_engine(&mut s, Engine::open(&folder.join("t.kicad_pro")).unwrap());
+        assert!(s.view_only());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn changed_settings_wait_for_the_tool_and_a_changed_board_does_not() {
+        let (folder, mut s) = opened("reload-settings-wait");
+        let (project, board) = (folder.join("t.kicad_pro"), folder.join("t.kicad_pcb"));
+        assert!(!settings_wait(&s, std::slice::from_ref(&project)), "nothing is in use, so they are merged now");
+        s.tools.active = Some(tools::Active::Route(Default::default()));
+        assert!(settings_wait(&s, &[board.clone(), project]));
+        assert!(!settings_wait(&s, &[board]));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_file_still_being_written_is_not_complete() {

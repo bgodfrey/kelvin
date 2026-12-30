@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use super::commit::{call, item_status};
 use super::geometry::with_expr_board;
-use super::items::ItemResolver;
+use super::items::{child_ref, ItemResolver};
 use super::move_items::stage_replacement;
 use super::{board, ItemRef, PcbHandler};
 use crate::board::BoardCtx;
@@ -32,18 +32,6 @@ pub(super) fn item_ref(item: &BoardItem) -> ItemRef<'_> {
         BoardItem::Group(group) => ItemRef::Group(group, None),
         BoardItem::Generator(generator) => ItemRef::Generator(generator),
     }
-}
-
-fn child_ref(footprint: &Footprint, id: Kiid) -> Option<ItemRef<'_>> {
-    footprint
-        .pads
-        .iter()
-        .find(|pad| pad.uuid == id)
-        .map(|pad| ItemRef::Pad(pad, footprint))
-        .or_else(|| footprint.fields.iter().find(|field| field.text.uuid == id).map(|field| ItemRef::Field(field, footprint)))
-        .or_else(|| footprint.drawings.iter().find(|drawing| drawing.uuid() == id).map(|drawing| ItemRef::Drawing(drawing, Some(footprint))))
-        .or_else(|| footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| ItemRef::Zone(zone, Some(footprint))))
-        .or_else(|| footprint.points.iter().find(|point| point.uuid == id).map(|point| ItemRef::Point(point, Some(footprint))))
 }
 
 pub(super) fn unported(what: &str) -> ApiResponseStatus {

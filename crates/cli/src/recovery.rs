@@ -14,7 +14,7 @@ use crate::mcp::{self, Tool};
 use crate::session::Session;
 
 const SPACING: Duration = Duration::from_secs(10);
-const RECOVERED: [&str; 2] = ["kicad_sch", "kicad_pcb"];
+const RECOVERED: [&str; 3] = ["kicad_sch", "kicad_pcb", "kicad_plan"];
 
 enum Offer {
     History(RecoveryOffer, std::collections::BTreeMap<String, Option<String>>),
@@ -56,7 +56,7 @@ fn documents(engine: &Engine) -> Vec<PathBuf> {
     let design = engine.design();
     let screens = design.schematic.iter().flat_map(|schematic| (0..schematic.screens.len()).map(DocId::Screen));
     screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf())
-        .chain(design.board.iter().filter_map(|(file, _)| kelvin_engine::vcs::distance_sidecar(file))).collect()
+        .chain(design.board.iter().filter_map(|(file, _)| kelvin_engine::vcs::distance_sidecar(file))).chain(design.plan_file()).collect()
 }
 
 fn stamp(time: SystemTime) -> String {

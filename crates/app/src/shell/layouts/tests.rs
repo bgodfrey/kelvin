@@ -78,6 +78,7 @@ fn a_rename_or_delete_keeps_the_schematic_and_a_recoverable_board() {
     let plan = compatible().then_some(&b"{ \"notes\": [] }"[..]);
     if let Some(plan) = plan {
         fs::write(project.with_extension("kicad_plan"), plan).unwrap();
+        s.engine.as_ref().unwrap().accept_disk_changes();
     }
     run(&mut s, Action::Duplicate, &project, "Debug").unwrap();
     load(&mut s);

@@ -202,8 +202,8 @@ impl Engine {
     }
 
     pub fn history_items(&self, redo: bool) -> impl Iterator<Item = (DocId, Kiid, &'static str)> + '_ {
-        let step = if redo { self.redo.last() } else { self.undo.last() };
-        step.into_iter().flat_map(|entry| &entry.pickers).filter_map(move |picker| {
+        let stack = if redo { &self.redo } else { &self.undo };
+        self.newest_of_person(redo).map(|index| &stack[index]).into_iter().flat_map(|entry| &entry.pickers).filter_map(move |picker| {
             let (doc, id) = picker.target()?;
             self.design.holds_document(doc).then_some((doc, id, picker.kind()?))
         })
@@ -453,8 +453,8 @@ impl Engine {
         entry.clean = clean;
         let description = format!("{verb} {}", entry.label);
         self.edits.note(self.revision, None, &description, &diff);
-        let entry = Entry { pickers, ..entry };
-        self.record_undone(&entry);
+        let mut entry = Entry { pickers, ..entry };
+        self.record_undone(&mut entry);
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }

@@ -89,6 +89,19 @@ impl ItemRef<'_> {
     }
 }
 
+pub fn child_ref(footprint: &Footprint, id: Kiid) -> Option<ItemRef<'_>> {
+    footprint
+        .pads
+        .iter()
+        .find(|pad| pad.uuid == id)
+        .map(|pad| ItemRef::Pad(pad, footprint))
+        .or_else(|| footprint.fields.iter().find(|field| field.text.uuid == id).map(|field| ItemRef::Field(field, footprint)))
+        .or_else(|| footprint.drawings.iter().find(|drawing| drawing.uuid() == id).map(|drawing| ItemRef::Drawing(drawing, Some(footprint))))
+        .or_else(|| footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| ItemRef::Zone(zone, Some(footprint))))
+        .or_else(|| footprint.groups.iter().find(|group| group.uuid == id).map(|group| ItemRef::Group(group, Some(footprint))))
+        .or_else(|| footprint.points.iter().find(|point| point.uuid == id).map(|point| ItemRef::Point(point, Some(footprint))))
+}
+
 pub fn resolve_item(board: &Board, board_uuid: Kiid, id: Kiid) -> Option<ItemRef<'_>> {
     if let Some(group) = board.groups.iter().find(|group| group.uuid == id) {
         return Some(ItemRef::Group(group, None));

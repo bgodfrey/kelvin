@@ -142,7 +142,7 @@ impl Engine {
         let beside = |extension: &str| self.project.as_ref().map(|project| project.path.with_extension(extension)).filter(|file| file.is_file());
         let unread_board = board.is_none().then(|| beside("kicad_pcb")).flatten();
         let unread_sheet = design.schematic.is_none().then(|| beside("kicad_sch")).flatten();
-        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(super::distances::path(design)).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
+        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(super::distances::path(design)).chain(design.plan_file()).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
     }
 
     pub(crate) fn files_to_write(&self, editor: Editor) -> Vec<PathBuf> {
@@ -157,6 +157,7 @@ impl Engine {
             .collect();
         if self.modified.contains(&DocId::Board) {
             files.extend(super::distances::path(design));
+            files.extend(design.plan_to_write().map(|(file, _)| file));
         }
         if self.writes_every_sheet(editor) && let Some(schematic) = &design.schematic {
             files.extend((0..schematic.screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()));
@@ -286,6 +287,8 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         self.keep_files_of_run();
+        let plan = if board_saved { self.design.save_plan(self.design.file(DocId::Board))? } else { None };
+        self.disk.note(plan.iter().map(PathBuf::as_path));
         let mut written = Vec::new();
         while let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) {
             if let DocId::Footprint(_) = doc {
@@ -320,7 +323,7 @@ impl Engine {
             written.extend(self.write_document(doc)?);
         }
         if board_saved {
-            written.extend(self.design.save_plan(self.design.file(DocId::Board))?);
+            written.extend(plan);
             written.extend(self.save_board_project_into(later_if(board_now, &mut *later))?);
         }
         if sheet_saved {
@@ -355,6 +358,7 @@ impl Engine {
         match kind {
             TextKind::Project => {
                 self.project_modified = true;
+                self.settings_read.project_not_written();
                 if self.drafting.is_some() {
                     self.project_marked_in_draft = true;
                 }
@@ -439,12 +443,15 @@ impl Engine {
             }
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             let text = project.file.write();
-            self.settings_read.wrote_project(&text);
             match later {
-                Some(later) => later.texts.push((TextKind::Project, project.path.clone(), text)),
+                Some(later) => {
+                    self.settings_read.will_write_project(&text);
+                    later.texts.push((TextKind::Project, project.path.clone(), text));
+                }
                 None => {
                     crate::atomic_file::write(&project.path, text.as_bytes()).map_err(|error| SaveError { path: project.path.clone(), error })?;
                     self.disk.note([project.path.as_path()]);
+                    self.settings_read.wrote_project(&text);
                 }
             }
             written = Some(project.path.clone());

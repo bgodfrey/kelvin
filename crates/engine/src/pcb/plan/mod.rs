@@ -238,13 +238,18 @@ impl BoardPlan {
         parsed.unwrap_or_else(|load_error| BoardPlan { load_error, ..BoardPlan::default() })
     }
 
-    pub fn save_for(&self, board_file: &Path) -> std::io::Result<Option<PathBuf>> {
+    pub fn text_for(&self, board_file: &Path) -> std::io::Result<Option<(PathBuf, String)>> {
         let path = BoardPlan::path_for(board_file);
         if !self.load_error.is_empty() || board_file.as_os_str().is_empty() || (self.is_empty() && !path.is_file()) {
             return Ok(None);
         }
         let board = board_file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let text = serde_json::to_string_pretty(&BoardPlan { board, ..self.clone() }.to_json()).map_err(std::io::Error::other)? + "\n";
+        Ok(Some((path, text)))
+    }
+
+    pub fn save_for(&self, board_file: &Path) -> std::io::Result<Option<PathBuf>> {
+        let Some((path, text)) = self.text_for(board_file)? else { return Ok(None) };
         crate::atomic_file::write(&path, text.as_bytes())?;
         Ok(Some(path))
     }

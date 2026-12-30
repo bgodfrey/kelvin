@@ -10,6 +10,7 @@ use rune::{El, Shape, canvas, col, el, row, text};
 use super::on_side;
 use crate::shell::api_host::project_key;
 use crate::shell::chrome::{Weight, button, surface};
+use crate::shell::feedback::Kind;
 use crate::shell::ghost_diff::arrow;
 use crate::shell::tools::draw_marks::dashed;
 use crate::shell::tools::{Active, gesture_active, screen};
@@ -113,7 +114,9 @@ pub(super) fn apply_waiting(s: &mut State) -> bool {
 }
 
 fn choose(s: &mut State, choice: CollisionChoice) {
-    with_server(s, |server, engine| server.resolve_collision_with(engine, choice));
+    if let Some(Err(why)) = with_server(s, |server, engine| server.resolve_collision_with(engine, choice)) {
+        s.say(Kind::Refusal { near: None }, "Take agent's", why);
+    }
     s.show_layers();
     s.rebuild_sheet();
 }

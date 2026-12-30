@@ -472,6 +472,26 @@ fn board_item(board: &Board, item: NewItem) -> Option<BoardItem> {
     })
 }
 
+pub(super) fn replaced(board: &Board, board_uuid: Kiid, live: &BoardItem, any: &Any, nets: &mut Vec<String>) -> Result<BoardItem, ApiResponseStatus> {
+    let mut nets = Nets(nets);
+    if let (BoardItem::Footprint(live), Some(msg)) = (live, unpack_any::<bt::FootprintInstance>(any)) {
+        let footprint = update_footprint(live, &msg, board, &mut nets).map_err(|error| bad_request(error.to_string()))?;
+        let mut footprint = footprint.ok_or_else(|| bad_request("the merged footprint has embedded files that cannot be read"))?;
+        adopt_stored_arc_centers(&mut footprint, live);
+        return Ok(BoardItem::Footprint(footprint));
+    }
+    let kind = type_name_from_any(any).ok_or_else(|| bad_request(format!("Could not decode a valid type from {}", any.type_url)))?;
+    let resolver = ItemResolver::new(board, board_uuid, 1);
+    match deserialize(kind, any, Container::Board, board, board_uuid, &resolver, &mut nets) {
+        Unpacked::Item(mut item) => {
+            unlock_zones(&mut item);
+            board_item(board, item).ok_or_else(|| bad_request("the merged item is not an item of the board"))
+        }
+        Unpacked::Invalid(message) => Err(bad_request(message)),
+        Unpacked::Undecodable => Err(bad_request(format!("could not unpack {} from request", class_name(kind)))),
+    }
+}
+
 impl PcbHandler {
     pub(super) fn handle_create_update_items_internal(
         &mut self,

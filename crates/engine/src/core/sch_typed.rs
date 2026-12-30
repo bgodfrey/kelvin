@@ -1,6 +1,7 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/sch_screen.cpp (Append, Remove and Update, for the
 // library symbols that a sheet keeps) and eeschema/api/api_handler_sch.cpp (handlePlaceSymbolFromLibrary).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::json;
@@ -42,6 +43,8 @@ impl SchEdit {
 pub struct SchematicDraft {
     design: Design,
     edits: Vec<SchEdit>,
+    since: u64,
+    bases: BTreeMap<Kiid, SchItem>,
 }
 
 pub struct Placement<'a> {
@@ -55,7 +58,7 @@ pub struct Placement<'a> {
 
 impl SchematicDraft {
     pub fn new(engine: &Engine) -> SchematicDraft {
-        SchematicDraft { design: engine.design().schematic_snapshot(), edits: Vec::new() }
+        SchematicDraft { design: engine.design().schematic_snapshot(), edits: Vec::new(), since: engine.coedit().log().last(), bases: BTreeMap::new() }
     }
 
     pub fn design(&self) -> &Design {
@@ -71,6 +74,11 @@ impl SchematicDraft {
     }
 
     pub fn apply(&mut self, edit: SchEdit) -> Result<(), CommandError> {
+        if let SchEdit::Replace { screen, item, .. } = &edit
+            && let Some(old) = self.design.schematic().screens[*screen].screen.items.iter().find(|old| old.uuid() == item.uuid())
+        {
+            self.bases.entry(item.uuid()).or_insert_with(|| old.clone());
+        }
         let mut commit = Commit::new(&mut self.design, None);
         if let Err(error) = apply_edit(&mut commit, &edit) {
             commit.revert();
@@ -120,6 +128,18 @@ impl SchematicDraft {
         let before = self.edits.len();
         self.edits.retain(|edit| !edit.is_change_of(id));
         self.edits.len() != before
+    }
+
+    pub fn since(&self) -> u64 {
+        self.since
+    }
+
+    pub fn edits(&self) -> &[SchEdit] {
+        &self.edits
+    }
+
+    pub fn base(&self, id: Kiid) -> Option<&SchItem> {
+        self.bases.get(&id)
     }
 
     pub fn into_transaction(self) -> (Vec<Call>, Typed) {

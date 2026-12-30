@@ -12,11 +12,13 @@ use kelvin_engine::kiid::Kiid;
 use prost_types::Any;
 use serde_json::{Value, json};
 
-use super::live::{Doc, Live, modified_by_person};
+use super::live::{Doc, Live};
+use crate::editor::Versions;
 use crate::kiapi::backplane::coedit as co;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponseStatus, ApiStatusCode};
+use crate::sch::backplane::open_document;
 use crate::proto_merge::{item_id, position, three_way};
 use crate::server::{ApiResult, ApiServer, bad_request, run, status};
 use crate::utils::{pack_any, unpack_any};
@@ -66,12 +68,21 @@ struct Waiting {
     doc: Doc,
     header: Option<ct::ItemHeader>,
     id: Kiid,
+    parent: Option<Kiid>,
     update: Option<(Any, Any)>,
 }
 
 impl Waiting {
     fn op(&self) -> &'static str {
         if self.update.is_some() { "update" } else { "delete" }
+    }
+
+    fn root(&self) -> Kiid {
+        self.parent.unwrap_or(self.id)
+    }
+
+    fn waits(&self, holds: &Holds, live: &Live) -> bool {
+        holds.holds(self.id, live) || (holds.defer_deletes && (self.update.is_none() || live.replaced))
     }
 }
 
@@ -219,15 +230,23 @@ impl ApiServer {
                 now.push(item);
                 continue;
             };
-            let op = Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, update: Some((live.packed.clone(), item.clone())) };
+            let stale = self.stale(&client, doc, asked.header.as_ref(), id, &live);
+            let op = |base: Any, agent: Any| Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, parent: live.parent, update: Some((base, agent)) };
             if holds.holds(id, &live) || (holds.defer_deletes && live.replaced) {
-                later.push(op);
+                later.push(op(stale.map_or_else(|| live.packed.clone(), |(base, _)| base), item));
                 continue;
             }
+            let item = match stale {
+                Some((base, person_at)) => {
+                    let stale = Collision { connection, client: client.clone(), doc, header: asked.header.clone(), id, what: live.what.clone(), fields: Vec::new(), base, agent: item, person_at };
+                    self.rebase_stale(stale, &live.packed)
+                }
+                None => item,
+            };
             if staging {
-                self.desk.staged.entry((connection, client.clone())).or_default().push(op);
+                self.desk.staged.entry((connection, client.clone())).or_default().push(op(live.packed.clone(), item.clone()));
             }
-            now.push(self.rebase_stale(connection, &client, doc, asked.header.as_ref(), id, &live, item));
+            now.push(item);
         }
         let mut response = cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items: Vec::new() };
         if !now.is_empty() || later.is_empty() {
@@ -256,7 +275,7 @@ impl ApiServer {
         for wanted in asked.item_ids {
             let live = Kiid::parse(&wanted.value).and_then(|id| Some((id, self.live(doc, asked.header.as_ref(), id)?)));
             if let Some((id, live)) = live {
-                let op = Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, update: None };
+                let op = Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, parent: live.parent, update: None };
                 if holds.defer_deletes || holds.holds(id, &live) {
                     later.insert(id, op);
                     continue;
@@ -290,41 +309,55 @@ impl ApiServer {
         }
         let staged = self.desk.staged.remove(&(connection, client.clone())).unwrap_or_default();
         let commits = request.message.as_ref().and_then(unpack_any::<cmd::EndCommit>).is_some_and(|asked| asked.action() == cmd::CommitAction::CmaCommit);
-        let mut later: BTreeMap<Kiid, Waiting> = BTreeMap::new();
-        for op in staged.into_iter().filter(|_| commits) {
-            let holds = self.holds(op.doc);
-            let Some(live) = self.live(op.doc, op.header.as_ref(), op.id) else { continue };
-            let waits = holds.holds(op.id, &live) || (holds.defer_deletes && (op.update.is_none() || live.replaced));
-            let taken = waits && match op.doc {
-                Doc::Pcb => self.pcb.as_mut().is_some_and(|pcb| pcb.commits.unstage(connection, &client, op.id)),
-                Doc::Sch => self.sch.as_mut().is_some_and(|sch| sch.commits.unstage(connection, &client, op.id)),
-            };
-            if taken || later.contains_key(&op.id) {
-                later.insert(op.id, op);
+        let mut held: BTreeMap<Kiid, Doc> = BTreeMap::new();
+        for op in staged.iter().filter(|_| commits) {
+            if self.live(op.doc, op.header.as_ref(), op.id).is_some_and(|live| op.waits(&self.holds(op.doc), &live)) {
+                held.insert(op.root(), op.doc);
             }
         }
+        held.retain(|root, doc| match doc {
+            Doc::Pcb => self.pcb.as_mut().is_some_and(|pcb| pcb.commits.unstage(connection, &client, *root)),
+            Doc::Sch => self.sch.as_mut().is_some_and(|sch| sch.commits.unstage(connection, &client, *root)),
+        });
+        let later: BTreeMap<Kiid, Waiting> = staged.into_iter().filter(|op| held.contains_key(&op.root())).map(|op| (op.id, op)).collect();
         for op in later.into_values() {
             self.defer(op);
         }
         self.dispatch(connection, request)
     }
 
-    fn rebase_stale(&mut self, connection: u64, client: &str, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, live: &Live, item: Any) -> Any {
-        let actor = actor_for_client(client);
-        if actor.is_empty() {
-            return item;
+    pub(crate) fn note_merged(&mut self, connection: u64, client: &str) {
+        let of_board = self.pcb.as_mut().map(|pcb| pcb.commits.take_merged()).unwrap_or_default();
+        let of_schematic = self.sch.as_mut().map(|sch| sch.commits.take_merged()).unwrap_or_default();
+        for (doc, merged) in of_board.into_iter().map(|merged| (Doc::Pcb, merged)).chain(of_schematic.into_iter().map(|merged| (Doc::Sch, merged))) {
+            let Some(Versions { base, agent, from_agent, kept_from_person }) = merged.versions else {
+                post(&self.engine, "dropped", client, doc, json!({ "op": "update", "item": merged.id.to_string(), "reason": "the item was deleted while your commit was open" }));
+                continue;
+            };
+            let document = match doc {
+                Doc::Pcb => self.pcb.as_ref().and_then(|pcb| pcb.document(&self.engine).ok()),
+                Doc::Sch => open_document(&self.engine).ok(),
+            };
+            let header = Some(ct::ItemHeader { document, ..Default::default() });
+            let what = self.live(doc, header.as_ref(), merged.id).map(|live| live.what).unwrap_or_default();
+            self.tell(Collision { connection, client: client.to_owned(), doc, header, id: merged.id, what, fields: kept_from_person, base, agent, person_at: now_ms() }, &from_agent, "it was changed while your commit was open");
         }
-        let since = self.engine.coedit().log().last_read(actor);
-        let Some(person_at) = modified_by_person(&self.engine, &id.to_string(), since) else { return item };
-        let Some(base) = self.before(doc, header, id, since) else { return item };
-        let Some(merged) = three_way(&base, &live.packed, &item, false) else { return item };
-        let collides = !merged.kept_from_person.is_empty();
-        let details = json!({ "item": id.to_string(), "reason": "the person changed it after you last read it", "from_agent": merged.from_agent, "kept_from_person": merged.kept_from_person });
-        post(&self.engine, if collides { "collision" } else { "rebased" }, client, doc, details);
-        if collides {
-            self.collide(Collision { connection, client: client.to_owned(), doc, header: header.cloned(), id, what: live.what.clone(), fields: merged.kept_from_person, base, agent: item, person_at });
-        }
+    }
+
+    fn rebase_stale(&mut self, mut stale: Collision, live: &Any) -> Any {
+        let Some(merged) = three_way(&stale.base, live, &stale.agent, false) else { return stale.agent };
+        stale.fields = merged.kept_from_person;
+        self.tell(stale, &merged.from_agent, "the person changed it after you last read it");
         merged.item
+    }
+
+    fn tell(&mut self, collision: Collision, from_agent: &[String], reason: &str) {
+        let collides = !collision.fields.is_empty();
+        let details = json!({ "item": collision.id.to_string(), "reason": reason, "from_agent": from_agent, "kept_from_person": collision.fields });
+        post(&self.engine, if collides { "collision" } else { "rebased" }, &collision.client, collision.doc, details);
+        if collides {
+            self.collide(collision);
+        }
     }
 
     fn collide(&mut self, collision: Collision) {
@@ -340,8 +373,8 @@ impl ApiServer {
         self.with_engine(engine, ApiServer::process_deferred)
     }
 
-    pub fn resolve_collision_with(&mut self, engine: &mut Engine, choice: co::CollisionChoice) {
-        self.with_engine(engine, |server| server.resolve_collision(choice));
+    pub fn resolve_collision_with(&mut self, engine: &mut Engine, choice: co::CollisionChoice) -> Result<(), String> {
+        self.with_engine(engine, |server| server.resolve_collision(0, choice)).map_err(|refused| refused.error_message)
     }
 
     fn with_engine<T>(&mut self, engine: &mut Engine, act: impl FnOnce(&mut ApiServer) -> T) -> T {
@@ -352,6 +385,9 @@ impl ApiServer {
     }
 
     pub fn process_deferred(&mut self) -> bool {
+        if self.engine.drafting() {
+            return false;
+        }
         let mut ready: BTreeMap<(u64, String, &'static str), Vec<Waiting>> = BTreeMap::new();
         for op in std::mem::take(&mut self.desk.waiting) {
             let holds = self.holds(op.doc);
@@ -367,7 +403,7 @@ impl ApiServer {
                 Doc::Pcb => self.pcb.as_ref().is_some_and(|pcb| pcb.commits.stages(op.id)),
                 Doc::Sch => self.sch.as_ref().is_some_and(|sch| sch.commits.stages(op.id)),
             };
-            if staged || holds.holds(op.id, &live) || (op.update.is_none() && holds.defer_deletes) {
+            if staged || op.waits(&holds, &live) {
                 self.desk.waiting.push(op);
             } else {
                 ready.entry((op.connection, op.client.clone(), op.doc.name())).or_default().push(op);
@@ -452,31 +488,43 @@ impl ApiServer {
         std::mem::take(&mut self.desk.unseen)
     }
 
-    fn beside(&self) -> Option<Beside> {
-        let first = self.desk.collisions.front().filter(|first| first.doc == Doc::Pcb)?;
+    fn beside(&self, at: usize) -> Option<Beside> {
+        let first = self.desk.collisions.get(at).filter(|first| first.doc == Doc::Pcb)?;
         let mine = position(&self.live(first.doc, first.header.as_ref(), first.id)?.packed)?;
         let theirs = position(&first.agent).unwrap_or(mine);
         let mine_box = with_expr_board(&self.engine, |expr, _| Some(item_bounding_box(expr, expr.item_by_uuid(&first.id)?, true)))??;
         Some(Beside { mine: mine_box, shift: V2::new(theirs.x - mine.x, theirs.y - mine.y), label: format!("Agent's {}", first.what) })
     }
 
-    pub fn resolve_collision(&mut self, choice: co::CollisionChoice) -> usize {
-        self.desk.both = if choice == co::CollisionChoice::CcSeeBoth { self.beside() } else { None };
+    fn resolve_collision(&mut self, at: usize, choice: co::CollisionChoice) -> Result<(), ApiResponseStatus> {
+        let see = choice == co::CollisionChoice::CcSeeBoth;
+        self.desk.both = if see { self.beside(at) } else { None };
         self.desk.unseen = self.desk.both.is_some();
-        if choice != co::CollisionChoice::CcSeeBoth
-            && let Some(collision) = self.desk.collisions.pop_front()
-        {
-            let take = choice == co::CollisionChoice::CcTakeAgents;
-            if take && let Some(live) = self.live(collision.doc, collision.header.as_ref(), collision.id)
-                && let Some(merged) = three_way(&collision.base, &live.packed, &collision.agent, true)
-            {
-                let label = format!("Agent's change to {} (you chose it)", collision.what);
-                self.commit_for(collision.connection, &collision.client, "#resolved", &label, collision.header, vec![merged.item], Vec::new());
+        let Some(collision) = self.desk.collisions.get(at).filter(|_| !see) else { return Ok(()) };
+        let take = choice == co::CollisionChoice::CcTakeAgents;
+        if take {
+            if self.engine.drafting() {
+                return Err(status(ApiStatusCode::AsBusy, "an edit is in progress; answer again when it is done"));
             }
+            let Some(live) = self.live(collision.doc, collision.header.as_ref(), collision.id) else {
+                let gone = format!("{} is no longer there, so the agent's change cannot be taken", collision.what);
+                post(&self.engine, "dropped", &collision.client, collision.doc, json!({ "op": "update", "item": collision.id.to_string(), "reason": "the person deleted the item" }));
+                self.desk.collisions.remove(at);
+                return Err(bad_request(gone));
+            };
+            let merged = three_way(&collision.base, &live.packed, &collision.agent, true).map_or_else(|| collision.agent.clone(), |merged| merged.item);
+            let label = format!("Agent's change to {} (you chose it)", collision.what);
+            let (connection, client, header) = (collision.connection, collision.client.clone(), collision.header.clone());
+            let failed = self.commit_for(connection, &client, "#resolved", &label, header, vec![merged], Vec::new());
+            if let Some((_, why)) = failed.into_iter().next() {
+                return Err(bad_request(format!("the agent's change could not be taken: {why}")));
+            }
+        }
+        if let Some(collision) = self.desk.collisions.remove(at) {
             let details = json!({ "item": collision.id.to_string(), "fields": collision.fields, "outcome": if take { "took_agents" } else { "kept_persons" } });
             post(&self.engine, "collision_resolved", &collision.client, collision.doc, details);
         }
-        self.desk.collisions.len()
+        Ok(())
     }
 
     pub(super) fn holds_response(&self, document: Option<&ct::DocumentSpecifier>) -> Option<co::GetHoldsResponse> {
@@ -496,10 +544,15 @@ impl ApiServer {
         })
     }
 
-    pub(super) fn resolve_for(&mut self, client: &str, choice: co::CollisionChoice) -> Result<co::ResolveCollisionResponse, ApiResponseStatus> {
+    pub(super) fn resolve_for(&mut self, client: &str, document: Option<&ct::DocumentSpecifier>, choice: co::CollisionChoice) -> Result<co::ResolveCollisionResponse, ApiResponseStatus> {
         if client.starts_with("agent:") {
             return Err(bad_request("a collision is the person's to resolve"));
         }
-        Ok(co::ResolveCollisionResponse { remaining: self.resolve_collision(choice) as u32 })
+        let doc = Doc::of(document);
+        let asked = |collision: &Collision| doc.is_none_or(|doc| collision.doc == doc);
+        if let Some(at) = self.desk.collisions.iter().position(asked) {
+            self.resolve_collision(at, choice)?;
+        }
+        Ok(co::ResolveCollisionResponse { remaining: self.desk.collisions.iter().filter(|collision| asked(collision)).count() as u32 })
     }
 }

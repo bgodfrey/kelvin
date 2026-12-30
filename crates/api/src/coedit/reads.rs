@@ -1,0 +1,49 @@
+// Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/api/api_server.cpp (NoteRead), for each item that an answer shows.
+
+use kelvin_engine::core::actor_for_client;
+use kelvin_engine::kiid::Kiid;
+use prost_types::Any;
+
+use super::live::Doc;
+use crate::kiapi::board::commands as bc;
+use crate::kiapi::common::ApiResponse;
+use crate::kiapi::common::commands as cmd;
+use crate::proto_merge::item_id;
+use crate::server::ApiServer;
+use crate::utils::unpack_any;
+
+fn done(status: Option<&cmd::ItemStatus>) -> bool {
+    status.is_some_and(|status| status.code() == cmd::ItemStatusCode::IscOk)
+}
+
+fn items<'a, T: 'a>(results: &'a [T], part: impl Fn(&'a T) -> (Option<&'a cmd::ItemStatus>, Option<&'a Any>)) -> Vec<Kiid> {
+    results.iter().map(part).filter(|(status, _)| done(*status)).filter_map(|(_, item)| item_id(item?)).collect()
+}
+
+fn shown(answer: &Any) -> Option<Vec<Kiid>> {
+    Some(match answer.type_url.rsplit('/').next()? {
+        "kiapi.common.commands.GetItemsResponse" => unpack_any::<cmd::GetItemsResponse>(answer)?.items.iter().filter_map(item_id).collect(),
+        "kiapi.common.commands.SelectionResponse" => unpack_any::<cmd::SelectionResponse>(answer)?.items.iter().filter_map(item_id).collect(),
+        "kiapi.common.commands.SavedSelectionResponse" => unpack_any::<cmd::SavedSelectionResponse>(answer)?.ids.iter().filter_map(|id| Kiid::parse(&id.value)).collect(),
+        "kiapi.common.commands.PlaceFromLibraryResponse" => unpack_any::<cmd::PlaceFromLibraryResponse>(answer)?.item.iter().filter_map(item_id).collect(),
+        "kiapi.common.commands.CreateItemsResponse" => items(&unpack_any::<cmd::CreateItemsResponse>(answer)?.created_items, |made| (made.status.as_ref(), made.item.as_ref())),
+        "kiapi.common.commands.UpdateItemsResponse" => items(&unpack_any::<cmd::UpdateItemsResponse>(answer)?.updated_items, |made| (made.status.as_ref(), made.item.as_ref())),
+        "kiapi.board.commands.FlipItemsResponse" => items(&unpack_any::<bc::FlipItemsResponse>(answer)?.flipped_items, |made| (made.status.as_ref(), made.item.as_ref())),
+        "kiapi.board.commands.KelvinMoveItemsResponse" => items(&unpack_any::<bc::KelvinMoveItemsResponse>(answer)?.moved_items, |made| (made.status.as_ref(), made.item.as_ref())),
+        _ => return None,
+    })
+}
+
+impl ApiServer {
+    pub(crate) fn note_read(&self, client: &str, response: &ApiResponse) {
+        let actor = actor_for_client(client);
+        let Some(answer) = response.message.as_ref().filter(|_| !actor.is_empty()) else { return };
+        if let Some(saved) = unpack_any::<cmd::SavedDocumentResponse>(answer) {
+            if let Some(doc) = Doc::of(saved.document.as_ref()) {
+                self.engine.coedit().log().note_read_document(actor, doc.name());
+            }
+        } else if let Some(ids) = shown(answer) {
+            self.engine.coedit().log().note_read(actor, ids);
+        }
+    }
+}

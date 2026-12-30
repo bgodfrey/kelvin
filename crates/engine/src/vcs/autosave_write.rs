@@ -89,6 +89,10 @@ pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
         && let Some(relative) = relative_to_project(&design.dir, &file) {
         files.push((relative, file, Content::Later(Box::new(move || text))));
     }
+    if engine.modified().contains(&DocId::Board) && let Some((file, text)) = design.plan_to_write()
+        && let Some(relative) = relative_to_project(&design.dir, &file) {
+        files.push((relative, file, Content::Later(Box::new(move || text))));
+    }
     let moved = engine.disk_changes().iter().filter_map(|file| relative_to_project(&design.dir, file)).collect();
     let stamps = files.iter().map(|(relative, file, _)| (relative.clone(), file.clone(), stamp(file))).collect();
     Snapshot { dir: design.dir.clone(), files, kept_back, route_candidate: false, moved, stamps }

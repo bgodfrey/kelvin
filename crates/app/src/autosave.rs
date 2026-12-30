@@ -25,7 +25,7 @@ use crate::shell::confirm::{Answer, Dialog, Icon, Reply, show};
 use crate::shell::keymap::Action;
 use crate::shell::open;
 
-const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
+const RECOVERED_EXTENSIONS: [&str; 3] = ["kicad_sch", "kicad_pcb", "kicad_plan"];
 
 #[derive(Default)]
 pub struct AsOpened {
@@ -293,7 +293,13 @@ impl Drop for Autosave {
 pub fn documents(engine: &Engine) -> Vec<PathBuf> {
     let design = engine.design();
     let screens = design.schematic.iter().flat_map(|_| (0..design.schematic().screens.len()).map(DocId::Screen));
-    screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf()).collect()
+    screens.chain(design.board.iter().map(|_| DocId::Board)).map(|doc| design.file(doc).to_path_buf()).chain(design.plan_file()).collect()
+}
+
+fn unsaved_documents(engine: &Engine) -> Vec<PathBuf> {
+    let design = engine.design();
+    let plan = design.plan_file().filter(|_| engine.modified().contains(&DocId::Board));
+    engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| design.file(doc).to_path_buf()).chain(plan).collect()
 }
 
 fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
@@ -491,6 +497,13 @@ impl State {
             Some(due) if now >= due => {
                 self.autosave.due = None;
                 self.autosave.done_at_revision = Some(revision);
+                if self.autosave.unanswered {
+                    if std::mem::replace(&mut self.autosave.reported, true) {
+                        return false;
+                    }
+                    self.say(Kind::Info, "Auto-save is paused", "The recovery question of this project has no answer yet, and an auto-save would replace the copy that it is about. Save to keep your changes; the question comes back when you open the project again.");
+                    return true;
+                }
                 let snapshot = snapshot(engine);
                 if snapshot.files.is_empty() {
                     return false;
@@ -534,8 +547,9 @@ impl State {
         let newer: Vec<PathBuf> = if self.autosave.ticks == self.autosave.ticks_at_save {
             Vec::new()
         } else {
-            engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect()
+            unsaved_documents(engine)
         };
+        let unanswered = self.autosave.unanswered;
         let commits = config.enabled && !saved.is_empty();
         let agent_title = self.autosave.next_title.take();
         if saved.is_empty() {
@@ -550,7 +564,7 @@ impl State {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
-            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file) && !newer.contains(file)).cloned().collect();
+            let forget: Vec<PathBuf> = saved.iter().filter(|file| !unanswered && sources.contains(file) && !newer.contains(file)).cloned().collect();
             if !forget.is_empty() {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
@@ -597,7 +611,7 @@ impl State {
     }
 
     pub(crate) fn run_autosave(&mut self, config: &HistoryConfig) -> bool {
-        if self.engine.as_ref().is_some_and(|engine| engine.poisoned().is_some()) {
+        if self.autosave.unanswered || self.engine.as_ref().is_some_and(|engine| engine.poisoned().is_some()) {
             return false;
         }
         self.autosave.finish();
@@ -623,7 +637,7 @@ impl State {
             if !unsaved && project.is_none() {
                 return Poll::Ready(true);
             }
-            if unsaved && engine.poisoned().is_some() {
+            if unsaved && (self.autosave.unanswered || engine.poisoned().is_some()) {
                 return Poll::Ready(false);
             }
             let dir = engine.design().dir.clone();
@@ -664,9 +678,11 @@ impl State {
         }
         let Some(engine) = self.engine.as_ref() else { return };
         let history = LocalHistory::with_config(&engine.design().dir, config);
-        let discarded: Vec<PathBuf> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect();
-        HistoryManager::new(history.clone()).remove_autosave_files_of(&discarded);
-        if self.engine.as_ref().is_some_and(|engine| self.autosave.unanswered || crate::shell::workspace::another_tab_holds(self, &engine.design().dir)) {
+        if self.autosave.unanswered {
+            return;
+        }
+        HistoryManager::new(history.clone()).remove_autosave_files_of(&unsaved_documents(engine));
+        if self.engine.as_ref().is_some_and(|engine| crate::shell::workspace::another_tab_holds(self, &engine.design().dir)) {
             return;
         }
         history.close_project(AutoBackup::load().limit_total_size);

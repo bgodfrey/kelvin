@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
+use kelvin_engine::backplane;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use prost::Message as _;
@@ -156,6 +157,40 @@ fn atomic(message: &DescriptorProto) -> bool {
     message.field.iter().all(|field| field.r#type() != Type::Message)
 }
 
+#[derive(Default)]
+struct Items {
+    named: Vec<(Kiid, Any)>,
+    at: HashMap<Kiid, usize>,
+    nameless: Vec<Any>,
+}
+
+impl Items {
+    fn get(&self, id: &Kiid) -> Option<&Any> {
+        self.at.get(id).map(|&at| &self.named[at].1)
+    }
+}
+
+fn items_of(fields: &Fields, number: u32) -> Items {
+    let mut found = Items::default();
+    let mut input = fields.get(&number).map_or(&[][..], Vec::as_slice);
+    while decode_varint(&mut input).is_ok() {
+        let Some(item) = value_of(&mut input, 2).and_then(|bytes| Any::decode(bytes).ok()) else { break };
+        match item_id(&item) {
+            Some(id) => {
+                found.at.insert(id, found.named.len());
+                found.named.push((id, item));
+            }
+            None => found.nameless.push(item),
+        }
+    }
+    found
+}
+
+fn same_item(a: &Any, b: &Any) -> bool {
+    let plain = |item: &Any| types().get(&format!(".{}", item.type_url.rsplit('/').next()?)).and_then(|message| fields(message, &item.value));
+    a.type_url == b.type_url && (a.value == b.value || plain(a) == plain(b))
+}
+
 struct Merge {
     from_agent: Vec<String>,
     kept_from_person: Vec<String>,
@@ -194,6 +229,15 @@ impl Merge {
                     continue;
                 }
             }
+            if conflict && field.type_name() == ".google.protobuf.Any" && field.label() == Label::Repeated && backplane::compatible() {
+                let number = group[0];
+                let mut bytes = Vec::new();
+                for item in self.items([&base, &person, &agent].map(|side| items_of(side, number)), &path)? {
+                    put(&mut bytes, number, 2, &item.encode_to_vec());
+                }
+                out.insert(number, bytes);
+                continue;
+            }
             if !conflict || self.agent_wins {
                 for number in &group {
                     match agent.get(number) {
@@ -202,9 +246,62 @@ impl Merge {
                     };
                 }
             }
-            if conflict { &mut self.kept_from_person } else { &mut self.from_agent }.push(path);
+            self.note(conflict, path);
         }
         Some(encode(&out))
+    }
+
+    fn note(&mut self, conflict: bool, path: String) {
+        let noted = if conflict { &mut self.kept_from_person } else { &mut self.from_agent };
+        if !noted.contains(&path) {
+            noted.push(path);
+        }
+    }
+
+    fn items(&mut self, [base, person, agent]: [Items; 3], path: &str) -> Option<Vec<Any>> {
+        let mut merged = Vec::new();
+        for (id, mine) in &person.named {
+            let Some(old) = base.get(id) else {
+                merged.push(mine.clone());
+                continue;
+            };
+            let Some(theirs) = agent.get(id) else {
+                let conflict = !same_item(old, mine);
+                if conflict && !self.agent_wins {
+                    merged.push(mine.clone());
+                }
+                self.note(conflict, path.to_owned());
+                continue;
+            };
+            if old.type_url != mine.type_url || theirs.type_url != mine.type_url {
+                self.note(true, path.to_owned());
+                merged.push(if self.agent_wins { theirs } else { mine }.clone());
+                continue;
+            }
+            let message = types().get(&format!(".{}", mine.type_url.rsplit('/').next()?))?;
+            let value = self.run(message, [&old.value, &mine.value, &theirs.value], path)?;
+            merged.push(Any { type_url: mine.type_url.clone(), value });
+        }
+        for (id, theirs) in &agent.named {
+            if person.get(id).is_some() {
+                continue;
+            }
+            match base.get(id) {
+                None => {
+                    self.note(false, path.to_owned());
+                    merged.push(theirs.clone());
+                }
+                Some(old) if !same_item(old, theirs) => self.note(true, path.to_owned()),
+                Some(_) => {}
+            }
+        }
+        let changed = agent.nameless != base.nameless && agent.nameless != person.nameless;
+        let conflict = changed && person.nameless != base.nameless;
+        if changed {
+            self.note(conflict, path.to_owned());
+        }
+        merged.extend(if changed && (!conflict || self.agent_wins) { agent.nameless } else { person.nameless });
+        Some(merged)
     }
 }
 
@@ -225,7 +322,16 @@ fn part_of<M: prost::Message + Default>(item: &Any, name: &str, kind: &str) -> O
 }
 
 pub fn item_id(item: &Any) -> Option<Kiid> {
-    Kiid::parse(&part_of::<ct::Kiid>(item, "id", ".kiapi.common.types.KIID")?.value)
+    let message = types().get(&format!(".{}", item.type_url.rsplit('/').next()?))?;
+    let field = message.field.iter().find(|field| field.name() == "id" && field.type_name() == ".kiapi.common.types.KIID")?;
+    let mut input = item.value.as_slice();
+    loop {
+        let key = decode_varint(&mut input).ok()?;
+        let value = value_of(&mut input, (key & 7) as u8)?;
+        if key >> 3 == field.number() as u64 {
+            return Kiid::parse(&ct::Kiid::decode(value).ok()?.value);
+        }
+    }
 }
 
 pub fn position(item: &Any) -> Option<V2> {

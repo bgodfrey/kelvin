@@ -28,7 +28,7 @@ pub(super) fn needs_edit(action: Action) -> bool {
     }
 }
 
-pub(super) fn carry(old: Option<&Engine>, opened: &mut Engine) {
+pub(crate) fn carry(old: Option<&Engine>, opened: &mut Engine) {
     fn files(engine: &Engine) -> impl Iterator<Item = &std::path::PathBuf> {
         let design = engine.design();
         let project = engine.project.iter().map(|p| &p.path);

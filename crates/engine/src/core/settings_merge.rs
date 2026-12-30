@@ -14,12 +14,26 @@ use crate::project::project_file::ProjectFile;
 #[derive(Debug, Default)]
 pub(super) struct Read {
     project: Option<Value>,
+    before_the_write: Option<Option<Value>>,
     rules: String,
 }
 
 impl Read {
     pub(super) fn wrote_project(&mut self, text: &str) {
         self.project = serde_json::from_str(text).ok();
+        self.before_the_write = None;
+    }
+
+    pub(super) fn will_write_project(&mut self, text: &str) {
+        let before = self.project.take();
+        self.wrote_project(text);
+        self.before_the_write = Some(before);
+    }
+
+    pub(super) fn project_not_written(&mut self) {
+        if let Some(before) = self.before_the_write.take() {
+            self.project = before;
+        }
     }
 
     pub(super) fn wrote_rules(&mut self, text: Option<&str>) {
@@ -92,6 +106,7 @@ impl Engine {
     fn take_project(&mut self, text: &str) -> bool {
         let Ok(disk) = ProjectFile::parse(text).map(|file| file.document().clone()) else { return false };
         let Some(base) = self.settings_read.project.replace(disk.clone()) else { return false };
+        self.settings_read.before_the_write = None;
         let Some(project) = self.project.as_ref().filter(|_| !same(&base, &disk)) else { return true };
         let mut conflicts = Vec::new();
         let ours = project.file.document();

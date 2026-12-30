@@ -46,7 +46,8 @@ pub(super) struct Entry {
     pub label: String,
     pub author: Author,
     pub actor: String,
-    pub seq: u64,
+    pub seqs: Vec<u64>,
+    pub steps: Vec<u64>,
     pub pickers: Vec<Picker>,
     pub named: Named,
     pub run: Option<u64>,
@@ -191,7 +192,7 @@ impl Engine {
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty, clean, saved: BTreeSet::new() });
+        self.undo.push(Entry { label, author, actor: self.actor.clone(), seqs: Vec::new(), steps: Vec::new(), pickers, named, run, after, dirty, clean, saved: BTreeSet::new() });
         self.clear_redo_after();
         self.record_newest();
     }
@@ -309,19 +310,20 @@ impl Engine {
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, mut clean, mut saved, .. } = first;
+        let Entry { author, actor, mut seqs, steps, mut pickers, mut named, run, after, mut dirty, mut clean, mut saved, .. } = first;
         for entry in folded {
+            seqs.extend(entry.seqs);
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
             clean.then(entry.clean);
             saved.extend(entry.saved);
         }
-        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty, clean, saved });
+        self.undo.push(Entry { label: label.to_owned(), author, actor, seqs, steps, pickers, named, run, after, dirty, clean, saved });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
-        if self.drafting.is_some() || self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
+        if self.drafting.is_some() || self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human) || entry.actor != self.undo[depth].actor) {
             return;
         }
         self.fold_undo_from(depth, label);

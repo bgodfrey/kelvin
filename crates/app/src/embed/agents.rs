@@ -186,11 +186,16 @@ fn choose(s: &mut State, change: &Change) {
 
 fn undo(s: &mut State, seq: u64) {
     let Some(engine) = s.engine.as_mut() else { return };
+    let depth = engine.undo_depth();
     let done = if engine.drafting() { Err("an edit is in progress") } else { engine.undo_change(seq).map(|_| ()) };
+    let also = depth.saturating_sub(engine.undo_depth() + 1);
     match done {
         Ok(()) => {
             s.show_layers();
             s.rebuild_sheet();
+            if also > 0 {
+                s.say(Kind::Info, "Undo this change", format!("{also} later {} of the same items went back with it. Redo brings yours back.", if also == 1 { "change" } else { "changes" }));
+            }
         }
         Err(why) => s.say(Kind::Refusal { near: None }, "Undo this change", why),
     }

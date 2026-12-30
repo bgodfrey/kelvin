@@ -251,15 +251,16 @@ impl ApiServer {
     }
 
     fn dispatch_as_actor(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
-        let actor = actor_for_client(request.header.as_ref().map_or("", |header| header.client_name.as_str()));
+        let client = request.header.as_ref().map_or("", |header| header.client_name.as_str());
         if let Some(log) = &self.own_log {
             self.engine.join_coedit(log);
         }
-        let before = self.engine.act_as(actor);
+        let before = self.engine.act_as(actor_for_client(client));
         let result = self.dispatch_beside_the_person(connection, request);
+        self.note_merged(connection, client);
         self.engine.act_as(&before);
-        if result.is_ok() && request.message.as_ref().is_some_and(|message| message.type_url.contains(".Get")) {
-            self.engine.coedit().log().note_read(actor);
+        if let Ok(response) = &result {
+            self.note_read(client, response);
         }
         result
     }
@@ -280,7 +281,13 @@ impl ApiServer {
         if is_unhandled(&result)
             && let Some(pcb) = &mut self.pcb
         {
+            if backplane::compatible() {
+                pcb.commits.follow_nets(&self.engine);
+            }
             result = pcb.handle(&type_name, request, &mut self.engine, connection);
+            if backplane::compatible() {
+                pcb.commits.note_bases(&self.engine);
+            }
         }
         if is_unhandled(&result)
             && let Some(sch) = &mut self.sch

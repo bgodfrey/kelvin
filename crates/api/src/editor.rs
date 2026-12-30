@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 common/api/api_handler_editor.cpp: the commits of API clients, and the checks that every editor
 // handler makes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use kelvin_engine::backplane::compatible;
+use kelvin_engine::core::design::{DocId, Item};
 use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::core::sch_typed::SchematicDraft;
 use kelvin_engine::core::typed_items::{Typed, REPLACE_TYPED};
@@ -10,11 +12,15 @@ use kelvin_engine::core::{describe, Applied, Author, BatchError, Call, Engine, T
 use kelvin_engine::import::common::render_cache::fill_footprint_render_caches;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::track::BoardTrack;
+use prost_types::Any;
 
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
-use crate::kiapi::common::ApiResponseStatus;
-use crate::server::bad_request;
+use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
+use crate::pcb::items::child_ref;
+use crate::server::{bad_request, status};
 
 const DEFAULT_COMMIT_MESSAGE: &str = "Modification from API";
 
@@ -25,6 +31,55 @@ pub struct PendingCommit {
     pub nets: Option<Vec<String>>,
     pub typed: Vec<BoardItem>,
     pub schematic: Option<SchematicDraft>,
+    pub bases: BTreeMap<Kiid, (u64, BoardItem)>,
+}
+
+pub struct Versions {
+    pub base: Any,
+    pub agent: Any,
+    pub from_agent: Vec<String>,
+    pub kept_from_person: Vec<String>,
+}
+
+pub struct MergedItem {
+    pub id: Kiid,
+    pub versions: Option<Versions>,
+}
+
+fn with_created(base: &Footprint, staged: Footprint) -> Option<Footprint> {
+    let mut kept = base.clone();
+    kept.fields.extend(staged.fields.into_iter().filter(|field| child_ref(base, field.text.uuid).is_none()));
+    kept.pads.extend(staged.pads.into_iter().filter(|pad| child_ref(base, pad.uuid).is_none()));
+    kept.drawings.extend(staged.drawings.into_iter().filter(|drawing| child_ref(base, drawing.uuid()).is_none()));
+    kept.zones.extend(staged.zones.into_iter().filter(|zone| child_ref(base, zone.uuid).is_none()));
+    kept.points.extend(staged.points.into_iter().filter(|point| child_ref(base, point.uuid).is_none()));
+    kept.groups.extend(staged.groups.into_iter().filter(|group| child_ref(base, group.uuid).is_none()));
+    (kept != *base).then_some(kept)
+}
+
+fn renumber(item: &mut BoardItem, codes: &[i32]) {
+    let follow = |net: &mut i32| {
+        if let Some(code) = usize::try_from(*net).ok().and_then(|at| codes.get(at)) {
+            *net = *code;
+        }
+    };
+    let shape = |drawing: &mut Drawing| {
+        if let Drawing::Shape(shape) = drawing {
+            follow(&mut shape.net);
+        }
+    };
+    match item {
+        BoardItem::Track(BoardTrack::Track(track)) => follow(&mut track.net),
+        BoardItem::Track(BoardTrack::Via(via)) => follow(&mut via.net),
+        BoardItem::Zone(zone) => follow(&mut zone.net),
+        BoardItem::Drawing(drawing) => shape(drawing),
+        BoardItem::Footprint(footprint) => {
+            footprint.pads.iter_mut().for_each(|pad| follow(&mut pad.net));
+            footprint.zones.iter_mut().for_each(|zone| follow(&mut zone.net));
+            footprint.drawings.iter_mut().for_each(shape);
+        }
+        BoardItem::Point(_) | BoardItem::Group(_) | BoardItem::Generator(_) => {}
+    }
 }
 
 fn changes_item(call: &Call, typed: &[BoardItem], id: Kiid) -> bool {
@@ -36,14 +91,87 @@ fn changes_item(call: &Call, typed: &[BoardItem], id: Kiid) -> bool {
 
 impl PendingCommit {
     fn stages(&self, id: Kiid) -> bool {
-        self.footprints.contains_key(&id) || self.calls.iter().any(|call| changes_item(call, &self.typed, id)) || self.schematic.as_ref().is_some_and(|draft| draft.stages(id))
+        let of_part = self.footprints.contains_key(&id) || (compatible() && self.footprints.values().any(|footprint| child_ref(footprint, id).is_some()));
+        of_part || self.calls.iter().any(|call| changes_item(call, &self.typed, id)) || self.schematic.as_ref().is_some_and(|draft| draft.stages(id))
     }
 
     fn unstage(&mut self, id: Kiid) -> bool {
         let before = self.calls.len();
         self.calls.retain(|call| !changes_item(call, &self.typed, id));
         let of_schematic = self.schematic.as_mut().is_some_and(|draft| draft.unstage(id));
-        self.footprints.remove(&id).is_some() || self.calls.len() != before || of_schematic
+        let staged = self.footprints.remove(&id);
+        let of_part = staged.is_some();
+        if let (Some(staged), Some((_, BoardItem::Footprint(base)))) = (staged, self.bases.get(&id))
+            && let Some(kept) = with_created(base, staged)
+        {
+            self.footprints.insert(id, kept);
+        }
+        of_part || self.calls.len() != before || of_schematic
+    }
+
+    pub fn staged(&self, id: Kiid) -> Option<BoardItem> {
+        let part = self.footprints.get(&id).map(|footprint| BoardItem::Footprint(footprint.clone()));
+        part.or_else(|| self.calls.iter().rev().filter(|call| call.command == REPLACE_TYPED).find(|call| changes_item(call, &self.typed, id)).and_then(|call| self.typed.get(call.args["index"].as_u64()? as usize)).cloned())
+    }
+
+    pub fn restage(&mut self, item: BoardItem) {
+        match item {
+            BoardItem::Footprint(footprint) => drop(self.footprints.insert(footprint.uuid, footprint)),
+            item => {
+                let id = item.as_ref().uuid();
+                self.typed.iter_mut().filter(|staged| staged.as_ref().uuid() == id).for_each(|staged| staged.clone_from(&item));
+            }
+        }
+    }
+
+    pub fn drop_deleted(&mut self, engine: &Engine) -> Vec<Kiid> {
+        let there = |id: Kiid| engine.design().locate(DocId::Board, id).is_some();
+        self.calls.retain(|call| call.command != "item.delete" || call.args["ids"].as_array().is_none_or(|ids| ids.iter().filter_map(|id| Kiid::parse(id.as_str()?)).all(there)));
+        let gone: Vec<Kiid> = self.bases.keys().copied().filter(|id| !there(*id)).collect();
+        gone.into_iter().filter(|id| {
+            self.bases.remove(id);
+            let before = self.calls.len();
+            let typed = &self.typed;
+            self.calls.retain(|call| !changes_item(call, typed, *id));
+            self.footprints.remove(id).is_some() || self.calls.len() != before
+        }).collect()
+    }
+
+    fn follow_nets(&mut self, live: &[String]) {
+        let Some(mine) = self.nets.as_mut().filter(|mine| !mine.starts_with(live)) else { return };
+        let mut nets = live.to_vec();
+        let mut at: HashMap<String, i32> = nets.iter().cloned().zip(0..).collect();
+        let codes: Vec<i32> = std::mem::take(mine).into_iter().map(|name| {
+            *at.entry(name.clone()).or_insert_with(|| {
+                nets.push(name);
+                nets.len() as i32 - 1
+            })
+        }).collect();
+        *mine = nets;
+        self.typed.iter_mut().chain(self.bases.values_mut().map(|(_, base)| base)).for_each(|item| renumber(item, &codes));
+        for footprint in self.footprints.values_mut() {
+            let mut item = BoardItem::Footprint(std::mem::take(footprint));
+            renumber(&mut item, &codes);
+            if let BoardItem::Footprint(renumbered) = item {
+                *footprint = renumbered;
+            }
+        }
+    }
+
+    fn note_bases(&mut self, engine: &Engine) {
+        let design = engine.design();
+        let replaced = self.calls.iter().filter(|call| call.command == REPLACE_TYPED).filter_map(|call| Some(self.typed.get(call.args["index"].as_u64()? as usize)?.as_ref().uuid()));
+        for id in self.footprints.keys().copied().chain(replaced) {
+            if !self.bases.contains_key(&id)
+                && let Some(slot) = design.locate(DocId::Board, id)
+                && let Item::Board(item) = design.get(DocId::Board, slot)
+            {
+                self.bases.insert(id, (engine.coedit().log().last(), item));
+            }
+        }
+        if !self.typed.is_empty() || !self.footprints.is_empty() {
+            self.nets.get_or_insert_with(|| board_nets(engine));
+        }
     }
 }
 
@@ -51,6 +179,7 @@ impl PendingCommit {
 pub struct Commits {
     commits: BTreeMap<(u64, String), (Kiid, PendingCommit)>,
     active_clients: BTreeSet<(u64, String)>,
+    merged: Vec<MergedItem>,
 }
 
 fn commit_key(connection: u64, client: &str) -> (u64, String) {
@@ -76,6 +205,34 @@ impl Commits {
 
     pub fn staged_footprint(&self, connection: u64, client: &str, id: Kiid) -> Option<&Footprint> {
         self.commits.get(&commit_key(connection, client))?.1.footprints.get(&id)
+    }
+
+    pub fn follow_nets(&mut self, engine: &Engine) {
+        if let Some((_, board)) = &engine.design().board {
+            self.commits.values_mut().for_each(|(_, pending)| pending.follow_nets(&board.nets));
+        }
+    }
+
+    pub fn note_bases(&mut self, engine: &Engine) {
+        self.commits.values_mut().for_each(|(_, pending)| pending.note_bases(engine));
+    }
+
+    pub fn note_merged(&mut self, merged: Vec<MergedItem>) {
+        self.merged.extend(merged);
+    }
+
+    pub fn take_merged(&mut self) -> Vec<MergedItem> {
+        std::mem::take(&mut self.merged)
+    }
+
+    pub fn may_end(&self, engine: &Engine, connection: u64, client: &str, request: &cmd::EndCommit) -> Result<bool, ApiResponseStatus> {
+        if !compatible() || request.action() != cmd::CommitAction::CmaCommit || !self.is_active(connection, client) {
+            return Ok(false);
+        }
+        if engine.drafting() {
+            return Err(status(ApiStatusCode::AsBusy, "an edit is in progress; the commit is still open, end it again"));
+        }
+        Ok(true)
     }
 
     pub fn is_empty(&self) -> bool {

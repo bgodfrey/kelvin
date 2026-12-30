@@ -1,0 +1,251 @@
+use super::plan::send_as;
+use super::*;
+use crate::coedit::Holds;
+use crate::kiapi::backplane::coedit as co;
+use crate::kiapi::schematic::types as st;
+use kelvin_engine::core::Call;
+use serde_json::json;
+
+const BOARD: &str = "t.kicad_pcb";
+const PARTS: [&str; 2] = ["aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"];
+const PADS: [&str; 2] = ["bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"];
+const TRACK: &str = "dddddddd-0000-4000-8000-000000000001";
+const LABEL: &str = "eeeeeeee-0000-4000-8000-000000000001";
+const SHEET: &str = "ffffffff-0000-4000-8000-000000000001";
+const MM: i64 = 1_000_000;
+const LONG: Option<ct::Distance> = Some(ct::Distance { value_nm: 500_000 });
+
+fn opened(name: &str) -> Option<ApiServer> {
+    if !kelvin_engine::backplane::compatible() {
+        return None;
+    }
+    let directory = scratch(name);
+    let part = |at: usize| {
+        let field = |name: &str, value: &str, id: usize| format!("(property \"{name}\" \"{value}\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-0000000000{at}{id}\") (effects (font (size 1 1) (thickness 0.15))))");
+        format!(
+            "(footprint \"t:R\" (layer \"F.Cu\") (uuid \"{}\") (at {} 100) {} {} (attr smd) (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"A\") (uuid \"{}\")) (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\") (net \"B\") (uuid \"bbbbbbbb-0000-4000-8000-00000000001{at}\")))",
+            PARTS[at], 100 + 20 * at, field("Reference", &format!("R{at}"), 1), field("Value", "1k", 2), PADS[at]
+        )
+    };
+    let layers = "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (7 \"B.SilkS\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user))";
+    let track = format!("(segment (start 100 120) (end 110 120) (width 0.25) (layer \"F.Cu\") (net \"A\") (uuid \"{TRACK}\"))");
+    fs::write(directory.join(BOARD), format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") {layers} {} {} {track})", part(0), part(1))).unwrap();
+    let text = format!("(text \"one\" (exclude_from_sim no) (at 50 50 0) (effects (font (size 1.27 1.27))) (uuid \"{LABEL}\"))");
+    fs::write(directory.join("t.kicad_sch"), format!("(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") (lib_symbols) {text} (sheet_instances (path \"/\" (page \"1\"))))")).unwrap();
+    fs::write(directory.join("t.kicad_pro"), "{\"meta\":{\"filename\":\"t.kicad_pro\",\"version\":3}}").unwrap();
+    let mut server = ApiServer::new(Engine::open(&directory.join("t.kicad_pro")).unwrap());
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    Some(server)
+}
+
+fn schematic(server: &ApiServer) -> ct::DocumentSpecifier {
+    crate::sch::backplane::open_document(&server.engine).unwrap()
+}
+
+fn header(document: ct::DocumentSpecifier, container: Option<&str>) -> Option<ct::ItemHeader> {
+    Some(ct::ItemHeader { document: Some(document), container: container.map(|id| ct::Kiid { value: id.to_owned() }), ..Default::default() })
+}
+
+fn answer<M: prost::Name + Default>(response: ApiResponse) -> M {
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32, "{:?}", response.status);
+    M::decode(response.message.unwrap().value.as_slice()).unwrap()
+}
+
+fn read_from<M: prost::Name + Default>(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: &str) -> M {
+    let items: cmd::GetItemsResponse = answer(send_as(server, client, &cmd::GetItemsById { header: header(document, None), items: vec![ct::Kiid { value: id.to_owned() }] }));
+    unpack_any(&items.items[0]).unwrap()
+}
+
+fn read<M: prost::Name + Default>(server: &mut ApiServer, client: &str, id: &str) -> M {
+    read_from(server, client, board_document(BOARD), id)
+}
+
+fn write_in(server: &mut ApiServer, client: &str, header: Option<ct::ItemHeader>, item: &impl prost::Name) -> cmd::ItemStatusCode {
+    let response: cmd::UpdateItemsResponse = answer(send_as(server, client, &cmd::UpdateItems { header, items: vec![pack_any(item)] }));
+    response.updated_items[0].status.as_ref().unwrap().code()
+}
+
+fn write(server: &mut ApiServer, client: &str, item: &impl prost::Name) {
+    assert_eq!(write_in(server, client, header(board_document(BOARD), None), item), cmd::ItemStatusCode::IscOk);
+}
+
+fn person_moves(server: &mut ApiServer, id: &str) {
+    server.engine.apply_batch(&[Call { command: "item.move".to_owned(), args: json!({ "ids": [id], "dx": MM, "dy": 0 }) }]).unwrap();
+}
+
+fn begin(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier) -> Option<ct::Kiid> {
+    answer::<cmd::BeginCommitResponse>(send_as(server, client, &cmd::BeginCommit { header: header(document, None) })).id
+}
+
+fn end(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: Option<ct::Kiid>) {
+    let _: cmd::EndCommitResponse = answer(send_as(server, client, &cmd::EndCommit { header: header(document, None), id, action: cmd::CommitAction::CmaCommit as i32, message: "agent".to_owned() }));
+}
+
+fn notices(server: &ApiServer, actor: &str) -> Vec<&'static str> {
+    server.engine.coedit().log().notices_for(actor, true).iter().map(|notice| notice.kind).collect()
+}
+
+fn x(at: &Option<ct::Vector2>) -> i64 {
+    at.as_ref().unwrap().x_nm
+}
+
+fn turned(mut part: bt::FootprintInstance) -> bt::FootprintInstance {
+    part.orientation = Some(ct::Angle { value_degrees: 90.0 });
+    part
+}
+
+fn state(server: &mut ApiServer) -> (i64, f64) {
+    let part: bt::FootprintInstance = read(server, "host", PARTS[0]);
+    (x(&part.position), part.orientation.unwrap().value_degrees)
+}
+
+#[test]
+fn a_commit_of_an_agent_keeps_what_the_person_changed_while_it_was_open() {
+    let Some(mut server) = opened("coedit-commit") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let mut pad: bt::Pad = read(&mut server, "agent:one", PADS[1]);
+    let mut track: bt::Track = read(&mut server, "agent:one", TRACK);
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    write(&mut server, "agent:one", &turned(part));
+    pad.pad_to_die_length = LONG;
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), Some(PARTS[1])), &pad), cmd::ItemStatusCode::IscOk);
+    track.width = Some(ct::Distance { value_nm: 400_000 });
+    write(&mut server, "agent:one", &track);
+    for id in [PARTS[0], PARTS[1], TRACK] {
+        person_moves(&mut server, id);
+    }
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!(state(&mut server), (101 * MM, 90.0));
+    let pad: bt::Pad = read(&mut server, "host", PADS[1]);
+    assert_eq!((x(&pad.position), pad.pad_to_die_length), (120 * MM, LONG));
+    let track: bt::Track = read(&mut server, "host", TRACK);
+    assert_eq!((x(&track.start), track.width.unwrap().value_nm), (101 * MM, 400_000));
+    assert_eq!(notices(&server, "agent:one"), ["rebased", "rebased", "rebased"]);
+
+    let sheet = schematic(&server);
+    let mut text: st::SchematicText = read_from(&mut server, "agent:one", sheet.clone(), LABEL);
+    let commit = begin(&mut server, "agent:one", sheet.clone());
+    text.text.as_mut().unwrap().text = "two".to_owned();
+    assert_eq!(write_in(&mut server, "agent:one", header(sheet.clone(), None), &text), cmd::ItemStatusCode::IscOk);
+    person_moves(&mut server, LABEL);
+    let before: st::SchematicText = read_from(&mut server, "host", sheet.clone(), LABEL);
+    end(&mut server, "agent:one", sheet.clone(), commit);
+    let after: st::SchematicText = read_from(&mut server, "host", sheet.clone(), LABEL);
+    let (before, after) = (before.text.unwrap(), after.text.unwrap());
+    assert_eq!((after.text.as_str(), after.position), ("two", before.position));
+}
+
+#[test]
+fn copper_keeps_its_net_when_the_person_adds_another_net_during_a_commit() {
+    let Some(mut server) = opened("coedit-nets") else { return };
+    let new = |id: &str, net: &str, y: i64| {
+        let at = |x: i64| Some(ct::Vector2 { x_nm: x * MM, y_nm: y * MM });
+        let net = Some(bt::Net { name: net.to_owned(), ..Default::default() });
+        bt::Track { id: Some(ct::Kiid { value: id.to_owned() }), start: at(100), end: at(105), width: Some(ct::Distance { value_nm: 250_000 }), layer: bt::BoardLayer::BlFCu as i32, net, ..Default::default() }
+    };
+    let ids = ["dddddddd-0000-4000-8000-000000000011", "dddddddd-0000-4000-8000-000000000012"];
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    for (client, id, net, y) in [("agent:one", ids[0], "OF_AGENT", 130), ("person:bom", ids[1], "OF_PERSON", 140)] {
+        let _: cmd::CreateItemsResponse = answer(send_as(&mut server, client, &cmd::CreateItems { header: header(board_document(BOARD), None), items: vec![pack_any(&new(id, net, y))], ..Default::default() }));
+    }
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    let nets = ids.map(|id| read::<bt::Track>(&mut server, "host", id).net.unwrap().name);
+    assert_eq!(nets, ["OF_AGENT", "OF_PERSON"]);
+}
+
+#[test]
+fn only_reading_an_item_makes_the_copy_of_an_agent_current_and_an_undo_makes_it_old() {
+    let Some(mut server) = opened("coedit-reads") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    let _: bc::NetsResponse = answer(send_as(&mut server, "agent:one", &bc::GetNets { board: Some(board_document(BOARD)), ..Default::default() }));
+    read::<bt::FootprintInstance>(&mut server, "agent:one", PARTS[1]);
+    write(&mut server, "agent:one", &turned(part));
+    assert_eq!(state(&mut server), (101 * MM, 90.0), "a request about something else was no look at this part");
+
+    let Some(mut server) = opened("coedit-undone") else { return };
+    person_moves(&mut server, PARTS[0]);
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    server.engine.undo().unwrap();
+    write(&mut server, "agent:one", &turned(part));
+    assert_eq!(state(&mut server), (100 * MM, 90.0), "the undo of the person is their newest edit");
+}
+
+#[test]
+fn a_pad_that_an_agent_changes_stays_in_the_part_that_the_person_moved() {
+    let Some(mut server) = opened("coedit-pad") else { return };
+    let mut pad: bt::Pad = read(&mut server, "agent:one", PADS[0]);
+    let mut part: bt::FootprintInstance = read(&mut server, "agent:two", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    pad.pad_to_die_length = LONG;
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), Some(PARTS[0])), &pad), cmd::ItemStatusCode::IscOk);
+    for item in &mut part.definition.as_mut().unwrap().items {
+        if let Some(mut second) = unpack_any::<bt::Pad>(item).filter(|pad| pad.number == "2") {
+            second.pad_to_die_length = LONG;
+            *item = pack_any(&second);
+        }
+    }
+    write(&mut server, "agent:two", &part);
+    let part: bt::FootprintInstance = read(&mut server, "host", PARTS[0]);
+    let pads: Vec<bt::Pad> = part.definition.unwrap().items.iter().filter_map(unpack_any).collect();
+    assert_eq!(pads.iter().map(|pad| (x(&pad.position), pad.pad_to_die_length)).collect::<Vec<_>>(), [(100 * MM, LONG), (102 * MM, LONG)]);
+    assert_eq!(server.collision(), None);
+}
+
+#[test]
+fn a_waiting_update_waits_for_the_tool_and_the_draft_and_keeps_an_edit_made_before_it_was_sent() {
+    let Some(mut server) = opened("coedit-waits") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    let tool = Holds { defer_deletes: true, ..Holds::default() };
+    server.set_holds(Some([tool, Holds::default()]));
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), None), &turned(part)), cmd::ItemStatusCode::IscDeferred);
+    assert!(!server.process_deferred(), "the tool is still open");
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    let draft = server.engine.begin_draft().unwrap();
+    assert!(!server.process_deferred() && server.has_waiting(), "a draft is open");
+    server.engine.abort_draft(draft);
+    assert!(server.process_deferred());
+    assert_eq!(state(&mut server), (101 * MM, 90.0));
+}
+
+#[test]
+fn an_answer_about_one_document_leaves_the_question_of_the_other_and_says_when_it_cannot_be_done() {
+    let Some(mut server) = opened("coedit-answers") else { return };
+    let mut part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    part.position.as_mut().unwrap().x_nm -= 5 * MM;
+    write(&mut server, "agent:one", &part);
+    assert!(server.collision().is_some());
+    let sheet = schematic(&server);
+    let take = |document| co::ResolveCollision { document: Some(document), choice: co::CollisionChoice::CcTakeAgents as i32 };
+    let left: co::ResolveCollisionResponse = answer(send_as(&mut server, "person:x", &take(sheet.clone())));
+    assert_eq!((left.remaining, state(&mut server).0), (0, 101 * MM));
+    assert!(server.collision().is_some(), "the question is about the board");
+
+    let draft = server.engine.begin_draft().unwrap();
+    assert_eq!(status_of(&send_as(&mut server, "person:x", &take(board_document(BOARD)))), ApiStatusCode::AsBusy as i32);
+    server.engine.abort_draft(draft);
+    server.engine.apply_batch(&[Call { command: "item.delete".to_owned(), args: json!({ "ids": [PARTS[0]] }) }]).unwrap();
+    assert_eq!(status_of(&send_as(&mut server, "person:x", &take(board_document(BOARD)))), ApiStatusCode::AsBadRequest as i32);
+    assert_eq!(server.collision(), None);
+    assert_eq!(notices(&server, "agent:one"), ["collision", "dropped"]);
+}
+
+#[test]
+fn a_client_without_a_name_gets_only_its_own_notices_and_the_person_hears_of_an_edit_that_an_undo_took() {
+    let Some(mut server) = opened("coedit-notices") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    write(&mut server, "agent:one", &turned(part));
+    person_moves(&mut server, PARTS[0]);
+    let seq = server.engine.coedit().log().of_agents().next().unwrap().seq;
+    let undone: co::UndoAgentChangeResponse = answer(send_as(&mut server, "person:x", &co::UndoAgentChange { document: Some(board_document(BOARD)), seq }));
+    assert!(undone.undone);
+    let all = server.engine.coedit().log().notices_for("", false);
+    assert_eq!(all.iter().map(|notice| (notice.kind, notice.actor.as_str())).collect::<Vec<_>>(), [("undo_took_back", "")]);
+
+    server.engine.coedit().log().post(kelvin_engine::core::Notice { kind: "deferred", actor: "agent:one".to_owned(), doc: "pcb", details: json!({}) });
+    let nameless: co::GetNoticesResponse = answer(send_as(&mut server, "", &co::GetNotices { actor: String::new(), clear: true }));
+    assert_eq!(nameless.notices.len(), 0);
+    assert_eq!(notices(&server, "agent:one"), ["deferred"]);
+}

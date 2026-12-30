@@ -98,6 +98,8 @@ mod board_only_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod save_beside_tests;
+#[cfg(test)]
 mod incomplete_sheet_tests;
 #[cfg(test)]
 mod open_tests;
@@ -656,6 +658,7 @@ pub struct Engine {
     actor: String,
     rebasing: bool,
     mingled: bool,
+    past: Vec<Entry>,
     revision: u64,
     newest_revision: u64,
     save_points: BTreeMap<DocId, u64>,
@@ -669,7 +672,7 @@ pub struct Engine {
     load_errors: Vec<String>,
     kept_sheets: Vec<String>,
     drc_rules_modified: bool,
-    settings_read: settings_merge::Read,
+    settings_read: Box<settings_merge::Read>,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
@@ -754,6 +757,7 @@ impl Engine {
             actor: String::new(),
             rebasing: false,
             mingled: false,
+            past: Vec::new(),
             revision: 0,
             newest_revision: 0,
             save_points: BTreeMap::new(),

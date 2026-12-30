@@ -369,7 +369,7 @@ impl PcbHandler {
 }
 
 pub(super) fn save_board(engine: &mut Engine) -> Result<(), ApiResponseStatus> {
-    let saved = if kelvin_engine::backplane::compatible() { engine.save_all_but_schematic() } else { engine.save() };
+    let saved = if kelvin_engine::backplane::compatible() { engine.save_only_board() } else { engine.save() };
     saved.map(|_| ()).map_err(|error| bad_request(error.to_string()))
 }
 

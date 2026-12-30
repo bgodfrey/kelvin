@@ -39,7 +39,7 @@ mod groups;
 mod auto_repeat;
 mod console; mod console_syntax;
 mod find_bar;
-mod zone_fill; mod view_only;
+mod zone_fill; pub(crate) mod view_only;
 pub mod ghost_diff;
 pub mod agentbar;
 pub mod bots;

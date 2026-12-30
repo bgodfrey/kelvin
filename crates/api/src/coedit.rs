@@ -3,8 +3,9 @@
 
 mod desk;
 mod live;
+mod reads;
 
-use kelvin_engine::core::{Activity, Change, Engine};
+use kelvin_engine::core::{Activity, Change, Engine, actor_for_client};
 
 pub use desk::{Beside, Desk, Holds};
 
@@ -21,7 +22,11 @@ fn change(from: Change) -> co::Change {
 }
 
 fn or_client(actor: String, client: &str) -> String {
-    if actor.is_empty() { client.to_owned() } else { actor }
+    match (actor.as_str(), client) {
+        ("", "") => actor_for_client(client).to_owned(),
+        ("", _) => client.to_owned(),
+        _ => actor,
+    }
 }
 
 fn validate(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
@@ -43,7 +48,7 @@ impl ApiServer {
         if name == "ResolveCollision" {
             return Some(run(request, |client, request: co::ResolveCollision| {
                 validate(&self.engine, request.document.as_ref())?;
-                self.resolve_for(client, request.choice())
+                self.resolve_for(client, request.document.as_ref(), request.choice())
             }));
         }
         let engine = &mut self.engine;

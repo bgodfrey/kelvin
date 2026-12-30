@@ -26,6 +26,16 @@ pub fn ensure_board_extension(path: &Path) -> PathBuf {
 }
 
 impl super::design::Design {
+    pub fn plan_file(&self) -> Option<PathBuf> {
+        let (file, _) = self.board.as_ref().filter(|(file, _)| crate::backplane::compatible() && !file.as_os_str().is_empty())?;
+        Some(crate::pcb::plan::BoardPlan::path_for(file))
+    }
+
+    pub(crate) fn plan_to_write(&self) -> Option<(PathBuf, String)> {
+        let (file, board) = self.board.as_ref().filter(|_| crate::backplane::compatible())?;
+        board.plan.text_for(file).ok().flatten()
+    }
+
     pub(super) fn save_plan(&self, board_file: &Path) -> Result<Option<PathBuf>, SaveError> {
         let Some((_, board)) = self.board.as_ref().filter(|_| crate::backplane::compatible()) else { return Ok(None) };
         board.plan.save_for(board_file).map_err(|error| SaveError { path: crate::pcb::plan::BoardPlan::path_for(board_file), error })
@@ -64,11 +74,18 @@ impl Engine {
                 }
             }
         }
-        let held = self.modified.remove(&super::DocId::Board);
-        let saved = self.save_writing_board(true, super::Editor::Schematic).map(|(written, _)| written);
-        if held {
-            self.mark_unsaved(super::DocId::Board);
-        }
+        self.save_only(super::Editor::Schematic, |doc| matches!(doc, super::DocId::Screen(_)))
+    }
+
+    pub fn save_only_board(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_only(super::Editor::Board, |doc| *doc == super::DocId::Board)
+    }
+
+    fn save_only(&mut self, editor: super::Editor, own: impl Fn(&super::DocId) -> bool) -> Result<Vec<PathBuf>, SaveError> {
+        let (mine, held) = std::mem::take(&mut self.modified).into_iter().partition(own);
+        self.modified = mine;
+        let saved = self.save_writing_board(true, editor).map(|(written, _)| written);
+        self.modified.extend(held);
         saved
     }
 

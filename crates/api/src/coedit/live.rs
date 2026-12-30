@@ -1,7 +1,7 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_handler_board.cpp (describeItem,
 // updateReplacesObject, resolveLiveItem) and api_handler_pcb.cpp (isHeld): an item of an open document as a request sees it.
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::actor_for_client;
 use kelvin_engine::core::design::{Held, Item};
 use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::kiid::Kiid;
@@ -10,7 +10,7 @@ use prost_types::Any;
 
 use crate::board::BoardCtx;
 use crate::kiapi::common::types as ct;
-use crate::pcb::items::{ItemRef, resolve_item};
+use crate::pcb::items::{ItemRef, child_ref, resolve_item};
 use crate::sch::backplane::packed_item;
 use crate::server::ApiServer;
 
@@ -92,9 +92,19 @@ impl ApiServer {
         self.packed_or(doc, header, id, None)
     }
 
-    pub(super) fn before(&self, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, since: u64) -> Option<Any> {
-        let held = self.engine.person_copy_since(id, since)?;
-        self.packed_or(doc, header, id, Some(held)).map(|live| live.packed)
+    pub(super) fn stale(&self, client: &str, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, live: &Live) -> Option<(Any, u64)> {
+        let actor = actor_for_client(client);
+        if actor.is_empty() {
+            return None;
+        }
+        let ids: Vec<Kiid> = std::iter::once(id).chain(live.parent).collect();
+        let (since, at) = {
+            let log = self.engine.coedit().log();
+            let since = log.last_read(actor, doc.name(), &ids);
+            (since, log.person_changed_after(&ids, since)?)
+        };
+        let held = ids.iter().find_map(|id| self.engine.copy_at(*id, since))?;
+        Some((self.packed_or(doc, header, id, Some(held))?.packed, at))
     }
 
     fn packed_or(&self, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, instead: Option<&Held>) -> Option<Live> {
@@ -112,8 +122,10 @@ impl ApiServer {
         let ctx = BoardCtx::new(board, board_uuid);
         let item = match instead {
             None => resolve_item(board, board_uuid, id)?,
+            Some(Held::Footprint(footprint)) if footprint.uuid != id => child_ref(footprint, id)?,
             Some(Held::Footprint(footprint)) => ItemRef::Footprint(footprint),
             Some(Held::Item(Item::Board(item))) => match item {
+                BoardItem::Footprint(footprint) if footprint.uuid != id => child_ref(footprint, id)?,
                 BoardItem::Footprint(footprint) => ItemRef::Footprint(footprint),
                 BoardItem::Drawing(drawing) => ItemRef::Drawing(drawing, None),
                 BoardItem::Track(track) => ItemRef::Track(track),
@@ -132,8 +144,4 @@ impl ApiServer {
         let copper = matches!(item, ItemRef::Track(_) | ItemRef::Pad(..) | ItemRef::Footprint(_) | ItemRef::Zone(..));
         Some(Live { packed: item.pack(&ctx), parent, copper, replaced: matches!(item, ItemRef::Footprint(_) | ItemRef::Group(..)), what: describe(&ctx, item) })
     }
-}
-
-pub fn modified_by_person(engine: &Engine, id: &str, since: u64) -> Option<u64> {
-    engine.coedit().log().person_changed_after(id, since)
 }

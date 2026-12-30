@@ -17,6 +17,7 @@ use super::{Applied, Engine};
 
 const LOG_CAPACITY: usize = 4096;
 const NOTICE_CAPACITY: usize = 256;
+const PAST_CAPACITY: usize = 64;
 
 impl Applied {
     pub fn join(&mut self, next: Applied) {
@@ -39,6 +40,7 @@ pub struct Change {
     pub deleted: Vec<String>,
     pub rebased: bool,
     pub undo: bool,
+    pub by: String,
     pub at: u64,
 }
 
@@ -64,12 +66,18 @@ pub enum Heard {
 }
 
 #[derive(Debug, Default)]
+struct Reads {
+    documents: BTreeMap<&'static str, u64>,
+    items: BTreeMap<Kiid, u64>,
+}
+
+#[derive(Debug, Default)]
 pub struct Log {
     last: u64,
     changes: VecDeque<Change>,
     notices: VecDeque<Notice>,
     heard: VecDeque<Heard>,
-    reads: BTreeMap<String, u64>,
+    reads: BTreeMap<String, Reads>,
     activities: BTreeMap<String, Activity>,
 }
 
@@ -139,17 +147,26 @@ impl Log {
         found
     }
 
-    pub fn last_read(&self, actor: &str) -> u64 {
-        self.reads.get(actor).copied().unwrap_or(0)
+    pub fn last_read(&self, actor: &str, doc: &str, ids: &[Kiid]) -> u64 {
+        let Some(reads) = self.reads.get(actor) else { return 0 };
+        ids.iter().filter_map(|id| reads.items.get(id)).chain(reads.documents.get(doc)).max().copied().unwrap_or(0)
     }
 
-    pub fn person_changed_after(&self, id: &str, since: u64) -> Option<u64> {
-        let of_person = |change: &&Change| change.actor.is_empty() && !change.undo && change.modified.iter().any(|modified| modified == id);
+    pub fn person_changed_after(&self, ids: &[Kiid], since: u64) -> Option<u64> {
+        let ids: Vec<String> = ids.iter().map(Kiid::to_string).collect();
+        let by_person = |change: &Change| if change.undo { !change.by.starts_with("agent:") } else { change.actor.is_empty() };
+        let of_person = |change: &&Change| by_person(change) && change.modified.iter().any(|modified| ids.contains(modified));
         self.changes.iter().rev().take_while(|change| change.seq > since).find(of_person).map(|change| change.at)
     }
 
-    pub fn note_read(&mut self, actor: &str) {
-        self.reads.insert(actor.to_owned(), self.last);
+    pub fn note_read(&mut self, actor: &str, items: impl IntoIterator<Item = Kiid>) {
+        let last = self.last;
+        self.reads.entry(actor.to_owned()).or_default().items.extend(items.into_iter().map(|id| (id, last)));
+    }
+
+    pub fn note_read_document(&mut self, actor: &str, doc: &'static str) {
+        let last = self.last;
+        self.reads.entry(actor.to_owned()).or_default().documents.insert(doc, last);
     }
 
     pub fn set_activity(&mut self, actor: String, activity: Activity) {
@@ -299,6 +316,13 @@ impl Engine {
     }
 
     pub fn join_coedit(&mut self, shared: &CoEdit) {
+        if !Arc::ptr_eq(&self.coedit.0, &shared.0) {
+            self.past.clear();
+            for entry in self.undo.iter_mut().chain(&mut self.redo) {
+                entry.seqs.clear();
+                entry.steps.clear();
+            }
+        }
         self.coedit = shared.clone();
     }
 
@@ -310,32 +334,42 @@ impl Engine {
         self.rebasing = rebasing;
     }
 
-    pub fn person_copy_since(&self, id: Kiid, since: u64) -> Option<&Held> {
-        let person = self.undo.iter().filter(|entry| entry.actor.is_empty() && entry.seq > since);
-        person.flat_map(|entry| &entry.pickers).find_map(|picker| match picker {
-            Picker::Changed { item, .. } if item.uuid() == id => Some(item),
+    pub fn copy_at(&self, id: Kiid, since: u64) -> Option<&Held> {
+        let first_after = |entry: &Entry| {
+            let mut after = entry.steps.iter().filter(|step| **step > since);
+            let first = after.next().copied()?;
+            (after.count() % 2 == 0).then_some(first)
+        };
+        let copy = |entry: &'_ Entry| entry.pickers.iter().position(|picker| matches!(picker, Picker::Changed { item, .. } if item.uuid() == id));
+        let entries = self.undo.iter().chain(&self.redo).chain(&self.past);
+        let (_, entry, at) = entries.filter_map(|entry| Some((first_after(entry)?, entry, copy(entry)?))).min_by_key(|found| found.0)?;
+        match &entry.pickers[at] {
+            Picker::Changed { item, .. } => Some(item),
             _ => None,
-        })
+        }
     }
 
     pub(super) fn record_newest(&mut self) {
         let Some(entry) = self.undo.last_mut() else { return };
         self.mingled |= !entry.actor.is_empty();
+        entry.steps.pop();
         for change in changes(entry, false) {
-            entry.seq = self.coedit.log().record(Change { rebased: self.rebasing, ..change });
+            entry.seqs.push(self.coedit.log().record(Change { rebased: self.rebasing, ..change }));
         }
+        entry.steps.extend(entry.seqs.last());
     }
 
-    pub(super) fn record_undone(&self, entry: &Entry) {
-        for change in changes(entry, true) {
-            self.coedit.log().record(change);
-        }
+    pub(super) fn record_undone(&self, entry: &mut Entry) {
+        let steps = changes(entry, true).into_iter().map(|change| self.coedit.log().record(Change { by: self.actor.clone(), ..change }));
+        entry.steps.extend(steps.last());
     }
 
     pub(super) fn clear_redo_after(&mut self) {
         let Some(newest) = self.undo.last() else { return };
-        if newest.actor.is_empty() || self.redo.iter().any(|entry| overlap(&entry.pickers, &newest.pickers)) {
-            self.redo.clear();
+        let other_nets = |entry: &Entry| entry.pickers.iter().any(|picker| matches!(picker, Picker::Nets { other } if !extends(other, self.design.nets())));
+        if newest.actor.is_empty() || self.redo.iter().any(|entry| overlap(&entry.pickers, &newest.pickers) || other_nets(entry)) {
+            self.past.append(&mut self.redo);
+            self.past.drain(..self.past.len().saturating_sub(if crate::backplane::compatible() { PAST_CAPACITY } else { 0 }));
         }
     }
 
@@ -357,14 +391,15 @@ impl Engine {
         let (stack, verb) = if redo { (&self.redo, "Redo") } else { (&self.undo, "Undo") };
         let renumbers = stack.get(index)?.pickers.iter().any(|picker| matches!(picker, Picker::Nets { other } if !extends(self.design.nets(), other) && !redo));
         let taken = dependents(stack, index, renumbers);
+        self.mingled |= index + taken.len() != stack.len();
         let because = stack[index].label.clone();
         let mut all: Option<Applied> = None;
         for at in taken.into_iter().rev() {
             let entry = if redo { self.redo.remove(at) } else { self.undo.remove(at) };
-            if at != index && !entry.actor.is_empty() {
+            if at != index {
                 let by = if self.actor.is_empty() { "person" } else { &self.actor };
                 let doc = entry.pickers.iter().find_map(|picker| doc_name(picker.doc())).unwrap_or("pcb");
-                let details = json!({ "seq": entry.seq, "description": entry.label, "because": because, "by": by });
+                let details = json!({ "seq": entry.seqs.last(), "description": entry.label, "because": because, "by": by });
                 self.coedit.log().post(Notice { kind: "undo_took_back", actor: entry.actor.clone(), doc, details });
             }
             let step = self.restore(entry, verb, redo);
@@ -383,7 +418,7 @@ impl Engine {
     }
 
     pub fn undo_change(&mut self, seq: u64) -> Result<Applied, &'static str> {
-        let index = self.undo.iter().position(|entry| entry.seq == seq && seq > 0).ok_or("that change is no longer in the undo history")?;
+        let index = self.undo.iter().position(|entry| entry.seqs.contains(&seq)).ok_or("that change is no longer in the undo history")?;
         self.ready_to_step(true).and_then(|()| self.step(index, false)).ok_or("an edit is in progress")
     }
 }
@@ -460,6 +495,69 @@ mod tests {
     }
 
     #[test]
+    fn an_older_change_goes_back_to_its_own_track_and_a_redo_never_moves_copper_of_an_agent_to_another_net() {
+        let mut engine = board("coedit-older");
+        let before = starts(&engine);
+        shift(&mut engine, "", 2);
+        edit(&mut engine, "", "item.delete", json!({ "ids": [TRACKS[0]] }));
+        engine.undo_change(1).unwrap();
+        let mut left = before.clone();
+        left.remove(TRACKS[0]);
+        assert_eq!(starts(&engine), left);
+        engine.undo().unwrap();
+        assert_eq!(starts(&engine), before);
+
+        let mut engine = board("coedit-redo-nets");
+        let add = |engine: &mut Engine, actor: &str, net: &str| {
+            let before = engine.act_as(actor);
+            let mut nets = engine.design().nets().to_vec();
+            nets.push(net.to_owned());
+            let mut track = engine.design().pcb().tracks[0].clone();
+            if let crate::pcb::track::BoardTrack::Track(track) = &mut track {
+                (track.uuid, track.net) = (Kiid::random(), nets.len() as i32 - 1);
+            }
+            let calls = vec![Call { command: crate::core::typed_items::ADD_TYPED.to_owned(), args: json!({ "index": 0 }) }];
+            let typed = crate::core::typed_items::Typed { nets: Some(nets), items: vec![crate::core::pcb_item::BoardItem::Track(track)], ..Default::default() };
+            engine.apply_typed(crate::core::Transaction { label: net.to_owned(), author: crate::core::Author::Human, calls }, typed).unwrap();
+            engine.act_as(&before);
+        };
+        add(&mut engine, "", "OF_PERSON");
+        engine.undo().unwrap();
+        add(&mut engine, "agent:one", "OF_AGENT");
+        engine.redo();
+        let board = engine.design().pcb();
+        let Some(crate::pcb::track::BoardTrack::Track(track)) = board.tracks.iter().find(|track| starts(&engine).contains_key(&track.uuid().to_string()) && !TRACKS.contains(&track.uuid().to_string().as_str())) else { panic!("the track of the agent is there") };
+        assert_eq!(board.nets[track.net as usize], "OF_AGENT");
+    }
+
+    #[test]
+    fn a_plugin_run_is_folded_only_when_all_of_it_is_by_one_actor_and_the_note_of_an_undo_names_the_person_s_items() {
+        let mut engine = board("coedit-fold");
+        let before = starts(&engine);
+        let run = |engine: &mut Engine, actor: &str, track: usize| {
+            let before = engine.act_as(actor);
+            let calls = vec![Call { command: "item.move".to_owned(), args: json!({ "ids": [TRACKS[track]], "dx": 1_000_000, "dy": 0 }) }];
+            engine.apply(crate::core::Transaction { label: "move".to_owned(), author: crate::core::Author::Agent { name: actor.to_owned() }, calls }).unwrap();
+            engine.act_as(&before);
+        };
+        run(&mut engine, "plugin", 0);
+        run(&mut engine, "agent:one", 1);
+        engine.merge_undo_since(0, "run");
+        engine.undo_change(2).unwrap();
+        let mut left = before.clone();
+        *left.get_mut(TRACKS[0]).unwrap() += 1_000_000;
+        assert_eq!(starts(&engine), left, "the change of the agent has its own number");
+        run(&mut engine, "plugin", 2);
+        engine.merge_undo_since(0, "run");
+        assert_eq!(engine.undo_depth(), 1);
+        shift(&mut engine, "", 3);
+        run(&mut engine, "agent:one", 1);
+        assert_eq!(engine.history_items(false).map(|(_, id, _)| id.to_string()).collect::<Vec<_>>(), [TRACKS[3]]);
+        engine.undo_change(4).unwrap();
+        assert_eq!(starts(&engine).iter().filter(|(id, at)| before[*id] != **at).count(), 2, "either number of the run takes all of it back");
+    }
+
+    #[test]
     fn any_mix_of_changes_undos_and_redos_by_three_authors_steps_back_to_the_first_board() {
         for seed in 1..=60_u64 {
             let mut engine = board("coedit-mix");
@@ -478,7 +576,7 @@ mod tests {
                     3 => drop(engine.undo()),
                     4 => drop(engine.redo()),
                     _ => {
-                        let seqs: Vec<u64> = engine.undo.iter().map(|entry| entry.seq).collect();
+                        let seqs: Vec<u64> = engine.undo.iter().filter_map(|entry| entry.seqs.last().copied()).collect();
                         if !seqs.is_empty() {
                             engine.undo_change(seqs[pick(seqs.len())]).unwrap();
                         }
