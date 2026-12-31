@@ -148,7 +148,7 @@ impl PcbHandler {
             pending.restage(replaced(named, self.board_uuid, &sides[1], &result.item, &mut nets)?);
             pending.bases.insert(id, (last, new_base));
             let Merged { from_agent, kept_from_person, .. } = placing.with(result);
-            merged.push(MergedItem { id, versions: Some(Versions { base: base_version, agent: agent_version, from_agent, kept_from_person }) });
+            merged.push(MergedItem { id, versions: Some(Versions { sheet: None, base: base_version, agent: agent_version, from_agent, kept_from_person }) });
         }
         pending.followed = last;
         Ok(())

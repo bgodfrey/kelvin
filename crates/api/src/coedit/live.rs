@@ -1,7 +1,7 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_handler_board.cpp (describeItem,
 // updateReplacesObject, resolveLiveItem) and api_handler_pcb.cpp (isHeld): an item of an open document as a request sees it.
 
-use kelvin_engine::core::actor_for_client;
+use kelvin_engine::core::{Kept, actor_for_client};
 use kelvin_engine::core::design::{Held, Item};
 use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::kiid::Kiid;
@@ -103,8 +103,23 @@ impl ApiServer {
             let since = log.last_read(actor, doc.name(), &ids);
             (since, log.person_changed_after(&ids, since)?)
         };
-        let held = ids.iter().find_map(|id| self.engine.copy_at(*id, since));
-        Some((held.and_then(|held| self.packed_or(doc, header, id, Some(held))).map(|base| base.packed), at))
+        let mut held = None;
+        for id in &ids {
+            match self.engine.copy_at(*id, since) {
+                Kept::Copy(copy) => held = held.or(Some(copy)),
+                Kept::Unchanged => {}
+                Kept::Lost => return Some((None, at)),
+            }
+        }
+        let held = held?;
+        Some((self.packed_or(doc, header, id, Some(held)).map(|base| base.packed), at))
+    }
+
+    pub(super) fn behind_the_person(&self, actor: &str, id: Kiid, doc: Doc) -> bool {
+        let parent = self.live(doc, None, id).and_then(|live| live.parent);
+        let ids: Vec<Kiid> = std::iter::once(id).chain(parent).collect();
+        let log = self.engine.coedit().log();
+        log.person_changed_after(&ids, log.last_read(actor, doc.name(), &ids)).is_some()
     }
 
     fn packed_or(&self, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, instead: Option<&Held>) -> Option<Live> {

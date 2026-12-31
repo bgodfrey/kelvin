@@ -26,6 +26,10 @@ fn items<'a, T: 'a>(results: &'a [T], part: impl Fn(&'a T) -> (Option<&'a cmd::I
     results.iter().map(part).filter(|(status, _)| done(*status)).filter_map(|(_, item)| seen(item?)).collect()
 }
 
+fn only_read(answer: &Any) -> bool {
+    ["GetItemsResponse", "SelectionResponse", "SavedSelectionResponse"].iter().any(|name| answer.type_url.ends_with(&format!(".{name}")))
+}
+
 fn shown(answer: &Any) -> Option<Vec<Shown>> {
     Some(match answer.type_url.rsplit('/').next()? {
         "kiapi.common.commands.GetItemsResponse" => unpack_any::<cmd::GetItemsResponse>(answer)?.items.iter().filter_map(seen).collect(),
@@ -41,7 +45,7 @@ fn shown(answer: &Any) -> Option<Vec<Shown>> {
 }
 
 impl ApiServer {
-    pub(crate) fn note_read(&self, connection: u64, client: &str, response: &ApiResponse) {
+    pub(crate) fn note_read(&mut self, connection: u64, client: &str, response: &ApiResponse) {
         let actor = actor_for_client(client);
         let Some(answer) = response.message.as_ref().filter(|_| !actor.is_empty()) else { return };
         let last = self.engine.coedit().log().last();
@@ -49,9 +53,15 @@ impl ApiServer {
         if let Some(saved) = unpack_any::<cmd::SavedDocumentResponse>(answer) {
             if let Some(doc) = Doc::of(saved.document.as_ref()) {
                 self.engine.coedit().log().note_read_document(actor, doc.name(), if doc == Doc::Sch { of_schematic } else { last });
+                self.forget_sent(client, None);
             }
-        } else if let Some(items) = shown(answer) {
-            self.engine.coedit().log().note_read(actor, items.into_iter().map(|(id, drafted)| (id, if drafted { of_schematic } else { last })));
+        } else if let Some(mut items) = shown(answer) {
+            if only_read(answer) {
+                self.forget_sent(client, Some(&items.iter().map(|(id, _)| *id).collect()));
+            } else {
+                items.retain(|(id, drafted)| !self.behind_the_person(actor, *id, if *drafted { Doc::Sch } else { Doc::Pcb }));
+            }
+            self.engine.coedit().log().note_read(actor, items.into_iter().map(|(id, drafted)| (id, if drafted { of_schematic } else { self.pcb.as_ref().and_then(|pcb| pcb.commits.as_old_as(connection, client, id)).unwrap_or(last) })));
         }
     }
 }

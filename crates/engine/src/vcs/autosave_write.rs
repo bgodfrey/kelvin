@@ -13,6 +13,7 @@ use crate::pcb::board::Board;
 use crate::pcb::write_board;
 use crate::sch::write_screen;
 
+const JUST_NEWER: std::time::Duration = std::time::Duration::from_micros(1);
 pub const AUTOSAVE_BASELINE: &str = "Saved files";
 
 pub type AutosaveBlobs = Vec<(String, String)>;
@@ -208,7 +209,7 @@ pub fn autosave_write(mut snapshot: Snapshot, config: &HistoryConfig, baseline: 
     written && noted
 }
 
-pub fn keep_beside(snapshot: Snapshot, beside: impl Fn(&Path) -> PathBuf) -> Result<Vec<PathBuf>, String> {
+pub fn keep_beside(snapshot: Snapshot, beside: impl Fn(&Path) -> PathBuf) -> Vec<String> {
     let is_board = |file: &Path| file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"));
     let mut targets: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     for (_, board, _) in snapshot.files.iter().filter(|(_, file, _)| is_board(file)) {
@@ -217,20 +218,27 @@ pub fn keep_beside(snapshot: Snapshot, beside: impl Fn(&Path) -> PathBuf) -> Res
         targets.insert(crate::pcb::plan::BoardPlan::path_for(board), crate::pcb::plan::BoardPlan::path_for(&target));
         targets.insert(board.clone(), target);
     }
-    let mut kept = Vec::new();
+    let mut failures = Vec::new();
     for (_, file, text) in snapshot.rendered() {
         let target = targets.remove(&file).unwrap_or_else(|| beside(&file));
         let written = target.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::atomic_file::write(&target, text.as_bytes()));
-        written.map_err(|error| format!("{}: {error}", target.display()))?;
-        kept.push(target);
+        if let Err(error) = written {
+            failures.push(format!("{}: {error}", target.display()));
+        }
     }
-    Ok(kept)
+    failures
+}
+
+pub fn saved_after_the_copy(copy: &Path, source: &Path) -> bool {
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let ahead = modified(copy).zip(modified(source)).and_then(|(copy, source)| copy.duration_since(source).ok());
+    ahead.is_some_and(|ahead| ahead <= JUST_NEWER)
 }
 
 pub fn keep_autosave_files_newer(asked: &[(PathBuf, PathBuf)], saved: &[PathBuf]) {
     let raise = |copy: &Path, source: &Path| {
         let written = std::fs::metadata(source).and_then(|meta| meta.modified())?;
-        std::fs::File::options().write(true).open(copy)?.set_modified(written + std::time::Duration::from_micros(1))
+        std::fs::File::options().write(true).open(copy)?.set_modified(written + JUST_NEWER)
     };
     for (copy, source) in asked.iter().filter(|(_, source)| saved.contains(source)) {
         let sidecars = super::distance_sidecar(copy).zip(super::distance_sidecar(source)).filter(|(copy, source)| copy.exists() && source.exists());

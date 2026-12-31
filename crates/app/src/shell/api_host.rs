@@ -363,7 +363,7 @@ impl State {
 
     pub(crate) fn after_revert(&mut self, previous: Engine, title: &str) {
         if let Some(engine) = self.engine.as_mut() {
-            engine.join_coedit(previous.coedit());
+            engine.take_over(&previous, title);
             engine.host_app(knows_action);
             engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
             engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);

@@ -16,6 +16,8 @@ use crate::server::ApiServer;
 use crate::utils::{pack_any, unpack_any};
 
 mod coedit;
+mod coedit_questions;
+mod coedit_random;
 mod coedit_stale;
 mod design_rules;
 mod extensions;

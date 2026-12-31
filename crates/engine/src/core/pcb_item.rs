@@ -58,7 +58,7 @@ pub enum BoardItem {
     Generator(Generator),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BoardRef<'a> {
     Footprint(&'a Footprint),
     Drawing(&'a Drawing),

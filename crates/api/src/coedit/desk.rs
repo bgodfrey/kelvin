@@ -79,6 +79,17 @@ struct Waiting {
     update: Option<(Any, Any)>,
 }
 
+impl Collision {
+    fn is_about(&self, other: &Collision) -> bool {
+        let document = |collision: &Collision| collision.header.as_ref().and_then(|header| header.document.clone());
+        self.id == other.id && self.client == other.client && document(self) == document(other)
+    }
+
+    fn replaces(&self, other: &Collision) -> bool {
+        self.is_about(other) && other.fields.iter().all(|field| self.fields.contains(field))
+    }
+}
+
 impl Waiting {
     fn op(&self) -> &'static str {
         if self.update.is_some() { "update" } else { "delete" }
@@ -86,6 +97,10 @@ impl Waiting {
 
     fn root(&self) -> Kiid {
         self.parent.unwrap_or(self.id)
+    }
+
+    fn follows_up(&self, op: &Waiting) -> bool {
+        (self.connection, &self.client, self.id, &self.header, self.update.is_some()) == (op.connection, &op.client, op.id, &op.header, op.update.is_some())
     }
 
     fn waits(&self, holds: &Holds, live: &Live) -> bool {
@@ -113,6 +128,17 @@ pub struct Beside {
     pub label: String,
 }
 
+struct Sent {
+    doc: Doc,
+    item: Any,
+    answered: Any,
+    without_commit: Option<Any>,
+}
+
+fn either(base: &Any, one: &Any, other: &Any) -> Any {
+    three_way(base, one, other, true).map_or_else(|| one.clone(), |either| either.item)
+}
+
 #[derive(Default)]
 pub struct Desk {
     editor: Option<[Holds; 2]>,
@@ -120,6 +146,8 @@ pub struct Desk {
     staged: BTreeMap<(u64, String), Vec<Waiting>>,
     turned: BTreeMap<(u64, String), BTreeSet<Kiid>>,
     collisions: VecDeque<Collision>,
+    raised: BTreeMap<(u64, String), Vec<Collision>>,
+    sent: BTreeMap<(String, Kiid, Vec<u8>), Sent>,
     both: Option<Beside>,
     unseen: bool,
 }
@@ -128,6 +156,7 @@ impl Desk {
     pub fn connection_closed(&mut self, connection: u64) {
         self.staged.retain(|key, _| key.0 != connection);
         self.turned.retain(|key, _| key.0 != connection);
+        self.raised.retain(|key, _| key.0 != connection);
     }
 }
 
@@ -197,6 +226,7 @@ impl ApiServer {
         if self.desk.editor.is_none() || only_reads(name) {
             return self.dispatch(connection, request);
         }
+        self.drop_leftovers();
         let dialog = [Doc::Pcb, Doc::Sch].into_iter().map(|doc| self.holds(doc)).find(|holds| holds.dialog.is_some());
         if let Some(Holds { dialog: Some(title), exclusive, .. }) = dialog
             && (exclusive || !UNDER_A_DIALOG.contains(&name))
@@ -215,6 +245,25 @@ impl ApiServer {
                 self.dispatch(connection, request)
             }
             _ => self.dispatch(connection, request),
+        }
+    }
+
+    pub(super) fn forget_sent(&mut self, client: &str, seen: Option<&BTreeSet<Kiid>>) {
+        let of_client = std::mem::take(&mut self.desk.sent).into_iter();
+        let keeps = |of: &str, id: Kiid| {
+            let parent = || self.live(Doc::Pcb, None, id).and_then(|live| live.parent);
+            of != client || seen.is_some_and(|seen| !seen.contains(&id) && !parent().is_some_and(|parent| seen.contains(&parent)))
+        };
+        let kept = of_client.filter(|((of, id, _), _)| keeps(of, *id)).collect();
+        self.desk.sent = kept;
+    }
+
+    fn drop_leftovers(&mut self) {
+        if let Some(pcb) = &mut self.pcb {
+            pcb.commits.drop_leftovers();
+        }
+        if let Some(sch) = &mut self.sch {
+            sch.commits.drop_leftovers();
         }
     }
 
@@ -263,7 +312,13 @@ impl ApiServer {
         part.or_else(|| three_way(versions[0], versions[1], versions[2], agent_wins))
     }
 
-    fn defer(&mut self, op: Waiting) {
+    fn defer(&mut self, mut op: Waiting) {
+        let before = self.desk.waiting.iter().position(|other| other.follows_up(&op)).map(|at| self.desk.waiting.remove(at));
+        if let (Some((base, agent)), Some((first, waits))) = (&mut op.update, before.and_then(|before| before.update)) {
+            let seen = either(&waits, &first, &either(agent, &first, base));
+            *agent = either(base, &waits, agent);
+            *base = seen;
+        }
         post(&self.engine, "deferred", &op.client, op.doc, json!({ "op": op.op(), "item": op.id.to_string() }));
         self.desk.waiting.push(op);
     }
@@ -286,14 +341,26 @@ impl ApiServer {
         let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
         let staging = self.in_commit(doc, connection, &client);
         self.follow_the_person(connection, &client)?;
-        let (mut now, mut later, mut unseen) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut now, mut later, mut unseen, mut sent, mut staged) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let document = asked.header.as_ref().and_then(|header| header.document.as_ref()).map(prost::Message::encode_to_vec).unwrap_or_default();
         for item in asked.items {
             let live = item_id(&item).and_then(|id| Some((id, self.live(doc, asked.header.as_ref(), id)?)));
             let Some((id, live)) = live else {
                 now.push(item);
                 continue;
             };
-            let stale = self.stale(&client, doc, asked.header.as_ref(), id, &live);
+            let key = (client.clone(), id, document.clone());
+            let (mut known, mut before) = (None, None);
+            let stale = match self.desk.sent.get(&key) {
+                Some(last) => {
+                    let own = either(&last.answered, &last.item, &item);
+                    before = Some(either(&own, last.without_commit.as_ref().unwrap_or(&last.item), &item));
+                    let base = three_way(&live.packed, &last.item, &last.answered, false).map_or_else(|| last.item.clone(), |base| base.item);
+                    known = Some(either(&last.item, &base, &own));
+                    Some((Some(base), now_ms()))
+                }
+                None => self.stale(&client, doc, asked.header.as_ref(), id, &live),
+            };
             let stale = match stale {
                 Some((None, _)) => {
                     unseen.push(item);
@@ -304,18 +371,23 @@ impl ApiServer {
             };
             let op = |base: Any, agent: Any| Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, parent: live.parent, update: Some((base, agent)) };
             if holds.keeps(id, &live) {
+                self.desk.sent.insert(key, Sent { doc, item: item.clone(), answered: item.clone(), without_commit: None });
+                let item = known.unwrap_or(item);
                 later.push(op(stale.map_or_else(|| live.packed.clone(), |(base, _)| base), item));
                 continue;
             }
             let item = match stale {
                 Some((base, person_at)) => {
+                    let without_commit = before.or_else(|| Some(base.clone())).filter(|_| staging);
+                    sent.push((key, item.clone(), without_commit));
+                    let item = known.unwrap_or(item);
                     let stale = Collision { connection, client: client.clone(), doc, header: asked.header.clone(), id, what: live.what.clone(), fields: Vec::new(), base, agent: item, person_at };
                     self.rebase_stale(stale, &live.packed)
                 }
                 None => item,
             };
             if staging {
-                self.desk.staged.entry((connection, client.clone())).or_default().push(op(live.packed.clone(), item.clone()));
+                staged.push(op(live.packed.clone(), item.clone()));
             }
             now.push(item);
         }
@@ -323,6 +395,17 @@ impl ApiServer {
         if !now.is_empty() || (later.is_empty() && unseen.is_empty()) {
             let message = cmd::UpdateItems { header: asked.header, items: now };
             response = answer(self.dispatch(connection, &ApiRequest { header: request.header.clone(), message: Some(pack_any(&message)) }))?;
+        }
+        let done = |done: &&cmd::ItemUpdateResult| done.status.as_ref().is_some_and(|status| status.code() == cmd::ItemStatusCode::IscOk);
+        let answers: BTreeMap<Kiid, &Any> = response.updated_items.iter().filter(done).filter_map(|done| Some((item_id(done.item.as_ref()?)?, done.item.as_ref()?))).collect();
+        staged.retain(|op| answers.contains_key(&op.id));
+        if !staged.is_empty() {
+            self.desk.staged.entry((connection, client.clone())).or_default().append(&mut staged);
+        }
+        for (key, item, without_commit) in sent {
+            if let Some(answered) = answers.get(&key.1) {
+                self.desk.sent.insert(key, Sent { doc, item, answered: Any::clone(answered), without_commit });
+            }
         }
         for item in unseen {
             let refused = cmd::ItemStatus { code: cmd::ItemStatusCode::IscInvalidData as i32, error_message: UNSEEN.to_owned() };
@@ -422,20 +505,28 @@ impl ApiServer {
         for op in later.into_values() {
             self.defer(op);
         }
-        self.dispatch(connection, request)
+        let answer = self.dispatch(connection, request);
+        self.show_raised(doc, connection, &client, commits && answer.is_ok());
+        for (_, sent) in self.desk.sent.iter_mut().filter(|((of, ..), sent)| *of == client && sent.doc == doc) {
+            if let Some(before) = sent.without_commit.take().filter(|_| !commits || answer.is_err()) {
+                sent.answered = either(&sent.item, &before, &sent.answered);
+                sent.item = before;
+            }
+        }
+        answer
     }
 
     pub(crate) fn note_merged(&mut self, connection: u64, client: &str) {
         let of_board = self.pcb.as_mut().map(|pcb| pcb.commits.take_merged()).unwrap_or_default();
         let of_schematic = self.sch.as_mut().map(|sch| sch.commits.take_merged()).unwrap_or_default();
         for (doc, merged) in of_board.into_iter().map(|merged| (Doc::Pcb, merged)).chain(of_schematic.into_iter().map(|merged| (Doc::Sch, merged))) {
-            let Some(Versions { base, agent, from_agent, kept_from_person }) = merged.versions else {
+            let Some(Versions { sheet, base, agent, from_agent, kept_from_person }) = merged.versions else {
                 post(&self.engine, "dropped", client, doc, json!({ "op": "update", "item": merged.id.to_string(), "reason": "the item was deleted while your commit was open" }));
                 continue;
             };
             let document = match doc {
                 Doc::Pcb => self.pcb.as_ref().and_then(|pcb| pcb.document(&self.engine).ok()),
-                Doc::Sch => open_document(&self.engine).ok(),
+                Doc::Sch => open_document(&self.engine).ok().map(|open| ct::DocumentSpecifier { identifier: sheet.map(ct::document_specifier::Identifier::SheetPath), ..open }),
             };
             let header = Some(ct::ItemHeader { document, ..Default::default() });
             let what = self.live(doc, header.as_ref(), merged.id).map(|live| live.what).unwrap_or_default();
@@ -454,13 +545,33 @@ impl ApiServer {
         let collides = !collision.fields.is_empty();
         let details = json!({ "item": collision.id.to_string(), "reason": reason, "from_agent": from_agent, "kept_from_person": collision.fields });
         post(&self.engine, if collides { "collision" } else { "rebased" }, &collision.client, collision.doc, details);
-        if collides {
+        if collides && self.in_commit(collision.doc, collision.connection, &collision.client) {
+            self.desk.raised.entry((collision.connection, collision.client.clone())).or_default().push(collision);
+        } else if collides {
             self.collide(collision);
         }
     }
 
+    fn show_raised(&mut self, doc: Doc, connection: u64, client: &str, landed: bool) {
+        if self.in_commit(doc, connection, client) {
+            return;
+        }
+        let key = (connection, client.to_owned());
+        let (of_doc, others): (Vec<Collision>, Vec<Collision>) = self.desk.raised.remove(&key).unwrap_or_default().into_iter().partition(|collision| collision.doc == doc);
+        if !others.is_empty() {
+            self.desk.raised.insert(key, others);
+        }
+        for collision in of_doc.into_iter().filter(|_| landed) {
+            let shown = &mut self.desk.collisions;
+            if !shown.iter().any(|newer| newer.replaces(&collision)) {
+                let at = shown.iter().position(|newer| newer.is_about(&collision)).unwrap_or(shown.len());
+                shown.insert(at, collision);
+            }
+        }
+    }
+
     fn collide(&mut self, collision: Collision) {
-        self.desk.collisions.retain(|other| other.id != collision.id || other.client != collision.client);
+        self.desk.collisions.retain(|other| !collision.replaces(other));
         self.desk.collisions.push_back(collision);
     }
 

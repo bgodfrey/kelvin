@@ -60,7 +60,7 @@ impl PcbHandler {
             let ctx = BoardCtx::new(board, self.board_uuid);
             for id in &request.items {
                 let uuid = Kiid::parse(&id.value);
-                let Some(found) = uuid.and_then(|uuid| resolver.resolve(uuid)) else {
+                let Some(found) = uuid.and_then(|uuid| resolver.resolve(uuid).filter(|found| !self.commits.deletes(connection, client, found, uuid))) else {
                     let message = format!("an item with UUID {} does not exist", id.value);
                     response.flipped_items.push(bc::ItemFlipResult { status: Some(item_status(cmd::ItemStatusCode::IscNonexistent, message)), item: None });
                     continue;

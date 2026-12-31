@@ -14,7 +14,7 @@ use kelvin_engine::project::backup::AutoBackup;
 use kelvin_engine::project::platform::{LocalTime, local_time};
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
-use kelvin_engine::vcs::{AUTOSAVE_BASELINE as BASELINE, AutosaveBlobs as Stored, HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, SaveJournal, autosave_snapshot as snapshot, autosave_write as write, commit_save_under_draft, keep_autosave_files_newer, keep_beside, project_file_names, relative_to_project as relative_to};
+use kelvin_engine::vcs::{AUTOSAVE_BASELINE as BASELINE, AutosaveBlobs as Stored, HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, SaveJournal, autosave_snapshot as snapshot, autosave_write as write, commit_save_under_draft, keep_autosave_files_newer, keep_beside, project_file_names, relative_to_project as relative_to, saved_after_the_copy};
 use crate::shell::feedback::Kind;
 pub use kelvin_engine::vcs::restore_autosave_files as restore;
 
@@ -442,12 +442,8 @@ pub fn recovered_file_name(source: &Path, stamp: &str) -> PathBuf {
 }
 
 fn kept_beside(directory: &Path, draft: Option<SystemTime>) -> String {
-    let names = std::fs::read_dir(directory).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.path());
-    let mut names: Vec<String> = names
-        .filter(|path| path.extension().is_some_and(|ext| ext == "kicad_sch" || ext == "kicad_pcb") && modified(path) > draft)
-        .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
-        .filter(|name| name.contains(".recovered."))
-        .collect();
+    let wanted = |name: &String| name.contains(".recovered.") && (name.ends_with(".kicad_sch") || name.ends_with(".kicad_pcb"));
+    let mut names: Vec<String> = project_file_names(directory).into_iter().filter(|name| wanted(name) && modified(&directory.join(name)) > draft).collect();
     names.sort();
     if names.is_empty() { String::new() } else { format!("\n\nUnsaved work of a later session is kept in its own files:\n{}", names.join("\n")) }
 }
@@ -480,6 +476,23 @@ pub fn keep_both(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
         failures.extend(restore(&[(autosave.clone(), target)]));
     }
     failures
+}
+
+fn keep_what_was_saved_since(stale: Vec<(PathBuf, PathBuf)>) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
+    let mut failures = Vec::new();
+    let kept = |(copy, source): &(PathBuf, PathBuf)| {
+        if !saved_after_the_copy(copy, source) {
+            return true;
+        }
+        let target = recovered_file_name(source, &file_stamp(modified(source)));
+        let sidecar = kelvin_engine::vcs::distance_sidecar(source).filter(|file| file.exists()).zip(kelvin_engine::vcs::distance_sidecar(&target));
+        let failed = std::iter::once((source.clone(), target)).chain(sidecar).find_map(|(from, to)| kelvin_engine::atomic_file::copy(&from, &to).err().map(|error| format!("Not restored: the saved version of '{}' could not be kept. {error}", from.display())));
+        let keeps = failed.is_none();
+        failures.extend(failed);
+        keeps
+    };
+    let stale = stale.into_iter().filter(kept).collect();
+    (stale, failures)
 }
 
 fn rows(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
@@ -584,12 +597,13 @@ impl State {
         let baseline = commits.then(|| self.autosave.unmarked.take()).flatten();
         let unsaved = ((commits || !newer.is_empty()) && !engine.modified().is_empty() && !engine.drafting() && !self.carrying_placement()).then(|| snapshot(engine));
         let files_at_open = self.autosave.files_at_open.clone();
+        let plan = engine.design().plan_file().filter(|plan| saved.contains(&plan.with_extension("kicad_pcb")) && !engine.modified().contains(&DocId::Board));
         let saved = saved.to_vec();
         let work = move || {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
-            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file) && !newer.contains(file)).cloned().collect();
+            let forget: Vec<PathBuf> = saved.iter().chain(&plan).filter(|file| sources.contains(file) && !newer.contains(file)).cloned().collect();
             if !forget.is_empty() {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
@@ -723,7 +737,7 @@ impl State {
     fn keep_beside_the_draft(&self) {
         let Some(engine) = self.engine.as_ref().filter(|engine| engine.poisoned().is_none()) else { return };
         let now = file_stamp(Some(SystemTime::now()));
-        if let Err(error) = keep_beside(snapshot(engine), |file| recovered_file_name(file, &now)) {
+        for error in keep_beside(snapshot(engine), |file| recovered_file_name(file, &now)) {
             eprintln!("kelvin: the unsaved work could not be kept: {error}");
         }
     }
@@ -820,13 +834,22 @@ impl State {
             self.autosave.asked = stale.clone();
         }
         let rows = rows(&stale);
-        let later = kept_beside(directory, stale.iter().filter_map(|(copy, _)| modified(copy)).max());
+        let since: Vec<String> = stale.iter().filter(|(copy, source)| saved_after_the_copy(copy, source)).filter_map(|(_, source)| relative_to(directory, source)).collect();
+        let draft = if since.is_empty() { stale.iter().filter_map(|(copy, _)| modified(copy)).max() } else { None };
+        let mut later = kept_beside(directory, draft);
+        if !since.is_empty() {
+            later.push_str(&format!("\n\nSaved again after the copy was made; Restore keeps that version in a file of its own:\n{}", since.join("\n")));
+        }
         let place = project_folder(directory);
         let place = if place.is_empty() { String::new() } else { format!(" in {place}") };
         let dialog = Dialog::new("Recover auto-saved files", &format!("Kelvin found auto-saved copies{place} that are newer than the saved files.{later}"), move |s, answer| {
             let stale: Vec<(PathBuf, PathBuf)> = answer.marked.iter().map(|&index| stale[index].clone()).collect();
             let failures = match answer.reply {
-                Reply::Yes => restore(&stale),
+                Reply::Yes => {
+                    let (stale, mut failures) = keep_what_was_saved_since(stale);
+                    failures.extend(restore(&stale));
+                    failures
+                }
                 Reply::No => {
                     keep_current(&stale);
                     Vec::new()

@@ -31,6 +31,12 @@ pub enum SchEdit {
 }
 
 impl SchEdit {
+    pub fn on_screen(mut self, at: usize) -> SchEdit {
+        let (SchEdit::Add { screen, .. } | SchEdit::Replace { screen, .. } | SchEdit::Remove { screen, .. }) = &mut self;
+        *screen = at;
+        self
+    }
+
     fn is_change_of(&self, id: Kiid) -> bool {
         match self {
             SchEdit::Add { .. } => false,

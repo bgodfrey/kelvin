@@ -128,3 +128,24 @@ fn a_draft_with_a_changed_routing_plan_is_loaded_whole() {
     assert!(Engine::open_draft(&dir.join("t.kicad_pro"), &broken).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn work_kept_beside_goes_on_after_a_file_that_cannot_be_written() {
+    let Some((mut engine, dir)) = opened("kept") else { return };
+    set_plan(&mut engine, "mine");
+    let titled = |command: &str| Call { command: command.into(), args: json!({ "title": "mine" }) };
+    engine.apply_batch(&[titled("board.set_page_settings"), titled("schematic.set_page_settings")]).unwrap();
+    let beside = |name: &str| dir.join(format!("kept-{name}"));
+    for blocked in ["t.kicad_pcb", "t.kicad_sch"] {
+        fs::create_dir_all(beside(blocked).join("in the way")).unwrap();
+        let failures = crate::vcs::keep_beside(crate::vcs::autosave_snapshot(&engine), |file| beside(&file.file_name().unwrap().to_string_lossy()));
+        assert!(failures.len() == 1 && failures[0].contains(blocked), "{failures:?}");
+        let other = if blocked == "t.kicad_pcb" { "t.kicad_sch" } else { "t.kicad_pcb" };
+        assert!(fs::read_to_string(beside(other)).unwrap().contains("mine"), "{other} is kept");
+        for name in [blocked, other] {
+            let _ = fs::remove_dir_all(beside(name));
+            let _ = fs::remove_file(beside(name));
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -478,6 +478,7 @@ pub(super) fn replaced(board: &Board, board_uuid: Kiid, live: &BoardItem, any: &
         let footprint = update_footprint(live, &msg, board, &mut nets).map_err(|error| bad_request(error.to_string()))?;
         let mut footprint = footprint.ok_or_else(|| bad_request("the merged footprint has embedded files that cannot be read"))?;
         adopt_stored_arc_centers(&mut footprint, live);
+        adopt_stored_unpacked_details(&mut footprint, live);
         return Ok(BoardItem::Footprint(footprint));
     }
     let kind = type_name_from_any(any).ok_or_else(|| bad_request(format!("Could not decode a valid type from {}", any.type_url)))?;
@@ -582,7 +583,7 @@ impl PcbHandler {
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, error.to_string()), any.clone()));
                 continue;
             }
-            let existing = resolver.resolve(item.uuid());
+            let existing = resolver.resolve(item.uuid()).filter(|found| create || !pending.deletes(found, item.uuid()));
             if create && existing.is_some() {
                 let message = format!("an item with UUID {} already exists", item.uuid());
                 results.push((item_status(cmd::ItemStatusCode::IscExisting, message), any.clone()));
@@ -636,7 +637,7 @@ impl PcbHandler {
                         continue;
                     };
                     adopt_stored_arc_centers(&mut footprint, stored);
-                    if pcbnew_python_session {
+                    if pcbnew_python_session || kelvin_engine::backplane::compatible() {
                         adopt_stored_unpacked_details(&mut footprint, stored);
                     }
                     let packed = ItemRef::Footprint(&footprint).pack(&ctx);
@@ -685,7 +686,7 @@ impl PcbHandler {
         let resolver = ItemResolver::new(board, self.board_uuid, items_to_delete.len());
         let pending = self.commits.current(connection, client);
         for (id, status) in items_to_delete.iter_mut() {
-            let Some(item) = resolver.resolve(*id) else { continue };
+            let Some(item) = resolver.resolve(*id).filter(|found| !pending.deletes(found, *id)) else { continue };
             *status = cmd::ItemDeletionStatus::IdsOk;
             match item {
                 ItemRef::Footprint(footprint) => {

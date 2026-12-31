@@ -367,7 +367,8 @@ no window before the editor answers, so asking first would never end. The fork a
 question is answered agents can only read and no backup goes into the history; closing without an answer keeps the question for the next start.
 A save before the answer is written to the project files but not to the history, and the draft stays on offer; the first save then puts its
 backup into a zip file. Unsaved work at a close before the answer goes beside the project as `<name>.recovered.<time>.kicad_*`, and the next
-question names those files.
+question names those files, also in subfolders. With auto-save files instead of the history, Restore over a file that was saved after the copy
+was made keeps that saved version beside it, under the same kind of name.
 
 The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability `embed-editor-requested`):
 
@@ -535,6 +536,17 @@ capability `coedit`:
 - A commit of an agent (`crates/api/src/pcb/merge.rs`, `sch/merge.rs`) is merged with what the person did since, before each further write and at
   its end, also when the person undid something. Pads follow a part that the person moved or turned. A flip, move or rotation of an item that the
   person holds is refused as busy, and so is the end of a commit that contains one. An end that is refused leaves the commit as it was.
+- What an agent has seen: a read counts, and so does the answer to a write, unless a change of the person had to be merged into it. After such a
+  write Kelvin remembers what the agent sent and what it was answered, so either copy can be sent again with another change and nothing of the
+  person's is taken back. In the fork every request counts as a read, so an old copy sent twice overwrites the person's change.
+- In its own open board commit an agent reads the items as the commit holds them, and an item that the commit deletes is gone for it. A conflict
+  found in an open commit is asked when the commit ends, and not at all when it is dropped. Two conflicts on different fields of an item are both
+  asked, and one for each instance of a shared sheet if they are about the reference or the unit.
+- `crates/api/src/tests/coedit_random.rs` plays random mixes of a person and two agents and checks after each step that no value of the person
+  was replaced by an agent that had not seen it, and that no change of an agent is lost without a notice. `KELVIN_PLAY_COUNT`, `KELVIN_PLAY_STEPS`
+  and `KELVIN_PLAY_FIRST` (the first seed) make it longer; a failure is printed with the fewest steps. Between agents the last one wins, as in
+  the fork.
+- A project that is read again from disk counts as a change by the person of the items that differ.
 - An update of an item is refused (`ISC_INVALID_DATA`) if the agent read it so long ago that the version it saw is no longer kept: it has to read
   the item again. A deletion by an agent is not checked against later changes, as in the fork.
 - Settings and rules (`core/settings_merge.rs`, `backplane/merge.rs`): a project or rules file that changed on disk is merged into unsaved work,

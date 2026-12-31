@@ -573,7 +573,7 @@ use crate::sch::{self, LoadError};
 
 pub use args::{ArgDef, ArgKind, Args, PROBLEMS_SHOWN, Problem, ProblemKind, call_problems, problem_sentences};
 pub use commands::{COMMANDS, CommandDef, find_command};
-pub use coedit::{Activity, Change, CoEdit, Heard, Notice, actor_for_client, now_ms};
+pub use coedit::{Activity, Change, CoEdit, Heard, Kept, Notice, actor_for_client, now_ms};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};

@@ -8,10 +8,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::json;
 
 use crate::kiid::Kiid;
+use crate::pcb::footprint::Footprint;
 use crate::sch::screen::SchItem;
 
 use super::commit::Picker;
 use super::design::{Design, DocId, Held, Slot};
+use super::pcb_item::BoardRef;
 use super::runs::Entry;
 use super::{Applied, Engine};
 
@@ -64,6 +66,12 @@ pub struct Activity {
 pub enum Heard {
     Change(Change),
     Notice(Notice),
+}
+
+pub enum Kept<'a> {
+    Copy(&'a Held),
+    Unchanged,
+    Lost,
 }
 
 #[derive(Debug, Default)]
@@ -158,6 +166,12 @@ impl Log {
         let by_person = |change: &Change| if change.undo { !change.by.starts_with("agent:") } else { change.actor.is_empty() };
         let of_person = |change: &&Change| by_person(change) && change.modified.iter().any(|modified| ids.contains(modified));
         self.changes.iter().rev().take_while(|change| change.seq > since).find(of_person).map(|change| change.at)
+    }
+
+    fn naming(&self, id: Kiid, since: u64) -> impl Iterator<Item = u64> {
+        let id = id.to_string();
+        let names = move |change: &&Change| change.seq > since && [&change.created, &change.modified, &change.deleted].iter().any(|ids| ids.contains(&id));
+        self.changes.iter().filter(names).map(|change| change.seq)
     }
 
     pub fn note_read(&mut self, actor: &str, items: impl IntoIterator<Item = (Kiid, u64)>) {
@@ -314,7 +328,56 @@ pub(super) fn placed(design: &Design, picker: Picker) -> Option<Picker> {
     })
 }
 
+fn differing<'a, T: 'a>(doc: &'static str, old: impl Iterator<Item = (Kiid, T)>, new: impl Iterator<Item = (Kiid, T)>, same: impl Fn(&T, &T) -> bool) -> Option<Change> {
+    let mut old: BTreeMap<Kiid, T> = old.collect();
+    let mut change = Change { doc, ..Change::default() };
+    for (id, now) in new {
+        match old.remove(&id) {
+            None => change.created.push(id.to_string()),
+            Some(before) if !same(&before, &now) => change.modified.push(id.to_string()),
+            Some(_) => {}
+        }
+    }
+    change.deleted.extend(old.keys().map(Kiid::to_string));
+    (change.created.len() + change.modified.len() + change.deleted.len() > 0).then_some(change)
+}
+
+fn same_on_board(old: &BoardRef, new: &BoardRef) -> bool {
+    let without_generated_ids = |footprint: &Footprint| {
+        let mut bare = footprint.clone();
+        let generated: Vec<Kiid> = std::mem::take(&mut bare.generated_field_ids).into_iter().map(|(id, _)| id).collect();
+        for field in bare.fields.iter_mut().filter(|field| generated.contains(&field.text.uuid)) {
+            field.text.uuid = Kiid::NIL;
+        }
+        bare
+    };
+    match (old, new) {
+        (BoardRef::Footprint(old), BoardRef::Footprint(new)) if !old.generated_field_ids.is_empty() => without_generated_ids(old) == without_generated_ids(new),
+        _ => old == new,
+    }
+}
+
+fn board_items(design: &Design) -> impl Iterator<Item = (Kiid, BoardRef<'_>)> {
+    design.board.iter().flat_map(|_| design.board_items()).map(|(_, item)| (item.uuid(), item))
+}
+
+fn sheet_items(design: &Design) -> impl Iterator<Item = (Kiid, &SchItem)> {
+    design.schematic.iter().flat_map(|schematic| &schematic.screens).flat_map(|entry| &entry.screen.items).map(|item| (item.uuid(), item))
+}
+
 impl Engine {
+    pub fn take_over(&mut self, previous: &Engine, description: &str) {
+        self.join_coedit(&previous.coedit);
+        if !crate::backplane::compatible() {
+            return;
+        }
+        let (old, new) = (&previous.design, &self.design);
+        let changes = [differing("pcb", board_items(old), board_items(new), same_on_board), differing("sch", sheet_items(old), sheet_items(new), PartialEq::eq)];
+        for change in changes.into_iter().flatten() {
+            self.coedit.log().record(Change { description: description.to_owned(), ..change });
+        }
+    }
+
     pub fn coedit(&self) -> &CoEdit {
         &self.coedit
     }
@@ -338,19 +401,29 @@ impl Engine {
         self.rebasing = rebasing;
     }
 
-    pub fn copy_at(&self, id: Kiid, since: u64) -> Option<&Held> {
-        let first_after = |entry: &Entry| {
+    pub fn copy_at(&self, id: Kiid, since: u64) -> Kept<'_> {
+        let of_item = |picker: &Picker| match picker {
+            Picker::New { id: new, .. } => *new == id,
+            Picker::Changed { item, .. } | Picker::Deleted { item, .. } => item.uuid() == id,
+            _ => false,
+        };
+        let entries: Vec<&Entry> = self.undo.iter().chain(&self.redo).chain(&self.past).filter(|entry| entry.pickers.iter().any(of_item)).collect();
+        let known = |seq: u64| entries.iter().any(|entry| entry.seqs.contains(&seq) || entry.steps.contains(&seq));
+        let joined = |entry: &&Entry| entry.seqs.iter().any(|seq| *seq <= since) && entry.seqs.iter().any(|seq| *seq > since);
+        if !self.coedit.log().naming(id, since).all(known) || entries.iter().any(joined) {
+            return Kept::Lost;
+        }
+        let first_after = |entry: &&Entry| {
             let mut after = entry.steps.iter().filter(|step| **step > since);
             let first = after.next().copied()?;
             (after.count() % 2 == 0).then_some(first)
         };
-        let copy = |entry: &'_ Entry| entry.pickers.iter().position(|picker| matches!(picker, Picker::Changed { item, .. } if item.uuid() == id));
-        let entries = self.undo.iter().chain(&self.redo).chain(&self.past);
-        let (_, entry, at) = entries.filter_map(|entry| Some((first_after(entry)?, entry, copy(entry)?))).min_by_key(|found| found.0)?;
-        match &entry.pickers[at] {
-            Picker::Changed { item, .. } => Some(item),
+        let Some((_, entry)) = entries.iter().filter_map(|entry| Some((first_after(entry)?, *entry))).min_by_key(|found| found.0) else { return Kept::Unchanged };
+        let copy = entry.pickers.iter().find_map(|picker| match picker {
+            Picker::Changed { item, .. } if item.uuid() == id => Some(item),
             _ => None,
-        }
+        });
+        copy.map_or(Kept::Lost, Kept::Copy)
     }
 
     pub(super) fn record_newest(&mut self) {

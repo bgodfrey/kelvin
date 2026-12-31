@@ -82,6 +82,14 @@ fn a_save_before_the_answer_leaves_the_draft_to_be_offered() {
     assert!(std::fs::read_to_string(directory.join("t.kicad_sch")).unwrap().contains("Saved without an answer"));
     let manager = HistoryManager::new(LocalHistory::with_config(&directory, s.autosave.config()));
     assert_eq!(manager.find_stale_autosave_files(&RECOVERED_EXTENSIONS), [(copy, directory.join("t.kicad_sch"))]);
+    let mut next = State::blank();
+    next.check_autosave_files(&directory, |_, _| {});
+    assert!(crate::shell::confirm::shown_texts(&next).unwrap().message.contains("Saved again after the copy was made"));
+    answer(&mut next, Reply::Yes);
+    assert_eq!(std::fs::read_to_string(directory.join("t.kicad_sch")).unwrap(), "the draft of the session that ended");
+    let kept = recovered(&directory);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(std::fs::read_to_string(directory.join(&kept[0])).unwrap().contains("Saved without an answer"), "the later save is kept");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -93,8 +101,11 @@ fn unsaved_work_at_a_close_before_the_answer_is_kept_beside_the_draft_and_named_
     let kept = recovered(&directory);
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(std::fs::read_to_string(directory.join(&kept[0])).unwrap().contains("Never saved"));
+    std::fs::create_dir(directory.join("sub")).unwrap();
+    std::fs::write(directory.join("sub/x.recovered.1.kicad_sch"), "").unwrap();
     let (next, _) = asked_on_open(&directory);
-    assert!(crate::shell::confirm::shown_texts(&next).unwrap().extra.unwrap().contains(&kept[0]));
+    let named = crate::shell::confirm::shown_texts(&next).unwrap().extra.unwrap();
+    assert!(named.contains(&kept[0]) && named.contains("sub/x.recovered.1.kicad_sch"), "{named}");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -110,5 +121,23 @@ fn an_edit_made_before_the_answer_is_autosaved_after_it() {
     assert!(next.confirm.is_open(), "the edit has a copy");
     answer(&mut next, Reply::Yes);
     assert!(schematic(&directory).contains("Edited before the answer"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_save_of_the_board_ends_the_copy_of_a_routing_plan_that_is_gone() {
+    if !kelvin_engine::backplane::compatible() {
+        return;
+    }
+    let directory = copied_pic("plan-gone");
+    let mut s = opened(&directory);
+    s.autosave.as_files_for_tests();
+    let copy = directory.join("_autosave-pic_programmer.kicad_plan");
+    std::fs::write(&copy, "{}").unwrap();
+    let call = kelvin_engine::core::Call { command: "board.set_page_settings".into(), args: serde_json::json!({ "title": "Saved" }) };
+    s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    assert!(s.save_now());
+    s.finish_autosave_for_test();
+    assert!(!copy.exists());
     let _ = std::fs::remove_dir_all(&directory);
 }

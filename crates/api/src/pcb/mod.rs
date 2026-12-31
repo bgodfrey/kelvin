@@ -105,8 +105,8 @@ impl PcbHandler {
         }
         Some(match type_name {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
-            "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
-            "kiapi.common.commands.GetItemsById" => run(request, |_, request| self.handle_get_items_by_id(engine, &request)),
+            "kiapi.common.commands.GetItems" => run(request, |client, request| self.handle_get_items(engine, connection, client, &request)),
+            "kiapi.common.commands.GetItemsById" => run(request, |client, request| self.handle_get_items_by_id(engine, connection, client, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request| self.handle_get_title_block_info(engine, &request)),
             "kiapi.common.commands.HitTest" => run(request, |_, request| self.handle_hit_test(engine, &request)),
             "kiapi.common.commands.GetBoundingBox" => run(request, |_, request| self.handle_get_bounding_box(engine, &request)),
@@ -280,11 +280,12 @@ impl PcbHandler {
         Ok(cmd::DeleteItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, deleted_items })
     }
 
-    fn handle_get_items(&self, engine: &Engine, request: &cmd::GetItems) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+    fn handle_get_items(&self, engine: &Engine, connection: u64, client: &str, request: &cmd::GetItems) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
         }
         let (_, board) = board(engine)?;
+        let board = &*self.commits.shown_on(connection, client, board);
         let mut items: Vec<ItemRef> = Vec::new();
         let mut types_requested: BTreeSet<KicadT> = BTreeSet::new();
         let mut types_inserted: BTreeSet<KicadT> = BTreeSet::new();
@@ -363,11 +364,12 @@ impl PcbHandler {
         Ok(cmd::GetItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, items })
     }
 
-    fn handle_get_items_by_id(&self, engine: &Engine, request: &cmd::GetItemsById) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
+    fn handle_get_items_by_id(&self, engine: &Engine, connection: u64, client: &str, request: &cmd::GetItemsById) -> Result<cmd::GetItemsResponse, ApiResponseStatus> {
         if Self::validate_item_header_document(engine, request.header.as_ref()).is_err() {
             return Err(unhandled());
         }
         let (_, board) = board(engine)?;
+        let board = &*self.commits.shown_on(connection, client, board);
         let resolver = ItemResolver::new(board, self.board_uuid, request.items.len());
         let items: Vec<ItemRef> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter_map(|id| resolver.resolve(id)).collect();
         if items.is_empty() {

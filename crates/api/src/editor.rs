@@ -1,25 +1,27 @@
 // Port of KiCad 10.0.8 common/api/api_handler_editor.cpp: the commits of API clients, and the checks that every editor
 // handler makes.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use kelvin_engine::backplane::compatible;
 use kelvin_engine::core::design::{DocId, Item};
 use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::core::sch_typed::SchematicDraft;
-use kelvin_engine::core::typed_items::{Typed, REPLACE_TYPED};
+use kelvin_engine::core::typed_items::{ADD_TYPED, REPLACE_TYPED, Typed};
 use kelvin_engine::core::{describe, Applied, Author, BatchError, Call, Engine, Transaction};
 use kelvin_engine::import::common::render_cache::fill_footprint_render_caches;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::track::BoardTrack;
 use prost_types::Any;
 
 use crate::kiapi::common::commands as cmd;
-use crate::kiapi::common::types as ct;
+use crate::kiapi::common::types::{self as ct, SheetPath};
 use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
-use crate::pcb::items::child_ref;
+use crate::pcb::items::{ItemRef, child_ref};
 use crate::server::{bad_request, status};
 
 const DEFAULT_COMMIT_MESSAGE: &str = "Modification from API";
@@ -36,6 +38,7 @@ pub struct PendingCommit {
 }
 
 pub struct Versions {
+    pub sheet: Option<SheetPath>,
     pub base: Any,
     pub agent: Any,
     pub from_agent: Vec<String>,
@@ -90,6 +93,25 @@ fn changes_item(call: &Call, typed: &[BoardItem], id: Kiid) -> bool {
     call.args["ids"].as_array().is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(&id.to_string())))
 }
 
+fn put<T: Clone>(list: &mut Vec<T>, item: &T, id: impl Fn(&T) -> Kiid) {
+    match list.iter_mut().find(|old| id(old) == id(item)) {
+        Some(old) => old.clone_from(item),
+        None => list.push(item.clone()),
+    }
+}
+
+fn put_on(board: &mut Board, item: &BoardItem) {
+    match item {
+        BoardItem::Track(track) => put(&mut board.tracks, track, BoardTrack::uuid),
+        BoardItem::Drawing(drawing) => put(&mut board.drawings, drawing, Drawing::uuid),
+        BoardItem::Zone(zone) => put(&mut board.zones, &zone.clone().into(), |zone| zone.uuid),
+        BoardItem::Point(point) => put(&mut board.points, point, |point| point.uuid),
+        BoardItem::Group(group) => put(&mut board.groups, group, |group| group.uuid),
+        BoardItem::Footprint(footprint) => put(&mut board.footprints, &footprint.clone().into(), |footprint| footprint.uuid),
+        BoardItem::Generator(_) => {}
+    }
+}
+
 impl PendingCommit {
     fn stages(&self, id: Kiid) -> bool {
         let of_part = self.footprints.contains_key(&id) || (compatible() && self.footprints.values().any(|footprint| child_ref(footprint, id).is_some()));
@@ -110,9 +132,50 @@ impl PendingCommit {
         of_part || self.calls.len() != before || of_schematic
     }
 
+    pub fn deletes(&self, item: &ItemRef, id: Kiid) -> bool {
+        let root = match item {
+            ItemRef::Pad(_, parent) | ItemRef::Field(_, parent) => parent.uuid,
+            ItemRef::Drawing(_, Some(parent)) | ItemRef::Zone(_, Some(parent)) | ItemRef::Group(_, Some(parent)) | ItemRef::Point(_, Some(parent)) => parent.uuid,
+            _ => id,
+        };
+        compatible() && self.calls.iter().any(|call| ["item.delete", "board_item.ungroup"].contains(&call.command.as_str()) && changes_item(call, &self.typed, root))
+    }
+
     pub fn staged(&self, id: Kiid) -> Option<BoardItem> {
         let part = self.footprints.get(&id).map(|footprint| BoardItem::Footprint(footprint.clone()));
         part.or_else(|| self.calls.iter().rev().filter(|call| call.command == REPLACE_TYPED).find(|call| changes_item(call, &self.typed, id)).and_then(|call| self.typed.get(call.args["index"].as_u64()? as usize)).cloned())
+    }
+
+    fn shown_on(&self, board: &Board) -> Board {
+        let mut shown = board.clone();
+        if let Some(nets) = &self.nets {
+            shown.nets.clone_from(nets);
+        }
+        for footprint in &mut shown.footprints {
+            if let Some(staged) = self.footprints.get(&footprint.uuid) {
+                *footprint = staged.clone().into();
+            }
+        }
+        for call in &self.calls {
+            let typed = call.args["index"].as_u64().and_then(|index| self.typed.get(index as usize));
+            if let Some(item) = typed.filter(|_| call.command == ADD_TYPED || call.command == REPLACE_TYPED) {
+                put_on(&mut shown, item);
+            } else if ["item.delete", "board_item.ungroup"].contains(&call.command.as_str()) {
+                let gone: Vec<Kiid> = call.args["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
+                shown.footprints.retain(|item| !gone.contains(&item.uuid));
+                shown.tracks.retain(|item| !gone.contains(&item.uuid()));
+                shown.drawings.retain(|item| !gone.contains(&item.uuid()));
+                shown.zones.retain(|item| !gone.contains(&item.uuid));
+                shown.points.retain(|item| !gone.contains(&item.uuid));
+                shown.groups.retain(|item| !gone.contains(&item.uuid));
+            }
+        }
+        shown
+    }
+
+    fn as_old_as(&self, id: Kiid) -> Option<u64> {
+        let part = || self.footprints.iter().find(|(_, footprint)| child_ref(footprint, id).is_some()).and_then(|(part, _)| self.bases.get(part));
+        self.bases.get(&id).or_else(part).map(|(since, _)| *since)
     }
 
     pub fn restage(&mut self, item: BoardItem) {
@@ -128,7 +191,8 @@ impl PendingCommit {
     pub fn drop_deleted(&mut self, engine: &Engine) -> Vec<Kiid> {
         let there = |id: Kiid| engine.design().locate(DocId::Board, id).is_some();
         self.calls.retain(|call| call.command != "item.delete" || call.args["ids"].as_array().is_none_or(|ids| ids.iter().filter_map(|id| Kiid::parse(id.as_str()?)).all(there)));
-        let made: BTreeSet<Kiid> = self.typed.iter().map(|item| item.as_ref().uuid()).collect();
+        let added = self.calls.iter().filter(|call| call.command == ADD_TYPED);
+        let made: BTreeSet<Kiid> = added.filter_map(|call| Some(self.typed.get(call.args["index"].as_u64()? as usize)?.as_ref().uuid())).collect();
         for item in &mut self.typed {
             if let BoardItem::Group(group) = item {
                 group.members.retain(|member| there(*member) || made.contains(member));
@@ -223,6 +287,15 @@ impl Commits {
         self.commits.get(&commit_key(connection, client))?.1.footprints.get(&id)
     }
 
+    pub fn shown_on<'a>(&self, connection: u64, client: &str, board: &'a Board) -> Cow<'a, Board> {
+        let pending = self.commits.get(&commit_key(connection, client)).map(|(_, pending)| pending).filter(|pending| compatible() && (!pending.calls.is_empty() || !pending.footprints.is_empty()));
+        pending.map_or(Cow::Borrowed(board), |pending| Cow::Owned(pending.shown_on(board)))
+    }
+
+    pub fn as_old_as(&self, connection: u64, client: &str, id: Kiid) -> Option<u64> {
+        self.commits.get(&commit_key(connection, client))?.1.as_old_as(id)
+    }
+
     pub fn follow_nets(&mut self, engine: &Engine) {
         if let Some((_, board)) = &engine.design().board {
             self.commits.values_mut().for_each(|(_, pending)| pending.follow_nets(&board.nets));
@@ -260,6 +333,10 @@ impl Commits {
         self.commits.values().any(|(_, pending)| pending.stages(id))
     }
 
+    pub fn deletes(&self, connection: u64, client: &str, item: &ItemRef, id: Kiid) -> bool {
+        self.commits.get(&commit_key(connection, client)).is_some_and(|(_, pending)| pending.deletes(item, id))
+    }
+
     pub fn unstage(&mut self, connection: u64, client: &str, id: Kiid) -> bool {
         self.commits.get_mut(&commit_key(connection, client)).is_some_and(|(_, pending)| pending.unstage(id))
     }
@@ -283,6 +360,11 @@ impl Commits {
         let answer = edit(&mut draft)?;
         push_schematic(engine, client, message, draft)?;
         Ok(answer)
+    }
+
+    pub fn drop_leftovers(&mut self) {
+        let active = &self.active_clients;
+        self.commits.retain(|key, _| active.contains(key));
     }
 
     pub fn drop_connection(&mut self, connection: u64) {
@@ -324,7 +406,7 @@ impl Commits {
 
     pub fn begin(&mut self, connection: u64, client: &str) -> Result<cmd::BeginCommitResponse, ApiResponseStatus> {
         let key = commit_key(connection, client);
-        if self.commits.contains_key(&key) {
+        if self.commits.contains_key(&key) && (!compatible() || self.is_active(connection, client)) {
             return Err(bad_request(format!("the client {client} already has a commit in progress")));
         }
         let id = Kiid::random();

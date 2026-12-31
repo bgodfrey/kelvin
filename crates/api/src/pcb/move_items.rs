@@ -78,7 +78,7 @@ impl PcbHandler {
             let max_error = board.design.max_error;
             for id in ids {
                 let uuid = Kiid::parse(&id.value);
-                let Some(found) = uuid.and_then(|uuid| resolver.resolve(uuid)) else {
+                let Some(found) = uuid.and_then(|uuid| resolver.resolve(uuid).filter(|found| !self.commits.deletes(connection, client, found, uuid))) else {
                     let message = format!("an item with UUID {} does not exist", id.value);
                     response.moved_items.push(bc::KelvinItemMoveResult { status: Some(item_status(cmd::ItemStatusCode::IscNonexistent, message)), item: None });
                     continue;

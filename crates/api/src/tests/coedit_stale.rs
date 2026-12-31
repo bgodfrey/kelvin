@@ -6,16 +6,16 @@ use crate::kiapi::schematic::types as st;
 use kelvin_engine::core::Call;
 use serde_json::json;
 
-const BOARD: &str = "t.kicad_pcb";
-const PARTS: [&str; 2] = ["aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"];
-const PADS: [&str; 2] = ["bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"];
-const TRACK: &str = "dddddddd-0000-4000-8000-000000000001";
-const LABEL: &str = "eeeeeeee-0000-4000-8000-000000000001";
-const SHEET: &str = "ffffffff-0000-4000-8000-000000000001";
-const MM: i64 = 1_000_000;
+pub(super) const BOARD: &str = "t.kicad_pcb";
+pub(super) const PARTS: [&str; 2] = ["aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"];
+pub(super) const PADS: [&str; 2] = ["bbbbbbbb-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"];
+pub(super) const TRACK: &str = "dddddddd-0000-4000-8000-000000000001";
+pub(super) const LABEL: &str = "eeeeeeee-0000-4000-8000-000000000001";
+pub(super) const SHEET: &str = "ffffffff-0000-4000-8000-000000000001";
+pub(super) const MM: i64 = 1_000_000;
 const LONG: Option<ct::Distance> = Some(ct::Distance { value_nm: 500_000 });
 
-fn opened(name: &str) -> Option<ApiServer> {
+pub(super) fn opened(name: &str) -> Option<ApiServer> {
     if !kelvin_engine::backplane::compatible() {
         return None;
     }
@@ -38,46 +38,46 @@ fn opened(name: &str) -> Option<ApiServer> {
     Some(server)
 }
 
-fn schematic(server: &ApiServer) -> ct::DocumentSpecifier {
+pub(super) fn schematic(server: &ApiServer) -> ct::DocumentSpecifier {
     crate::sch::backplane::open_document(&server.engine).unwrap()
 }
 
-fn header(document: ct::DocumentSpecifier, container: Option<&str>) -> Option<ct::ItemHeader> {
+pub(super) fn header(document: ct::DocumentSpecifier, container: Option<&str>) -> Option<ct::ItemHeader> {
     Some(ct::ItemHeader { document: Some(document), container: container.map(|id| ct::Kiid { value: id.to_owned() }), ..Default::default() })
 }
 
-fn answer<M: prost::Name + Default>(response: ApiResponse) -> M {
+pub(super) fn answer<M: prost::Name + Default>(response: ApiResponse) -> M {
     assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32, "{:?}", response.status);
     M::decode(response.message.unwrap().value.as_slice()).unwrap()
 }
 
-fn read_from<M: prost::Name + Default>(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: &str) -> M {
+pub(super) fn read_from<M: prost::Name + Default>(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: &str) -> M {
     let items: cmd::GetItemsResponse = answer(send_as(server, client, &cmd::GetItemsById { header: header(document, None), items: vec![ct::Kiid { value: id.to_owned() }] }));
     unpack_any(&items.items[0]).unwrap()
 }
 
-fn read<M: prost::Name + Default>(server: &mut ApiServer, client: &str, id: &str) -> M {
+pub(super) fn read<M: prost::Name + Default>(server: &mut ApiServer, client: &str, id: &str) -> M {
     read_from(server, client, board_document(BOARD), id)
 }
 
-fn write_in(server: &mut ApiServer, client: &str, header: Option<ct::ItemHeader>, item: &impl prost::Name) -> cmd::ItemStatusCode {
+pub(super) fn write_in(server: &mut ApiServer, client: &str, header: Option<ct::ItemHeader>, item: &impl prost::Name) -> cmd::ItemStatusCode {
     let response: cmd::UpdateItemsResponse = answer(send_as(server, client, &cmd::UpdateItems { header, items: vec![pack_any(item)] }));
     response.updated_items[0].status.as_ref().unwrap().code()
 }
 
-fn write(server: &mut ApiServer, client: &str, item: &impl prost::Name) {
+pub(super) fn write(server: &mut ApiServer, client: &str, item: &impl prost::Name) {
     assert_eq!(write_in(server, client, header(board_document(BOARD), None), item), cmd::ItemStatusCode::IscOk);
 }
 
-fn person_moves(server: &mut ApiServer, id: &str) {
+pub(super) fn person_moves(server: &mut ApiServer, id: &str) {
     server.engine.apply_batch(&[Call { command: "item.move".to_owned(), args: json!({ "ids": [id], "dx": MM, "dy": 0 }) }]).unwrap();
 }
 
-fn begin(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier) -> Option<ct::Kiid> {
+pub(super) fn begin(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier) -> Option<ct::Kiid> {
     answer::<cmd::BeginCommitResponse>(send_as(server, client, &cmd::BeginCommit { header: header(document, None) })).id
 }
 
-fn end(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: Option<ct::Kiid>) {
+pub(super) fn end(server: &mut ApiServer, client: &str, document: ct::DocumentSpecifier, id: Option<ct::Kiid>) {
     let _: cmd::EndCommitResponse = answer(send_as(server, client, &cmd::EndCommit { header: header(document, None), id, action: cmd::CommitAction::CmaCommit as i32, message: "agent".to_owned() }));
 }
 
@@ -85,16 +85,16 @@ fn notices(server: &ApiServer, actor: &str) -> Vec<&'static str> {
     server.engine.coedit().log().notices_for(actor, true).iter().map(|notice| notice.kind).collect()
 }
 
-fn x(at: &Option<ct::Vector2>) -> i64 {
+pub(super) fn x(at: &Option<ct::Vector2>) -> i64 {
     at.as_ref().unwrap().x_nm
 }
 
-fn turned(mut part: bt::FootprintInstance) -> bt::FootprintInstance {
+pub(super) fn turned(mut part: bt::FootprintInstance) -> bt::FootprintInstance {
     part.orientation = Some(ct::Angle { value_degrees: 90.0 });
     part
 }
 
-fn state(server: &mut ApiServer) -> (i64, f64) {
+pub(super) fn state(server: &mut ApiServer) -> (i64, f64) {
     let part: bt::FootprintInstance = read(server, "host", PARTS[0]);
     (x(&part.position), part.orientation.unwrap().value_degrees)
 }
@@ -450,46 +450,55 @@ fn taking_the_change_of_the_agent_brings_back_a_line_that_the_person_deleted() {
     }
 }
 
-const CHILD: &str = "ffffffff-0000-4000-8000-000000000002";
-const BOTH: [&str; 2] = ["ffffffff-0000-4000-8000-000000000011", "ffffffff-0000-4000-8000-000000000012"];
-const SYMBOL: &str = "eeeeeeee-0000-4000-8000-000000000009";
+#[test]
+fn a_change_that_came_from_the_disk_is_kept_against_an_old_read_and_an_open_commit() {
+    let Some(mut server) = opened("coedit-from-disk") else { return };
+    let mut old: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let commit = begin(&mut server, "agent:two", board_document(BOARD));
+    let mut track: bt::Track = read(&mut server, "agent:two", TRACK);
+    track.width = Some(ct::Distance { value_nm: 400_000 });
+    write(&mut server, "agent:two", &track);
+    server.engine.save().unwrap();
+    let project = server.engine.design().dir.join("t.kicad_pro");
+    let file = project.with_file_name(BOARD);
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("(at 100 100)", "(at 101 100)").replace("(width 0.25)", "(width 0.3)")).unwrap();
+    let mut reloaded = Engine::open(&project).unwrap();
+    reloaded.take_over(&server.engine, "Reloaded from disk");
+    server.engine = reloaded;
+    let changes = server.engine.coedit().log().since(0, "").0;
+    let mut told: Vec<&str> = changes.iter().flat_map(|change| change.created.iter().chain(&change.modified).chain(&change.deleted)).map(String::as_str).collect();
+    told.sort_unstable();
+    assert_eq!(told, [PARTS[0], TRACK], "only what differs");
+    old.position.as_mut().unwrap().x_nm += 5 * MM;
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), None), &old), cmd::ItemStatusCode::IscInvalidData);
+    assert_eq!(state(&mut server).0, 101 * MM);
+    end(&mut server, "agent:two", board_document(BOARD), commit);
+    let track: bt::Track = read(&mut server, "host", TRACK);
+    assert_eq!(track.width.unwrap().value_nm, 300_000);
+    assert!(server.collision().is_some(), "the person is asked");
+}
 
 #[test]
-fn both_instances_of_a_symbol_on_a_shared_sheet_keep_the_reference_that_a_commit_gave_them() {
-    if !kelvin_engine::backplane::compatible() {
-        return;
-    }
-    let directory = scratch("coedit-shared-sheet");
-    let field = |name: &str, value: &str| format!("(property \"{name}\" \"{value}\" (at 0 0 0) (effects (font (size 1.27 1.27))))");
-    let sheet = |at: usize| format!("(sheet (at {} 40) (size 20 10) (uuid \"{}\") {} {} (instances (project \"t\" (path \"/{SHEET}\" (page \"{}\")))))", 40 + 40 * at, BOTH[at], field("Sheetname", &format!("c{at}")), field("Sheetfile", "c.kicad_sch"), at + 2);
-    fs::write(directory.join("t.kicad_sch"), format!("(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") (lib_symbols) {} {} (sheet_instances (path \"/\" (page \"1\"))))", sheet(0), sheet(1))).unwrap();
-    let library = format!("(symbol \"t:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) {} {} (symbol \"R_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))))", field("Reference", "R"), field("Value", "R"));
-    let paths: String = (0..2).map(|at| format!("(path \"/{SHEET}/{}\" (reference \"R{}\") (unit 1))", BOTH[at], at + 1)).collect();
-    let symbol = format!("(symbol (lib_id \"t:R\") (at 100 100 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"{SYMBOL}\") {} {} (pin \"1\" (uuid \"eeeeeeee-0000-4000-8000-000000000010\")) (instances (project \"t\" {paths})))", field("Reference", "R1"), field("Value", "1k"));
-    fs::write(directory.join("c.kicad_sch"), format!("(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{CHILD}\") (paper \"A4\") (lib_symbols {library}) {symbol})")).unwrap();
-    fs::write(directory.join("t.kicad_pro"), "{\"meta\":{\"filename\":\"t.kicad_pro\",\"version\":3}}").unwrap();
-    let mut server = ApiServer::new(Engine::open(&directory.join("t.kicad_pro")).unwrap());
-    server.set_holds(Some([Holds::default(), Holds::default()]));
-    let on = |server: &ApiServer, at: usize| {
-        let mut document = schematic(server);
-        document.identifier = Some(ct::document_specifier::Identifier::SheetPath(ct::SheetPath { path: [SHEET, BOTH[at]].map(|id| ct::Kiid { value: id.to_owned() }).to_vec(), ..Default::default() }));
-        document
-    };
-    let reference = |symbol: &st::SchematicSymbolInstance| symbol.reference_field.as_ref().unwrap().text.as_ref().unwrap().text.clone();
-    let document = schematic(&server);
-    let commit = begin(&mut server, "agent:one", document);
-    for at in 0..2 {
-        let document = on(&server, at);
-        let mut symbol: st::SchematicSymbolInstance = read_from(&mut server, "agent:one", document.clone(), SYMBOL);
-        symbol.reference_field.as_mut().unwrap().text.as_mut().unwrap().text = format!("R{}", at + 5);
-        assert_eq!(write_in(&mut server, "agent:one", header(document, None), &symbol), cmd::ItemStatusCode::IscOk);
-    }
-    person_moves(&mut server, SYMBOL);
-    let document = schematic(&server);
-    end(&mut server, "agent:one", document, commit);
-    let after = [0, 1].map(|at| {
-        let document = on(&server, at);
-        reference(&read_from(&mut server, "host", document, SYMBOL))
-    });
-    assert_eq!(after, ["R5", "R6"]);
+fn an_agent_s_change_to_a_part_keeps_the_groups_inside_it() {
+    let Some(mut server) = opened("coedit-inner-group") else { return };
+    let project = server.engine.design().dir.join("t.kicad_pro");
+    let file = project.with_file_name(BOARD);
+    let first = "(pad \"1\" smd rect (at -1 0)";
+    let group = format!("(group \"inner\" (uuid \"99999999-0000-4000-8000-000000000002\") (members \"{}\" \"bbbbbbbb-0000-4000-8000-000000000010\")) {first}", PADS[0]);
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replacen(first, &group, 1)).unwrap();
+    server.engine = Engine::open(&project).unwrap();
+    let inside = |server: &ApiServer| server.engine.design().pcb().footprints[0].groups.iter().map(|group| group.members.len()).collect::<Vec<_>>();
+    assert_eq!(inside(&server), [2]);
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    write(&mut server, "agent:one", &turned(part));
+    assert_eq!(inside(&server), [2], "after an update");
+    let mut pad: bt::Pad = read(&mut server, "agent:one", PADS[0]);
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    pad.pad_to_die_length = LONG;
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), Some(PARTS[0])), &pad), cmd::ItemStatusCode::IscOk);
+    person_moves(&mut server, PARTS[0]);
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!((inside(&server), state(&mut server)), (vec![2], (101 * MM, 90.0)), "after a merge");
 }
