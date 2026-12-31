@@ -287,8 +287,7 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         self.keep_files_of_run();
-        let plan = if board_saved { self.design.save_plan(self.design.file(DocId::Board))? } else { None };
-        self.disk.note(plan.iter().map(PathBuf::as_path));
+        let plan = if board_saved { self.design.plan_after_board()? } else { None };
         let mut written = Vec::new();
         while let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) {
             if let DocId::Footprint(_) = doc {
@@ -323,7 +322,6 @@ impl Engine {
             written.extend(self.write_document(doc)?);
         }
         if board_saved {
-            written.extend(plan);
             written.extend(self.save_board_project_into(later_if(board_now, &mut *later))?);
         }
         if sheet_saved {
@@ -341,15 +339,28 @@ impl Engine {
             self.drc_rules_modified = false;
             written.push(path);
         }
-        written.extend(self.save_project_into(later_if(board_now, later))?);
+        written.extend(self.save_project_into(later_if(board_now, &mut *later))?);
+        if let Some((path, text)) = plan {
+            written.push(path.clone());
+            if board_now {
+                if let Err(error) = write_plan(&path, &text, &self.disk) {
+                    self.mark_unsaved(DocId::Board);
+                    return Err(error);
+                }
+            } else {
+                later.plan = Some((path, text));
+            }
+        }
         Ok(written)
     }
 
-    pub fn write_drc_rules(&mut self, text: &str) -> std::io::Result<Vec<Conflict>> {
+    pub fn write_drc_rules(&mut self, text: &str) -> Result<Vec<Conflict>, SaveError> {
+        self.save_allowed()?;
         let Some(path) = self.design.drc_rules_file() else {
-            return Err(std::io::Error::other("the design has no board, so it has no design rules file"));
+            return Err(SaveError { path: self.design.dir.clone(), error: io::Error::other("the design has no board, so it has no design rules file") });
         };
-        crate::atomic_file::write(&path, text.as_bytes())?;
+        self.backup_before_first_save()?;
+        crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
         self.disk.note([path.as_path()]);
         Ok(self.take_rules(text))
     }
@@ -466,6 +477,12 @@ fn later_if(board_now: bool, later: &mut LaterWrites) -> Option<&mut LaterWrites
     (!board_now).then_some(later)
 }
 
+fn write_plan(path: &Path, text: &str, stamps: &DiskStamps) -> Result<(), SaveError> {
+    crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.to_path_buf(), error })?;
+    stamps.note([path]);
+    Ok(())
+}
+
 enum LaterWrite {
     Board(std::sync::Arc<Board>),
     Screen(crate::pcb::shared::Shared<sch::screen::Screen>, sch::SaveContext),
@@ -482,6 +499,7 @@ pub struct LaterWrites {
     distances: Option<(PathBuf, String)>,
     writes: Vec<(DocId, PathBuf, LaterWrite)>,
     texts: Vec<(TextKind, PathBuf, String)>,
+    plan: Option<(PathBuf, String)>,
     stamps: DiskStamps,
 }
 
@@ -504,8 +522,14 @@ impl LaterWrites {
         Some((board, sidecar))
     }
 
+    pub fn plan_pair(&self) -> Option<(&Path, &Path)> {
+        let (plan, _) = self.plan.as_ref()?;
+        let (_, board, _) = self.writes.iter().find(|(doc, _, _)| *doc == DocId::Board)?;
+        Some((board, plan))
+    }
+
     pub fn all_files(&self) -> impl Iterator<Item = &std::path::Path> {
-        self.files().chain(self.distances.iter().map(|(file, _)| file.as_path())).chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
+        self.files().chain(self.distances.iter().chain(&self.plan).map(|(file, _)| file.as_path())).chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
     }
 
     pub fn drop_text(&mut self, path: &std::path::Path) {
@@ -544,6 +568,10 @@ impl LaterWrites {
             note(path, text);
             crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
             self.stamps.note([path.as_path()]);
+        }
+        if let Some((path, text)) = &self.plan {
+            note(path, text);
+            write_plan(path, text, &self.stamps)?;
         }
         Ok(())
     }

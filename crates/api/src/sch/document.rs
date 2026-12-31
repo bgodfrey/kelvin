@@ -40,7 +40,9 @@ const NETLIST_TYPES: [KicadT; 12] = [
 
 pub(super) fn save(engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {
     validate_document(engine, engine.design(), request.document.as_ref())?;
-    engine.save_every_sheet().map(|_| ()).map_err(|error| bad_request(error.to_string()))
+    engine.save_every_sheet().map_err(|error| bad_request(error.to_string()))?;
+    let unsaved = engine.modified().iter().any(|doc| matches!(doc, DocId::Screen(_)));
+    if unsaved { Err(bad_request(format!("not every changed sheet was saved: {}", engine.kept_sheets().join("; ")))) } else { Ok(()) }
 }
 
 pub(super) fn revert(engine: &mut Engine) -> Result<(), ApiResponseStatus> {

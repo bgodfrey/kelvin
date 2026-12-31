@@ -276,13 +276,13 @@ impl BoardDesignSettings {
             for entry in entries {
                 match entry {
                     Value::Array(pair) => {
-                        let serialized = pair.first().and_then(Value::as_str).unwrap_or_default().to_string();
+                        let serialized = crate::backplane::exclusion::renamed(pair.first().and_then(Value::as_str).unwrap_or_default());
                         let comment = pair.get(1).and_then(Value::as_str).unwrap_or_default().to_string();
                         self.drc_exclusions.insert(serialized.clone());
                         self.drc_exclusion_comments.insert(serialized, comment);
                     }
                     Value::String(serialized) => {
-                        self.drc_exclusions.insert(serialized.clone());
+                        self.drc_exclusions.insert(crate::backplane::exclusion::renamed(serialized));
                     }
                     Value::Object(_) if crate::backplane::compatible() => {
                         if let Some((serialized, comment)) = crate::backplane::exclusion::read(entry) {

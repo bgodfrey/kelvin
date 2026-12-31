@@ -119,6 +119,34 @@ fn a_board_that_cannot_be_written_stays_unsaved_the_old_file_stays_and_the_user_
 }
 
 #[test]
+fn a_routing_plan_that_cannot_be_written_leaves_its_board_unsaved() {
+    if !kelvin_engine::backplane::compatible() {
+        return;
+    }
+    let directory = crate::test_ref::scratch("pf-ux-plan-read-only");
+    std::fs::write(directory.join("pic_programmer.kicad_pro"), "{}").unwrap();
+    std::fs::write(directory.join("pic_programmer.kicad_pcb"), SMALL).unwrap();
+    let plan = directory.join("pic_programmer.kicad_plan");
+    std::fs::write(&plan, r#"{"notes":[{"id":"n-1","at":[1,2],"text":"first"}]}"#).unwrap();
+    let mut opened = crate::shell::test_support::opened(directory.join("pic_programmer.kicad_pro"));
+    opened.set_view(View::Board);
+    let (directory, mut s) = ready((directory, opened));
+    move_a_footprint(&mut s);
+    let moved = positions(s.engine.as_ref().unwrap());
+    let writable = std::fs::metadata(&plan).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&plan, read_only).unwrap();
+    s.save();
+    s.finish_saving();
+    assert!(s.confirm.is_open(), "the user is told");
+    assert_eq!(on_disk(&directory), moved, "the board itself is written");
+    assert!(unsaved_board(&s) && s.doc.dirty, "the board stays unsaved, so the next save writes the plan");
+    std::fs::set_permissions(&plan, writable).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn an_edit_or_an_undo_during_the_save_stays_out_of_the_file_and_leaves_the_board_unsaved() {
     for undo in [false, true] {
         let (directory, mut s) = ready(small_copy(if undo { "pf-ux-undo-during" } else { "pf-ux-edit-during" }));

@@ -6,7 +6,7 @@
   order_check.py --mcp          the same as the tool `order_check` for Backplane's agents, on stdin and stdout, with `order_files` beside it
 
 Nothing is written into the project, nothing is ordered or uploaded. --stock sends the part numbers of the parts list, and nothing else,
-to the parts service. Exit code 0: nothing failed, 1: something failed, 2: the check could not run.
+to the parts service. Exit code 0: ready, 1: something failed or could not be checked, 2: the check could not run.
 
   ORDER_KICAD_CLI   kicad-cli of a Kelvin runtime (the pin check needs `kicad-cli multiboard`)
   ORDER_FAB         the fab's limits, a profile as Backplane keeps them (<home>/fab/profiles/<fab>.json)
@@ -18,6 +18,7 @@ from pathlib import Path
 CLI, FAB = os.environ.get("ORDER_KICAD_CLI") or "kicad-cli", os.environ.get("ORDER_FAB", "")
 PARTS_URL = os.environ.get("ORDER_PARTS_URL") or "https://pcbparts.dev/mcp"
 SHOWN = 12
+NO_MATE, NO_STOCK = "No mating board named, so no pins were compared", "Not asked"
 LIBRARY = {"lib_footprint_issues", "lib_footprint_mismatch", "lib_symbol_issues", "lib_symbol_mismatch", "footprint_link_issues"}
 Finding = collections.namedtuple("Finding", "check state title detail", defaults=([],))
 
@@ -160,7 +161,7 @@ def fab_rules(board, tmp, part, layers):
     copy.parent.mkdir()
     shutil.copyfile(board, copy)
     if board.with_suffix(".kicad_pro").exists():
-        shutil.copyfile(board.with_suffix(".kicad_pro"), copy.with_suffix(".kicad_pro"))
+        copy.with_suffix(".kicad_pro").write_text(json.dumps(all_counted(report(board.with_suffix(".kicad_pro")))))
     least = {key: limit.get("extra", limit.get("free")) for key, limit in limits.items()}
     usual = {key: limit.get("free", limit.get("extra")) for key, limit in limits.items()}
     if bad := too_small(copy, least):
@@ -169,6 +170,15 @@ def fab_rules(board, tmp, part, layers):
         yield Finding("fab limits", "pass", f"Tracks, gaps, holes and rings are within the fab's limits for {part.get('kind', 'pcb')}, {layers} layers")
     if dear := too_small(copy, usual):
         yield Finding("fab limits", "note", "Below what the fab makes at its usual price", dear)
+
+
+def all_counted(project):
+    """The project with every check that the fab's limits need switched on, and nothing accepted."""
+    rules = project.setdefault("board", {}).setdefault("design_settings", {})
+    keys = ("track_width", "clearance", "via_diameter", "drill_out_of_range", "microvia_drill_out_of_range", "annular_width", "copper_edge_clearance")
+    rules["rule_severities"] = {**(rules.get("rule_severities") or {}), **dict.fromkeys(keys, "error")}
+    rules["drc_exclusions"] = []
+    return project
 
 
 def too_small(copy, limits):
@@ -189,18 +199,33 @@ def too_small(copy, limits):
 # ---- the order files -----------------------------------------------------------------------------------------------------------------
 
 
-def kept_files(path):
-    """The files of an order folder by name, zipped or not."""
-    path, out = Path(path), {}
+def order_sets(path):
+    """The files that belong together, by where they are: one set for each zip and one for the loose files, or one for each folder
+    if two folders have a file of the same name. And the names of the files that cannot be read here."""
+    path, sets, loose, unread = Path(path), {}, collections.defaultdict(dict), []
     for f in [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file()):
-        if f.suffix.lower() == ".zip":
-            with zipfile.ZipFile(f) as z:
-                for info in z.infolist():
-                    if not info.is_dir() and info.file_size < 300 << 20:
-                        out[Path(info.filename).name] = z.read(info)
-        elif f.suffix.lower() in (".csv", ".json", ".drl", ".xln", ".gbrjob") or f.suffix.lower().startswith(".g"):
-            out[f.name] = f.read_bytes()
-    return out
+        kind = f.suffix.lower()
+        if kind == ".zip":
+            inside = {}
+            try:
+                with zipfile.ZipFile(f) as z:
+                    for info in (i for i in z.infolist() if not i.is_dir()):
+                        if info.file_size >= 300 << 20 or info.filename.lower().endswith((".zip", ".xlsx", ".xls", ".ods", ".tsv")):
+                            unread.append(f"{f.name}: {info.filename}")
+                            continue
+                        name = Path(info.filename).name
+                        inside[info.filename if name in inside else name] = z.read(info)
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
+                unread.append(f"{f.name}: {error}")
+            sets[f.name if f.name not in sets else str(f)] = inside
+        elif kind in (".csv", ".json", ".drl", ".xln", ".gbrjob") or kind.startswith(".g"):
+            loose[f.parent][f.name] = f.read_bytes()
+        elif kind in (".xlsx", ".xls", ".ods", ".tsv"):
+            unread.append(f.name)
+    names = [name for files in loose.values() for name in files]
+    if len(set(names)) == len(names):
+        loose = {"loose files": {name: data for files in loose.values() for name, data in files.items()}} if names else {}
+    return {**{str(k): v for k, v in loose.items()}, **sets}, unread
 
 
 def purpose(text):
@@ -260,19 +285,31 @@ def gerber(text):
 
 
 def drill(text):
-    """The holes of an Excellon file: counts of (diameter, points) in micrometres."""
-    scale, sizes, tool, holes = 25400 if re.search(r"^INCH", text, re.M) else 1000, {}, "", collections.Counter()
+    """The holes of an Excellon file: counts of ("hole", plated or not or None if the file does not say, diameter, points), in micrometres."""
+    scale, sizes, tool, holes = 25400 if re.search(r"^INCH", text, re.M) else 1000, {}, None, collections.Counter()
+    whole = {"Plated": True, "NonPlated": False}
+    of_file, of_tool = whole.get(purpose(text).split(",")[0]), None
     um = lambda v: round(float(v) * scale)
     for line in text.splitlines():
-        if t := re.match(r"T(\d+)C([\d.]+)", line):
-            sizes[t[1]] = um(t[2])
+        if t := re.search(r"TA\.AperFunction,(Plated|NonPlated)\b", line):
+            of_tool = whole[t[1]]
+        elif t := re.match(r"T(\d+)C([\d.]+)", line):
+            sizes[int(t[1])], of_tool = (of_file if of_tool is None else of_tool, um(t[2])), None
         elif t := re.fullmatch(r"T(\d+)", line.strip()):
-            tool = t[1]
+            tool = int(t[1])
         elif points := re.findall(r"X(-?[\d.]+)Y(-?[\d.]+)", line):
             if any("." not in v for p in points for v in p):
                 return None
-            holes[sizes.get(tool), tuple((um(x), um(y)) for x, y in points)] += 1
+            holes["hole", *sizes.get(tool, (of_file, None)), tuple((um(x), um(y)) for x, y in points)] += 1
     return holes
+
+
+def bare(shapes):
+    """Holes without saying whether they are plated."""
+    out = collections.Counter()
+    for shape, n in shapes.items():
+        out[("hole", None, *shape[2:]) if shape[0] == "hole" else shape] += n
+    return out
 
 
 def layer_key(what):
@@ -312,8 +349,8 @@ def spots(shapes):
     """Where a few of these shapes are, in millimetres of the drawing."""
     found = []
     for shape in shapes:
-        x, y = re.search(r"\((-?\d+), (-?\d+)\)", repr(shape[-1])).groups()
-        scale = 1000 if len(shape) == 2 else 1e4
+        x, y = re.search(r"(-?\d+), (-?\d+)", repr(shape[-1])).groups()
+        scale = 1000 if shape[0] == "hole" else 1e4
         found.append(f"{int(x) / scale:.2f}, {int(y) / scale:.2f}")
     return "; ".join(list(dict.fromkeys(found))[:3])
 
@@ -327,46 +364,80 @@ def same_settings(files):
     return plot, ["-u", "in"] if any(b"M48" in h and re.search(rb"^INCH", h, re.M) for h in heads) else []
 
 
-def fresh_files(board, tmp, plot, holes):
-    folder = Path(tempfile.mkdtemp(dir=tmp))
-    kicad("pcb", "export", "gerbers", *plot, "-o", f"{folder}/", board)
-    kicad("pcb", "export", "drill", "--excellon-separate-th", *holes, "-o", f"{folder}/", board)
-    return drawings(kept_files(folder))[0]
+LAYERS = ("Copper", "Soldermask", "Paste", "Legend", "Profile", "drill")
 
 
-def order_drawings(board, tmp, files):
-    kept, unread = drawings(files)
-    if not kept:
-        yield Finding("order files", "open", "There are no Gerber and drill files to check")
+def shifted_origin(board):
+    """Whether the board's own drill origin is another point than the corner of the page."""
+    found = re.search(r"\(aux_axis_origin (-?[\d.]+) (-?[\d.]+)\)", board.read_text(encoding="utf-8"))
+    return bool(found) and any(float(v) for v in found.groups())
+
+
+def order_drawings(board, tmp, sets, origins):
+    drawn, all_unread = {}, []
+    for name, files in sets.items():
+        kept, unread = drawings(files)
+        all_unread += unread
+        if kept:
+            drawn[name] = files, kept, unread
+    if not drawn:
+        yield Finding("order files", "open", "There are no Gerber and drill files to check", few(sorted(all_unread)))
         return
+    made = {}
+
+    def fresh_files(plot, holes):
+        if (key := (*plot, "/", *holes)) not in made:
+            folder = Path(tempfile.mkdtemp(dir=tmp))
+            kicad("pcb", "export", "gerbers", *plot, "-o", f"{folder}/", board)
+            kicad("pcb", "export", "drill", "--excellon-separate-th", *holes, "-o", f"{folder}/", board)
+            made[key] = drawings(next(iter(order_sets(folder)[0].values())))[0]
+        return dict(made[key])
+
+    zipped = any(name.lower().endswith(".zip") for name in drawn)
+    for name, (files, kept, unread) in drawn.items():
+        yield from one_set(f" in {name}" if len(drawn) > 1 else "", files, kept, unread, not zipped or name.lower().endswith(".zip"), fresh_files, origins if shifted_origin(board) else set())
+    if all_unread:
+        yield Finding("order files", "open", "Files that were not compared: they do not say which layer they are, or hold the holes in another form", few(sorted(all_unread)))
+
+
+def one_set(where, files, kept, unread, whole, fresh_files, origins):
     plot, holes = same_settings(files)
-    fresh = fresh_files(board, tmp, plot, holes)
-    outline = ("Profile", "NP")
-    if outline in kept and kept[outline] != fresh.get(outline):
-        moved = fresh_files(board, tmp, [*plot, "--use-drill-file-origin"], [*holes, "--drill-origin", "plot"])
-        fresh = moved if kept[outline] == moved.get(outline) else fresh
+    fresh, outline = fresh_files(plot, holes), ("Profile", "NP")
+    if outline in kept and kept[outline] == fresh.get(outline):
+        origins.add("page")
+    elif outline in kept:
+        moved = fresh_files([*plot, "--use-drill-file-origin"], [*holes, "--drill-origin", "plot"])
+        if kept[outline] == moved.get(outline):
+            fresh = moved
+            origins.add("drill")
     legend = [k for k in fresh if k[0] == "Legend" and k in kept and kept[k] != fresh[k]]
     if legend:
-        cut = fresh_files(board, tmp, [*plot, "--subtract-soldermask"], holes)
+        cut = fresh_files([*plot, "--subtract-soldermask"], holes)
         fresh.update({k: cut[k] for k in legend if kept[k] == cut.get(k)})
-    empty = {k for k, shapes in fresh.items() if not shapes}
-    wanted = {k for k in fresh if k[0] in ("Copper", "Soldermask", "Paste", "Legend", "Profile", "drill")} - empty
-    missing = sorted(wanted - set(kept) - set(unread.values()))
+    unsaid = [k for k in kept if k[0] == "drill" and any(shape[1] is None for shape in kept[k])]
+    for k in unsaid:
+        kept[k], fresh[k] = bare(kept[k]), bare(fresh.get(k, {}))
+    wanted = {k for k in fresh if k[0] in LAYERS}
+    missing = sorted(k for k in wanted - set(kept) - set(unread.values()) if fresh[k]) if whole else []
     needed = [k for k in missing if k[0] in ("Copper", "Soldermask", "Profile", "drill")]
     if needed:
-        yield Finding("order files", "fail", f"Missing in the order files: {count(needed, 'layer')}", [layer_name(k) for k in needed])
+        yield Finding("order files", "fail", f"Missing in the order files{where}: {count(needed, 'layer')}", [layer_name(k) for k in needed])
     if len(missing) > len(needed):
-        yield Finding("order files", "warn", "Paste or silkscreen is missing in the order files", [layer_name(k) for k in missing if k not in needed])
-    stale = [k for k in sorted(wanted & set(kept)) if kept[k] != fresh[k]]
+        yield Finding("order files", "warn", f"Paste or silkscreen is missing in the order files{where}", [layer_name(k) for k in missing if k not in needed])
+    both = wanted & set(kept)
+    stale = [k for k in sorted(both) if kept[k] != fresh[k]]
+    extra = sorted(k for k in set(kept) - set(fresh) if kept[k])
+    if strange := [k for k in extra if k[0] in LAYERS]:
+        yield Finding("order files", "fail", f"The order files{where} have layers this board does not have", [layer_name(k) for k in strange])
     if stale:
-        lines = [f"{layer_name(k)}: {sum((kept[k] - fresh[k]).values())} shapes only in the order files, {sum((fresh[k] - kept[k]).values())} only on the board, for example at {spots((kept[k] - fresh[k]) or (fresh[k] - kept[k]))}" for k in stale]
-        yield Finding("order files", "fail", f"The order files are not this board: {len(stale)} of {len(wanted & set(kept))} layers differ", lines)
-    elif not needed:
-        yield Finding("order files", "pass", f"All {len(wanted & set(kept))} Gerber and drill layers draw exactly this board")
-    if extra := sorted(k for k in set(kept) - set(fresh) if kept[k]):
-        yield Finding("order files", "warn", "The order files have layers this board does not have", [layer_name(k) for k in extra])
-    if unread:
-        yield Finding("order files", "open", "Files that were not compared: they do not say which layer they are, or hold the holes in another form", few(sorted(unread)))
+        lines = [f"{layer_name(k)}: {sum((kept[k] - fresh[k]).values())} shapes only in the order files, {sum((fresh[k] - kept[k]).values())} only on the board, for example at {spots((kept[k] - fresh[k]) or (fresh[k] - kept[k]))}" + ("; the same holes, but plated on one side only" if k[0] == "drill" and bare(kept[k]) == bare(fresh[k]) else "") for k in stale]
+        yield Finding("order files", "fail", f"The order files{where} are not this board: {len(stale)} of {len(both)} layers differ", lines)
+    elif not needed and not strange:
+        yield Finding("order files", "pass", f"All {len(both)} Gerber and drill layers{where} draw exactly this board")
+    if other := [k for k in extra if k[0] not in LAYERS]:
+        yield Finding("order files", "note", f"The order files{where} have more drawings than the board's own", [layer_name(k) for k in other])
+    if unsaid:
+        yield Finding("order files", "open", f"The drill files{where} do not say which holes are plated", [layer_name(k) for k in unsaid])
 
 
 # ---- the parts -----------------------------------------------------------------------------------------------------------------------
@@ -374,12 +445,14 @@ def order_drawings(board, tmp, files):
 COLUMNS = {
     "refs": ("designator", "reference", "references", "refs", "ref"), "mpn": ("manufacturer part number", "mpn", "mfr part #", "manufacturer part", "mfr. part #"),
     "lcsc": ("lcsc part #", "lcsc", "jlcpcb part #", "lcsc part number", "jlcpcb part"), "qty": ("quantity", "qty"), "value": ("comment", "value", "val"),
-    "x": ("mid x", "posx", "x"), "y": ("mid y", "posy", "y"), "side": ("layer", "side"), "turn": ("rotation", "rot"),
+    "footprint": ("footprint", "package"), "x": ("mid x", "posx", "x"), "y": ("mid y", "posy", "y"), "side": ("layer", "side"), "turn": ("rotation", "rot"),
 }
 
 
 def table(data):
-    rows = list(csv.reader(io.StringIO(data.decode("utf-8-sig", errors="replace"))))
+    text = data.decode("utf-8-sig", errors="replace")
+    head = text.partition("\n")[0]
+    rows = list(csv.reader(io.StringIO(text), delimiter=max(",;\t", key=head.count)))
     if not rows:
         return []
     heads = [h.strip().lower() for h in rows[0]]
@@ -391,25 +464,54 @@ def split_refs(text):
     return [r for r in re.split(r"[,;\s]+", text) if r]
 
 
-def order_tables(files):
-    bom = places = None
-    for name, data in files.items():
-        if name.lower().endswith(".csv"):
-            rows = table(data)
-            if rows and rows[0]["x"] and rows[0]["y"]:
-                places = (name, rows)
-            elif rows and rows[0]["refs"]:
-                bom = (name, rows)
-    return bom, places
+def order_tables(sets):
+    """The parts lists, the placement files, and the tables that are neither, each as (name, rows). Lists for different parts, such as
+    one for each side, are one list."""
+    lists, places, other, seen = [], [], [], set()
+    for name, data in ((name, data) for files in sets.values() for name, data in files.items() if name.lower().endswith(".csv")):
+        if data in seen:
+            continue
+        seen.add(data)
+        rows = table(data)
+        (places if rows and rows[0]["x"] and rows[0]["y"] else lists if rows and rows[0]["refs"] else other).append((name, rows))
+    return together(lists), together(places), [name for name, _ in other]
+
+
+def together(tables):
+    refs = [{r for row in rows for r in split_refs(row["refs"])} for _, rows in tables]
+    if len(tables) > 1 and sum(map(len, refs)) == len(set().union(*refs)):
+        return [(" and ".join(name for name, _ in tables), [row for _, rows in tables for row in rows])]
+    return tables
+
+
+FAB_NUMBER = re.compile(r"C\d+")
+FIELDS = {
+    "LCSC": ("lcscpart", "lcscpartnumber", "lcscpn", "lcscpartno", "jlcpcbpart", "jlcpcbpartnumber", "jlcpcbpn", "jlcpcbpartno", "lcsc", "jlc", "jlcpcb", "jlcpn"),
+    "MPN": ("mpn", "manufacturerpartnumber", "mfgpart", "mfrpn", "mfgpartnumber", "mfrpartnumber", "partnumber", "pn", "manufacturerpart", "mfrpart", "mfgpn"),
+    "Manufacturer": ("manufacturer", "mfg", "mfr", "mfrname", "manufacturername"),
+}
+
+
+def field_names(folder):
+    """Under which names the schematics keep part numbers and makers, the names Kelvin knows, best first."""
+    used = {name for sheet in folder.rglob("*.kicad_sch") for name in re.findall(r'\(property (?:private )?"([^"\\,]+)"', sheet.read_text(encoding="utf-8", errors="replace"))}
+    return {kind: sorted((name for name in used if plain(name) in known), key=lambda name: (known.index(plain(name)), name)) for kind, known in FIELDS.items()}
 
 
 def schematic_parts(board, tmp):
+    """The parts by reference. LCSC, MPN and Manufacturer hold the first value among the fields with that meaning, Numbers all the fab's numbers."""
     sheet = board.with_suffix(".kicad_sch")
     if not sheet.exists():
         return {}
-    fields = "Reference,Value,Footprint,MPN,Manufacturer,LCSC,DNP,EXCLUDE_FROM_BOM"
+    known, own = field_names(board.parent), ["Reference", "Value", "Footprint", "DNP", "EXCLUDE_FROM_BOM"]
+    fields = ",".join([*own, *(name for names in known.values() for name in names)])
     kicad("sch", "export", "bom", "--fields", fields, "--labels", fields, "--ref-range-delimiter", "", "-o", tmp / "parts.csv", sheet)
-    return {r["Reference"]: r for r in csv.DictReader(open(tmp / "parts.csv", encoding="utf-8"))}
+    parts = {}
+    with open(tmp / "parts.csv", encoding="utf-8") as text:
+        for row in csv.DictReader(text):
+            values = {kind: [row[name].strip() for name in names if (row.get(name) or "").strip()] for kind, names in known.items()}
+            parts[row["Reference"]] = {**{k: row[k] for k in own}, **{kind: next(iter(some), "") for kind, some in values.items()}, "Numbers": {v.upper() for v in values["LCSC"] if FAB_NUMBER.fullmatch(v.upper())}}
+    return parts
 
 
 def board_places(board, tmp, *more):
@@ -427,51 +529,81 @@ def number(text):
     return float(found[1]) if found else math.nan
 
 
-def parts_list(board, tmp, bom, places):
+def numbers_of(row):
+    """The fab's and the maker's number of a line; some lists have the maker's in the fab's column."""
+    fab = row["lcsc"].upper() if FAB_NUMBER.fullmatch(row["lcsc"].upper()) else ""
+    return fab, row["mpn"] or ("" if fab else row["lcsc"])
+
+
+def parts_list(board, tmp, tables, assemble, ask_stock, origins):
+    lists, places, other = tables
     parts = schematic_parts(board, tmp)
     placed, surface = board_places(board, tmp), board_places(board, tmp, "--smd-only")
     skipped = {r for r, p in parts.items() if p["DNP"] or p["EXCLUDE_FROM_BOM"]}
-    if not bom:
-        yield Finding("parts list", "open", "There is no parts list to check")
-    else:
-        name, rows = bom
-        listed, twice, bad = {}, [], []
-        for row in rows:
-            refs = split_refs(row["refs"])
-            twice += [r for r in refs if r in listed]
-            listed.update({r: row for r in refs})
-            if row["qty"] and number(row["qty"]) != len(refs):
-                bad.append(f"{names(refs)}: quantity {row['qty']}, but {len(refs)} parts named")
-        for ref, row in listed.items():
-            part = parts.get(ref)
-            if parts and not part:
-                bad.append(f"{ref} is not in the schematic")
-            elif ref in skipped:
-                bad.append(f"{ref} is marked as not to be fitted")
-            elif part and part["MPN"] and row["mpn"] and plain(part["MPN"]) != plain(row["mpn"]):
-                bad.append(f"{ref}: {row['mpn']} in the parts list, {part['MPN']} in the schematic")
-            elif part and part["LCSC"] and row["lcsc"] and part["LCSC"].upper() != row["lcsc"].upper():
-                bad.append(f"{ref}: fab part {row['lcsc']} in the parts list, {part['LCSC']} in the schematic")
-        bad += [f"{r} is listed twice" for r in twice]
-        if absent := {r for r in surface if r not in listed and r not in skipped and (not parts or r in parts)}:
-            bad.append(f"surface mount parts of the board that are not in the parts list: {names(absent)}")
-        if bad:
-            yield Finding("parts list", "fail", f"{name} does not match the design in {count(bad, 'place')}", few(bad))
-        else:
-            yield Finding("parts list", "pass", f"{name}: {len(rows)} lines, {len(listed)} parts, the same parts and numbers as the design")
-        if blank := [r["refs"] for r in rows if not r["mpn"] and not r["lcsc"]]:
-            yield Finding("parts list", "fail", f"{count(blank, 'line')} without a part number", few(blank))
-        if by_hand := {r for r in placed if r not in listed and r not in skipped and (not parts or r in parts)} - absent:
-            yield Finding("parts list", "note", "Not in the parts list, so the fab does not fit them", [names(by_hand)])
+    if other:
+        yield Finding("parts list", "warn", "Tables that are neither a parts list nor a placement file, so nobody checked them", few(sorted(other)))
+    bare_board = not lists and not places and not assemble
+    if not lists:
+        yield Finding("parts list", "note" if bare_board else "open", "There is no parts list to check")
+    for name, rows in lists:
+        yield from one_list(name, rows, parts, placed, surface, skipped, ask_stock)
     if not places:
-        yield Finding("placement", "open", "There is no placement file to check")
-        return
-    name, rows = places
-    rows, bad, shifted = {r["refs"]: r for r in rows}, [], []
-    distance = lambda have: sum(math.dist((number(r["x"]), number(r["y"])), have[ref][:2]) > 0.02 for ref, r in rows.items() if ref in have)
-    other = board_places(board, tmp, "--use-drill-file-origin")
-    if distance(other) < distance(placed):
-        placed = other
+        yield Finding("placement", "note" if bare_board else "open", "There is no placement file to check")
+    if places:
+        aside = board_places(board, tmp, "--use-drill-file-origin")
+        for name, rows in places:
+            yield from one_placement(name, rows, lists, parts, placed, aside, surface, skipped, origins if shifted_origin(board) else set())
+
+
+def one_list(name, rows, parts, placed, surface, skipped, ask_stock):
+    listed, twice, bad, unproven = {}, [], [], []
+    for row in rows:
+        refs = split_refs(row["refs"])
+        twice += [r for i, r in enumerate(refs) if r in listed or r in refs[:i]]
+        listed.update({r: row for r in refs})
+        if row["qty"] and number(row["qty"]) != len(refs):
+            bad.append(f"{names(refs)}: quantity {row['qty']}, but {len(refs)} parts named")
+    for ref, row in listed.items():
+        part, (fab, maker) = parts.get(ref), numbers_of(row)
+        if parts and not part:
+            bad.append(f"{ref} is not in the schematic")
+        elif ref in skipped:
+            bad.append(f"{ref} is marked as not to be fitted")
+        elif part and part["MPN"] and maker and plain(part["MPN"]) != plain(maker):
+            bad.append(f"{ref}: {maker} in the parts list, {part['MPN']} in the schematic")
+        elif part and len(part["Numbers"]) > 1:
+            bad.append(f"{ref}: the schematic names more than one fab part, {' and '.join(sorted(part['Numbers']))}")
+        elif part and part["Numbers"] and fab and fab not in part["Numbers"]:
+            bad.append(f"{ref}: fab part {fab} in the parts list, {next(iter(part['Numbers']))} in the schematic")
+        elif part and (fab or maker) and not (fab and part["Numbers"]) and not (maker and part["MPN"] and (not fab or ask_stock)):
+            unproven.append(ref)
+    bad += [f"{r} is listed twice" for r in twice]
+    if absent := {r for r in surface if r not in listed and r not in skipped and (not parts or r in parts)}:
+        bad.append(f"surface mount parts of the board that are not in the parts list: {names(absent)}")
+    if bad:
+        yield Finding("parts list", "fail", f"{name} does not match the design in {count(bad, 'place')}", few(bad))
+    else:
+        yield Finding("parts list", "pass", f"{name}: {len(rows)} lines, {len(listed)} parts, the same parts{'' if unproven or not parts else ' and numbers'} as the design")
+    if unproven:
+        yield Finding("parts list", "warn", f"{name}: the number to be ordered is not in the schematic for {count(unproven, 'part')}, so it was not compared", [names(unproven), "with a maker's number in both, --stock compares the fab's number with it"])
+    if blank := [r["refs"] for r in rows if not any(numbers_of(r))]:
+        yield Finding("parts list", "fail", f"{count(blank, 'line')} without a part number", few(blank))
+    if by_hand := {r for r in placed if r not in listed and r not in skipped and (not parts or r in parts)} - absent:
+        yield Finding("parts list", "note", "Not in the parts list, so the fab does not fit them", [names(by_hand)])
+
+
+def one_placement(name, lines, lists, parts, placed, aside, surface, skipped, origins):
+    rows, bad, shifted = {}, [], []
+    for row in lines:
+        if row["refs"] in rows:
+            bad.append(f"{row['refs']} is placed more than once")
+        rows.setdefault(row["refs"], row)
+    off = lambda have: sum(not math.dist((number(r["x"]), number(r["y"])), have[ref][:2]) <= 0.02 for ref, r in rows.items() if ref in have)
+    on_page, on_drill = off(placed), off(aside)
+    if on_page != on_drill:
+        origins.add("placement on the page" if on_page < on_drill else "placement on the drill origin")
+    if on_drill < on_page:
+        placed = aside
     for ref, row in rows.items():
         if ref not in placed:
             bad.append(f"{ref} is not a part to place on this board")
@@ -482,9 +614,11 @@ def parts_list(board, tmp, bom, places):
             (shifted if far <= 3 else bad).append(f"{ref} is {far:.2f} mm from its place on the board")
         if row["side"].lower()[:1] not in ("t", "f") if side == "top" else row["side"].lower()[:1] != "b":
             bad.append(f"{ref} is on the {side} of the board, not on {row['side'] or 'an unnamed side'}")
-    if bom:
-        both = {r for row in bom[1] for r in split_refs(row["refs"])}
-        bad += [f"{names(some)}: {text}" for some, text in ((both - set(rows), "in the parts list, not placed"), (set(rows) - both, "placed, not in the parts list")) if some]
+    for of, some in lists:
+        both, title = {r for row in some for r in split_refs(row["refs"])}, f" {of}" if len(lists) > 1 else ""
+        bad += [f"{names(few_refs)}: {text}" for few_refs, text in ((both - set(rows), f"in the parts list{title}, not placed"), (set(rows) - both, f"placed, not in the parts list{title}")) if few_refs]
+    if not lists and (absent := {r for r in surface if r not in rows and r not in skipped and (not parts or r in parts)}):
+        bad.append(f"surface mount parts of the board that are not placed: {names(absent)}")
     if len(shifted) > max(3, len(rows) // 20):
         bad += shifted
     elif shifted:
@@ -493,12 +627,18 @@ def parts_list(board, tmp, bom, places):
         yield Finding("placement", "fail", f"{name} does not match the board in {count(bad, 'place')}", few(bad))
     else:
         yield Finding("placement", "pass", f"{name}: {len(rows) - len(shifted)} of {len(rows)} parts are where the board has them")
-    numbers = {r: row["lcsc"] or row["mpn"] for row in (bom[1] if bom else []) for r in split_refs(row["refs"])}
+    numbers = {r: row["lcsc"] or row["mpn"] for _, some in lists for row in some for r in split_refs(row["refs"])}
     turns = min((turned(rows, placed, numbers, mirrored) for mirrored in (False, True)), key=lambda found: sum(map(len, found.values())))
     if uneven := [f"{key[0]} ({key[1]}): " + "; ".join(f"{names(refs)} by {turn:g}" for turn, refs in sorted(by.items())) for key, by in turns.items() if len(by) > 1]:
         yield Finding("placement", "warn", "The same part is turned differently from the board in different places", few(uneven))
     if other_angle := [r for by in turns.values() for turn, refs in by.items() if turn for r in refs]:
         yield Finding("placement", "note", f"At another angle than on the board: {count(other_angle, 'part')}. The fab's part drawings may need that: look at them in its preview", [names(other_angle)])
+
+
+def one_origin(origins):
+    """Gerbers and placement file have to be measured from the same point."""
+    if {"page", "placement on the drill origin"} <= origins or {"drill", "placement on the page"} <= origins:
+        yield Finding("placement", "fail", "The Gerbers and the placement file are measured from different points", ["one from the corner of the page, the other from the drill origin: every part would be beside its pads"])
 
 
 def turned(rows, placed, numbers, mirrored):
@@ -534,10 +674,10 @@ def listings(answer, mpn):
     return sorted((p for p in some if p.get("lcsc") and plain(p.get("model") or "") == plain(mpn)), key=lambda p: -(p.get("stock") or 0))
 
 
-def stock(bom, boards):
-    if not bom:
+def stock(rows, boards):
+    lines = [{**r, **dict(zip(("lcsc", "mpn"), numbers_of(r)))} for r in rows if any(numbers_of(r))]
+    if not lines:
         return
-    lines = [r for r in bom[1] if r["lcsc"] or r["mpn"]]
     answers = []
     for i in range(0, len(lines), 50):
         asked = [{k: r[k] for k in ("lcsc", "mpn") if r[k]} for r in lines[i:i + 50]]
@@ -602,13 +742,27 @@ def pins(board, reference):
     raise Refused(f"{Path(board).name} has no {reference}")
 
 
+SUPPLY = re.compile(r"V(?:BATT?|IN|SYS|CC|DD|EE|PP|BUS|USB|AA|IO|MOT|CORE|PWR|RAW|RTC|LED)(?:IO|A|D|Q|PLL)?\d*(?:_\w+)?|(?:BATT?|BATTERY|PWR|POWER|SUPPLY)(?:[+_-]?(?:IN|RAW|POS))?\+?|[+-][A-Z]\w*")
+NO_SUPPLY = re.compile(r"_(?:EN|PG|GOOD|OK|SENSE|SNS|FB|MON|DET|ADC|INT|FLT|FAULT|STAT\w*|VALID|P|N)$")
+
+
 def rail(net):
-    """What a supply net stands for: "ground", its voltage, or nothing for a signal."""
+    """What a supply net stands for: "ground", its voltage, "supply" if the name does not say the voltage, or nothing for a signal."""
     name = net.rsplit("/", 1)[-1].upper()
     if re.fullmatch(r"[ADP]?GND\w?|VSS\w?|EARTH", name):
         return "ground"
-    volts = re.fullmatch(r"([+-]?)(?:VCC|VDD|VBUS|V)?_?(\d+)(?:[VP.](\d+))?V?(?:_\w+)?", name)
-    return float(f"{'-' if volts[1] == '-' else ''}{volts[2]}.{volts[3] or 0}") if volts and re.search(r"[+-]|V", name) else None
+    volts = re.fullmatch(r"([+-]?)(?:VCC|VDD|VBUS|V|P)?_?(\d+)(?:[VP.](\d+))?V?(?:_\w+)?", name)
+    if volts and re.search(r"[+-]|V", name) and not NO_SUPPLY.search(name):
+        return float(f"{'-' if volts[1] == '-' else ''}{volts[2]}.{volts[3] or 0}")
+    return "supply" if SUPPLY.fullmatch(name) and not NO_SUPPLY.search(name) else None
+
+
+def pins_agree(a, b):
+    """True or False for two supplies, a supply and a signal; None if only a person can tell."""
+    one, two = rail(a), rail(b)
+    if "supply" in (one, two) and None not in (one, two) and "ground" not in (one, two):
+        return True if a.rsplit("/", 1)[-1].upper() == b.rsplit("/", 1)[-1].upper() else None
+    return one == two
 
 
 def mates(board, mate):
@@ -618,7 +772,7 @@ def mates(board, mate):
         raise Refused(f"--mate {mate}: write it as J3=other.kicad_pcb:J5")
     here, there = pins(board, mine), pins(other if Path(other).is_absolute() else board.parent / other, theirs)
     title = f"{mine} on {theirs} of {Path(other).stem}"
-    bad, open_ends, differ = [], [], []
+    bad, open_ends, differ, unsure = [], [], [], []
     if set(here) != set(there):
         bad.append(f"pins only here: {names(set(here) - set(there)) or 'none'}; pins only there: {names(set(there) - set(here)) or 'none'}")
     last = lambda n: n.rsplit("/", 1)[-1].upper()
@@ -627,7 +781,9 @@ def mates(board, mate):
         a, b = here[pin], there[pin]
         if not a or not b:
             open_ends += [f"pin {pin}: {a or 'nothing'} to {b or 'nothing'}"] if a or b else []
-        elif rail(a) != rail(b):
+        elif pins_agree(a, b) is None:
+            unsure.append(f"pin {pin}: {a} to {b}")
+        elif not pins_agree(a, b):
             bad.append(f"pin {pin}: {a} to {b}")
         elif last(a) != last(b) and rail(a) is None:
             (bad if last(a) in at else differ).append(f"pin {pin}: {a} to {b}" + (f", {a} is pin {at[last(a)]} there" if last(a) in at else ""))
@@ -636,6 +792,8 @@ def mates(board, mate):
         yield Finding("connectors", "fail", f"{title}: {count(bad, 'pin')} on the wrong pin", few(natural(bad), 50))
     else:
         yield Finding("connectors", "pass", f"{title}: {len(here)} pins, no supply on another supply or on a signal, no signal on another pin")
+    if unsure:
+        yield Finding("connectors", "warn", f"{title}: {count(unsure, 'supply pin')} whose names do not say whether the voltages are the same", few(natural(unsure), 50))
     if differ:
         yield Finding("connectors", "note", f"{title}: {count(differ, 'signal')} with different names on the two boards, read them once", few(natural(differ), 50))
     if open_ends:
@@ -684,31 +842,42 @@ def check(board, files=None, mate=(), system_file=None, boards=None, ask_stock=F
     folder, part = Path(files).resolve() if files else newest_files(board), fab_part(board)
     if files and not folder.exists():
         raise Refused(f"{folder} does not exist")
-    kept = kept_files(folder) if folder else {}
-    bom, places = order_tables(kept)
+    sets, unread = order_sets(folder) if folder else ({}, [])
+    tables, origins = order_tables(sets), set()
     boards = boards or part.get("assemble") or part.get("qty") or 5
     layers = len(re.findall(r'^\s*\(\d+ "[^"]+\.Cu" ', board.read_text(encoding="utf-8")[:20000], re.M))
     with tempfile.TemporaryDirectory(prefix="order-check-") as name:
         tmp = Path(name)
         jobs = [("design rules", lambda: design_rules(board, tmp)), ("schematic", lambda: electrical_rules(board, tmp)), ("fab limits", lambda: fab_rules(board, tmp, part, layers))]
         jobs += [("connectors", lambda m=m: mates(board, m)) for m in mate] + ([("connectors", lambda: system(system_file, tmp))] if system_file else [])
-        jobs += [("order files", lambda: order_drawings(board, tmp, kept)), ("parts list", lambda: parts_list(board, tmp, bom, places))]
-        jobs += [("stock", lambda: stock(bom, boards))] if ask_stock else []
+        jobs += [("order files", lambda: order_drawings(board, tmp, sets, origins)), ("parts list", lambda: parts_list(board, tmp, tables, part.get("assemble"), ask_stock, origins))]
+        jobs += [("stock", lambda rows=rows: stock(rows, boards)) for _, rows in tables[0]] if ask_stock else []
 
         def run(job):
             try:
                 return list(job[1]())
-            except (Refused, OSError, ValueError, KeyError, subprocess.TimeoutExpired, zipfile.BadZipFile) as error:
+            except Exception as error:
                 return [Finding(job[0], "open", f"Could not be checked: {type(error).__name__ if not isinstance(error, Refused) else ''} {error}".replace(":  ", ": "))]
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             found = [f for some in pool.map(run, jobs) for f in some]
+    found += one_origin(origins)
+    if unread:
+        found.append(Finding("order files", "open", "Files that cannot be read here; save a table as CSV", few(sorted(unread))))
     if not mate and not system_file:
-        found.append(Finding("connectors", "open", "No mating board named, so no pins were compared"))
+        found.append(Finding("connectors", "open", NO_MATE))
     if not ask_stock:
-        found.append(Finding("stock", "open", "Not asked"))
-    failed, left, look = (sum(f.state == s for f in found) for s in ("fail", "open", "warn"))
-    verdict = f"NOT READY: {count(failed, 'check')} failed" if failed else "READY, nothing failed" + "".join(f"; {count(n, 'thing')} {what}" for n, what in ((look, "to look at"), (left, "not checked")) if n)
-    return {"board": board.name, "files": str(folder) if folder else None, "ready": not failed and not left, "failed": failed, "not_checked": left, "verdict": verdict, "findings": [f._asdict() for f in found]}
+        found.append(Finding("stock", "open", NO_STOCK))
+    return {"board": board.name, "files": str(folder) if folder else None, **judged([f._asdict() for f in found])}
+
+
+def judged(findings):
+    """Ready only if nothing failed and everything was checked, apart from the mating boards and the stock when nobody asked for them."""
+    failed, look = (sum(f["state"] == s for f in findings) for s in ("fail", "warn"))
+    left = [f for f in findings if f["state"] == "open"]
+    blind = [f for f in left if f["title"] not in (NO_MATE, NO_STOCK)]
+    rest = "".join(f"; {count(n, 'thing')} {what}" for n, what in ((look, "to look at"), (len(left) - len(blind), "not asked for")) if n)
+    verdict = f"NOT READY: {count(failed, 'check')} failed" if failed else f"NOT SURE: nothing failed, but {count(blind, 'thing')} could not be checked" if blind else "READY, nothing failed" + rest
+    return {"ready": not failed and not blind, "failed": failed, "not_checked": len(left), "verdict": verdict, "findings": findings}
 
 
 WORDS = {"fail": "FAIL", "warn": "LOOK", "open": "OPEN", "note": "note", "pass": "ok"}
@@ -725,7 +894,7 @@ def text_of(answer):
 TOOL = {
     "name": "order_check",
     "description": "Check whether a board is ready to order from the fab: design rules, board against schematic, the fab's limits, Gerbers and drill files (zipped too) shape by shape against the saved board, parts list and placement file against the design, "
-    "connector pins against the mating boards, stock. Answers a list: FAIL must be fixed, LOOK needs a person's eye, OPEN was not checked. Reads the saved files, writes nothing, orders nothing. Use it beside design_review, before any order and after every change to the board.",
+    "connector pins against the mating boards, stock. Answers a list: FAIL must be fixed, LOOK needs a person's eye, OPEN was not checked. Only the word READY in the first line means ready: NOT SURE means that something could not be checked. Reads the saved files, writes nothing, orders nothing. Use it beside design_review, before any order and after every change to the board.",
     "inputSchema": {
         "type": "object",
         "properties": {
@@ -794,7 +963,7 @@ def main():
         print(error, file=sys.stderr)
         return 2
     print(json.dumps(answer, indent=1) if a.json else text_of(answer))
-    return 1 if answer["failed"] else 0
+    return 0 if answer["ready"] else 1
 
 
 if __name__ == "__main__":

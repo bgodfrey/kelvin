@@ -9,14 +9,17 @@ the command line and as the tool `order_check` for Backplane's agents.
 | Check | What it compares |
 |---|---|
 | design rules, schematic | KiCad's DRC with the schematic, and ERC, on the saved files. Messages about libraries are left out |
-| fab limits | tracks, gaps, holes, rings and the board edge against the fab's own numbers, first what it makes at all, then what costs more |
-| order files | each Gerber and drill file, in a zip or not, shape by shape against a fresh export of the board |
-| parts list | the same parts, quantities and part numbers as the schematic; parts that are marked as not fitted |
-| placement | every part at its place and on its side; equal parts turned alike |
-| connectors | each pin against the pin of the mating board: supplies on other supplies or on signals, signals on another pin |
+| fab limits | tracks, gaps, holes, rings and the board edge against the fab's own numbers, first what it makes at all, then what costs more. Checks that the project switches off, and messages accepted there, count here |
+| order files | each Gerber and drill file, in a zip or not, shape by shape against a fresh export of the board; which holes are plated; layers that are missing, empty or not the board's. Each zip and the loose files are compared on their own |
+| parts list | every list: the same parts, quantities and part numbers as the schematic; parts that are marked as not fitted. A fab number that the schematic does not have is named as not compared |
+| placement | every part once, at its place and on its side; equal parts turned alike; measured from the same point as the Gerbers |
+| connectors | each pin against the pin of the mating board: supplies on other supplies or on signals, signals on another pin. Supplies whose names do not say the voltage (`VBAT`, `VIN`) are left to a person |
 | stock | enough of every part for the boards ordered, and the fab's number stands for the part that is meant. Only with `--stock` |
 
-Messages accepted in KiCad do not count; they are listed with the reason given there. `FAIL` has to be fixed, `LOOK` needs a person's eye, `OPEN` was not checked, `note` and `ok` are for reading. Without `--files` it takes the
+Messages accepted in KiCad do not count; they are listed with the reason given there. `FAIL` has to be fixed, `LOOK` needs a person's eye, `OPEN` was not checked, `note` and `ok` are for reading.
+
+The first line is `NOT READY` if something failed, `NOT SURE` if nothing failed but something could not be checked, and `READY` only if everything
+was checked. Mating boards and stock are checked when asked for and do not count here. The exit code is 0 only for `READY`. Without `--files` it takes the
 board's newest set in an `mfg` folder. It writes nothing into the project and orders nothing. `--stock` sends the part numbers of the parts list,
 and nothing else, to the parts service.
 
@@ -52,9 +55,20 @@ The files come from `kicad-cli pcb fab --preset jlcpcb` of Kelvin, without filli
 - what the design leaves open (`you decide`), and where board and fab file disagree.
 
 The angles in the placement file come from a table and can be wrong: compare them with the fab's preview. `--like` takes over the part numbers,
-angles and small shifts of an earlier order for which that was done. Without it, parts that differ from the newest earlier order are named.
+angles and small shifts of an earlier order for which that was done:
 
-Nothing is uploaded or ordered and no account is used. `--open` opens the quote page, and only if nothing failed.
+- the part number only for the same maker's number, or without one for the same value and footprint, and never over a number in the schematic;
+- the angle and shift only for parts whose pads are where they were in the earlier Gerbers. The others keep the board's place and are listed.
+
+Without `--like`, parts that differ from the newest earlier order are named.
+
+Nothing is uploaded or ordered and no account is used. `--open` opens the quote page, and only if the check says `READY`.
+
+What Kelvin's own check for the fab finds wrong while it writes the files counts as failed too; silkscreen that is too small is a `LOOK`.
+
+## Tests
+
+`python3 test_order.py` needs no KiCad.
 
 ## Setting up
 

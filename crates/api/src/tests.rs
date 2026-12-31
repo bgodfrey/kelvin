@@ -88,6 +88,30 @@ fn save_document_writes_the_changed_board_to_its_file() {
 }
 
 #[test]
+fn saving_a_schematic_says_when_a_changed_sheet_was_not_written() {
+    if !kelvin_engine::backplane::compatible() {
+        return;
+    }
+    let directory = scratch("save-incomplete");
+    let head = "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols)\n";
+    let sheet = "(sheet (at 127 76.2) (size 12.7 12.7) (uuid \"55555555-5555-4555-8555-555555555555\") (property \"Sheetname\" \"SUB\" (at 127 75 0)) (property \"Sheetfile\" \"sub.kicad_sch\" (at 127 90 0)))";
+    fs::write(directory.join("t.kicad_sch"), format!("{head}{sheet})\n")).unwrap();
+    fs::write(directory.join("sub.kicad_sch"), format!("{head}(not_a_schematic_item))\n")).unwrap();
+    let mut server = ApiServer::new(Engine::open(&directory.join("t.kicad_sch")).unwrap());
+    let project = ct::ProjectSpecifier { name: "t".to_owned(), path: directory.display().to_string() };
+    let document = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeSchematic as i32, project: Some(project), identifier: None };
+    let save = cmd::SaveDocument { document: Some(document) };
+    let first = send(&mut server, &save);
+    assert_eq!(status_of(&first), ApiStatusCode::AsOk as i32, "nothing was changed on the sheet that did not load: {first:?}");
+    let sub = server.engine.design().schematic().screens.iter().position(|loaded| loaded.file.ends_with("sub.kicad_sch")).unwrap();
+    server.engine.mark_unsaved(kelvin_engine::core::DocId::Screen(sub));
+    let second = send(&mut server, &save).status.unwrap();
+    assert_eq!(second.status, ApiStatusCode::AsBadRequest as i32);
+    assert!(second.error_message.contains("sub.kicad_sch"), "{}", second.error_message);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn save_document_of_a_board_that_is_not_open_is_a_bad_request_and_writes_nothing() {
     let directory = pic_programmer_copy("save-other");
     let board_file = directory.join("pic_programmer.kicad_pcb");

@@ -7,7 +7,8 @@
 Writes a new folder, by default mfg/<date>-<board>, and never into one that exists. ORDER.md in it says what to upload and what to choose.
 Nothing is uploaded or ordered: that and paying are done by a person on the fab's page. --find-parts looks up the fab's number for parts that
 only have a maker's number, and the stock; it sends the part numbers, and nothing else, to the parts service. --like takes the fab's
-numbers, the angles and the small shifts of an earlier order of this board, which somebody has already compared with the fab's preview.
+numbers, the angles and the small shifts of an earlier order of this board, which somebody has already compared with the fab's preview, for
+the parts that are the same and have not moved since.
 --open shows the fab's quote page in the browser if the check found nothing wrong. Exit code 0: ready, 1: something to fix first, 2: it could not run.
 
 The settings are those of order_check.py (ORDER_KICAD_CLI has to be Kelvin's).
@@ -19,7 +20,7 @@ import order_check as oc
 
 QUOTE = "https://cart.jlcpcb.com/quote"
 CHOOSE = "**you decide**"
-FAB_NUMBER = re.compile(r"C\d+")
+ASSEMBLY = ("Assembly files", "Reference designators", "Part numbers")
 
 
 def number(text):
@@ -94,10 +95,12 @@ def parts_table(board, tmp, path, find, known):
     for row in csv.DictReader(open(path, encoding="utf-8-sig")):
         refs = oc.split_refs(row["Designator"])
         part, given = parts.get(refs[0], {}), row["LCSC Part #"].strip()
-        numbers = [n for n in (part.get("LCSC", "").strip().upper(), given.upper()) if FAB_NUMBER.fullmatch(n)]
-        maker = part.get("MPN", "").strip() or ("" if FAB_NUMBER.fullmatch(given.upper()) else given)
+        numbers = [n for n in (part.get("LCSC", "").upper(), given.upper()) if oc.FAB_NUMBER.fullmatch(n)]
+        maker = part.get("MPN", "") or ("" if oc.FAB_NUMBER.fullmatch(given.upper()) else given)
         rows.append({"Comment": row["Comment"], "Designator": ",".join(refs), "Footprint": row["Footprint"], "LCSC Part #": numbers[0] if numbers else "", "Manufacturer Part Number": maker, "Quantity": len(refs)})
-        asked += [(rows[-1], oc.plain(part.get("Manufacturer", "")))] if maker and not numbers else []
+        if not numbers:
+            same_number(rows[-1], known, part.get("Footprint", ""))
+        asked += [(rows[-1], oc.plain(part.get("Manufacturer", "")))] if maker and not rows[-1]["LCSC Part #"] else []
     if find:
         for i in range(0, len(asked), 50):
             some = asked[i:i + 50]
@@ -110,7 +113,6 @@ def parts_table(board, tmp, path, find, known):
                     row["LCSC Part #"] = (right or offers)[0]["lcsc"]
                 elif offers:
                     choices[row["Designator"]] = ", ".join(f"{o['lcsc']} from {o.get('manufacturer') or 'an unnamed maker'} ({o.get('stock') or 0} in stock)" for o in offers[:4])
-    same_numbers(rows, known)
     with open(path, "w", encoding="utf-8", newline="") as out:
         table = csv.DictWriter(out, list(rows[0]) if rows else ["Comment", "Designator", "Footprint", "LCSC Part #"])
         table.writeheader()
@@ -119,40 +121,91 @@ def parts_table(board, tmp, path, find, known):
 
 
 def earlier(folder):
-    """The parts list and the places of an earlier order, by part."""
-    bom, places = oc.order_tables(oc.kept_files(folder))
-    numbers = {ref: row for row in (bom[1] if bom else []) for ref in oc.split_refs(row["refs"])}
-    return numbers, {row["refs"]: row for row in (places[1] if places else [])}
+    """The parts list and the places of an earlier order, by part, and its copper files. A part with two different entries is left out."""
+    sets, _ = oc.order_sets(folder)
+    lists, tables, _ = oc.order_tables(sets)
+    copper = next((some for some in ({n: d for n, d in files.items() if b"TF.FileFunction,Copper" in d[:3000]} for files in sets.values()) if some), {})
+    return by_part(lists, ("lcsc", "mpn", "value", "footprint")), by_part(tables, ("x", "y", "turn", "side")), copper
 
 
-def same_numbers(rows, numbers):
-    for row in rows:
-        old = [numbers.get(ref) for ref in row["Designator"].split(",")]
-        if all(o and o["lcsc"] and oc.plain(o["mpn"]) == oc.plain(row["Manufacturer Part Number"]) for o in old) and len({o["lcsc"] for o in old}) == 1:
-            row["LCSC Part #"] = old[0]["lcsc"]
+def by_part(tables, keys):
+    out, unclear = {}, set()
+    for row in (row for _, rows in tables for row in rows):
+        for ref in oc.split_refs(row["refs"]):
+            if [out.setdefault(ref, row)[k] for k in keys] != [row[k] for k in keys]:
+                unclear.add(ref)
+    return {ref: row for ref, row in out.items() if ref not in unclear}
 
 
-def same_places(path, places, take):
-    """The parts an earlier order has at another angle or a little beside; with take they get what they had there."""
+def same_number(row, numbers, footprint):
+    """The fab's number of the earlier order, if all parts of the line had the same one there and are still the same part: the same maker's
+    number, or without one the same value and footprint."""
+    old, maker = [numbers.get(ref) for ref in row["Designator"].split(",")], oc.plain(row["Manufacturer Part Number"])
+    if not all(old):
+        return
+    prints = {p.rsplit(":", 1)[-1] for p in (row["Footprint"], footprint)} - {""}
+    alike = lambda o: oc.plain(oc.numbers_of(o)[1]) == maker if maker else o["value"] == row["Comment"] != "" and o["footprint"].rsplit(":", 1)[-1] in prints
+    if len(found := {oc.numbers_of(o)[0] for o in old}) == 1 and all(map(alike, old)):
+        row["LCSC Part #"] = found.pop()
+
+
+def pads(files):
+    """Where the pads of each part are in copper files, from their pin attributes: by part the layer, the pin and the points drawn, in micrometres."""
+    out = {}
+    for data in files.values():
+        text, pin, x, y = data.decode(errors="replace"), None, 0, 0
+        layer, digits, inch = ",".join(oc.layer_key(oc.purpose(text))), re.search(r"%FSLAX\d(\d)", text), "%MOIN" in text
+        scale = (25400 if inch else 1000) / 10 ** int(digits[1] if digits else 6)
+        for attribute, ended, px, py, draws in re.findall(r"%T(?:O\.P,([^*%]*)|D(\.P)?)\*%|(?:X(-?\d+))?(?:Y(-?\d+))?(?:I-?\d+)?(?:J-?\d+)?D0([123])\*", text):
+            if draws:
+                x, y = int(px) * scale if px else x, int(py) * scale if py else y
+                if pin:
+                    out.setdefault(pin[0], []).append((layer, *pin[1:], x, y))
+            else:
+                pin = tuple(attribute.split(",")[:2]) if attribute else None
+    return {ref: sorted(points) for ref, points in out.items()}
+
+
+def moved_parts(board, tmp, copper, places):
+    """Which parts are not where they were in the earlier order, and why: their pads are compared, so a part that was moved or turned shows."""
+    old, new = pads(copper), {}
+    if old:
+        plot, _ = oc.same_settings(copper)
+        (tmp / "copper").mkdir()
+        oc.kicad("pcb", "export", "gerbers", *plot, "-o", f"{tmp / 'copper'}/", board)
+        new = pads({f.name: data for f in (tmp / "copper").iterdir() if b"TF.FileFunction,Copper" in (data := f.read_bytes())[:3000]})
+    alike = lambda a, b: len(a) == len(b) and all(p[:-2] == q[:-2] and abs(p[-2] - q[-2]) <= 2 and abs(p[-1] - q[-1]) <= 2 for p, q in zip(a, b))
+    return {ref: "its pads are not in the earlier Gerbers, so nobody can tell whether it moved" if ref not in old or ref not in new else "it was moved, turned or changed since"
+            for ref in places if ref not in old or ref not in new or not alike(old[ref], new[ref])}
+
+
+def same_places(path, places, moved):
+    """The parts an earlier order has at another angle or a little beside. With moved, the parts that are not in it get what they had there.
+    Answers which were taken over and which were not."""
     with open(path, encoding="utf-8-sig") as text:
         rows = list(csv.DictReader(text))
-    other = []
+    taken, left = [], []
     for row in rows:
         old = places.get(row["Designator"])
         if not old or old["side"].lower()[:1] != row["Layer"].lower()[:1]:
             continue
         x, y, turn = (oc.number(v) for v in (old["x"], old["y"], old["turn"]))
-        far = ((x - float(row["Mid X"])) ** 2 + (y - float(row["Mid Y"])) ** 2) ** 0.5
-        if far <= 3 and (far > 0.02 or (turn - float(row["Rotation"])) % 360):
-            other.append(f"{row['Designator']}: {float(row['Rotation']):g} degrees here, {turn % 360:g} there" + (f", {far:.2f} mm beside" if far > 0.02 else ""))
-            if take:
-                row.update({"Mid X": short(x), "Mid Y": short(y), "Rotation": f"{turn % 360:g}"})
-    if take and rows:
+        far, why = ((x - float(row["Mid X"])) ** 2 + (y - float(row["Mid Y"])) ** 2) ** 0.5, (moved or {}).get(row["Designator"])
+        if not (far > 0.02 or (turn - float(row["Rotation"])) % 360):
+            continue
+        line = f"{row['Designator']}: {float(row['Rotation']):g} degrees here, {turn % 360:g} there" + (f", {far:.2f} mm beside" if far > 0.02 else "")
+        if moved is None or why or not far <= 3 or turn != turn:
+            if moved is not None or far <= 3:
+                left.append(line + (f" ({why or 'too far for a small shift'})" if moved is not None else ""))
+            continue
+        taken.append(line)
+        row.update({"Mid X": short(x), "Mid Y": short(y), "Rotation": f"{turn % 360:g}"})
+    if taken:
         with open(path, "w", encoding="utf-8", newline="") as out:
             table = csv.DictWriter(out, list(rows[0]))
             table.writeheader()
             table.writerows(rows)
-    return other
+    return taken, left
 
 
 # ---- the settings ----------------------------------------------------------------------------------------------------------------------
@@ -226,6 +279,11 @@ def in_pads(report):
     return int(found[1]) if found else 0
 
 
+def fab_report(report, assemble):
+    """What Kelvin's own check for the fab found wrong while it wrote the files. Small print is made all the same, only hard to read."""
+    return [oc.Finding("fab files", "warn" if c["title"].startswith("Silkscreen") else "fail", f"{c['title']}: {c['detail']}")._asdict() for c in report.get("checks", []) if c["level"] == "fail" and (assemble or c["title"] not in ASSEMBLY)]
+
+
 def sheet(board, found, rows, remarks, parts, choices, angles, sides, assemble, names, verdict):
     lines = [f"# Ordering {board.stem}", "", f"Made on {time.strftime('%Y-%m-%d %H:%M')} from the saved `{board.name}`. Nothing has been uploaded or ordered.", "", f"**Check: {verdict}**", "", "## What to do", ""]
     steps = [f"Open <{QUOTE}> and sign in with your account.", f"Upload `{names['zip']}` and look at the picture of the board.", "Choose the settings below. The form changes now and then: where a name differs, the value counts."]
@@ -241,7 +299,9 @@ def sheet(board, found, rows, remarks, parts, choices, angles, sides, assemble, 
         lines += ["", "## Layer stack", "", "| Layer | Material | Thickness (mm) |", "|---|---|---|"]
         lines += [f"| {layer['name'] if layer['kind'] == 'copper' else layer['kind']} | {layer['material']} | {short(layer['mm'])} |" for layer in found["stack"]]
     if angles and assemble:
-        lines += ["", "## Angles", "", angles[0], ""] + [f"- {line}" for line in angles[1]]
+        lines += ["", "## Angles"]
+        for title, some in angles:
+            lines += ["", title, ""] + [f"- {line}" for line in some]
     if blank := [r for r in parts if not r["LCSC Part #"]] if assemble else []:
         lines += ["", "## Parts without the fab's number", "", "Choose these by hand on the parts page, or leave them out and solder them yourself.", ""]
         lines += [f"- {r['Designator']}: {r['Manufacturer Part Number'] or 'no part number'} ({r['Comment']})" + (f". Not clear which maker's: {choices[r['Designator']]}" if r["Designator"] in choices else "") for r in blank]
@@ -269,7 +329,7 @@ def prepare(board, out=None, boards=None, assemble=None, hand_soldered=False, fi
     if like and not Path(like).is_dir():
         raise oc.Refused(f"{like} is not a folder")
     before = Path(like).resolve() if like else oc.newest_files(board)
-    numbers, places = earlier(before) if before else ({}, {})
+    numbers, places, copper = earlier(before) if before else ({}, {}, {})
     folder, part = new_folder(board, out), oc.fab_part(board)
     boards = boards or part.get("qty") or 5
     assemble = part.get("assemble", 0) if assemble is None else assemble
@@ -285,12 +345,16 @@ def prepare(board, out=None, boards=None, assemble=None, hand_soldered=False, fi
     with tempfile.TemporaryDirectory(prefix="order-files-") as name:
         found = facts(board, Path(name))
         parts, choices = parts_table(board, Path(name), folder / names["bom"], find and assemble, numbers if like else {})
+        moved = moved_parts(board, Path(name), copper, places) if like and assemble else {}
     rows, remarks = settings(found, part, boards)
     if filled := in_pads(report):
         rows.insert(-1, ("Via covering", "**Epoxy filled and capped**", f"{oc.count(filled, 'via')} inside pads: solder would run down an open one"))
-    angles = same_places(folder / names["cpl"], places, bool(like))
-    if angles:
-        angles = (f"Taken over from the earlier order in {before.name}:" if like else f"The earlier order in {before.name} has these parts differently. If they were set right in the fab's preview then, make these files again with `--like` and that folder:"), angles
+    taken, left = same_places(folder / names["cpl"], places, moved if like else None)
+    angles = [(f"Taken over from the earlier order in {before.name}:", taken)] if taken else []
+    if left and like:
+        angles.append((f"**Look at these in the fab's preview.** The earlier order in {before.name} has them differently, but that was not taken over:", left))
+    elif left:
+        angles.append((f"The earlier order in {before.name} has these parts differently. If they were set right in the fab's preview then, make these files again with `--like` and that folder:", left))
     used = {p["side"].lower() for p in oc.table((folder / names["cpl"]).read_bytes())}
     sides = "both sides (Standard assembly)" if len(used) > 1 else f"the {next(iter(used), 'top')} side"
     if not assemble:
@@ -299,13 +363,13 @@ def prepare(board, out=None, boards=None, assemble=None, hand_soldered=False, fi
     answer = oc.check(board, folder, boards=assemble or boards, ask_stock=bool(find and assemble))
     if not assemble:
         answer["findings"] = [f for f in answer["findings"] if f["check"] not in ("parts list", "placement", "stock")]
-    verdict = "NOT READY" if any(f["state"] == "fail" for f in answer["findings"]) else "nothing failed"
-    (folder / "ORDER.md").write_text(sheet(board, found, rows, remarks, parts, choices, angles, sides, assemble, names, f"{verdict}, see CHECK.txt"), encoding="utf-8")
-    answer.update(verdict=verdict, files=str(folder))
+    answer.update(oc.judged(fab_report(report, assemble) + answer["findings"]))
+    (folder / "ORDER.md").write_text(sheet(board, found, rows, remarks, parts, choices, angles, sides, assemble, names, f"{answer['verdict']}. See CHECK.txt"), encoding="utf-8")
+    answer.update(files=str(folder))
     (folder / "CHECK.txt").write_text(oc.text_of(answer) + "\n", encoding="utf-8")
     decide = [f"{a}: {c}" for a, b, c in rows if b == CHOOSE]
-    return {"folder": str(folder), "ready": verdict != "NOT READY", "quote_page": QUOTE, "settings": [{"setting": a, "choose": b.strip("*"), "why": c} for a, b, c in rows], "decide": decide,
-            "angles": [angles[0], *angles[1]] if angles and assemble else [], "without_fab_number": [r["Designator"] for r in parts if not r["LCSC Part #"]] if assemble else [], "check": answer}
+    return {"folder": str(folder), "ready": answer["ready"], "quote_page": QUOTE, "settings": [{"setting": a, "choose": b.strip("*"), "why": c} for a, b, c in rows], "decide": decide,
+            "angles": [{"title": title.replace("*", ""), "parts": some} for title, some in angles] if assemble else [], "without_fab_number": [r["Designator"] for r in parts if not r["LCSC Part #"]] if assemble else [], "check": answer}
 
 
 def text_of(answer):
@@ -313,8 +377,8 @@ def text_of(answer):
     lines += [f"{s['setting']}: {s['choose']}" + (f" ({s['why']})" if s["why"] else "") for s in answer["settings"]]
     if answer["without_fab_number"]:
         lines += ["", f"Parts lines without the fab's number: {len(answer['without_fab_number'])}"]
-    if answer["angles"]:
-        lines += ["", answer["angles"][0]] + [f"  - {line}" for line in answer["angles"][1:]]
+    for angles in answer["angles"]:
+        lines += ["", angles["title"]] + [f"  - {line}" for line in angles["parts"]]
     return "\n".join([*lines, "", oc.text_of(answer["check"])])
 
 
@@ -331,7 +395,7 @@ TOOL = {
             "boards": {"type": "integer", "minimum": 1, "description": "How many boards (default: the fab file, else 5)"},
             "assemble": {"type": "integer", "minimum": 0, "description": "How many of them the fab assembles, 0 for bare boards"},
             "hand_soldered_too": {"type": "boolean", "description": "Also list through-hole parts for assembly"},
-            "like": {"type": "string", "description": "Folder of an earlier order of this board: take over its part numbers, angles and small shifts. Only if they were compared with the fab's preview, ask the person"},
+            "like": {"type": "string", "description": "Folder of an earlier order of this board: take over its part numbers, angles and small shifts, for the parts that are the same and have not moved. Only if they were compared with the fab's preview, ask the person"},
             "find_parts": {"type": "boolean", "description": "Look up the fab's part numbers and stock. Sends only part numbers to the parts service"},
         },
         "required": ["board"],

@@ -1,5 +1,5 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/drc/drc_exclusion.cpp (to_json, from_json, FromLegacyStrings) and
-// pcbnew/pcb_marker.cpp (ToProto, FromProto): the accepted violations of a project file.
+// pcbnew/pcb_marker.cpp (ToProto, FromProto): the accepted violations of a project file, with the renamed key of pcbnew/drc/drc_item.cpp (Create).
 
 use std::collections::BTreeMap;
 
@@ -14,7 +14,19 @@ use crate::pcb::layer::{F_CU, PCB_LAYER_ID_COUNT, PcbLayerId};
 pub const PATH: &str = "board.design_settings.drc_exclusions";
 
 pub fn error_name(code: DrcCode) -> String {
-    if code == DrcCode::TextThickness { "DRCET_LINE_WIDTH".to_owned() } else { message_name("DRCET", &format!("{code:?}")) }
+    match code {
+        DrcCode::TextThickness => "DRCET_LINE_WIDTH".to_owned(),
+        DrcCode::NetChainStubLength => "DRCET_NET_CHAIN_STUB_TOO_LONG".to_owned(),
+        DrcCode::NetChainReturnPath => "DRCET_NET_CHAIN_RETURN_PATH_BREAK".to_owned(),
+        _ => message_name("DRCET", &format!("{code:?}")),
+    }
+}
+
+pub fn renamed(text: &str) -> String {
+    match text.strip_prefix("text_thickness|").filter(|_| crate::backplane::compatible()) {
+        Some(rest) => format!("line_width|{rest}"),
+        None => text.to_owned(),
+    }
 }
 
 pub(super) fn message_name(prefix: &str, code: &str) -> String {
@@ -99,7 +111,7 @@ fn with_comment(mut entry: Value, comment: &str) -> Value {
 pub fn entries(stored: Option<&Value>) -> Vec<Value> {
     let stored = stored.and_then(Value::as_array).into_iter().flatten();
     let converted = |entry: &Value| match read(entry) {
-        Some((text, comment)) if !entry.is_object() => entry_of(&text).into_iter().map(|new| with_comment(new, &comment)).collect(),
+        Some((text, comment)) if !entry.is_object() => entry_of(&renamed(&text)).into_iter().map(|new| with_comment(new, &comment)).collect(),
         _ => vec![entry.clone()],
     };
     stored.flat_map(converted).collect()
@@ -144,5 +156,28 @@ mod tests {
         assert_eq!((&written[0], &written[1]), (&stored[0], &stored[1]));
         assert_eq!(written[2], json!({ "marker": { "error_type": "DRCET_CLEARANCE", "items": [id(1), id(2)], "marker_type": "MT_DRC", "position": { "x_nm": "5" } } }));
         assert_eq!(read(&written[2]), Some((new, String::new())));
+    }
+
+    #[test]
+    fn the_net_chain_checks_have_the_names_of_the_fork() {
+        for (key, name) in [("net_chain_stub_length", "DRCET_NET_CHAIN_STUB_TOO_LONG"), ("net_chain_return_path", "DRCET_NET_CHAIN_RETURN_PATH_BREAK")] {
+            let text = format!("{key}|5|0|11111111-0000-4000-8000-000000000001|11111111-0000-4000-8000-000000000002");
+            let written = write(None, &BTreeMap::from([(text.clone(), "ok".to_owned())]));
+            assert_eq!(written[0]["marker"]["error_type"], name);
+            assert_eq!(read(&written[0]), Some((text, "ok".to_owned())));
+        }
+    }
+
+    #[test]
+    fn a_line_width_accepted_in_kicad_10_stays_accepted() {
+        let text = "text_thickness|5|0|11111111-0000-4000-8000-000000000001|00000000-0000-0000-0000-000000000000";
+        if !crate::backplane::compatible() {
+            assert_eq!(renamed(text), text);
+            return;
+        }
+        let stored = json!([[text, "ok"], text]);
+        let kept = entries(Some(&stored));
+        assert!(kept.len() == 2 && kept.iter().all(|entry| entry["marker"]["error_type"] == "DRCET_LINE_WIDTH"), "{kept:?}");
+        assert_eq!(read(&kept[0]), Some((renamed(text), "ok".to_owned())));
     }
 }

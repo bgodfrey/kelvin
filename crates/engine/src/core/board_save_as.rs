@@ -36,7 +36,12 @@ impl super::design::Design {
         board.plan.text_for(file).ok().flatten()
     }
 
-    pub(super) fn save_plan(&self, board_file: &Path) -> Result<Option<PathBuf>, SaveError> {
+    pub(super) fn plan_after_board(&self) -> Result<Option<(PathBuf, String)>, SaveError> {
+        let Some((file, board)) = self.board.as_ref().filter(|_| crate::backplane::compatible()) else { return Ok(None) };
+        board.plan.text_for(file).map_err(|error| SaveError { path: crate::pcb::plan::BoardPlan::path_for(file), error })
+    }
+
+    fn save_plan(&self, board_file: &Path) -> Result<Option<PathBuf>, SaveError> {
         let Some((_, board)) = self.board.as_ref().filter(|_| crate::backplane::compatible()) else { return Ok(None) };
         board.plan.save_for(board_file).map_err(|error| SaveError { path: crate::pcb::plan::BoardPlan::path_for(board_file), error })
     }

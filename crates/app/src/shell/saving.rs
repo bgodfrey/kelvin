@@ -190,6 +190,11 @@ impl State {
                         failure = Some(error.to_string());
                     }
                     if failure.is_some() {
+                        if let Some((board, plan)) = writes.as_ref().and_then(LaterWrites::plan_pair)
+                            && noted.last().is_some_and(|file| file == plan)
+                        {
+                            noted.retain(|file| file != board);
+                        }
                         if let Some(failed) = noted.pop()
                             && let Some((board, sidecar)) = writes.as_ref().and_then(LaterWrites::distance_pair)
                             && failed == board && noted.last().is_some_and(|file| file == sidecar) {
