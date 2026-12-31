@@ -372,7 +372,7 @@ impl State {
                 let ids = match (self.ui.view, &self.sheets) {
                     (View::Symbol, _) => self.symbol_editor.parts.iter().map(|p| p.id).collect(),
                     (View::Board | View::Footprint | View::Schematic, _) => {
-                        let everything = tools::Area::Rect { lo: V2::new(i32::MIN, i32::MIN), hi: V2::new(i32::MAX, i32::MAX), touching: false };
+                        let everything = tools::Area::Rect { lo: V2::new(i32::MIN / 2, i32::MIN / 2), hi: V2::new(i32::MAX / 2, i32::MAX / 2), touching: false };
                         tools::editor(self).area(self, &everything).into_iter().collect()
                     }
                     _ => self.doc.components.iter().filter_map(|c| c.footprint_id).collect(),

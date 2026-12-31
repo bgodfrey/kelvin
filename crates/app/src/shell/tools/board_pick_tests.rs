@@ -97,3 +97,17 @@ fn the_engine_query_and_the_app_scene_pick_the_same_items_on_the_same_click() {
     s.doc.active_layer = LayerId::B_CU;
     assert_same(&s, json!({}), "with B.Cu active");
 }
+
+#[test]
+fn select_all_takes_every_part_and_track_of_a_board_and_every_pad_in_the_footprint_editor() {
+    let mut s = board_state();
+    s.run(crate::shell::keymap::Action::SelectAll);
+    let board = s.engine.as_ref().unwrap().design().pcb();
+    let wanted = board.footprints.iter().map(|footprint| footprint.uuid).chain(board.tracks.iter().map(BoardTrack::uuid));
+    assert_eq!(wanted.filter(|id| !s.selected.contains(id)).count(), 0);
+    s.show_footprint_editor();
+    s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+    s.run(crate::shell::keymap::Action::SelectAll);
+    let pads = &s.footprint_editor.board.as_ref().unwrap().footprints[0].pads;
+    assert_eq!(pads.iter().filter(|pad| s.selected.contains(&pad.uuid)).count(), 8);
+}
