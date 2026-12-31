@@ -249,3 +249,247 @@ fn a_client_without_a_name_gets_only_its_own_notices_and_the_person_hears_of_an_
     assert_eq!(nameless.notices.len(), 0);
     assert_eq!(notices(&server, "agent:one"), ["deferred"]);
 }
+
+fn place(server: &mut ApiServer) -> (i64, f64, Vec<(i64, i64)>) {
+    let part: bt::FootprintInstance = read(server, "host", PARTS[0]);
+    let pads = part.definition.as_ref().unwrap().items.iter().filter_map(unpack_any::<bt::Pad>).map(|pad| pad.position.unwrap()).map(|at| (at.x_nm, at.y_nm)).collect();
+    (x(&part.position), part.orientation.unwrap().value_degrees, pads)
+}
+
+fn end_as(server: &mut ApiServer, id: Option<ct::Kiid>) -> i32 {
+    status_of(&send_as(server, "agent:one", &cmd::EndCommit { header: header(board_document(BOARD), None), id, action: cmd::CommitAction::CmaCommit as i32, message: String::new() }))
+}
+
+#[test]
+fn an_undo_of_the_person_during_a_commit_is_not_taken_back_by_a_second_update() {
+    let Some(mut server) = opened("coedit-second") else { return };
+    let mut part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    write(&mut server, "agent:one", &turned(part.clone()));
+    person_moves(&mut server, PARTS[0]);
+    part.locked = ct::LockedState::LsLocked as i32;
+    write(&mut server, "agent:one", &turned(part));
+    server.engine.undo().unwrap();
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!(state(&mut server), (100 * MM, 90.0));
+
+    let sheet = schematic(&server);
+    let mut text: st::SchematicText = read_from(&mut server, "agent:one", sheet.clone(), LABEL);
+    let home = text.text.as_ref().unwrap().position;
+    let commit = begin(&mut server, "agent:one", sheet.clone());
+    for words in ["two", "three"] {
+        text.text.as_mut().unwrap().text = words.to_owned();
+        assert_eq!(write_in(&mut server, "agent:one", header(sheet.clone(), None), &text), cmd::ItemStatusCode::IscOk);
+        if words == "two" {
+            person_moves(&mut server, LABEL);
+        }
+    }
+    server.engine.undo().unwrap();
+    end(&mut server, "agent:one", sheet.clone(), commit);
+    let after: st::SchematicText = read_from(&mut server, "host", sheet, LABEL);
+    let after = after.text.unwrap();
+    assert_eq!((after.text.as_str(), after.position), ("three", home));
+}
+
+#[test]
+fn what_an_agent_reads_in_its_own_schematic_commit_is_as_old_as_the_commit() {
+    let Some(mut server) = opened("coedit-draft-read") else { return };
+    let sheet = schematic(&server);
+    let mut text: st::SchematicText = read_from(&mut server, "agent:one", sheet.clone(), LABEL);
+    let commit = begin(&mut server, "agent:one", sheet.clone());
+    text.text.as_mut().unwrap().text = "two".to_owned();
+    write_in(&mut server, "agent:one", header(sheet.clone(), None), &text);
+    person_moves(&mut server, LABEL);
+    let there: st::SchematicText = read_from(&mut server, "host", sheet.clone(), LABEL);
+    let mut text: st::SchematicText = read_from(&mut server, "agent:one", sheet.clone(), LABEL);
+    let _: cmd::EndCommitResponse = answer(send_as(&mut server, "agent:one", &cmd::EndCommit { header: header(sheet.clone(), None), id: commit, action: cmd::CommitAction::CmaDrop as i32, message: String::new() }));
+    text.text.as_mut().unwrap().text = "three".to_owned();
+    write_in(&mut server, "agent:one", header(sheet.clone(), None), &text);
+    let after: st::SchematicText = read_from(&mut server, "host", sheet, LABEL);
+    let (after, there) = (after.text.unwrap(), there.text.unwrap());
+    assert_eq!((after.text.as_str(), after.position), ("three", there.position));
+}
+
+#[test]
+fn an_update_from_a_copy_that_is_no_longer_kept_is_refused_until_the_agent_reads_again() {
+    let Some(mut server) = opened("coedit-unseen") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    server.engine.save().unwrap();
+    server.engine = Engine::open(&server.engine.design().dir.join("t.kicad_pro")).unwrap();
+    assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), None), &turned(part)), cmd::ItemStatusCode::IscInvalidData);
+    assert_eq!(state(&mut server), (101 * MM, 0.0));
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    write(&mut server, "agent:one", &turned(part));
+    assert_eq!(state(&mut server), (101 * MM, 90.0));
+}
+
+#[test]
+fn an_end_of_a_commit_that_is_refused_changes_nothing() {
+    let Some(mut server) = opened("coedit-refused-end") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    write(&mut server, "agent:one", &turned(part));
+    person_moves(&mut server, PARTS[0]);
+    let held = Holds { items: [kelvin_engine::kiid::Kiid::parse(PARTS[0]).unwrap()].into(), ..Holds::default() };
+    server.set_holds(Some([held, Holds::default()]));
+    assert_eq!(end_as(&mut server, Some(ct::Kiid { value: PARTS[1].to_owned() })), ApiStatusCode::AsBadRequest as i32);
+    let draft = server.engine.begin_draft().unwrap();
+    assert_eq!(end_as(&mut server, commit.clone()), ApiStatusCode::AsBusy as i32);
+    server.engine.abort_draft(draft);
+    assert!(!server.has_waiting());
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!((server.has_waiting(), state(&mut server)), (true, (101 * MM, 0.0)), "the update still waits for the person");
+
+    let Some(mut server) = opened("coedit-wrong-id") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    write(&mut server, "agent:one", &turned(part));
+    person_moves(&mut server, PARTS[0]);
+    assert_eq!(end_as(&mut server, None), ApiStatusCode::AsBadRequest as i32);
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!(notices(&server, "agent:one"), ["rebased"]);
+}
+
+#[test]
+fn a_flip_waits_for_the_part_that_the_person_holds_and_keeps_what_the_commit_changed_before() {
+    let Some(mut server) = opened("coedit-flip") else { return };
+    let mut pad: bt::Pad = read(&mut server, "agent:one", PADS[0]);
+    let held = || Some([Holds { items: [kelvin_engine::kiid::Kiid::parse(PARTS[0]).unwrap()].into(), ..Holds::default() }, Holds::default()]);
+    let flip = bc::FlipItems { header: header(board_document(BOARD), None), items: vec![ct::Kiid { value: PARTS[0].to_owned() }], direction: bc::BoardFlipDirection::BfdLeftRight as i32 };
+    let back = |server: &mut ApiServer| read::<bt::FootprintInstance>(server, "host", PARTS[0]).layer == bt::BoardLayer::BlBCu as i32;
+    server.set_holds(held());
+    assert_eq!((status_of(&send_as(&mut server, "agent:one", &flip)), back(&mut server)), (ApiStatusCode::AsBusy as i32, false));
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    pad.pad_to_die_length = LONG;
+    write_in(&mut server, "agent:one", header(board_document(BOARD), Some(PARTS[0])), &pad);
+    let _: bc::FlipItemsResponse = answer(send_as(&mut server, "agent:one", &flip));
+    server.set_holds(held());
+    assert_eq!((end_as(&mut server, commit.clone()), back(&mut server)), (ApiStatusCode::AsBusy as i32, false));
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    let pad: bt::Pad = read(&mut server, "host", PADS[0]);
+    assert_eq!((back(&mut server), pad.pad_to_die_length), (true, LONG));
+}
+
+#[test]
+fn a_client_without_a_name_hears_what_became_of_its_update() {
+    let Some(mut server) = opened("coedit-nameless") else { return };
+    let part: bt::FootprintInstance = read(&mut server, "", PARTS[0]);
+    person_moves(&mut server, PARTS[0]);
+    write(&mut server, "", &turned(part));
+    let told: co::GetNoticesResponse = answer(send_as(&mut server, "", &co::GetNotices { actor: String::new(), clear: true }));
+    assert_eq!(told.notices.iter().map(|notice| notice.kind.as_str()).collect::<Vec<_>>(), ["rebased"]);
+}
+
+#[test]
+fn the_pads_follow_a_part_that_the_person_turned_and_an_agent_moved() {
+    let Some(mut server) = opened("coedit-turned") else { return };
+    let mut part: bt::FootprintInstance = read(&mut server, "agent:one", PARTS[0]);
+    let turn = bc::KelvinRotateItems { header: header(board_document(BOARD), None), items: vec![ct::Kiid { value: PARTS[0].to_owned() }], angle: Some(ct::Angle { value_degrees: 90.0 }), center: part.position, ..Default::default() };
+    let _: bc::KelvinMoveItemsResponse = answer(send_as(&mut server, "person:x", &turn));
+    let (_, angle, pads) = place(&mut server);
+    part.position.as_mut().unwrap().x_nm += 5 * MM;
+    for item in &mut part.definition.as_mut().unwrap().items {
+        if let Some(mut pad) = unpack_any::<bt::Pad>(item) {
+            pad.position.as_mut().unwrap().x_nm += 5 * MM;
+            *item = pack_any(&pad);
+        }
+    }
+    write(&mut server, "agent:one", &part);
+    assert_eq!(place(&mut server), (105 * MM, angle, pads.into_iter().map(|(x, y)| (x + 5 * MM, y)).collect()));
+    assert_eq!(server.collision(), None);
+}
+
+#[test]
+fn two_pads_changed_before_and_after_the_person_moved_the_part_stay_in_it() {
+    let Some(mut server) = opened("coedit-two-pads") else { return };
+    let second = "bbbbbbbb-0000-4000-8000-000000000010";
+    let mut pads: Vec<bt::Pad> = [PADS[0], second].iter().map(|id| read(&mut server, "agent:one", id)).collect();
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    for (at, pad) in pads.iter_mut().enumerate() {
+        pad.pad_to_die_length = LONG;
+        assert_eq!(write_in(&mut server, "agent:one", header(board_document(BOARD), Some(PARTS[0])), pad), cmd::ItemStatusCode::IscOk);
+        if at == 0 {
+            person_moves(&mut server, PARTS[0]);
+        }
+    }
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    assert_eq!(place(&mut server), (101 * MM, 0.0, vec![(100 * MM, 100 * MM), (102 * MM, 100 * MM)]));
+    for id in [PADS[0], second] {
+        assert_eq!(read::<bt::Pad>(&mut server, "host", id).pad_to_die_length, LONG);
+    }
+}
+
+#[test]
+fn a_new_group_goes_on_without_an_item_that_the_person_deleted() {
+    let Some(mut server) = opened("coedit-group") else { return };
+    let id = |value: &str| ct::Kiid { value: value.to_owned() };
+    let group = "99999999-0000-4000-8000-000000000001";
+    let commit = begin(&mut server, "agent:one", board_document(BOARD));
+    let made: cmd::CreateItemsResponse = answer(send_as(&mut server, "agent:one", &cmd::CreateItems { header: header(board_document(BOARD), None), items: vec![pack_any(&bt::Group { id: Some(id(group)), name: "pair".to_owned(), items: vec![id(TRACK), id(PARTS[1])], ..Default::default() })], ..Default::default() }));
+    assert_eq!(made.created_items[0].status.as_ref().unwrap().code(), cmd::ItemStatusCode::IscOk);
+    server.engine.apply_batch(&[Call { command: "item.delete".to_owned(), args: json!({ "ids": [TRACK] }) }]).unwrap();
+    end(&mut server, "agent:one", board_document(BOARD), commit);
+    let made: bt::Group = read(&mut server, "host", group);
+    assert_eq!(made.items, [id(PARTS[1])]);
+}
+
+#[test]
+fn taking_the_change_of_the_agent_brings_back_a_line_that_the_person_deleted() {
+    if !kelvin_engine::backplane::compatible() {
+        return;
+    }
+    let with = |items: Vec<bt::Pad>| pack_any(&bt::FootprintInstance { definition: Some(bt::Footprint { items: items.iter().map(pack_any).collect(), ..Default::default() }), ..Default::default() });
+    let pad = |number: &str| bt::Pad { id: Some(ct::Kiid { value: PADS[0].to_owned() }), number: number.to_owned(), ..Default::default() };
+    for (agent_wins, left) in [(true, 1), (false, 0)] {
+        let merged = crate::proto_merge::three_way(&with(vec![pad("1")]), &with(Vec::new()), &with(vec![pad("2")]), agent_wins).unwrap();
+        let items = unpack_any::<bt::FootprintInstance>(&merged.item).unwrap().definition.unwrap().items;
+        assert_eq!((items.len(), merged.kept_from_person.len()), (left, 1));
+    }
+}
+
+const CHILD: &str = "ffffffff-0000-4000-8000-000000000002";
+const BOTH: [&str; 2] = ["ffffffff-0000-4000-8000-000000000011", "ffffffff-0000-4000-8000-000000000012"];
+const SYMBOL: &str = "eeeeeeee-0000-4000-8000-000000000009";
+
+#[test]
+fn both_instances_of_a_symbol_on_a_shared_sheet_keep_the_reference_that_a_commit_gave_them() {
+    if !kelvin_engine::backplane::compatible() {
+        return;
+    }
+    let directory = scratch("coedit-shared-sheet");
+    let field = |name: &str, value: &str| format!("(property \"{name}\" \"{value}\" (at 0 0 0) (effects (font (size 1.27 1.27))))");
+    let sheet = |at: usize| format!("(sheet (at {} 40) (size 20 10) (uuid \"{}\") {} {} (instances (project \"t\" (path \"/{SHEET}\" (page \"{}\")))))", 40 + 40 * at, BOTH[at], field("Sheetname", &format!("c{at}")), field("Sheetfile", "c.kicad_sch"), at + 2);
+    fs::write(directory.join("t.kicad_sch"), format!("(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") (lib_symbols) {} {} (sheet_instances (path \"/\" (page \"1\"))))", sheet(0), sheet(1))).unwrap();
+    let library = format!("(symbol \"t:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) {} {} (symbol \"R_1_1\" (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" (effects (font (size 1.27 1.27)))) (number \"1\" (effects (font (size 1.27 1.27)))))))", field("Reference", "R"), field("Value", "R"));
+    let paths: String = (0..2).map(|at| format!("(path \"/{SHEET}/{}\" (reference \"R{}\") (unit 1))", BOTH[at], at + 1)).collect();
+    let symbol = format!("(symbol (lib_id \"t:R\") (at 100 100 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"{SYMBOL}\") {} {} (pin \"1\" (uuid \"eeeeeeee-0000-4000-8000-000000000010\")) (instances (project \"t\" {paths})))", field("Reference", "R1"), field("Value", "1k"));
+    fs::write(directory.join("c.kicad_sch"), format!("(kicad_sch (version 20260101) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{CHILD}\") (paper \"A4\") (lib_symbols {library}) {symbol})")).unwrap();
+    fs::write(directory.join("t.kicad_pro"), "{\"meta\":{\"filename\":\"t.kicad_pro\",\"version\":3}}").unwrap();
+    let mut server = ApiServer::new(Engine::open(&directory.join("t.kicad_pro")).unwrap());
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    let on = |server: &ApiServer, at: usize| {
+        let mut document = schematic(server);
+        document.identifier = Some(ct::document_specifier::Identifier::SheetPath(ct::SheetPath { path: [SHEET, BOTH[at]].map(|id| ct::Kiid { value: id.to_owned() }).to_vec(), ..Default::default() }));
+        document
+    };
+    let reference = |symbol: &st::SchematicSymbolInstance| symbol.reference_field.as_ref().unwrap().text.as_ref().unwrap().text.clone();
+    let document = schematic(&server);
+    let commit = begin(&mut server, "agent:one", document);
+    for at in 0..2 {
+        let document = on(&server, at);
+        let mut symbol: st::SchematicSymbolInstance = read_from(&mut server, "agent:one", document.clone(), SYMBOL);
+        symbol.reference_field.as_mut().unwrap().text.as_mut().unwrap().text = format!("R{}", at + 5);
+        assert_eq!(write_in(&mut server, "agent:one", header(document, None), &symbol), cmd::ItemStatusCode::IscOk);
+    }
+    person_moves(&mut server, SYMBOL);
+    let document = schematic(&server);
+    end(&mut server, "agent:one", document, commit);
+    let after = [0, 1].map(|at| {
+        let document = on(&server, at);
+        reference(&read_from(&mut server, "host", document, SYMBOL))
+    });
+    assert_eq!(after, ["R5", "R6"]);
+}

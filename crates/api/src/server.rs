@@ -260,7 +260,7 @@ impl ApiServer {
         self.note_merged(connection, client);
         self.engine.act_as(&before);
         if let Ok(response) = &result {
-            self.note_read(client, response);
+            self.note_read(connection, client, response);
         }
         result
     }

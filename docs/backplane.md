@@ -365,6 +365,9 @@ its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the sch
 A project whose `.history` ends in an auto-save newer than the last save is opened first and the recovery question is asked over it: a host shows
 no window before the editor answers, so asking first would never end. The fork asks before its API answers, in a window of its own. Until the
 question is answered agents can only read and no backup goes into the history; closing without an answer keeps the question for the next start.
+A save before the answer is written to the project files but not to the history, and the draft stays on offer; the first save then puts its
+backup into a zip file. Unsaved work at a close before the answer goes beside the project as `<name>.recovered.<time>.kicad_*`, and the next
+question names those files.
 
 The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability `embed-editor-requested`):
 
@@ -529,6 +532,11 @@ capability `coedit`:
   all copper. Under a dialog that rewrites the document only reads are served. When the person is done, the change is merged field by field with
   theirs. If both changed the same field since the agent last read it, the person's stays and a bar asks: Keep yours, Take agent's, See both
   (both places outlined on the board). `GetHolds` and `ResolveCollision` do the same for the host; an agent may not answer.
+- A commit of an agent (`crates/api/src/pcb/merge.rs`, `sch/merge.rs`) is merged with what the person did since, before each further write and at
+  its end, also when the person undid something. Pads follow a part that the person moved or turned. A flip, move or rotation of an item that the
+  person holds is refused as busy, and so is the end of a commit that contains one. An end that is refused leaves the commit as it was.
+- An update of an item is refused (`ISC_INVALID_DATA`) if the agent read it so long ago that the version it saw is no longer kept: it has to read
+  the item again. A deletion by an agent is not checked against later changes, as in the fork.
 - Settings and rules (`core/settings_merge.rs`, `backplane/merge.rs`): a project or rules file that changed on disk is merged into unsaved work,
   per setting, net class and rule, when it is noticed and before each save. On a conflict the open value stays, with the notice
   `settings_conflict` or `rules_conflict`. Undo entries are merged too, so an undo by the person keeps what came from the file. An agent's rule
@@ -659,6 +667,10 @@ Saving (`phase0/save_check.py`, `save_edge.py`, `save_project.py`): the 57 board
 saved with the same text as bp.17.3 saves them, apart from random UUIDs; saving again changes nothing, and bp.17.3 saves
 Kelvin's files without a change. Of 26 small files with features the projects don't use, 18 are equal and 8 refused. An
 edit and save adds only the edit, and the project file keeps every key (Kelvin adds a few 10.0 defaults).
+
+Unit tests: the tests of the fork's own features (among them `crates/api/src/tests/coedit*.rs`, `tests/plan.rs` and
+`crates/engine/src/core/save_beside_tests.rs`) return at once when the switch is off and then show as passed without checking
+anything. Run the suites of `kelvin-engine`, `kelvin-api` and `kelvin-app` a second time with `KELVIN_BACKPLANE=1`.
 
 Backplane learns a runtime's features from `manifest.json` in its root folder, not from `api-server --describe`. With
 `{"version": "10.0.8", "capabilities": ["drc-zone-guard"]}` its zone-fill warning is gone.

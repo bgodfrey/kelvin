@@ -12,6 +12,7 @@ const OPENED: &str = "open";
 const DISK_UNDER_AUTOSAVE: &str = "kelvin-disk-under-autosave";
 const SAVE_JOURNAL: &str = "kelvin-save-journal";
 const PENDING_BASELINE: &str = "kelvin-pending-baseline";
+const WAITING_QUESTION: &str = "kelvin-waiting-question";
 const DRAFTED: &str = "draft";
 const ROUTE_CANDIDATE: &str = "route-candidate";
 const AUTOSAVE_BASES: &str = "kelvin-autosave-base";
@@ -253,7 +254,7 @@ impl LocalHistory {
         let unsaved: Vec<&String> = replaced.iter().copied().filter(|path| saved_then.get(*path) != held.get(*path) && !nothing_newer.contains(*path)).collect();
         let UnderAutosave { on_disk: under, opened, .. } = self.under_autosave(&head);
         let written_over_since = |path: &String| !own.contains(path) && on_disk.get(path.as_str()).zip(under.get(path)).is_some_and(|(now, then)| now != then);
-        if unsaved.is_empty() || unsaved.iter().all(|path| written_over_since(path)) {
+        if unsaved.is_empty() || (unsaved.iter().all(|path| written_over_since(path)) && !self.question_waits(&mark, &head)) {
             return None;
         }
         let was_there = |path: &str| opened.is_empty() || opened.contains(path);
@@ -270,6 +271,18 @@ impl LocalHistory {
         let saved = replaced.iter().filter(|path| !path.ends_with(VIEW_STATE_EXTENSION) && !left_alone.contains(**path) && !own.contains(**path)).filter_map(|path| self.modified_seconds(path)).filter(|written| *written <= autosaved).max().or_else(|| self.commit_time(&mark))?;
         let expected = held.keys().map(|path| (path.clone(), on_disk.get(path.as_str()).cloned())).collect();
         Some((RecoveryOffer { head, autosaved: at(autosaved), saved: at(saved), changed_since, left_alone }, expected))
+    }
+
+    pub fn keep_the_question(&self, offer: &RecoveryOffer) {
+        let file = self.history.join(WAITING_QUESTION);
+        if let Err(error) = crate::atomic_file::write(&file, offer.head.as_bytes()) {
+            eprintln!("kelvin: local history: {}: {error}", file.display());
+        }
+    }
+
+    fn question_waits(&self, mark: &str, head: &str) -> bool {
+        let Ok(asked) = std::fs::read_to_string(self.history.join(WAITING_QUESTION)) else { return false };
+        self.git.try_run(&["rev-list", &format!("{mark}..{head}")]).is_some_and(|since| since.lines().any(|commit| commit == asked))
     }
 
     fn lock_offer(&self, offer: &RecoveryOffer, expected: &BTreeMap<String, Option<String>>) -> Result<HistoryLock, String> {

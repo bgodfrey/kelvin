@@ -95,6 +95,9 @@ fn into_local_history(directory: &Path, location: BackupLocation) -> Option<Path
     }
     let config = history_config(location);
     let history = LocalHistory::with_config(directory, config.clone());
+    if history.recovery_offer().is_some() {
+        return None;
+    }
     let asked = Instant::now();
     while !history.mark_the_files_on_disk_as_saved(HISTORY_TITLE) {
         if !history.is_locked() || asked.elapsed() > LOCK_PATIENCE {

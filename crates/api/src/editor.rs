@@ -32,6 +32,7 @@ pub struct PendingCommit {
     pub typed: Vec<BoardItem>,
     pub schematic: Option<SchematicDraft>,
     pub bases: BTreeMap<Kiid, (u64, BoardItem)>,
+    pub followed: u64,
 }
 
 pub struct Versions {
@@ -127,6 +128,12 @@ impl PendingCommit {
     pub fn drop_deleted(&mut self, engine: &Engine) -> Vec<Kiid> {
         let there = |id: Kiid| engine.design().locate(DocId::Board, id).is_some();
         self.calls.retain(|call| call.command != "item.delete" || call.args["ids"].as_array().is_none_or(|ids| ids.iter().filter_map(|id| Kiid::parse(id.as_str()?)).all(there)));
+        let made: BTreeSet<Kiid> = self.typed.iter().map(|item| item.as_ref().uuid()).collect();
+        for item in &mut self.typed {
+            if let BoardItem::Group(group) = item {
+                group.members.retain(|member| there(*member) || made.contains(member));
+            }
+        }
         let gone: Vec<Kiid> = self.bases.keys().copied().filter(|id| !there(*id)).collect();
         gone.into_iter().filter(|id| {
             self.bases.remove(id);
@@ -186,7 +193,16 @@ fn commit_key(connection: u64, client: &str) -> (u64, String) {
     (connection, client.to_owned())
 }
 
+fn named(request: &cmd::EndCommit, id: &Kiid) -> Result<(), ApiResponseStatus> {
+    let requested = request.id.as_ref().map_or("", |id| id.value.as_str());
+    if requested == id.to_string() { Ok(()) } else { Err(bad_request(format!("the id {requested} does not match the commit in progress"))) }
+}
+
 impl Commits {
+    pub fn left_behind(&self, engine: &Engine, connection: u64, client: &str) -> bool {
+        self.is_active(connection, client) && self.commits.get(&commit_key(connection, client)).is_some_and(|(_, pending)| pending.followed != engine.coedit().log().last())
+    }
+
     pub fn is_active(&self, connection: u64, client: &str) -> bool {
         self.active_clients.contains(&commit_key(connection, client))
     }
@@ -232,6 +248,7 @@ impl Commits {
         if engine.drafting() {
             return Err(status(ApiStatusCode::AsBusy, "an edit is in progress; the commit is still open, end it again"));
         }
+        self.commits.get(&commit_key(connection, client)).map_or(Ok(()), |(id, _)| named(request, id))?;
         Ok(true)
     }
 
@@ -327,10 +344,7 @@ impl Commits {
                 self.active_clients.remove(&key);
             }
             cmd::CommitAction::CmaCommit => {
-                let requested = request.id.as_ref().map_or("", |id| id.value.as_str());
-                if requested != id.to_string() {
-                    return Err(bad_request(format!("the id {requested} does not match the commit in progress")));
-                }
+                named(request, id)?;
                 self.push(engine, connection, client, &request.message)?;
             }
             _ => {}

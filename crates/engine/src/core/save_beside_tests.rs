@@ -111,3 +111,20 @@ fn the_recovery_copy_of_a_board_holds_its_routing_plan() {
     assert!(copy.is_some_and(|text| text.contains("unsaved")), "{:?}", files.iter().map(|(relative, ..)| relative).collect::<Vec<_>>());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_draft_with_a_changed_routing_plan_is_loaded_whole() {
+    let Some((mut engine, dir)) = opened("draft-plan") else { return };
+    set_plan(&mut engine, "drafted");
+    let files = crate::vcs::autosave_snapshot(&engine).rendered();
+    let whole: std::collections::BTreeMap<PathBuf, Vec<u8>> = files.into_iter().map(|(_, file, text)| (file, text.into_bytes())).collect();
+    let plan_alone = whole.iter().filter(|(file, _)| file.ends_with("t.kicad_plan")).map(|(file, bytes)| (file.clone(), bytes.clone())).collect();
+    for draft in [whole, plan_alone] {
+        let loaded = Engine::open_draft(&dir.join("t.kicad_pro"), &draft).unwrap();
+        assert_eq!(loaded.design().pcb().plan.notes[0].text, "drafted", "of {} files", draft.len());
+        assert!(loaded.modified().contains(&DocId::Board));
+    }
+    let broken = [(dir.join("t.kicad_plan"), b"{".to_vec())].into();
+    assert!(Engine::open_draft(&dir.join("t.kicad_pro"), &broken).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}

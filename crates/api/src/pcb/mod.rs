@@ -237,10 +237,10 @@ impl PcbHandler {
         if let Some(header) = &request.header {
             Self::validate_item_header_document(engine, Some(header))?;
         }
-        let merged = if self.commits.may_end(engine, connection, client, request)? { self.merge_with_live(engine, connection, client)? } else { Vec::new() };
-        let ended = self.commits.end(engine, connection, client, request)?;
-        self.commits.note_merged(merged);
-        Ok(ended)
+        if self.commits.may_end(engine, connection, client, request)? {
+            self.merge_with_live(engine, connection, client)?;
+        }
+        self.commits.end(engine, connection, client, request)
     }
 
     fn handle_create_items(&mut self, engine: &mut Engine, connection: u64, client: &str, request: &cmd::CreateItems) -> Result<cmd::CreateItemsResponse, ApiResponseStatus> {

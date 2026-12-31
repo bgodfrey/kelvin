@@ -14,7 +14,7 @@ use kelvin_engine::project::backup::AutoBackup;
 use kelvin_engine::project::platform::{LocalTime, local_time};
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
-use kelvin_engine::vcs::{AUTOSAVE_BASELINE as BASELINE, AutosaveBlobs as Stored, HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, SaveJournal, autosave_snapshot as snapshot, autosave_write as write, commit_save_under_draft, project_file_names, relative_to_project as relative_to};
+use kelvin_engine::vcs::{AUTOSAVE_BASELINE as BASELINE, AutosaveBlobs as Stored, HistoryConfig, HistoryFileData, HistoryManager, LocalHistory, RecoveryOffer, SaveJournal, autosave_snapshot as snapshot, autosave_write as write, commit_save_under_draft, keep_autosave_files_newer, keep_beside, project_file_names, relative_to_project as relative_to};
 use crate::shell::feedback::Kind;
 pub use kelvin_engine::vcs::restore_autosave_files as restore;
 
@@ -132,6 +132,7 @@ pub struct Autosave {
     read_at: f64,
     checking: Option<Checking>,
     unanswered: bool,
+    asked: Vec<(PathBuf, PathBuf)>,
     next_title: Option<String>,
     pub(crate) restoring: Option<RecoveryCopy>,
 }
@@ -209,6 +210,16 @@ impl Autosave {
 
     pub(crate) fn unanswered(&self) -> bool {
         self.unanswered
+    }
+
+    fn answered(&mut self, cancelled: bool) {
+        self.unanswered = cancelled;
+        if !cancelled {
+            self.asked.clear();
+            self.due = None;
+            self.done_at_revision = None;
+            self.reported = false;
+        }
     }
 
     pub fn title_next_save(&mut self, title: String) {
@@ -347,9 +358,11 @@ fn project_folder(directory: &Path) -> String {
     directory.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
-fn after_crash(s: &mut State, history: LocalHistory, checked: CheckedOffer, folder: String, then: impl FnOnce(&mut State, bool) + 'static) {
+fn after_crash(s: &mut State, history: LocalHistory, checked: CheckedOffer, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
+    let folder = project_folder(directory);
     let of = if folder.is_empty() { String::new() } else { format!(" of {folder}") };
     let offer = &checked.0;
+    let later = kept_beside(directory, Some(offer.autosaved));
     let autosaved = stamp(Some(offer.autosaved));
     let saved = stamp(Some(offer.saved));
     let changed_since = offer.changed_since.clone();
@@ -371,13 +384,13 @@ fn after_crash(s: &mut State, history: LocalHistory, checked: CheckedOffer, fold
         let what_happened = |changed: &Option<SystemTime>| changed.map_or_else(|| "deleted; restoring brings it back".to_owned(), |changed| format!("changed {}", stamp(Some(changed))));
         let files: Vec<String> = changed_since.iter().map(|(file, changed)| format!("{file}\n      {}", what_happened(changed))).collect();
         Dialog::new("Recover unsaved changes", &format!("An auto-save{of} holds changes that were never saved, but restoring it would also replace project files that changed outside it."), answer)
-            .extra(&format!("Auto-saved   {autosaved}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over the files below and keeps a copy of the current files in the local history.\n\n{}", files.join("\n")))
+            .extra(&format!("Auto-saved   {autosaved}\n\nKeeping the current files changes nothing; the auto-save stays in the local history. Restoring puts the auto-saved copies over the files below and keeps a copy of the current files in the local history.\n\n{}{later}", files.join("\n")))
             .icon(Icon::Warning)
             .buttons(&[(Reply::No, "Keep Current Files"), (Reply::Yes, "Restore Auto-save")], Some(Reply::No))
             .destructive(Reply::Yes)
     } else {
         Dialog::new("Recover unsaved changes", &format!("Kelvin found unsaved changes{of} from your last session that are newer than the saved project files."), answer)
-            .extra(&format!("Auto-saved   {autosaved}\nProject files last saved   {saved}\n\nThis can happen if your previous session ended unexpectedly.\n\nRestore brings back the auto-saved changes. Discard keeps the project files as last saved."))
+            .extra(&format!("Auto-saved   {autosaved}\nProject files last saved   {saved}\n\nThis can happen if your previous session ended unexpectedly.\n\nRestore brings back the auto-saved changes. Discard keeps the project files as last saved.{later}"))
             .icon(Icon::Question)
             .buttons(&[(Reply::Yes, "Restore"), (Reply::No, "Discard")], Some(Reply::Yes))
             .destructive(Reply::No)
@@ -428,8 +441,19 @@ pub fn recovered_file_name(source: &Path, stamp: &str) -> PathBuf {
     recovered
 }
 
-fn file_stamp(path: &Path) -> String {
-    stamp(modified(path)).replace(['-', ':'], "").replace(' ', "_")
+fn kept_beside(directory: &Path, draft: Option<SystemTime>) -> String {
+    let names = std::fs::read_dir(directory).into_iter().flatten().filter_map(Result::ok).map(|entry| entry.path());
+    let mut names: Vec<String> = names
+        .filter(|path| path.extension().is_some_and(|ext| ext == "kicad_sch" || ext == "kicad_pcb") && modified(path) > draft)
+        .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .filter(|name| name.contains(".recovered."))
+        .collect();
+    names.sort();
+    if names.is_empty() { String::new() } else { format!("\n\nUnsaved work of a later session is kept in its own files:\n{}", names.join("\n")) }
+}
+
+fn file_stamp(time: Option<SystemTime>) -> String {
+    stamp(time).replace(['-', ':'], "").replace(' ', "_")
 }
 
 pub fn keep_current(stale: &[(PathBuf, PathBuf)]) {
@@ -446,7 +470,7 @@ pub fn keep_current(stale: &[(PathBuf, PathBuf)]) {
 pub fn keep_both(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
-        let target = recovered_file_name(source, &file_stamp(autosave));
+        let target = recovered_file_name(source, &file_stamp(modified(autosave)));
         if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"))
             && kelvin_engine::vcs::distance_sidecar(source).is_some_and(|file| file.exists())
             && !kelvin_engine::vcs::distance_sidecar(autosave).is_some_and(|file| file.exists()) {
@@ -522,7 +546,8 @@ impl State {
     }
 
     pub fn save_journal_job<'a>(&mut self, files: &[PathBuf], later: impl Iterator<Item = &'a Path>) -> Option<JournalJob> {
-        let config = self.autosave.config();
+        let mut config = self.autosave.config();
+        config.enabled &= !self.autosave.unanswered;
         let engine = self.engine.as_ref()?;
         let later: Vec<&Path> = later.collect();
         let written: Vec<PathBuf> = files.iter().filter(|file| !later.contains(&file.as_path())).cloned().collect();
@@ -549,10 +574,10 @@ impl State {
         } else {
             unsaved_documents(engine)
         };
-        let unanswered = self.autosave.unanswered;
         let commits = config.enabled && !saved.is_empty();
         let agent_title = self.autosave.next_title.take();
-        if saved.is_empty() {
+        if saved.is_empty() || self.autosave.unanswered {
+            keep_autosave_files_newer(&self.autosave.asked, saved);
             self.autosave.writing = previous;
             return;
         }
@@ -564,7 +589,7 @@ impl State {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }
-            let forget: Vec<PathBuf> = saved.iter().filter(|file| !unanswered && sources.contains(file) && !newer.contains(file)).cloned().collect();
+            let forget: Vec<PathBuf> = saved.iter().filter(|file| sources.contains(file) && !newer.contains(file)).cloned().collect();
             if !forget.is_empty() {
                 HistoryManager::new(LocalHistory::with_config(&dir, config.clone())).remove_autosave_files_of(&forget);
             }
@@ -673,7 +698,11 @@ impl State {
         engine.wait_for_first_save_backup();
         let config = self.autosave.config();
         if keep_unsaved {
-            self.run_autosave(&config);
+            if self.autosave.unanswered {
+                self.keep_beside_the_draft();
+            } else {
+                self.run_autosave(&config);
+            }
             return;
         }
         let Some(engine) = self.engine.as_ref() else { return };
@@ -688,6 +717,14 @@ impl State {
         history.close_project(AutoBackup::load().limit_total_size);
         if history.recovery_offer().is_some() {
             history.mark_the_files_on_disk_as_saved(BASELINE);
+        }
+    }
+
+    fn keep_beside_the_draft(&self) {
+        let Some(engine) = self.engine.as_ref().filter(|engine| engine.poisoned().is_none()) else { return };
+        let now = file_stamp(Some(SystemTime::now()));
+        if let Err(error) = keep_beside(snapshot(engine), |file| recovered_file_name(file, &now)) {
+            eprintln!("kelvin: the unsaved work could not be kept: {error}");
         }
     }
 
@@ -711,7 +748,7 @@ impl State {
         self.opening = open::spawn(path, self.look(), waker, self.ui.now);
         self.autosave.unanswered = true;
         self.check_autosave(directory, |s, cancelled| {
-            s.autosave.unanswered = cancelled;
+            s.autosave.answered(cancelled);
             s.start_first_save_backup();
         });
     }
@@ -754,15 +791,20 @@ impl State {
     }
 
     fn after_the_check(&mut self, directory: PathBuf, found: Found, then: Box<dyn FnOnce(&mut State, bool)>) {
-        let folder = project_folder(&directory);
         match found.offer {
-            Some(offer) => after_crash(self, found.history, offer, folder, move |s, cancelled| {
+            Some(offer) => {
+                if self.autosave.unanswered {
+                    found.history.keep_the_question(&offer.0);
+                }
+                let asked = directory.clone();
+                after_crash(self, found.history, offer, &asked, move |s, cancelled| {
                 if cancelled {
                     then(s, true);
                 } else {
                     s.check_autosave_files(&directory, then);
                 }
-            }),
+            })
+            }
             None => self.check_autosave_files(&directory, then),
         }
     }
@@ -774,10 +816,14 @@ impl State {
             then(self, false);
             return;
         }
+        if self.autosave.unanswered {
+            self.autosave.asked = stale.clone();
+        }
         let rows = rows(&stale);
+        let later = kept_beside(directory, stale.iter().filter_map(|(copy, _)| modified(copy)).max());
         let place = project_folder(directory);
         let place = if place.is_empty() { String::new() } else { format!(" in {place}") };
-        let dialog = Dialog::new("Recover auto-saved files", &format!("Kelvin found auto-saved copies{place} that are newer than the saved files."), move |s, answer| {
+        let dialog = Dialog::new("Recover auto-saved files", &format!("Kelvin found auto-saved copies{place} that are newer than the saved files.{later}"), move |s, answer| {
             let stale: Vec<(PathBuf, PathBuf)> = answer.marked.iter().map(|&index| stale[index].clone()).collect();
             let failures = match answer.reply {
                 Reply::Yes => restore(&stale),
@@ -814,8 +860,8 @@ pub mod scenes {
         let Some(directory) = s.engine.as_ref().map(|engine| &engine.design().dir) else { return };
         let at = |seconds: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
         let offer = RecoveryOffer { head: String::new(), autosaved: at(1_796_400_000), saved: at(1_796_398_200), changed_since, left_alone: Vec::new() };
-        let folder = project_folder(&directory);
-        after_crash(s, LocalHistory::with_config(&directory, HistoryConfig::load()), (offer, Default::default()), folder, |_, _| {});
+        let directory = directory.clone();
+        after_crash(s, LocalHistory::with_config(&directory, HistoryConfig::load()), (offer, Default::default()), &directory, |_, _| {});
     }
 
     pub fn unsaved_after_crash(s: &mut State) {

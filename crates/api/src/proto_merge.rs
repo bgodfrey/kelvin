@@ -291,7 +291,12 @@ impl Merge {
                     self.note(false, path.to_owned());
                     merged.push(theirs.clone());
                 }
-                Some(old) if !same_item(old, theirs) => self.note(true, path.to_owned()),
+                Some(old) if !same_item(old, theirs) => {
+                    self.note(true, path.to_owned());
+                    if self.agent_wins {
+                        merged.push(theirs.clone());
+                    }
+                }
                 Some(_) => {}
             }
         }

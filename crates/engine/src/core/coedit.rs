@@ -18,6 +18,7 @@ use super::{Applied, Engine};
 const LOG_CAPACITY: usize = 4096;
 const NOTICE_CAPACITY: usize = 256;
 const PAST_CAPACITY: usize = 64;
+const READ_CAPACITY: usize = 1 << 17;
 
 impl Applied {
     pub fn join(&mut self, next: Applied) {
@@ -159,14 +160,17 @@ impl Log {
         self.changes.iter().rev().take_while(|change| change.seq > since).find(of_person).map(|change| change.at)
     }
 
-    pub fn note_read(&mut self, actor: &str, items: impl IntoIterator<Item = Kiid>) {
-        let last = self.last;
-        self.reads.entry(actor.to_owned()).or_default().items.extend(items.into_iter().map(|id| (id, last)));
+    pub fn note_read(&mut self, actor: &str, items: impl IntoIterator<Item = (Kiid, u64)>) {
+        let first = self.changes.front().map_or(0, |first| first.seq);
+        let known = &mut self.reads.entry(actor.to_owned()).or_default().items;
+        known.extend(items);
+        if known.len() > READ_CAPACITY {
+            known.retain(|_, read| *read >= first);
+        }
     }
 
-    pub fn note_read_document(&mut self, actor: &str, doc: &'static str) {
-        let last = self.last;
-        self.reads.entry(actor.to_owned()).or_default().documents.insert(doc, last);
+    pub fn note_read_document(&mut self, actor: &str, doc: &'static str, read: u64) {
+        self.reads.entry(actor.to_owned()).or_default().documents.insert(doc, read);
     }
 
     pub fn set_activity(&mut self, actor: String, activity: Activity) {

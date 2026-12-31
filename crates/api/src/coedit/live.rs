@@ -92,7 +92,7 @@ impl ApiServer {
         self.packed_or(doc, header, id, None)
     }
 
-    pub(super) fn stale(&self, client: &str, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, live: &Live) -> Option<(Any, u64)> {
+    pub(super) fn stale(&self, client: &str, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, live: &Live) -> Option<(Option<Any>, u64)> {
         let actor = actor_for_client(client);
         if actor.is_empty() {
             return None;
@@ -103,8 +103,8 @@ impl ApiServer {
             let since = log.last_read(actor, doc.name(), &ids);
             (since, log.person_changed_after(&ids, since)?)
         };
-        let held = ids.iter().find_map(|id| self.engine.copy_at(*id, since))?;
-        Some((self.packed_or(doc, header, id, Some(held))?.packed, at))
+        let held = ids.iter().find_map(|id| self.engine.copy_at(*id, since));
+        Some((held.and_then(|held| self.packed_or(doc, header, id, Some(held))).map(|base| base.packed), at))
     }
 
     fn packed_or(&self, doc: Doc, header: Option<&ct::ItemHeader>, id: Kiid, instead: Option<&Held>) -> Option<Live> {

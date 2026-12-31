@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleFlipItems) and FromProtoEnum of
 // common/api/api_enums.cpp (BoardFlipDirection).
 
+use kelvin_engine::backplane::compatible;
 use kelvin_engine::core::pcb_item::{self, BoardItem};
 use kelvin_engine::core::pcb_transform::{flip_footprint_child, flip_item, normalize_item, refusal, FlipContext};
 use kelvin_engine::core::{DocId, Engine, Item};
@@ -98,7 +99,9 @@ impl PcbHandler {
                 }
                 let design = engine.design();
                 let slot = design.locate(DocId::Board, uuid).expect("a resolved top-level item has a slot");
-                let Item::Board(mut flipped) = design.get(DocId::Board, slot) else { unreachable!("a board slot holds a board item") };
+                let Item::Board(live) = design.get(DocId::Board, slot) else { unreachable!("a board slot holds a board item") };
+                let staged = if compatible() { self.commits.current(connection, client).staged(uuid) } else { None };
+                let mut flipped = staged.unwrap_or(live);
                 if let Some(reason) = refusal(&flipped, None) {
                     return Err(unported(&reason));
                 }

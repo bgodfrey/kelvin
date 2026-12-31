@@ -9,6 +9,7 @@ use kelvin_engine::core::design::Design;
 use kelvin_engine::core::sch_typed::{SchEdit, SchematicDraft};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::SchItem;
+use prost_types::Any;
 
 use super::backplane::Sheets;
 use super::{SchHandler, edit};
@@ -23,8 +24,12 @@ fn on(design: &Design, screen: usize, id: Kiid) -> Option<&SchItem> {
 }
 
 impl SchHandler {
-    pub(super) fn merge_with_live(&mut self, engine: &Engine, connection: u64, client: &str) -> Result<Vec<MergedItem>, ApiResponseStatus> {
-        let Some(draft) = self.commits.draft(connection, client) else { return Ok(Vec::new()) };
+    pub(crate) fn follow_the_person(&mut self, engine: &Engine, connection: u64, client: &str) {
+        let _ = self.merge_with_live(engine, connection, client, true);
+    }
+
+    pub(super) fn merge_with_live(&mut self, engine: &Engine, connection: u64, client: &str, renew: bool) -> Result<(), ApiResponseStatus> {
+        let Some(draft) = self.commits.draft(connection, client) else { return Ok(()) };
         let live = |screen: usize, id: Kiid| on(engine.design(), screen, id);
         let mut added = BTreeSet::new();
         let moved = draft.edits().iter().any(|edit| match edit {
@@ -35,8 +40,8 @@ impl SchHandler {
             SchEdit::Replace { screen, item, .. } => !added.contains(&item.uuid()) && live(*screen, item.uuid()) != draft.base(item.uuid()),
             SchEdit::Remove { screen, id } => !added.contains(id) && live(*screen, *id).is_none(),
         });
-        if !moved {
-            return Ok(Vec::new());
+        if !moved && !renew {
+            return Ok(());
         }
         let names = top_names(engine);
         let (sheets, drafted) = (Sheets::of(engine.design(), names.clone()), Sheets::of(draft.design(), names.clone()));
@@ -66,30 +71,41 @@ impl SchHandler {
                 continue;
             };
             let Some(staged) = on(draft.design(), screen, id) else { continue };
-            let mut versions = None;
+            let mut versions = Vec::new();
             for (sheet, _) in engine.design().schematic().hierarchy.iter().enumerate().filter(|(_, entry)| entry.screen == screen) {
                 let (Some(old), Some(agent)) = (sheets.pack(base, sheet)?, drafted.pack(staged, sheet)?) else { continue };
-                if versions.is_none() || old != agent {
-                    versions = Some((sheet, old.clone(), agent.clone()));
-                }
-                if old != agent {
-                    break;
-                }
+                versions.push((sheet, old, agent));
             }
-            let Some((sheet, old, agent)) = versions else { continue };
-            let Some(mine) = sheets.pack(now, sheet)? else { continue };
+            if versions.iter().any(|(_, old, agent)| old != agent) {
+                versions.retain(|(_, old, agent)| old != agent);
+            } else {
+                versions.truncate(1);
+            }
             let agent_wins = engine.coedit().log().person_changed_after(&[id], draft.since()).is_none();
-            let Some(mut result) = three_way(&old, &mine, &agent, agent_wins) else { continue };
-            let (status, _) = edit::create_or_update(&mut fresh, names.clone(), false, sheet, &[result.item])?.remove(0);
-            if status.code() != cmd::ItemStatusCode::IscOk {
-                return Err(bad_request(status.error_message));
+            let mut told: Option<Versions> = None;
+            for (sheet, old, agent) in versions {
+                let Some(mine) = sheets.pack(now, sheet)? else { continue };
+                let Some(mut result) = three_way(&old, &mine, &agent, agent_wins) else { continue };
+                let (status, _) = edit::create_or_update(&mut fresh, names.clone(), false, sheet, &[result.item])?.remove(0);
+                if status.code() != cmd::ItemStatusCode::IscOk {
+                    return Err(bad_request(status.error_message));
+                }
+                if agent_wins {
+                    result.from_agent.append(&mut result.kept_from_person);
+                }
+                let told = told.get_or_insert_with(|| Versions { base: Any::default(), agent: Any::default(), from_agent: Vec::new(), kept_from_person: Vec::new() });
+                if told.kept_from_person.is_empty() {
+                    (told.base, told.agent) = (old, agent);
+                }
+                told.from_agent.extend(result.from_agent.into_iter().filter(|field| !told.from_agent.contains(field)).collect::<Vec<_>>());
+                told.kept_from_person.extend(result.kept_from_person.into_iter().filter(|field| !told.kept_from_person.contains(field)).collect::<Vec<_>>());
             }
-            if agent_wins {
-                result.from_agent.append(&mut result.kept_from_person);
-            }
-            merged.push(MergedItem { id, versions: Some(Versions { base: old, agent, from_agent: result.from_agent, kept_from_person: result.kept_from_person }) });
+            merged.extend(told.map(|versions| MergedItem { id, versions: Some(versions) }));
         }
-        self.commits.current(connection, client).schematic = Some(fresh);
-        Ok(merged)
+        let pending = self.commits.current(connection, client);
+        pending.schematic = Some(fresh);
+        pending.followed = engine.coedit().log().last();
+        self.commits.note_merged(merged);
+        Ok(())
     }
 }

@@ -233,8 +233,14 @@ impl BoardPlan {
         if board_file.as_os_str().is_empty() || !path.is_file() {
             return BoardPlan::default();
         }
-        let read = std::fs::read(&path).map_err(|_| format!("cannot read {}", path.display()));
-        let parsed = read.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).map_err(|error| error.to_string())).and_then(|value| BoardPlan::from_json(&value));
+        match std::fs::read(&path) {
+            Ok(bytes) => BoardPlan::from_bytes(&bytes),
+            Err(_) => BoardPlan { load_error: format!("cannot read {}", path.display()), ..BoardPlan::default() },
+        }
+    }
+
+    pub(crate) fn from_bytes(bytes: &[u8]) -> BoardPlan {
+        let parsed = serde_json::from_slice::<Value>(bytes).map_err(|error| error.to_string()).and_then(|value| BoardPlan::from_json(&value));
         parsed.unwrap_or_else(|load_error| BoardPlan { load_error, ..BoardPlan::default() })
     }
 

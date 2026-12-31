@@ -208,6 +208,40 @@ pub fn autosave_write(mut snapshot: Snapshot, config: &HistoryConfig, baseline: 
     written && noted
 }
 
+pub fn keep_beside(snapshot: Snapshot, beside: impl Fn(&Path) -> PathBuf) -> Result<Vec<PathBuf>, String> {
+    let is_board = |file: &Path| file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb"));
+    let mut targets: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    for (_, board, _) in snapshot.files.iter().filter(|(_, file, _)| is_board(file)) {
+        let target = beside(board);
+        targets.extend(super::distance_sidecar(board).zip(super::distance_sidecar(&target)));
+        targets.insert(crate::pcb::plan::BoardPlan::path_for(board), crate::pcb::plan::BoardPlan::path_for(&target));
+        targets.insert(board.clone(), target);
+    }
+    let mut kept = Vec::new();
+    for (_, file, text) in snapshot.rendered() {
+        let target = targets.remove(&file).unwrap_or_else(|| beside(&file));
+        let written = target.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::atomic_file::write(&target, text.as_bytes()));
+        written.map_err(|error| format!("{}: {error}", target.display()))?;
+        kept.push(target);
+    }
+    Ok(kept)
+}
+
+pub fn keep_autosave_files_newer(asked: &[(PathBuf, PathBuf)], saved: &[PathBuf]) {
+    let raise = |copy: &Path, source: &Path| {
+        let written = std::fs::metadata(source).and_then(|meta| meta.modified())?;
+        std::fs::File::options().write(true).open(copy)?.set_modified(written + std::time::Duration::from_micros(1))
+    };
+    for (copy, source) in asked.iter().filter(|(_, source)| saved.contains(source)) {
+        let sidecars = super::distance_sidecar(copy).zip(super::distance_sidecar(source)).filter(|(copy, source)| copy.exists() && source.exists());
+        for (copy, source) in std::iter::once((copy.clone(), source.clone())).chain(sidecars) {
+            if let Err(error) = raise(&copy, &source) {
+                eprintln!("Could not mark '{}' newer than the saved file. {error}", copy.display());
+            }
+        }
+    }
+}
+
 fn restore_board(copy: &Path, board: &Path, stale: &[(PathBuf, PathBuf)]) -> Result<bool, String> {
     use crate::core::distances;
     let Some(file) = distances::sidecar(board) else { return Ok(false) };

@@ -50,10 +50,12 @@ impl Engine {
         let docs = screens.chain(design.board.iter().map(|_| DocId::Board));
         let dirty: Vec<_> = docs.filter(|doc| draft.contains_key(design.file(*doc))).collect();
         let sidecar = super::distances::path(design).is_some_and(|file| draft.contains_key(&file));
-        if draft.is_empty() || dirty.len() + usize::from(sidecar) != draft.len() || !engine.load_errors().is_empty() {
-            return Err(format!("Cannot load the full draft. The recovery copy is unchanged. {}", engine.load_errors().join(" ")));
+        let plan = design.plan_file().is_some_and(|file| draft.contains_key(&file));
+        let unread = design.board.iter().filter(|_| plan).map(|(_, board)| board.plan.load_error.clone()).find(|error| !error.is_empty());
+        if draft.is_empty() || dirty.len() + usize::from(sidecar) + usize::from(plan) != draft.len() || !engine.load_errors().is_empty() || unread.is_some() {
+            return Err(format!("Cannot load the full draft. The recovery copy is unchanged. {}", engine.load_errors().into_iter().chain(unread).collect::<Vec<_>>().join(" ")));
         }
-        if sidecar { engine.mark_unsaved(DocId::Board); }
+        if sidecar || plan { engine.mark_unsaved(DocId::Board); }
         for doc in dirty {
             engine.mark_unsaved(doc);
         }
@@ -82,8 +84,14 @@ impl Engine {
             sch::eeschema_helpers::load_schematic_with(file, |files, name| sch::hierarchy::load_sheets(files, name, false, draft)).map(|loaded| loaded.schematic)
         };
         let board_from = |file: PathBuf, prefetched| {
-            let Some(bytes) = draft.get(&file) else { return load_board(file, prefetched) };
-            load_board(file.clone(), Some((file, bytes.clone())))
+            let plan = draft.get(&crate::pcb::plan::BoardPlan::path_for(&file)).filter(|_| crate::backplane::compatible());
+            let prefetched = draft.get(&file).map(|bytes| (file.clone(), bytes.clone())).or(prefetched);
+            load_board(file, prefetched).map(|(file, mut board)| {
+                if let Some(plan) = plan {
+                    board.plan = std::sync::Arc::new(crate::pcb::plan::BoardPlan::from_bytes(plan));
+                }
+                (file, board)
+            })
         };
         let project_file = path.with_extension("kicad_pro");
         let (project, schematic, board) = if project_file.is_file() {

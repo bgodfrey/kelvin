@@ -13,17 +13,20 @@ use prost_types::Any;
 use serde_json::{Value, json};
 
 use super::live::{Doc, Live};
-use crate::editor::Versions;
+use crate::editor::{Versions, reject_if_multiple_editors};
 use crate::kiapi::backplane::coedit as co;
+use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponseStatus, ApiStatusCode};
 use crate::sch::backplane::open_document;
-use crate::proto_merge::{item_id, position, three_way};
+use crate::proto_merge::{Merged, item_id, position, three_way};
 use crate::server::{ApiResult, ApiServer, bad_request, run, status};
 use crate::utils::{pack_any, unpack_any};
 
 const WAITS: &str = "the person is editing this item; your update is applied when they finish, rebased onto their edit";
+const UNSEEN: &str = "the person changed this item after you last read it, and the version that you read is no longer kept; read the item again and send the update again";
+const TURNS: &str = "the person is editing an item that you flip, move or rotate; send it again when they finish";
 const UNDER_A_DIALOG: [&str; 7] = [
     "kiapi.common.commands.CreateItems",
     "kiapi.common.commands.UpdateItems",
@@ -47,6 +50,10 @@ pub struct Holds {
 impl Holds {
     fn holds(&self, id: Kiid, live: &Live) -> bool {
         self.exclusive || self.items.contains(&id) || live.parent.is_some_and(|parent| self.items.contains(&parent)) || (self.all_copper && live.copper)
+    }
+
+    fn keeps(&self, id: Kiid, live: &Live) -> bool {
+        self.holds(id, live) || (self.defer_deletes && live.replaced)
     }
 
     fn refusal(&self) -> Option<ApiResponseStatus> {
@@ -111,6 +118,7 @@ pub struct Desk {
     editor: Option<[Holds; 2]>,
     waiting: Vec<Waiting>,
     staged: BTreeMap<(u64, String), Vec<Waiting>>,
+    turned: BTreeMap<(u64, String), BTreeSet<Kiid>>,
     collisions: VecDeque<Collision>,
     both: Option<Beside>,
     unseen: bool,
@@ -119,6 +127,7 @@ pub struct Desk {
 impl Desk {
     pub fn connection_closed(&mut self, connection: u64) {
         self.staged.retain(|key, _| key.0 != connection);
+        self.turned.retain(|key, _| key.0 != connection);
     }
 }
 
@@ -157,6 +166,7 @@ impl Collision {
 }
 
 fn post(engine: &Engine, kind: &'static str, actor: &str, doc: Doc, details: Value) {
+    let actor = if actor.is_empty() { actor_for_client(actor) } else { actor };
     engine.coedit().log().post(Notice { kind, actor: actor.to_owned(), doc: doc.name(), details });
 }
 
@@ -197,8 +207,60 @@ impl ApiServer {
             "kiapi.common.commands.UpdateItems" => self.update_items(connection, request),
             "kiapi.common.commands.DeleteItems" => self.delete_items(connection, request),
             "kiapi.common.commands.EndCommit" => self.end_commit(connection, request),
+            "kiapi.board.commands.FlipItems" => self.turn_items::<bc::FlipItems>(connection, request, |asked| (asked.header, asked.items)),
+            "kiapi.board.commands.KelvinMoveItems" => self.turn_items::<bc::KelvinMoveItems>(connection, request, |asked| (asked.header, asked.items)),
+            "kiapi.board.commands.KelvinRotateItems" => self.turn_items::<bc::KelvinRotateItems>(connection, request, |asked| (asked.header, asked.items)),
+            "kiapi.common.commands.CreateItems" | "kiapi.schematic.commands.PlaceSymbolFromLibrary" => {
+                self.follow_the_person(connection, request.header.as_ref().map_or("", |header| header.client_name.as_str()))?;
+                self.dispatch(connection, request)
+            }
             _ => self.dispatch(connection, request),
         }
+    }
+
+    fn follow_the_person(&mut self, connection: u64, client: &str) -> Result<(), ApiResponseStatus> {
+        let of_board = self.pcb.as_ref().is_some_and(|pcb| pcb.commits.left_behind(&self.engine, connection, client));
+        let of_schematic = self.sch.as_ref().is_some_and(|sch| sch.commits.left_behind(&self.engine, connection, client));
+        if !of_board && !of_schematic {
+            return Ok(());
+        }
+        if self.engine.drafting() {
+            return Err(status(ApiStatusCode::AsBusy, "an edit is in progress; your commit is still open, send this again"));
+        }
+        if let Some(pcb) = self.pcb.as_mut().filter(|_| of_board) {
+            pcb.follow_the_person(&self.engine, connection, client);
+        }
+        if let Some(sch) = self.sch.as_mut().filter(|_| of_schematic) {
+            sch.follow_the_person(&self.engine, connection, client);
+        }
+        self.note_merged(connection, client);
+        Ok(())
+    }
+
+    fn turn_items<M: prost::Name + Default>(&mut self, connection: u64, request: &ApiRequest, asked: impl FnOnce(M) -> (Option<ct::ItemHeader>, Vec<ct::Kiid>)) -> ApiResult {
+        let Some((header, ids)) = request.message.as_ref().and_then(unpack_any::<M>).map(asked) else { return self.dispatch(connection, request) };
+        let holds = self.holds(Doc::Pcb);
+        if let Some(refusal) = holds.refusal() {
+            return Err(refusal);
+        }
+        let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
+        self.follow_the_person(connection, &client)?;
+        let ids: Vec<Kiid> = ids.iter().filter_map(|id| Kiid::parse(&id.value)).collect();
+        let lives: Vec<(Kiid, Live)> = ids.into_iter().filter_map(|id| Some((id, self.live(Doc::Pcb, header.as_ref(), id)?))).collect();
+        let staging = self.in_commit(Doc::Pcb, connection, &client);
+        if !staging && lives.iter().any(|(id, live)| holds.keeps(*id, live)) {
+            return Err(status(ApiStatusCode::AsBusy, TURNS));
+        }
+        let answer = self.dispatch(connection, request)?;
+        if staging {
+            self.desk.turned.entry((connection, client)).or_default().extend(lives.into_iter().map(|(id, live)| live.parent.unwrap_or(id)));
+        }
+        Ok(answer)
+    }
+
+    fn merged(&self, doc: Doc, versions: [&Any; 3], agent_wins: bool) -> Option<Merged> {
+        let part = self.pcb.as_ref().filter(|_| doc == Doc::Pcb).and_then(|pcb| pcb.merged_part(&self.engine, versions, agent_wins));
+        part.or_else(|| three_way(versions[0], versions[1], versions[2], agent_wins))
     }
 
     fn defer(&mut self, op: Waiting) {
@@ -223,7 +285,8 @@ impl ApiServer {
         }
         let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
         let staging = self.in_commit(doc, connection, &client);
-        let (mut now, mut later) = (Vec::new(), Vec::new());
+        self.follow_the_person(connection, &client)?;
+        let (mut now, mut later, mut unseen) = (Vec::new(), Vec::new(), Vec::new());
         for item in asked.items {
             let live = item_id(&item).and_then(|id| Some((id, self.live(doc, asked.header.as_ref(), id)?)));
             let Some((id, live)) = live else {
@@ -231,8 +294,16 @@ impl ApiServer {
                 continue;
             };
             let stale = self.stale(&client, doc, asked.header.as_ref(), id, &live);
+            let stale = match stale {
+                Some((None, _)) => {
+                    unseen.push(item);
+                    continue;
+                }
+                Some((Some(base), at)) => Some((base, at)),
+                None => None,
+            };
             let op = |base: Any, agent: Any| Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, parent: live.parent, update: Some((base, agent)) };
-            if holds.holds(id, &live) || (holds.defer_deletes && live.replaced) {
+            if holds.keeps(id, &live) {
                 later.push(op(stale.map_or_else(|| live.packed.clone(), |(base, _)| base), item));
                 continue;
             }
@@ -249,9 +320,13 @@ impl ApiServer {
             now.push(item);
         }
         let mut response = cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items: Vec::new() };
-        if !now.is_empty() || later.is_empty() {
+        if !now.is_empty() || (later.is_empty() && unseen.is_empty()) {
             let message = cmd::UpdateItems { header: asked.header, items: now };
             response = answer(self.dispatch(connection, &ApiRequest { header: request.header.clone(), message: Some(pack_any(&message)) }))?;
+        }
+        for item in unseen {
+            let refused = cmd::ItemStatus { code: cmd::ItemStatusCode::IscInvalidData as i32, error_message: UNSEEN.to_owned() };
+            response.updated_items.push(cmd::ItemUpdateResult { status: Some(refused), item: Some(item) });
         }
         for op in later {
             let waits = cmd::ItemStatus { code: cmd::ItemStatusCode::IscDeferred as i32, error_message: WAITS.to_owned() };
@@ -271,6 +346,7 @@ impl ApiServer {
         }
         let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
         let staging = self.in_commit(doc, connection, &client);
+        self.follow_the_person(connection, &client)?;
         let (mut now, mut later) = (Vec::new(), BTreeMap::new());
         for wanted in asked.item_ids {
             let live = Kiid::parse(&wanted.value).and_then(|id| Some((id, self.live(doc, asked.header.as_ref(), id)?)));
@@ -300,15 +376,38 @@ impl ApiServer {
 
     fn end_commit(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
         let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
-        for doc in [Doc::Pcb, Doc::Sch] {
-            if self.in_commit(doc, connection, &client)
-                && let Some(refusal) = self.holds(doc).refusal()
-            {
-                return Err(refusal);
-            }
+        let asked = request.message.as_ref().and_then(unpack_any::<cmd::EndCommit>).unwrap_or_default();
+        let document = asked.header.as_ref().map(|header| header.document.as_ref());
+        let refused = match document {
+            Some(document) => super::validate(&self.engine, document).is_err(),
+            None => reject_if_multiple_editors(&self.engine, "EndCommit").is_some(),
+        };
+        let named = document.and_then(Doc::of);
+        let doc = [Doc::Pcb, Doc::Sch].into_iter().find(|doc| named.is_none_or(|named| named == *doc) && self.in_commit(*doc, connection, &client));
+        let Some(doc) = doc.filter(|_| !refused) else { return self.dispatch(connection, request) };
+        let holds = self.holds(doc);
+        if let Some(refusal) = holds.refusal() {
+            return Err(refusal);
         }
-        let staged = self.desk.staged.remove(&(connection, client.clone())).unwrap_or_default();
-        let commits = request.message.as_ref().and_then(unpack_any::<cmd::EndCommit>).is_some_and(|asked| asked.action() == cmd::CommitAction::CmaCommit);
+        match doc {
+            Doc::Pcb => self.pcb.as_ref().map(|pcb| pcb.commits.may_end(&self.engine, connection, &client, &asked)),
+            Doc::Sch => self.sch.as_ref().map(|sch| sch.commits.may_end(&self.engine, connection, &client, &asked)),
+        }
+        .transpose()?;
+        let key = (connection, client.clone());
+        let commits = asked.action() == cmd::CommitAction::CmaCommit;
+        if doc == Doc::Pcb {
+            let header = asked.header.as_ref();
+            let turned = self.desk.turned.get(&key).into_iter().flatten();
+            if commits && turned.filter_map(|id| Some((*id, self.live(doc, header, *id)?))).any(|(id, live)| holds.keeps(id, &live)) {
+                return Err(status(ApiStatusCode::AsBusy, format!("{TURNS}; your commit is still open")));
+            }
+            self.desk.turned.remove(&key);
+        }
+        let (staged, others): (Vec<Waiting>, Vec<Waiting>) = self.desk.staged.remove(&key).unwrap_or_default().into_iter().partition(|op| op.doc == doc);
+        if !others.is_empty() {
+            self.desk.staged.insert(key, others);
+        }
         let mut held: BTreeMap<Kiid, Doc> = BTreeMap::new();
         for op in staged.iter().filter(|_| commits) {
             if self.live(op.doc, op.header.as_ref(), op.id).is_some_and(|live| op.waits(&self.holds(op.doc), &live)) {
@@ -345,7 +444,7 @@ impl ApiServer {
     }
 
     fn rebase_stale(&mut self, mut stale: Collision, live: &Any) -> Any {
-        let Some(merged) = three_way(&stale.base, live, &stale.agent, false) else { return stale.agent };
+        let Some(merged) = self.merged(stale.doc, [&stale.base, live, &stale.agent], false) else { return stale.agent };
         stale.fields = merged.kept_from_person;
         self.tell(stale, &merged.from_agent, "the person changed it after you last read it");
         merged.item
@@ -428,7 +527,7 @@ impl ApiServer {
                 continue;
             };
             let Some(live) = self.live(doc, op.header.as_ref(), op.id) else { continue };
-            let Some(merged) = three_way(&base, &live.packed, &agent, false) else {
+            let Some(merged) = self.merged(doc, [&base, &live.packed, &agent], false) else {
                 items.push(agent);
                 report.push(json!({ "op": "update", "item": id, "outcome": "applied" }));
                 continue;
@@ -512,7 +611,7 @@ impl ApiServer {
                 self.desk.collisions.remove(at);
                 return Err(bad_request(gone));
             };
-            let merged = three_way(&collision.base, &live.packed, &collision.agent, true).map_or_else(|| collision.agent.clone(), |merged| merged.item);
+            let merged = self.merged(collision.doc, [&collision.base, &live.packed, &collision.agent], true).map_or_else(|| collision.agent.clone(), |merged| merged.item);
             let label = format!("Agent's change to {} (you chose it)", collision.what);
             let (connection, client, header) = (collision.connection, collision.client.clone(), collision.header.clone());
             let failed = self.commit_for(connection, &client, "#resolved", &label, header, vec![merged], Vec::new());

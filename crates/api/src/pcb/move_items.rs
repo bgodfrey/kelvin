@@ -1,3 +1,4 @@
+use kelvin_engine::backplane::compatible;
 use kelvin_engine::core::pcb_item::{self, BoardItem};
 use kelvin_engine::core::pcb_transform::{normalize_item, refusal, rotate_item, set_footprint_orientation};
 use kelvin_engine::core::typed_items::REPLACE_TYPED;
@@ -87,9 +88,10 @@ impl PcbHandler {
                     ItemRef::Footprint(_) | ItemRef::Track(_) | ItemRef::Drawing(_, None) | ItemRef::Zone(_, None) | ItemRef::Point(_, None) => {}
                     _ => return Err(unported("a board, a group, a generator or an item inside a footprint on its own")),
                 }
-                let staged = self.commits.current(connection, client).footprints.get(&uuid).cloned();
+                let pending = self.commits.current(connection, client);
+                let staged = if compatible() { pending.staged(uuid) } else { pending.footprints.get(&uuid).cloned().map(BoardItem::Footprint) };
                 let mut changed = match staged {
-                    Some(footprint) => BoardItem::Footprint(footprint),
+                    Some(item) => item,
                     None => {
                         let design = engine.design();
                         let slot = design.locate(DocId::Board, uuid).expect("a resolved top-level item has a slot");
