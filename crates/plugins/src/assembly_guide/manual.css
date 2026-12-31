@@ -1,0 +1,41 @@
+body{margin:auto;max-width:840px;padding:4vw;color:#19262b;font:17px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+section{padding:32px 0;border-top:1px solid #adc0c5}
+section:first-child{border:none}
+small,th,h3{color:#186057;font-weight:600}
+h1,h2{line-height:1.15;margin:.5em 0}
+h3{font-size:1em;margin:1.6em 0 .4em}
+p{white-space:pre-line;max-width:70ch;margin:.6em 0}
+aside{color:#4d6067;font-size:.85em}
+figure{margin:1em 0;background:#f7f8fa}
+img{width:100%;display:block}
+figcaption{position:relative;min-height:2em;display:flex;justify-content:space-around;font-size:.9em;font-weight:600}
+figcaption span{position:absolute;transform:translateX(-50%)}
+figcaption:has(span:nth-child(4)) span{position:static;transform:none}
+.pair{display:grid;grid-template-columns:1fr auto 24% auto 1fr;align-items:center;margin:.4em 0;font-size:.9em}
+.pair b{font-weight:500}
+.pair b:last-child{text-align:right}
+.pair strong{padding:0 .55em}
+.pair i{border:1px solid #546167;height:5px;border-radius:4px;print-color-adjust:exact}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;margin:16px 0}
+@media (min-width:721px){th{white-space:nowrap}}
+td,th{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid #dae1e2}
+tr,figure,.pair{break-inside:avoid}
+@media screen and (max-width:720px){
+  body{font-size:16px}
+  table,tbody,tr{display:block}
+  thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+  tr{border-top:1px solid #adc0c5;padding:8px 0}
+  td{display:grid;grid-template-columns:34% 1fr;gap:8px;padding:2px 0;border:0}
+  td:before{content:attr(data-label);color:#186057}
+  td:empty{display:none}
+  .pair{grid-template-columns:1fr auto 15% auto 1fr;font-size:14px}
+}
+@media print{
+  body{padding:0;font-size:11pt}
+  section{break-inside:avoid;padding:5mm 0}
+  section:nth-child(-n+2){break-after:page}
+  figure,img{max-height:95mm;object-fit:contain}
+  table{font-size:9pt}
+}
+@page{margin:15mm}
+.view{position:relative}.view svg{position:absolute;inset:0;width:100%;height:100%}

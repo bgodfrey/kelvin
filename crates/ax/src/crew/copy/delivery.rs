@@ -153,6 +153,7 @@ fn publish(stage: &Path, folder: &Path, intent: &SaveIntent) -> io::Result<()> {
 fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveIntent) -> Result<PathBuf, String> {
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(journal)?, lead)?;
+    if crate::assembly::is_file(&file) { product::reviewed(&file, &task)?; }
     let design = task.join("design");
     let base = basis(&task)?;
     let source = fs::canonicalize(&design).map_err(|error| words("find", &design, error))?;
@@ -175,7 +176,7 @@ fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveI
     fs::create_dir(&stage).map_err(|error| words("make", &stage, error))?;
     let receipt = journal.dir().join("project.json");
     let staged = (|| {
-        let entry = base.entry.with_extension("kicad_pro");
+        let entry = if crate::assembly::is_file(&base.entry) { base.entry.clone() } else { base.entry.with_extension("kicad_pro") };
         if let Some(saved) = &mut record {
             saved.pending = Some(id.clone());
             saved.path = to.join(name).join(&entry);

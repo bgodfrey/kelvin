@@ -20,8 +20,8 @@ const EDITS_THE_OPEN_DESIGN: Hints = Hints { read_only: false, destructive: fals
 
 const OPEN: &str = "Design summary (mm). Optional.";
 
-const DO_HEAD: &str = "Reads, edits, designs, routes, checks and delivers KiCad projects in one call; use it, not pcbnew scripts or .kicad_pcb text (no DRC, ERC or parity). Run JS (code), board lines (dsl) or a plan. ";
-const DO_PATH: &str = "path opens a project or file; create:true makes one. save:true runs the checked save; deliver:{folder} writes the fab package there. setup: settings patch. Check Gerbers and drills: return kelvin.fab.check({folder:\"fab\"}). ";
+const DO_HEAD: &str = "Design, route and check projects or assemblies with JS (code), board lines (dsl) or a plan. Avoid direct file edits. ";
+const DO_PATH: &str = "path opens files; create:true creates a project. save:true checks and saves. deliver:{folder} writes fab files. setup: settings patch. Check fab files: return kelvin.fab.check({folder:\"fab\"}). ";
 const DO_ATTACHED: &str = "The app holds the design. The user reviews proposals or the run. Run saves need approval. Stop in the app. setup: settings patch. ";
 const DO_DSL: &str = "dsl: one line each or after ;, mm. A whole layout in one call: ";
 const DO_TAIL: &str = ". Also class Power w=0.5 nets=VM,OUT*; width VM w=0.6; ripup VM|all; place U1 at=20,15; track layer=F.Cu w=0.4 x,y x,y; via x,y; lock|unlock U1,J1. undo: undo|redo|all|to:NAME. verify drc|erc|both|none, preview, plan, plugin, checkpoint, accept, expected_rules, if_revision, key, snapshot, job+from+select (page a kept result), wait 1–300s (default: limit, clamped 45–300), limit seconds. why: activity, 80 chars.";

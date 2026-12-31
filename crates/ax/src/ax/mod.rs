@@ -188,7 +188,7 @@ fn with_path<T>(mut args: Value, syntax: Syntax, run: impl FnOnce(OpenArgs, Out)
 }
 
 fn read_design(path: &Path, asked: &str) -> Result<Engine, AxError> {
-    Engine::open(path).map_err(|error| AxError::new(Fault::Refused, Some(asked), error.to_string(), open_hint(path)))
+    crate::assembly::session(path).map_err(|error| AxError::new(Fault::Refused, Some(asked), error.to_string(), open_hint(path)))
 }
 
 fn open_hint(path: &Path) -> String {
@@ -209,7 +209,17 @@ fn first_summary(engine: Engine, out: Out, complete: impl FnOnce(&Engine, &mut f
 }
 
 pub fn open(args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
-    with_path(args, syntax, |args, out| Ok(first_summary(asked_design(args)?, out, shown_intent)))
+    with_path(args, syntax, |args, out| {
+        if crate::assembly::is_file(Path::new(&args.path)) {
+            let path = Path::new(&args.path);
+            let engine = read_design(path, &args.path)?;
+            let model = kelvin_engine::assembly::read(path).map_err(|e| AxError::new(Fault::Refused, None, e.to_string(), "check the assembly file"))?;
+            let boards: Vec<_> = model.boards.iter().map(|b| &b.id).collect();
+            let summary = serde_json::json!({"assembly":model.name,"boards":boards,"links":model.links.len(),"things":model.things.len(),"read":"kelvin.assembly.read({show:['connectors']})"});
+            return Ok((engine, Reply::text(out.text(&summary, &[]))));
+        }
+        Ok(first_summary(asked_design(args)?, out, shown_intent))
+    })
 }
 
 pub fn open_for_one_script(args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {

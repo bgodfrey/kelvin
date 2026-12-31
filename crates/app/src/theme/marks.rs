@@ -38,3 +38,10 @@ pub fn silkscreen() -> Color {
 pub fn copper() -> Color {
     oklch(0.64, 0.12, 50.0)
 }
+
+pub fn assembly_wire(index: usize) -> Color {
+    let (l, c, h) =
+        [(0.2, 0., 0.), (0.58, 0.21, 26.), (0.55, 0.18, 252.), (0.84, 0.17, 92.), (0.58, 0.16, 148.), (0.97, 0., 0.), (0.7, 0.19, 51.), (0.54, 0.19, 302.)]
+            [index];
+    oklch(l, c, h)
+}

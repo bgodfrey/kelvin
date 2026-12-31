@@ -1339,6 +1339,7 @@
       text: given => layouts().text(given),
       zonesAt: (points) => call("zones_at", { points: (typeof points?.[0] === "number" ? [points] : [...(points ?? [])]).map(inNm) }),
       stitchPlan: (options) => call("stitch_plan", options ?? {}),
+      tracePlan: (options) => call("trace_plan", options ?? {}),
       pours: (net) => call("pours", { net }),
     }),
     layout: Object.freeze({
@@ -1371,6 +1372,15 @@
     order: Object.freeze({
       check: (options) => call("order_check", options ?? {}),
       swap: (options) => call("order_swap", options ?? {}),
+    }),
+    assembly: Object.freeze({
+      read: (options) => call("assembly_read", options ?? {}),
+      change: (patch, file) => call("assembly_change", {patch, file}),
+      check: (options) => call("assembly_check", options ?? {}),
+      trace: (query, file) => call("assembly_trace", {query, file}),
+      guide: (options) => call("assembly_guide", options ?? {}),
+      package: (options) => call("assembly_package", options ?? {}),
+      bom: (units, file) => call("assembly_bom", {units, file}),
     }),
     case: Object.freeze({
       measure: (options) => call("case_measure", Array.isArray(options) || typeof options === "string" ? { refs: options } : options ?? {}),

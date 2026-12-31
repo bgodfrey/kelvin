@@ -195,15 +195,6 @@ pub fn configured(file: &Path, dirs: &[PathBuf], lookup: impl Fn(&str) -> Option
     Ok(agents)
 }
 
-pub const CODEX_UNFENCED_ON_WINDOWS: &str = "Codex is not offered on Windows yet: Kelvin has not yet seen Codex's sandbox hold it to Kelvin's tools and folder there.";
-
-pub fn offered(agents: Vec<Agent>) -> (Vec<Agent>, Option<&'static str>) {
-    if !cfg!(windows) || !agents.iter().any(|agent| agent.like == Like::Codex) {
-        return (agents, None);
-    }
-    (agents.into_iter().filter(|agent| agent.like != Like::Codex).collect(), Some(CODEX_UNFENCED_ON_WINDOWS))
-}
-
 pub fn listed(detected: Vec<Agent>, configured: Vec<Agent>) -> Vec<Agent> {
     let mut agents: Vec<Agent> = detected.into_iter().filter(|agent| !configured.iter().any(|own| own.name == agent.name)).collect();
     agents.extend(configured);
@@ -236,6 +227,23 @@ fn codex_head(work: &str) -> Vec<String> {
 }
 
 impl Agent {
+    pub fn use_search_path(&mut self, dirs: &[PathBuf]) {
+        if self.env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH")) { return; }
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let fallback = std::env::split_paths(&inherited).filter(|dir| dir.is_absolute() && !dirs.contains(dir));
+        let search = dirs.iter().filter(|dir| dir.is_absolute()).cloned().chain(fallback);
+        if let Ok(path) = std::env::join_paths(search) && let Ok(path) = path.into_string() {
+            self.env.push(("PATH".into(), path));
+        }
+    }
+
+    pub(super) fn profile_env(&self) -> &[(String, String)] {
+        match self.env.split_last() {
+            Some(((key, _), rest)) if key == "PATH" && !self.configured => rest,
+            _ => &self.env,
+        }
+    }
+
     pub fn session_key(&self) -> String {
         if self.configured || super::accounts::profile_id(self).is_some() { self.key() } else { self.name.clone() }
     }
@@ -249,6 +257,11 @@ impl Agent {
     }
 
     fn codex_settings(&self, work: &str, home: Option<&PathBuf>, search: bool) -> Vec<String> {
+        let head = ["approval_policy=\"never\"".to_owned(), format!("web_search=\"{}\"", if search { "cached" } else { "disabled" })];
+        if cfg!(windows) {
+            // Forced by Codex: on Windows a permission profile needs an administrator's sandbox setup, and the read-only mode refuses each command and patch without one.
+            return head.into_iter().chain(["sandbox_mode=\"read-only\"".to_owned()]).collect();
+        }
         let mut readable = vec![work.to_owned()];
         for dir in [self.program.parent().map(Path::to_path_buf), std::fs::canonicalize(&self.program).ok().and_then(|path| path.parent().map(Path::to_path_buf))].into_iter().flatten() {
             if home == Some(&dir) {
@@ -264,12 +277,7 @@ impl Agent {
             filesystem.extend(SHARED_TEMP.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))));
         }
         let filesystem = filesystem.join(",");
-        vec![
-            "approval_policy=\"never\"".to_owned(),
-            format!("web_search=\"{}\"", if search { "cached" } else { "disabled" }),
-            "default_permissions=\"kelvin\"".to_owned(),
-            format!("permissions.kelvin.filesystem={{\":minimal\"=\"read\",{filesystem}}}"),
-        ]
+        head.into_iter().chain(["default_permissions=\"kelvin\"".to_owned(), format!("permissions.kelvin.filesystem={{\":minimal\"=\"read\",{filesystem}}}")]).collect()
     }
 
     fn opencode_launch(&self, kelvin: &Path, port: &str, search: bool, run: &str, rest: &[String]) -> (PathBuf, Vec<String>) {
@@ -280,7 +288,7 @@ impl Agent {
 
     pub(super) fn environment(&self, vars: Vec<(String, String)>) -> Vec<(String, String)> {
         let mut env = passed_env(self.like, vars);
-        if !self.configured && !self.env.is_empty() {
+        if !self.configured && !self.profile_env().is_empty() {
             env.retain(|(key, _)| !self.like.own_variables().iter().any(|own| own.eq_ignore_ascii_case(key)));
         }
         env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own.eq_ignore_ascii_case(key)));

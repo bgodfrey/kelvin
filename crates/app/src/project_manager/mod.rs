@@ -79,6 +79,7 @@ enum Ask {
     Convert,
     CheckOldFiles,
     OpenProject,
+    NewAssembly,
     OpenDemo,
     Folder,
     TemplateFolder,
@@ -303,6 +304,7 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
     if s.tour_closed() {
         return;
     }
+    if crate::shell::assembly::matches(path) { return crate::shell::assembly::open(s, path.to_owned()); }
     if crate::shell::os_open::is_altium(path) {
         return crate::shell::old_files::offer_altium(s, path);
     }
@@ -411,6 +413,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::NewProject => start(s),
         Action::CloneProject => repository::show(s),
         Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
+        Action::NewAssembly => s.manager.ask = Some(Ask::NewAssembly),
         Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
         Action::CloseProject => {
             if crate::shell::workspace::nothing_to_close(s) {
@@ -424,7 +427,8 @@ pub fn run(s: &mut State, action: Action) {
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {
-            if let Some(dir) = browse_directory(s.manager.project()) {
+            let assembly = s.product.as_ref().and_then(|product| product.path.parent()).map(std::path::Path::to_path_buf);
+            if let Some(dir) = assembly.or_else(|| browse_directory(s.manager.project())) {
                 files::launch(&dir);
             }
         }
@@ -525,12 +529,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         Ask::OpenProject | Ask::OpenDemo => {
             let directory = open_directory(ask, project.as_deref(), kelvin_engine::project::env_vars::stock_data_dir());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
-            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]).filter("Altium Files", &["PrjPcb", "PcbDoc", "SchDoc", "prjpcb", "pcbdoc", "schdoc"]);
+            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("Projects and assemblies", &["kicad_pro", "pro", "kelvin-assembly"]).filter("Altium Files", &["PrjPcb", "PcbDoc", "SchDoc", "prjpcb", "pcbdoc", "schdoc"]);
             tx.open_file(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     open(s, &path, false);
                 }
             });
+        }
+        Ask::NewAssembly => {
+            let board = s.board().is_some().then(|| crate::shell::workspace::opened_file(s)).flatten().map(|file| file.with_extension("kicad_pro"));
+            crate::shell::assembly::new(s, tx, board.into_iter().collect());
         }
         Ask::NewJobset => {
             let options = FileDialogOptions { title: "Create New Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);

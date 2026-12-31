@@ -2,6 +2,7 @@ mod check;
 mod finish;
 mod measure;
 mod plan;
+mod product;
 mod tools;
 
 pub(crate) mod script;
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const RELEASE: &str = "text-to-cad-505e299a1bfe506a31c20a655f677c1bed951533";
-const RECIPE: &str = include_str!("enclosure/recipe.py");
+const RECIPE: &str = concat!(include_str!("enclosure/snap.py"), "\n", include_str!("enclosure/recipe.py"));
 const FONT: &[u8] = include_bytes!("../../app/assets/fonts/Inter-SemiBold.ttf");
 const PATIENCE: Duration = Duration::from_secs(90);
 pub const SAVED: &str = "case.json";
@@ -67,6 +68,10 @@ pub struct Piece {
 pub struct Report {
     pub pieces: BTreeMap<String, Piece>,
     pub levels: Option<BTreeMap<String, f64>>,
+    #[serde(default)]
+    pub hooks: Vec<Value>,
+    #[serde(default)]
+    hardware: Vec<(usize, f64, f64, f64, f64, f64)>,
     #[serde(default)]
     pub screws: Vec<String>,
     pub notes: Vec<String>,

@@ -12,7 +12,7 @@ pub(super) type Hashes = BTreeMap<PathBuf, String>;
 pub struct MadeFile {
     pub path: PathBuf,
     pub data: Option<Vec<u8>>,
-    before: Option<String>,
+    pub(super) before: Option<String>,
 }
 
 fn listed(root: &Path, folder: &Path, found: &mut Vec<PathBuf>) -> Result<bool, String> {
@@ -47,7 +47,7 @@ fn files(root: &Path, access: Option<Job>) -> Result<Vec<PathBuf>, String> {
     Ok(all)
 }
 
-fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::read(path) {
         Ok(data) => Ok(Some(data)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

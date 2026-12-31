@@ -4,7 +4,7 @@
 set -euo pipefail
 export PATH=$HOME/.cargo/bin:$PATH
 work=/dev/shm/kelvin-rel
-export CARGO_HOME=$work/cargo-home CARGO_TARGET_DIR=$work/target CARGO_INCREMENTAL=0
+export CARGO_HOME=$work/cargo-home CARGO_TARGET_DIR=$work/target CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export OPENSSL_STATIC=1 OPENSSL_LIB_DIR=$HOME/kelvin-sysroot/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=$HOME/kelvin-sysroot/usr/include
 export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 export KELVIN_OFFLINE=1 KELVIN_REF=/mnt/d/kelvin/ref KELVIN_KICAD_CONFIG=$HOME/kelvin-rel-config
@@ -89,6 +89,15 @@ ack() {
   [ "$seen" = 1 ] && [ -f "$marks/$version.window" ] || { tail -20 "$pkg/ack.log"; return 1; }
 }
 t ack-production ack
+plain() {
+  env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN_OFFLINE=1 timeout 60 xvfb-run -a script -qec "$unit/bin/kelvin; for i in \$(seq 40); do pgrep -x kelvin-app && exit 0; sleep 0.25; done; exit 1" /dev/null
+  local opened=$?
+  pkill -f "$unit/bin/kelvin-app" || true
+  [ "$opened" = 0 ] || return 1
+  env -i PATH=/usr/bin:/bin HOME="$pkg/home" DISPLAY=:9 "$unit/bin/kelvin" > "$pkg/plain.log"
+  grep -q Usage "$pkg/plain.log"
+}
+t plain-kelvin-opens-the-app plain
 snap() { local name=$1; shift; env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN_REF="$KELVIN_REF" KELVIN_OFFLINE=1 timeout 600 xvfb-run -a "$unit/bin/kelvin-app" "$@" --size 1440x900 --scale 1 --snap "$pkg/linux-$name.png" > "$name.log" 2>&1 || { tail -20 "$name.log"; return 1; }; }
 t snap-wizard snap wizard --scene first-run-1 --at 1
 t snap-board snap board --at 3 "$pkg/project/pic_programmer.kicad_pro"

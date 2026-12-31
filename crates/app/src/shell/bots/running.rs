@@ -35,6 +35,7 @@ enum Ask {
     Proposal(String, u64),
     Save(String, u64, PathBuf, crew::SaveIntent),
     Allowed(BTreeSet<String>),
+    Found(Vec<PathBuf>),
     Talk(Talk),
     Schedule(Vec<Due>),
     Wake,
@@ -75,6 +76,10 @@ impl Feed {
 
     pub(super) fn allowed(&self, allowed: &BTreeSet<String>) {
         self.send(Ask::Allowed(allowed.clone()));
+    }
+
+    pub(super) fn found(&self, dirs: &[PathBuf]) {
+        self.send(Ask::Found(dirs.to_vec()));
     }
 
     pub(super) fn save(&self, chat: &str, result: u64, folder: PathBuf, intent: crew::SaveIntent) {
@@ -194,6 +199,11 @@ impl Worker {
                         self.talk = talk;
                         if let Some(runner) = &self.runner { runner.set_talk(talk); }
                     }
+                    Ask::Found(dirs) => {
+                        self.restart = true;
+                        self.refused = false;
+                        self.home.dirs = dirs;
+                    }
                     Ask::Allowed(allowed) => {
                         self.restart |= allowed != self.allowed;
                         self.allowed = allowed;
@@ -220,7 +230,7 @@ impl Worker {
     fn setup(&self) -> Result<Setup, String> {
         let kelvin = self.home.kelvin.clone().ok_or("The kelvin command is missing, so your bots cannot run.")?;
         let wake = self.ask.clone();
-        let mut setup = Setup::of_this_computer(&self.home.config, kelvin, Arc::new(move || { let _ = wake.send(Ask::Wake); }))?;
+        let mut setup = Setup::in_dirs(&self.home.config, &self.home.dirs, kelvin, Arc::new(move || { let _ = wake.send(Ask::Wake); }))?;
         setup.talk = self.talk;
         setup.agents.retain(|agent| agent.like != Like::Acp || self.allowed.contains(&agent.key()));
         Ok(setup)

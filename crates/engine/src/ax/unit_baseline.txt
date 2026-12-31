@@ -61,6 +61,7 @@ Nm board.select_lasso points
 Nm board.select_point point viewport
 Nm board.set_footprint_properties x y
 Nm board.set_distance distance
+Nm board.set_height_limit first height second
 Nm board.set_origin point
 Nm board.set_signal_type gap
 Nm text.extents position size thickness
@@ -96,6 +97,7 @@ Nm board_item.remove_corner corner
 Nm board_item.rotate center
 Nm board_item.set_track_via_properties bottom_backdrill_size bottom_post_machining_depth bottom_post_machining_size diameter drill end_x end_y start_x start_y teardrop_max_length teardrop_max_width top_backdrill_size top_post_machining_depth top_post_machining_size width x y
 Nm board_item.set_vertices vertices
+Nm board_item.shape_traces height radius taper_length taper_width
 Nm board_item.simplify_polygons tolerance
 Nm bus.add points
 Nm bus.unfold at points

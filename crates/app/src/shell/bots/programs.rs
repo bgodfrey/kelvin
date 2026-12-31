@@ -45,8 +45,9 @@ fn list(config: &Path, dirs: &[std::path::PathBuf]) -> (Vec<Agent>, Option<Strin
         problem = Some(error.to_string());
         Vec::new()
     });
-    let (listed, withheld) = agents::offered(agents::listed(found, own));
-    (listed, problem.or_else(|| withheld.map(str::to_owned)))
+    let mut listed = agents::listed(found, own);
+    for agent in &mut listed { agent.use_search_path(dirs); }
+    (listed, problem)
 }
 
 pub(super) fn allow(desk: &mut Desk, key: &str) {

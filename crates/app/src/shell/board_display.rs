@@ -200,11 +200,9 @@ impl State {
     pub fn display_mode(&mut self, action: Action) {
         let in_footprint = self.ui.view == View::Footprint;
         let zone = match action {
-            Action::ZoneFilled => Some(ZoneDisplayMode::ShowFilled),
-            Action::ZoneOutline => Some(ZoneDisplayMode::ShowZoneOutline),
             Action::ZoneFractured => Some(ZoneDisplayMode::ShowFractureBorders),
             Action::ZoneTriangulated => Some(ZoneDisplayMode::ShowTriangulation),
-            Action::ZoneToggle => Some(if self.appearance.zone_display == ZoneDisplayMode::ShowFilled { ZoneDisplayMode::ShowZoneOutline } else { ZoneDisplayMode::ShowFilled }),
+            Action::ZoneFilled => Some(if self.appearance.zone_display == ZoneDisplayMode::ShowFilled { ZoneDisplayMode::ShowZoneOutline } else { ZoneDisplayMode::ShowFilled }),
             _ => None,
         };
         if let Some(mode) = zone {
@@ -302,7 +300,6 @@ impl State {
             Action::SketchVias => !p.pcb_display_via_fill,
             Action::SketchTracks => !p.pcb_display_track_fill,
             Action::ZoneFilled => zone == ZoneDisplayMode::ShowFilled,
-            Action::ZoneOutline => zone == ZoneDisplayMode::ShowZoneOutline,
             Action::ZoneFractured => zone == ZoneDisplayMode::ShowFractureBorders,
             Action::ZoneTriangulated => zone == ZoneDisplayMode::ShowTriangulation,
             _ => return None,

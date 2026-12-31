@@ -50,7 +50,13 @@ impl Access {
         {
             self.level.require(Level::All, &design.display().to_string()).map_err(|failure| Failure { cause: format!("{} and works in {}", failure.cause, root.display()), ..failure })?;
         }
-        let level = pinned(&folder)?.map_or(self.level, |pin| pin.min(self.level));
+        let mut level = pinned(&folder)?.map_or(self.level, |pin| pin.min(self.level));
+        if crate::assembly::is_file(design) && let Ok(model) = kelvin_engine::assembly::read(design) {
+            crate::assembly::validate(&folder, &model).map_err(|cause| Failure::new("assembly link", "open", cause, "choose a project in the assembly folder"))?;
+            for link in model.boards {
+                if let Some(pin) = pinned(&folder_of(&folder.join(link.project)))? { level = level.min(pin); }
+            }
+        }
         let root = self.root.clone().or_else(|| start_folder().filter(|start| folder.starts_with(start)));
         Ok(Access { level, root: Some(root.unwrap_or(folder)), settings: self.settings })
     }

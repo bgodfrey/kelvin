@@ -618,7 +618,7 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
         col().px(space::ROW_PAD)
             .py(step::S1)
             .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
-            .children(panel.fields.iter().enumerate().map(|(at, field)| col().key(format!("plugin-row{at}")).child(field_row(at, field, c)).children(selection_hint(s, field, c)).children(suggestions(s, at, c))))
+            .children(panel.fields.iter().enumerate().filter(|(_, field)| panel.shows(field)).map(|(at, field)| col().key(format!("plugin-row{at}")).child(field_row(at, field, c)).children(selection_hint(s, field, c)).children(suggestions(s, at, c))))
     });
     let body = col()
         .key("plugin-body")

@@ -229,40 +229,29 @@ def bots():
     assert asked, "the message did not reach the model"
 
 
-def without_tracks(text):
-    while (start_at := text.find("(segment")) >= 0:
-        depth, end = 0, start_at
-        while True:
-            depth += {"(": 1, ")": -1}.get(text[end], 0)
-            end += 1
-            if depth == 0:
-                break
-        text = text[:start_at] + text[end:]
-    return text
-
-
 def new_things():
     program, _ = unpack(new_feed)
     set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
     project = f"{base}/project"
     shutil.rmtree(project, ignore_errors=True)
-    shutil.copytree(os.environ["PROJECT"], project)
-    board, = glob.glob(f"{project}/*.kicad_pcb")
-    rules, = glob.glob(f"{project}/*.kicad_pro")
-    pathlib.Path(rules).write_text("{}")
-    pathlib.Path(f"{settings}/fp-lib-table").write_text('(fp_lib_table (version 7) (lib (name "Resistor_SMD")(type "KiCad")(uri "${KICAD10_FOOTPRINT_DIR}/Resistor_SMD.pretty")(options "")(descr "")))\n')
-    pathlib.Path(f"{settings}/sym-lib-table").write_text('(sym_lib_table (version 7) (lib (name "Device")(type "KiCad")(uri "${KICAD10_SYMBOL_DIR}/Device.kicad_sym")(options "")(descr "")))\n')
-    before = without_tracks(pathlib.Path(board).read_text())
-    pathlib.Path(board).write_text(before)
-    start(program, board)
+    share = f"{os.path.dirname(program)}/.." if system == "macos" else glob.glob(f"{os.path.dirname(program)}/app-*")[0]
+    demo, = glob.glob(f"{share}/**/demos/pic_programmer", recursive=True)
+    shutil.copytree(demo, project)
+    text = lambda kind: "".join(pathlib.Path(path).read_text(encoding="utf-8") for path in sorted(glob.glob(f"{project}/*.{kind}")))
+    polygons = text("kicad_pcb").count("(gr_poly")
+    start(program, f"{project}/pic_programmer.kicad_pro")
     shot("open")
     press_through(os.environ["STEPS"])
-    after = pathlib.Path(board).read_text()
-    table = pathlib.Path(f"{project}/fp-lib-table")
-    print("0603 resistors", after.count('(footprint "Resistor_SMD:R_0603_1608Metric"'), "tracks", before.count("(segment"), "->", after.count("(segment"), "project table", table.read_text() if table.exists() else "none", flush=True)
-    assert '(footprint "Resistor_SMD:R_0603_1608Metric"' in after, "the resistor found by value and size is not on the board"
-    assert after.count("(segment") > before.count("(segment"), "Autoroute laid no track"
-    assert table.exists(), "the library repair wrote no table"
+    print("symbols with the typed value", text("kicad_sch").count("CHECKED-034"), "polygons", polygons, "->", text("kicad_pcb").count("(gr_poly"), flush=True)
+    assert "CHECKED-034" in text("kicad_sch"), "the value typed in the BOM was not saved"
+    assert text("kicad_pcb").count("(gr_poly") > polygons, "the shaped trace was not saved"
+    if system == "linux":
+        close_all()
+        plain, = glob.glob(f"{os.path.dirname(program)}/app-*/bin/kelvin")
+        subprocess.run(["script", "-qec", plain, "/dev/null"], env=env, check=True, timeout=20)
+        time.sleep(8)
+        shot("plain-kelvin")
+        assert running(), "plain kelvin did not open the app"
 
 
 try:

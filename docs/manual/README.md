@@ -28,6 +28,7 @@ AI is optional. You can design, check, and export a board without an agent, an a
 | [The window](window.md) | Projects and tabs, views, split view, the tool strip, panels, the command palette, menus, and view controls |
 | [Schematic editing](schematic.md) | Placing symbols, wiring, labels, power, sheets, libraries, annotation, ERC, simulation, and updating the board |
 | [Board layout and routing](board.md) | Placing footprints, moving and rotating, routing, vias, length tuning, the autorouter, zones, layers, and board setup |
+| [Several boards in one product](assembly.md) | Placing boards together, wiring and fit checks, screws and cases, the parts list, the assembly guide and the box-build package |
 | [3D view](3d.md) | Studio, Product and Hero stills, lighting, mask finish and glow |
 | [Checks](checks.md) | DRC, ERC, and schematic parity in the Checks panel, markers, exclusions, and reports |
 | [Fabrication output](fabrication.md) | Gerbers, drill files, placement, BOM, the fab bundle for JLCPCB, PCBWay, and OSH Park, 3D exports, and the Gerber viewer |

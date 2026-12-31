@@ -440,7 +440,8 @@ pub(crate) fn compare_file(name: &str, a: &[u8], b: &[u8], paths: &[&PathBuf]) -
         return compare_archives(name, kelvin_engine::pcb::export::archive::unzip(a), kelvin_engine::pcb::export::archive::unzip(b), paths);
     }
     if name.ends_with(".tgz") {
-        return compare_archives(name, kelvin_engine::pcb::export::archive::untgz(a), kelvin_engine::pcb::export::archive::untgz(b), paths);
+        let read = |bytes: &[u8]| kelvin_engine::pcb::export::archive::untar(&kelvin_engine::pcb::export::archive::gunzip(bytes, usize::MAX)?);
+        return compare_archives(name, read(a), read(b), paths);
     }
     let (left, right) = if name.ends_with(".pdf") {
         (normalize(crate::plot::pdf_text(a).as_bytes(), paths), normalize(crate::plot::pdf_text(b).as_bytes(), paths))

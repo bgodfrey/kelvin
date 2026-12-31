@@ -1,0 +1,13 @@
+# Lane snap (box `kelvin-s60`)
+
+**Snap-fit enclosure.** `Join::Snap` exists in `crates/plugins/src/enclosure/` (`plan.rs`, `recipe.py`), but nobody showed that it works as a real snap fit. Read the present geometry first, measure it, and say in your progress file what is wrong with it. Then make it right:
+- Hooks as cantilever snaps with the strain worked out from length, thickness, undercut and material: 3 e t / (2 L^2) for a straight beam, tapered beams with their factor. Permissible strain by process and material from a named source (Bayer/Covestro or BASF snap-fit guides; give the page). A home print is weak across its layers: for `fdm`, hooks lie so that they bend along the layers, or the design uses a perimeter lip instead. Resin and CNC get their own answer, or a refusal with the reason. Metal does not snap.
+- The number and place of hooks come from the size of the case and stay clear of parts, plugs, openings and corners. Lead-in angle, root radius, room behind the hook for its travel, a stop so that the lid does not rattle, and a way to open it again: a coin slot or a release window; `permanent: true` leaves it out.
+- The reply gives per hook the strain in percent of what the material allows, the force to close and to hold, and the smallest gap when closed. `problems` names a hook that would break or a case too small for hooks, and what to change.
+- The board is held without screws as well: ledges and hold-downs, checked for free parts and pads.
+
+**A case for several boards.** `kelvin.case.measure`, `build` and `check` take an open assembly: outline and parts of every board in assembly space, posts under every mounting hole, openings for the `openings` of the assembly, one cavity with room for the wires. Report what each board needs. Pieces come back as things of the assembly (`Role::Case`, `Shape::Step`) so that the fit check, the guide and the parts list see them; screws, inserts and standoffs that the case needs come back as things with size, places, `holes` and `grips`. A case for one board gives the same bytes as before: prove it on three demo boards.
+
+Keep the reply short and `kelvin.d.ts` exact (skill `writing-for-agents`). Update the Case bot's instruction in `bots.rs` in a sentence or two, no more.
+
+**Prove it** with build123d measurements outside the recipe, on the STEP files: undercut, thickness, gap closed, no overlap closed, and the lid moved up in 0.25 mm steps with the hooks bent by the undercut passes without touching anything else. Do this for three real boards and for the two-board example (`tools/assembly/example`, from the wiring lane), for fdm, nylon and molded. Look at a studio photo, and at a section through a hook. No physical print was made: say so.

@@ -570,6 +570,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
             s.run(Action::LayerToggle);
             return true;
         }
+        Action::RoutePlaceBlindVia | Action::RoutePlaceMicroVia if !routing && route(s).is_some() => {
+            s.run(Action::LayerToggle);
+            ("route.place_via", json!({ "type": "through" }))
+        }
         Action::RoutePlaceVia => ("route.place_via", json!({ "type": "through" })),
         Action::RoutePlaceBlindVia => ("route.place_via", json!({ "type": "blind" })),
         Action::RoutePlaceMicroVia => ("route.place_via", json!({ "type": "micro" })),
@@ -749,7 +753,9 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
     }
     match result {
         Ok(step) => {
-            if let Some(row) = s.doc.layers.iter().find(|l| l.name == step.layer) {
+            if (step.routing || routing_now(s))
+                && let Some(row) = s.doc.layers.iter().find(|l| l.name == step.layer)
+            {
                 s.doc.active_layer = row.id;
             }
             if route(s).is_some_and(|r| r.routing) && !step.routing {
@@ -845,15 +851,21 @@ fn highlight(s: &mut State, nets: &[i32]) {
 fn begin(s: &mut State, source: Option<([f32; 2], Mods)>) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
-    let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
+    let copper = s.doc.active_layer.is_copper();
+    let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via) && copper).then(|| ("route.place_via", json!({})));
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
     let mut args = source.map_or_else(|| json!({ "at": at(s, cursor) }), |(point, mods)| pointer_args(s, cursor, point, mods));
     args["layer"] = json!(layer);
-    args["via"] = json!(via);
     args["mode"] = json!(mode);
     args["diff_pair"] = json!(diff_pair);
-    if start_lent(s, "route.start", args.clone(), cursor) {
+    if start_lent(s, via.iter().cloned().chain([("route.start", args.clone())]).collect(), cursor) {
+        return;
+    }
+    if let (Some((name, args)), Some(engine)) = (via, s.engine.as_mut())
+        && let Err(error) = engine.route_step(name, &args)
+    {
+        shown(s, name, Err(error), Preview::default());
         return;
     }
     if step(s, "route.start", args)

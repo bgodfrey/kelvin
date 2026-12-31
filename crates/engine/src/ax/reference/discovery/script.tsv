@@ -74,6 +74,7 @@ kelvin.layout.decouple	bring bypass capacitors next to the power pins of a chip
 kelvin.layout.read	list the board as compact text with part positions classes and zones
 kelvin.converge	repair the board until nothing is open and no check fails|fix open connections and rule errors in one call with one undo step
 kelvin.board.stitchPlan	preview where stitching vias would go without placing them|candidate via positions along the edge or a zone
+kelvin.board.tracePlan	see a miter, bend radius, square end or taper of a trace before it is made|outline and cut percentage of reshaped traces
 kelvin.shape.setPoints	move the corners of a drawn polygon or line shape to new points
 kelvin.blender.open	render a 3d model with studio lighting in Blender|write a Blender scene script for product shots
 kelvin.parts.search	look up LCSC stock price and manufacturer number online|source a component to buy

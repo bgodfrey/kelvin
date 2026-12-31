@@ -313,6 +313,7 @@ pub(super) fn tool_entries() -> Vec<Entry> {
         ("pcbnew.InteractiveRouter.Drag45Degree", one_draggable),
         ("pcbnew.InteractiveRouter.DragFreeAngle", one_draggable_not_footprint),
         ("pcbnew.InteractiveEdit.filletTracks", only_tracks),
+        ("kelvin.Route.traceShape", only_tracks),
         ("pcbnew.InteractiveEdit.rotateCcw", not_empty),
         ("pcbnew.InteractiveEdit.rotateCw", not_empty),
         ("pcbnew.InteractiveEdit.flip", not_empty),

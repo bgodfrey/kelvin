@@ -17,7 +17,7 @@ pub(super) fn save(s: &mut State) {
 }
 
 pub(super) fn editor(s: &State) -> Editor {
-    if s.ui.view == super::View::Schematic { Editor::Schematic } else { Editor::Board }
+    if s.ui.view == super::View::Schematic || s.bom_shown() { Editor::Schematic } else { Editor::Board }
 }
 
 pub(super) fn drops_bus_aliases(s: &State) -> bool {

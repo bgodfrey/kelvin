@@ -35,6 +35,7 @@ struct Basis {
     made: made::Hashes,
 }
 
+#[derive(Clone)]
 pub struct Changes {
     pub original: Snapshot,
     pub proposed: Snapshot,
@@ -100,6 +101,10 @@ fn held(engine: &Engine, file: &Path) -> Result<(PathBuf, Snapshot, Snapshot), S
 }
 
 fn opened(file: &Path) -> Result<(Engine, Snapshot, Snapshot), String> {
+    if crate::assembly::is_file(file) {
+        let (_, docs, extra) = product::capture(file, None)?;
+        return Ok((Engine::in_folder(file.parent().unwrap_or(Path::new("")).to_owned()), docs, extra));
+    }
     let engine = Engine::open(file).map_err(|error| words("open", file, error))?;
     let (_, docs, extra) = held(&engine, file)?;
     Ok((engine, docs, extra))
@@ -165,7 +170,10 @@ fn clear(task: &Path, design: &Path) -> Result<(), String> {
     Ok(())
 }
 
+mod apply;
+pub use apply::{ProductResult, apply_product, undo_product};
 mod delivery;
+pub(super) mod product;
 mod made;
 pub use made::{MadeFile, put_files};
 pub use delivery::{SaveIntent, deliver, save_with_intent, saved_project};
@@ -245,18 +253,28 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
         return Ok(design.join(made.entry));
     }
     let from = fs::canonicalize(from).map_err(|error| words("find", from, error))?;
-    let engine = Engine::open(&from).map_err(|error| words("open", &from, error))?;
-    let (entry, docs, extra) = held(&engine, &from)?;
     clear(task, &design)?;
+    let (entry, docs, extra) = if crate::assembly::is_file(&from) {
+        product::capture(&from, Some(&design))?
+    } else {
+        let engine = Engine::open(&from).map_err(|error| words("open", &from, error))?;
+        directory(&design, true).map_err(|e| words("make", &design, e))?;
+        product::copy_pin(from.parent().unwrap_or(Path::new("")), &design)?;
+        library_inputs(&engine, &design)?;
+        held(&engine, &from)?
+    };
     for (file, text) in docs.iter().chain(&extra) {
         if file.components().any(|part| !matches!(part, Component::Normal(_))) {
             return Err(format!("{} is outside the project.", file.display()));
         }
         let target = design.join(file);
         directory(target.parent().unwrap_or(&design), true).map_err(|error| words("make", &target, error))?;
+        if crate::assembly::is_file(file) {
+            kelvin_engine::assembly::write(&target, &product::read(&from)?).map_err(|e| e.to_string())?;
+            continue;
+        }
         kelvin_engine::atomic_file::write(&target, text.as_bytes()).map_err(|error| words("write", &target, error))?;
     }
-    library_inputs(&engine, &design)?;
     if let Some(owner) = from.parent().filter(|owner| sheets::downloads_allowed(owner)) {
         sheets::allow_downloads(&design).map_err(|error| format!("The lookups you allowed for {} could not be passed on: {error}", owner.display()))?;
     }
@@ -299,6 +317,7 @@ pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
     let saved = delivery::receipt(&mut journal, false)?;
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
+    if crate::assembly::is_file(&file) { product::reviewed(&file, &task)?; }
     let mut known = basis(&task)?.made;
     known.extend(made::delivered(crew_dir)?.unwrap_or_default());
     let files = made::changed(&known, &task.join("design"), Some(lead.seat.access))?;
@@ -337,7 +356,7 @@ pub fn level(job: Job, whole_folder_travels: bool) -> Level {
 }
 
 fn may_set(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), String> {
-    if before == after || access.sets_project() { Ok(()) } else { Err(format!("A {} job may not change the project settings. Nothing was taken.", access.name())) }
+    if before == after || access.sets_project() || access == Job::Case && product::case_only(before, after)? { Ok(()) } else { Err(format!("A {} job may not change the project settings. Nothing was taken.", access.name())) }
 }
 
 fn plain(item: &List, text: &str) -> String {
@@ -477,13 +496,23 @@ pub(super) fn finish(journal: &mut Journal) -> Result<(), Error> {
 }
 
 fn commit(journal: &mut Journal, events: Vec<Event>, writes: Vec<(PathBuf, Option<String>)>) -> Result<(), String> {
+    commit_with_outputs(journal, events, writes, vec![])
+}
+
+fn commit_with_outputs(journal: &mut Journal, events: Vec<Event>, writes: Vec<(PathBuf, Option<String>)>, mut files: Vec<(PathBuf, bool)>) -> Result<(), String> {
     for (target, text) in &writes {
         if let Some(text) = text {
             let path = staged(target);
+            if crate::assembly::is_file(target) {
+                let model = serde_json::from_str(text).map_err(|e| words("read", target, e))?;
+                kelvin_engine::assembly::write(&path, &model).map_err(|e| words("write", target, e))?;
+                continue;
+            }
             kelvin_engine::atomic_file::write(&path, text.as_bytes()).map_err(|error| words("write", &path, error))?;
         }
     }
-    let swap = Swap { line: journal.lines(), events, files: writes.into_iter().map(|(target, text)| (target, text.is_none())).collect() };
+    files.extend(writes.into_iter().map(|(target, text)| (target, text.is_none())));
+    let swap = Swap { line: journal.lines(), events, files };
     store(&journal.dir().join("take.json"), &swap)?;
     finish(journal).map_err(|error| error.to_string())
 }
@@ -526,8 +555,14 @@ fn sources(crew: &Crew, tasks: &Path, me: &Member, project: Option<&Path>, from:
         (basis(&task)?, task.join("base.json"), file, Some(member.seat.access))
     };
     let (base, base_file, theirs, access) = other;
-    let owner = if pulling { &theirs } else { &mine };
-    let same = fs::canonicalize(owner).is_ok_and(|owner| owner == base.from);
+    let (mut mine, mut theirs) = (mine, theirs);
+    let owner = if pulling { &mut theirs } else { &mut mine };
+    if crate::assembly::is_file(owner) && !crate::assembly::is_file(&base.from) {
+        let model = product::read(owner)?;
+        let linked = model.boards.iter().any(|b| product::board(owner, &b.id).is_ok_and(|path| path == base.from));
+        if linked { *owner = base.from.clone(); }
+    }
+    let same = fs::canonicalize(&*owner).is_ok_and(|owner| owner == base.from);
     if !same {
         return Err(format!("The copy of {from} was made from another project, so it cannot be merged."));
     }
@@ -575,7 +610,7 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
         let [mine, theirs] = clash.excerpts();
         Open { file, id: clash.id, item: clash.name, mine, theirs }
     };
-    let mut open: Vec<Open> = clashes.into_iter().map(shown).collect();
+    let mut clashes = clashes;
     let revision = engine.revision();
     let mut proposed = their_docs.clone();
     for (path, text) in &mut proposed {
@@ -585,14 +620,19 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
             *text = base_fills(before, text)?;
         }
     }
-    let parked = match task_merge::prepare(&mut engine, &pair.base.docs, &proposed, &takes, Some(revision))? {
-        Prepared::Conflicts(clashes) => {
-            open.extend(clashes.into_iter().map(shown));
+    let mut product_merge = None;
+    let parked = if crate::assembly::is_file(&pair.mine) {
+        product_merge = Some(product::prepare(&pair.base.docs, &mine_docs, &proposed, &takes, &mut clashes)?);
+        None
+    } else { match task_merge::prepare(&mut engine, &pair.base.docs, &proposed, &takes, Some(revision))? {
+        Prepared::Conflicts(found) => {
+            clashes.extend(found);
             None
         }
         Prepared::Ready(parked) => Some(parked),
         Prepared::Unchanged => None,
-    };
+    }};
+    let open: Vec<Open> = clashes.into_iter().map(shown).collect();
     if !open.is_empty() {
         let mut shown = Map::new();
         for clash in open {
@@ -615,7 +655,7 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
             engine.commit_parked(parked, "take", Author::Agent { name: me.seat.name.clone() })?;
             task_merge::snapshot(&engine)?
         }
-        None => mine_docs.clone(),
+        None => product_merge.unwrap_or_else(|| mine_docs.clone()),
     };
     if pair.access.is_some() {
         allowed(me.seat.access, &mine_docs, &merged)?;

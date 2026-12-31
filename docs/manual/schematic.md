@@ -111,4 +111,33 @@ To try a circuit that already works, choose **Open example circuit**. Kelvin cop
 
 ## Bill of materials
 
-Press `Alt+B` to hide or show the bill of materials. Run **Tools > Generate Bill of Materials...** to open KiCad's BOM generator from the schematic, or run **Fabrication Outputs > Bill of Materials...** from the board editor to generate a BOM from the board. See [Fabrication output](fabrication.md).
+Choose **BOM** in the title bar, or press `Alt+B`, to work on the bill of materials in the whole window. Press `Alt+B` again to go back to where you were. **Export...** above the table shows the file and writes it.
+
+**Tools > Bill of Materials** holds the same view and the commands that KiCad has for it:
+
+- **Open Bill of Materials** opens the view.
+- **Bulk Edit Symbol Fields...** opens the view at the table.
+- **Generate Bill of Materials...** opens the view at its export page.
+- **Generate Legacy Bill of Materials...** is a different tool: it runs a BOM script of your own.
+
+The table shows the fields of the symbols. An edit goes into the schematic at once and can be undone. Save with `Cmd+S` (`Ctrl+S`), as in the schematic, or with **Save** at the bottom, which shows while there are unsaved changes.
+
+- **Sidebar:** the **Fields** tab lists the columns. The eye shows or hides a column, the stack icon groups the rows by it, and a click on the name renames, relabels, moves or removes the field. The presets, the supplier columns and the options of the table (grouping, which sheets, cross-probing) are at the bottom. The **Files** tab is the one of the schematic and the board.
+- **Search:** type in **Search any field**, or press `Cmd+F` (`Ctrl+F`), to see only the rows that hold every word, in the references or in any field, also a hidden one. `*` and `?` stand for any text and any letter. The search changes only what you see: the export and the project keep every row. To leave symbols out of the export, use **References** in Table Options.
+- **Groups:** click the arrow of a row (the one beside **Reference** opens or closes them all), or press `Alt+Right` and `Alt+Left`, to open or close it. An edit on the group row changes every symbol of the group; an edit on a row below it changes that symbol only. Rows keep their place while you edit; press **Regroup** to sort and group them by the new values.
+- **Ranges:** drag over the cells, or hold `Shift` with a click or an arrow key, to select them. A right click opens the menu of the cells. Copy, cut and paste work with a spreadsheet. One pasted value fills the whole range, and one undo takes a paste back.
+- **Columns:** the columns button above the table fits every column to the window and to what it holds, also when the window changes. Drag a heading to move the column: it follows the pointer, the others make room, and `Esc` puts it back. Drag its right edge to size it; that turns the fit off.
+- **Footprints and datasheets:** press the button in the selected cell, or `Cmd+Enter` (`Ctrl+Enter`), to choose a footprint or open the datasheet.
+- **Variants:** choose a variant above the table; the same menu adds, renames, copies or deletes one. While a variant is chosen, an edit changes that variant only. An orange dot marks each value that differs from `< Default >`; hover it to see the default. The dot is not a sign of unsaved work: the title bar shows **Edited** until you save.
+- **DNP and Not in BOM:** the two eyes above the table show or hide the symbols marked Do not populate and those excluded from the BOM, in the chosen variant. The export follows the first eye. Symbols excluded from the BOM are never in the export, the count or the cost, and the table marks them **Not in BOM**.
+- **Finding a part:** **Show in schematic** or **Show on board** goes to the symbols of the selected rows.
+
+### Stock and prices
+
+When symbols have an LCSC part number or a manufacturer part number, press **Update prices** to read their stock and prices from JLCPCB. The table then adds the stock, the unit price and the total of each line. Kelvin sends only the part numbers, and only when you press the button. Between updates it shows the last prices that it read and how old they are.
+
+Type the number of **Boards** to see the price for that quantity. A stock that does not cover the line is red. Symbols marked Do not populate cost nothing. Stock and prices are not written into the schematic or into the exported file.
+
+A manufacturer part number must match the supplier's listing exactly. Kelvin takes the matching listing with the most stock.
+
+For a BOM made from the board, run **Fabrication Outputs > Bill of Materials...** in the board editor. See [Fabrication output](fabrication.md).

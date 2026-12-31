@@ -1,0 +1,15 @@
+version = "0.3.3"
+
+[[item]]
+id = "assembly"
+title = "Put several boards in one product"
+sentence = "Place two or more boards together in 3D. Kelvin checks the wires between them and shows what does not fit."
+button = "New assembly"
+action = "kelvin.Shell.newAssembly"
+
+[[item]]
+id = "install-agents"
+title = "Install an agent from Kelvin"
+sentence = "Choose Claude Code, Codex, Droid or OpenCode in Accounts and press Install. Codex now runs on Windows too."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"

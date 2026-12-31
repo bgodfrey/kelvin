@@ -30,7 +30,7 @@ pub fn profile_id(agent: &Agent) -> Option<&str> {
     if agent.configured {
         return None;
     }
-    let dir = Path::new(&agent.env.first()?.1);
+    let dir = Path::new(&agent.profile_env().first()?.1);
     let root = if agent.like == Like::OpenCode { dir.parent()? } else { dir };
     root.file_name()?.to_str().filter(|id| valid_id(id))
 }
@@ -57,7 +57,7 @@ fn check_dir(path: &Path) -> io::Result<()> {
 }
 
 pub fn list(config: &Path, dirs: &[PathBuf]) -> io::Result<Vec<Agent>> {
-    let mut found = agents::offered(agents::detect(dirs)).0;
+    let mut found = agents::detect(dirs);
     let mut named = Vec::new();
     for agent in &found {
         if matches!(agent.like, Like::Droid | Like::Acp) {
@@ -105,8 +105,7 @@ pub fn add(config: &Path, dirs: &[PathBuf], like: Like, name: &str) -> io::Resul
     if !valid(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let agent = agents::offered(agents::detect(dirs))
-        .0
+    let agent = agents::detect(dirs)
         .into_iter()
         .find(|agent| agent.like == like)
         .ok_or(io::ErrorKind::NotFound)?;
@@ -149,24 +148,24 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
     };
     let program = quote(agent.program.to_str()?);
     let mut allowed = agents::PASSED_ENV.to_vec();
-    if agent.env.is_empty() {
+    if agent.profile_env().is_empty() {
         allowed.extend_from_slice(agent.like.own_variables());
     }
     let mut command = String::new();
     if cfg!(windows) {
         let keys = allowed.iter().map(|key| quote(key)).collect::<Vec<_>>().join(",");
         let mut body = format!("Get-ChildItem Env: | Where-Object {{ $_.Name -notin @({keys}) -and $_.Name -notlike 'LC_*' }} | Remove-Item; ");
-        for (key, value) in &agent.env {
+        for (key, value) in agent.profile_env() {
             body.push_str(&format!("$env:{key}={}; ", quote(value)));
         }
-        command.push_str("pwsh -NoProfile -Command ");
+        command.push_str("powershell.exe -NoProfile -Command ");
         command.push_str(&quote(&format!("{body}& {program}{args}")));
     } else {
         command.push_str("/usr/bin/env -i ");
         for key in allowed {
             command.push_str(&format!(r#"${{{key}+"{key}=${key}"}} "#));
         }
-        for (key, value) in &agent.env {
+        for (key, value) in agent.profile_env() {
             command.push_str(&format!("{key}={} ", quote(value)));
         }
         command.push_str(&program);
@@ -190,7 +189,7 @@ pub fn status(agent: &Agent) -> Status {
     cmd
         .stdout(if claude { Stdio::piped() } else { Stdio::null() })
         .stderr(if claude { Stdio::null() } else { Stdio::piped() });
-    if let Some(dir) = agent.env.first().and_then(|(_, value)| Path::new(value).parent()) {
+    if let Some(dir) = agent.profile_env().first().and_then(|(_, value)| Path::new(value).parent()) {
         cmd.current_dir(dir);
     } else if let Some(dir) = std::env::home_dir() {
         cmd.current_dir(dir);

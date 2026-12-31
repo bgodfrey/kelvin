@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use kelvin_engine::assembly::mounting_hole;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use kelvin_engine::pcb::footprint::Footprint;
@@ -107,6 +108,8 @@ pub struct Candidate {
 pub struct Measurements {
     pub board: Option<Dimensions>,
     pub outline: Option<Outline>,
+    pub(super) pads: Vec<[f64; 4]>,
+    pub(super) hole_names: Vec<String>,
     pub holes: Vec<Hole>,
     pub parts: Vec<Part>,
     pub candidates: Vec<Candidate>,
@@ -124,7 +127,7 @@ fn plug(footprint: &str) -> Option<[f64; 2]> {
         .into_iter().find(|(word, _)| footprint.contains(word)).map(|(_, size)| size)
 }
 
-fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
+pub(super) fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
     let (ok, poly) = board_polygon_outlines(board, false);
     if !ok || poly.outline_count() != 1 {
         return None;
@@ -134,7 +137,7 @@ fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
     (points.len() >= 3).then_some(points)
 }
 
-fn bounds(points: &[[f64; 2]]) -> [f64; 4] {
+pub(super) fn bounds(points: &[[f64; 2]]) -> [f64; 4] {
     points.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
 }
 
@@ -257,6 +260,8 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
     let mut result = Measurements {
         outline: points.as_ref().map(|points| outline(points, center)),
         board: size,
+        pads: vec![],
+        hole_names: vec![],
         holes: vec![],
         parts: vec![],
         candidates: vec![],
@@ -271,11 +276,17 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
             if d.x >= SMALLEST_HOLE
                 && d.x == d.y
                 && matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth)
-                && (fp.reference().starts_with('H')
+                && (mounting_hole(fp).is_some()
                     || pad.property == PadProp::Mechanical
                     || (pad.attribute == PadAttrib::Npth && fp.pads.len() == 1))
             {
+                result.hole_names.push(fp.reference().to_owned());
                 result.holes.push(Hole { x: f64::from(pad.pos.x) / 1e6 - center[0], y: -f64::from(pad.pos.y) / 1e6 - center[1], diameter: f64::from(d.x) / 1e6 });
+            } else {
+                let b = kelvin_engine::pcb::item_bbox::pad_bbox(pad, board.design.max_error);
+                let x = |v| f64::from(v) / 1e6 - center[0];
+                let y = |v| -f64::from(v) / 1e6 - center[1];
+                result.pads.push([x(b.left()), y(b.bottom()), x(b.right()), y(b.top())]);
             }
         }
         let name = fp.fpid.format();
@@ -334,6 +345,7 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
 }
 
 fn is_connector(reference: &str) -> bool {
+    let reference = reference.rsplit_once(':').map_or(reference, |(_, name)| name);
     let numbered = |word: &str| reference.strip_prefix(word).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
     ["J", "P", "CON"].into_iter().any(numbered) || reference.starts_with("USB") || reference.starts_with("CN")
 }

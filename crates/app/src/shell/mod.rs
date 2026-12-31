@@ -16,7 +16,6 @@ mod zoom_keys;
 mod fab_board;
 mod export_3d;
 mod export_studio;
-mod bom;
 mod import;
 mod import_board;
 mod job_run;
@@ -47,7 +46,7 @@ mod number_step;
 mod states_scene;
 mod overlays;
 mod scene_table;
-mod actions;
+mod actions; pub(crate) mod assembly;
 mod engine_calls;
 mod look;
 mod rebuild;
@@ -61,7 +60,7 @@ mod footprint_editor;
 mod symbol_editor;
 mod hierarchy;
 mod net_inspector;
-mod search_pane;
+pub(crate) mod search_pane;
 mod net_navigator;
 mod sch_highlight;
 mod edit_tail;
@@ -397,7 +396,7 @@ pub struct State {
     Window pub theme: Theme,
     Handed pub ui: Ui,
     Window pub keymap: Keymap,
-    Tab pub doc: Document,
+    Tab pub doc: Document, Tab pub product: Option<Box<assembly::Product>>,
     Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab title_draft: Option<Box<inspector::TitleDraft>>, Tab board_facts: Option<(pcb::Facts, usize)>,
     Tab net_classes: Option<model::NetClassCache>,
     Tab pub engine: Option<Engine>,
@@ -416,12 +415,12 @@ pub struct State {
     Tab pub last_net: Option<i32>,
     Tab pub current_net: Option<i32>,
     Tab pub net_filter: rune::TextEdit,
-    Tab probe_other: bool,
+    Tab pub(crate) probe_other: bool,
     Tab cross_flash: Option<cross_flash::CrossFlash>,
     Tab pub cursor: LiveText,
     Tab pub zoom: LiveText,
     Carried pub agents: Box<attach::Agents>,
-    Tab pub checks: checks::Checks,
+    Tab pub checks: Box<checks::Checks>,
     Window pub api: Option<Box<api_host::ApiHost>>,
     Tab pub api_staged_shown: bool,
     Tab pub(crate) api_discarded: Vec<api_host::Discarded>,
@@ -434,7 +433,7 @@ pub struct State {
     Tab rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
     Tab board_waiting: Option<BoardChange>,
     Tab board_view_replay: bool,
-    Tab edit_tail: Option<edit_tail::EditTail>,
+    Tab edit_tail: Option<edit_tail::EditTail>, Tab sheet_waits: bool,
     Tab away: Option<engine_away::Away>,
     Tab next_step: Option<engine_away::Then>,
     Tab returned: Option<Box<engine_away::Prepared>>,
@@ -623,6 +622,7 @@ pub fn init() -> State {
         s.multi_board_open_file(&path);
         return s;
     }
+    if assembly::matches(&path) { assembly::open(&mut s, path); return s; }
     if path.extension().is_some_and(|extension| extension == "kicad_wks") {
         if let Err(message) = drawing_sheet_editor::open(&mut s, &path) {
             s.opening = Opening::Failed { path, message };
@@ -726,7 +726,7 @@ impl State {
                 pl_editor: Box::default(),
                 habits: habits::Habits::load(None),
             },
-            doc: Document::default(),
+            doc: Document::default(), product: None,
             doc_board: None, title_draft: None, board_facts: None,
             net_classes: None,
             engine: None,
@@ -750,7 +750,7 @@ impl State {
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: Box::default(),
-            checks: checks::Checks::default(),
+            checks: Box::default(),
             api: None,
             api_staged_shown: false,
             api_discarded: Vec::new(),
@@ -763,7 +763,7 @@ impl State {
             rebuilding: None,
             board_waiting: None,
             board_view_replay: false,
-            edit_tail: None,
+            edit_tail: None, sheet_waits: false,
             away: None,
             next_step: None,
             returned: None,
@@ -1115,7 +1115,7 @@ impl State {
     }
 
     pub(crate) fn set_view(&mut self, view: View) {
-        if self.ui.view == view {
+        if self.bom_shown() && !self.leave_fields_table() || self.ui.view == view {
             return;
         }
         let split_open = self.split.on; whats_new::withdraw(self); self.remember_footprint_preset();
@@ -1333,13 +1333,11 @@ mod keyboard;
 pub use keyboard::on_key;
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let polled = s.compare_tick(now, tx) | poll_shell(s, now, tx);
+    let polled = assembly::poll(s) | s.compare_tick(now, tx) | poll_shell(s, now, tx);
     native_menu::offer_history(s); polled
 }
 
-pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll {
-    stage::scroll(s)
-}
+pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll { stage::scroll(s) }
 
 fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
@@ -1399,7 +1397,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     };
     s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred());
     chooser::reveal(s, tx);
-    s.reveal_footprint(tx);
+    s.reveal_footprint(tx); s.fields_table_reveal(tx);
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);
     s.reveal_assignment(tx);
@@ -1458,27 +1456,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if agentbar::tasks::shown(s) && !modal_open(s) {
         return agentbar::tasks::root(s, cx, &frame);
     }
-    let e = space::EDGE;
+    if let Some(page) = assembly::page(s, cx, &frame, [window_w, window_h]) { return page; }
+    let page = s.bom_shown();
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
-    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale)));
+    let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown && !page).then(|| stage::view(s, &frame, cx.env().scale)));
     let welcome = crate::project_manager::welcome_shown(s);
     let manager = (s.manager.shown && !welcome).then(|| crate::project_manager::view(s, [window_w, window_h]));
     if welcome {
         root = root.child(chrome_stop(crate::project_manager::welcome::view(s, [window_w, window_h]), 1));
     } else if manager.is_some() {
         root = root.children(manager);
+    } else if page { root = root.children(dock::left(s, &frame).map(|l| l.tab_index(4))).children(dock::splitters(s, &frame)).children(s.fields_table.as_ref().map(|t| chrome_stop(crate::fields_table::page(s, t, frame.free()), 4).preserve_focus_on_press(false)));
     } else {
         root = root
             .children(dock::left(s, &frame).map(|l| l.tab_index(4)))
             .children(dock::right(s, &frame).map(|r| r.tab_index(6)))
             .children(dock::bottom(s, &frame).map(|b| b.tab_index(7)))
-            .children(dock::splitters(s, &frame))
-            .children(workspace::bom::view(s).map(|b| chrome_stop(frame.pin_in_focus(s, row().key("bom-row").justify_center().child(b), None, Some(e), Some(frame::ABOVE_PALETTE), Some(e)), 7)));
+            .children(dock::splitters(s, &frame));
     }
     if !welcome {
         root = root.child(titlebar::view(s, cx, &frame));
     }
-    let strips = !s.manager.shown && !welcome;
+    let strips = !s.manager.shown && !welcome && !page;
     let mut free_notices = col().key("free-notices").gap(8.0).items_center();
     let mut has_notice = false;
     if strips && !agentbar::occupies_palette(s) && window_w < titlebar::NARROW && s.agents.run_card.is_none() && s.doc.agent.proposal.is_none()
@@ -1491,7 +1490,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         free_notices = free_notices.child(bar.tab_index(2));
         has_notice = true;
     }
-    if !workspace::split::showing_both(s) && !s.manager.shown {
+    if !workspace::split::showing_both(s) && !s.manager.shown && !page {
         if let Some(badge) = workspace::sync::view(s) {
             free_notices = free_notices.child(row().key("sync-row").justify_center().child(badge));
             has_notice = true;
@@ -1509,10 +1508,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| viewer3d::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
-        .children(agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice)))
+        .children((!page).then(|| agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice))).into_iter().flatten())
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
         .children(rail::free_notices(s, &frame))
-        .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
-        .children(tools::layer(s)).children(sequence::view(s, &frame));
+        .children((!welcome && !page).then(|| chrome_stop(rail::view(s, &frame), 8)))
+        .children((!page).then(|| tools::layer(s)).into_iter().flatten()).children(sequence::view(s, &frame));
     overlays::over(root, s, cx, [window_w, window_h], simulator_over)
 }

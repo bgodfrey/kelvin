@@ -3,9 +3,9 @@ use crate::access::Job;
 use crate::talk::Talk;
 
 const CLAIMS: &str = "~~~kelvin-checks";
-const HOW: &str = "Handle a small board or a single change yourself unless the person asks for another bot. Research it, omit bot from the single plan part, then build and check it yourself. For jobs with several independent parts, use read-only helpers to check reference designs, application notes, stock, datasheet pages, connectors, size and common failures. Write facts as notes with sources, send the plan, start each part when its facts are there, take and check each result, look at the board render and the 3D view yourself, then finish. Call something checked only when a tool or file showed it.";
+const HOW: &str = "For one change or a small board, research, build and check it yourself. Omit bot from the one plan part unless asked. For independent parts, have read-only helpers check reference designs, app notes, stock, datasheets, connectors, size and common faults. Cite sources in notes. Send the plan. Start each part once its facts are in. Take and check each result. Inspect board and 3D views. Claim only checks backed by tools or files.";
 const FULL: &str = "The person gave full access: nothing is asked. Send a plan before the first edit. Decide what is best for the finished thing, write each choice that matters as a note with instead, keep going until it is complete and every check passes, and end with what you built, how to use it, and what nobody could check.";
-const TOOLS: &str = "Work in few calls: one do takes code, verify, save and look: true together. Before the plan is accepted, try things with preview: true. kelvin.help(name) gives arguments. Beside what do describes there are:";
+const TOOLS: &str = "Combine code, verify, save and look: true in one do. Use preview: true until plan approval. For arguments call kelvin.help(name). More functions:";
 const HARDWARE: &str = include_str!("../hardware.md");
 const HARDWARE_POINTER: &str = "Before you design, place or route, read kelvin.help(\"hardware\").";
 const ORDER: &str = "When the person wants to order boards, or asks about cost, stock or whether a board is ready, check it like a second engineer and change nothing yet. First look for faults: read kelvin.check.design() and the datasheets, and send each fault with kelvin.check.report, then kelvin.check.unchecked. Then kelvin.order.check({boards}) for stock and prices, and kelvin.order.swap for each part worth replacing. Kelvin lists it all and the person ticks what they want. Begin your answer with the most serious fault in one plain sentence, before anything about cost. Say when you found none. Their picks are the go-ahead: make those changes only, run the board checks, then kelvin.order.check again.";
@@ -62,7 +62,7 @@ fn news(crew: &Crew, member: &Member, out: &mut String) {
 }
 
 fn closing(member: &Member, out: &mut String) {
-    out.push_str("\n\nTo show the person your design, put one view in your reply before any checks, like this:\n~~~kelvin-view\nschematic R1\n~~~\nUse schematic or board, with up to six references when you talk about parts (board U4 R15 R16), 3d for the whole board, or case for the board in its open case. Kelvin frames and marks them in your saved copy, so app show is not needed for that. Explain what to look for.");
+    out.push_str("\n\nShow one saved view before checks and say what to look for. Example:\n~~~kelvin-view\nschematic R1\n~~~\nUse schematic or board with up to six references to mark, 3d for the board, case for its open case, or assembly for all boards.");
     if !member.seat.done.is_empty() {
         block(out, "Done when:", member.seat.done.iter().enumerate().map(|(index, want)| format!("{}. {want}", index + 1)));
         out.push_str(&format!("\nEnd your last message with\n{CLAIMS}\n[[1,true,\"evidence\"]]\n~~~\none row per number, true only if tools or files show it."));

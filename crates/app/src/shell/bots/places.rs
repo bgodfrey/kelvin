@@ -5,8 +5,8 @@ use rune::{Cursor, El, TextEdit, Tx, col, edit_access, el, icon, row, spacer, te
 use rune_kit::glyphs;
 
 use super::{Account, Chat, Here, Side, Standing, State, act, busy, faces, last_at, member_name, programs};
-use kelvin_ax::programs::accounts;
-use kelvin_ax::programs::agents::Like;
+use kelvin_ax::programs::{accounts, agents::Like, install};
+use super::setup;
 use crate::shell::agentbar::view::mark_icon;
 use crate::shell::chrome::{Cut, Weight, button, button_if, icon_button, pressable, scrolled};
 use crate::shell::feedback::Kind;
@@ -35,6 +35,7 @@ pub struct Own {
 enum Adding {
     Choosing,
     Named(Like),
+    Missing(Like),
     Other,
 }
 
@@ -153,17 +154,51 @@ fn and_list(names: &[&str]) -> String {
 fn page_of(like: Like) -> &'static str {
     match like {
         Like::Claude => "https://claude.com/product/claude-code",
-        Like::Codex => "https://github.com/openai/codex",
+        Like::Codex => "https://developers.openai.com/codex/cli",
         Like::Droid => "https://factory.ai",
         Like::OpenCode => "https://opencode.ai",
         Like::Acp => "https://agentclientprotocol.com",
     }
 }
 
+impl Own {
+    pub(super) fn installed(&mut self, like: Like) {
+        if self.adding == Some(Adding::Missing(like)) { self.adding = None; }
+    }
+
+    pub(super) fn look_for(&mut self, like: Like) {
+        self.adding = Some(Adding::Missing(like));
+    }
+}
+
+fn missing(s: &State, like: Like) -> El {
+    row().gap(step::S3).flex_wrap().items_center().pt(step::S3).child(get_it(s, like))
+}
+
+pub(in crate::shell) fn install_choices(s: &State) -> El {
+    col().gap(step::S2).children(Like::ALL.into_iter().filter(|like| !s.agent_bar.agents.iter().any(|agent| agent.like == *like)).map(|like| get_it(s, like)))
+}
+
 fn get_it(s: &State, like: Like) -> El {
-    button(&s.theme.kit, format!("bots-get-{}", like.shown()), "Get it", Weight::Secondary)
-        .label(format!("Get {}", like.shown()))
-        .on_press_tx(move |s: &mut State, tx| open_page(s, tx, like))
+    let kit = &s.theme.kit;
+    let setup = &s.bots.setup;
+    let site = install::site(like);
+    let label = |words: &str| text(words).font(ty::LABEL).color(s.theme.c.ink_muted).wrap().min_w(0.0).shrink();
+    let line = row().gap(step::S2).flex_wrap().items_center();
+    if setup.installing == Some(like) {
+        return line.child(label(&format!("Installing {} from {site}…", like.shown())))
+            .child(button(kit, "install-stop", "Stop", Weight::Secondary).on_press(setup::stop));
+    }
+    let error = setup.failed.as_ref().filter(|(failed, _)| *failed == like);
+    let name = if like == Like::Claude { "Claude Code" } else { like.shown() };
+    let words = if error.is_some() { "Try again".to_owned() } else { format!("Install {name}") };
+    let action = button_if(kit, format!("bots-get-{}", like.shown()), &words, Weight::Secondary, !setup::busy(s))
+        .on_press(move |s: &mut State| setup::start(s, Some(like)));
+    if let Some((_, problem)) = error {
+        return line.child(label(problem)).child(action)
+            .child(button(kit, "install-help", "Installation help", Weight::Secondary).on_press_tx(move |s, tx| open_page(s, tx, like)));
+    }
+    line.child(label(site)).child(action)
 }
 
 fn open_page(s: &mut State, tx: &mut Tx, like: Like) {
@@ -209,10 +244,10 @@ fn account_row(s: &State, account: &Account) -> El {
                 .on_press(move |s: &mut State| programs::allow(&mut s.bots, &key))
         }
         Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
-        Standing::Unchecked => el(),
+        Standing::Unchecked if account.like.is_none() || account.like != s.bots.setup.installed => el(),
         Standing::Ready => word("Ready", c.ink_muted),
         Standing::Limit => word("Limit reached", c.warning),
-        Standing::SignedOut => {
+        Standing::SignedOut | Standing::Unchecked => {
             let key = account.key.clone();
             button(&s.theme.kit, format!("bots-sign-in-{key}"), "Sign in", Weight::Secondary)
                 .label(format!("Sign in to {}", account.name))
@@ -228,7 +263,7 @@ fn account_row(s: &State, account: &Account) -> El {
 fn choose(s: &mut State, tx: &mut Tx, like: Like) {
     let installed = s.bots.accounts.iter().any(|account| account.like == Some(like) && account.standing != Standing::Missing);
     if !installed {
-        open_page(s, tx, like);
+        s.bots.places.look_for(like);
     } else if like == Like::Droid {
         s.bots.places.adding = None;
         s.say(Kind::Info, "Droid keeps one account", "Sign in to another one from Droid itself.");
@@ -298,7 +333,7 @@ fn adding(s: &State) -> El {
         let known = Like::ALL.into_iter().filter(|_| !s.bots.accounts.is_empty())
             .map(|like| (Adding::Named(like), like.shown()));
         row().flex_wrap().gap(step::S2).pt(step::S3).children(known.chain([(Adding::Other, "Another agent")]).map(|(choice, words)| {
-            button(kit, format!("bots-add-{words}"), words, Weight::Secondary).checked(adding == choice)
+            button(kit, format!("bots-add-{words}"), words, Weight::Secondary).checked(adding == choice || matches!((adding, choice), (Adding::Missing(missing), Adding::Named(like)) if missing == like))
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
                     if let Adding::Named(like) = choice {
@@ -326,6 +361,7 @@ fn adding(s: &State) -> El {
                 .child(text("Any program that speaks the Agent Client Protocol works.").font(ty::LABEL).color(c.ink_muted).wrap())
                 .child(text(LIMITS).font(ty::LABEL).color(c.ink_muted).wrap()))
         }
+        Some(Adding::Missing(like)) => Some(missing(s, like)),
         _ => None,
     };
     col().child(toggle).children(choices).children(form)
@@ -336,7 +372,7 @@ pub(super) fn accounts(s: &State, width: f32) -> El {
     let c = &s.theme.c;
     let mut children: Vec<El> = Vec::new();
     if s.bots.accounts.is_empty() {
-        children.push(text("Kelvin works with the agents you already have.").font(ty::HEADING).color(c.ink).wrap().pb(step::S3));
+        children.push(text("Install an agent to get started.").font(ty::HEADING).color(c.ink).wrap().pb(step::S3));
         children.extend(Like::ALL.into_iter().map(|like| {
             entry_row(s, format!("bots-program-{}", like.shown()), mark_icon(c, Some(like), 24.0), like.shown(), None, Some(get_it(s, like)))
         }));

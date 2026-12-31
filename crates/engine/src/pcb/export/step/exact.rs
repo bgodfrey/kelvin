@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/step/step_pcb_model.cpp (fileType, getModelLabel for FMT_STEP and FMT_STEPZ, transferModel).
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::Read;
 use std::path::Path;
+
+use crate::pcb::model3d::step::read_step_text;
 
 const MANAGEMENT_ENTITIES: &[&str] = &[
     "APPLICATION_PROTOCOL_DEFINITION",
@@ -42,10 +43,6 @@ pub enum ExactError {
     Broken,
 }
 
-fn is_compressed(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| matches!(ext.to_string_lossy().to_lowercase().as_str(), "stpz" | "gz"))
-}
-
 fn has_step_header(text: &str) -> bool {
     for line in text.lines().take(3) {
         if line.starts_with("ISO-10303-21;") || line.contains("urn:oid:1.0.10303.") {
@@ -59,14 +56,7 @@ fn has_step_header(text: &str) -> bool {
 }
 
 pub fn read_exact(path: &Path) -> Result<ExactModel, ExactError> {
-    let bytes = std::fs::read(path).map_err(|_| ExactError::Unreadable)?;
-    let text = if is_compressed(path) {
-        let mut expanded = String::new();
-        flate2::read::MultiGzDecoder::new(bytes.as_slice()).read_to_string(&mut expanded).map_err(|_| ExactError::Unreadable)?;
-        expanded
-    } else {
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
+    let text = read_step_text(path).map_err(|_| ExactError::Unreadable)?;
     if !has_step_header(&text) {
         return Err(ExactError::NotStep);
     }

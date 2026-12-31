@@ -32,7 +32,7 @@
     {"name": "Place Symbols", "group": "Draw", "keys": "a"},
     {"name": "Draw Wires", "group": "Draw", "keys": "w"},
     {"name": "Annotate Schematic...", "group": "Tools", "keys": ""},
-    {"name": "Generate Bill of Materials...", "group": "Tools", "keys": ""},
+    {"name": "Open Bill of Materials", "group": "View", "keys": "alt+b"},
     {"name": "Simulator", "group": "Tools", "keys": ""},
     {"name": "Preferences...", "group": "Preferences", "keys": "mod+comma"},
     {"name": "Use dark appearance", "group": "Preferences", "keys": ""},

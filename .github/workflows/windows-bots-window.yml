@@ -9,7 +9,7 @@ jobs:
   window:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-latest], agent: [claude, opencode]}}
+    strategy: {fail-fast: false, matrix: {os: [windows-2022, windows-latest], agent: [claude, opencode, codex]}}
     steps:
       - uses: actions/checkout@v4
       - shell: bash
@@ -21,6 +21,7 @@ jobs:
           gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$a" > k.zip
           7z x -bso0 -bsp0 -y k.zip
           if [ "$AGENT" = claude ]; then npm i -g @anthropic-ai/claude-code
+          elif [ "$AGENT" = codex ]; then npm i -g @openai/codex
           else curl -sSfLo oc.zip https://github.com/anomalyco/opencode/releases/download/v2.2.5/opencode-windows-x64.zip; 7z x -bso0 -bsp0 -y -ooc oc.zip; export PATH="/c/kt/oc:$PATH"; fi
           d=d3d10warp.dll; takeown //f "C:\\Windows\\System32\\$d" >/dev/null; icacls "C:\\Windows\\System32\\$d" //grant "Administrators:F" >/dev/null; mv /c/Windows/System32/$d /c/Windows/System32/$d.off
           python -X utf8 "$GITHUB_WORKSPACE/tools/release/windows_bots_window.py" 'C:\kt\Kelvin' "$AGENT" quiet

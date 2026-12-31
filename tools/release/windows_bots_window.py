@@ -44,7 +44,7 @@ def watch():
     while True:
         s=k.CreateToolhelp32Snapshot(2,0); e=E(); e.n=C.sizeof(E); more=k.Process32FirstW(s,C.byref(e))
         while more:
-            if on and e.pid not in starts and e.exe.lower() in ("claude.exe","opencode.exe","node.exe","conhost.exe","openconsole.exe","git.exe","where.exe"): starts[e.pid]=(e.exe.lower(),e.parent)
+            if on and e.pid not in starts and e.exe.lower() in ("claude.exe","opencode.exe","codex.exe","node.exe","conhost.exe","openconsole.exe","git.exe","where.exe"): starts[e.pid]=(e.exe.lower(),e.parent)
             more=k.Process32NextW(s,C.byref(e))
         k.CloseHandle(s); time.sleep(.01)
 def picture(name):
@@ -81,6 +81,6 @@ picture("refocused"); on=False
 names=[n for n,_ in starts.values()]; count={n:names.count(n) for n in set(names)}
 print(label,"starts",count,"| console windows: heard",len(shown),"polled",len(polled),"| on the Bots screen before the other window",quiet_at,"| foreground",len(fore),fore[:24])
 subprocess.run(["taskkill","/F","/IM","kelvin-app.exe"],capture_output=True); pad.kill(); subprocess.run(["taskkill","/F","/IM","mspaint.exe"],capture_output=True)
-windows=max(len(shown),len(polled)); asked=count.get("claude.exe",0)+count.get("opencode.exe",0)+count.get("node.exe",0)
+windows=max(len(shown),len(polled)); asked=count.get("claude.exe",0)+count.get("opencode.exe",0)+count.get("codex.exe",0)+count.get("node.exe",0)
 ok=(windows>=3 if want=="flash" else windows==0) and asked>=(1 if want=="flash" else 6)
 print(label,"RESULT","ok" if ok else "FAILED","wanted",want,"windows",windows,"agent starts",asked); sys.exit(not ok)

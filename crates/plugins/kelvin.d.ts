@@ -458,9 +458,11 @@ interface CaseRequest {
   bought?: string[];
   /** Pieces to lift off in the open view. Default is the lid. */
   apart?: string[];
-  /** screws: from below through the mounting holes. snap: no hardware. Default is screws with two holes or more. */
+  /** Screws enter from below. Snap hooks need FDM, nylon or molded plastic. Existing board screws can stay under a snap lid. */
   join?: "screws" | "snap";
-  /** Default: every connector at the board edge. */
+  /** Omit hook release windows. */
+  permanent?: boolean;
+  /** Defaults to the assembly openings or each edge connector on a single board. */
   openings?: CaseOpening[];
   /** Real heights in mm for parts whose 3D model is missing or wrong, by reference. */
   heights?: Record<string, number>;
@@ -475,8 +477,39 @@ interface CaseRequest {
 /** Parts without a 3D model: their height is only a guess, height_guess mm. more counts flat ones such as resistors. */
 type CaseGuess = { parts: string[]; more: number; height_guess: number };
 
+type AssemblyPoint = [number, number, number];
+type AssemblyPose = {at: AssemblyPoint; turn?: AssemblyPoint};
+type AssemblyBoard = AssemblyPose & {id: string; project: string; origin: [number, number]};
+type AssemblyLink = {id: string; kind: "mate"|"cable"|"wires"; pins: [string,string][]; unused?: string[]; thing?: string};
+type AssemblyShape = {step: {file: string}} | {block: {size: AssemblyPoint}} | {tube: {outer: number; inner: number; length: number}} | {screw: {thread: number; length: number; head: number; head_height: number}};
+type AssemblyThing = {id: string; name: string; role: "case"|"screw"|"standoff"|"insert"|"nut"|"washer"|"cable"|"battery"|"label"|"other"; shape?: AssemblyShape; places?: AssemblyPose[]; quantity?: number; holes?: string[]; grips?: string[]; supply?: {maker?: string; number?: string; note?: string}};
+type AssemblyOpening = {part: string; face: "left"|"right"|"front"|"back"|"top"|"bottom"; plug?: [number,number]};
+type AssemblyFinding = {kind: string; severity: "error"|"warning"|"unchecked"; message: string; places: Record<string,string>[]; at?: AssemblyPoint};
+
+/** Boards, wiring, case pieces and checks for the open product. */
+interface KelvinAssembly {
+  /** Only requested sections. Connectors give [part, [[pin, net], ...]]. Example: return kelvin.assembly.read({show:["connectors"], board:"main"}) */
+  read(options: {file?: string; show: ("boards"|"connectors"|"links"|"things"|"openings")[]; board?: string}): {boards?: AssemblyBoard[]; connectors?: [string,[string,string][]][]; links?: AssemblyLink[]; things?: AssemblyThing[]; openings?: AssemblyOpening[]};
+  /** Positions in mm, turns in degrees about x then y then z. Link and thing replace by id, opening by part. Example: return kelvin.assembly.change({move:[{id:"main",at:[0,12,3]}]}) */
+  change(patch: {add?: AssemblyBoard[]; move?: {id:string; at?:AssemblyPoint; turn?:AssemblyPoint}[]; link?: AssemblyLink[]; unlink?: string[]; thing?: AssemblyThing[]; opening?: AssemblyOpening[]}, file?: string): {caused: AssemblyFinding[]; cleared: AssemblyFinding[]};
+  /** Wiring, fit and changes since acceptance. Example: return kelvin.assembly.check({severity:"unchecked"}) */
+  check(options?: {file?: string; scope?: "wiring"|"fit"|"changes"; severity?: AssemblyFinding["severity"]; kind?: string}): AssemblyFinding[];
+  /** Follow a pin or net across boards. Example: return kelvin.assembly.trace("main:J1.3") */
+  trace(query: string, file?: string): {nets: [string,string][]; pins: string[]; links: string[]}[];
+  /** Write a PDF, HTML and two CSV files under build/. Example: return kelvin.assembly.guide({units:10}) */
+  guide(options?: {file?:string; units?:number; letter?:boolean}): {steps:number; files?:string[]; would_write?:string[]};
+  /** Check the product and write build/box-build.zip locally. Example: return kelvin.assembly.package({units:10}) */
+  package(options?: {file?:string; units?:number; letter?:boolean}): {steps:number; files?:string[]; would_write?:string[]};
+  /** Parts for one or more products. Example: return kelvin.assembly.bom(10) */
+  bom(units?: number, file?: string): {name:string; role:AssemblyThing["role"]|null; maker:string; number:string; note:string; used:string[]; per_unit:number; total:number}[];
+}
+
+type CaseBoards = Record<string, { box: number[]; z: number[]; above: number; below: number; holes: number; missing: string[] }>;
+type CaseHook = { side: string; at: [number, number]; used_pct: number; close_n: number; locking: true; gap: number };
+
 /**
- * A case, or any solid design, around the open board: printed, machined, cast or molded. The design does not change. Files go to case/ as STEP and STL.
+ * Build around the open board or assembly. Files go to case/ as STEP and STL. An assembly gains case pieces and hardware.
+ * Use board:ref for assembly parts. Measurements and STEP files use assembly coordinates. Subtract origin for case shapes.
  * Example: return kelvin.case.build({join: "snap", corner: 6})
  */
 interface KelvinCase {
@@ -486,23 +519,24 @@ interface KelvinCase {
    * the board edge. saved.changed lists what moved on the board since the case was built.
    * Example: return kelvin.case.measure()
    */
-  measure(options?: { refs?: string | string[] }): { size: [number, number, number] | null; outline: unknown; holes: number[][]; above: number; below: number; connectors: { part: string; side: string; sticks_out: number; plug?: number[] }[]; parts: (string | number)[][]; past_edge?: string[]; more_parts?: number; no_model?: CaseGuess; saved?: { request: CaseRequest; changed: string[] } };
+  measure(options?: { refs?: string | string[] }): { size: [number, number, number] | null; outline: unknown; holes: number[][]; above: number; below: number; connectors: { part: string; side: string; sticks_out: number; plug?: number[] }[] | { part: string; side: string }[]; boards?: CaseBoards; origin?: number[]; parts: (string | number)[][]; past_edge?: string[]; more_parts?: number; no_model?: CaseGuess; saved?: { request: CaseRequest; changed: string[] } };
   /**
    * Builds the case and checks it: closed solids, no overlap, free plugs, the board can be put in, no part touches the
    * case. problems must be empty before the case is ready. closed lists connectors without an opening. The first case
-   * downloads the tools once. A call replaces the earlier case.
+   * downloads the tools once. A call replaces the earlier case. Hook at is [along wall, z] in case mm. used_pct is
+   * the share of the strain limit. close_n estimates closing force in newtons. Square shoulders lock on a straight pull. gap is the closed stop clearance in mm.
    * Example: return kelvin.case.build({openings: ["J1", {part: "D1", side: "top", size: [3, 3]}], pieces: {lid: [{cut: [-10, -5, 0, 5, 10].map(x => ({on: "top", at: [x, 12], slot: [2.5, 14]}))}, {add: [{on: "top", at: [0, -15], text: "SENSOR", size: 5, depth: 0.6}]}]}})
    * Example of a free design: return kelvin.case.build({shell: false, materials: {ring: "brass-polished"}, pieces: {body: [{add: [{ball: [0, 0, 4], d: [96, 70, 40]}]}, {keep: [{box: [-60, -60, -20, 60, 60, 3]}]}, {hollow: 2.2, open: "top"}], ring: [{add: [{path: [[40, 0, 3], [0, 30, 3], [-40, 0, 3], [0, -30, 3]], smooth: true, closed: true, circle: 3}]}], foot: [{add: [{cyl: [0, 0], d: 9, z: [-18, -14]}]}]}, place: {foot: [{move: [20, 10, 0]}, {move: [-20, 10, 0]}, {move: [0, -14, 0]}]}})
    * Example after the board changed: return kelvin.case.build({keep: true})
    */
-  build(request: CaseRequest): { pieces: Record<string, { box: number[]; grams: number; copies?: number; make?: string }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
+  build(request: CaseRequest): { boards?: CaseBoards; origin?: number[]; things?: string[]; hooks?: CaseHook[]; pieces: Record<string, { box: number[]; grams: number; copies?: number; make?: string }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
   /**
    * Compares STEP files with the board: hits names the parts that touch the case. Without files it checks the case in
    * case/ and lists what changed on the board since. For a bought case, box shows where it lies; move [x, y, z] and turn
    * (degrees, first) bring it to the board. The files keep KiCad's STEP position: x, -y, z = 0 in the middle of the board.
    * Example: return kelvin.case.check({files: ["bought/case.step"], move: [100, -80, 0]})
    */
-  check(options?: { files?: string[]; move?: [number, number, number]; turn?: number }): { files: { file: string; box: number[]; hits: string[] }[]; changed?: string[]; no_model?: CaseGuess };
+  check(options?: { files?: string[]; move?: [number, number, number]; turn?: number }): { boards?: CaseBoards; origin?: number[]; files: { file: string; box: number[]; hits: string[] }[]; changed?: string[]; no_model?: CaseGuess };
 }
 
 /**
@@ -1181,6 +1215,12 @@ declare namespace kelvin {
      * Example: return kelvin.board.stitchPlan({net: "GND"})
      */
     function stitchPlan(options: { trace?: string; net?: string; zone?: string; spacing?: number; offset?: number; diameter?: number; drill?: number }): { places: [number, number, boolean][]; blocked: { at: [number, number]; reason: string }[]; diameter: number; drill: number; offset: number; clearance: number };
+
+    /**
+     * What board_item.shape_traces would make of tracks, with the same arguments and nothing changed: the copper outlines, or the path of the new tracks, in nm.
+     * Example: return kelvin.board.tracePlan({ids: kelvin.find("track", "RF").map((row) => row.id), ends: "truncate", corners: "miter"})
+     */
+    function tracePlan(options: { ids: string[]; whole?: boolean; ends?: "round" | "square" | "truncate"; corners?: "round" | "square" | "miter" | "adaptive" | "curve"; miter?: number; radius?: number; height?: number; taper_width?: number; taper_length?: number; from_other_end?: boolean }): { net: string; width: number; length: number; limited: number; cut_percent: number[]; outlines: [number, number][][]; path: [number, number][] }[];
   }
 
   namespace shape {
@@ -1354,6 +1394,7 @@ declare namespace kelvin {
   export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
+  const assembly: KelvinAssembly;
   const _case: KelvinCase;
   export { _case as case };
 }

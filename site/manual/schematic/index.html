@@ -37,6 +37,8 @@
 </tbody></table></div>
 <p>While drawing a wire or bus, press <code>Backspace</code> to remove the last segment, press <code>/</code> to switch the bend direction, and press <code>Shift+Space</code> to cycle the line mode between free, 90 degrees, and 45 degrees.</p>
 <h2 id="edit">Edit</h2>
+<p>Select several symbols and choose <strong>Edit values</strong> to edit them in reference order, for example R1, R2, R10. <code>Tab</code> saves and advances. <code>Shift+Tab</code> saves and goes back. You can also click a reference in the list. <code>Tab</code> on the last value finishes. <code>Esc</code> cancels just the current entry.</p>
+<p>When naming a label, type a prefix to see existing names. Use the arrow keys to highlight a name and <code>Enter</code> to put it in the field. Press <code>Enter</code> again to place it. With no suggestion highlighted, <code>Enter</code> uses exactly what you typed.</p>
 <ul class="dots">
 <li><strong>Move and orient items:</strong> Press <code>M</code> to move the selection, or <code>G</code> to drag while keeping connections. Press <code>R</code> to rotate counterclockwise and <code>Shift+R</code> to rotate clockwise. Press <code>X</code> to mirror horizontally, <code>Y</code> to mirror vertically, and <code>Alt+S</code> to swap two symbols. Wires follow a symbol you move.</li>
 <li><strong>Edit a reference, value or footprint:</strong> press <code>U</code>, <code>V</code> or <code>F</code>, or double-click the text. A small box opens on the drawing. <code>Enter</code> saves, <code>Escape</code> takes it back, <code>Tab</code> saves and moves to the next of the three. <strong>All properties</strong> (<code>Cmd+Enter</code>, <code>Ctrl+Enter</code> outside macOS) opens the full window, and <strong>Choose…</strong> picks a footprint.</li>
@@ -88,7 +90,31 @@
 <p>Press <strong>Guide</strong> in the simulator header to show or hide these steps.</p>
 <p>To try a circuit that already works, choose <strong>Open example circuit</strong>. Kelvin copies an RC low-pass filter (1 kΩ, 159 nF, corner at 1 kHz) into <code>Kelvin demos</code> in your projects folder, opens it and runs it. The output is about 71 % of the input and 45° behind it.</p>
 <h2 id="bill-of-materials">Bill of materials</h2>
-<p>Press <code>Alt+B</code> to hide or show the bill of materials. Run <strong>Tools &gt; Generate Bill of Materials...</strong> to open KiCad&#39;s BOM generator from the schematic, or run <strong>Fabrication Outputs &gt; Bill of Materials...</strong> from the board editor to generate a BOM from the board. See <a href="/manual/fabrication/">Fabrication output</a>.</p>
+<p>Choose <strong>BOM</strong> in the title bar, or press <code>Alt+B</code>, to work on the bill of materials in the whole window. Press <code>Alt+B</code> again to go back to where you were. <strong>Export...</strong> above the table shows the file and writes it.</p>
+<p><strong>Tools &gt; Bill of Materials</strong> holds the same view and the commands that KiCad has for it:</p>
+<ul class="dots">
+<li><strong>Open Bill of Materials</strong> opens the view.</li>
+<li><strong>Bulk Edit Symbol Fields...</strong> opens the view at the table.</li>
+<li><strong>Generate Bill of Materials...</strong> opens the view at its export page.</li>
+<li><strong>Generate Legacy Bill of Materials...</strong> is a different tool: it runs a BOM script of your own.</li>
+</ul>
+<p>The table shows the fields of the symbols. An edit goes into the schematic at once and can be undone. Save with <code>Cmd+S</code> (<code>Ctrl+S</code>), as in the schematic, or with <strong>Save</strong> at the bottom, which shows while there are unsaved changes.</p>
+<ul class="dots">
+<li><strong>Sidebar:</strong> the <strong>Fields</strong> tab lists the columns. The eye shows or hides a column, the stack icon groups the rows by it, and a click on the name renames, relabels, moves or removes the field. The presets, the supplier columns and the options of the table (grouping, which sheets, cross-probing) are at the bottom. The <strong>Files</strong> tab is the one of the schematic and the board.</li>
+<li><strong>Search:</strong> type in <strong>Search any field</strong>, or press <code>Cmd+F</code> (<code>Ctrl+F</code>), to see only the rows that hold every word, in the references or in any field, also a hidden one. <code>*</code> and <code>?</code> stand for any text and any letter. The search changes only what you see: the export and the project keep every row. To leave symbols out of the export, use <strong>References</strong> in Table Options.</li>
+<li><strong>Groups:</strong> click the arrow of a row (the one beside <strong>Reference</strong> opens or closes them all), or press <code>Alt+Right</code> and <code>Alt+Left</code>, to open or close it. An edit on the group row changes every symbol of the group; an edit on a row below it changes that symbol only. Rows keep their place while you edit; press <strong>Regroup</strong> to sort and group them by the new values.</li>
+<li><strong>Ranges:</strong> drag over the cells, or hold <code>Shift</code> with a click or an arrow key, to select them. A right click opens the menu of the cells. Copy, cut and paste work with a spreadsheet. One pasted value fills the whole range, and one undo takes a paste back.</li>
+<li><strong>Columns:</strong> the columns button above the table fits every column to the window and to what it holds, also when the window changes. Drag a heading to move the column: it follows the pointer, the others make room, and <code>Esc</code> puts it back. Drag its right edge to size it; that turns the fit off.</li>
+<li><strong>Footprints and datasheets:</strong> press the button in the selected cell, or <code>Cmd+Enter</code> (<code>Ctrl+Enter</code>), to choose a footprint or open the datasheet.</li>
+<li><strong>Variants:</strong> choose a variant above the table; the same menu adds, renames, copies or deletes one. While a variant is chosen, an edit changes that variant only. An orange dot marks each value that differs from <code>&lt; Default &gt;</code>; hover it to see the default. The dot is not a sign of unsaved work: the title bar shows <strong>Edited</strong> until you save.</li>
+<li><strong>DNP and Not in BOM:</strong> the two eyes above the table show or hide the symbols marked Do not populate and those excluded from the BOM, in the chosen variant. The export follows the first eye. Symbols excluded from the BOM are never in the export, the count or the cost, and the table marks them <strong>Not in BOM</strong>.</li>
+<li><strong>Finding a part:</strong> <strong>Show in schematic</strong> or <strong>Show on board</strong> goes to the symbols of the selected rows.</li>
+</ul>
+<h3 id="stock-and-prices">Stock and prices</h3>
+<p>When symbols have an LCSC part number or a manufacturer part number, press <strong>Update prices</strong> to read their stock and prices from JLCPCB. The table then adds the stock, the unit price and the total of each line. Kelvin sends only the part numbers, and only when you press the button. Between updates it shows the last prices that it read and how old they are.</p>
+<p>Type the number of <strong>Boards</strong> to see the price for that quantity. A stock that does not cover the line is red. Symbols marked Do not populate cost nothing. Stock and prices are not written into the schematic or into the exported file.</p>
+<p>A manufacturer part number must match the supplier&#39;s listing exactly. Kelvin takes the matching listing with the most stock.</p>
+<p>For a BOM made from the board, run <strong>Fabrication Outputs &gt; Bill of Materials...</strong> in the board editor. See <a href="/manual/fabrication/">Fabrication output</a>.</p>
     </main>
   </body>
 </html>

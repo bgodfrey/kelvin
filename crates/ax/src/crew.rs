@@ -14,7 +14,7 @@ mod tool;
 pub mod window;
 
 pub use alive::Alive;
-pub use copy::{Changes, MadeFile, SaveIntent, deliver, level, make, proposal, put_files, save_with_intent, saved_project, take, working_project};
+pub use copy::{ProductResult, apply_product, undo_product, Changes, MadeFile, SaveIntent, deliver, level, make, proposal, put_files, save_with_intent, saved_project, take, working_project};
 pub use plan::{Part, Plan, Planned, Risk, builds};
 pub use runner::{Held, Listed, MOST_PROCESSES, Runner, Setup, agree, answer, choose, full, crews, agent_folder, at_rest, leave, list, mention, remove, running, say, start, stop};
 pub use journal::{Error, Guard, Journal};

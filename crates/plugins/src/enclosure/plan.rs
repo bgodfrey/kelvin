@@ -69,6 +69,8 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub join: Option<Join>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permanent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub openings: Option<Vec<OpeningAsk>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, String>,
@@ -139,6 +141,13 @@ pub struct Plan {
     pub outline: Outline,
     pub holes: Vec<[f64; 3]>,
     parts: Vec<Value>,
+    pads: Vec<[f64; 4]>,
+    permanent: bool,
+    snap_process: Process,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) world_z: Option<f64>,
+    pub(super) mounts: Vec<super::product::Mount>,
+    pub(super) plates: Vec<super::product::Plate>,
     pub openings: Vec<Opening>,
     pub shell: Shell,
     pieces: BTreeMap<String, Vec<Value>>,
@@ -289,6 +298,20 @@ impl Measurements {
                 None => wanted.max(r + gap + wall).min(most.max(r + gap + wall)),
             });
         }
+        let snap = on && join == Join::Snap;
+        if snap && ask.gap.is_none() { gap = gap.max(3.2); }
+        let snap_process = ask.made_by("lid").or(ask.made_by("base")).unwrap_or(Process::Fdm);
+        if snap {
+            for name in ["base", "lid"] {
+                if ask.materials.get(name).is_some_and(|m| m.is_metal()) { return Err(wrong("A metal base or lid cannot snap. Choose screws or plastic.")); }
+                if matches!(ask.made_by(name), Some(Process::Resin | Process::Cnc | Process::Cast)) {
+                    return Err(wrong("The hook needs a flexible grade and a cut behind the tip. Use FDM, nylon or molded plastic, or choose screws."));
+                }
+                if ask.materials.get(name) == Some(&Material::Rubber) {
+                    return Err(wrong("Rubber cannot hold the stop. Choose rigid plastic."));
+                }
+            }
+        }
         let crown = if on { (edge + LID_EDGE - floor).clamp(0.0, (headroom - 0.3).max(0.0)) } else { 0.0 };
         let steps: usize = ask.pieces.values().map(Vec::len).sum();
         if steps > MOST_STEPS || json!(ask.pieces).to_string().len() > MOST_BYTES {
@@ -313,10 +336,6 @@ impl Measurements {
         }
         if ask.place.values().any(Vec::is_empty) || ask.place.values().map(Vec::len).sum::<usize>() > MOST_PLACES {
             return Err(wrong("place takes 1 to 200 places in all."));
-        }
-        let metals: Vec<String> = ask.materials.iter().filter(|(_, material)| material.is_metal()).map(|(name, _)| name.clone()).collect();
-        if on && join == Join::Snap && metals.iter().any(|name| name == "base" || name == "lid") {
-            return Err(wrong("A metal base or lid cannot snap: it does not bend. Use join: \"screws\", which needs mounting holes, or shape the case yourself with shell: false."));
         }
         for (name, process) in &ask.process {
             if let Some(reason) = ask.materials.get(name).copied().unwrap_or(Material::Plastic).unfit(*process) {
@@ -350,12 +369,15 @@ impl Measurements {
         let highest = openings.iter().map(|one: &Opening| one.at[1] + one.size[1] / 2.0).fold(0.0, f64::max);
         let rim = above + headroom - crown;
         let rim = if ask.headroom.is_some() { rim } else { rim.max(highest) };
+        let rim = if snap && ask.headroom.is_none() { rim.max(5.5) } else { rim };
         let mut pieces = ask.pieces.clone();
         if !lid.is_empty() {
             lid.extend(pieces.remove("lid").unwrap_or_default());
             pieces.insert("lid".into(), lid);
         }
         Ok(Plan {
+            world_z: None, mounts: Vec::new(), plates: Vec::new(),
+            pads: if snap { me.pads } else { vec![] }, permanent: ask.permanent.unwrap_or(false), snap_process,
             center: board.center, thickness: board.thickness, outline: outline.clone(), holes,
             parts: me.parts.iter().map(|part| json!([part.reference, part.low[0], part.low[1], part.low[2], part.high[0], part.high[1], part.high[2]])).collect(),
             font: if pieces.values().flatten().any(|step| step.to_string().contains("\"text\"")) { super::FONT.len() } else { 0 },

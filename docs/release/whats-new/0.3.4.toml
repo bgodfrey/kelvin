@@ -1,0 +1,23 @@
+version = "0.3.4"
+
+[[item]]
+id = "bom-view"
+title = "Edit the BOM in its own view"
+sentence = "Fill in, paste, price and export the parts list in one table. Stock and prices come from JLCPCB when you ask for them."
+button = "Open the BOM"
+action = "kelvin.Workspace.bom"
+
+[[item]]
+id = "trace-shape"
+title = "Shape a trace"
+sentence = "Give selected tracks round, square or mitered corners, other ends or a taper. The new copper shows before you apply it."
+button = "Trace Shape"
+action = "kelvin.Route.traceShape"
+view = "board"
+
+[[item]]
+id = "agent-typing"
+title = "Typing stays fast in long chats"
+sentence = "The message box in agent mode no longer slows down as a chat gets longer."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"

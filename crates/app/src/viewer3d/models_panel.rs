@@ -2,9 +2,10 @@
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::library::LibraryKind;
 use kelvin_engine::pcb::model3d::resolver::{FilenameResolver, ModelOrigin};
 use kelvin_engine::project::env_vars::Environment;
-use kelvin_engine::pcb::footprint::Model3d;
+use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use rune::{El, Key, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, TextInput};
 use serde_json::json;
@@ -177,6 +178,15 @@ impl State {
         self.viewer3d.models_panel.as_ref()?.models().map(|models| format!("models:{models:?}"))
     }
 
+    fn models_panel_footprint(&self) -> Option<&Footprint> {
+        let panel = self.viewer3d.models_panel.as_ref()?;
+        let found = match &panel.document {
+            Some(_) => self.footprint_editor.board.as_ref()?.footprints.first(),
+            None => self.engine.as_ref()?.design().board.as_ref()?.1.footprints.iter().find(|footprint| footprint.uuid == panel.footprint),
+        };
+        found.map(|footprint| &**footprint)
+    }
+
     pub(super) fn refresh_models_preview(&mut self) {
         self.refresh_panel_stand_in();
         let Some(panel) = self.viewer3d.models_panel.as_ref() else { return };
@@ -193,10 +203,6 @@ impl State {
         if self.viewer3d.preview.covers(&key) {
             return;
         }
-        let found = match &panel.document {
-            Some(_) => self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()),
-            None => self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint)),
-        };
         let models = models.into_iter().map(|mut model| {
             let pending = panel.embeds.iter().find(|path| model.filename == format!("kicad-embed://{}", crate::embedded_files::file_name(path)));
             if let Some(path) = pending {
@@ -204,7 +210,7 @@ impl State {
             }
             model
         }).collect();
-        let footprint = found.map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).map(|mut footprint| {
+        let footprint = self.models_panel_footprint().cloned().map(|mut footprint| {
             footprint.models = models;
             Ok(footprint)
         });
@@ -258,8 +264,10 @@ impl State {
         let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
         let project_dir = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::Path::to_path_buf));
         let resolver = FilenameResolver::new(environment, project_dir.as_deref());
+        let library = self.models_panel_footprint().and_then(|footprint| engine.libraries().library_path(LibraryKind::Footprint, &footprint.fpid.library).ok());
+        let origin = ModelOrigin { folder: library.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(), owner: None };
         let tried = resolver.expanded(filename.trim());
-        (!filename.trim().is_empty() && !tried.starts_with("kicad-embed://") && resolver.resolve_for_load(filename.trim(), &ModelOrigin::default()).is_none()).then_some(tried)
+        (!filename.trim().is_empty() && !tried.starts_with("kicad-embed://") && resolver.resolve_for_load(filename.trim(), &origin).is_none()).then_some(tried)
     }
 
     pub(crate) fn shorten_model_path(&self, full_path: &str) -> String {

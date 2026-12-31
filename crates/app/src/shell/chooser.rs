@@ -775,6 +775,10 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     let Some(chooser) = s.chooser.as_mut() else { return };
     if let Some(field) = chooser.for_field {
         s.chooser = None;
+        if s.fields_table.is_some() {
+            s.fields_table_footprint(&lib_id);
+            return;
+        }
         if let Some(form) = s.palette.form.as_mut() {
             form.fill(field, &lib_id);
         }

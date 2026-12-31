@@ -4,7 +4,7 @@ This page is the reference for `kelvin`, the command-line program bundled with K
 
 `kelvin` accepts KiCad's `kicad-cli` commands (`fp`, `jobset`, `pcb`, `sch`, `sym`, and `version`) with the same arguments, and adds Kelvin's own commands. Run `kelvin --help` to list all commands, and `kelvin COMMAND --help` for the flags of a single command.
 
-The binary is at `/Applications/Kelvin.app/Contents/MacOS/kelvin` on macOS, `Kelvin\kelvin-cli.exe` inside the Windows folder, and `Kelvin/kelvin-cli` on Linux. With the Linux AppImage, run the file itself with a command: `./Kelvin-linux-x86_64.AppImage version`. The installer does not add it to your `PATH`. Run `kelvin version` to print the version, or pass `--format commit` or `--format about` for additional build details.
+The binary is at `/Applications/Kelvin.app/Contents/MacOS/kelvin` on macOS, `Kelvin\kelvin-cli.exe` inside the Windows folder, and `Kelvin/kelvin-cli` on Linux. With the Linux AppImage, run the file itself with a command: `./Kelvin-linux-x86_64.AppImage version`. On a Linux desktop, `kelvin` without a command opens the app. The installer does not add it to your `PATH`. Run `kelvin version` to print the version, or pass `--format commit` or `--format about` for additional build details.
 
 ## Run checks and exports without the app
 

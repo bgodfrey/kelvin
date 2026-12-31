@@ -150,7 +150,7 @@ pub(super) fn view(s: &State) -> El {
     let panel = &work(s).accounts;
     let none = s.agent_bar.agents.is_empty();
     let start = if none {
-        "Install Claude Code, Codex, Droid or OpenCode, then check again. Kelvin keeps your draft here."
+        "Choose an agent to install. Kelvin keeps your draft here."
     } else {
         "Sign in through the provider’s app. Each account has its own sign-in and model list."
     };
@@ -164,6 +164,7 @@ pub(super) fn view(s: &State) -> El {
         .children(panel.copied.as_ref().map(|name| text(format!("Command copied for {name}. Paste it in a terminal, finish signing in, then check again.")).font(ty::BODY).color(c.ink).wrap_anywhere()))
         .children(panel.problem.as_ref().map(|problem| text(problem).font(ty::BODY).color(c.warning).wrap_anywhere()))
         .child(col().min_w(0.0).children(s.agent_bar.agents.iter().enumerate().map(|(i, agent)| account(s, i, agent))))
-        .child(connect(s));
+        .child(connect(s))
+        .child(crate::shell::bots::install_choices(s));
     scrolled(col().key("bot-account-list").min_h(0.0).grow(1.0).items_center()).child(list)
 }

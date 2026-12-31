@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage, from the Mac: ~/kelvin-build/pc-sh <lane> 'bash tools/release/windows.sh'
 set -euo pipefail
-export CARGO_INCREMENTAL=0
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export KELVIN_REF=D:/kelvin/ref KELVIN_OFFLINE=1
 export RUSTFLAGS="--remap-path-prefix=$USERPROFILE=~"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)

@@ -38,16 +38,55 @@ pub struct SearchResult {
     pub stale: bool,
 }
 
+fn search_request(query: &str) -> (String, String) {
+    let body = json!({ "keyword": query, "pageSize": SEARCH_LIMIT, "currentPage": 1 }).to_string();
+    let digest: String = sha256_hex(body.as_bytes()).chars().take(12).collect();
+    let slug: String = file_safe_name(&query.to_lowercase(), &digest).chars().take(40).collect();
+    (format!("search/{slug}-{digest}.json"), body)
+}
+
+fn data_key(number: &PartNumber) -> String {
+    format!("data/{number}.json")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Wanted {
+    Number(PartNumber),
+    Mpn(String),
+}
+
+impl Wanted {
+    fn pick(&self, parts: Vec<PartData>) -> Option<PartData> {
+        match self {
+            Wanted::Number(number) => parts.into_iter().find(|part| part.number == number.as_str()),
+            Wanted::Mpn(mpn) => parts.into_iter().filter(|part| part.mpn.eq_ignore_ascii_case(mpn)).max_by_key(|part| part.stock),
+        }
+    }
+
+    pub fn saved(&self, fetcher: &Fetcher) -> Option<(Option<PartData>, SystemTime)> {
+        let key = match self {
+            Wanted::Number(number) => data_key(number),
+            Wanted::Mpn(mpn) => search_request(mpn).0,
+        };
+        let (bytes, read) = fetcher.cached(&key)?;
+        Some((self.pick(parse_search(&bytes, "saved prices").ok()?.parts), read))
+    }
+
+    pub fn ask(&self, fetcher: &Fetcher) -> Result<Option<PartData>, PartError> {
+        match self {
+            Wanted::Number(number) => Ok(part_data(fetcher, number)?.map(|(part, _, _)| part)),
+            Wanted::Mpn(mpn) => Ok(self.pick(search(fetcher, mpn, SEARCH_LIMIT)?.parts)),
+        }
+    }
+}
+
 pub fn search(fetcher: &Fetcher, query: &str, limit: usize) -> Result<SearchResult, PartError> {
     let query = query.trim();
     if query.is_empty() {
         return Err(PartError::EmptyQuery);
     }
     let limit = limit.clamp(1, SEARCH_LIMIT);
-    let body = json!({ "keyword": query, "pageSize": SEARCH_LIMIT, "currentPage": 1 }).to_string();
-    let digest: String = sha256_hex(body.as_bytes()).chars().take(12).collect();
-    let slug: String = file_safe_name(&query.to_lowercase(), &digest).chars().take(40).collect();
-    let key = format!("search/{slug}-{digest}.json");
+    let (key, body) = search_request(query);
     let what = format!("the search for {query:?}");
     let (mut result, fetched) = fetcher
         .fetch(&key, &what, Freshness::Day, || Ok(Request::PostJson(SEARCH_URL, &body)), |bytes| parse_search(bytes, &what))
@@ -75,7 +114,7 @@ pub fn rank(result: &mut SearchResult, query: &str) {
 
 pub fn part_data(fetcher: &Fetcher, number: &PartNumber) -> Result<Option<(PartData, bool, String)>, PartError> {
     let body = json!({ "keyword": number.as_str(), "pageSize": 10, "currentPage": 1 }).to_string();
-    let key = format!("data/{number}.json");
+    let key = data_key(number);
     let what = format!("stock and price of {number}");
     let (result, fetched) = fetcher
         .fetch(&key, &what, Freshness::Day, || Ok(Request::PostJson(SEARCH_URL, &body)), |bytes| parse_search(bytes, &what))

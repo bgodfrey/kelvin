@@ -217,6 +217,7 @@ impl Engine {
                     Ok(Some(copy)) => {
                         let checked = checks::run(&copy, &member.seat.checks, design, &scratch);
                         failed.extend(checked.iter().filter_map(|point| match &point.found {
+                            _ if matches!(point.want.as_str(), "Not checked" | "Warning") => None,
                             Some((true, _)) => None,
                             Some((false, why)) => Some(format!("{}: {why}", point.want)),
                             None => Some(format!("{}: check did not run", point.want)),

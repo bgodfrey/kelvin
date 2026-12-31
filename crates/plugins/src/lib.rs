@@ -1,5 +1,8 @@
 mod anchors;
 pub mod apart;
+pub mod assembly;
+pub mod assembly_guide;
+mod box_build;
 mod builtin;
 mod changed;
 mod check;
@@ -44,6 +47,7 @@ pub mod sim_summary;
 mod saved;
 mod scaffold;
 mod stitch;
+mod trace_plan;
 pub mod sugar;
 mod testing;
 mod trust;

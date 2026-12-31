@@ -13,14 +13,14 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full), ("desk-case", case_reply),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-accounts-missing", missing_account), ("desk-installing", installing), ("desk-install-failed", install_failed), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full), ("desk-case", case_reply), ("desk-assembly", assembly_reply),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
     let mut all: [Row; N] = [own[0]; N];
     let mut at = 0;
     while at < N {
-        all[at] = if at < own.len() { own[at] } else { TABLE[at - own.len()] };
+        all[at] = if at < own.len() { own[at] } else if at < own.len()+TABLE.len() { TABLE[at - own.len()] } else { crate::shell::assembly::SCENES[at-own.len()-TABLE.len()] };
         at += 1;
     }
     all
@@ -409,6 +409,22 @@ fn models(s: &mut State) {
     s.bots.picking = Some(super::picker::Picking::Chat);
 }
 
+fn missing_account(s: &mut State) {
+    accounts(s);
+    s.bots.accounts.retain(|account| account.like != Some(Like::Codex));
+    s.bots.places.look_for(Like::Codex);
+}
+
+fn installing(s: &mut State) {
+    missing_account(s);
+    s.bots.setup.installing = Some(Like::Codex);
+}
+
+fn install_failed(s: &mut State) {
+    missing_account(s);
+    s.bots.setup.failed = Some((Like::Codex, "Could not download the installer. Check your connection.".into()));
+}
+
 fn none_accounts(s: &mut State) {
     none(s);
     s.bots.here = Here::Accounts;
@@ -708,6 +724,21 @@ fn staged(s: &mut State, index: Option<usize>, of: &[f32]) {
     }
 }
 
+fn assembly_reply(s: &mut State) {
+    let Some(root) = s.engine.as_ref().and_then(|e| e.design().dir.parent()) else { return };
+    let Ok(project) = kelvin_ax::assembly::locate(root) else { return };
+    let asked = "Check the wiring between the two boards and show me how they fit.";
+    desk(s);
+    let mut tale = Tale::new("projects", "lead", Job::Whole);
+    tale.says(Party::Person, bot("lead"), asked, false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Checked the four wires");
+    tale.ends("lead", Phase::Done, "The two boards sit 6 mm apart. Connect the square pads first, then match pins 2 through 4 in order.\n~~~kelvin-view\nassembly\n~~~", Vec::new());
+    let index = tale.crew.lead().map_or(0, |lead| lead.entries.len() - 1);
+    place(s, tale, asked, "lead");
+    super::thread::reply::stage_solid(s, index, &project);
+}
+
 fn case_reply(s: &mut State) {
     const CASE_ASKED: &str = "Make a slim snap-together case with holes for the light and both buttons.";
     desk(s);
@@ -720,7 +751,7 @@ fn case_reply(s: &mut State) {
     let index = tale.crew.lead().map_or(0, |lead| lead.entries.len() - 1);
     place(s, tale, CASE_ASKED, "lead");
     if let Some(project) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.path.clone()) {
-        super::thread::reply::stage_case(s, index, &project);
+        super::thread::reply::stage_solid(s, index, &project);
     }
 }
 
@@ -923,4 +954,16 @@ fn page_versions(s: &mut State) {
     s.bots.page.instructions = rune::TextEdit::new(AFTER);
     s.bots.page.earlier = true;
     s.bots.page.version = Some(2);
+}
+
+#[cfg(test)]
+pub(in crate::shell) fn saved_chat(s: &mut State, folder: &std::path::Path) {
+    member(s);
+    s.bots.store.home = Some(crate::shell::agentbar::Home { config: folder.join("agents.json"), store: folder.join("store"), work: folder.join("work"), dirs: Vec::new(), kelvin: None });
+}
+
+#[cfg(test)]
+pub(in crate::shell) fn draft_on_disk(folder: &std::path::Path) -> String {
+    let home = crate::shell::agentbar::Home { config: folder.join("agents.json"), store: folder.join("store"), work: folder.join("work"), dirs: Vec::new(), kelvin: None };
+    super::store::kept(&home, "now").draft
 }

@@ -11,6 +11,7 @@ pub mod geda;
 pub mod geda_pcb;
 pub mod kicad_legacy;
 pub mod ltspice;
+pub mod odb;
 pub mod pcad;
 pub mod pads;
 pub mod schematic_format;

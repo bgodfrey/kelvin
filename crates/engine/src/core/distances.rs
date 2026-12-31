@@ -12,6 +12,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 mod storage;
+mod height;
+pub(super) use height::SET_HEIGHT;
+pub use height::HeightLimit;
 pub(crate) use storage::{autosave, recovery_bytes, restore};
 pub(super) use storage::{load, save};
 
@@ -25,13 +28,29 @@ enum Axis {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Distance {
+pub(super) struct Lock {
     #[serde(deserialize_with = "uuid")]
     first: Kiid,
     #[serde(deserialize_with = "uuid")]
     second: Kiid,
     axis: Axis,
     distance: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Distance {
+    Lock(Lock),
+    Height(HeightLimit),
+}
+
+impl Distance {
+    fn lock(&self) -> Option<&Lock> {
+        match self {
+            Self::Lock(d) => Some(d),
+            Self::Height(_) => None,
+        }
+    }
 }
 
 fn uuid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Kiid, D::Error> {
@@ -85,7 +104,7 @@ pub(super) const LIST: QueryDef = QueryDef {
     effects: &[],
     scope: ReadScope::Board,
     args: &[],
-    run: |engine, _| Ok(serde_json::json!(engine.design().distances)),
+    run: |engine, _| Ok(serde_json::json!(engine.design().distances.iter().filter_map(Distance::lock).collect::<Vec<_>>())),
 };
 
 fn anchor(design: &Design, id: Kiid) -> Result<V2, CommandError> {
@@ -158,12 +177,13 @@ impl Design {
         };
         self.distances
             .iter()
+            .filter_map(Distance::lock)
             .find(|d| d.matches(first, second, axis))
             .map(|d| d.distance)
     }
 }
 
-impl Distance {
+impl Lock {
     fn matches(&self, first: Kiid, second: Kiid, axis: Axis) -> bool {
         self.axis == axis
             && ((self.first == first && self.second == second)
@@ -194,14 +214,14 @@ fn edit(commit: &mut Commit, args: &Args, distance: Option<i32>) -> Result<(), C
     };
     let mut locks = commit.design().distances.clone();
     let count = locks.len();
-    locks.retain(|d| !d.matches(first, second, axis));
+    locks.retain(|d| !d.lock().is_some_and(|l| l.matches(first, second, axis)));
     if let Some(distance) = distance {
         if distance < 0 || first == second {
             return Err(CommandError::Refused(
                 "Choose two different items and a nonnegative distance.".into(),
             ));
         }
-        let lock = Distance {
+        let lock = Lock {
             first,
             second,
             axis,
@@ -240,7 +260,7 @@ fn edit(commit: &mut Commit, args: &Args, distance: Option<i32>) -> Result<(), C
                 )));
             }
         }
-        locks.push(lock);
+        locks.push(Distance::Lock(lock));
     } else if count == locks.len() {
         return Err(CommandError::Refused(format!(
             "No {axis:?} distance between {first} and {second}"
@@ -251,7 +271,7 @@ fn edit(commit: &mut Commit, args: &Args, distance: Option<i32>) -> Result<(), C
 }
 
 pub(super) fn check(design: &Design) -> Result<(), CommandError> {
-    for d in &design.distances {
+    for d in design.distances.iter().filter_map(Distance::lock) {
         let label = || {
             format!(
                 "{:?} distance between {} and {} locked at {} nm",

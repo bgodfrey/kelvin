@@ -65,21 +65,22 @@ impl StudioCanvas {
         moving: bool,
     ) -> bool {
         let pose = Pose::of(view, size);
-        let refine = if let Some(rest) = &mut self.rest && !moving && rest.pose == pose {
+        if let Some(rest) = &mut self.rest && !moving && rest.pose == pose {
             if rest.count < STILL_SAMPLES {
                 let camera = rest.next(device, view.camera);
                 let sampled = View { camera: &camera, key: view.key.clone(), ..*view };
                 self.studio.render_sample(device, queue, encoder, scene, &sampled, make, size, rest.sum.as_ref().unwrap(), rest.count);
+                if rest.count < STILL_SAMPLES {
+                    return true;
+                }
             }
             self.studio.resolve(device, encoder, rest.sum.as_ref().unwrap(), output);
-            rest.count < STILL_SAMPLES
         } else {
             self.studio.render(device, queue, encoder, scene, view, make, size, output);
             self.rest = (!moving).then_some(Rest { pose, sum: None, count: 0 });
-            !moving
-        };
+        }
         self.draw_navigator(device, queue, encoder, adapter, view.camera, navigator, size, output);
-        refine
+        self.rest.as_ref().is_some_and(|rest| rest.count < STILL_SAMPLES)
     }
 
     #[allow(clippy::too_many_arguments)]

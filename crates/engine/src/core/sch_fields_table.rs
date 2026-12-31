@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::jobs::bom_model::{DataModel, ITEM_NUMBER_VARIABLE, QUANTITY_VARIABLE, Reference, Scope, generated_field_display_name};
+use crate::jobs::bom_model::{DataModel, GridRow, ITEM_NUMBER_VARIABLE, QUANTITY_VARIABLE, Reference, Scope, generated_field_display_name};
 use crate::sch::field::{FieldId, MANDATORY_FIELDS};
 use crate::sch::field::template_field_names;
 use crate::sch::netlist::with_loaded;
@@ -42,6 +42,7 @@ pub(super) const SYMBOL_FIELDS_TABLE: QueryDef = QueryDef {
             "View preset in the project file's shape: name, fields_ordered ({name, label, show, group_by} objects), sort_field, sort_asc, filter_string, group_symbols, exclude_dnp, and include_excluded_from_bom (false when left out), e.g. {\"name\":\"by value\",\"fields_ordered\":[{\"name\":\"Reference\",\"label\":\"Refs\",\"show\":true,\"group_by\":false},{\"name\":\"Value\",\"label\":\"Value\",\"show\":true,\"group_by\":true}],\"sort_field\":\"Value\",\"sort_asc\":true,\"filter_string\":\"\",\"group_symbols\":true,\"exclude_dnp\":false}. Omitted: the project's schematic.bom_settings, else Default Editing.",
         ),
         ArgDef::new("format", ArgKind::Json, "BOM format preset, all keys required: name, field_delimiter, string_delimiter, ref_delimiter, ref_range_delimiter, keep_tabs, keep_line_breaks, e.g. {\"name\":\"CSV\",\"field_delimiter\":\",\",\"string_delimiter\":\"\\\"\",\"ref_delimiter\":\",\",\"ref_range_delimiter\":\"\",\"keep_tabs\":false,\"keep_line_breaks\":false}; the answer then holds `export`, the table as BOM file text. Omitted: no export."),
+        ArgDef::new("detail", ArgKind::Bool, "Add to each row `resolved` (the cells with their variables resolved), `overridden` (true where the current variant sets its own value), `defaults` (the values without the variant, empty when no variant is current), `dnp` and `excluded` (how many are marked DNP, and how many are excluded from the BOM and so never exported), `populated` (the quantity without both) and `children` (the rows of a group, one for each symbol, as the expanded group shows them).").default("false"),
         ArgDef::new("resolve", ArgKind::Bool, "Show the text with its variables resolved, as the cell tooltip does.").default("false"),
     ],
     run: symbol_fields_table,
@@ -120,16 +121,30 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
             .into_iter()
             .map(|field| json!({ "name": field.name, "label": field.label, "show": field.show, "group_by": field.group_by }))
             .collect();
-        let rows: Vec<Value> = model
-            .grid(args.bool("resolve"))
-            .into_iter()
+        let detail = args.bool("detail");
+        let grid = if detail { model.grid_detailed(args.bool("resolve")) } else { model.grid(args.bool("resolve")) };
+        let row_json = |row: &GridRow| {
+            let symbols: Vec<Value> =
+                row.symbols.iter().map(|s| json!({ "id": s.id.to_string(), "reference": s.reference, "unit": s.unit, "sheet": design.sheets[s.sheet].path.as_string() })).collect();
+            let mut answer = json!({ "cells": row.cells, "inherited": row.inherited, "symbols": symbols });
+            if detail {
+                answer["resolved"] = json!(row.resolved);
+                answer["overridden"] = json!(row.overridden);
+                answer["populated"] = json!(row.populated);
+                answer["dnp"] = json!(row.dnp);
+                answer["excluded"] = json!(row.excluded);
+                answer["defaults"] = json!(row.defaults);
+            }
+            answer
+        };
+        let rows: Vec<Value> = grid
+            .iter()
             .map(|row| {
-                let symbols: Vec<Value> = row
-                    .symbols
-                    .iter()
-                    .map(|s| json!({ "id": s.id.to_string(), "reference": s.reference, "unit": s.unit, "sheet": design.sheets[s.sheet].path.as_string() }))
-                    .collect();
-                json!({ "cells": row.cells, "inherited": row.inherited, "symbols": symbols })
+                let mut answer = row_json(row);
+                if detail {
+                    answer["children"] = row.children.iter().map(row_json).collect();
+                }
+                answer
             })
             .collect();
         let mut answer = json!({ "reference_column": FieldId::Reference.canonical_name(), "preset": preset.to_json(), "columns": columns, "rows": rows });

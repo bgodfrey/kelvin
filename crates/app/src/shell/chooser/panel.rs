@@ -368,6 +368,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         let trigger = s.palette.form.as_ref().and_then(|form| form.dialog)
             .and_then(|dialog| dialog.buttons.iter().position(|button| button.label == "Choose Footprint"))
             .and_then(|index| rune::memo::layout(&format!("dialog-button-{index}")))
+            .or_else(|| s.fields_table.as_ref().and_then(|_| rune::memo::layout("fields-cell-tool")))
             .or_else(|| rune::memo::layout("dialog-more"))
             .or_else(|| rune::memo::layout("palette"));
         let width = WIDTH_WITH_PREVIEW.min(window[0] - 2.0 * space::EDGE);

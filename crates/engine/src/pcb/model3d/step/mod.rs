@@ -14,6 +14,7 @@ mod unroll;
 mod write;
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
@@ -65,11 +66,28 @@ const CASE_FINENESS: f64 = 0.2;
 const FACE_REACH_RATIO: f64 = 1.2;
 const ROUGH_PER_TOLERANCE: f64 = 2.0;
 const BETTER_FIT: f64 = 0.5;
+const MAX_EXPANDED_BYTES: u64 = 1_000_000_000;
+
+fn is_compressed(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| matches!(ext.to_string_lossy().to_lowercase().as_str(), "stpz" | "gz"))
+}
+
+pub(in crate::pcb) fn read_step_text(path: &Path) -> std::io::Result<String> {
+    let mut bytes = std::fs::read(path)?;
+    if is_compressed(path) {
+        let mut expanded = Vec::new();
+        flate2::read::MultiGzDecoder::new(bytes.as_slice()).take(MAX_EXPANDED_BYTES + 1).read_to_end(&mut expanded)?;
+        if expanded.len() as u64 > MAX_EXPANDED_BYTES {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        bytes = expanded;
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
-    let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
+    let text = read_step_text(path).map_err(|_| StepError::Unreadable)?;
     let fineness = if path.with_file_name("case.json").is_file() { CASE_FINENESS } else { 1.0 };
-    let text = String::from_utf8_lossy(&bytes);
     catch_unwind(AssertUnwindSafe(|| build(&text, fineness))).unwrap_or(Err(StepError::Geometry))
 }
 

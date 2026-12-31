@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,8 @@ pub struct Param {
     pub extensions: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub zero: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub when: BTreeMap<String, Vec<String>>,
 }
 
 impl Param {
@@ -181,6 +183,7 @@ Top level
   choices      strings    []           the values of a choice; required for that kind, refused for the others
   extensions   strings    []           file name extensions that the file dialog of a file offers
   zero         string     ""           text of the empty field in the panel; when set, a default of 0 shows as empty
+  when         table      {}           shows the field only while another has one of the values: when = { mode = ["Grid"] }
 
 A script receives length_mm in millimetres (board commands take nanometres: mm(params.width_mm)),
 int as a whole number, bool as true or false, ref as a list of references, and the other kinds as strings.
@@ -247,6 +250,9 @@ impl Manifest {
                 && min > max
             {
                 return Err(bad(&target, format!("min {min} is above max {max}"), ""));
+            }
+            if let Some(other) = param.when.keys().find(|other| !manifest.params.iter().any(|param| &param.name == *other)) {
+                return Err(bad(&target, format!("when names {other:?}, which is no parameter"), ""));
             }
             if let Some(default) = &param.default {
                 param.coerce(default).map_err(|failure| bad(&target, format!("default: {}", failure.cause), ""))?;

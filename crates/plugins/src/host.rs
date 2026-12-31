@@ -9,7 +9,6 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
-use crate::datasheet;
 use crate::error::{Failure, detail_of};
 use crate::export;
 use crate::facade;
@@ -19,10 +18,10 @@ use crate::outside;
 use crate::panel;
 use crate::policy::{self, Caller, Level, Permission, Permissions};
 use crate::reads::{self, Check, PartKind};
-use crate::{parts, reference};
+use crate::{datasheet, parts, reference};
 use crate::registry::Plugin;
 use crate::run::{Mode, Script};
-use crate::stitch;
+use crate::{stitch, trace_plan};
 
 mod savepoint;
 mod try_copper;
@@ -260,22 +259,11 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Re
 }
 
 fn writes_or_starts(op: &str) -> Option<&'static str> {
-    Some(match op {
-        "file_write" => "kelvin.write",
-        "export_fab" => "kelvin.export.fab",
-        "fab_check" => "kelvin.fab.check",
-        "export_ibom" => "kelvin.export.ibom",
-        "export_model" => "kelvin.export.model",
-        "export_render3d" => "kelvin.export.render3d",
-        "export_layers" => "kelvin.export.layers",
-        "panel_write" => "kelvin.panel.write",
-        "part_import" => "kelvin.parts.import",
-        "part_zip" => "kelvin.parts.importZip",
-        "part_create" => "kelvin.parts.create",
-        "blender_open" => "kelvin.blender.open",
-        "case_build" => "kelvin.case.build",
-        _ => return None,
-    })
+    matches!(op,
+        "file_write" | "export_fab" | "fab_check" | "export_ibom" | "export_model" | "export_render3d" | "export_layers"
+        | "panel_write" | "part_import" | "part_zip" | "part_create" | "blender_open"
+        | "assembly_guide" | "assembly_package" | "assembly_change" | "case_build"
+    ).then(|| crate::reference::kelvin_name(op))
 }
 
 #[derive(PartialEq)]
@@ -310,6 +298,7 @@ const NEEDS: &[(&str, &str, &[Need])] = &[
     ("drc_local", "kelvin.drc.local", &[READS_BOARD]),
     ("review", "kelvin.review", &[READS_BOARD]),
     ("stitch_plan", "kelvin.board.stitchPlan", &[READS_BOARD]),
+    ("trace_plan", "kelvin.board.tracePlan", &[READS_BOARD]),
     ("pours", "kelvin.board.pours", &[READS_BOARD]),
     ("file_write", "kelvin.write", &[WRITES_FILES]),
     ("file_read", "kelvin.read", &[READS_FILES]),
@@ -556,10 +545,8 @@ impl Host<'_> {
             "drc_local" => facade::drc_local(self.engine, parse(op, facade::lengths("kelvin.drc.local", args)?)?),
             "review" => facade::review(self.engine, parse(op, facade::lengths("kelvin.review", args)?)?),
             "stitch_plan" => stitch::stitch_plan(self.engine, parse(op, args)?),
-            "pours" => {
-                let net = args["net"].as_str().unwrap_or_default();
-                stitch::pours(self.engine, &net)
-            }
+            "trace_plan" => trace_plan::trace_plan(self.engine, &args),
+            "pours" => stitch::pours(self.engine, args["net"].as_str().unwrap_or_default()),
             "file_write" => crate::files::write(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "file_read" => crate::files::read(self.engine, permissions.task.and_then(policy::Job::folder), parse(op, args)?),
             "file_list" => crate::files::list(self.engine, parse(op, args)?),

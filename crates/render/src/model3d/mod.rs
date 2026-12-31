@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl: the board renderer of the 3D viewer on wgpu.
 
+pub mod assembly;
 pub mod camera;
 pub mod canvas;
 mod circle_texture;

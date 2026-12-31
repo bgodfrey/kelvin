@@ -16,6 +16,14 @@ impl State {
     }
 
     pub(super) fn run_unflashed(&mut self, a: Action) {
+        if self.product.is_some() {
+            match a {
+                Action::Save => { assembly::save(self); return; }
+                Action::Undo | Action::Redo => { assembly::history(self,a==Action::Redo); return; }
+                Action::ToggleChecks => { if let Some(p) = self.product.as_mut() { p.hide_checks = !p.hide_checks; } return; }
+                _ => {}
+            }
+        }
         if self.view_only() {
             if a == Action::Properties {
                 self.show_inspector();
@@ -36,6 +44,9 @@ impl State {
             self.compare_close();
         }
         if self.ds.is_some() && drawing_sheet_editor::run(self, a) {
+            return;
+        }
+        if self.bom_shown() && crate::fields_table::keys::takes(self, a) {
             return;
         }
         if a == Action::RouteAutoroute { workspace::split::focus(self, View::Board); }
@@ -112,7 +123,7 @@ impl State {
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(), Action::CompareVersions => self.toggle_versions(), Action::ExportAllVersions => self.export_all_versions(),
+            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(), Action::Panel(id) => self.open_plugin(id, &mut rune::Tx::default()), Action::CompareVersions => self.toggle_versions(), Action::ExportAllVersions => self.export_all_versions(),
             Action::HighlightNetSelection => self.highlight_net_selection(),
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
@@ -619,6 +630,7 @@ impl State {
             | Action::NewProject
             | Action::CloneProject
             | Action::OpenProject
+            | Action::NewAssembly
             | Action::CloseProject
             | Action::OpenDemoProject
             | Action::ArchiveProject
@@ -710,10 +722,8 @@ impl State {
             | Action::SketchText
             | Action::ShowPadNumbers
             | Action::ZoneFilled
-            | Action::ZoneOutline
             | Action::ZoneFractured
-            | Action::ZoneTriangulated
-            | Action::ZoneToggle => self.display_mode(a),
+            | Action::ZoneTriangulated => self.display_mode(a),
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
             Action::GridOrigin => crate::dialogs::open(self, &crate::dialogs::pcb::GRID_ORIGIN),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),

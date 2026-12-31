@@ -35,7 +35,6 @@ pub fn empty(s: &mut State) {
 
 pub fn none(s: &mut State) {
     empty(s);
-    s.agent_bar.problem = Some(kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS.to_owned());
 }
 
 pub fn first_use(s: &mut State) {

@@ -17,7 +17,7 @@ Kelvin opens KiCad 10 files as they are (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb
 | Properties panel | **Properties** (`Alt+I`), or press `E` on a selection. On a track, via, pad or footprint a second `E` opens the full window |
 | DRC and ERC dialogs | The **Checks** panel on the right (`Alt+C`). See [Checks](checks.md) |
 | Python scripting console | **Console** in the bottom panel of the **Board** view, and **Tools > Scripting Console** |
-| Plugin and Content Manager | Run **Plugin and Content Manager** from the command palette. Built-in plugins in the palette include Part Import, Fab Bundle, Interactive Assembly BOM, Panelizer, Via Stitching, and Open in Blender |
+| Plugin and Content Manager | Run **Plugin and Content Manager** from the command palette. Built-in plugins in the palette include Part Import, Fab Bundle, Interactive Assembly BOM, Panelizer, Via Stitching, Trace Shape, and Open in Blender |
 | `kicad-cli` | `kelvin`, which takes the same `pcb`, `sch`, `fp`, `sym`, `jobset`, and `version` commands. See [Command line](command-line.md) |
 | KiCad IPC API and Python action plugins | Supported. Existing action plugins appear in the board toolbar and under **Tools > External Plugins** |
 
@@ -95,11 +95,14 @@ Drop a folder on Kelvin, or run **Convert Old Projects**. Every project in it go
 | Fabmaster | `.fab`, `.txt` | – |
 | gEDA | `.pcb` | `.sch` |
 | LTspice | – | `.asc` |
+| ODB++ | `.zip`, `.tgz` | – |
 | PADS | `.asc` | `.txt` |
 | P-CAD | `.pcb` (ASCII) | – |
 | SolidWorks PCB | `.SWPcbDoc` | – |
 
 The EasyEDA importers also read JLCEDA files, and the gEDA importer reads Lepton EDA files.
+
+ODB++ is made for manufacturing, so some design information is not in it. Kelvin rebuilds the footprints, tracks, vias, zones and nets. The empty areas of a zone come in as cutouts, so a refill keeps them empty. Texts come in as lines, and the design rules start at their defaults. Import a `.zip` or `.tgz` package, or the `matrix` file of an unpacked one.
 
 For PADS Logic, use a `.txt` file. The schematic editor treats `.asc` files as LTspice schematics.
 

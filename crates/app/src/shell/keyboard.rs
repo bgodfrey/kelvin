@@ -35,6 +35,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.end_intro() || leaving::close_key(s, ev, tx) {
         return true;
     }
+    if s.product.is_some() && !s.manager.shown && !s.bots.shown && !agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() && s.palette.menu.is_none() { return assembly::key(s, ev, tx); }
     if !modal_open(s) && !s.confirm.is_open() && let Some(taken) = crate::vcs::compare::on_key(s, ev, tx) {
         return taken;
     }
@@ -54,6 +55,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
     if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
+    if s.bom_shown() && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() && s.chooser.is_none() { return crate::fields_table::keys::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
         return true;

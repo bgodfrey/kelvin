@@ -1,0 +1,93 @@
+id = "trace-shape"
+name = "Trace Shape"
+version = "1.0.0"
+description = "Ends, corners and a taper for the selected traces. KiCad tracks always end round, so another shape becomes a copper polygon on the same net."
+runtime = "js"
+entry = "index.js"
+preview = "preview.js"
+mounts = ["palette", "panel"]
+permissions = ["board.read", "board.write"]
+
+[[params]]
+name = "whole"
+kind = "bool"
+label = "Whole trace"
+description = "Follow the selected tracks to the next pad, via, branch or change of width"
+default = true
+
+[[params]]
+name = "ends"
+kind = "choice"
+description = "Square goes half a width past the end point, truncate stops at it"
+choices = ["Round", "Square", "Truncate"]
+default = "Round"
+
+[[params]]
+name = "corners"
+kind = "choice"
+choices = ["Rounded", "Square", "Mitered", "Adaptive miter", "Curve"]
+default = "Rounded"
+
+[[params]]
+name = "miter_percent"
+kind = "int"
+label = "Miter cut, %"
+description = "The part of the corner diagonal that is cut away"
+default = 50
+min = 1
+max = 90
+when = { corners = ["Mitered"] }
+
+[[params]]
+name = "height_mm"
+kind = "length_mm"
+label = "Substrate height"
+zero = "Automatic"
+description = "The dielectric height to the nearest copper layer, from the layer stack when empty. The cut follows from it, the width and the bend angle"
+default = 0.0
+min = 0.0
+max = 25.0
+when = { corners = ["Adaptive miter"] }
+
+[[params]]
+name = "radius_mm"
+kind = "length_mm"
+label = "Bend radius"
+zero = "3 × width"
+description = "Along the centre line"
+default = 0.0
+min = 0.0
+max = 500.0
+when = { corners = ["Curve"] }
+
+[[params]]
+name = "taper"
+kind = "bool"
+default = false
+
+[[params]]
+name = "taper_width_mm"
+kind = "length_mm"
+label = "End width"
+default = 0.5
+min = 0.01
+max = 100.0
+when = { taper = ["true"] }
+
+[[params]]
+name = "taper_length_mm"
+kind = "length_mm"
+label = "Taper length"
+zero = "Whole trace"
+description = "Measured back from the tapered end"
+default = 0.0
+min = 0.0
+max = 1000.0
+when = { taper = ["true"] }
+
+[[params]]
+name = "other_end"
+kind = "bool"
+label = "At the other end"
+default = false
+when = { taper = ["true"] }

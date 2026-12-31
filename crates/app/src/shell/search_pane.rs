@@ -398,7 +398,7 @@ fn line_key(s: &State, position: usize) -> Cow<'_, str> {
     Cow::Owned(format!("search-pane-row-{position}-{}", s.search_pane.as_ref().map_or(0, |pane| pane.rows.len())))
 }
 
-pub(super) fn chip(key: String, label: &'static str, on: bool, c: &Colors) -> El {
+pub(crate) fn chip(key: String, label: &str, on: bool, c: &Colors) -> El {
     row().key(key)
         .h(24.0)
         .px(8.0)

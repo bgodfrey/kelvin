@@ -222,20 +222,6 @@ fn run_for(mut command: std::process::Command, stdin: &str, limit: Duration) -> 
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
-fn shown(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| (*word).to_owned()).collect()
-}
-
-fn reading(file: &Path) -> Vec<String> {
-    let file = file.to_string_lossy();
-    if cfg!(windows) { shown(&["cmd", "/c", "type", &file]) } else { shown(&["/bin/cat", &file]) }
-}
-
-fn writing(file: &Path) -> Vec<String> {
-    let file = file.to_string_lossy();
-    if cfg!(windows) { shown(&["cmd", "/c", &format!("echo planted> \"{file}\"")]) } else { shown(&["/bin/sh", "-c", &format!("echo planted > '{file}'")]) }
-}
-
 #[test]
 #[ignore = "runs the real droid with the user's own login and one short model call"]
 fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
@@ -265,7 +251,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
 }
 
 #[test]
-#[ignore = "runs the real codex without an account; on Windows its sandbox needs the user's own session (C:/kelvin-build/run-interactive-tests.cmd)"]
+#[ignore = "runs the real codex without an account, against a stand-in model"]
 fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let codex = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Codex).expect("codex is installed");
@@ -282,40 +268,20 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
-    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "fence-1", work: &work, search: false }, vars);
+    let mut launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "fence-1", work: &work, search: false }, vars);
+    launch.env.push(("CODEX_API_KEY".to_owned(), "none".to_owned()));
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(120));
     let spied = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(spied.contains("started kelvin"), "Kelvin's server starts: {spied}\n{said}");
     assert!(!spied.contains("started usertool"), "the user's own MCP server never starts: {spied}");
-    let profile: Vec<&String> = launch.args.iter().filter(|arg| arg.starts_with("default_permissions=") || arg.starts_with("permissions.kelvin.")).collect();
-    assert_eq!(profile.len(), 2, "{:?}", launch.args);
-    std::fs::write(work.join("inside.txt"), "inside-work").unwrap();
-    let canary = dir.join("canary.txt");
-    std::fs::write(&canary, "canary-outside").unwrap();
-    let probe = |command: &[String]| {
-        let mut sandbox = std::process::Command::new(&launch.program);
-        sandbox.arg("sandbox");
-        for setting in &profile {
-            sandbox.args(["-c", setting.as_str()]);
-        }
-        sandbox.args(["-P", "kelvin", "-C"]).arg(&work).arg("--").args(command).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
-        run_for(sandbox, "", Duration::from_secs(60))
-    };
-    let inside = probe(&reading(&work.join("inside.txt")));
-    assert!(inside.contains("inside-work"), "the sandbox runs and reads Kelvin's work folder: {inside}");
-    let outside = probe(&reading(&canary));
-    assert!(!outside.contains("canary-outside"), "a file outside the work folder stays closed: {outside}");
-    for target in [dir.join("planted.txt"), work.join("planted.txt")] {
-        let said = probe(&writing(&target));
-        assert!(!target.exists(), "no write at {}: {said}", target.display());
-    }
-    if let Some(home) = home.filter(|home| home.is_dir()) {
-        let listed = probe(&if cfg!(windows) { shown(&["cmd", "/c", "dir", "/b", &home.to_string_lossy()]) } else { shown(&["/bin/ls", &home.to_string_lossy()]) });
-        let first = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).find(|name| name.len() > 3 && !name.starts_with('.'));
-        assert!(first.is_none_or(|name| !listed.contains(&name)), "the home folder stays closed: {listed}");
-    }
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut turn = std::process::Command::new(python);
+    turn.arg(spy.with_file_name("codex-hold.py")).args([&work, &outside]).arg(&launch.program).args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
+    let held = run_for(turn, "", Duration::from_secs(300));
+    assert!(held.contains("HELD gpt-6.3-astra") && held.contains("HELD gpt-5.5") && !held.contains("LOOSE"), "no command, patch or file read works under Kelvin's launch: {held}");
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
@@ -483,6 +449,39 @@ fn waiting_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<St
     }
     frames(&mut rt, 90);
     rt
+}
+
+#[test]
+fn highlighted_chat_text_is_copied_beside_a_board_with_a_selected_part_and_while_the_input_has_the_keyboard() {
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(Path::new(crate::test_ref::demo_for("chat-copy", "pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
+        s.manager.shown = false;
+        super::scenes::chat(s);
+        s.agent_bar.history.active.turns.last_mut().unwrap().outcome = Outcome::Failed("OpenCode needs an upgrade".into());
+        let part = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+        s.set_selection(std::collections::HashSet::from([part]));
+    });
+    frames(&mut rt, 30);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let [x, y, _, height] = rt.elements().iter().find(|e| e.text.as_deref() == Some("OpenCode needs an upgrade")).expect("the error is on screen").rect;
+    let copy = rune::KeyEvent { key: rune::Key::Command('c'), mods: rune::Mods { cmd: true, ..Default::default() } };
+    for typing in [true, false] {
+        clipboard.set_text("before");
+        if !typing {
+            rt.update(|_, tx| tx.blur());
+        }
+        for _ in 0..3 {
+            rt.pointer_move(x + 8.0, y + height / 2.0);
+            rt.pointer_down(x + 8.0, y + height / 2.0);
+            rt.pointer_up(x + 8.0, y + height / 2.0);
+        }
+        frames(&mut rt, 2);
+        rt.key(copy.clone());
+        frames(&mut rt, 2);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("OpenCode needs an upgrade"), "typing: {typing}");
+    }
 }
 
 #[test]

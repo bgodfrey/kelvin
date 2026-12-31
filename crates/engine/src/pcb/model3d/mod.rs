@@ -58,7 +58,8 @@ impl PluginManager {
             "wrl" | "wrz" | "x3d" => vrml::load_vrml(path),
             "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
             "emn" if ext == "emn" || ext == "EMN" => idf::load_idf_board(path, &mut self.idf_color),
-            "stp" | "step" => step::load_step(path).ok(),
+            "stp" | "step" | "stpz" => step::load_step(path).ok(),
+            "gz" if [".stp.gz", ".step.gz"].iter().any(|suffix| path.to_string_lossy().to_lowercase().ends_with(suffix)) => step::load_step(path).ok(),
             "igs" | "iges" => iges::load_iges(path).ok(),
             _ => None,
         }

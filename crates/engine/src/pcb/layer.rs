@@ -410,10 +410,6 @@ mod tests {
         assert!(many(66).is_err());
         assert_eq!(PcbLayerId::name_to_layer("In2000000000.Cu"), None);
         assert_eq!(PcbLayerId::name_to_layer("User.2000000000"), None);
-    }
-
-    #[test]
-    fn a_non_ascii_inner_layer_name_loses_three_characters_not_three_bytes() {
         assert_eq!(PcbLayerId::name_to_layer("In\u{e9}\u{e9}"), None);
         assert_eq!(PcbLayerId::name_to_layer("In2\u{e9}.C"), Some(PcbLayerId(6)));
     }

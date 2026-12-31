@@ -243,13 +243,6 @@ class Outline:
     def slab(self, by, z0, z1):
         return solid(bd.Pos(0, 0, z0) * bd.extrude(self.grown(by), z1 - z0))
 
-    def ridge(self, by, out, z, half):
-        low = bd.Pos(0, 0, z) * self.skin(by + out)
-        up = bd.extrude(low, half, taper=45)
-        down = bd.extrude(low, -half, taper=45)
-        return plus(up, [down])
-
-
 outline = Outline(p["outline"])
 shell = p["shell"]
 x0, y0, x1, y1 = p["outline"]["box"]
@@ -617,54 +610,70 @@ def made_shell():
         lid = less(lid, [outline.outer(gap - FIT - thin, rim - 1, rim + crown)])
     stands, bores, presses, taps = [], [], [], []
     screws = []
-    for x, y, d in holes:
+    for index, (x, y, d) in enumerate(holes):
+        lower, upper, existing = p["mounts"][index] if p["mounts"] else (seat, 0, None)
         size, head = next((s for s in SCREWS if s[0] <= d - 0.1), (None, None))
         wide = d + 3.0
-        stands.append(tube(x, y, wide, floor - 0.1, seat))
+        stands.append(tube(x, y, wide, floor - 0.1, lower))
+        if existing:
+            thread, length, diameter, cap = existing
+            if join == "screws":
+                problems.append(f"the screw at [{near(x)}, {near(y)}] already holds the board. Use a snap lid or remove that screw.")
+            if upper - length < base_z + 0.8 or upper + cap > rim:
+                problems.append(f"the screw at [{near(x)}, {near(y)}] needs more standoff or headroom")
+            bores.append(tube(x, y, thread * 0.84, max(base_z + 0.6, upper - length - 0.4), lower + 1))
+            continue
         if join == "screws" and size:
             sunk = base_z + max(0.0, min(size + 0.2, bottom + shell["standoff"] - 1.5))
-            stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, min(sunk + 1.2, seat)))
-            bores += [tube(x, y, size + 0.4, base_z - 1, seat + 1), tube(x, y, head, base_z - 1, sunk)]
-            presses.append(tube(x, y, wide, 0.05, rim + crown + 0.1))
-            depth = min(top - 1.0, 0.05 + size * 4)
-            taps.append(tube(x, y, size * 0.84, -0.5, depth))
-            fits = [n for n in LENGTHS if n <= depth - sunk - 0.5 and n >= -sunk + 1.2 * size]
+            stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, min(sunk + 1.2, lower)))
+            bores += [tube(x, y, size + 0.4, base_z - 1, lower + 1), tube(x, y, head, base_z - 1, sunk)]
+            presses.append(tube(x, y, wide, upper + 0.05, rim + crown + 0.1))
+            depth = min(top - 1.0, upper + 0.05 + size * 4)
+            taps.append(tube(x, y, size * 0.84, upper - 0.5, depth))
+            fits = [n for n in LENGTHS if n <= depth - sunk - 0.5 and n >= upper - sunk + 1.2 * size]
             if fits:
                 screws.append([size, fits[-1]])
+                if p["mounts"]:
+                    report.setdefault("hardware", []).append([index, size, fits[-1], head - 0.4, size, sunk])
             else:
                 problems.append(f"no stock M{size} screw holds the lid at [{near(x)}, {near(y)}]: change standoff or headroom")
         else:
-            stands.append(tube(x, y, d - 0.3, seat - 0.1, seat + t + 0.8))
-            presses.append(tube(x, y, wide, 0.1, rim + crown + 0.1))
-            taps.append(tube(x, y, d + 0.3, -0.5, min(1.6, rim)))
-    if not holes:
+            stands.append(tube(x, y, d - 0.3, lower - 0.1, upper + 0.8))
+            presses.append(tube(x, y, wide, upper + 0.1, rim + crown + 0.1))
+            taps.append(tube(x, y, d + 0.3, upper - 0.5, min(upper + 1.6, rim)))
+    def fence(board, lower, upper):
+        def offset(by, start, end):
+            face = bd.offset(board.grown(0), by, kind=bd.Kind.ARC)
+            return bd.Pos(0, 0, start) * bd.extrude(face, end - start)
+        rail = offset(0.75, lower - 0.1, lower + min(0.8, (upper - lower) * 0.6))
+        inner = offset(max(FIT, 0.25), lower - 0.2, upper + 0.1)
+        ways = keepouts(z_low=lower - 0.2, z_high=upper + 0.1,
+                        only=lambda a,b,c,d,e,f: c < upper and f > lower)
+        return less(rail, [inner, ways])
+    for name, points, lower, upper, count in p["plates"]:
+        if count:
+            continue
+        board = Outline({"points": points})
+        ledge = less(board.slab(0.75, floor - 0.1, lower), [board.slab(-1.2, floor - 1, lower + 1)])
+        clamp = less(board.slab(0.75, upper + 0.1, rim + crown + 0.1), [board.slab(-1.0, upper, top)])
+        stands.extend([ledge, fence(board, lower, upper)])
+        presses.append(clamp)
+    if not holes and not p["plates"]:
+        stands.append(fence(outline, seat, 0))
         stands.append(less(outline.outer(gap + 0.1, floor - 0.1, seat), [outline.slab(-1.2, floor - 1, seat + 1)]))
         presses.append(less(outline.outer(gap - FIT, 0.1, rim - lip + 0.1), [outline.slab(-1.0, 0, rim)]))
-    stand = less(plus(None, stands), [under])
-    press = plus(None, presses)
-    inside = [less(ring, lips + [over])] + [less(press, lips + [over])]
+    pads = []
     if join == "snap":
-        z = rim - lip + 0.8
-        zones = []
-        w, d = x1 - x0, y1 - y0
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        for extra in (0.0, 0.6):
-            zones.append([block(cx - w * 0.18 - extra, y0 - reach, z - 2, cx + w * 0.18 + extra, y1 + reach, z + 2),
-                          block(x0 - reach, cy - d * 0.18 - extra, z - 2, x1 + reach, cy + d * 0.18 + extra, z + 2)])
-        bump = outline.ridge(gap - FIT, 0.55, z, 0.55)
-        bump = less(bump, [outline.outer(gap - FIT - thin, z - 2, z + 2)])
-        dent = outline.ridge(gap - 0.02, 0.6, z, 0.6)
-        cut = lambda shape, zone: many([s for tool in zone for s in (shape.intersect(tool) or bd.Compound([])).solids()])
-        ideal = cut(bump, zones[0])
-        held = less(ideal, lips + [over])
-        if size_of(held) < 0.6 * size_of(ideal):
-            held = less(bump, lips + [over])
-        else:
-            dent = cut(dent, zones[1])
-        if size_of(held) < 0.6 * size_of(ideal):
-            problems.append("the openings and parts leave too little wall for the lid to snap into: use screws, a larger gap or fewer openings")
-        inside.append(held)
-        base = less(base, [dent])
+        pads = [block(a - 0.3, b - 0.3, floor, d + 0.3, e + 0.3, rim)
+                for a,b,d,e in p["pads"] if any(not row[4] for row in p["plates"]) or a < x0 + 2 or b < y0 + 2 or d > x1 - 2 or e > y1 - 2
+                or any(a - r/2 - 2 < x < d + r/2 + 2 and b - r/2 - 2 < y < e + r/2 + 2 for x,y,r in holes)]
+    stand = less(plus(None, stands), [under] + pads)
+    press = plus(None, presses) if presses else None
+    inside = [less(ring, lips + [over])]
+    if press is not None:
+        inside.append(less(press, lips + [over] + pads))
+    if join == "snap":
+        base, inside = snaps(base, inside)
     base = less(plus(base, [stand]), bores + cuts + slots)
     fixed = [less(tab_piece, [outline.outer(gap, base_z - 1, rim)]) for tab_piece in (solid(tab & outline.outer(reach, base_z, rim + 1)) for tab in tabs)]
     lid = less(plus(lid, inside + fixed), taps)
@@ -766,7 +775,13 @@ try:
             if volume > 0.05:
                 problems.append(f"{name} blocks the plug of {o['part']} at {where}")
     if "base" in pieces and p["drops"]:
-        path = [("the board", less(outline.slab(0, seat + 0.01, rim + 1), [tube(x, y, d, seat - 1, rim + 2) for x, y, d in p["holes"]]))]
+        path = []
+        start = 0
+        for name, points, lower, upper, count in p["plates"] or [("the board", None, seat, 0, len(p["holes"]))]:
+            plate = Outline({"points": points}) if points else outline
+            drills = [tube(x, y, d, seat - 1, rim + 2) for x, y, d in p["holes"][start:start + count]]
+            path.append((name, less(plate.slab(0, lower + 0.01, rim + 1), drills)))
+            start += count
         path += [(name, block(a + 0.05, b + 0.05, max(c, floor), d - 0.05, e - 0.05, rim + 1)) for name, a, b, c, d, e, f in p["parts"] if a < x0 or b < y0 or d > x1 or e > y1]
         for name, way in path:
             volume, where = common(pieces["base"], way)
@@ -788,7 +803,7 @@ cx, cy = p["center"]
 colors = {name: bd.Color(*(int(tone[i:i + 2], 16) / 255 for i in (1, 3, 5))) for name, tone in p["colors"].items()}
 with tempfile.TemporaryDirectory() as folder:
     for name, made in pieces.items():
-        shown = [bd.Pos(cx, cy, t / 2) * one for other, one in placed if other == name]
+        shown = [bd.Pos(cx, cy, p.get("world_z", t / 2)) * one for other, one in placed if other == name]
         tone = colors.get(name, bd.Color(0.93, 0.45, 0.20))
         for one in shown:
             one.color = tone

@@ -68,6 +68,7 @@ impl Default for Datasheets {
 }
 
 pub(crate) struct Made {
+    pub(crate) assembly: Option<crate::assembly::Pending>,
     pub(crate) reply: Value,
     pub(crate) files: Vec<(String, Vec<u8>)>,
     pub(crate) gone: Vec<String>,
@@ -75,13 +76,14 @@ pub(crate) struct Made {
 
 impl Made {
     pub(crate) fn said(reply: Value) -> Made {
-        Made { reply, files: Vec::new(), gone: Vec::new() }
+        Made { assembly: None, reply, files: Vec::new(), gone: Vec::new() }
     }
 }
 
 pub(crate) type Work = Box<dyn FnOnce(&AtomicBool) -> Result<Made, Failure> + Send>;
 
 fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -> Option<Result<Work, Failure>> {
+    if op.starts_with("assembly_") { return Some(crate::assembly::begin(op, engine, state, args)); }
     match crate::order::begin(op, engine, &state.permissions, args.clone()) {
         Some(begun) => Some(begun.map(|work| Box::new(move |stop: &AtomicBool| work(stop).map(Made::said)) as Work)),
         None => script::begin(op, engine, state, args),
@@ -268,7 +270,11 @@ fn datasheets(engine: &Engine, permissions: &Permissions, fetched: Option<Downlo
 pub(crate) fn call(op: &str, engine: &Engine, state: &mut HostState, args: Value) -> Option<Result<Value, Failure>> {
     let made = state.datasheets.made.take().or_else(|| begin(op, engine, state, args.clone()).map(|begun| begun.and_then(|work| work(&AtomicBool::new(false)))));
     if let Some(made) = made {
-        return Some(made.and_then(|made| script::keep(engine, state.reach.dry, &mut state.outputs, made)));
+        return Some(made.and_then(|mut made| {
+            if let Some(pending) = made.assembly.take() { pending.save(state)?; }
+            if matches!(op, "assembly_guide" | "assembly_package") { return crate::assembly_guide::keep(engine, state, made, op); }
+            script::keep(engine, state.reach.dry, &mut state.outputs, made)
+        }));
     }
     let (fetched, fetch) = (state.datasheets.fetched.take(), state.datasheets.fetch);
     let permissions = &state.permissions;

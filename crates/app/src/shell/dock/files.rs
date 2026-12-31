@@ -89,6 +89,7 @@ pub(crate) fn hide(s: &State) -> El {
 
 pub(super) fn pane(s: &State, room: f32) -> El {
     let header = match (s.ui.view, &s.sheets) {
+        _ if s.bom_shown() => crate::fields_table::panel::header(s),
         (View::Schematic, Some(sheets)) => hierarchy::header(s, sheets, &s.theme.c),
         _ => layers_panel::header(s),
     };

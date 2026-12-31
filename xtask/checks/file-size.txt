@@ -1,4 +1,4 @@
-crates/app/src/shell/mod.rs	1518
+crates/app/src/shell/mod.rs	1517
 crates/app/src/shell/palette/form.rs	1534
 crates/app/src/shell/palette/menu.rs	1114
 crates/app/src/shell/scene_table.rs	2080

@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "name": "Relay USB breakout",
+  "boards": [
+    {
+      "id": "main",
+      "project": "main/main.kicad_pro",
+      "origin": [
+        120.0,
+        95.0
+      ],
+      "at": [
+        -23.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "output",
+      "project": "output/output.kicad_pro",
+      "origin": [
+        120.0,
+        95.0
+      ],
+      "at": [
+        23.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "bridge",
+      "kind": "wires",
+      "pins": [
+        [
+          "main:J1.1",
+          "output:J1.1"
+        ],
+        [
+          "main:J1.2",
+          "output:J1.2"
+        ],
+        [
+          "main:J1.3",
+          "output:J1.3"
+        ],
+        [
+          "main:J1.4",
+          "output:J1.4"
+        ]
+      ],
+      "thing": "jumpers"
+    }
+  ],
+  "things": [
+    {
+      "id": "jumpers",
+      "name": "25 mm socket jumper",
+      "role": "cable",
+      "quantity": 4
+    },
+    {
+      "id": "screws",
+      "name": "M2.5 × 6 mm",
+      "role": "screw",
+      "shape": {
+        "screw": {
+          "thread": 2.5,
+          "length": 6.0,
+          "head": 4.5,
+          "head_height": 1.7
+        }
+      },
+      "places": [
+        {
+          "at": [
+            -39.0,
+            11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            -7.0,
+            11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            -7.0,
+            -11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            -39.0,
+            -11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            7.0,
+            11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            39.0,
+            11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            39.0,
+            -11.0,
+            0.0
+          ]
+        },
+        {
+          "at": [
+            7.0,
+            -11.0,
+            0.0
+          ]
+        }
+      ],
+      "holes": [
+        "main:H1",
+        "main:H2",
+        "main:H3",
+        "main:H4",
+        "output:H1",
+        "output:H2",
+        "output:H3",
+        "output:H4"
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "part": "main:J2",
+      "face": "left"
+    },
+    {
+      "part": "output:J2",
+      "face": "right"
+    }
+  ]
+}

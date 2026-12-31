@@ -17,7 +17,7 @@ Open the **Board** view and choose an output under **File > Fabrication Outputs*
 | **IPC-D-356 Netlist File...** | An IPC-D-356 netlist for bare-board testing |
 | **Bill of Materials...** | A bill of materials generated from the board |
 
-The **File** menu also includes **File > Plot...** and **File > Print...**. In the schematic editor, use **Plot...**, **Print...**, and **Generate Bill of Materials...** for schematic sheets and the schematic BOM.
+The **File** menu also includes **File > Plot...** and **File > Print...**. In the schematic editor, use **Plot...** and **Print...** for the sheets, and [the BOM view](schematic.md#bill-of-materials) for the bill of materials of the schematic.
 
 You can generate the same files from the command line. Each command takes the board file as its last argument, and `-o` sets the output file or folder:
 
@@ -43,9 +43,9 @@ See [Command line](command-line.md#fabrication-files) for the full list of expor
 
 ## Board versions
 
-One design can have several versions (design variants), for example one without the wifi chip. Add them in the symbol fields table.
+One design can have several versions (design variants), for example one without the wifi chip. Add them in [the BOM view](schematic.md#bill-of-materials), from the variant menu above the table.
 
-**Inspect > Compare versions** lists the parts that differ between any two versions, and marks them on the schematic and the board. Choosing a version in the symbol fields table does the same. Click a row to zoom to the part. The marks are only on screen: they are not saved, printed or exported.
+**Inspect > Compare versions** lists the parts that differ between any two versions, and marks them on the schematic and the board. Choosing a version in the BOM view does the same. Click a row to zoom to the part. The marks are only on screen: they are not saved, printed or exported.
 
 **File > Fabrication Outputs > Factory files for all versions** writes a folder (or a ZIP) for the main version and each other version, with the parts list, the position file and the front and back assembly drawings. The Gerber and drill files are written once in `gerbers` when every version gives the same ones. `versions.txt` says which is which. Parts that a version does not fit are left out of its parts list and position file, and crossed out in its drawings.
 
@@ -100,7 +100,7 @@ An agent or script can also read a folder or zip of Gerber and drill files as a 
 
 ## Assembly files
 
-- **Interactive HTML BOM:** Open the command palette (`Ctrl+K`) and run **Interactive Assembly BOM**, or run `kelvin pcb ibom board.kicad_pcb`. It writes one offline HTML file (`board-bom.html` beside the board by default) with the BOM beside front and back board views, search, pin 1 marks, and check boxes. Pass `--tracks` to draw outer tracks and vias, and `-o FILE.html` to name the output file.
+- **Interactive HTML BOM:** Choose **File > Fabrication Outputs > Interactive BOM**. The parts list opens beside the board: pick a line to light its parts, tick lines as you place them, and show the front, the back or both. **Export HTML...** in that panel, or `kelvin pcb ibom board.kicad_pcb`, writes one offline HTML file (`board-bom.html` beside the board by default) with the BOM beside front and back board views, search, pin 1 marks, and check boxes. Pass `--tracks` to draw outer tracks and vias, and `-o FILE.html` to name the output file.
 - **Placement file:** `kelvin pcb place` exposes placement export options in one command: `--units mm|in`, `--only-smd`, `--exclude-th`, `--exclude-dnp`, `--top`, `--bottom`, `--csv`, `--aux-origin`, `--negate-bottom-x`, and `--variant NAME`, with `-o FILE`.
 - **Schematic BOM:** `kelvin sch export bom schematic.kicad_sch -o bom.csv` accepts `--fields`, `--labels`, `--group-by`, `--sort-field`, `--exclude-dnp`, and delimiter options.
 - **Panels:** The **Panelizer** plugin builds a panel from one board or a mix of two, with mouse-bite tabs or V-score lines, rails, fiducials, and tooling holes. It writes a KiCad board beside the original and checks it with DRC.

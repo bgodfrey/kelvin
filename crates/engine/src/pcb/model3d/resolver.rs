@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 
 use std::sync::OnceLock;
 
+use crate::library::{LibraryKind, LibraryManager};
 use crate::pcb::board::Board;
 use crate::pcb::embedded::EmbeddedFile;
 use crate::pcb::footprint::Footprint;
 use crate::project::embedded_sheet::embedded_file_path;
 use crate::project::env_vars::{versioned_env_var_name, Environment};
 use crate::project::project_file::ProjectFile;
-use crate::project::EMBED_PREFIX;
+use crate::project::{Project, EMBED_PREFIX};
 
 use super::substitution::{is_wrl_extension, StepCatalog};
 
@@ -31,6 +32,14 @@ impl<'a> ModelOrigin<'a> {
         let library = libraries.iter().find(|(nickname, _)| *nickname == footprint.fpid.library);
         ModelOrigin { folder: library.map(|(_, path)| path.to_string_lossy().into_owned()).unwrap_or_default(), owner: Some((board, footprint)) }
     }
+}
+
+pub fn footprint_library_folders(project: Option<&Project>, board_dir: &Path) -> Vec<(String, PathBuf)> {
+    let libraries = match project {
+        Some(project) => LibraryManager::for_project(project),
+        None => LibraryManager::for_directory(Some(board_dir).filter(|dir| !dir.as_os_str().is_empty())),
+    };
+    libraries.rows(LibraryKind::Footprint).iter().map(|row| (row.nickname.clone(), row.path.clone())).collect()
 }
 
 fn embedded_file<'a>(board: &'a Board, footprint: &'a Footprint, link: &str) -> Option<&'a EmbeddedFile> {

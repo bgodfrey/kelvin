@@ -36,7 +36,12 @@ impl State {
     }
 
     pub(crate) fn refresh_later(&mut self, diff: Diff) {
-        if std::mem::take(&mut self.defer_refresh) && self.waker.is_some() && self.first_frame && self.ui.view == View::Board {
+        let deferred = std::mem::take(&mut self.defer_refresh);
+        if deferred && self.bom_shown() && self.sheet_alone(&diff) {
+            self.sheet_waits = true;
+            return;
+        }
+        if deferred && self.waker.is_some() && self.first_frame && self.ui.view == View::Board {
             self.edit_tail = Some(EditTail { diff, then: None });
             if let Some(wake) = &self.waker {
                 wake();
@@ -44,6 +49,12 @@ impl State {
             return;
         }
         self.refresh_after(&diff);
+    }
+
+    pub(crate) fn refresh_waiting_sheet(&mut self) {
+        if self.sheet_waits {
+            self.refresh_sheet_alone();
+        }
     }
 
     pub(crate) fn then_waits(&self) -> bool {

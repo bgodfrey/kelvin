@@ -1,6 +1,8 @@
 calculator/format.rs|format!("{value:.6}")
 canvas/compositor.rs|format!("{name}: n={} mean={mean:.3} p50={:.3} p95={:.3} max={:.3} ms", sorted.len(), at(0.5), at(0.95), at(1.0))
 drawing_sheet_editor/mod.rs|let zoom = format!("{:.0}%", canvas.points_per_nm / one_to_one * 100.0);
+fields_table/supply.rs|let digits = format!("{value:.4}");
+fields_table/supply.rs|return format!("${value:.2}");
 gerbview/print.rs|Some(typed) if typed < MIN_SCALE => Some(format!("Warning: custom scale is too small.\nIt will be clamped to {MIN_SCALE:.6}.")),
 gerbview/print.rs|Some(typed) if typed > MAX_SCALE => Some(format!("Warning: custom scale is too large.\nIt will be clamped to {MAX_SCALE:.6}.")),
 gerbview/print.rs|print.custom = TextEdit::new(format!("{value:.6}"));
@@ -32,8 +34,6 @@ shell/saving.rs|eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", sta
 shell/tools/route/loan.rs|eprintln!("kelvin: route start shown {:.1} ms after the input", sent.elapsed().as_secs_f64() * 1000.0);
 shell/tools/route/loan.rs|eprintln!("kelvin: {} shown {:.1} ms after the pointer", name.replace('.', " "), (now - r.sent_at) * 1000.0);
 shell/tools/route_hud.rs|(Some(format!("\u{2248} {:.0} \u{3a9}{kind}", z.ohms)), format!("{name} {}{assumed}", planes.join(" and ")))
-shell/workspace/bom.rs|let digits = format!("{value:.4}");
-shell/workspace/bom.rs|return format!("${value:.2}");
 shell/workspace/mod.rs|eprintln!("kelvin: {} added {:.0} MB resident", s.doc.project, added as f64 / 1e6);
 shell/workspace/mod.rs|s.say(Kind::Info, "Open tabs use much memory", format!("The {} open projects hold about {:.1} GB of this computer's {:.0} GB. Close a tab you do not need to keep Kelvin quick.", s.workspace.tabs.len(), gb(held), gb(physical)));
 shell/zone_fill.rs|self.say(super::feedback::Kind::Refusal { near: None }, "Fill all zones", format!("The board changed during the {seconds:.1} s of the fill, so the new fills were not kept. Fill again."));

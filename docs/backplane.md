@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`0f5d8aa98` (0.3.2 and later, merged 30 December 2026). Rust 1.99.1.
+`5baeb1454` (0.3.4, merged 31 December 2026). Rust 1.99.1.
 
 With the switch on Kelvin sends no usage data (`usage.rs`, `counts`), whatever its settings say: not the counts that upstream shares by
 default, and not the daily count that has no setting. The windows inside Backplane also skip Kelvin's own start-up notices and update check.
@@ -446,10 +446,16 @@ capability `kelvin-match-lengths`; not in the fork):
   via stack counts with the height between the copper it joins. The net inspector's length counts a stacked microvia only when the track ends
   exactly on its centre. The board's own length rules are left aside then.
 - `contrib/backplane-routers` has it as the tool `match_lengths`, and uses it after routing with `length_groups`.
+- A line that runs squeezed between its neighbours cannot be lengthened afterwards. What works then: take off the single lines of that group
+  (not its pairs), give each a `length` rule around the target in the rules file, route the board again (the planner lays lines with a length
+  rule first), take the rules out and match the group. One group at a time; with two at once connections stayed open. Tried on a copy of
+  board G that Kelvin had routed from nothing.
 
 Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pcb/multiboard.rs`, `kiapi.backplane.assembly.*`; capability
 `kelvin-multiboard`):
 
+- Upstream has had assemblies of its own since 0.3.3 (`crates/engine/src/assembly`, files `.kelvin-assembly`). Both are there and share
+  nothing.
 - `.kicad_mbsch` lists the boards, their connectors and which pins meet; `.kicad_mbasm` places the boards by their mated connectors. Reading,
   editing, the check across boards, the system's netlist and parts list, the differences to the boards on disk and passing net names to the open
   board are there.

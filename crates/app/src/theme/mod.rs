@@ -88,13 +88,10 @@ pub mod size {
     pub const PANE_MARK: f32 = 2.0;
     pub const POPOVER_W: f32 = 460.0;
     pub const ABOUT_PAGE_H: f32 = 240.0;
-    pub const DRAWER_H: f32 = 264.0;
-    pub const DRAWER_W: f32 = 820.0;
     pub const TRANSCRIPT_H: f32 = 360.0;
     pub const TRANSCRIPT_REVIEW_MIN_H: f32 = 64.0;
     pub const GRIP_W: f32 = 4.0;
     pub const GRIP_H: f32 = 28.0;
-    pub const COLUMN_XS: f32 = 40.0;
     pub const COLUMN_S: f32 = 72.0;
     pub const COLUMN_M: f32 = 96.0;
     pub const COLUMN_L: f32 = 128.0;

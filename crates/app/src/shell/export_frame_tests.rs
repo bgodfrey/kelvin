@@ -57,7 +57,7 @@ const fn model(name: &'static str, output: &'static str, choose: &'static [(&'st
 
 const VRML: Case = board("vrml", Action::ExportVrml, "board.wrl");
 
-const CASES: [Case; 20] = [
+const CASES: [Case; 19] = [
     VRML,
     board("idf", Action::ExportIdf, "board.emn"),
     board("hyperlynx", Action::ExportHyperlynx, "board.hyp"),
@@ -75,7 +75,6 @@ const CASES: [Case; 20] = [
     sheet("sch-dxf", Action::Plot, "", &[("format", "dxf")]),
     sheet("sch-ps", Action::Plot, "", &[("format", "post")]),
     sheet("sch-print", Action::Print, "", &[]),
-    sheet("sch-bom", Action::GenerateBom, "bom.csv", &[]),
     sheet("netlist-plugin", Action::ExportNetlist, "", &[("format", "plugin")]),
     sheet("netlist", Action::ExportNetlist, "", &[]),
 ];

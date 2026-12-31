@@ -77,6 +77,7 @@ impl State {
         let Ok(input) = DrcInput::new(engine) else { return };
         let (of, revision, nonce) = (engine.stamp(), engine.revision(), self.engine_nonce);
         let wanted = Wanted { units: self.report_units().0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, refill: self.checks.refill_zones, parity: false, every: false };
+        let fit = super::fit::prepare(engine, self.doc.cursor.units);
         let base = self.checks.after_edit.base.take();
         let waker = self.waker.clone();
         let (send, result) = channel();
@@ -86,7 +87,12 @@ impl State {
             kelvin_engine::threads::lower_priority();
             let started = Instant::now();
             let outcome = kelvin_engine::threads::background_pool().install(|| input.check_after_edit(base.as_ref(), wanted, Some(&stopped), |context, checker, violations| DrcMarkers::new(context, checker, violations, false)));
-            let outcome = outcome.map(|outcome| (outcome.result, outcome.checked));
+            let outcome = outcome.map(|mut outcome| {
+                if !stopped.is_cancelled() && let Some(add) = fit {
+                    add(&mut outcome.result);
+                }
+                (outcome.result, outcome.checked)
+            });
             if send.send(Done { outcome, base, seconds: started.elapsed().as_secs_f64(), cancelled: stopped.is_cancelled() }).is_ok()
                 && let Some(waker) = waker
             {

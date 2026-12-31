@@ -4,7 +4,7 @@ mod stage;
 mod steps;
 pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
-pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
+pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() + assembly::SCENES.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
     ("console-open", console::scene),
@@ -26,7 +26,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("workspace-sync", workspace::scenes::sync_badge),
     ("workspace-sync-open", workspace::scenes::sync_open),
     ("workspace-sync-split", workspace::scenes::sync_split),
-    ("workspace-bom", workspace::scenes::bom_panel),
+    ("workspace-bom", workspace::scenes::bom_page),
     ("workspace-circuit", workspace::scenes::circuit_pasted),
     ("workspace-edit", workspace::scenes::board_edits),
     ("plugin-consent-js", plugins::scenes::consent_js),
@@ -43,7 +43,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("plugin-fence-proposal", plugins::scenes::fence_proposal),
     ("plugin-fence-preview", plugins::scenes::fence_preview),
     ("plugin-stitch-preview", plugins::scenes::stitch_preview),
-    ("plugin-panel-preview", plugins::scenes::panel_preview),
+    ("plugin-panel-preview", plugins::scenes::panel_preview), ("plugin-trace-shape", plugins::scenes::trace_preview),
     ("plugin-panel-scored", plugins::scenes::panel_scored),
     ("plugin-panel-written", plugins::scenes::panel_written),
     ("plugin-fab-written", plugins::scenes::fab_written),
@@ -1528,7 +1528,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("gerber-xor", |s| s.run(Action::GerbXor)),
     ("board-sketch-all", |s| {
         s.set_view(View::Board);
-        for action in [Action::SketchPads, Action::SketchVias, Action::SketchTracks, Action::SketchGraphics, Action::SketchText, Action::ZoneOutline] {
+        for action in [Action::SketchPads, Action::SketchVias, Action::SketchTracks, Action::SketchGraphics, Action::SketchText, Action::ZoneFilled] {
             s.run(action);
         }
     }),
@@ -1833,7 +1833,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("simulator-user-signal-complete", crate::simulator::scenes::user_signal_complete),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
-    ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
+    ("symbol-fields-table-expanded", crate::fields_table::scenes::expanded), ("bom-prices", crate::fields_table::scenes::prices), ("bom-search", crate::fields_table::scenes::finding), ("bom-spanish", stage::bom_spanish), ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),
     ("symbol-fields-table-probe", crate::fields_table::scenes::probe),
     ("symbol-fields-table-variants", crate::fields_table::scenes::variants),
     ("symbol-fields-table-preset-name", crate::fields_table::scenes::preset_naming),
@@ -1862,7 +1862,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("plot-board-none", plot_board::scenes::none),
     ("plot-board-drc", plot_board::scenes::drc),
     ("plot-board-mask", plot_board::scenes::mask),
-    ("generate-bom", bom::scenes::open),
+    ("generate-bom", crate::fields_table::scenes::generate),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
     ("import-non-kicad-choose", import::scenes::choose),

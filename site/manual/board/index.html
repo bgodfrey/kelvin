@@ -47,6 +47,9 @@
 <li>To lock or unlock the selection, press <code>L</code> (<strong>Toggle Lock</strong>).</li>
 <li>To measure between two points, choose <strong>Measure</strong> in the tool strip or press <code>Ctrl+Shift+M</code>.</li>
 </ul>
+<h3 id="pick-a-track-or-part">Pick a track or part</h3>
+<p>Where straight tracks meet, point at the junction to see the net, layer and segment length. When two or more segments are in reach, press <code>Tab</code> to preview the next one, then click to select it. Clicking first opens a numbered list. Press a number, or use the arrows and <code>Enter</code>. Press <code>Esc</code> to leave the list without picking.</p>
+<p>Right-click a footprint for the common edits. Choose <strong>Drag with tracks</strong> to move connected copper with the part. <strong>Move part only</strong> leaves the tracks in place. Start typing to find another action, including <strong>Move Exactly</strong>.</p>
 <h3 id="move-rotate-and-flip">Move, rotate and flip</h3>
 <p>Items snap to the active grid. Press <code>N</code> and <code>Shift+N</code> to switch to the next and previous grid, and press <code>Ctrl+U</code> to switch units.</p>
 <ul class="dots">
@@ -58,6 +61,7 @@
 <li><strong>Constrain angles:</strong> Turn on <strong>Preferences &gt; PCB Editor &gt; Editing Options &gt; Constrain actions to H, V, 45 degrees</strong> to constrain moves. While drawing, press <code>Shift+Space</code> to cycle the line mode.</li>
 </ul>
 <h3 id="edit-a-footprint-pad-track-or-via">Edit a footprint, pad, track or via</h3>
+<p>Double-click a printed footprint value to edit it on the board. To edit several, select unlocked footprints and choose <strong>Edit values</strong>. The panel shows the order. Use <code>Tab</code> to save and advance or <code>Shift+Tab</code> to go back. <code>Esc</code> cancels the current field. Changes you already saved stay on the board. The schematic keeps its own values.</p>
 <p>Press <code>E</code> or double-click. The <strong>Properties</strong> panel opens with the common value ready to type: width for a track, diameter for a via, size for a pad, position for a footprint. <code>Enter</code> saves, <code>Tab</code> moves on. Press <code>E</code> again, or choose <strong>Properties</strong> in the right-click menu, for the full window.</p>
 <h3 id="find-similar">Find similar</h3>
 <p>Select one part, track, via, pad or text, then press <code>Ctrl+Shift+I</code> (<code>Shift+Cmd+I</code> on macOS) or right-click and choose <strong>Find similar…</strong>. The <strong>Properties</strong> panel lists what the others can share: value, footprint, side, width, size, layer, net or net class. Switch conditions on or off and watch the count. All switched-on conditions must hold. <strong>Select</strong> selects them all. Change a property in the panel and every selected item changes in one undo step. A property whose values differ shows as mixed and stays as it is unless you type a new value.</p>
@@ -101,6 +105,16 @@
 <p>If there is no room, the drag stops at the last position that keeps your rules. Kelvin also checks the copper when you hold still and before you drop it. If the drag would have broken a clearance or opened a connection, it goes back to the last clean position.</p>
 <h3 id="tune-length">Tune length</h3>
 <p>Run <strong>Route &gt; Tune Length of a Single Track</strong> (<code>7</code>), <strong>Tune Length of a Differential Pair</strong> (<code>8</code>), or <strong>Tune Skew of a Differential Pair</strong> (<code>9</code>) to add meanders to a track. Press <code>1</code> and <code>2</code> to increase and decrease meander spacing, and <code>3</code> and <code>4</code> to increase and decrease amplitude. Run <strong>Length Tuning Settings</strong> (<code>Ctrl+L</code>) to open the tuner settings.</p>
+<h3 id="trace-ends-corners-and-taper">Trace ends, corners and taper</h3>
+<p>Select a track and run <strong>Route &gt; Trace Shape</strong> (also in the right-click menu and in the <strong>Route</strong> list of the tool strip). The panel shows the new copper on the board before you run it.</p>
+<div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Option</th><th scope="col">Choices</th></tr></thead><tbody>
+<tr><th scope="row"><strong>Ends</strong></th><td><strong>Round</strong>; <strong>Square</strong>, half a width past the end point; <strong>Truncate</strong>, cut flat at the end point</td></tr>
+<tr><th scope="row"><strong>Corners</strong></th><td><strong>Rounded</strong>, <strong>Square</strong>, <strong>Mitered</strong> with the part of the corner that is cut away in percent, <strong>Adaptive miter</strong>, <strong>Curve</strong> with a bend radius</td></tr>
+<tr><th scope="row"><strong>Taper</strong></th><td>The width at one end, over the whole trace or over a length from that end</td></tr>
+</tbody></table></div>
+<p><strong>Adaptive miter</strong> works the cut out for each corner from the trace width, the height of the dielectric below it and the angle of the bend. It takes the height from the layer stack unless you type one.</p>
+<p>With <strong>Whole trace</strong> on, the selection grows to the next pad, via, branch or change of width. Every trace also ends there, so a corner that sits on a pad, a via or a branch keeps its shape. If the new shape would come off a via, pad, track or polygon that joins the trace, Kelvin says where and changes nothing.</p>
+<p>KiCad tracks always end round. So <strong>Curve</strong> with round ends and no taper stays a track with arcs, and every other shape becomes a copper polygon on the same net and layer. To choose another shape later, undo and run it again: a polygon cannot be turned back into tracks.</p>
 <h3 id="optimize-tracks">Optimize tracks</h3>
 <p>Run <strong>Optimize tracks</strong> from the command palette to shorten and straighten routed copper. The router&#39;s optimizer merges segments, joins colinear and obtuse corners, and cleans up pad entries and fanouts, wherever the result is shorter or has fewer corners and collides with nothing. The form asks for:</p>
 <ul class="dots">

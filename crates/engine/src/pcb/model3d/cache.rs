@@ -18,7 +18,7 @@ use crate::project::{Project, EMBED_PREFIX};
 
 use super::discovery::{installed_model_dirs, library_relative, locate};
 use super::PluginManager;
-use super::resolver::{FilenameResolver, ModelOrigin};
+use super::resolver::{footprint_library_folders, FilenameResolver, ModelOrigin};
 use super::s3d_model::{S3dModel, SMaterial, SMesh};
 use super::stock;
 
@@ -53,13 +53,10 @@ fn model_cache_dir() -> Option<PathBuf> {
 impl ModelCache {
     pub fn new(project: Option<&Project>, board_dir: &Path) -> ModelCache {
         let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
-        let footprint_libraries = project
-            .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
-            .unwrap_or_default();
         ModelCache {
             resolver: FilenameResolver::new(environment, Some(board_dir)),
             plugins: PluginManager::default(),
-            footprint_libraries,
+            footprint_libraries: footprint_library_folders(project, board_dir),
             entries: HashMap::new(),
             cache_dir: model_cache_dir(),
             installed_dirs: Vec::new(),
@@ -385,7 +382,7 @@ mod tests {
     const CUBE: &str = include_str!("step/cube.step");
 
     #[test]
-    fn a_cached_model_equals_the_loaded_model() {
+    fn a_cached_model_equals_the_loaded_model_and_a_compressed_one_beside_its_footprint() {
         let dir = crate::test_ref::scratch("same");
         let model_file = dir.join("cube.step");
         fs::write(&model_file, CUBE).expect("the model is written");
@@ -394,7 +391,20 @@ mod tests {
         assert_eq!(fs::read_dir(&cache_dir).expect("the cache folder exists").count(), 1);
         let warm = load(&mut PluginManager::default(), &model_file, Some(&cache_dir)).expect("the cache entry loads");
         assert_eq!(cold, warm);
-        assert_eq!(Some(cold), load_source(&mut PluginManager::default(), &model_file));
+        assert_eq!(Some(&cold), load_source(&mut PluginManager::default(), &model_file).as_ref());
+
+        let library = dir.join("parts.pretty");
+        fs::create_dir_all(&library).expect("the library is made");
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gzip, CUBE.as_bytes()).expect("the cube is compressed");
+        fs::write(library.join("packed.stpZ"), gzip.finish().expect("the cube is compressed")).expect("the model is written");
+        let table = |name: &str, kind: &str, uri: &str| format!("(fp_lib_table (version 7) (lib (name \"{name}\") (type \"{kind}\") (uri \"${{KIPRJMOD}}/{uri}\") (options \"\") (descr \"\")))");
+        fs::write(dir.join("fp-lib-table"), table("Team", "Table", "team-table")).expect("the table is written");
+        fs::write(dir.join("team-table"), table("parts", "KiCad", "parts.pretty")).expect("the nested table is written");
+        let part = crate::pcb::parse_footprint("(footprint \"parts:A\" (layer \"F.Cu\") (model \"packed.stpZ\"))").expect("the footprint parses");
+        let board = Board { footprints: vec![part.into()], ..Board::default() };
+        let mut cache = ModelCache::new(None, &dir).memory_only();
+        assert_eq!(cache.get_model("packed.stpZ", &cache.origin(&board, &board.footprints[0])), Some(&cold), "KiCad finds a model beside its footprint in a library of a nested table");
         let _ = fs::remove_dir_all(&dir);
     }
 

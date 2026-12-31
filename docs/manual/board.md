@@ -127,6 +127,22 @@ If there is no room, the drag stops at the last position that keeps your rules. 
 
 Run **Route > Tune Length of a Single Track** (`7`), **Tune Length of a Differential Pair** (`8`), or **Tune Skew of a Differential Pair** (`9`) to add meanders to a track. Press `1` and `2` to increase and decrease meander spacing, and `3` and `4` to increase and decrease amplitude. Run **Length Tuning Settings** (`Ctrl+L`) to open the tuner settings.
 
+### Trace ends, corners and taper
+
+Select a track and run **Route > Trace Shape** (also in the right-click menu and in the **Route** list of the tool strip). The panel shows the new copper on the board before you run it.
+
+| Option | Choices |
+| --- | --- |
+| **Ends** | **Round**; **Square**, half a width past the end point; **Truncate**, cut flat at the end point |
+| **Corners** | **Rounded**, **Square**, **Mitered** with the part of the corner that is cut away in percent, **Adaptive miter**, **Curve** with a bend radius |
+| **Taper** | The width at one end, over the whole trace or over a length from that end |
+
+**Adaptive miter** works the cut out for each corner from the trace width, the height of the dielectric below it and the angle of the bend. It takes the height from the layer stack unless you type one.
+
+With **Whole trace** on, the selection grows to the next pad, via, branch or change of width. Every trace also ends there, so a corner that sits on a pad, a via or a branch keeps its shape. If the new shape would come off a via, pad, track or polygon that joins the trace, Kelvin says where and changes nothing.
+
+KiCad tracks always end round. So **Curve** with round ends and no taper stays a track with arcs, and every other shape becomes a copper polygon on the same net and layer. To choose another shape later, undo and run it again: a polygon cannot be turned back into tracks.
+
 ### Optimize tracks
 
 Run **Optimize tracks** from the command palette to shorten and straighten routed copper. The router's optimizer merges segments, joins colinear and obtuse corners, and cleans up pad entries and fanouts, wherever the result is shorter or has fewer corners and collides with nothing. The form asks for:

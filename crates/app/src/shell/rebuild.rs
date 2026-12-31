@@ -129,12 +129,21 @@ impl State {
         self.refresh_parts(board, sheets);
     }
 
+    pub(super) fn sheet_alone(&self, diff: &Diff) -> bool {
+        self.board_change(diff) == BoardChange::None && !self.board_only(diff)
+    }
+
+    pub(super) fn refresh_sheet_alone(&mut self) {
+        self.refresh_parts(BoardChange::None, true);
+    }
+
     pub(super) fn board_only(&self, diff: &Diff) -> bool {
         self.engine.as_ref().is_some_and(|engine| board_only(engine, diff))
     }
 
     pub(super) fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
         self.finish_edit();
+        self.sheet_waits &= !sheets;
         tools::route::put_back(self);
         let mut rebuild = None;
         let mut documents = Some(move |s: &mut State| s.refresh_documents(sheets));

@@ -45,14 +45,15 @@ pub(super) fn kicad_hotkeys(settings_dir: Option<&Path>) -> UserHotkeys {
 }
 
 pub fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys {
-    let store = HotkeyStore::init(bound.clone(), false);
+    let mut store = HotkeyStore::init(bound, false);
+    store.save_all_hotkeys();
     let mut keys = HashMap::new();
     for hotkey in store.get_sections().iter().flat_map(|section| &section.hot_keys) {
         if let Some(&index) = hotkey.actions.first() {
             keys.insert(store.actions[index].action.name, (hotkey.edit_keycode, hotkey.edit_keycode_alt));
         }
     }
-    UserHotkeys { keys, bound }
+    UserHotkeys { keys, bound: store.actions }
 }
 
 pub(super) fn frame_of(area: Area) -> Option<FrameType> {

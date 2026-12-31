@@ -567,6 +567,7 @@ impl State {
             panel(self).status = Some(format!("Error saving library table: {}", failed.join("; ")));
         } else if let Some(engine) = &mut self.engine {
             engine.refresh_library_tables();
+            self.viewer3d.forget_models();
             crate::shell::chooser::tables_changed(self);
         }
     }

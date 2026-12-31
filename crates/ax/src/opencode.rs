@@ -178,13 +178,13 @@ fn lay_out(private: &Path) -> std::io::Result<()> {
     std::fs::write(config.join("package-lock.json"), json!({ "lockfileVersion": 3, "packages": { "": { "dependencies": { "@opencode-ai/plugin": "*" } } } }).to_string())
 }
 
-fn fit(version: &str) -> Result<u32, String> {
+fn fit(version: &str, program: &Path) -> Result<u32, String> {
     let number = version.split_whitespace().last().unwrap_or_default().trim_start_matches('v');
     let mut parts = number.split('.').map(|part| part.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
         (Some(major), _) if major > HIGHEST => Err(format!("Kelvin does not work with OpenCode {major} yet, and you have {number}. Use OpenCode {HIGHEST}, or choose another agent.")),
         (Some(major), Some(minor)) if (major, minor) >= LOWEST => Ok(major),
-        _ => Err(format!("OpenCode {number} is older than Kelvin can hold. Run `opencode upgrade`, then try again.")),
+        _ => Err(format!("Kelvin found OpenCode {number} at {program}, and needs {}.{} or later. Run `{program} upgrade`, then try again.", LOWEST.0, LOWEST.1, program = program.display())),
     }
 }
 
@@ -338,7 +338,7 @@ fn check(program: &Path, env: &[(&str, String)], held: &Held, stamp: &Path) -> R
         (version.join().expect("no panic"), config)
     });
     let version = version?;
-    let major = fit(&version)?;
+    let major = fit(&version, program)?;
     if major == 2 {
         return Ok(major);
     }

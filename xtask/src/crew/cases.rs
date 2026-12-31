@@ -1,3 +1,5 @@
+#[path = "cases_product.rs"]
+mod cases_product;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -607,7 +609,7 @@ pub(crate) fn all(only: Option<&str>) -> Result<bool, String> {
     let base = std::env::temp_dir().join(format!("kelvin-crew-{}", std::process::id()));
     std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
     require(kelvin()?.is_file(), "build the kelvin program first: cargo build -p kelvin-cli --bin kelvin")?;
-    let cases: [(&str, fn(&Path) -> Outcome); 13] = [("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned), ("nothing", nothing), ("repair", repair), ("agree", agree)];
+    let cases: [(&str, fn(&Path) -> Outcome); 14] = [("product", cases_product::product), ("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned), ("nothing", nothing), ("repair", repair), ("agree", agree)];
     let started = Instant::now();
     let results: Vec<(usize, &str, Outcome, u64)> = std::thread::scope(|scope| {
         let base: &PathBuf = &base;

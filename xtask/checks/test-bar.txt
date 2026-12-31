@@ -9,7 +9,6 @@ crates/app/src/package_window_tests.rs::interactive_the_packaged_app_opens_a_win
 crates/app/src/remote_panel/interactive.rs::interactive_the_web_view_follows_its_region_exchanges_provider_messages_and_follows_the_theme	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/edit_counts_tests.rs::a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/edit_counts_tests.rs::an_edited_jetson_scene_equals_a_scene_built_from_scratch	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/workspace/recheck_tests.rs::recheck_i2_bom_of_two_projects_in_one_folder_placed_value	the test prints what it measures; seeded 2026-12-09
 crates/app/src/vcs/mod.rs::the_repository_form_loads_an_entry_checks_it_and_keeps_the_form_when_the_list_is_not_saved	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/cli/src/replay.rs::attack3_an_erc_rule_change_without_a_schematic_is_not_saved	the test prints what it measures; seeded 2026-12-09
 crates/cli/src/replay.rs::attack_a_schematic_change_that_adds_an_erc_error_is_not_saved	the test prints what it measures; seeded 2026-12-09

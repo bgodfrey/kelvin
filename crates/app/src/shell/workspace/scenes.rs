@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::super::{State, View, dock, net_navigator, open};
-use super::{activate, bom, circuit, park_and_add, split, sync};
+use super::{activate, circuit, park_and_add, split, sync};
 use crate::shell::feedback::Kind;
 
 fn copy_of(name: &str) -> Option<PathBuf> {
@@ -195,15 +195,10 @@ pub fn sync_split(s: &mut State) {
     s.sync.open = true;
 }
 
-pub fn bom_panel(s: &mut State) {
+pub fn bom_page(s: &mut State) {
     s.set_view(View::Board);
-    bom::toggle(s);
     select_reference(s, "R1");
-    let picked = s.selected.clone();
-    let line = s.workspace.bom.lines().iter().find(|line| line.symbols.iter().any(|id| picked.contains(id))).map(|line| line.symbols.clone());
-    if let Some(symbols) = line {
-        s.set_selection(symbols.into_iter().collect());
-    }
+    s.toggle_bom();
 }
 
 pub fn circuit_pasted(s: &mut State) {

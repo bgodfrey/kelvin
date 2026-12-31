@@ -1,4 +1,5 @@
 pub mod action;
+pub mod assembly;
 pub mod atomic_file;
 pub mod ax;
 pub mod background_jobs;

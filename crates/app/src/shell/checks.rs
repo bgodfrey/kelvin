@@ -1,5 +1,6 @@
 use crate::shell::feedback::Kind;
 mod after_edit;
+mod fit;
 pub(in crate::shell) mod edit;
 pub(crate) mod inspect;
 pub(in crate::shell) mod datasheets;

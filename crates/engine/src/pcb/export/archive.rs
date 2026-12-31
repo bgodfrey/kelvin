@@ -231,9 +231,13 @@ fn octal(field: &[u8]) -> Option<usize> {
     usize::from_str_radix(text, 8).ok()
 }
 
-pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
-    let mut tar = Vec::new();
-    GzDecoder::new(bytes).read_to_end(&mut tar).ok()?;
+pub fn gunzip(bytes: &[u8], most: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    GzDecoder::new(bytes).take((most as u64).saturating_add(1)).read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+pub fn untar(tar: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     let mut entries = Vec::new();
     let mut at = 0;
     let mut long_name: Option<String> = None;
@@ -272,25 +276,16 @@ pub fn untgz(bytes: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 }
 
 #[cfg(test)]
-mod tar_tests {
-    use super::*;
-
-    #[test]
-    fn an_entry_path_over_100_bytes_survives_the_tgz() {
-        let split = format!("odb/steps/pcb/layers/{}/features", "l".repeat(90));
-        let unsplit = format!("odb/{}", "n".repeat(600));
-        let bytes = tgz(&[(split.as_str(), b"ok"), (unsplit.as_str(), b"long"), ("odb/short", b"s")], 0);
-        assert_eq!(untgz(&bytes).unwrap(), vec![(split, b"ok".to_vec()), (unsplit, b"long".to_vec()), ("odb/short".to_string(), b"s".to_vec())]);
-    }
-}
-
-#[cfg(test)]
-mod deflate_tests {
+mod tests {
     use super::*;
     use flate2::read::DeflateDecoder;
 
     #[test]
-    fn a_chunked_entry_inflates_to_its_input() {
+    fn an_archive_gives_back_what_went_in_and_nothing_past_a_recorded_size() {
+        let split = format!("odb/steps/pcb/layers/{}/features", "l".repeat(90));
+        let unsplit = format!("odb/{}", "n".repeat(600));
+        let bytes = tgz(&[(split.as_str(), b"ok"), (unsplit.as_str(), b"long"), ("odb/short", b"s")], 0);
+        assert_eq!(untar(&gunzip(&bytes, 1 << 20).unwrap()).unwrap(), vec![(split, b"ok".to_vec()), (unsplit, b"long".to_vec()), ("odb/short".to_string(), b"s".to_vec())]);
         let mut state: u64 = 0x2545_f491_4f6c_dd1d;
         let mut data = Vec::new();
         while data.len() < 5 * DEFLATE_CHUNK + 12_345 {
@@ -321,16 +316,10 @@ mod deflate_tests {
         assert!(entries[0].1 == data);
         let empty = unzip(&zip_stream("e", &time, |_| {}).unwrap()).unwrap();
         assert!(empty[0].1.is_empty());
-    }
-
-    #[test]
-    fn an_entry_that_inflates_past_its_recorded_size_is_refused() {
-        let time = DateTime { year: 2026, month: 12, day: 6, hour: 1, minute: 2, second: 4 };
         let mut archive = zip(&[("a", &[b'x'; 4096])], &time).unwrap();
         let end = archive.len() - 22;
         let central = u32::from_le_bytes(archive[end + 16..end + 20].try_into().unwrap()) as usize;
         archive[central + 24..central + 28].copy_from_slice(&16u32.to_le_bytes());
         assert!(unzip(&archive).is_none());
     }
-
 }

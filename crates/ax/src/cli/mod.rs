@@ -72,6 +72,8 @@ pub const KELVIN_COMMANDS: &[(&str, &str)] = &[
     ("pcb render --studio", "studio-lit board picture or turntable: kelvin pcb render --studio BOARD"),
     ("sch diff", "compare two schematic versions: kelvin sch diff --help"),
     ("sch sim", "measure with ngspice: kelvin sch sim SCHEMATIC --signal 'V(/out)' --brief [--json]"),
+    ("assembly guide", "write an illustrated manual and parts list: kelvin assembly guide FILE"),
+    ("assembly package", "check and pack a box build: kelvin assembly package FILE"),
     ("fab check", "verify a fab folder against the saved board, read only: kelvin fab check PROJECT FOLDER"),
     ("import", "convert an Altium, Eagle or other project, or a folder of them: kelvin import SOURCE [--check]"),
     ("sim netlist", "measure a SPICE file: kelvin sim netlist FILE --signal 'V(out)' [--brief] [--json] [--at VALUE] [--cross LEVEL]"),
@@ -355,6 +357,9 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
 }
 
 pub fn execute(argv: &[String]) -> Outcome {
+    if argv.get(1..3).is_some_and(|words| words == ["assembly", "guide"] || words == ["assembly", "package"]) {
+        return crate::assembly_guide::run(&argv[3..], argv[2] == "package");
+    }
     if argv.get(1).is_some_and(|group| group == "sch") && argv.get(2).is_some_and(|command| command == "sim") {
         return sim::run(&argv[3..]);
     }

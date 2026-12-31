@@ -334,9 +334,9 @@ impl Editor {
     }
 
     pub fn undo_changes(&mut self, at: (usize, usize)) {
-        let bound = self.store.actions[self.action_index(at)];
-        self.change_hotkey(at, bound.hot_key, false);
-        self.change_hotkey(at, bound.hot_key_alt, true);
+        let (key, alternate) = self.store.original_keys(&self.store.get_sections()[at.0].hot_keys[at.1]);
+        self.change_hotkey(at, key, false);
+        self.change_hotkey(at, alternate, true);
     }
 
     pub fn restore_defaults(&mut self, at: (usize, usize)) {
@@ -361,11 +361,12 @@ impl Editor {
     pub fn import(&mut self, file: &Path) {
         let mut imported = BTreeMap::new();
         read_hot_key_config(file, &mut imported);
-        let names: Vec<Vec<&'static str>> =
-            self.store.get_sections().iter().map(|s| s.hot_keys.iter().map(|h| self.store.actions[h.actions[0]].action.name).collect()).collect();
+        let names: Vec<Vec<Vec<&'static str>>> =
+            self.store.get_sections().iter().map(|s| s.hot_keys.iter().map(|h| h.actions.iter().map(|&index| self.store.actions[index].action.name).collect()).collect()).collect();
         for (section, names) in self.store.get_sections_mut().iter_mut().zip(names) {
             for (hotkey, name) in section.hot_keys.iter_mut().zip(names) {
-                if let Some(&(primary, alternate)) = imported.get(name) {
+                let mut keys = name.iter().filter_map(|name| imported.get(*name));
+                if let Some(&(primary, alternate)) = keys.clone().find(|keys| keys.0 != 0 || keys.1 != 0).or_else(|| keys.next()) {
                     hotkey.edit_keycode = primary;
                     hotkey.edit_keycode_alt = alternate;
                 }

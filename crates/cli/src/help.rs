@@ -19,10 +19,12 @@ pub fn answer(args: &[String]) -> Option<String> {
     let text = match words.as_slice() {
         ["ax" | "sim" | "circuit-json", ..]
         | ["sch", "sim" | "diff", ..]
+        | ["assembly", "guide" | "package", ..]
         | ["fab", "check", ..]
         | ["pcb", "fab" | "ibom" | "stitch" | "optimize-tracks" | "autoroute" | "models" | "stackup" | "diff" | "xray", ..] => return None,
         ["import", ..] => kelvin_ax::cli::IMPORT_HELP.to_owned(),
         ["do", ..] => format!("{}\n\nThe script API:\n{}", crate::once::USAGE, kelvin_ax::do_tool::SCRIPT),
+        ["assembly", ..] => crate::assembly::USAGE.to_owned(),
         ["check", ..] => kelvin_ax::check::USAGE.to_owned(),
         ["merge", ..] => kelvin_ax::merge::USAGE.to_owned(),
         ["mcp", ..] if words.iter().any(|word| *word == "--attach" || word.starts_with("--attach=")) => attach(),

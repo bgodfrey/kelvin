@@ -10,6 +10,8 @@ use super::State;
 use crate::dialogs::{app_settings, session_only};
 use crate::shell::feedback::Kind;
 
+const FULL_WIDTH_COLON: u32 = 0xff1a;
+
 pub fn languages() -> impl Iterator<Item = (usize, &'static str)> {
     LANGUAGES_LIST.iter().take_while(|language| !language.label.is_empty()).map(|language| language.label).enumerate()
 }
@@ -36,6 +38,17 @@ fn save_language(label: &str) {
 impl State {
     pub fn tr<'a>(&'a self, text: &'a str) -> &'a str {
         self.translations.gettext(text)
+    }
+
+    pub fn tr_as<'a>(&'a self, own: &'a str, message: &'a str) -> &'a str {
+        let translated = self.tr(message);
+        if translated == message { own } else { translated.trim_end_matches(|last: char| last == ':' || last as u32 == FULL_WIDTH_COLON || last.is_whitespace()) }
+    }
+
+    pub fn tr_with(&self, template: &str, words: &[&str]) -> String {
+        let mut parts = self.tr(template).split("%s");
+        let first = parts.next().unwrap_or_default().to_owned();
+        parts.zip(words).fold(first, |text, (part, word)| text + word + part)
     }
 
     pub fn action_name(&self, action: super::keymap::Action) -> String {

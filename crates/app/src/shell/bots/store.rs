@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Library, Model, Standing, Taught, Version};
@@ -13,9 +14,12 @@ use super::{Chat, Desk, Here};
 use crate::shell::agentbar::Home;
 use crate::shell::agentbar::store::{Conversation, History, Outcome};
 
+const DRAFT_REST: f64 = 0.4;
+const WRITING: f64 = 0.05;
 const ELSEWHERE: &str = "This bot changed in another window. Reopen the bot before editing it.";
 const MEMORY_ELSEWHERE: &str = "Memory changed. Reopen the bot before editing it.";
 
+type Written = (String, Result<(), String>);
 type Stamp = (String, bool, String, Option<PathBuf>, u64);
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -45,6 +49,8 @@ pub struct Own {
     said: Option<String>,
     pub(super) versions: BTreeMap<String, Vec<Version>>,
     pub(super) arrived: BTreeSet<String>,
+    draft_due: Option<f64>,
+    writing: Option<JoinHandle<Vec<Written>>>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -272,7 +278,17 @@ impl Own {
     }
 }
 
+fn draft_kept(desk: &Desk) -> bool {
+    let kept = match &desk.here {
+        Here::Chat { chat, .. } => desk.chats.iter().find(|known| known.id == *chat).map(|chat| chat.draft.as_str()),
+        Here::New { bot, .. } => Some(desk.store.layout.drafts.get(bot).map_or("", String::as_str)),
+        Here::Page(_) | Here::Accounts | Here::History => None,
+    };
+    kept.is_none_or(|kept| kept == desk.edit.text)
+}
+
 pub(super) fn keep_draft(desk: &mut Desk) {
+    desk.store.draft_due = None;
     let text = desk.edit.text.clone();
     match &desk.here {
         Here::Chat { chat, .. } => {
@@ -445,18 +461,55 @@ pub(super) fn settle(desk: &mut Desk, bot: &str, key: &str, standing: Standing, 
     }
 }
 
-fn save_chats(desk: &mut Desk, chats: &Chats) {
-    for chat in &desk.chats {
-        let now = desk.store.stamp(chat);
-        if desk.store.chats.get(&chat.id) == Some(&now) { continue; }
-        let key = format!("chat:{}", chat.id);
-        let kept = Kept { bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), draft: chat.draft.clone(), unread: chat.unread, put: now.4 };
-        match chats.save(&chat.id, &kept) {
-            Ok(()) => desk.store.failing.remove(&key),
-            Err(error) => desk.store.failing.insert(key, format!("Chat not saved. {error}")),
-        };
-        desk.store.chats.insert(chat.id.clone(), now);
+struct Changed {
+    home: Home,
+    chats: Vec<(String, Kept)>,
+    layout: Option<Layout>,
+}
+
+impl Changed {
+    fn of(desk: &mut Desk, home: &Home) -> Option<Self> {
+        let mut chats = Vec::new();
+        for chat in &desk.chats {
+            let now = desk.store.stamp(chat);
+            if desk.store.chats.get(&chat.id) == Some(&now) { continue; }
+            chats.push((chat.id.clone(), Kept { bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), draft: chat.draft.clone(), unread: chat.unread, put: now.4 }));
+            desk.store.chats.insert(chat.id.clone(), now);
+        }
+        desk.store.layout.order.clone_from(&desk.order);
+        let layout = (desk.store.layout != desk.store.written).then(|| desk.store.layout.clone());
+        if let Some(layout) = &layout { desk.store.written = layout.clone(); }
+        (!chats.is_empty() || layout.is_some()).then(|| Changed { home: home.clone(), chats, layout })
     }
+
+    fn write(self) -> Vec<Written> {
+        let files = Chats::of(&self.home);
+        let chats = self.chats.into_iter().map(|(id, kept)| (format!("chat:{id}"), files.save(&id, &kept).map_err(|error| format!("Chat not saved. {error}"))));
+        let layout = self.layout.map(|layout| ("layout".to_owned(), write_layout(&self.home, &layout).map_err(|error| format!("Not saved. {error}"))));
+        chats.chain(layout).collect()
+    }
+}
+
+fn note(desk: &mut Desk, written: Vec<Written>) {
+    for (key, done) in written {
+        match done {
+            Ok(()) => desk.store.failing.remove(&key),
+            Err(problem) => desk.store.failing.insert(key, problem),
+        };
+    }
+}
+
+fn finish_writing(desk: &mut Desk) {
+    let Some(writing) = desk.store.writing.take() else { return };
+    let written = writing.join().unwrap_or_else(|_| {
+        desk.store.chats.clear();
+        desk.store.written = Layout::default();
+        Vec::new()
+    });
+    note(desk, written);
+}
+
+fn remove_chats(desk: &mut Desk, chats: &Chats) {
     let held_back = desk.places.removed.as_ref().map(|(_, chat)| chat.id.clone());
     if let Some(id) = &held_back && desk.store.left.insert(id.clone()) && let Some(feed) = &desk.feed {
         feed.act(id, Op::Leave);
@@ -465,6 +518,7 @@ fn save_chats(desk: &mut Desk, chats: &Chats) {
         desk.store.left.clear();
     }
     let gone: Vec<String> = desk.store.chats.keys().filter(|id| Some(*id) != held_back.as_ref() && !desk.chats.iter().any(|chat| chat.id == **id)).cloned().collect();
+    if !gone.is_empty() { finish_writing(desk); }
     for id in gone {
         let key = format!("chat:{id}");
         match chats.remove(&id) {
@@ -479,21 +533,14 @@ fn save_chats(desk: &mut Desk, chats: &Chats) {
     }
 }
 
-pub(super) fn sync(desk: &mut Desk) {
-    let Some(home) = desk.store.home.clone() else { return };
-    keep_draft(desk);
+fn save(desk: &mut Desk, home: &Home) {
     let library = home.library();
     save_bots(desk, &library);
     save_memory(desk, &library);
-    save_chats(desk, &Chats::of(&home));
-    desk.store.layout.order.clone_from(&desk.order);
-    if desk.store.layout != desk.store.written {
-        desk.store.written = desk.store.layout.clone();
-        match write_layout(&home, &desk.store.layout) {
-            Ok(()) => desk.store.failing.remove("layout"),
-            Err(error) => desk.store.failing.insert("layout".into(), format!("Not saved. {error}")),
-        };
-    }
+    remove_chats(desk, &Chats::of(home));
+}
+
+fn say(desk: &mut Desk) {
     match desk.store.failing.values().next() {
         Some(problem) => {
             desk.problem = Some(problem.clone());
@@ -505,6 +552,46 @@ pub(super) fn sync(desk: &mut Desk) {
             }
         }
     }
+}
+
+pub(super) fn sync(desk: &mut Desk) {
+    let Some(home) = desk.store.home.clone() else { return };
+    finish_writing(desk);
+    keep_draft(desk);
+    save(desk, &home);
+    if let Some(changed) = Changed::of(desk, &home) {
+        note(desk, changed.write());
+    }
+    say(desk);
+}
+
+pub(super) fn tick(desk: &mut Desk, now: f64) -> bool {
+    let Some(home) = desk.store.home.clone() else { return false };
+    let shown = desk.problem.clone();
+    if desk.store.draft_due.is_none() && !draft_kept(desk) {
+        desk.store.draft_due = Some(now + DRAFT_REST);
+    }
+    if desk.store.writing.as_ref().is_some_and(JoinHandle::is_finished) {
+        finish_writing(desk);
+    }
+    save(desk, &home);
+    if desk.store.writing.is_none() {
+        if desk.store.draft_due.is_some_and(|due| now >= due) {
+            keep_draft(desk);
+        }
+        if let Some(changed) = Changed::of(desk, &home) {
+            match kelvin_engine::threads::spawn_or_give_back("kelvin-chat-save", move || changed.write()) {
+                Ok(writing) => desk.store.writing = Some(writing),
+                Err(write) => note(desk, write()),
+            }
+        }
+    }
+    say(desk);
+    desk.problem != shown
+}
+
+pub(super) fn next(desk: &Desk, now: f64) -> Option<f64> {
+    if desk.store.writing.is_some() { Some(now + WRITING) } else { desk.store.draft_due }
 }
 
 pub(super) fn unsaved(desk: &Desk) -> Option<String> {

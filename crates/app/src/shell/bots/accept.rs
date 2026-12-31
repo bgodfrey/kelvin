@@ -63,13 +63,14 @@ struct Done {
 
 impl Done {
     fn current(&self, s: &State) -> bool {
-        self.nonce == s.engine_nonce && here(s, &self.project)
+        kelvin_ax::assembly::is_file(&self.project) || self.nonce == s.engine_nonce && here(s, &self.project)
             && s.engine.as_ref().is_some_and(|engine| engine.revision() == self.revision && engine.can_undo())
     }
 }
 
 #[derive(Default)]
 pub struct Put {
+    product: Option<(String, u64, PathBuf, Receiver<Result<crew::ProductResult, String>>)>,
     found: BTreeMap<String, Found>,
     asked: BTreeMap<String, u64>,
     intent: Option<Intent>,
@@ -131,6 +132,11 @@ fn items(source: &str) -> BTreeMap<String, (String, String)> {
 }
 
 fn summary(changes: &Changes) -> Option<String> {
+    if let Some((_, text)) = changes.proposed.iter().find(|(path, _)| kelvin_ax::assembly::is_file(path)) {
+        let model: kelvin_engine::assembly::Assembly = serde_json::from_str(text).ok()?;
+        let names = model.boards.iter().map(|b| b.id.as_str()).collect::<Vec<_>>().join(", ");
+        return Some(format!("Updates {} and its boards ({names}).", model.name));
+    }
     let mut folders: Vec<&str> = changes.files.iter().filter_map(|file| match file.path.iter().next()?.to_str()? {
         "case" => Some("the case"),
         "firmware" => Some("the firmware"),
@@ -225,6 +231,29 @@ fn want(s: &mut State, chat: String, wanted: Wanted) {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
+    if let Some((id, at, project, reply)) = s.bots.put.product.take() {
+        match reply.try_recv() {
+            Err(TryRecvError::Empty) => {
+                s.bots.put.product = Some((id, at, project, reply));
+                return false;
+            }
+            Err(_) => s.bots.problem = Some("Delivery stopped. Check the assembly files.".into()),
+            Ok(Err(error)) => s.bots.problem = Some(error),
+            Ok(Ok(crew::ProductResult::Applied)) => {
+                crate::shell::assembly::reload(s, &project);
+                s.bots.put.done.insert(id.clone(), Done { at, nonce: s.engine_nonce, project, revision: 0 });
+                settled(s, &id);
+            }
+            Ok(Ok(crew::ProductResult::Conflicts(nonce, conflicts))) => {
+                if let Some(found) = s.bots.put.found.get_mut(&id) {
+                    if found.revision != Some(nonce) { found.takes.clear(); }
+                    found.revision = Some(nonce);
+                    found.conflicts = conflicts;
+                }
+            }
+        }
+        return true;
+    }
     let mut changed = follow(s);
     let put = &mut s.bots.put;
     put.asked.retain(|id, at| {
@@ -320,6 +349,22 @@ fn act_on_intent(s: &mut State) -> bool {
     if result != at || !s.bots.put.found.get(&id).is_some_and(|found| found.at == at)
         || wanted == Wanted::Auto && (!s.bots.delivery.automatic(chat) || chat.held || s.bots.feed.is_none()) { return true; }
     let project = project.to_owned();
+    if kelvin_ax::assembly::is_file(&project) {
+        if s.unsaved_work() || crate::shell::assembly::edited(s, &project) {
+            s.bots.problem = Some("Save or undo your edits before merging the assembly.".into());
+            return true;
+        }
+        let Some(home) = &s.bots.store.home else { return true };
+        let folder = crew::crews(&home.work).join(&id);
+        let found = &s.bots.put.found[&id];
+        let (path, changes, takes, revision) = (project.clone(), found.changes.clone(), found.takes.clone(), found.revision);
+        let (send, reply) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(crew::apply_product(&folder, &path, &changes, &takes, revision));
+        });
+        s.bots.put.product = Some((id, at, project, reply));
+        return true;
+    }
     let label = format!("Changes from {}", s.bots.name(&chat.bot));
     let author = s.bots.name(&chat.bot).to_owned();
     if !here(s, &project) {
@@ -439,7 +484,19 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
                 .child(asks(s, bot, who, &format!("changed {project}")).grow(1.0))
                 .children(fresh.then(|| button(kit, "bots-put-undo", "Undo", Weight::Secondary).on_press(move |s: &mut State| {
                     if !s.bots.put.done.get(&id).is_some_and(|done| done.at == at && done.current(s)) { return; }
-                    s.history(false);
+                    let project = s.bots.put.done[&id].project.clone();
+                    if kelvin_ax::assembly::is_file(&project) {
+                        if crate::shell::assembly::edited(s, &project) {
+                            s.bots.problem = Some("Save or undo your edits before taking the bots' changes back.".into());
+                            return;
+                        }
+                        let Some(home) = &s.bots.store.home else { return };
+                        if let Err(problem) = crew::undo_product(&crew::crews(&home.work).join(&id)) {
+                            s.bots.problem = Some(problem);
+                            return;
+                        }
+                        crate::shell::assembly::reload(s, &project);
+                    } else { s.history(false); }
                     s.bots.put.done.remove(&id);
                 })))));
     }
@@ -457,7 +514,7 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
             .child(pick(Version::Theirs, "bots-put-theirs", "Use the bot's"))
     });
     let looking = looking(s, &chat.id);
-    let busy = !looking && (s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
+    let busy = !looking && (s.bots.put.product.is_some() || s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
     let clear = found.conflicts.is_empty();
     let actions = row().gap(space::BUTTON_GAP).items_center().flex_wrap()
         .child({
@@ -465,7 +522,7 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
             quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
         })
         .child(spacer())
-        .children((clear && !looking && design_summary(&found.changes).is_some()).then(|| {
+        .children((clear && !looking && !kelvin_ax::assembly::is_file(project) && design_summary(&found.changes).is_some()).then(|| {
             let id = id.clone();
             button(kit, "bots-put-look", "Look", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
         }))

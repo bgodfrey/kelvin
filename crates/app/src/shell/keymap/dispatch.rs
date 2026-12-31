@@ -14,6 +14,10 @@ fn delete_takes_the_place_of_its_name(ordered: &mut [&Binding]) {
 }
 
 impl Keymap {
+    pub fn opens_panel(&self, plugin: &kelvin_plugins::Plugin) -> bool {
+        plugin.scope == kelvin_plugins::Scope::BuiltIn && self.binds.iter().any(|bind| matches!(bind.action, Action::Panel(id) if id == plugin.manifest.id))
+    }
+
     pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
         let mut ordered: Vec<&Binding> = hits().filter(|b| b.scope != Scope::Everywhere).collect();

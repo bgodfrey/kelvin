@@ -87,7 +87,7 @@ pub(super) fn problem(s: &State, width: f32) -> Option<El> {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
     let retry = bar.journal.problem.is_some();
-    let words = bar.journal.problem.as_ref().or(bar.problem.as_ref()).filter(|why| (s.engine.is_some() || super::tasks::shown(s)) && (why.as_str() != kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS || !bar.agents.is_empty()))?;
+    let words = bar.journal.problem.as_ref().or(bar.problem.as_ref()).filter(|_| s.engine.is_some() || super::tasks::shown(s))?;
     Some(
         card(c, "agent-problem-card", width.min(HISTORY_W))
             .w(width.min(HISTORY_W))

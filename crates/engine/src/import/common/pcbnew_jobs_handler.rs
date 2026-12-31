@@ -22,7 +22,7 @@ use crate::pcb::trigo::ANGLE_0;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::track::BoardTrack;
 
-use super::super::{allegro, altium, cadstar, eagle, easyeda, easyedapro, fabmaster, geda_pcb, kicad_legacy, pads, pcad};
+use super::super::{allegro, altium, cadstar, eagle, easyeda, easyedapro, fabmaster, geda_pcb, kicad_legacy, odb, pads, pcad};
 use super::layer_mapping::LayerMapping;
 use super::render_cache::fill_footprint_render_caches;
 use super::string_utils::replace_illegal_file_name_chars;
@@ -160,6 +160,13 @@ pub const PLUGINS: &[ImportPlugin] = &[
         name: "PADS",
         can_read_board: pads::pcb_io_pads::can_read_board,
         load_board: |path, log| pads::pcb_io_pads::load_board(path, log).map_err(LoadError::Io),
+        load_board_mapped: None,
+    },
+    ImportPlugin {
+        format: ImportFormat::Auto,
+        name: "ODB++",
+        can_read_board: odb::can_read_board,
+        load_board: |path, log| odb::load_board(path, log).map_err(LoadError::Io),
         load_board_mapped: None,
     },
 ];

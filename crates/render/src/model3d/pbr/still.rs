@@ -1,25 +1,9 @@
 use super::super::camera::{ProjectionType, TrackBall};
 use super::super::glm;
-use super::presets::Lighting;
 use super::util::{TextureSpec, texture};
 use super::{Backdrop, PlaceKey, Preset, View};
 
 pub const STILL_SAMPLES: u32 = 16;
-
-fn disk(index: u32, count: u32) -> [f32; 2] {
-    let angle = index as f32 * 2.3999631;
-    let radius = ((index as f32 + 0.5) / count as f32).sqrt();
-    [radius * angle.cos(), radius * angle.sin()]
-}
-
-pub(super) fn sample_light(light: &mut Lighting, sample: u32) {
-    let [x, y] = disk(sample - 1, STILL_SAMPLES);
-    let right = glm::normalize(glm::cross(light.key_dir, [0.0, 0.0, 1.0]));
-    let up = glm::cross(right, light.key_dir);
-    let shift = glm::add(glm::scale(right, x * 0.49), glm::scale(up, y * 0.36));
-    light.key_dir = glm::normalize(glm::add(light.key_dir, shift));
-    light.key_softness = 1.8;
-}
 
 fn exposure(camera: &TrackBall, index: u32) -> TrackBall {
     let mut result = camera.clone();

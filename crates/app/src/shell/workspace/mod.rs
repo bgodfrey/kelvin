@@ -1,5 +1,4 @@
 use crate::shell::feedback::Kind;
-pub(crate) mod bom;
 pub(crate) mod circuit;
 mod memory;
 pub(crate) mod scenes;
@@ -23,7 +22,7 @@ pub use memory::resident_bytes;
 pub struct Workspace {
     tabs: Vec<Tab>,
     active: usize,
-    pub bom: bom::Bom,
+    pub supplies: crate::fields_table::supply::Supplies,
     pub circuit: Option<circuit::Clip>,
     pub written: Vec<PathBuf>,
     last_disk_poll: f64,
@@ -196,6 +195,7 @@ fn title_of(s: &State) -> String {
 }
 
 pub(crate) fn opened_file(s: &State) -> Option<PathBuf> {
+    if let Some(p) = &s.product { return Some(p.path.clone()); }
     match (&s.opening, s.engine.as_ref()) {
         (_, Some(engine)) => {
             let design = engine.design();
@@ -208,6 +208,7 @@ pub(crate) fn opened_file(s: &State) -> Option<PathBuf> {
 }
 
 fn asked_file(path: &Path) -> PathBuf {
+    if super::assembly::matches(path) { return path.to_owned(); }
     if path.is_dir() {
         return super::open::project_file(path).unwrap_or_else(|_| path.to_path_buf());
     }
@@ -309,7 +310,8 @@ pub fn activate(s: &mut State, index: usize) -> bool {
     std::mem::swap(s, &mut *incoming);
     s.workspace.tabs[left].parked = Some(incoming);
     s.workspace.active = index;
-    s.manager.shown = s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. });
+    super::assembly::refresh(s);
+    s.manager.shown = s.product.is_none() && s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. });
     s.emphasize();
     true
 }
@@ -390,7 +392,7 @@ pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> boo
         }
         return true;
     }
-    if s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
+    if s.product.is_none() && s.engine.is_none() && !matches!(s.opening, Opening::Loading { .. }) {
         return false;
     }
     if refuse_if_busy(s) {
@@ -539,8 +541,7 @@ pub fn left(s: &mut State) {
 
 pub fn poll(s: &mut State, now: f64) -> bool {
     measure(s);
-    bom::refresh(s);
-    let mut changed = split::follow(s) | split::build_model(s) | sync::poll(s, now) | shared::spread(s);
+    let mut changed = s.fields_table_follow() | s.supplies_poll() | split::follow(s) | split::build_model(s) | sync::poll(s, now) | shared::spread(s);
     changed |= poll_disk(s, now);
     shared::announce(s);
     shared::ask_when_due(s);
@@ -592,7 +593,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::CloseSplit => split::close_split(s),
         Action::ToggleBoardCheck => sync::toggle(s),
         Action::FullWidthPane => split::full_width(s),
-        Action::ToggleBom => bom::toggle(s),
+        Action::ToggleBom => s.toggle_bom(),
         Action::CopyCircuit => circuit::copy(s),
         Action::PasteCircuit => circuit::paste(s),
         _ => {}

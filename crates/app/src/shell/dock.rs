@@ -421,7 +421,16 @@ pub fn side_visible(s: &State, side: Side) -> bool {
     }
 }
 
+pub(super) fn bom_sidebar(s: &State, width: f32) -> f32 {
+    let layout = layout_of(s);
+    let sidebar = layout.sidebar_w.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+    if !layout.sidebar || !s.ui.panels || width - sidebar < MIN_CANVAS_W { 0.0 } else { sidebar }
+}
+
 pub fn has_content(s: &State, side: Side) -> bool {
+    if s.bom_shown() {
+        return side == Side::Left;
+    }
     if side == Side::Right && matches!(s.ui.view, View::Board | View::Schematic) {
         return matches!(s.opening, Opening::Ready);
     }
@@ -571,6 +580,7 @@ pub fn load(s: &mut State, dir: &Path) {
         chat::restore(s, value);
     }
     files::restore(s, &section);
+    crate::fields_table::supply::restore(s, &crate::update_notice::section(dir, crate::fields_table::supply::SECTION));
     s.ui.split_dock = section.get("split").filter(|v| v.is_object()).map(|v| Layout::from_value(v, 0));
     reflect(s);
 }
@@ -780,6 +790,9 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
 
 fn sidebar_contents(s: &State, frame: &Frame) -> El {
     let content_h = frame.free()[3] + frame.dock;
+    if s.bom_shown() {
+        return if files::chosen(s) { files::pane(s, content_h) } else { crate::fields_table::panel::sidebar(s, content_h) };
+    }
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);

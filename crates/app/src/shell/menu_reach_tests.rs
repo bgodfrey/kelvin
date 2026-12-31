@@ -7,7 +7,10 @@ mod schematic_only;
 use super::palette::{Target, menubar};
 use super::{State, View};
 
-const EXCEPTIONS: [(&str, &str); 1] = [("pcbnew.EditorControl.rescueAutosave", "KiCad binds the action to no handler: the entry of the File menu does nothing there too")];
+const EXCEPTIONS: [(&str, &str); 2] = [
+    ("pcbnew.EditorControl.rescueAutosave", "KiCad binds the action to no handler: the entry of the File menu does nothing there too"),
+    ("pcbnew.Control.zoneDisplayDisable", "Draw Zone Fills switches both ways, see docs/deviations.md"),
+];
 
 fn kicad_never_offers(id: &str, kind: &str) -> bool {
     match id {

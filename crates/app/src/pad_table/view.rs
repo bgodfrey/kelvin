@@ -47,10 +47,8 @@ pub(crate) fn cell_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let (row, column) = table(s).active;
             s.pad_table_begin(row, column, None, tx);
         }
-        Key::Text(t) if (ev.mods.cmd || ev.mods.ctrl) && !ev.mods.alt && matches!(t.as_str(), "c" | "x" | "v") => match t.as_str() {
-            "v" => s.pad_table_paste(tx),
-            other => s.pad_table_copy(tx, other == "x"),
-        },
+        Key::Command('v') => s.pad_table_paste(tx),
+        Key::Command(letter @ ('c' | 'x')) => s.pad_table_copy(tx, *letter == 'x'),
         _ => match typed_text(ev) {
             Some(" ") => {
                 let (row, column) = table(s).active;

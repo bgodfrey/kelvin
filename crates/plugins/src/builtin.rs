@@ -13,6 +13,7 @@ macro_rules! files {
 
 const PLUGINS: &[(&str, Files)] = &[
     ("via-stitch", files!("via-stitch": "kelvin-plugin.toml", "index.js", "preview.js")),
+    ("trace-shape", files!("trace-shape": "kelvin-plugin.toml", "index.js", "preview.js")),
     ("fab-bundle", files!("fab-bundle": "kelvin-plugin.toml", "index.js")),
     ("ibom", files!("ibom": "kelvin-plugin.toml", "index.js")),
     ("blender", files!("blender": "kelvin-plugin.toml", "index.js")),

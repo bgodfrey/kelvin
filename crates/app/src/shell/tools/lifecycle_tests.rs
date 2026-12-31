@@ -133,6 +133,7 @@ fn esc_during_a_held_route_drag_restores_the_track() {
         let (id, a, b) = long_track(s);
         middle = V2::new((a.x + b.x) / 2, a.y);
         s.set_selection(HashSet::from([id]));
+        s.set_active_layer(crate::shell::model::LayerId::B_CU);
         before = tracks(s);
     });
     let from = window_point(&mut rt, middle);
@@ -153,6 +154,7 @@ fn esc_during_a_held_route_drag_restores_the_track() {
     rt.update(|s: &mut State, _| {
         assert!(s.tools.active.is_none(), "Esc ends the drag");
         assert_eq!(tracks(s), before, "the track is where it was");
+        assert_eq!(s.doc.active_layer, crate::shell::model::LayerId::B_CU, "the active layer stays");
     });
 }
 

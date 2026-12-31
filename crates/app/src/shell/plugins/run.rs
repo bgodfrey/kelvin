@@ -266,7 +266,7 @@ impl State {
     }
 
     pub(super) fn panel_selection(&self) -> Vec<String> {
-        if self.native.panel.as_ref().is_some_and(|panel| panel.id == "via-stitch") {
+        if self.native.panel.as_ref().is_some_and(|panel| matches!(panel.id.as_str(), "via-stitch" | "trace-shape")) {
             self.selected.iter().map(ToString::to_string).collect()
         } else {
             self.selected_references()

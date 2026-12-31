@@ -279,8 +279,17 @@ pub fn board_group_entered(s: &mut State) {
     s.zoom_to_selection(false);
 }
 
+fn speak(s: &mut State, wanted: &str) {
+    s.select_language(language::languages().find(|(_, label)| *label == wanted).map_or(0, |(index, _)| index));
+}
+
+pub fn bom_spanish(s: &mut State) {
+    speak(s, "Español");
+    crate::fields_table::scenes::open(s);
+}
+
 pub fn language_german(s: &mut State) {
-    s.select_language(language::languages().find(|(_, label)| *label == "Deutsch").map_or(0, |(index, _)| index));
+    speak(s, "Deutsch");
     s.ui.palette_open = true;
     s.ui.query = TextEdit::new("/Sprache");
 }

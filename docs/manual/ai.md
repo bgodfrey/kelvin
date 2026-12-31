@@ -95,7 +95,7 @@ The bar contains no model. It runs an agent program already installed on your co
 | Program | Looked up as | Notes |
 | --- | --- | --- |
 | Claude Code | `claude` | |
-| Codex | `codex` | Not offered on Windows yet. Kelvin starts Codex without your `config.toml`, so sign in with `codex login` or set your key in `agents.json` |
+| Codex | `codex` | Kelvin starts Codex without your `config.toml`, so sign in with `codex login` or set your key in `agents.json` |
 | Droid | `droid` | |
 | OpenCode | `opencode` | Version 1.19 or later, and OpenCode 2. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
 

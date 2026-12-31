@@ -547,12 +547,19 @@ impl State {
         let reporter = progress.clone();
         self.checks.after_edit.forget();
         let wanted = Wanted { units: options.units, report_all_track_errors: options.report_all_track_errors, refill, parity: false, every: false };
+        let fit = self.engine.as_ref().and_then(|engine| super::fit::prepare(engine, self.doc.cursor.units));
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
+            let with_fit = |mut markers| {
+                if !reporter.is_cancelled() && let Some(add) = fit {
+                    add(&mut markers);
+                }
+                markers
+            };
             if !options.test_footprints {
                 return match input.check_after_edit(None, wanted, Some(&reporter), |context, engine, violations| DrcMarkers::new(context, engine, violations, false)) {
                     Ok(outcome) => {
-                        let finished = Finished { markers: outcome.result, seconds: started.elapsed().as_secs_f64(), cancelled: reporter.is_cancelled() };
+                        let finished = Finished { markers: with_fit(outcome.result), seconds: started.elapsed().as_secs_f64(), cancelled: reporter.is_cancelled() };
                         Ok(Outcome::Design(finished, outcome.filled.map(|(board, report)| (board, report.refused)), of, revision, outcome.checked))
                     }
                     Err(Refused::Rules(text)) => Ok(Outcome::Failed(CheckFailure { text: DrcRefused::CustomRules(text).to_string(), rules: true })),
@@ -561,7 +568,7 @@ impl State {
             }
             let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = match input.run(options, Some(&reporter), DrcMarkers::new) {
-                Ok(markers) => markers,
+                Ok(markers) => with_fit(markers),
                 Err(refused) => return Ok(Outcome::Failed(CheckFailure { text: refused.to_string(), rules: matches!(refused, DrcRefused::CustomRules(_)) })),
             };
             let seconds = started.elapsed().as_secs_f64();
@@ -782,7 +789,8 @@ impl State {
             Checker::Design => {
                 for (i, m) in checks.drc.iter().flat_map(|f| f.markers.markers.iter().enumerate()).filter(|(_, m)| shown(&m.node)) {
                     let id = checks.id_at(checker, i).expect("sync lists the id of every marker");
-                    violations.push(violation(id, &m.node, &super::price_cliffs::rule(m.code.title(), &m.node.text), Place::Board { marker: m.drawn() }, m.position, Vec::new()));
+                    let rule = super::fit::row(&m.node.text).map_or_else(|| super::price_cliffs::rule(m.code.title(), &m.node.text), |(title, _)| title.to_owned());
+                    violations.push(violation(id, &m.node, &rule, Place::Board { marker: m.drawn() }, m.position, Vec::new()));
                 }
             }
         }
@@ -805,7 +813,7 @@ impl State {
 
     pub(in crate::shell) fn clear_checks_for_a_new_document(&mut self) {
         self.forget_deleted_marker();
-        self.checks = self.checks.cleared();
+        *self.checks = self.checks.cleared();
         self.checks_follow_view(self.ui.view);
         self.ui.selected_violation = None;
         self.doc.violations.clear();

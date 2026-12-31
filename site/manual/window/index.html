@@ -33,16 +33,17 @@
 </ul>
 <p>Kelvin opens and saves the project&#39;s KiCad 10 files directly. If another program changes an open project file on disk (for example, an agent editing it through <code>kelvin mcp</code>), a dialog displays <code>&lt;file&gt; changed on disk</code> with two choices: <strong>Reload</strong> loads the updated project from disk, and <strong>Keep this copy</strong> keeps what the tab currently holds so your next save overwrites the change on disk.</p>
 <h2 id="views">Views</h2>
-<p>Use the view switch in the title bar to pick one of six editors for the open project:</p>
+<p>Use the view switch in the title bar to pick one of seven views for the open project:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">View</th><th scope="col">What it edits</th></tr></thead><tbody>
 <tr><th scope="row"><strong>Schematic</strong></th><td>The schematic sheets (<code>.kicad_sch</code>)</td></tr>
 <tr><th scope="row"><strong>Board</strong></th><td>The PCB (<code>.kicad_pcb</code>)</td></tr>
 <tr><th scope="row"><strong>3D</strong></th><td>The board in 3D</td></tr>
+<tr><th scope="row"><strong>BOM</strong></th><td>The <a href="/manual/schematic/#bill-of-materials">bill of materials</a>: the fields of every symbol in one table</td></tr>
 <tr><th scope="row"><strong>Gerber</strong></th><td>Gerber and drill files, for inspecting fabrication output</td></tr>
 <tr><th scope="row"><strong>Footprint</strong></th><td>Library footprints</td></tr>
 <tr><th scope="row"><strong>Symbol</strong></th><td>Library symbols</td></tr>
 </tbody></table></div>
-<p>Press <code>Ctrl+1</code> for <strong>Schematic</strong> or <code>Ctrl+2</code> for <strong>Board</strong>. On a Mac, use <code>⌘1</code> and <code>⌘2</code>. These shortcuts switched places in 0.2.7 to match the tabs. Press <code>Alt+3</code> to open the <strong>3D</strong> view and <code>Ctrl+3</code> to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
+<p>Press <code>Ctrl+1</code> for <strong>Schematic</strong> or <code>Ctrl+2</code> for <strong>Board</strong>. On a Mac, use <code>⌘1</code> and <code>⌘2</code>. These shortcuts switched places in 0.2.7 to match the tabs. Press <code>Alt+3</code> to open the <strong>3D</strong> view, <code>Alt+B</code> to open or leave the <strong>BOM</strong> and <code>Ctrl+3</code> to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
 <h2 id="split-view">Split view</h2>
 <p>Split view places two editors side by side, each with its own camera. Click the split icon in the title bar, or press <code>Ctrl+Shift+\</code>, to turn it on or off.</p>
 <p>Click the chevron beside the split icon to open the split menu:</p>
@@ -99,7 +100,7 @@
 <li><strong>Check for Kelvin updates</strong> turns the check on or off. Kelvin checks each time it starts and every hour while it is open.</li>
 <li><strong>Install Kelvin updates automatically</strong> lets Kelvin download a new version in the background and install it when you restart. With it off, Kelvin waits until you press <strong>Download update</strong>.</li>
 </ul>
-<p>When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example <strong>Restart to update to Kelvin 0.3.0</strong>. Click it to open or close the card:</p>
+<p>When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example <strong>Restart to update to Kelvin 0.3.3</strong>. Click it to open or close the card:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">State</th><th scope="col">Choices</th></tr></thead><tbody>
 <tr><th scope="row">A version is available</th><td><strong>Download update</strong>, <strong>Remind me later</strong></td></tr>
 <tr><th scope="row">Downloading</th><td><strong>Close</strong> (Kelvin installs it when you restart)</td></tr>

@@ -74,18 +74,16 @@ fn f_schlick(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - cos_theta, 5.0);
 }
 
-const POISSON: array<vec2<f32>, 12> = array<vec2<f32>, 12>(
-    vec2<f32>(-0.326, -0.406), vec2<f32>(-0.840, -0.074), vec2<f32>(-0.696, 0.457), vec2<f32>(-0.203, 0.621),
-    vec2<f32>(0.962, -0.195), vec2<f32>(0.473, -0.480), vec2<f32>(0.519, 0.767), vec2<f32>(0.185, -0.893),
-    vec2<f32>(0.507, 0.064), vec2<f32>(0.896, 0.412), vec2<f32>(-0.322, -0.933), vec2<f32>(-0.792, -0.598),
-);
+const SHADOW_TAPS: i32 = 24;
 
-fn shadow_taps(map: texture_depth_2d, uv: vec2<f32>, depth: f32, spread: vec2<f32>, rotation: mat2x2<f32>) -> f32 {
+fn shadow_taps(map: texture_depth_2d, uv: vec2<f32>, depth: f32, spread: vec2<f32>) -> f32 {
     var lit = 0.0;
-    for (var i = 0; i < 12; i++) {
-        lit += textureSampleCompareLevel(map, shadow_sampler, uv + rotation * POISSON[i] * spread, depth);
+    for (var i = 0; i < SHADOW_TAPS; i++) {
+        let angle = (f32(i) + frame.output.y / 16.0) * 2.39996;
+        let reach = sqrt((f32(i) + 0.5) / f32(SHADOW_TAPS));
+        lit += textureSampleCompareLevel(map, shadow_sampler, uv + vec2<f32>(cos(angle), sin(angle)) * reach * spread, depth);
     }
-    return lit / 12.0;
+    return lit / f32(SHADOW_TAPS);
 }
 
 fn shadow_factor(world: vec3<f32>, n: vec3<f32>, rig: Rig) -> f32 {
@@ -99,15 +97,13 @@ fn shadow_factor(world: vec3<f32>, n: vec3<f32>, rig: Rig) -> f32 {
     let uv = vec2<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
     let size = vec2<f32>(textureDimensions(shadow_map));
     let spread = frame.key_dir.w / size;
-    let angle = fract(sin(dot(floor(world.xy / max(texel, 1e-6)), vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831;
-    let rotation = mat2x2<f32>(cos(angle), sin(angle), -sin(angle), cos(angle));
     if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || clip.z > 1.0 {
         return 1.0;
     }
     if rig.below {
-        return shadow_taps(shadow_map_below, uv, clip.z, spread, rotation);
+        return shadow_taps(shadow_map_below, uv, clip.z, spread);
     }
-    return shadow_taps(shadow_map, uv, clip.z, spread, rotation);
+    return shadow_taps(shadow_map, uv, clip.z, spread);
 }
 
 fn rig_at(world: vec3<f32>) -> Rig {

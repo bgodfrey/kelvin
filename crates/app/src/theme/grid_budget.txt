@@ -12,8 +12,8 @@ cells.rs	4
 drawing_sheet_editor/panel.rs	5
 drawing_sheet_editor/strip.rs	3
 drawing_sheet_editor/tree.rs	2
-fields_table/export_view.rs	2
-fields_table/panel.rs	6
+fields_table/export_view.rs	1
+fields_table/panel.rs	1
 footprint_assignment/view.rs	10
 footprint_viewer/view.rs	7
 generators_dialog/view.rs	2

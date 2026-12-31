@@ -178,15 +178,17 @@ fn drag_translates_a_shared_inner_trace_once_and_cancel_discards_the_branch() {
     let original = copper(&engine);
     let revision = engine.revision();
     for cancel in [true, false] {
-        step(&mut engine, "route.drag", json!({"at":mm(20.,20.),"items":[THIRD,SECOND]}));
+        step(&mut engine, "route.drag", json!({"at":mm(20.,20.),"items":[THIRD,SECOND],"layer":"B.Cu"}));
         step(&mut engine, "route.move", json!({"at":mm(22.,20.)}));
-        if cancel {
-            step(&mut engine, "route.cancel", json!({}));
+        let ended = if cancel {
+            let ended = step(&mut engine, "route.cancel", json!({}));
             assert_eq!(engine.revision(), revision);
             assert_eq!(copper(&engine), original);
+            ended
         } else {
-            step(&mut engine, "route.drag_fix", json!({"at":mm(22.,20.)}));
-        }
+            step(&mut engine, "route.drag_fix", json!({"at":mm(22.,20.)}))
+        };
+        assert_eq!(ended.layer, "B.Cu");
     }
     engine.save().unwrap();
     let saved = Engine::open(&file).unwrap();

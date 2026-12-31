@@ -2,8 +2,11 @@
 mod allocator;
 #[cfg(test)]
 mod board_only_tests;
+mod assembly;
 mod crew;
 mod delivery;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod help;
 mod jobs;
 mod recovery;
@@ -106,6 +109,10 @@ fn main() {
     if let Some((_, words)) = words.split_first().filter(|(first, _)| *first == kelvin_ax::opencode::RUN) {
         leave(kelvin_ax::opencode::run(words));
     }
+    #[cfg(target_os = "linux")]
+    if words.is_empty() && desktop::opened() {
+        return;
+    }
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();
     kelvin_ax::this_program_is_kelvin();
@@ -125,6 +132,7 @@ fn main() {
         eprintln!("kelvin: {error}");
         leave(1);
     }
+    if command == "assembly" && !matches!(asked.get(1), Some(&"guide" | &"package")) { leave(assembly::run(&asked[1..])); }
     if command == "do" {
         leave(once::run(&argv[2..]));
     }

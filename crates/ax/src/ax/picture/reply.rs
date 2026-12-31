@@ -44,8 +44,12 @@ fn counted(ax: &kelvin_engine::ax::Ax, board: &Board) -> (usize, [f64; 2]) {
 }
 
 pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<ReplyView, String> {
+    if view == "assembly" {
+        let png = super::views::product_png(project, EDGE, vec![], vec![])?;
+        return Ok(ReplyView { png, frame: Box2I::default(), parts: vec![], board: None });
+    }
     if !matches!(view, "schematic" | "board" | "3d" | "case") {
-        return Err("Choose schematic, board, 3d or case.".into());
+        return Err("Choose schematic, board, 3d, case or assembly.".into());
     }
     if matches!(view, "3d" | "case") && focus.is_some() {
         return Err("A 3D view shows the whole board.".into());

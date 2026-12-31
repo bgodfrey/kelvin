@@ -708,6 +708,9 @@ impl State {
     pub fn close_autosave(&mut self, keep_unsaved: bool) {
         self.finish_placement_for_save();
         self.autosave.finish();
+        if let Some(product) = self.product.as_mut().filter(|_| !keep_unsaved) {
+            product.discard();
+        }
         let Some(engine) = self.engine.as_mut() else { return };
         engine.wait_for_first_save_backup();
         let config = self.autosave.config();

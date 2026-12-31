@@ -157,9 +157,7 @@ pub(super) fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runna
         meta: ENGINE_META.to_owned(),
     });
     let mut all: Vec<Runnable> = actions.chain(commands).chain(plugin_commands(s)).chain(super::layouts::palette_rows(s).into_iter().map(|(choice, label)| Runnable { target: Target::Layout(choice), label, name: None, aliases: Vec::new(), meta: "Layouts".to_owned() })).collect();
-    if s.tour.is_some() {
-        all.retain(|r| super::tour::search::allows(s, &r.target));
-    }
+    all.retain(|r| (s.tour.is_none() || super::tour::search::allows(s, &r.target)) && (s.product.is_none() || disabled(s, &r.target) != Some(super::assembly::NOT_HERE)));
     all
 }
 
@@ -167,7 +165,7 @@ fn plugin_commands(s: &State) -> Vec<Runnable> {
     if !matches!(s.ui.view, View::Board | View::Schematic) {
         return Vec::new();
     }
-    let listed = s.native.listed().map(|plugin| {
+    let listed = s.native.listed().filter(|plugin| s.ui.view != View::Board || !s.keymap.opens_panel(plugin)).map(|plugin| {
         let meta = match plugin.scope {
             kelvin_plugins::Scope::Project => "Project plugin",
             kelvin_plugins::Scope::User => "Plugin",
@@ -430,7 +428,7 @@ pub fn search(s: &State) -> Vec<Group> {
     if prefix == Some('/') {
         let mut groups = menubar::groups(s, q);
         for group in &mut groups {
-            group.hits.retain(|hit| !matches!(hit.target, Target::Menu(_)));
+            group.hits.retain(|hit| !matches!(hit.target, Target::Menu(_)) && hit.disabled != Some(super::assembly::NOT_HERE));
         }
         groups.retain(|g| !g.hits.is_empty());
         return groups;
@@ -460,7 +458,7 @@ pub fn search(s: &State) -> Vec<Group> {
         let recent: Vec<Target> = s.palette.recent.iter().filter(|t| !matches!(t, Target::Engine(_))).cloned().collect();
         groups.push(Group { title: "Recent".to_owned(), hits: pick(&recent) });
         let coming = (s.keymap.preset == Preset::Kelvin && !s.palette.saw_kicad_keys).then_some(Action::ComingFromKicad);
-        let suggested: Vec<Target> = SUGGESTED.into_iter().chain(coming).map(Target::Command).filter(|t| !s.palette.recent.contains(t)).collect();
+        let suggested: Vec<Target> = (if s.product.is_some() { super::assembly::SUGGESTED } else { SUGGESTED }).into_iter().chain(coming).map(Target::Command).filter(|t| !s.palette.recent.contains(t)).collect();
         groups.push(Group { title: "Suggested".to_owned(), hits: pick(&suggested) });
         let plugins: Vec<Target> = all.iter().filter(|r| matches!(r.target, Target::Native(_) | Target::Plugin(_))).map(|r| r.target.clone()).filter(|t| !s.palette.recent.contains(t)).take(RECENT).collect();
         groups.push(Group { title: "Plugins".to_owned(), hits: pick(&plugins) });
@@ -853,7 +851,7 @@ fn empty(s: &State) -> El {
     if let Some(row) = super::tour::search::empty(s) {
         return row;
     }
-    let view = s.ui.view.name();
+    let view = if s.product.is_some() { "assembly" } else { s.ui.view.name() };
     let hint = match scope(s) {
         (Some('>'), q) => format!("No command of the {view} view matches \u{201c}{q}\u{201d}."),
         (Some('/'), q) => format!("No item of the {view} editor\u{2019}s menus matches \u{201c}{q}\u{201d}."),
@@ -871,7 +869,7 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
         .single_line()
         .autofocus()
         .grow(1.0)
-        .placeholder(if s.tour.is_some() { "Search commands, parts and nets" } else { "Search commands and parts" }, c.ink_muted)
+        .placeholder(if s.tour.is_some() { "Search commands, parts and nets" } else if s.product.is_some() { "Search commands" } else { "Search commands and parts" }, c.ink_muted)
         .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.query)
         .on_input_change(|s: &mut State, tx| {

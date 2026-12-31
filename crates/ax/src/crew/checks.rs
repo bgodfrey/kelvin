@@ -7,6 +7,12 @@ use crate::access::Job;
 use crate::cli::execute;
 
 pub fn run(project: &Path, named: &[String], design: Option<Job>, scratch: &Path) -> Vec<Point> {
+    if crate::assembly::is_file(project) {
+        return match product(project, named, design, scratch) {
+            Ok(points) => points,
+            Err(why) => vec![Point { want: "Assembly".into(), found: Some((false, why)), claim: None }],
+        };
+    }
     let mut checks = named.to_vec();
     if let Some(access) = design {
         for (check, document) in [("erc", DocId::Screen(0)), ("drc", DocId::Board)] {
@@ -91,4 +97,27 @@ fn findings(report: &Path) -> (bool, String) {
         detail.push_str(&format!("{warnings} warning{}", if warnings == 1 { "" } else { "s" }));
     }
     (passed, detail)
+}
+
+fn product(path: &Path, named: &[String], design: Option<Job>, scratch: &Path) -> Result<Vec<Point>, String> {
+    use kelvin_engine::assembly::{Loaded, Severity};
+    if design.is_some() { super::copy::product::reviewed(path, scratch)?; }
+    let product = Loaded::open(path).map_err(|e| e.to_string())?;
+    let mut points = vec![];
+    let board_checks: Vec<_> = named.iter().filter(|s| !matches!(s.as_str(), "assembly" | "wiring" | "fit")).cloned().collect();
+    for board in &product.assembly.boards {
+        let project = product.dir.join(&board.project);
+        for mut point in run(&project, &board_checks, design, scratch) {
+            point.want = format!("{} {}", board.id, point.want);
+            points.push(point);
+        }
+    }
+    let report = crate::assembly::check(&product);
+    let errors = report.findings.iter().filter(|f| f.severity == Severity::Error).count();
+    points.push(Point { want: "Assembly".into(), found: Some((errors == 0, format!("{} boards, {errors} errors", product.boards.len()))), claim: None });
+    for f in report.findings {
+        let want = match f.severity { Severity::Error => "Assembly error", Severity::Unchecked => "Not checked", Severity::Warning => "Warning" };
+        points.push(Point { want: want.into(), found: Some((false, f.message)), claim: None });
+    }
+    Ok(points)
 }

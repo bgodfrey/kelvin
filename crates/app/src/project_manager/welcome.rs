@@ -296,6 +296,7 @@ fn actions(s: &State, c: &Colors) -> El {
         .gap(8.0)
         .items_center()
         .child(action(s, c, Action::NewProject, "New project", true))
+        .child(crate::shell::assembly::new_button(s))
         .child(action(s, c, Action::OpenProject, "Open\u{2026}", false))
         .child(action(s, c, Action::CloneProject, "Clone repository\u{2026}", false))
 }

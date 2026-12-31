@@ -271,14 +271,6 @@ fn working_row(s: &State, compact: bool) -> El {
         .child(action_button(s, "agent-stop", "Stop", Action::StopAgent, false, compact))
 }
 
-fn unfenced(s: &State) -> Option<String> {
-    s.agent_bar.problem.clone().filter(|why| why == kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS)
-}
-
-pub(super) fn no_agent_words(s: &State) -> String {
-    unfenced(s).unwrap_or_else(|| "Install Claude Code or Codex on this computer, then look again.".to_owned())
-}
-
 fn notice_row(s: &State, line: super::Line) -> El {
     let c = &s.theme.c;
     let (words, action) = match line {
@@ -287,7 +279,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
-        _ => (unfenced(s).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))),
+        _ => ("No agent connected".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-install", "Install…", Vec::new(), Weight::Secondary).on_press(|s: &mut State| super::chat::set(s, true)))),
     };
     let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()

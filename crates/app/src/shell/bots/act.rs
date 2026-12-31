@@ -267,7 +267,7 @@ pub(super) fn retry(s: &mut State, name: &str) {
 }
 
 pub(super) fn attach(_: &mut State, tx: &mut Tx) {
-    let options = rune::FileDialogOptions { title: "Add a project".into(), ..Default::default() }.filter("KiCad project", &["kicad_pro"]);
+    let options = rune::FileDialogOptions { title: "Add a project".into(), ..Default::default() }.filter("Project or assembly", &["kicad_pro", "kelvin-assembly"]);
     tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| match result {
         Ok(Some(file)) => match &mut s.bots.here {
             Here::New { project, .. } => *project = Some(file),

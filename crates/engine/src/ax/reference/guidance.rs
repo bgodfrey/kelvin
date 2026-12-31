@@ -39,6 +39,7 @@ const TERMS: &[(&str, &str)] = &[
     ("board.fanout", "fanout|fan out pad|power pad|connect pad plane|pad via plane|stitch via ground pad|drop via pad|pad ground plane"),
     ("kelvin.tryCopper", "try copper|try track|try via|copper alternative|route alternative|test copper edit|track alternative"),
     ("board.stitch_vias", "stitch via|stitch ground|add stitch via"),
+    ("board_item.shape_traces", "miter trace|miter track|taper trace|taper track|square trace end|curve trace"),
     ("zone.fill", "fill zone|fill copper|fill pour"),
     ("kelvin.tryLabels", "try label|place label collide|place label collision|try silk|silkscreen alternative|add silkscreen label|add silk label"),
     ("kelvin.board.pour", "add ground copper board|pour ground board|pour layer ground|add ground plane|add zone outline|pour copper board"),

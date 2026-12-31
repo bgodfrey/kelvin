@@ -685,13 +685,14 @@ impl<S: 'static> Runtime<S> {
 
     /// Cmd+C (Ctrl+C elsewhere) copies a non-empty selection and Cmd+A selects all of the text
     /// holding it, or all of its selection group (a click on it makes it the holder, as it makes
-    /// an AppKit text view first responder), unless a text field has the keyboard. Only the plain
+    /// an AppKit text view first responder), unless a text field has the keyboard; a field with
+    /// nothing selected leaves Cmd+C to the highlighted text. Only the plain
     /// chord: with Shift, Option (Alt) or Control added it's the app's shortcut.
     pub(super) fn selection_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let crate::Key::Command(c @ ('c' | 'a')) = ev.key else { return false };
         let m = ev.mods;
         let plain = m.cmd && !m.shift && !m.alt && !(m.ctrl && m.logo);
-        if !plain || self.focused_input().is_some() || (c == 'c' && self.selectable.phase.selection().is_none()) { return false; }
+        if !plain || self.focused_input().is_some_and(|i| c == 'a' || !i.edit.selected().is_empty()) || (c == 'c' && self.selectable.phase.selection().is_none()) { return false; }
         let holder = self.selection_holder_end();
         if holder.is_none() { self.clear_text_selection(); }
         if c == 'a' { return self.select_all_key(); }

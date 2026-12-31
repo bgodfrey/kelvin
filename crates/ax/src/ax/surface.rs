@@ -124,7 +124,9 @@ fn marks_schema() -> Value {
 fn render_schema() -> Value {
     object(
         json!({
-            "view": { "enum": ["board", "schematic", "3d", "case", "footprint", "symbol"] },
+            "view": { "enum": ["board", "schematic", "3d", "case", "assembly", "footprint", "symbol"] },
+            "hide": {"type":"array","items":{"type":"string"}},
+            "mark": {"type":"array","items":{"type":"string"}},
             "focus": { "type": "string" },
             "violation": { "type": "integer" },
             "box": mm_box(),

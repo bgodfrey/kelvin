@@ -369,7 +369,7 @@ pub enum Pick {
     Run(Target),
     Text(String),
     Layout(super::super::layouts::Choose),
-    Grid(usize),
+    Cell(crate::fields_table::cell_menu::CellPick), Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Simulator(crate::simulator::menu::SimPick),
     Check(crate::shell::checks::CheckPick),
@@ -388,7 +388,7 @@ pub enum Pick {
     SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
     PinAlt(kelvin_engine::kiid::Kiid, String, String),
     PinHelper(&'static str), Paper(crate::shell::inspector::PaperPick), SymbolPanel(crate::shell::symbol_editor::item::PanelPick),
-    OpenRecent(std::path::PathBuf),
+    AddBoard, OpenRecent(std::path::PathBuf),
     Branch,
     EditHistory,
     MoreActions,
@@ -451,12 +451,12 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
 }
 
 fn command_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
-    let (target, action) = (target_of(s, name)?, find_action(name)?);
+    let (target, label) = (target_of(s, name)?, find_action(name).map(|action| action.get_menu_label()).or_else(|| s.keymap.binds.iter().find(|bind| bind.id == name).map(|bind| bind.name.as_ref()))?);
     let keys = match target {
         Target::Command(a) => s.keymap.caps(a),
         _ => Vec::new(),
     };
-    Some(Row::Item { label: s.tr(action.get_menu_label()).to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+    Some(Row::Item { label: s.tr(label).to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
 }
 
 fn symbol_toggle(s: &State, name: &str) -> Option<bool> {
@@ -816,7 +816,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Run(Target::Language(index)) => s.select_language(*index),
         Pick::Run(Target::Plugin(index)) => s.run_plugin(*index),
         Pick::Run(_) => {}
-        Pick::Grid(i) => s.grid_preset(*i as i64),
+        Pick::Cell(choice) => s.fields_table_cell_pick(*choice, tx), Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
@@ -838,8 +838,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SymbolBodyStyle(id, body_style) => s.run_command("symbol.set_body_style", serde_json::json!({ "id": id.to_string(), "body_style": body_style })),
         Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
         Pick::PinAlt(id, number, alt) => s.run_command("symbol.pin_alt", serde_json::json!({ "id": id.to_string(), "number": number, "alt": alt })),
-        Pick::OpenRecent(file) => {
-            s.manager.shown = false;
+        Pick::AddBoard => super::super::assembly::choose_board(s, tx),
+        Pick::OpenRecent(file) => { s.manager.shown = false;
             crate::project_manager::open(s, file, false);
         }
         Pick::EditHistory => s.ui.feedback.history_open = true,

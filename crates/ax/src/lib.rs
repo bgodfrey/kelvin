@@ -1,4 +1,5 @@
 pub mod access;
+pub mod assembly_guide;
 pub mod attach;
 pub mod autoroute;
 pub mod ax;
@@ -16,6 +17,7 @@ pub mod do_keys;
 pub mod do_tool;
 pub mod dsn_file;
 pub use kelvin_plugins::enclosure;
+pub use kelvin_plugins::assembly;
 pub mod exporters;
 pub mod fab;
 pub mod factory_drawing;

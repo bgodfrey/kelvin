@@ -157,7 +157,11 @@ pub(super) fn verdict(s: &State, shot: Option<&Shot>) -> Option<El> {
         let count = if parts == 1 { "1 part".to_owned() } else { format!("{parts} parts") };
         if w > 0.0 && h > 0.0 { vec![count, format!("{} × {} {}", field_length(tenth(w), units), field_length(tenth(h), units), units.short_name())] } else { vec![count] }
     }).unwrap_or_default();
-    let all: Vec<El> = checks.chain(board.into_iter().map(|fact| text(fact).font(ty::BODY).color(c.ink_muted).max_lines(1))).collect();
+    let assembly = member.points.iter().filter(|p| matches!(p.want.as_str(), "Assembly" | "Assembly error" | "Warning" | "Not checked") || p.want.ends_with(" drc") || p.want.ends_with(" erc")).filter_map(|p| {
+        let (met, detail) = p.found.as_ref()?;
+        Some(check(s, &p.want, *met, detail))
+    });
+    let all: Vec<El> = checks.chain(assembly).chain(board.into_iter().map(|fact| text(fact).font(ty::BODY).color(c.ink_muted).max_lines(1))).collect();
     (!all.is_empty()).then(|| row().key("bots-verdict").flex_wrap().gap(step::S4).px(step::S3).py(step::S2H).min_w(0.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.rule)
         .role("group").label("Checks").children(all))
 }

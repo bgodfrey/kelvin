@@ -23,6 +23,11 @@ use super::{write, FabError};
 const TEMPLATE: &str = include_str!("viewer.html");
 const STYLE: &str = include_str!("viewer.css");
 const SCRIPT: &str = include_str!("viewer.js");
+const INTER: [(&str, &[u8]); 3] = [
+    ("/*INTER-400*/", include_bytes!("inter-regular.woff")),
+    ("/*INTER-500*/", include_bytes!("inter-medium.woff")),
+    ("/*INTER-600*/", include_bytes!("inter-semibold.woff")),
+];
 
 pub struct Options {
     pub board: PathBuf,
@@ -161,7 +166,8 @@ pub fn render(board_path: &Path, tracks: bool) -> Result<(String, Summary), FabE
     let (head, rest) = TEMPLATE.split_once("/*STYLE*/").expect("the template has a style slot");
     let (body, rest) = rest.split_once("/*DATA*/").expect("the template has a data slot");
     let (between, tail) = rest.split_once("/*SCRIPT*/").expect("the template has a script slot");
-    let html = [&head.replace("{{title}}", &title), STYLE, &body.replace("{{title}}", &title), &base64_encode(&packed), between, SCRIPT, tail].concat();
+    let style = INTER.iter().fold(STYLE.to_owned(), |style, (slot, font)| style.replace(slot, &base64_encode(font)));
+    let html = [&head.replace("{{title}}", &title), &style, &body.replace("{{title}}", &title), &base64_encode(&packed), between, SCRIPT, tail].concat();
     let bytes = html.len();
     Ok((html, Summary { lines, parts, bytes }))
 }

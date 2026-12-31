@@ -125,6 +125,8 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
     let link = s.checks.library.expanded_item(id);
     let (title, second) = if let Some(item) = link {
         (objects, item.to_owned())
+    } else if let Some((title, detail)) = super::fit::row(&v.message) {
+        (title.to_owned(), detail.to_owned())
     } else if let Some(cliff) = super::price_cliffs::row_texts(v) {
         cliff
     } else if under_group && !objects.is_empty() {

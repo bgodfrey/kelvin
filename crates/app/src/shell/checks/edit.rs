@@ -607,7 +607,8 @@ impl State {
         };
         let text: Result<ReportText, String> = match checker {
             Checker::Design if !self.checks.updated_after_edit() => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
-                let markers = self.checks.drc.as_ref().map_or_else(DrcMarkers::empty, |finished| finished.markers.clone());
+                let mut markers = self.checks.drc.as_ref().map_or_else(DrcMarkers::empty, |finished| finished.markers.clone());
+                markers.markers.retain(|marker| !marker.node.key.starts_with(super::fit::MARKER_PREFIX));
                 Box::new(move || Ok(input.marker_report(&markers, units.0, severities, json))) as ReportText
             }),
             Checker::Design => DrcInput::new(engine).map_err(|e| e.to_string()).map(|mut input| {

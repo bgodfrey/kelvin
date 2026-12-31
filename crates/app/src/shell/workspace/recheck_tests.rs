@@ -94,21 +94,16 @@ fn recheck_i2_bom_of_two_projects_in_one_folder_placed_value() {
     std::fs::write(&sheet, format!("{}critic-{}", &text[..at], &text[at..])).unwrap();
     let mut s = State::blank();
     open_here(&mut s, &first);
-    bom::toggle(&mut s);
-    poll(&mut s, 0.0);
-    let first_shown: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
+    s.toggle_bom();
+    let shows_critic = |s: &State| s.fields_table.as_ref().expect("the BOM is open").rows.iter().any(|row| row.cells.iter().any(|cell| cell.contains("critic-")));
+    assert!(!shows_critic(&s));
     park_and_add(&mut s);
     open_here(&mut s, &second);
-    poll(&mut s, 1.0);
-    let shown: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
-    eprintln!("CRITIC i2: first {} lines critic {}; second {} lines critic {}", first_shown.len(), first_shown.iter().any(|l| l.contains("critic-")), shown.len(), shown.iter().any(|line| line.contains("critic-")));
-    assert!(!first_shown.iter().any(|l| l.contains("critic-")));
-    assert!(shown.iter().any(|line| line.contains("critic-")), "{shown:?}");
+    s.toggle_bom();
+    assert!(shows_critic(&s));
     assert!(activate(&mut s, 0));
     poll(&mut s, 2.0);
-    let back: Vec<String> = s.workspace.bom.lines().iter().map(|line| format!("{line:?}")).collect();
-    eprintln!("CRITIC i2 back: critic {}", back.iter().any(|l| l.contains("critic-")));
-    assert!(!back.iter().any(|l| l.contains("critic-")), "back on the first tab, its own BOM again");
+    assert!(!shows_critic(&s), "back on the first tab, its own BOM again");
 }
 
 #[test]

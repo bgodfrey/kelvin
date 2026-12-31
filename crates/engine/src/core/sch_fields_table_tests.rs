@@ -49,6 +49,11 @@ fn the_table_groups_symbols_by_the_columns_of_its_preset_and_lists_the_columns_o
     assert_eq!((cell(1, 0), cell(1, 1), cell(1, 3)), ("R3".to_owned(), "4k7".to_owned(), "1".to_owned()));
     assert_eq!(table["rows"][0]["symbols"].as_array().unwrap().len(), 2);
 
+    let open = engine.query("symbol.fields_table", &json!({ "preset": preset(true), "detail": true })).unwrap();
+    let below: Vec<(&str, &str)> = open["rows"][0]["children"].as_array().unwrap().iter().map(|row| (row["cells"][0].as_str().unwrap(), row["cells"][2].as_str().unwrap())).collect();
+    assert_eq!(below, [("R1", "xR1"), ("R2", "xR2")], "an expanded group shows the value of each symbol");
+    assert!(open["rows"][1]["children"].as_array().unwrap().is_empty(), "a row of one symbol does not expand");
+
     let flat = engine.query("symbol.fields_table", &json!({ "preset": preset(false) })).unwrap();
     assert_eq!(flat["rows"].as_array().unwrap().len(), 3, "without grouping every symbol has its row");
 }

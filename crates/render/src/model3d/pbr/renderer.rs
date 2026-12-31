@@ -718,9 +718,6 @@ impl Studio {
             lighting.backdrop_bottom = preset.ground(mask);
             lighting.backdrop_top = lighting.backdrop_bottom.map(|c| c * 2.0);
         }
-        if sample > 0 {
-            super::still::sample_light(&mut lighting, sample);
-        }
         self.ensure_slope(device, queue, scene, view.key.layers);
         self.place(device, queue, scene, view, make, &lighting);
         self.ensure_targets(device, size);
@@ -736,7 +733,7 @@ impl Studio {
         let toward = glm::normalize([inverse_view[2][0], inverse_view[2][1], inverse_view[2][2]]);
         let ortho = camera.projection_type == ProjectionType::Ortho;
         let texels_per_mm = scene.surface_size[0] as f32 / (scene.extent[0] / scene.units_per_mm);
-        let frame = frame_uniform(scene, &lighting, placed, view, FrameCamera { view_proj, eye, toward, ortho, texels_per_mm });
+        let frame = frame_uniform(scene, &lighting, placed, view, FrameCamera { view_proj, eye, toward, ortho, texels_per_mm }, sample);
         queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
         let mode = match view.backdrop {
             Backdrop::Studio => 0.0,
@@ -845,7 +842,7 @@ fn cut_core(body: [f32; 3]) -> [f32; 3] {
     body.map(|c| ((c * lift).min(0.85) * 0.65 + CORE_LUMINANCE * 0.35).min(0.85))
 }
 
-fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view: &View, camera: FrameCamera) -> FrameUniform {
+fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view: &View, camera: FrameCamera, sample: u32) -> FrameUniform {
     let fr4 = [scene.body_color[0], scene.body_color[1], scene.body_color[2]].map(srgb_to_linear);
     let [core_r, core_g, core_b] = cut_core(fr4);
     FrameUniform {
@@ -871,6 +868,6 @@ fn frame_uniform(scene: &StudioScene, lighting: &Lighting, placed: &Placed, view
         look: [0.0, 1.0, lighting.mask_gain, lighting.mask_gloss],
         shown_top: view.key.layers[0],
         shown_bot: view.key.layers[1],
-        output: [lighting.exposure, 0.0, 0.0, 0.0],
+        output: [lighting.exposure, sample as f32, 0.0, 0.0],
     }
 }

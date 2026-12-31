@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::gerber::{board_text, is_fabrication_set, read_circuit};
 use crate::import::altium::project_files::altium_project_documents;
 use crate::import::common::pcbnew_jobs_handler::PLUGINS;
-use crate::import::{easyeda, easyedapro, eagle, geda, ltspice, pads};
+use crate::import::{easyeda, easyedapro, eagle, geda, ltspice, odb, pads};
 use crate::project::create::{create_new_project, new_project_file};
 use crate::project::env_vars::Environment;
 
@@ -294,7 +294,9 @@ pub fn import_any(input: &Path, to: &Path, sch_id: Option<&str>, overwrite: bool
     if !input.is_file() && !input.is_dir() {
         return Err(CommandError::Refused(format!("{} is not a file or folder", input.display())));
     }
-    let source = source_of(input).ok_or_else(|| CommandError::Refused(format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())))?;
+    let matrix = odb::matrix_file(input);
+    let input = matrix.as_deref().unwrap_or(input);
+    let source = source_of(input).ok_or_else(|| CommandError::Refused(format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB, ODB++ and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())))?;
     let stem = if ["kicad_pro", "kicad_pcb", "kicad_sch"].contains(&extension(to).as_str()) { to.with_extension("") } else { to.to_path_buf() };
     let project = new_project_file(&stem, false);
     let folder = project.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();

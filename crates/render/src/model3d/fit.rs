@@ -34,7 +34,7 @@ pub struct Report {
     pub collisions: Vec<(String, String)>,
     pub case_hits: Vec<String>,
     pub missing_models: Vec<String>,
-    pub height_violations: Vec<(String, usize)>,
+    pub height_violations: Vec<(String, usize, f64)>,
     pub invalid_case: bool,
 }
 
@@ -75,16 +75,20 @@ pub fn bounds(model: &S3dModel) -> [Point; 2] {
 }
 
 fn board_plate(board: &Board) -> Option<Solid> {
+    plate(board, SEATED)
+}
+
+pub(super) fn plate(board: &Board, seat: f64) -> Option<Solid> {
     let (ok, mut poly) = board_polygon_outlines(board, false);
     if !ok { return None; }
     let mut drilled = ShapePolySet::new();
     for pad in board.footprints.iter().flat_map(|fp| &fp.pads) {
-        transform_hole_to_polygon(pad, &mut drilled, (SEATED * 1e6) as i32, ARC_LOW_DEF, ErrorLoc::Outside);
+        transform_hole_to_polygon(pad, &mut drilled, (seat * 1e6) as i32, ARC_LOW_DEF, ErrorLoc::Outside);
     }
     poly.boolean_subtract(&drilled);
     poly.cache_triangulation(false, false);
     let poly = &poly;
-    let half = f64::from(board.design.board_thickness) / 2e6 - SEATED;
+    let half = f64::from(board.design.board_thickness) / 2e6 - seat;
     let place = |p: V2| [f64::from(p.x) / 1e6, -f64::from(p.y) / 1e6];
     let mut tris = Vec::new();
     for index in 0..poly.triangulated_poly_count() {
@@ -106,22 +110,27 @@ fn board_plate(board: &Board) -> Option<Solid> {
     (!tris.is_empty()).then(|| { let tree = Tree::build(&mut tris); Solid { tris, tree } })
 }
 
+pub(super) fn bare(name: &str) -> bool {
+    ["MountingHole", "TestPoint", "Fiducial", "Jumper", "TestPad"].iter().any(|s| name.contains(s))
+}
+
 type Bodies<'a> = Vec<(&'a str, Vec<Solid>, bool)>;
 
 fn bodies<'a>(board: &'a Board, cache: &mut ModelCache) -> Bodies<'a> {
     let mut instances = model_instances(board, (0., 0.)).into_iter().peekable();
     let mut parts = Vec::new();
     for (index, fp) in board.footprints.iter().enumerate() {
-        if fp.models.is_empty() && fp.fpid.format().starts_with("MountingHole:MountingHole_") { continue; }
         let origin = cache.origin(board, fp);
         let mut bodies = Vec::new();
         let mut missing = false;
         while let Some(instance) = instances.next_if(|m| m.footprint == index) {
+            if instance.dnp { continue; }
             match cache.get_model(&instance.filename, &origin).and_then(|m| solid(m, Some(&instance))) {
                 Some(body) => bodies.push(body),
                 None => missing = true,
             }
         }
+        if fp.is_dnp() || bodies.is_empty() && bare(&fp.fpid.format()) { continue; }
         missing |= bodies.is_empty();
         parts.push((fp.reference(), bodies, missing));
     }
@@ -133,7 +142,7 @@ fn hitting(plate: Option<&Solid>, parts: &Bodies, enclosure: &Solid) -> Vec<Stri
     board.into_iter().chain(parts.iter().filter(|(_, bodies, _)| bodies.iter().any(|body| intersects(body, enclosure))).map(|(name, ..)| (*name).to_owned())).collect()
 }
 
-fn block([low, high]: [Point; 2]) -> Solid {
+pub(super) fn block([low, high]: [Point; 2]) -> Solid {
     let mut tris: Vec<Triangle> = (0..3).flat_map(|axis| [low, high].map(|end| {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         let corner = |a: Point, b: Point| { let mut p = end; (p[u], p[v]) = (a[u], b[v]); p };
@@ -170,8 +179,9 @@ pub fn check(
     for (name, bodies, missing) in &parts {
         if *missing { report.missing_models.push((*name).to_owned()); }
         for (i, region) in regions.iter().enumerate() {
-            if bodies.iter().any(|body| body.tris.iter().any(|t| exceeds(*t, region, half))) {
-                report.height_violations.push(((*name).to_owned(), i));
+            if let Some(height) = bodies.iter().flat_map(|body| &body.tris)
+                .filter_map(|t| excess_height(*t, region, half)).max_by(f64::total_cmp) {
+                report.height_violations.push(((*name).to_owned(), i, height));
             }
         }
     }
@@ -185,19 +195,19 @@ pub fn check(
     report
 }
 
-fn sub(a: Point, b: Point) -> Point {
+pub(super) fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
-fn dot(a: Point, b: Point) -> f64 {
+pub(super) fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross([x, y, z]: Point, [u, v, w]: Point) -> Point {
+pub(super) fn cross([x, y, z]: Point, [u, v, w]: Point) -> Point {
     [y * w - z * v, z * u - x * w, x * v - y * u]
 }
 
-fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
+pub(super) fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
     let mut tris = Vec::new();
     for mesh in &model.meshes {
         let mut points = Vec::with_capacity(mesh.positions.len());
@@ -246,19 +256,19 @@ fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
     Some(Solid { tris, tree })
 }
 
-struct Solid {
-    tris: Vec<Triangle>,
-    tree: Tree,
+pub(super) struct Solid {
+    pub(super) tris: Vec<Triangle>,
+    pub(super) tree: Tree,
 }
 
-struct Tree {
-    low: Point,
-    high: Point,
-    children: Option<Box<[Tree; 2]>>,
+pub(super) struct Tree {
+    pub(super) low: Point,
+    pub(super) high: Point,
+    pub(super) children: Option<Box<[Tree; 2]>>,
 }
 
 impl Tree {
-    fn build(tris: &mut [Triangle]) -> Self {
+    pub(super) fn build(tris: &mut [Triangle]) -> Self {
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for p in tris.iter().flatten() {
@@ -302,7 +312,8 @@ impl Tree {
 }
 
 fn intersects(a: &Solid, b: &Solid) -> bool {
-    touches(a, b) || contained(a, b) || contained(b, a)
+    (0..3).all(|i| a.tree.high[i] >= b.tree.low[i] && b.tree.high[i] >= a.tree.low[i])
+        && (touches(a, b) || contained(a, b) || contained(b, a))
 }
 
 fn touches(a: &Solid, b: &Solid) -> bool {
@@ -348,7 +359,7 @@ fn overlap(a: Triangle, b: Triangle) -> bool {
     })
 }
 
-fn leaves(b: &Solid, p: Point, axis: usize, side: f64) -> bool {
+pub(super) fn leaves(b: &Solid, p: Point, axis: usize, side: f64) -> bool {
     let (across, up) = ((axis + 1) % 3, (axis + 2) % 3);
     let mut odd = false;
     b.tree.visit(
@@ -384,16 +395,16 @@ fn contained(a: &Solid, b: &Solid) -> bool {
     })
 }
 
-fn exceeds(t: Triangle, region: &HeightRegion, half: f64) -> bool {
+fn excess_height(t: Triangle, region: &HeightRegion, half: f64) -> Option<f64> {
     let above = |p: &Point| (if region.bottom { -p[2] } else { p[2] }) > half + region.limit_mm;
     if !t.iter().any(above) {
-        return false;
+        return None;
     }
     let mut polygon = t.to_vec();
     for i in 0..2 {
         for (edge, sign) in [(region.min_mm[i], 1.), (region.max_mm[i], -1.)] {
             let Some(mut prev) = polygon.last().copied() else {
-                return false;
+                return None;
             };
             let mut clipped = Vec::new();
             for p in polygon {
@@ -410,5 +421,5 @@ fn exceeds(t: Triangle, region: &HeightRegion, half: f64) -> bool {
             polygon = clipped;
         }
     }
-    polygon.iter().any(above)
+    polygon.iter().filter(|p| above(p)).map(|p| (if region.bottom { -p[2] } else { p[2] }) - half).max_by(f64::total_cmp)
 }

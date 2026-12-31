@@ -179,22 +179,34 @@ impl State {
     }
 
     pub fn datasheet(&self) -> Option<Result<Document, String>> {
-        let text = self.datasheet_text()?;
+        Some(self.document_at(&self.datasheet_text()?))
+    }
+
+    fn document_at(&self, text: &str) -> Result<Document, String> {
         let design = self.engine.as_ref().map(|engine| engine.design());
         let project = design.map(|design| design.dir.clone()).unwrap_or_default();
         let mut variables = design.map(|design| design.text_vars.clone()).unwrap_or_default();
         variables.insert("KIPRJMOD".to_owned(), project.to_string_lossy().into_owned());
         let none = if self.ui.view == View::Footprint { NO_FOOTPRINT_DATASHEET } else { NO_DATASHEET };
-        Some(document(text.trim(), &search_stack(&project), &variables, none, &|name| self.embedded_datasheet(name)))
+        document(text.trim(), &search_stack(&project), &variables, none, &|name| self.embedded_datasheet(name))
     }
 
     pub fn show_datasheet(&mut self) {
-        match self.datasheet() {
-            None => {}
-            Some(Err(reason)) if reason.is_empty() => {}
-            Some(Err(reason)) => self.say(Kind::Refusal { near: None }, "Show Datasheet", reason),
-            Some(Ok(Document::Choose(pattern))) => self.datasheet_choice = Some(pattern),
-            Some(Ok(found)) => self.open_document(found),
+        if let Some(found) = self.datasheet() {
+            self.show_found(found);
+        }
+    }
+
+    pub fn show_document(&mut self, address: &str) {
+        self.show_found(self.document_at(address));
+    }
+
+    fn show_found(&mut self, found: Result<Document, String>) {
+        match found {
+            Err(reason) if reason.is_empty() => {}
+            Err(reason) => self.say(Kind::Refusal { near: None }, "Show Datasheet", reason),
+            Ok(Document::Choose(pattern)) => self.datasheet_choice = Some(pattern),
+            Ok(found) => self.open_document(found),
         }
     }
 

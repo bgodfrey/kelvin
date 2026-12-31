@@ -1,4 +1,4 @@
-mod board3d;
+pub(crate) mod board3d;
 mod board_mesh;
 mod case_photo;
 mod components;

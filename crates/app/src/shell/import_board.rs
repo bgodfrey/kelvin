@@ -24,7 +24,7 @@ const JOB: JobSpec = JobSpec {
 
 const SPEC: ExportSpec = ExportSpec {
     job: Some(&JOB),
-    about: "Replaces the board of the open project with a board that Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS or SolidWorks wrote. The format comes from the file.",
+    about: "Replaces the board of the open project with a board that Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS or SolidWorks wrote, or with the board in an ODB++ package (.zip or .tgz, or the matrix file of an unpacked one). The format comes from the file.",
     ..ExportSpec::EMPTY
 };
 

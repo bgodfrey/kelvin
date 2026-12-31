@@ -39,12 +39,18 @@ pub struct Setup {
 
 impl Setup {
     pub fn of_this_computer(config: &Path, kelvin: PathBuf, on_change: Arc<dyn Fn() + Send + Sync>) -> Result<Setup, String> {
+        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::home_dir().as_deref());
+        Setup::in_dirs(config, &dirs, kelvin, on_change)
+    }
+
+    pub fn in_dirs(config: &Path, dirs: &[PathBuf], kelvin: PathBuf, on_change: Arc<dyn Fn() + Send + Sync>) -> Result<Setup, String> {
         let env: Vec<(String, String)> = std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).collect();
-        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
-        let found = accounts::list(config, &dirs).map_err(|error| format!("Could not read the account list. {error}"))?;
-        let own = agents::configured(config, &dirs, |name| std::env::var(name).ok()).map_err(|error| error.to_string())?;
+        let found = accounts::list(config, dirs).map_err(|error| format!("Could not read the account list. {error}"))?;
+        let own = agents::configured(config, dirs, |name| std::env::var(name).ok()).map_err(|error| error.to_string())?;
         let level = agents::level(config).map_err(|error| error.to_string())?;
-        Ok(Setup { agents: agents::offered(agents::listed(found, own)).0, library: config.with_file_name("bots"), kelvin, level, talk: Talk::default(), env, most: MOST_PROCESSES, quiet: QUIET, on_change })
+        let mut agents = agents::listed(found, own);
+        for agent in &mut agents { agent.use_search_path(dirs); }
+        Ok(Setup { agents, library: config.with_file_name("bots"), kelvin, level, talk: Talk::default(), env, most: MOST_PROCESSES, quiet: QUIET, on_change })
     }
 
     fn library(&self) -> Library {

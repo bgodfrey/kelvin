@@ -20,6 +20,11 @@
     "sub": "Place, route, fill, tune"
   },
   {
+    "href": "/manual/assembly/",
+    "label": "Several boards",
+    "sub": "Placement, wiring, fit and build files"
+  },
+  {
     "href": "/manual/3d/",
     "label": "3D view",
     "sub": "Studio stills and lighting"

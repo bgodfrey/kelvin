@@ -72,6 +72,12 @@ pub struct HotkeyStore<'a> {
     sections: Vec<HotkeySection>,
 }
 
+fn original_keys(actions: &[BoundAction], hotkey: &Hotkey) -> (i32, i32) {
+    let bound = hotkey.actions.iter().map(|&index| &actions[index]);
+    let bound = bound.clone().find(|bound| bound.hot_key != 0).or_else(|| bound.clone().last()).expect("a hotkey row has an action");
+    (bound.hot_key, bound.hot_key_alt)
+}
+
 impl<'a> HotkeyStore<'a> {
     pub fn init(actions: Vec<BoundAction<'a>>, include_read_only_cmds: bool) -> Self {
         let mut store = HotkeyStore { actions, sections: Vec::new() };
@@ -89,7 +95,11 @@ impl<'a> HotkeyStore<'a> {
                 continue;
             }
 
-            let hotkey = master_map.entry(action.name).or_insert(Hotkey {
+            let name = match action.name {
+                "pcbnew.Control.zoneDisplayDisable" | "pcbnew.Control.zoneDisplayToggle" => "pcbnew.Control.zoneDisplayEnable",
+                name => name,
+            };
+            let hotkey = master_map.entry(name).or_insert(Hotkey {
                 actions: Vec::new(),
                 edit_keycode: 0,
                 edit_keycode_alt: 0,
@@ -176,11 +186,13 @@ impl<'a> HotkeyStore<'a> {
     pub fn reset_all_hotkeys_to_original(&mut self) {
         for section in &mut self.sections {
             for hotkey in &mut section.hot_keys {
-                let bound = &self.actions[hotkey.actions[0]];
-                hotkey.edit_keycode = bound.hot_key;
-                hotkey.edit_keycode_alt = bound.hot_key_alt;
+                (hotkey.edit_keycode, hotkey.edit_keycode_alt) = original_keys(&self.actions, hotkey);
             }
         }
+    }
+
+    pub fn original_keys(&self, hotkey: &Hotkey) -> (i32, i32) {
+        original_keys(&self.actions, hotkey)
     }
 
     pub fn check_key_conflicts(&self, action: usize, key: i32) -> Option<&Hotkey> {

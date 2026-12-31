@@ -8,23 +8,30 @@ use kelvin_engine::geom::V2;
 use super::{State, View, icons};
 use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
-static SEGMENTS: [(View, &str, &str, f32, Action); 6] = [
-    (View::Schematic, "Schematic", "Show the schematic in the Schematic Editor", 92.0, Action::ViewSchematic),
-    (View::Board, "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
-    (View::Board3d, "3D", "Show the board in 3D", 64.0, Action::View3d),
-    (View::Gerber, "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
-    (View::Footprint, "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
-    (View::Symbol, "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),
+type Segment = (Option<View>, &'static str, &'static str, f32, Action);
+
+static SEGMENTS: [Segment; 7] = [
+    (Some(View::Schematic), "Schematic", "Show the schematic in the Schematic Editor", 92.0, Action::ViewSchematic),
+    (Some(View::Board), "Board", "Show the board in the PCB Editor", 64.0, Action::ViewBoard),
+    (Some(View::Board3d), "3D", "Show the board in 3D", 64.0, Action::View3d),
+    (None, "BOM", "Edit the bill of materials", 64.0, Action::ToggleBom),
+    (Some(View::Gerber), "Gerber", "Show the Gerber Viewer", 68.0, Action::ViewGerber),
+    (Some(View::Footprint), "Footprint", "Edit library footprints", 84.0, Action::FootprintEditor),
+    (Some(View::Symbol), "Symbol", "Edit library symbols", 68.0, Action::SymbolEditor),
 ];
 
-const PRIMARY: usize = 3;
+const PRIMARY: usize = 4;
 const SEGMENT_H: f32 = space::ROW_H - 4.0;
 const COLLAPSED_W: f32 = 104.0;
 const SWITCH_ANCHOR: &str = "view-switch";
 
-fn shown_segments(s: &State) -> impl Iterator<Item = &'static (View, &'static str, &'static str, f32, Action)> + '_ {
+fn shows(s: &State, view: Option<View>) -> bool {
+    !s.manager.shown && if s.bom_shown() { view.is_none() } else { view == Some(s.ui.view) }
+}
+
+fn shown_segments(s: &State) -> impl Iterator<Item = &'static Segment> + '_ {
     let touring = s.tour.is_some();
-    SEGMENTS.iter().enumerate().filter(move |(index, segment)| if touring { *index < 2 } else { *index < PRIMARY || (!s.manager.shown && segment.0 == s.ui.view) }).map(|(_, segment)| segment)
+    SEGMENTS.iter().enumerate().filter(move |(index, segment)| if touring { *index < 2 } else { *index < PRIMARY || shows(s, segment.0) }).map(|(_, segment)| segment)
 }
 
 pub(super) fn switch_w(s: &State) -> f32 {
@@ -38,7 +45,7 @@ pub(super) const fn collapsed_w() -> f32 {
 pub(super) fn view_rows(s: &State) -> Vec<Row> {
     SEGMENTS
         .iter()
-        .map(|&(view, name, _, _, action)| Row::Item { label: name.to_owned(), keys: s.keymap.caps(action), pick: Pick::View(action), disabled: None, checked: Some(!s.manager.shown && s.ui.view == view) })
+        .map(|&(view, name, _, _, action)| Row::Item { label: name.to_owned(), keys: s.keymap.caps(action), pick: Pick::View(action), disabled: None, checked: Some(shows(s, view)) })
         .collect()
 }
 
@@ -59,7 +66,7 @@ fn toggle_views(s: &mut State) {
 
 fn collapsed_switch(s: &State, width: f32) -> El {
     let c = &s.theme.c;
-    let name = SEGMENTS.iter().find(|segment| !s.manager.shown && segment.0 == s.ui.view).map_or("Views", |segment| segment.1);
+    let name = SEGMENTS.iter().find(|segment| shows(s, segment.0)).map_or("Views", |segment| segment.1);
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(SWITCH_ANCHOR));
     row()
         .key(SWITCH_ANCHOR)
@@ -91,7 +98,7 @@ pub(super) fn switch(s: &State, width: f32) -> El {
         return collapsed_switch(s, width);
     }
     let c = &s.theme.c;
-    let other_half = split::showing_both(s).then(|| {
+    let other_half = (split::showing_both(s) && !s.bom_shown()).then(|| {
         let pair = *s.split;
         if pair.left == s.ui.view { pair.right } else { pair.left }
     });
@@ -99,10 +106,10 @@ pub(super) fn switch(s: &State, width: f32) -> El {
     let mut indicator = None;
     let mut segments = Vec::new();
     for &(view, name, help, w, action) in shown_segments(s) {
-        let on = !s.manager.shown && s.ui.view == view;
+        let on = shows(s, view);
         let ink = if on { c.ink } else { c.ink_muted };
         let face = text(name).font(ty::BODY_MEDIUM).color(ink).motion(motion::AT_ONCE);
-        let dotted = other_half == Some(view);
+        let dotted = other_half.is_some() && other_half == view;
         if on {
             indicator = Some((x, w));
         }
@@ -121,15 +128,15 @@ pub(super) fn switch(s: &State, width: f32) -> El {
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
                     s.manager.shown = false;
-                    if s.tour.is_some() && view == View::Board && s.ui.view == View::Schematic {
+                    if s.tour.is_some() && view == Some(View::Board) && s.ui.view == View::Schematic {
                         s.tour_show_board(tx.by_keys());
                         tx.focus_when_shown("search", tx.by_keys());
-                    } else {
+                    } else if !(view.is_none() && s.bom_shown()) {
                         s.run(action);
                     }
                 })
                 .child(face)
-                .children(if view == View::Board { super::tour::Cue::Board.mark(s) } else { None })
+                .children(if view == Some(View::Board) { super::tour::Cue::Board.mark(s) } else { None })
                 .children(dot),
         );
     }
@@ -150,12 +157,6 @@ pub(super) fn switch(s: &State, width: f32) -> El {
         .fill(c.active)
         .children(thumb)
         .child(row().role("tablist").label("Views").focus_group().children(segments))
-}
-
-const COMPACT_BELOW: f32 = 1280.0;
-
-pub(super) fn compact() -> bool {
-    rune::memo::layout_size("shell").is_some_and(|[w, _]| w < COMPACT_BELOW)
 }
 
 pub fn search_trigger(s: &State) -> El {

@@ -16,7 +16,7 @@ use crate::jobs::{ExportPcb3d, MillimetresInFile, VrmlUnits};
 use crate::pcb::export::vrml::board_vrml_text;
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::export::export_idf::{board_reference_point, export_idf3, IdfModels, IdfOptions};
-use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::pcb::model3d::resolver::{footprint_library_folders, FilenameResolver};
 use crate::project::env_vars::Environment;
 use crate::pcb::export::idf_common::IdfUnit;
 use crate::pcb::export::DateTime;
@@ -134,11 +134,7 @@ fn idf(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let board_path = design.file(DocId::Board);
     let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
     let resolver = FilenameResolver::new(environment, board_path.parent());
-    let footprint_libraries: Vec<(String, std::path::PathBuf)> = engine
-        .project
-        .as_ref()
-        .map(|project| project.footprint_libraries().into_iter().map(|library| (library.nickname, library.path)).collect())
-        .unwrap_or_default();
+    let footprint_libraries = footprint_library_folders(engine.project.as_ref(), board_path.parent().unwrap_or(std::path::Path::new("")));
     if let Some(message) = refusal(&board.unread(), Output::BoardOutline) {
         return Err(CommandError::Refused(message));
     }

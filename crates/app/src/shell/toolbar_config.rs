@@ -178,7 +178,7 @@ pub fn default_config(s: &State, editor: ToolbarEditor) -> ToolbarConfiguration 
 pub fn action_of(s: &State, id: &str) -> Option<Action> {
     let area = s.area();
     let mut found = s.keymap.binds.iter().filter(|bind| bind.id == id);
-    found.clone().find(|bind| bind.scope.applies(area)).or_else(|| found.next()).map(|bind| bind.action)
+    found.clone().find(|bind| bind.scope.applies(area)).or_else(|| found.next()).map(|bind| bind.action).or_else(|| super::keymap::action_named(id))
 }
 
 fn flatten(s: &State, items: &[ToolbarItem], slots: &mut Vec<Slot>) {

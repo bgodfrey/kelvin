@@ -220,7 +220,7 @@ pub(super) fn toggle_split_menu(s: &mut State) {
 }
 
 fn split_control(s: &State, frame: &Frame) -> Option<El> {
-    if !workspace::split::possible(s) {
+    if !workspace::split::possible(s) || s.bom_shown() {
         return None;
     }
     let c = &s.theme.c;
@@ -335,6 +335,15 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
             .child(text("Menu").font(ty::BODY_MEDIUM).color(c.ink));
         stop(button, 1).absolute(local(space::EDGE), ITEM_Y)
     });
+    if let Some(product) = &s.product && editing {
+        return band(c,0.).children(menu)
+            .child(stop(title_button(s,room.max(TITLE_MIN)),1).absolute(lead_start(cx),ITEM_Y))
+            .child(stop(row().key("bar-right").pin(None,Some(ITEM_Y),Some(space::EDGE),None).h(space::ROW_H).items_center().gap(step::S1)
+                .child(hud::search_trigger(s))
+                .child(super::agentbar::tasks::switch(s,window_w>=NARROW))
+                .child(super::chrome::labeled_tool_button(c,"asm-checks".into(),&icons::CHECKS,"Checks",space::ROW_H*4.,!product.hide_checks)
+                    .on_press(|s:&mut State|if let Some(p)=s.product.as_mut(){p.hide_checks=!p.hide_checks;})),3));
+    }
     let sidebar = editing.then(|| stop(sidebar(s, frame), 1).absolute(local(toggle_x), ITEM_Y));
     band(c, left)
         .children(menu)

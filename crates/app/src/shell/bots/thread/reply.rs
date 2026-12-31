@@ -18,19 +18,19 @@ use crate::shell::{chrome::{Weight, button, icon_button}, icons};
 use crate::theme::{Appearance, radius, space, step, text as ty};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum View { Schematic, Board, Solid, Case }
+enum View { Schematic, Board, Solid, Case, Assembly }
 
 impl View {
     fn id(self) -> &'static str {
-        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d", Self::Case => "case" }
+        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d", Self::Case => "case", Self::Assembly => "assembly" }
     }
 
     fn label(self) -> &'static str {
-        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D", Self::Case => "Case" }
+        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D", Self::Case => "Case", Self::Assembly => "Assembly" }
     }
 
     fn solid(self) -> bool {
-        matches!(self, Self::Solid | Self::Case)
+        matches!(self, Self::Solid | Self::Case | Self::Assembly)
     }
 }
 
@@ -55,6 +55,7 @@ fn embed(words: &str) -> Option<Embed<'_>> {
         "board" => View::Board,
         "3d" => View::Solid,
         "case" => View::Case,
+        "assembly" => View::Assembly,
         _ => return None,
     };
     let parts: Vec<&str> = fields.collect();
@@ -164,7 +165,8 @@ fn latest(s: &State) -> Option<Preview> {
             return Some(Preview::new(index, item.view, item.focus));
         }
         if matches!(entry, Entry::Ended { phase: Phase::Done, .. }) && (finished::applies(s, member) || super::order::shown(s).is_some()) && !words.is_empty() {
-            return Some(Preview::new(index, View::Board, None));
+            let view = if member.seat.project.as_deref().is_some_and(kelvin_ax::assembly::is_file) { View::Assembly } else { View::Board };
+            return Some(Preview::new(index, view, None));
         }
     }
     None
@@ -297,10 +299,11 @@ pub(in crate::shell::bots) fn stage(s: &mut State, index: Option<usize>, stages:
     own.active = Some(preview);
 }
 
-pub(in crate::shell::bots) fn stage_case(s: &mut State, index: usize, project: &std::path::Path) {
+pub(in crate::shell::bots) fn stage_solid(s: &mut State, index: usize, project: &std::path::Path) {
     let dark = dark(s);
-    let mut preview = Preview::new(index, View::Case, None);
-    preview.images.insert(View::Case, preview::shot(project, None, View::Case.id(), None, dark).map(|(shot, _)| shot));
+    let view = if kelvin_ax::assembly::is_file(project) { View::Assembly } else { View::Case };
+    let mut preview = Preview::new(index, view, None);
+    preview.images.insert(view, preview::shot(project, None, view.id(), None, dark).map(|(shot, _)| shot));
     s.bots.thread.reply.active = Some(preview);
 }
 
@@ -309,6 +312,7 @@ fn change(s: &mut State, edit: impl FnOnce(&mut Preview)) {
 }
 
 fn tabs(s: &State, preview: &Preview, id: &str) -> El {
+    if preview.view == View::Assembly { return row().role("group").label("Assembly"); }
     let c = &s.theme.c;
     let shown = s.bots.thread.reply.replay.shown().filter(|_| !preview.expanded).map_or(preview.view, |frame| frame.view);
     row().gap(step::HALF).role("tablist").label("Working copy").focus_group()

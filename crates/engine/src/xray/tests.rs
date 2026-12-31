@@ -80,8 +80,10 @@ fn close(found: f64, expected: f64) {
 
 #[test]
 fn straight_strip_matches_resistivity_times_length_over_area() {
-    let items = [rect("F.Cu", 0.0, 0.0, 52.0, 2.0), smd("IN", 0.5, 1.0, 1.0, 2.0, "F.Cu"), smd("OUT", 51.5, 1.0, 1.0, 2.0, "F.Cu")];
-    let board = board(2, &items.concat());
+    let drawn = "(gr_poly (pts (xy 0 0) (xy 52 0) (xy 52 2) (xy 0 2)) (stroke (width 0) (type solid)) (fill yes) (layer \"F.Cu\") (net 1))".to_string();
+    let strip = |copper: String| board(2, &[copper, smd("IN", 0.5, 1.0, 1.0, 2.0, "F.Cu"), smd("OUT", 51.5, 1.0, 1.0, 2.0, "F.Cu")].concat());
+    close(drop_volts(&strip(drawn), &one_amp(0.005)), sheet_ohms() * 50.0 / 2.0);
+    let board = strip(rect("F.Cu", 0.0, 0.0, 52.0, 2.0));
     let found = drop_volts(&board, &one_amp(0.005));
     close(found, sheet_ohms() * 50.0 / 2.0);
     let field = &solve_dc(&board, &one_amp(0.005)).expect("the board solves").layers[0];

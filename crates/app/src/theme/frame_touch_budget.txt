@@ -42,7 +42,8 @@ fields_table/export.rs	whole design	5
 fields_table/fields.rs	whole design	3
 fields_table/mod.rs	whole design	2
 fields_table/presets.rs	whole design	3
-fields_table/scenes.rs	whole design	1
+fields_table/scenes.rs	whole design	2
+fields_table/supply.rs	wait	1
 fields_table/variants.rs	whole design	4
 first_run/boards.rs	file	2
 first_run/report.rs	file	1
@@ -123,12 +124,12 @@ shell/autoplace.rs	wait	4
 shell/autoplace.rs	whole design	1
 shell/board_display.rs	whole design	1
 shell/board_outputs.rs	file	3
-shell/bom.rs	whole design	2
 shell/bots/programs.rs	file	3
 shell/bots/running.rs	file	1
 shell/bots/running.rs	wait	1
 shell/bots/scenes.rs	file	5
 shell/bots/store.rs	file	17
+shell/bots/store.rs	wait	1
 shell/checks/datasheets_scene.rs	file	5
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1
@@ -259,8 +260,6 @@ shell/tour/lamp.rs	file	4
 shell/tutorial/files.rs	file	5
 shell/vertex_pane.rs	whole design	2
 shell/work.rs	wait	1
-shell/workspace/bom.rs	file	2
-shell/workspace/bom.rs	whole design	1
 shell/workspace/circuit.rs	whole design	2
 shell/workspace/memory.rs	file	1
 shell/workspace/scenes.rs	file	2

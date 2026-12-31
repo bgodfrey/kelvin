@@ -5,3 +5,4 @@ pub mod models;
 pub mod run;
 #[cfg(test)]
 mod tests;
+pub mod install;

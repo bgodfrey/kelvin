@@ -119,6 +119,7 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board.tidy_silkscreen" => applied!("output:[{moves:[{reference,from:[x,y],to:[x,y],turn_degrees?:90,why}],stays:[{reference,why}]}]"),
         "board.reannotate" => applied!("output:[{report:[{severity,message}],applied:boolean}]"),
         "board.cleanup_graphics" | "footprint.cleanup_graphics" => applied!("output:[{report:[{severity,message,items:id[]}]}]"),
+        "board_item.shape_traces" => applied!("output:[{traces:[{net,made:'polygon'|'tracks',added:id[],removed:id[],length,cut_percent:number[],limited:number}]}]"),
         "board.optimize_tracks" => applied!("output:[{considered,optimized,skipped:{diff_pair,arcs,locked},loops_removed,tracks_before,tracks_after,length_saved,removed:id[],added:id[]}]"),
         "board.cleanup_tracks_and_vias" => applied!("output:[{report:[{severity,message,items:id[]}],zones?:{zones,refused:string[],warnings?}}]"),
         "footprint.checker" => applied!("output:[{report:[{severity,message,at:[x,y],items,descriptions}]}]"),

@@ -1,7 +1,7 @@
 use super::super::habits::Habits;
 use super::super::keymap::{Action, Preset};
 use super::super::open::Opening;
-use super::super::{State, View, tools};
+use super::super::{State, View, assembly, tools};
 use super::Target;
 
 fn has_carry_over_ledger() -> bool {
@@ -23,6 +23,16 @@ pub fn reason_for_action(s: &State, action: Action) -> Option<&'static str> {
 }
 
 pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
+    if let Some(product) = s.product.as_ref().filter(|_| !s.manager.shown) {
+        match target {
+            Target::Command(Action::Save) => return None,
+            Target::Command(Action::Undo) => return (!product.has_history(false)).then_some("Nothing to undo."),
+            Target::Command(Action::Redo) => return (!product.has_history(true)).then_some("Nothing to redo."),
+            Target::Command(action) if assembly::offers(*action) => {}
+            Target::Language(_) => {}
+            _ => return Some(assembly::NOT_HERE),
+        }
+    }
     let open = matches!(s.opening, Opening::Ready) && s.engine.is_some();
     let action = match target {
         Target::Command(action) if s.view_only() && super::super::view_only::needs_edit(*action) => return Some("View only"),

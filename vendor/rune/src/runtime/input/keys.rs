@@ -20,6 +20,8 @@ impl<S: 'static> Runtime<S> {
         // Return and Escape that reach a field mid-composition belong to the input method: they
         // confirm or cancel it, and submit, blur and press nothing.
         if matches!(ev.key, crate::Key::Enter | crate::Key::Escape) && self.composing() { return true; }
+        // Text a person highlighted is what Cmd+C copies, before the app's own Copy.
+        if !repeat && matches!(ev.edit_command(), Some('c')) && self.selection_key(ev, one) { return true; }
         if self.element_key(ev, one) { return true; }
         one.physical_key = None;
         if self.default_button_key(ev, one) { return true; }
@@ -89,7 +91,7 @@ impl<S: 'static> Runtime<S> {
             return true;
         }
         one.physical_key = None;
-        // Selected text takes the Cmd+A and Cmd+C nothing else took, as AppKit's responder chain
+        // Selected text takes the Cmd+A nothing else took, as AppKit's responder chain
         // gives a key equivalent to the menu bar before the text view: an app's shortcut wins.
         if !repeat && self.selection_key(ev, one) { return true; }
         if !repeat && self.context_menu_key(ev, one) { return true; }

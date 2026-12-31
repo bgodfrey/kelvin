@@ -215,3 +215,25 @@ pub(super) fn render_library(engine: &Engine, views: &mut Views, args: &RenderAr
     let Delivered { pixels: shown, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), (size, size), [0.0; 4])?;
     Ok((Picture { view: if footprint { View::Footprint } else { View::Symbol }, sheet: None, box_mm: [0.0; 4], size: [shown.0, shown.1], revision: engine.revision(), drawn: vec![of.to_owned()], saved }, png))
 }
+
+pub(super) fn product_png(path: &std::path::Path, size: u32, hidden: Vec<String>, marked: Vec<String>) -> Result<Vec<u8>, String> {
+    use kelvin_render::model3d::assembly::{Shot, caches, picture};
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    let dir = path.parent().ok_or("Choose an assembly file.")?;
+    let model = kelvin_engine::assembly::read(&path).map_err(|e| e.to_string())?;
+    crate::assembly::validate(dir, &model)?;
+    let product = kelvin_engine::assembly::Loaded::of(dir.to_owned(), model);
+    if let Some(missing) = product.missing.first() { return Err(missing.message.clone()); }
+    let shot = Shot { size: (size, size), tilt_degrees: 35., turn_degrees: 25., hidden, marked, apart: 0. };
+    picture(&product, &mut caches(&product), &shot)
+}
+
+pub(super) fn render_product(engine: &Engine, args: RenderArgs, size: u32, save: Option<SaveSpec>, show: bool) -> Result<(Picture, Vec<u8>), AxError> {
+    plain_view(&args, "the assembly view")?;
+    let png = crate::assembly::locate(&engine.design().dir).and_then(|path| product_png(&path, size, args.hide, args.mark))
+        .map_err(|cause| AxError::new(Fault::Refused, None, cause, "open the assembly and check its linked projects"))?;
+    let frame = [0.; 4];
+    let rendered = [(size, png, (size, size))];
+    let Delivered { pixels, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), (size, size), frame)?;
+    Ok((Picture { view: View::Assembly, sheet: None, box_mm: frame, size: [pixels.0, pixels.1], revision: engine.revision(), drawn: vec!["assembly".into()], saved }, png))
+}

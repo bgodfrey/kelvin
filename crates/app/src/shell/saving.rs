@@ -229,6 +229,7 @@ impl State {
     }
 
     pub(crate) fn save_now(&mut self) -> bool {
+        if self.product.is_some() { return super::assembly::save(self); }
         self.save_now_from(Editor::Board)
     }
 

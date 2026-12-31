@@ -65,7 +65,7 @@ pub struct Home {
 impl Home {
     pub fn of_this_computer() -> Home {
         let base = kelvin_plugins::config_dir().join("agent");
-        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
+        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::home_dir().as_deref());
         Home { store: base.join("conversations"), work: base.join("work"), config: base.join("agents.json"), kelvin: kelvin_cli(&dirs), dirs }
     }
 
@@ -228,12 +228,9 @@ impl Bar {
             }
         };
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
-        let (mut offered, withheld) = agents::offered(agents::listed(found, own));
-        offered.retain(|agent| agent.like != agents::Like::Acp);
-        self.agents = offered;
-        if self.problem.is_none() {
-            self.problem = withheld.map(str::to_owned);
-        }
+        self.agents = agents::listed(found, own);
+        self.agents.retain(|agent| agent.like != agents::Like::Acp);
+        for agent in &mut self.agents { agent.use_search_path(&home.dirs); }
         self.reload_bots();
         self.remember_agent();
     }
@@ -851,6 +848,7 @@ pub(super) fn tick(s: &State, before: f64, tx: &mut rune::Tx) -> bool {
     }
     jobs::tick(s, tx);
     routines::tick(s, tx);
+    crate::shell::bots::tick(s, tx);
     let Some(started) = s.agent_bar.started() else { return false };
     let since = |now: f64| (now - started).max(0.0).floor();
     tx.wake_at(started + since(s.ui.now) + 1.0);

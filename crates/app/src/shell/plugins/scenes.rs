@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_plugins::{Mode, Registry, Script, Session};
 
 use super::super::{State, View};
@@ -167,6 +168,22 @@ pub fn fence_proposal(s: &mut State) {
 
 pub fn stitch_preview(s: &mut State) {
     built_in(s, "via-stitch", &[("net", "GND")]);
+    looked(s);
+}
+
+pub fn trace_preview(s: &mut State) {
+    let longest = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
+        let tracks = board.tracks.iter().filter_map(|item| match item {
+            BoardTrack::Track(track) => Some((track.start.distance(track.end), track.uuid)),
+            BoardTrack::Via(_) => None,
+        });
+        tracks.max_by(|a, b| a.0.total_cmp(&b.0))
+    });
+    s.set_selection(longest.into_iter().map(|(_, id)| id).collect());
+    built_in(s, "trace-shape", &[("ends", "Truncate"), ("corners", "Adaptive miter")]);
+    if let Some(field) = s.native.panel.as_mut().and_then(|panel| panel.fields.iter_mut().find(|field| field.param.name == "taper")) {
+        field.on = true;
+    }
     looked(s);
 }
 

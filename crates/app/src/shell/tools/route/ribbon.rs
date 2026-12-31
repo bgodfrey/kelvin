@@ -40,7 +40,7 @@ pub(super) fn begin(s: &mut State) -> bool {
     let mode = if s.tools.router_mode == Mode::Shove { Mode::Shove } else { Mode::Walkaround };
     let args = json!({ "at": at(s, cursor), "items": ends.iter().map(Kiid::to_string).collect::<Vec<_>>(), "layer": layer, "mode": mode.name() });
     s.set_selection(Default::default());
-    if !start_lent(s, "route.start_ribbon", args.clone(), cursor) {
+    if !start_lent(s, vec![("route.start_ribbon", args.clone())], cursor) {
         step(s, "route.start_ribbon", args);
     }
     true

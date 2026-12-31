@@ -96,7 +96,7 @@ Press `Shift+F10` to open the selected part’s context menu. Start typing to se
 | Toggle split view | `Ctrl+Shift+\` | `⇧⌘\` |
 | Swap Sides | `Ctrl+Alt+Shift+\` | `⌥⇧⌘\` |
 | Give the focused side of the split the full width | `Ctrl+Alt+\` | `⌥⌘\` |
-| Hide or show the bill of materials | `Alt+B` | `⌥B` |
+| Open Bill of Materials | `Alt+B` | `⌥B` |
 | Paste the copied circuit with its board layout | `Ctrl+Alt+V` | `⌥⌘V` |
 | Find Next | `F3` | `F3` |
 | Find Previous | `Shift+F3` | `⇧F3` |

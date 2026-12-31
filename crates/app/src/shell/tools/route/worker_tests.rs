@@ -254,6 +254,23 @@ fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
             let _ = take_moved(&mut s);
             let state = (geometry(&s), route(&mut s).is_some_and(|r| r.routing || !r.waiting.is_empty() || r.pending.is_some()));
             ends.push(((lent_path, undo), state));
+            super::super::end_active(&mut s);
+            s.set_active_layer(LayerId::F_CU);
+            start(&mut s, false);
+            s.run(Action::RoutePlaceVia);
+            assert_eq!(s.doc.active_layer, LayerId::B_CU, "the via key before the first click switches the layer");
+            press_at(&mut s, from);
+            settled(&mut s);
+            assert!(route(&mut s).is_some_and(|r| r.routing && r.placing_via), "lent={lent_path} undo={undo}: the route starts on the pad with a via");
+            super::super::end_active(&mut s);
+            start(&mut s, false);
+            s.run(Action::RoutePlaceVia);
+            for layer in [LayerId::EDGE_CUTS, LayerId::B_CU] {
+                s.set_active_layer(layer);
+                press_at(&mut s, from);
+                settled(&mut s);
+            }
+            assert!(route(&mut s).is_some_and(|r| r.routing && !r.placing_via), "a click refused off copper uses the via key up");
         }
     }
     let lent: Vec<_> = ends.iter().filter(|(k, _)| k.0).map(|(k, v)| (k.1, v.clone())).collect();

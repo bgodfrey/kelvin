@@ -25,7 +25,9 @@
 <tr><th scope="row">Best for</th><td>Quick edits to the board in front of you</td><td>Long jobs, scripts, and agents that also edit code or other files</td><td>CI, batch jobs, and tools without MCP</td></tr>
 </tbody></table></div>
 <h2 id="turn-ai-on-or-off">Turn AI on or off</h2>
-<p>The first-run screen asks <strong>Use AI in Kelvin?</strong> with three choices: <strong>Agent mode</strong> (bots plan, draw, lay out and check boards with you, and Kelvin opens with them), <strong>Only in the editor</strong> (a chat beside your board) and <strong>No AI</strong>. With the first two it then asks how much electronics you know, so that bots choose their words and questions to suit you. <strong>Preferences &gt; Common &gt; AI and agents</strong> changes both. You can also switch AI off and on from the command palette:</p>
+<p>During a KiCad import, <strong>Use AI in Kelvin?</strong> offers three choices. <strong>Agent mode</strong> opens Kelvin with bots that plan, draw, lay out and check boards. <strong>Only in the editor</strong> keeps the board in front with chat beside it. <strong>No AI</strong> skips the agent setup.</p>
+<p>The first two choices show which agent configurations Kelvin can update. You can choose how much technical detail you want in replies. Review those choices before you finish the import.</p>
+<p>Use <strong>Preferences &gt; Common &gt; AI and agents</strong> to change either setting later. The command palette also has two shortcuts.</p>
 <ul class="dots">
 <li><strong>Turn AI off</strong> closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks <strong>Remove Kelvin from your agents too?</strong> and lists their configuration files. Choose <strong>Remove</strong> or <strong>Keep them</strong>.</li>
 <li><strong>Turn AI on</strong> restores them.</li>
@@ -54,7 +56,7 @@
 <p>Open the agent menu on the left of the floating bar and choose <strong>Chat sidebar</strong>. You can also use the sidebar button on the bar or <strong>Full chat</strong> in the History preview. Chat uses the same place on the right as Checks. Drag the divider to resize it, or double-click the divider to reset its width. Kelvin remembers the sidebar and its width.</p>
 <figure class="shot"><div class="shot-frame"><img src="/manual/images/agent-chat.png" alt="The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom." width="1440" height="900" loading="lazy" /></div><figcaption>The Chat sidebar beside the board. A request is in a bubble on the right, the answer below it has a table and a list, and the request field is at the bottom.</figcaption></figure>
 <p>Click <strong>4 steps</strong> (the number varies) to see what the agent did for a request. You can select and copy any text. When you scroll up, a round arrow button takes you back to the latest message.</p>
-<p>While an agent works, you can type the next request. The send button is a stop button until the run ends. A proposed edit appears at the bottom with <strong>Reject</strong> and <strong>Accept</strong>, and a click on its title shows the details.</p>
+<p>While an agent works, you can type the next request. The send button is a stop button until the run ends. When a proposal arrives, click its title to inspect the changes. The bar shows who proposed them, the review mode and the design revision.</p>
 <p>The button with the small bar at the top of the sidebar moves the chat back to the floating bar, with the same draft and conversation. Opening Checks does the same.</p>
 <h3 id="choose-a-model-and-reasoning-effort">Choose a model and reasoning effort</h3>
 <p>Open the agent menu on the left of the bar and select <strong>Codex</strong>, <strong>Claude</strong> or <strong>OpenCode</strong>. Open the menu again and choose <strong>Model</strong> or <strong>Reasoning effort</strong>. On wider windows, the model button also opens the list directly. Choose <strong>Default</strong> in either list to let the agent decide that setting.</p>
@@ -65,7 +67,7 @@
 <p>The bar contains no model. It runs an agent program already installed on your computer and signed in with your own account:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Program</th><th scope="col">Looked up as</th><th scope="col">Notes</th></tr></thead><tbody>
 <tr><th scope="row">Claude Code</th><td><code>claude</code></td><td></td></tr>
-<tr><th scope="row">Codex</th><td><code>codex</code></td><td>Not offered on Windows yet. Kelvin starts Codex without your <code>config.toml</code>, so sign in with <code>codex login</code> or set your key in <code>agents.json</code></td></tr>
+<tr><th scope="row">Codex</th><td><code>codex</code></td><td>Kelvin starts Codex without your <code>config.toml</code>, so sign in with <code>codex login</code> or set your key in <code>agents.json</code></td></tr>
 <tr><th scope="row">Droid</th><td><code>droid</code></td><td></td></tr>
 <tr><th scope="row">OpenCode</th><td><code>opencode</code></td><td>Version 1.19 or later, and OpenCode 2. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools</td></tr>
 </tbody></table></div>
@@ -88,15 +90,15 @@
   ]
 }</code></pre></div>
 <h3 id="review-accept-reject-and-undo">Review, accept, reject and undo</h3>
-<p>Use the mode button on the right of the bar to choose how edits apply:</p>
+<p>Choose how edits apply with the mode button on the bar.</p>
 <ul class="dots">
-<li><strong>Review</strong> (&quot;Accept or reject each proposal before it applies.&quot;): Each proposal appears as a card above the bar titled with the agent&#39;s name, for example <strong>Proposal from Claude</strong>. The card shows how many items were added, changed, and removed, whether DRC found anything new near the change (<strong>DRC near the change</strong>), and each field change as old value and new value. Kelvin previews the change on the canvas before you accept it; click the eye button to hide the preview.<ul class="dots">
-<li>To apply the proposal, click <strong>Accept</strong> or press <code>Ctrl+Enter</code>.</li>
-<li>To discard it, click <strong>Reject</strong> or press <code>Ctrl+Backspace</code>.</li>
-<li>To step through the edits inside a proposal, click the arrows on the card.</li>
-<li>To stop a running agent, click <strong>Stop</strong> in the bar or press <code>Ctrl+.</code>.</li>
-<li>To undo an accepted proposal, press <code>Ctrl+Z</code>. A proposal containing several edits undoes in one step.</li>
-<li>When an agent asks to run a non-edit action (for example, a plugin or an operation), the buttons read <strong>Allow</strong> and <strong>Don&#39;t allow</strong>; <strong>Allow</strong> runs the operation once. If you edited the design while a proposal was waiting so it no longer fits, you can only dismiss it.</li>
+<li><strong>Review</strong> keeps each edit pending until you accept it. Click the title for details. Use the eye button to compare the proposed change with the original. <strong>Show change</strong> brings the proposal into view.<ul class="dots">
+<li>For an edit with no new local violations, click <strong>Accept</strong> or press <code>Ctrl+Enter</code> (<code>Command+Enter</code> on Mac).</li>
+<li>If the preview finds new violations, <strong>Review issues</strong> opens the findings beside the drawing. Click a finding to mark it on the board. Use Up and Down in the list, or Home and End to jump to the first and last findings. The preview checks the area near the change. Use <strong>Checks</strong> for a full board check.</li>
+<li>If the check could not run, <strong>Review change</strong> opens the reason. After review, use <strong>Accept</strong> in the panel or press the shortcut again to apply the edit. Esc closes the details and leaves the proposal waiting.</li>
+<li>Use <strong>Reject</strong> or <code>Ctrl+Backspace</code> to discard a proposal. <strong>Stop</strong> or <code>Ctrl+.</code> stops a running agent. If the design has changed, refresh the preview when offered or dismiss the proposal.</li>
+<li>Undo an accepted proposal with <code>Ctrl+Z</code>. A proposal containing several edits takes one Undo.</li>
+<li>For a request to run an operation, <strong>Allow</strong> runs it once. <strong>Don&#39;t allow</strong> declines it.</li>
 </ul>
 </li>
 <li><strong>Auto-apply</strong> (&quot;Apply edits immediately. Keep or undo the whole run at the end.&quot;): Edits apply as the agent works, and the run ends with <strong>Keep</strong> (<code>Ctrl+Shift+Enter</code>) or <strong>Undo run</strong> (<code>Ctrl+Shift+Backspace</code>). <strong>Undo run</strong> reverts every edit made during the run.</li>

@@ -96,7 +96,7 @@ pub static PROJECT_OPS: &[ProjectOpDef] = &[
     ProjectOpDef {
         name: "project.import_board",
         title: "Import board into project",
-        description: "Replaces the board of an existing project with a board imported from another application, as the board editor's File > Import > Non-KiCad Board File does when a project is open: the importer is the first one that reads the file (Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR PCB Archive, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS, SolidWorks PCB, legacy KiCad), the board is written to <project>.kicad_pcb, and the net classes and design rules that the loader found go to the project file. Returns the board file, the format name and the import log.",
+        description: "Replaces the board of an existing project with a board imported from another application, as the board editor's File > Import > Non-KiCad Board File does when a project is open: the importer is the first one that reads the file (Allegro, Altium Designer, Altium Circuit Maker, Altium Circuit Studio, CADSTAR PCB Archive, EasyEDA Std, EasyEDA Pro, Eagle, Fabmaster, gEDA PCB, P-CAD, PADS, SolidWorks PCB, legacy KiCad, ODB++), the board is written to <project>.kicad_pcb, and the net classes and design rules that the loader found go to the project file. Returns the board file, the format name and the import log.",
         args: &[
             PROJECT,
             ArgDef::new("input", ArgKind::Text, "The board file to import (an absolute path).").required(),

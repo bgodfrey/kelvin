@@ -83,3 +83,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 510904e357bd47aa27decc0201ff815454ea79e1375ccee3ad73daf323dc7f68 joins the two entries above: the `labels` map and `title` in the example of `kelvin.build`, and the parts search and import wording. The tool list has 11,582 bytes and the instructions 1,060.
 
 - 644e613ae86275a16b813e3b97b2374aaaa45b1c398f99de3f727ee974785604 adds `case` to the views of the picture tool, so an agent can look at the case that it built. The tool list goes from 11,582 to 11,589 bytes and the instructions stay at 1,060.
+
+2026-12-30 b0084d509747721128edba9779a34f6d109db48349f79006722df7926030ee5a adds assembly, hide and mark to render and shortens the do description.

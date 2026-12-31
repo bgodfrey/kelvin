@@ -58,6 +58,10 @@ impl Fetcher {
         self.cache.join(key)
     }
 
+    pub fn cached(&self, key: &str) -> Option<(Vec<u8>, SystemTime)> {
+        read_cached(&self.path_of(key))
+    }
+
     pub fn fetch<'a, T>(
         &self,
         key: &str,

@@ -28,6 +28,7 @@ pub(super) fn wakeable(crew: &Crew, member: &Member) -> bool {
 }
 
 fn design_file(project: &std::path::Path) -> PathBuf {
+    if crate::assembly::is_file(project) { return project.to_owned(); }
     crate::ax::design_file(project).unwrap_or_else(|| project.to_path_buf()).with_extension("kicad_pro")
 }
 

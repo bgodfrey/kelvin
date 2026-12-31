@@ -19,6 +19,15 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
     std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     std::fs::write(bin.join("droid"), "not executable").unwrap();
     let dirs = agents::search_dirs(Some(bin.as_os_str()), Some(&dir.join("home")));
+    #[cfg(unix)]
+    {
+        for folder in [".opencode/bin", ".bun/bin"] {
+            let folder = dir.join("home").join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(&codex, folder.join("opencode")).unwrap();
+        }
+        assert_eq!(agents::find_program("opencode", &dirs), Some(dir.join("home/.opencode/bin/opencode")), "the copy of OpenCode's own installer comes before an old one of a package manager");
+    }
     let detected = agents::detect(&dirs);
     let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
     if cfg!(unix) {
@@ -38,6 +47,24 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
     if cfg!(unix) {
         let listed = agents::listed(detected, own);
         assert_eq!(listed.iter().filter(|agent| agent.name == "Codex").map(|agent| agent.configured).collect::<Vec<_>>(), [true], "the user's own Codex replaces the detected one");
+    }
+    #[cfg(unix)]
+    {
+        std::fs::write(&codex, "#!/usr/bin/env kelvin-test-node\nprintf ready\n").unwrap();
+        let local = dir.join("home/.local/bin");
+        std::fs::create_dir_all(&local).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", local.join("kelvin-test-node")).unwrap();
+        let bare = || vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())];
+        let codexes = agents::detect(&dirs).into_iter().filter(|agent| agent.like == Like::Codex).chain(agents::configured(&config, &dirs, lookup).unwrap());
+        for mut agent in codexes {
+            agent.use_search_path(&dirs);
+            let output = run::command(&agent.program, &[] as &[&str], &agent.environment(bare())).output().unwrap();
+            assert_eq!(output.stdout, b"ready", "PR 288: an agent opened from the Finder finds the program that runs it: {output:?}");
+        }
+        let mut own = agents::configured(&config, &dirs, lookup).unwrap().remove(0);
+        own.env.extend(bare());
+        own.use_search_path(&dirs);
+        assert!(own.environment(Vec::new()).contains(&bare()[0]), "a PATH from the agent's own settings stays");
     }
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
@@ -109,19 +136,6 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert!(agents::BRIEF.chars().count() <= 300, "the brief stays short: {} characters", agents::BRIEF.chars().count());
     assert!(claude.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Claude gets the brief: {:?}", claude.args);
     assert!(droid.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Droid gets the brief: {:?}", droid.args);
-}
-
-#[test]
-fn codex_is_withheld_on_windows_and_the_bar_says_why() {
-    let agent = |name: &str, like| agents::Agent { name: name.into(), like, program: PathBuf::from("/bin/x"), args: Vec::new(), env: Vec::new(), configured: false };
-    let (offered, withheld) = agents::offered(vec![agent("Claude", Like::Claude), agent("Codex", Like::Codex)]);
-    let names: Vec<&str> = offered.iter().map(|agent| agent.name.as_str()).collect();
-    if cfg!(windows) {
-        assert_eq!((names, withheld), (vec!["Claude"], Some(agents::CODEX_UNFENCED_ON_WINDOWS)));
-    } else {
-        assert_eq!((names, withheld), (vec!["Claude", "Codex"], None));
-    }
-    assert_eq!(agents::offered(vec![agent("Claude", Like::Claude)]).1, None);
 }
 
 #[test]

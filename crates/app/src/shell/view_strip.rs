@@ -357,7 +357,7 @@ pub(super) fn corners_for(s: &State, focus_w: f32) -> Corners {
 }
 
 pub(super) fn corners_shown(s: &State, frame: &frame::Frame) -> bool {
-    frame.rail <= 0.0 && matches!(s.ui.view, View::Board | View::Schematic) && !s.manager.shown
+    frame.rail <= 0.0 && matches!(s.ui.view, View::Board | View::Schematic) && !s.manager.shown && !s.bom_shown()
 }
 
 pub(super) fn palette_room(s: &State, frame: &frame::Frame) -> f32 {
