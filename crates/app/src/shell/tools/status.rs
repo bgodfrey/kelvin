@@ -6,7 +6,7 @@ pub fn undo_ends_gesture(s: &State) -> bool {
     }
     s.tools.rotate.is_some()
         || match &s.tools.active {
-            Some(Active::Move(_)) => true,
+            Some(Active::Move(_) | Active::PointEdit(_)) => true,
             Some(Active::Route(r)) => r.gesturing(),
             Some(Active::Draw(d)) => d.started(),
             Some(Active::SheetDraw(d)) => d.undo_steps_back(),

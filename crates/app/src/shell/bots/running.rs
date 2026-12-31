@@ -18,9 +18,9 @@ use crate::shell::agentbar::Home;
 const EVERY: Duration = Duration::from_secs(1);
 
 pub(super) enum Op {
-    Mention { team: Vec<crew::Teammate>, text: String },
-    Say { to: String, text: String },
-    Answer { number: u64, text: String },
+    Mention { team: Vec<crew::Teammate>, text: String, images: Vec<String> },
+    Say { to: String, text: String, images: Vec<String> },
+    Answer { number: u64, text: String, images: Vec<String> },
     Choose { name: String, model: Model },
     Agree,
     Full(bool),
@@ -49,7 +49,7 @@ pub(super) enum News {
     Proposal(String, u64, Result<Changes, String>),
     Saved(String, Result<(PathBuf, u64), String>),
     Loaded(bool),
-    Failed { chat: String, words: Option<String>, problem: String },
+    Failed { chat: String, draft: Option<(String, Vec<String>)>, problem: String },
     Elsewhere(bool),
     Problem(String),
 }
@@ -334,15 +334,15 @@ impl Worker {
 
     fn act(&mut self, chat: &str, op: Op) {
         let work = self.home.work.clone();
-        let words = match &op {
-            Op::Mention { text, .. } | Op::Say { text, .. } | Op::Answer { text, .. } => Some(text.clone()),
+        let draft = match &op {
+            Op::Mention { text, images, .. } | Op::Say { text, images, .. } | Op::Answer { text, images, .. } => Some((text.clone(), images.clone())),
             _ => None,
         };
         let removing = matches!(op, Op::Remove);
         let done = match op {
-            Op::Mention { team, text } => crew::mention(&work, chat, team, &text),
-            Op::Say { to, text } => crew::say(&work, chat, &to, &text),
-            Op::Answer { number, text } => crew::answer(&work, chat, number, &text),
+            Op::Mention { team, text, images } => crew::mention_with_images(&work, chat, team, &text, images),
+            Op::Say { to, text, images } => crew::say_with_images(&work, chat, &to, &text, images),
+            Op::Answer { number, text, images } => crew::answer_with_images(&work, chat, number, &text, images),
             Op::Choose { name, model } => crew::choose(&work, chat, &name, model),
             Op::Agree => crew::agree(&work, chat),
             Op::Full(on) => crew::full(&work, chat, on),
@@ -360,7 +360,7 @@ impl Worker {
             self.held.remove(chat);
         }
         if let Err(problem) = done {
-            self.tell(News::Failed { chat: chat.to_owned(), words, problem });
+            self.tell(News::Failed { chat: chat.to_owned(), draft, problem });
         }
         if let Some(runner) = &self.runner {
             runner.wake();
@@ -414,6 +414,7 @@ fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<sto
         project: kept.project.or_else(|| lead.seat.project.clone()),
         title: title(&crew),
         draft: kept.draft,
+        draft_images: kept.draft_images,
         unread: kept.unread,
         held,
         crew,
@@ -445,7 +446,9 @@ pub(super) fn poll(s: &mut State) -> bool {
         heard = true;
         match news {
             News::Chat { id, crew, held, kept } => {
+                let active = showing(s, &id) && s.bots.chat().is_some_and(|chat| chat.crew.messages().len() != crew.messages().len());
                 hear_chat(s, id, *crew, held, kept);
+                if active { super::act::restore_images(s); }
             }
             News::Proposal(chat, at, found) => accept::heard(s, chat, at, found),
             News::Saved(chat, saved) => super::delivery::saved(s, chat, saved),
@@ -459,18 +462,34 @@ pub(super) fn poll(s: &mut State) -> bool {
                 s.bots.chats.retain(|chat| chat.id != id);
                 s.bots.delivery.revoking.remove(&id);
                 s.bots.store.forget(&id);
-                if showing(s, &id) {
-                    s.bots.here = Here::default();
-                    s.bots.edit = TextEdit::default();
+                if matches!(&s.bots.here, Here::Chat { chat, .. } if chat == &id) {
+                    s.bots.pictures = Default::default();
+                    super::act::arrive(s, Here::default());
                 }
+                s.bots.picture_drafts.remove(&super::DraftKey::Chat(id));
             }
             News::Loaded(imported) => s.bots.store.layout.imported |= imported,
-            News::Failed { chat, words, problem } => {
+            News::Failed { chat, draft, problem } => {
                 s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
-                let Some(words) = words else { continue };
-                if showing(s, &chat) && s.bots.edit.text.is_empty() {
+                let Some((words, ids)) = draft else { continue };
+                let active = matches!(&s.bots.here, Here::Chat { chat: current, .. } if current == &chat);
+                if active && s.bots.pictures.ready.is_empty() && let Some(current) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
+                    current.draft_images.clone_from(&ids);
+                }
+                if !ids.is_empty() && let Some(home) = &s.bots.store.home {
+                    let pictures = if active {
+                        Some(&mut s.bots.pictures)
+                    } else {
+                        s.bots.picture_drafts.get_mut(&super::DraftKey::Chat(chat.clone()))
+                    };
+                    if let Some(pictures) = pictures && let Err(error) = pictures.restore(&home.store, &ids) {
+                        s.bots.problem = Some(format!("{problem} {error}"));
+                    }
+                }
+                if active && s.bots.edit.text.is_empty() {
                     s.bots.edit = TextEdit::new(&words);
                 } else if let Some(chat) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
+                    if !active { chat.draft_images.extend(ids); }
                     chat.draft = words;
                 }
             }

@@ -1,8 +1,52 @@
 use rune::{Color, Cursor, El, Icon, ScrollSpec, Shadow, TextStyle, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, Kit, Markdown, MarkdownStyle};
 
 use super::{List, State};
 use crate::theme::{Colors, motion, radius, size, space, text as ty};
+
+pub(super) fn chat_prompt(words: &str, font: TextStyle, ink: Color, accent: Color) -> El {
+    use super::palette::menu::text_menu;
+    use rune::{Link, LinkPaint, Span};
+
+    let mut body = text(words).font(font).color(ink).wrap_anywhere().selectable(true).shrink().min_w(0.0);
+    let mut spans = Vec::new();
+    let mut end = 0;
+    for (start, _) in words.match_indices(['h', 'H', 'w', 'W']) {
+        if start < end || words[..start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '@' | '-')) {
+            continue;
+        }
+        let tail = &words[start..];
+        let Some(prefix) = ["https://", "http://", "www."].into_iter().find(|p| tail.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p))) else { continue };
+        let mut parens = 0;
+        let mut brackets = 0;
+        let stop = tail.find(|c: char| match c {
+            '(' => { parens += 1; false }
+            ')' => { parens -= 1; parens < 0 }
+            '[' => { brackets += 1; false }
+            ']' => { brackets -= 1; brackets < 0 }
+            _ => c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '`' | '{' | '}' | '|'),
+        }).unwrap_or(tail.len());
+        let address = tail[..stop].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '*', '~']);
+        let host = address.get(prefix.len()..).unwrap_or_default().split(['/', '?', '#']).next().unwrap_or_default();
+        if host.is_empty() || (prefix == "www." && !host.contains('.')) { continue; }
+        end = start + address.len();
+        let url = if prefix == "www." { format!("http://{address}") } else { address.to_owned() };
+        spans.push(Span::new(start, end).color(accent).underline(accent.alpha(0.4)));
+        body = body.link(Link::new(start..end, url.clone()).hover(LinkPaint::new().underline(accent)).help(url));
+    }
+    if spans.is_empty() { return body; }
+    body.spans(spans).on_link(text_menu::open_link).on_link_secondary(text_menu::link_menu)
+}
+
+pub(super) fn chat_markdown(key: String, words: &str, style: &MarkdownStyle) -> El {
+    use super::palette::menu::text_menu;
+
+    Markdown::new(words).selectable(true).tasks_read_only().scroll_wide(true)
+        .link_help(|url| Some(url.to_owned()))
+        .on_link_tx(text_menu::open_link)
+        .on_link_secondary(text_menu::link_menu)
+        .render(style).key(key).min_w(0.0)
+}
 
 fn skin(e: El, c: &Colors) -> El {
     let e = e.fill(c.panel)

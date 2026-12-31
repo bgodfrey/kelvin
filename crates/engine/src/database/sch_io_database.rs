@@ -14,6 +14,9 @@ use crate::sch::lib_symbol::{LibSymbol, PowerKind};
 
 use super::connection::{DatabaseConnection, Row};
 use super::lib_settings::{DatabaseLibSettings, DatabaseLibTable};
+use super::permission;
+use crate::library::tables::LibraryScopeName;
+use crate::project::user_settings_dir;
 
 pub type SymbolLoader<'a> = &'a dyn Fn(&LibId) -> Option<LibSymbol>;
 
@@ -80,6 +83,7 @@ pub struct SchIoDatabase {
     default_shown_fields: BTreeSet<String>,
     modify_hash: i32,
     in_cache_lib: bool,
+    from_project: bool,
 }
 
 type TableResults = Vec<(DatabaseLibTable, Vec<Row>)>;
@@ -87,6 +91,10 @@ type TableResults = Vec<(DatabaseLibTable, Vec<Row>)>;
 impl SchIoDatabase {
     pub fn new() -> SchIoDatabase {
         SchIoDatabase::default()
+    }
+
+    pub fn of_table(scope: LibraryScopeName) -> SchIoDatabase {
+        SchIoDatabase { from_project: scope == LibraryScopeName::Project, ..SchIoDatabase::default() }
     }
 
     pub fn enumerate_symbol_lib(&mut self, library_path: &str, power_symbols_only: bool, loader: SymbolLoader) -> Result<Vec<Arc<LibSymbol>>, IoError> {
@@ -324,11 +332,14 @@ impl SchIoDatabase {
         if self.conn.is_some() {
             return;
         }
+        if self.from_project && !permission::is_allowed(user_settings_dir().as_deref(), Path::new(&settings.filename()), &settings.source) {
+            self.last_error = permission::REFUSAL.to_string();
+            return;
+        }
         let mut conn = if settings.source.connection_string.is_empty() {
             DatabaseConnection::with_dsn(&settings.source.dsn, &settings.source.username, &settings.source.password, settings.source.timeout, true)
         } else {
-            let base_path = Path::new(&settings.filename()).parent().map(|parent| parent.to_string_lossy().into_owned()).unwrap_or_default();
-            let connection_string = settings.source.connection_string.replace("${CWD}", &base_path);
+            let connection_string = permission::expanded_connection_string(Path::new(&settings.filename()), &settings.source);
             DatabaseConnection::new(&connection_string, settings.source.timeout, true)
         };
         if !conn.is_connected() {

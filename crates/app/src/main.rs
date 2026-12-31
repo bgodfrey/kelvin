@@ -165,7 +165,26 @@ fn scroll_argv() -> Vec<String> {
     argv
 }
 
+#[cfg(target_os = "linux")]
+fn detach_background_stderr() {
+    use std::io::IsTerminal;
+    use std::os::fd::AsRawFd;
+
+    let terminal = std::io::stderr().is_terminal();
+    let foreground = unsafe { libc::tcgetpgrp(libc::STDERR_FILENO) };
+    let hung_up = foreground == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EIO);
+    let background = terminal && foreground != unsafe { libc::getpgrp() };
+    if !hung_up && !background {
+        return;
+    }
+    if let Ok(null) = std::fs::File::options().write(true).open("/dev/null") {
+        unsafe { libc::dup2(null.as_raw_fd(), libc::STDERR_FILENO) };
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    detach_background_stderr();
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--bench-agent-host") {
         if let Err(error) = shell::benchmark_host() {
             eprintln!("Kelvin benchmark host: {error}");

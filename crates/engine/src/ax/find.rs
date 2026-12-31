@@ -847,6 +847,10 @@ pub fn row_of(engine: &Engine, names: &Names, uuid: Kiid) -> Result<Option<(Kind
         }
         ItemId::Zone(_) => Kind::Zone,
         ItemId::Drawing(_) => Kind::Shape,
+        ItemId::FpDrawing { footprint, .. } => {
+            let owned = Filter { reference: Some(Glob(board.footprints[footprint as usize].reference())), ..Filter::default() };
+            return first(Kind::Shape, shapes::shapes(board, &owned, None, || true).into_iter().filter(|candidate| candidate.uuid == uuid).collect());
+        }
         _ => return Ok(None),
     };
     for kind in [kind].into_iter().chain((kind == Kind::Shape).then_some(Kind::Text)) {

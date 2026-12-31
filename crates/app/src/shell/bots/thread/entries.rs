@@ -1,8 +1,8 @@
 use kelvin_ax::crew::{Cause, Entry, Member, Message, Party, Phase, Point, Pointer};
 use rune::{Cursor, El, col, el, icon, row, text};
-use rune_kit::{Markdown, MarkdownStyle, glyphs};
+use rune_kit::{MarkdownStyle, glyphs};
 
-use super::super::super::chrome::{Cut, Weight, button};
+use super::super::super::chrome::{Cut, Weight, button, chat_prompt};
 use super::super::{Here, Side, State, act, faces, picker};
 use super::{finished, made, plan, run, who};
 use crate::theme::{radius, space, step, stroke, text as ty};
@@ -42,11 +42,12 @@ fn bot_of<'a>(s: &'a State, name: &str) -> &'a str {
     s.bots.chat().and_then(|chat| chat.crew.member(name)).map_or("projects", |member| member.seat.bot.as_str())
 }
 
-fn person(s: &State, words: &str, column: f32) -> El {
+fn person(s: &State, words: &str, column: f32, index: usize, images: &[String]) -> El {
     let c = &s.theme.c;
     row().justify_end().min_w(0.0).child(
-        row().min_w(0.0).shrink().max_w((column * PERSON_PART).floor()).px(step::S3H).py(step::S2H).radius(radius::PLATE).fill(c.well)
-            .child(text(words).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
+        col().gap(step::S1H).min_w(0.0).shrink().max_w((column * PERSON_PART).floor()).px(step::S3H).py(step::S2H).radius(radius::PLATE).fill(c.well)
+            .children(super::super::gallery::thumbnails(s, &s.bots.gallery, index, images))
+            .children((!words.is_empty()).then(|| chat_prompt(words, ty::MESSAGE, c.ink, s.theme.kit.c.text_accent))),
     )
 }
 
@@ -64,12 +65,8 @@ fn brief(s: &State, member: &Member, column: f32) -> Block {
         .child(ring(c.ink_muted).mt(step::HALF))
         .child(text(want).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true).grow(1.0).min_w(0.0)));
     let job = row().child(row().min_w(0.0).shrink().max_w((column * PERSON_PART).floor()).px(step::S3H).py(step::S2H).radius(radius::PLATE).fill(c.well)
-        .child(text(&member.seat.job).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(true).shrink().min_w(0.0)));
+        .child(chat_prompt(&member.seat.job, ty::MESSAGE, c.ink, s.theme.kit.c.text_accent)));
     Block { voice: Voice::Person, el: col().key("bots-brief").gap(step::S2).min_w(0.0).children(heading).child(job).child(col().gap(step::S1).children(done)) }
-}
-
-pub(super) fn markdown(key: String, words: &str, style: &MarkdownStyle) -> El {
-    Markdown::new(words).selectable(true).tasks_read_only().scroll_wide(true).render(style).key(key).min_w(0.0)
 }
 
 fn show_item(s: &mut State, label: &str) {
@@ -149,7 +146,7 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
     let key = format!("bots-message-{number}");
     let c = &s.theme.c;
     Some(match (&message.from, &message.to) {
-        (Party::Person, _) => Block { voice: Voice::Person, el: person(s, &super::super::mentions::display(&chat.crew, &message.text), column).key(key) },
+        (Party::Person, _) => Block { voice: Voice::Person, el: person(s, &super::super::mentions::display(&chat.crew, &message.text), column, index, &message.images).key(key) },
         (Party::Kelvin, _) => Block { voice: Voice::Trace, el: text(&message.text).key(key).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true) },
         (Party::Bot(from), Party::Person) => match &message.on_behalf {
             Some(behalf) if message.ask => exchange(s, member, &Message { from: Party::Bot(behalf.clone()), ..message.clone() }, behalf),

@@ -27,8 +27,8 @@ fn words(error: Error) -> String {
     error.to_string()
 }
 
-fn message(crew: &Crew, to: Party, text: &str, answers: Option<u64>) -> Message {
-    Message { number: crew.messages().len() as u64 + 1, from: Party::Person, to, text: text.to_owned(), ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }
+fn message(crew: &Crew, to: Party, text: &str, answers: Option<u64>, images: Vec<String>) -> Message {
+    Message { number: crew.messages().len() as u64 + 1, from: Party::Person, to, text: text.to_owned(), ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), images, on_behalf: None, passed: None }
 }
 
 pub fn list(work: &Path) -> Vec<Listed> {
@@ -49,30 +49,46 @@ pub fn list(work: &Path) -> Vec<Listed> {
 }
 
 pub fn start(work: &Path, seat: Seat, text: &str) -> Result<String, String> {
+    start_with_images(work, seat, text, Vec::new())
+}
+
+pub fn start_with_images(work: &Path, seat: Seat, text: &str, images: Vec<String>) -> Result<String, String> {
     let id = Kiid::random().to_string();
     let lead = seat.name.clone();
     fs::create_dir_all(crews(work)).map_err(|error| error.to_string())?;
     let mut journal = Journal::create(&crews(work).join(&id), seat, now()).map_err(words)?;
-    journal.write(|crew| Ok(vec![Event::Said(message(crew, Party::Bot(lead), text, None))])).map_err(words)?;
+    journal.write(|crew| Ok(vec![Event::Said(message(crew, Party::Bot(lead), text, None, images))])).map_err(words)?;
     Ok(id)
 }
 
 pub fn say(work: &Path, id: &str, to: &str, text: &str) -> Result<(), String> {
-    open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Bot(to.to_owned()), text, None))])).map_err(words)
+    say_with_images(work, id, to, text, Vec::new())
+}
+
+pub fn say_with_images(work: &Path, id: &str, to: &str, text: &str, images: Vec<String>) -> Result<(), String> {
+    open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Bot(to.to_owned()), text, None, images))])).map_err(words)
 }
 
 pub fn mention(work: &Path, id: &str, team: Vec<super::super::Teammate>, text: &str) -> Result<(), String> {
+    mention_with_images(work, id, team, text, Vec::new())
+}
+
+pub fn mention_with_images(work: &Path, id: &str, team: Vec<super::super::Teammate>, text: &str, images: Vec<String>) -> Result<(), String> {
     open(work, id)?.write(|crew| {
         let lead = &crew.lead().ok_or(Fault::Empty)?.seat;
         let mut events: Vec<_> = team.into_iter().filter(|mate| mate.bot != lead.bot && !lead.team.iter().any(|known| known.bot == mate.bot))
             .map(|mate| Event::TeamAdded { mate }).collect();
-        events.push(Event::Said(message(crew, Party::Bot(lead.name.clone()), text, None)));
+        events.push(Event::Said(message(crew, Party::Bot(lead.name.clone()), text, None, images)));
         Ok(events)
     }).map_err(words)
 }
 
 pub fn answer(work: &Path, id: &str, question: u64, text: &str) -> Result<(), String> {
-    open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Person, text, Some(question)))])).map_err(words)
+    answer_with_images(work, id, question, text, Vec::new())
+}
+
+pub fn answer_with_images(work: &Path, id: &str, question: u64, text: &str, images: Vec<String>) -> Result<(), String> {
+    open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Person, text, Some(question), images))])).map_err(words)
 }
 
 pub fn agree(work: &Path, id: &str) -> Result<(), String> {
@@ -80,7 +96,7 @@ pub fn agree(work: &Path, id: &str) -> Result<(), String> {
         .write(|crew| {
             if crew.plan().is_some_and(|plan| plan.agreed) { return Ok(Vec::new()); }
             let lead = crew.lead().map(|lead| lead.seat.name.clone()).ok_or(Fault::Empty)?;
-            Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", None))])
+            Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", None, Vec::new()))])
         })
         .map_err(words)
 }
@@ -91,7 +107,7 @@ pub fn full(work: &Path, id: &str, on: bool) -> Result<(), String> {
         if on && !crew.full() && crew.for_person().is_none() && crew.plan().is_some_and(|plan| !plan.can_deliver())
             && let Some(lead) = crew.lead().filter(|lead| lead.phase == Phase::Done)
         {
-            events.push(Event::Said(message(crew, Party::Bot(lead.seat.name.clone()), "Build it with full access.", None)));
+            events.push(Event::Said(message(crew, Party::Bot(lead.seat.name.clone()), "Build it with full access.", None, Vec::new())));
         }
         Ok(events)
     }).map_err(words)

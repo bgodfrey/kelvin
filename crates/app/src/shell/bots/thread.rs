@@ -11,7 +11,7 @@ pub(super) use entries::items;
 
 use std::collections::BTreeSet;
 
-use kelvin_ax::crew::{Member};
+use kelvin_ax::crew::{Entry, Member, Party};
 use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::MarkdownStyle;
 
@@ -109,6 +109,20 @@ fn style(s: &State) -> MarkdownStyle {
         .table_cell_padding(step::S2, step::S1H).table_min_column(64.0).table_flush_left(true).table_full_width(true)
 }
 
+fn downloads(s: &State, member: &Member) -> Option<El> {
+    let dir = member.seat.project.as_deref()?.parent()?;
+    let crew = &s.bots.chat()?.crew;
+    let reply = member.entries.iter().rev().find_map(|(_, entry)| match entry {
+        Entry::Ended { text, .. } => Some(text.as_str()),
+        Entry::Message(number) => crew.message(*number).map(|message| match message.from {
+            Party::Bot(_) => message.text.as_str(),
+            _ => "",
+        }),
+        _ => None,
+    })?;
+    super::super::checks::datasheets::chat_downloads(s, dir, reply, |s, error| s.bots.problem = Some(error))
+}
+
 pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     let (Here::Chat { chat, member: name }, Some(member)) = (&s.bots.here, s.bots.member()) else { return empty(s, width, height) };
     if member.entries.is_empty() && member.seat.job.is_empty() {
@@ -121,7 +135,8 @@ pub(super) fn view(s: &State, width: f32, height: f32) -> El {
         .scroll(ScrollSpec { stick_bottom: true }).scroll_margin(2.0 * step::S6).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.bots.thread.scrolled_up = !at)
         .child(col().px(step::S6).py(step::S6).min_w(0.0)
-            .children(entries::view(s, member, column, &style(s))));
+            .children(entries::view(s, member, column, &style(s)))
+            .children(downloads(s, member).map(|offer| offer.mt(step::S3))));
     let latest = s.bots.thread.scrolled_up.then(|| {
         let button = icon_button(c, "bots-latest".into(), &icons::MOVE_DOWN, space::ICON_BUTTON, false)
             .radius(radius::FULL).fill(c.raised).border(0.5, c.edge)

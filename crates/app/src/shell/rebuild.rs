@@ -125,20 +125,20 @@ impl State {
 
     pub(crate) fn refresh_after(&mut self, diff: &Diff) {
         let board = self.board_change(diff);
-        let sheets = !self.board_only(diff);
+        let sheets = !self.leaves_sheets(diff);
         self.refresh_parts(board, sheets);
     }
 
     pub(super) fn sheet_alone(&self, diff: &Diff) -> bool {
-        self.board_change(diff) == BoardChange::None && !self.board_only(diff)
+        self.board_change(diff) == BoardChange::None && !self.leaves_sheets(diff)
     }
 
     pub(super) fn refresh_sheet_alone(&mut self) {
         self.refresh_parts(BoardChange::None, true);
     }
 
-    pub(super) fn board_only(&self, diff: &Diff) -> bool {
-        self.engine.as_ref().is_some_and(|engine| board_only(engine, diff))
+    pub(super) fn leaves_sheets(&self, diff: &Diff) -> bool {
+        self.engine.as_ref().is_some_and(|engine| leaves_sheets(engine, diff))
     }
 
     pub(super) fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
@@ -344,11 +344,10 @@ impl State {
     }
 }
 
-pub(super) fn board_only(engine: &Engine, diff: &Diff) -> bool {
+pub(super) fn leaves_sheets(engine: &Engine, diff: &Diff) -> bool {
     let design = engine.design();
-    let Some(_) = &design.board else { return false };
-    let name = design.name(DocId::Board);
-    diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| change.document == name)
+    let kept: Vec<String> = design.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Footprint(_))).map(|doc| design.name(doc)).collect();
+    diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| kept.contains(&change.document))
 }
 
 pub(super) fn board_change(engine: &Engine, diff: &Diff) -> BoardChange {

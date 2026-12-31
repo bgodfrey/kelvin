@@ -11,6 +11,7 @@ pub mod sch;
 pub mod sch_parser;
 pub mod sch_records;
 pub mod sch_sheet;
+mod v3;
 
 #[cfg(test)]
 mod tests;

@@ -105,26 +105,16 @@ fn a_history_lock_that_a_live_holder_has_kept_past_the_stale_limit_is_not_taken_
 
 #[test]
 fn a_history_lock_left_by_a_holder_that_died_is_broken_after_the_stale_limit() {
-    use super::local_history::HistoryLock;
-    let temp = Temp::new();
-    let history = temp.path().join(".history");
-    write(&history, ".repo.lock", "");
-    assert!(HistoryLock::acquire(&history).is_err(), "a fresh lock blocks");
-    modified_at(&history, ".repo.lock", -301);
-    drop(HistoryLock::acquire(&history).expect("a lock older than the limit with no live holder must be broken"));
-}
-
-#[test]
-fn a_fresh_lock_blocks_a_snapshot() {
     let temp = Temp::new();
     let dir = project(&temp);
+    let history = dir.join(".history");
     assert!(snapshot_of(&dir, "first"));
     write(&dir, "board.kicad_sch", "(kicad_sch changed)\n");
-    write(&dir, ".history/.repo.lock", "");
-    assert!(!snapshot_of(&dir, "blocked"));
-    std::fs::remove_file(dir.join(".history").join(".repo.lock")).unwrap();
-    assert!(snapshot_of(&dir, "free"));
-    assert!(!dir.join(".history").join(".repo.lock").exists());
+    write(&history, ".repo.lock", "");
+    assert!(!snapshot_of(&dir, "blocked"), "a fresh lock blocks a snapshot");
+    modified_at(&history, ".repo.lock", -301);
+    assert!(snapshot_of(&dir, "free"), "a lock older than the limit with no live holder must be broken");
+    assert!(!history.join(".repo.lock").exists());
 }
 
 #[test]

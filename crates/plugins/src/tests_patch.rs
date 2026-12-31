@@ -117,6 +117,20 @@ if (kind === "sheet") { asked.sheet = "/S9/"; delete asked.page; }
 if (kind === "power" || kind === "symbol") { asked.rot = asked.angle; delete asked.angle; }
 return {kind, wrong: Object.entries(asked).filter(([key, value]) => !same(now[key], value)).map(([key, value]) => `${key} is ${JSON.stringify(now[key])}, asked ${JSON.stringify(value)}`)};"#;
 
+const TWINS: &str = r#"const pads = () => [...kelvin.find({kind:"pad", ref:"R1", fields:["id","number","w","h"]})];
+kelvin.patch(pads()[1].id, {number: "1", net: "VCC"});
+const [first, second] = pads();
+kelvin.patch(first.id, {w: 3});
+kelvin.patch(kelvin.find({kind:"pad", ref:"R1.1"})[1], {w: 2.2});
+kelvin.patch("R1.1", {net: "GND"});
+kelvin.patch(first.id, {net: "VCC"});
+return {pads: pads().map(r => [r.w, r.h])};"#;
+
+const DRAWN: &str = r#"const drawn = () => [...kelvin.find({kind:"shape", ref:"R1", fields:["id","width"]})];
+kelvin.patch(drawn()[0].id, {width: 0.3});
+kelvin.patch(drawn()[1], {width: 0.25});
+return drawn().slice(0, 2).map(r => r.width);"#;
+
 fn written(engine: &mut Engine, dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     engine.save().unwrap();
     let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -176,4 +190,14 @@ fn every_kind_that_find_returns_is_changed_by_its_own_field_names_and_undone() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let outcome = go(&mut engine, TWINS, Mode::Apply);
+    let warnings = outcome.logs.warnings.clone();
+    assert!(warnings.len() == 2 && warnings.iter().all(|warning| warning.contains("\"R1.1\" changes every pad")), "one for the renumbered pad, one for the rewired pad: {warnings:?}");
+    let twins = value(outcome);
+    assert_eq!(twins["pads"], serde_json::json!([[3, 3], [2.2, 2.2]]), "{twins}");
+    assert_eq!(run(&mut engine, DRAWN), serde_json::json!([0.3, 0.25]));
+    let message = error(go(&mut engine, r#"kelvin.patch(kelvin.find({kind:"shape", ref:"R1", fields:["id"]})[0].id, null)"#, Mode::Apply));
+    assert!(message.contains("leaves with its footprint"), "{message}");
+    let message = error(go(&mut engine, r#"kelvin.patch(kelvin.find({kind:"shape", ref:"*", fields:["id","shape"], limit:10000}).find(r => r.shape === "circle").id, {d: 3})"#, Mode::Apply));
+    assert!(message.contains("footprint circle cannot change on the board"), "{message}");
 }

@@ -41,7 +41,10 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
     };
     col().key(format!("agent-turn-{k}"))
         .gap(crate::theme::step::S1H)
-        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(text(&turn.prompt).font(ty::BODY_MEDIUM).color(c.ink).wrap().max_lines(4).shrink()))
+        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(
+            col().min_w(0.0).shrink().gap(crate::theme::step::S1H)
+                .children(super::gallery::strip(s, k, turn))
+                .children((!turn.prompt.is_empty() || turn.attachments.is_empty()).then(|| text(turn.shown()).font(ty::BODY_MEDIUM).color(c.ink).wrap().max_lines(4)))))
         .children((!turn.steps.is_empty()).then(|| steps.pl(INDENT)))
         .children(answer.map(|answer| row().gap(8.0).items_start().child(Cut::Middle.text(&turn.agent).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(answer.shrink())))
         .children(super::save::view(s, k, turn).map(|save| save.pl(INDENT)))

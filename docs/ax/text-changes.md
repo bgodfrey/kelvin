@@ -85,3 +85,9 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 644e613ae86275a16b813e3b97b2374aaaa45b1c398f99de3f727ee974785604 adds `case` to the views of the picture tool, so an agent can look at the case that it built. The tool list goes from 11,582 to 11,589 bytes and the instructions stay at 1,060.
 
 2026-12-30 b0084d509747721128edba9779a34f6d109db48349f79006722df7926030ee5a adds assembly, hide and mark to render and shortens the do description.
+
+2026-12-31 4c459f29937a2fa2f82635784591a96fe111b62a56aa8eb50da6ecf69dbeb245 documents the move:true option for existing mounting holes and shortens the DXF description.
+
+2026-12-31 0e44359da9aee35a2175fd0e5bc4b9b9cf8aa69200967d481cb606c256484a21 names kelvin.check.datasheets and the project permission in chat. The repeated sheet example is shorter to keep the tool list within budget.
+
+2026-12-31 65d33a85818f9b32ec95e148a9e1796c3fbccc3f7f4cae609e74b7b5caf27429 combines the mounting-hole move option and the project permission for datasheet searches within the existing tool budget.

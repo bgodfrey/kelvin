@@ -30,7 +30,7 @@ serde_json.workspace = true
 toml = "0.8"
 getrandom.workspace = true
 png.workspace = true
-image = { workspace = true, features = ["png", "jpeg", "gif", "bmp"] }
+image = { workspace = true, features = ["png", "jpeg", "gif", "bmp", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
 wry = "=0.57.2"

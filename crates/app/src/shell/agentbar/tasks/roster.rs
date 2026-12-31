@@ -8,6 +8,15 @@ use super::super::{Line, glyph, line};
 use super::{Bot, Direction, Pane, editing, open, open_bot, show, title, work};
 use crate::theme::{radius, space, step, text as ty};
 
+fn has_draft(s: &State, chat: &Conversation) -> bool {
+    let bar = &s.agent_bar;
+    if bar.history.active.id == chat.id {
+        !bar.edit.text.is_empty() || !bar.pictures.is_empty()
+    } else {
+        !chat.draft.is_empty() || bar.picture_drafts.contains_key(&(bar.project.clone(), chat.id))
+    }
+}
+
 fn summary(s: &State, chat: &Conversation) -> String {
     if chat.task.as_ref().is_some_and(|task| task.stage == super::super::jobs::Stage::Review) {
         return "Review a proposed change".into();
@@ -16,6 +25,7 @@ fn summary(s: &State, chat: &Conversation) -> String {
     if !draft.is_empty() {
         return format!("Draft · {}", draft.trim());
     }
+    if has_draft(s, chat) { return "Draft · Image".into(); }
     let Some(last) = chat.turns.last() else { return chat.bot.summary(&s.agent_bar).to_owned() };
     if let Some(point) = super::super::points::outstanding(last) {
         return format!("Still open · {point}");
@@ -93,7 +103,7 @@ pub(super) fn history(s: &State, query: &str) -> El {
 
 pub(super) fn conversations(s: &State, query: &str, bot: Option<Bot>) -> El {
     let mut chats: Vec<_> = s.agent_bar.history.chats()
-        .filter(|c| !c.turns.is_empty() || if c.id == s.agent_bar.history.active.id { !s.agent_bar.edit.text.is_empty() } else { !c.draft.is_empty() })
+        .filter(|c| !c.turns.is_empty() || has_draft(s, c))
         .filter(|c| bot.is_none_or(|bot| c.bot == bot) && matches(s, c, query)).collect();
     chats.sort_unstable_by_key(|c| std::cmp::Reverse(c.id));
     let status = if query.is_empty() { "No conversations yet" } else { "No matching conversations" };
@@ -104,7 +114,7 @@ pub(super) fn conversations(s: &State, query: &str, bot: Option<Bot>) -> El {
 
 pub(super) fn bots(s: &State, small: bool) -> El {
     let list = scrolled(col().key("bot-contacts").min_w(0.0).min_h(0.0).grow(1.0).gap(step::HALF));
-    let has_quick = s.agent_bar.history.chats().any(|c| c.bot == Bot::Assistant && (!c.turns.is_empty() || !c.draft.is_empty()));
+    let has_quick = s.agent_bar.history.chats().any(|c| c.bot == Bot::Assistant && (!c.turns.is_empty() || has_draft(s, c)));
     list.children(s.agent_bar.bots().chain(has_quick.then_some(Bot::Assistant)).map(|bot| card(s, bot, latest(s, bot), true, small)))
 }
 

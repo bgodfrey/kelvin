@@ -48,7 +48,7 @@
   const inspection = lazy(globalThis.__loadInspect);
   const layouts = lazy(globalThis.__loadLayout);
   const loadPatch = globalThis.__loadPatch;
-  const rowsOfKind = (kind) => call("find", { kind, fields: ["*"], limit: 1000000 })[plural[kind]].map((one) => {
+  const rowsOfKind = (kind, ref) => call("find", { kind, ref, fields: ["*"], limit: 1000000 })[plural[kind]].map((one) => {
     const numbered = kind === "pin" ? "pin" : kind === "pad" || kind === "hole" ? "pad" : undefined;
     if (!numbered || typeof one[numbered] !== "string") return one;
     const ref = one.ref ?? one[numbered].slice(0, one[numbered].lastIndexOf("."));
@@ -692,7 +692,8 @@
       const loose = reply[name].some((one) => one.loose != null);
       const kept = shownColumns[wanted].filter((key) => (arcs || (key !== "xm" && key !== "ym")) && (loose || (key !== "loose" && key !== "gap")));
       for (const one of reply[name]) {
-        for (const [key, value] of Object.entries(one)) if (!kept.includes(key) && key !== "dist" && key !== "selector") hide(one, { [key]: value });
+        const visible = one.on === "board" && (wanted === "text" || wanted === "field") ? [...kept, "thickness"] : kept;
+        for (const [key, value] of Object.entries(one)) if (!visible.includes(key) && key !== "dist" && key !== "selector") hide(one, { [key]: value });
       }
       return found(reply, wanted, name);
     }
@@ -1112,8 +1113,10 @@
       const { at_mm, ...all } = spec;
       return cutHoles(Array.isArray(given) ? given : at_mm.map((at) => ({ at_mm: at, ...all })));
     }
-    const wrong = Object.keys(spec).find((key) => !["at_mm", "size", "drill_mm"].includes(key));
+    const wrong = Object.keys(spec).find((key) => !["at_mm", "size", "drill_mm", "move"].includes(key));
     if (wrong) throw bad(target, `it has no option ${wrong}`, hint);
+    const { move = false } = spec;
+    if (typeof move !== "boolean") throw bad(target, `move is ${shown(move)}; expected true or false`, hint);
     const points = spec.at_mm.map((point) => {
       if (!Array.isArray(point) || point.length !== 2) throw bad(target, `a centre is ${shown(point)}; expected [x, y] in mm`, hint);
       return [finite(target, point[0]), finite(target, point[1])];
@@ -1123,27 +1126,44 @@
       : drill === undefined ? "M3" : Object.keys(drillOf).find((name) => drillOf[name] >= drill - 0.05) ?? "M6";
     if (!own(drillOf, size)) throw bad(target, `size ${shown(size)} is not one of ${Object.keys(drillOf).join(", ")}`, hint);
     const footprint = call("lib_pick", { need: `hole ${size}` }).footprint;
-    const parts = [...find({ kind: "part", fields: ["ref", "x", "y", "footprint"], limit: 1000000 })];
-    const taken = new Set(parts.map((part) => part.ref));
+    const parts = [...find({ kind: "part", fields: ["ref", "id", "x", "y", "footprint", "locked"], limit: 1000000 })];
+    const symbols = documents().some((one) => one.kind === "schematic") ? [...find({ kind: "symbol", fields: ["ref"], limit: 1000000 })] : [];
+    const taken = new Set([...parts, ...symbols].map((part) => part.ref));
     const bores = new Map();
     const wired = new Set([...find({ kind: "pad", fields: ["ref", "net"], limit: 1000000 })].filter((pad) => pad.net && !pad.net.startsWith("unconnected-(")).map((pad) => pad.ref));
     for (const hole of find({ kind: "hole", fields: ["ref", "drill"], limit: 1000000 })) bores.set(hole.ref, [...(bores.get(hole.ref) ?? []), hole.drill]);
-    const held = parts.filter((part) => /mounting_?hole/i.test(part.footprint) ? bores.has(part.ref) : bores.get(part.ref)?.length === 1 && !wired.has(part.ref) && bores.get(part.ref)[0] >= 2);
     for (const list of bores.values()) list.sort((a, b) => b - a);
-    const at = points.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]);
-    const fresh = at.filter(([x, y]) => !held.some((part) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000));
-    const stale = held.filter((part) => !at.some(([x, y]) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000));
+    const groups = new Map([...find({ kind: "group", fields: ["id", "on", "locked"], limit: 1000000 })].filter((group) => group.on === "board").map((group) => [group.id, group.locked]));
+    const grouped = new Set([...groups].filter(([, locked]) => locked).map(([id]) => id));
+    for (const id of grouped) if (groups.has(id)) for (const member of query("item", { id }).text.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? []) grouped.add(member);
+    const locked = new Set(parts.filter((part) => part.locked || grouped.has(part.id)).map((part) => part.ref));
+    const mounting = parts.filter((part) => /mounting_?hole/i.test(part.footprint) && bores.has(part.ref));
+    const stands = (part, [x, y]) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000;
+    const at = points.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]).filter(([x, y], index, all) => all.findIndex(([otherX, otherY]) => Math.hypot(otherX - x, otherY - y) < 1000) === index);
+    const listed = (part) => at.some((point) => stands(part, point));
+    const fresh = at.filter((point) => !mounting.some((part) => stands(part, point)));
+    const mounts = new Set(mounting.map((part) => part.ref));
+    const cut = parts.find((part) => bores.has(part.ref) && !mounts.has(part.ref) && fresh.some((point) => stands(part, point)));
+    if (cut) throw bad(target, `${cut.ref} (${cut.footprint}) already has a hole at ${cut.x}, ${cut.y}, and a second hole there fails DRC`, `kelvin.patch({"${cut.ref}": null}) removes it first`);
+    const fixed = (ref) => wired.has(ref) || locked.has(ref);
+    const movable = move ? mounting.filter((part) => !listed(part) && !fixed(part.ref)) : [];
+    const moved = [];
     const holes = [];
     const moves = [];
     const places = [];
-    const resized = held.filter((part) => at.some(([x, y]) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000) && Math.abs(bores.get(part.ref)[0] - (drill ?? drillOf[size])) > 0.3).map((part) => part.ref);
+    const otherSize = (ref) => Math.abs(bores.get(ref)[0] - (drill ?? drillOf[size])) > 0.3;
+    const misfits = mounting.filter((part) => listed(part) && otherSize(part.ref)).map((part) => part.ref);
+    const resized = misfits.filter((ref) => !fixed(ref));
+    const wiredKept = misfits.filter((ref) => wired.has(ref));
+    const lockedKept = mounting.filter((part) => locked.has(part.ref) && !wired.has(part.ref) && (listed(part) ? otherSize(part.ref) : move)).map((part) => part.ref);
     holes.push(...resized);
     let number = 1;
     for (const [x, y] of fresh) {
-      stale.sort((a, b) => Math.hypot(a.x * 1e6 - x, a.y * 1e6 - y) - Math.hypot(b.x * 1e6 - x, b.y * 1e6 - y));
-      if (stale.length) {
-        const { ref } = stale.shift();
-        if (Math.abs(bores.get(ref)[0] - (drill ?? drillOf[size])) > 0.3) resized.push(ref);
+      movable.sort((a, b) => Math.hypot(a.x * 1e6 - x, a.y * 1e6 - y) - Math.hypot(b.x * 1e6 - x, b.y * 1e6 - y));
+      if (movable.length) {
+        const { ref, x: fromX, y: fromY } = movable.shift();
+        if (otherSize(ref)) resized.push(ref);
+        moved.push({ ref, from: [fromX, fromY], to: [x / 1e6, y / 1e6] });
         moves.push({ command: "board.set_footprint_properties", args: { selection: [ref], x, y } });
         holes.push(ref);
         continue;
@@ -1161,7 +1181,8 @@
     }
     if (moves.length) apply(moves);
     if (resized.length) patcher().patch(resized, { footprint }, { reroute: false });
-    return { holes: holes.length, footprint, refs: holes, ...(stale.length ? { not_in_the_list: stale.map((part) => part.ref) } : {}) };
+    const unlisted = mounting.filter((part) => !listed(part) && !moved.some((one) => one.ref === part.ref)).map((part) => part.ref);
+    return { holes: holes.length, footprint, refs: holes, ...(moved.length ? { moved } : {}), ...(wiredKept.length ? { wired_not_resized: wiredKept } : {}), ...(lockedKept.length ? { locked_kept: lockedKept } : {}), ...(unlisted.length ? { not_in_the_list: unlisted } : {}) };
   };
 
   const withPoints = (text, shape, points) => {
@@ -1185,6 +1206,7 @@
     });
     const row = item(id);
     if (!row || row.kind !== "shape") throw bad("kelvin.shape.setPoints", `${shown(id)} is not a shape`, 'kelvin.find({kind: "shape"}) lists shapes with ids');
+    if (typeof row.ref === "string") throw bad("kelvin.shape.setPoints", `${shown(id)} is part of footprint ${shown(row.ref)}`, "change the footprint in the library");
     if (row.shape !== "poly" && row.shape !== "line") throw bad("kelvin.shape.setPoints", `a ${row.shape} has no point list to set`, row.shape === "rect" || row.shape === "circle" ? 'edit it with kelvin.apply("item.set", {id, property: "Start X", value: mm(100)})' : "only a poly or a line takes new corners");
     if (row.shape === "line" && corners.length !== 2) throw bad("kelvin.shape.setPoints", `a line takes exactly two points, not ${corners.length}`, "kelvin.shape.setPoints(id, [[100, 100], [130, 145]])");
     const nm = corners.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]);

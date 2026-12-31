@@ -20,12 +20,13 @@ const ELSEWHERE: &str = "This bot changed in another window. Reopen the bot befo
 const MEMORY_ELSEWHERE: &str = "Memory changed. Reopen the bot before editing it.";
 
 type Written = (String, Result<(), String>);
-type Stamp = (String, bool, String, Option<PathBuf>, u64);
+type Stamp = (String, bool, String, Option<PathBuf>, u64, Vec<String>);
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Layout {
     order: Vec<String>,
+    pub(super) draft_images: BTreeMap<String, Vec<String>>,
     pub(super) drafts: BTreeMap<String, String>,
     pub(super) allowed: BTreeSet<String>,
     pub(super) imported: bool,
@@ -60,6 +61,7 @@ pub(super) struct Kept {
     pub(super) name: String,
     pub(super) project: Option<PathBuf>,
     pub(super) draft: String,
+    pub(super) draft_images: Vec<String>,
     pub(super) unread: bool,
     pub(super) put: u64,
 }
@@ -154,7 +156,7 @@ fn convert(home: &Home, path: &Path) -> Result<(), String> {
     };
     journal(home, &old.id, &old.events)?;
     std::fs::rename(path, path.with_extension("json.old")).map_err(|error| error.to_string())?;
-    let kept = Kept { bot: old.bot, name: old.name, project: old.project, draft: old.draft, unread: old.unread, put: 0 };
+    let kept = Kept { bot: old.bot, name: old.name, project: old.project, draft: old.draft, draft_images: Vec::new(), unread: old.unread, put: 0 };
     Chats::of(home).save(&old.id, &kept).map_err(|error| error.to_string())
 }
 
@@ -265,7 +267,7 @@ pub(super) fn load(desk: &mut Desk, home: Home) {
 
 impl Own {
     fn stamp(&self, chat: &Chat) -> Stamp {
-        (chat.draft.clone(), chat.unread, chat.name.clone(), chat.project.clone(), self.delivered.get(&chat.id).copied().unwrap_or_default())
+        (chat.draft.clone(), chat.unread, chat.name.clone(), chat.project.clone(), self.delivered.get(&chat.id).copied().unwrap_or_default(), chat.draft_images.clone())
     }
 
     pub(super) fn keep(&mut self, chat: &Chat) {
@@ -278,25 +280,43 @@ impl Own {
     }
 }
 
+pub(super) fn draft_images(desk: &Desk) -> &[String] {
+    match &desk.here {
+        Here::Chat { .. } => desk.chat().map(|chat| &chat.draft_images),
+        Here::New { bot, .. } => desk.store.layout.draft_images.get(bot),
+        _ => None,
+    }.map_or(&[], Vec::as_slice)
+}
+
 fn draft_kept(desk: &Desk) -> bool {
     let kept = match &desk.here {
         Here::Chat { chat, .. } => desk.chats.iter().find(|known| known.id == *chat).map(|chat| chat.draft.as_str()),
         Here::New { bot, .. } => Some(desk.store.layout.drafts.get(bot).map_or("", String::as_str)),
         Here::Page(_) | Here::Accounts | Here::History => None,
     };
-    kept.is_none_or(|kept| kept == desk.edit.text)
+    kept.is_none_or(|kept| kept == desk.edit.text && !desk.pictures.changed(draft_images(desk)))
 }
 
 pub(super) fn keep_draft(desk: &mut Desk) {
     desk.store.draft_due = None;
     let text = desk.edit.text.clone();
+    let mut ids = draft_images(desk).to_vec();
+    if let Some(home) = &desk.store.home && let Err(problem) = desk.pictures.save(&home.store, &mut ids) {
+        desk.problem = Some(problem);
+    }
     match &desk.here {
         Here::Chat { chat, .. } => {
             if let Some(chat) = desk.chats.iter_mut().find(|known| known.id == *chat) {
                 chat.draft = text;
+                chat.draft_images = ids;
             }
         }
         Here::New { bot, .. } => {
+            if ids.is_empty() {
+                desk.store.layout.draft_images.remove(bot);
+            } else {
+                desk.store.layout.draft_images.insert(bot.clone(), ids);
+            }
             if text.is_empty() {
                 desk.store.layout.drafts.remove(bot);
             } else {
@@ -473,7 +493,7 @@ impl Changed {
         for chat in &desk.chats {
             let now = desk.store.stamp(chat);
             if desk.store.chats.get(&chat.id) == Some(&now) { continue; }
-            chats.push((chat.id.clone(), Kept { bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), draft: chat.draft.clone(), unread: chat.unread, put: now.4 }));
+            chats.push((chat.id.clone(), Kept { bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), draft: chat.draft.clone(), draft_images: now.5.clone(), unread: chat.unread, put: now.4 }));
             desk.store.chats.insert(chat.id.clone(), now);
         }
         desk.store.layout.order.clone_from(&desk.order);
@@ -530,6 +550,7 @@ fn remove_chats(desk: &mut Desk, chats: &Chats) {
         }
         desk.store.chats.remove(&id);
         desk.store.layout.looked.remove(&id);
+        desk.picture_drafts.remove(&super::DraftKey::Chat(id));
     }
 }
 
@@ -649,15 +670,15 @@ fn imported(at: u64, conversation: &Conversation, bot: &str) -> Option<Vec<(u64,
     let mut events = vec![Event::Opened { seat }];
     let mut number = 0;
     let lead = || Party::Bot("lead".into());
-    let mut say = |from: Party, to: Party, text: &str| {
-        if text.trim().is_empty() { return None; }
+    let mut say = |from: Party, to: Party, text: &str, images: &[String]| {
+        if text.trim().is_empty() && images.is_empty() { return None; }
         number += 1;
         let text = text.chars().take(kelvin_ax::crew::MAX_TEXT).collect();
-        Some(Event::Said(Message { number, from, to, text, ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }))
+        Some(Event::Said(Message { number, from, to, text, ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images: images.to_vec(), on_behalf: None, passed: None }))
     };
     for turn in &conversation.turns {
-        events.extend(say(Party::Person, lead(), &turn.prompt));
-        events.extend(say(lead(), Party::Person, &turn.reply));
+        events.extend(say(Party::Person, lead(), &turn.prompt, &turn.attachments));
+        events.extend(say(lead(), Party::Person, &turn.reply, &[]));
     }
     let phase = match conversation.turns.last().map(|turn| &turn.outcome) {
         Some(Outcome::Answered) => Some(Phase::Done),
@@ -688,7 +709,7 @@ fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<(), String> {
         let Ok(history) = serde_json::from_slice::<History>(&bytes) else { continue };
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let project = (!history.project.is_empty()).then(|| PathBuf::from(&history.project));
-        for conversation in history.chats().filter(|chat| !chat.turns.is_empty() || !chat.draft.is_empty()) {
+        for conversation in history.chats().filter(|chat| !chat.turns.is_empty() || !chat.draft.is_empty() || !chat.draft_images.is_empty()) {
             let known = format!("old-{stem}-{}", conversation.id);
             if chats.file(&known).exists() { continue; }
             let old = conversation.bot.id();
@@ -696,7 +717,7 @@ fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<(), String> {
             let Some(log) = imported(at, conversation, &id) else { continue };
             journal(home, &known, &log).map_err(failed)?;
             let name = bots.get(&id).map_or_else(|| "Removed bot".to_owned(), |bot| bot.name.clone());
-            let kept = Kept { bot: id, name, project: project.clone(), draft: conversation.draft.clone(), unread: false, put: 0 };
+            let kept = Kept { bot: id, name, project: project.clone(), draft: conversation.draft.clone(), draft_images: conversation.draft_images.clone(), unread: false, put: 0 };
             chats.save(&known, &kept).map_err(|error| failed(error.to_string()))?;
         }
     }

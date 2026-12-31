@@ -100,7 +100,11 @@ fn a_library_loads_again_when_its_file_changed() {
     let footprints = manager.footprint_library("Resistor_SMD").unwrap();
     std::fs::write(project.dir.join("Device.kicad_sym"), SYMBOLS.replace("(symbol \"R_Small\"", "(symbol \"R_Tiny\"").replace("\"R_Small\"", "\"R_Tiny\"")).unwrap();
     std::fs::write(project.dir.join("Resistor_SMD.pretty/R_1206.kicad_mod"), footprint("R_1206", "Resistor SMD 1206", &["1", "2"])).unwrap();
+    let (held, row) = (super::manager::Cache::default(), manager.row(LibraryKind::Symbol, "Device").unwrap());
+    let refusal = super::LibraryError::Read { path: row.path.clone(), message: crate::database::permission::REFUSAL.to_string() };
+    super::manager::cached(&held, row, || None, |_| Err::<u8, _>(refusal)).unwrap_err();
     std::thread::sleep(super::manager::RECHECK_AFTER + std::time::Duration::from_millis(100));
+    assert_eq!(*super::manager::cached(&held, row, || None, |_| Ok(1)).unwrap(), 1, "a library that the user allowed since is read");
     let late_preview = manager.share();
     let refreshed = manager.share();
     assert_eq!(refreshed.symbol_library("Device").unwrap().infos[1].name, "R_Tiny");
@@ -197,11 +201,30 @@ fn migrating_a_legacy_library_writes_the_current_format_next_to_it() {
 #[test]
 fn library_table_rows_of_the_other_plugin_types_read_through_their_plugins() {
     let reference = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data");
+    let project = Project::new("plugins");
+    let pro = project.dir.join("pads.elibz2");
+    let mut zip = crate::project::zip::ZipWriter::new(Vec::new());
+    let time = crate::project::platform::LocalTime::from_dos(0x21, 0);
+    let head = r#"{"type":"DOCHEAD"}||{"docType":"FOOTPRINT","uuid":"fp"}|"#;
+    let pad = r#"{"layerId":1,"num":"A7","centerX":10,"centerY":-20,"padAngle":0,"defaultPad":{"padType":"RECT","width":30,"height":40}}"#;
+    let stale = pad.replace("A7", "B8");
+    let old = format!(r#"{head}
+{{"type":"PAD","id":"old","ticket":20}}||{stale}|"#);
+    let current = format!(r#"{head}
+{{"type":"META","id":"META"}}||{{"title":"Contact"}}|
+{head}
+{{"type":"PAD","id":"live","ticket":1}}||{pad}|
+{{"type":"PAD","id":"gone","ticket":3}}|||
+{{"type":"PAD","id":"gone","ticket":2}}||{stale}|"#);
+    zip.add("footprint2.json", time, br#"{"footprints":{"fp":{"title":"Contact"}}}"#).unwrap();
+    zip.add("old.elibu", time, old.as_bytes()).unwrap();
+    zip.add("current.elibu", time, current.as_bytes()).unwrap();
+    std::fs::write(&pro, zip.finish().unwrap()).unwrap();
     let sources = [
+        ("Pro", "EasyEDA / JLCEDA Pro", pro),
         ("Sparks", "Eagle", reference.join("pcbnew/plugins/eagle/lbr/SparkFun-GPS.lbr")),
         ("Esp", "Altium Designer", reference.join("pcbnew/plugins/altium/pcblib/Tracks.v6.PcbLib")),
     ];
-    let project = Project::new("plugins");
     let mut table = String::from("(fp_lib_table\n\t(version 7)\n");
     for (nickname, library_type, path) in &sources {
         table.push_str(&format!("\t(lib (name \"{nickname}\") (type \"{library_type}\") (uri \"{}\") (options \"\") (descr \"\"))\n", path.to_string_lossy().replace('\\', "/")));
@@ -216,6 +239,13 @@ fn library_table_rows_of_the_other_plugin_types_read_through_their_plugins() {
         let footprint = manager.footprint(&format!("{nickname}:{first}")).unwrap();
         assert_eq!(footprint.fpid.format(), format!("{nickname}:{first}"));
     }
+
+    let contact = manager.footprint("Pro:Contact").unwrap();
+    assert_eq!(contact.pads.len(), 1);
+    let pad = &contact.pads[0];
+    assert_eq!(pad.number, "A7");
+    assert_eq!(pad.pos, crate::geom::V2::new(254000, 508000));
+    assert_eq!(pad.size(crate::pcb::layer::F_CU), crate::geom::V2::new(762000, 1016000));
 
     let data = reference.join("eeschema");
     let symbol_sources = [

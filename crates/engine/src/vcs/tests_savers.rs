@@ -227,8 +227,26 @@ fn the_size_limit_keeps_the_newest_commits_and_the_tagged_ones() {
     assert!(dir_size(&hist) > 400_000);
 
     assert!(!history.enforce_size_limit(0));
+    write(&dir, "baseline.bin", "a baseline that no commit names yet");
+    let baseline = history_git(&dir, &["hash-object", "-w", &dir.join("baseline.bin").to_string_lossy()]);
+    let baseline = baseline.trim();
+    let loose = || history_git(&dir, &["count-objects"]).split(' ').next().unwrap().parse::<usize>().unwrap();
+    let before = loose();
+    assert!(history.pack_loose_objects(10_000_000, &false.into()).is_ok() && loose() == before, "too little to pack");
+    assert!(history.pack_loose_objects(0, &true.into()).is_ok() && loose() == before, "a stopped pack leaves every object where it was");
+    let objects = hist.join(".git").join("objects");
+    crate::fs_retry::rename(&objects, &hist.join("away")).unwrap();
+    assert!(matches!(history.pack_loose_objects(0, &false.into()), Err(super::VcsError::Io { .. })), "a pack that fails says why");
+    crate::fs_retry::rename(&hist.join("away"), &objects).unwrap();
+    assert!(history.pack_loose_objects(0, &false.into()).is_ok() && loose() == 0);
+    assert_eq!(history_git(&dir, &["cat-file", "blob", baseline]), "a baseline that no commit names yet");
+    let packs = hist.join(".git").join("objects").join("pack");
+    for unfinished in ["tmp_pack_killed", ".tmp-1-pack-killed.pack"] {
+        std::fs::write(packs.join(unfinished), vec![0; 10_000_000]).unwrap();
+    }
     assert!(history.enforce_size_limit(10_000_000));
     assert_eq!(commit_count(&dir), 6);
+    assert_eq!(history_git(&dir, &["cat-file", "blob", baseline]), "a baseline that no commit names yet", "the rest of a killed pack counts against the limit");
 
     assert!(history.enforce_size_limit(400_000));
     assert_eq!(commit_count(&dir), 2);
@@ -397,14 +415,11 @@ fn a_history_write_or_add_that_fails_makes_no_commit_no_save_mark_and_says_so() 
     assert!(!manager.wait_for_pending_save());
     set_read_only(&copy, false);
 
-    let attributes = dir.join(".history").join(".git").join("info").join("attributes");
-    history_git(&dir, &["config", "filter.refuse.clean", "false"]);
-    history_git(&dir, &["config", "filter.refuse.required", "true"]);
-    std::fs::create_dir_all(attributes.parent().unwrap()).unwrap();
-    std::fs::write(&attributes, "a.kicad_sch filter=refuse\n").unwrap();
+    let index_lock = dir.join(".history").join(".git").join("index.lock");
+    std::fs::write(&index_lock, "").unwrap();
     assert!(!manager.run_registered_savers_and_commit("PCB Save", "pcb"));
     unchanged("a git add that fails");
-    std::fs::remove_file(&attributes).unwrap();
+    std::fs::remove_file(&index_lock).unwrap();
     assert!(manager.run_registered_savers_and_commit("PCB Save", "pcb"));
     assert_eq!(history_git(&dir, &["show", "Last_Save_pcb:a.kicad_sch"]), "a2");
 }

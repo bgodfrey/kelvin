@@ -78,11 +78,21 @@ pub mod step {
 }
 
 pub mod stroke {
+    pub const FINE: f32 = 0.5;
     pub const HAIRLINE: f32 = 1.0;
     pub const RING: f32 = 1.5;
 }
 
+pub mod shadow {
+    pub const DIALOG_Y: f32 = 24.0;
+    pub const DIALOG_BLUR: f32 = 64.0;
+}
+
 pub mod size {
+    pub const CHAT_IMAGE_W: f32 = 100.0;
+    pub const CHAT_IMAGE_H: f32 = 74.0;
+    pub const VIEWER_MIN_W: f32 = 400.0;
+    pub const VIEWER_MIN_H: f32 = 120.0;
     pub const DOT: f32 = 6.0;
     pub const STATUS_DOT: f32 = 8.0;
     pub const PANE_MARK: f32 = 2.0;

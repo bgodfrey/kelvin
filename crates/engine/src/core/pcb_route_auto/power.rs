@@ -273,7 +273,7 @@ pub(super) fn pair_zone_edges(
 }
 
 mod returns;
-pub(super) use returns::complete;
+pub(super) use returns::{complete, fill_necks};
 
 #[cfg(test)]
 mod tests;

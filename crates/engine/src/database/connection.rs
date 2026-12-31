@@ -25,6 +25,10 @@ pub(crate) fn format_double(value: f64) -> String {
     format_g(value, 6).replace('e', "E")
 }
 
+pub(super) fn is_embedded(connection_string: &str) -> bool {
+    odbc_attributes(connection_string).iter().find(|(key, _)| key == "driver").is_some_and(|(_, driver)| driver.to_ascii_lowercase().starts_with("sqlite3"))
+}
+
 fn unix_seconds() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
@@ -278,8 +282,7 @@ impl DatabaseConnection {
         }
         let attributes = odbc_attributes(&self.connection_string);
         let find = |names: &[&str]| attributes.iter().find(|(key, _)| names.contains(&key.as_str())).map(|(_, value)| value.as_str());
-        let driver = find(&["driver"]).unwrap_or_default();
-        if !driver.to_ascii_lowercase().starts_with("sqlite3") {
+        if !is_embedded(&self.connection_string) {
             return OdbcBackend::connect(&self.connection_string, "", "", "", self.timeout).map(Backend::Odbc);
         }
         let path = find(&["database", "dbq"]).ok_or(IoError::new("The connection string has no Database"))?;

@@ -275,7 +275,7 @@
           continue;
         }
         const kind = row.kind === "gr_text" ? "text" : row.kind;
-        if (own(TAKES, kind)) out.push({ kind, id: row.id, name: row.ref ?? id });
+        if (own(TAKES, kind)) out.push({ kind, id: row.id, name: (kind === "pad" ? row.pad : row.ref) ?? id });
         else problems.push({ at, why: `id ${id} is a ${row.kind}; patch takes ${Object.keys(TAKES).join(", ")}` });
       }
       return out;
@@ -305,6 +305,21 @@
 
   const sides = { f: "front", front: "front", b: "back", back: "back" };
 
+  const warnSplitPads = (rows) => {
+    const wired = new Map(rows.filter((row) => row.kind === "pad" && row.set.net !== undefined).map((row) => [row.id, row.name]));
+    if (!wired.size) return;
+    const refs = [...new Set([...wired.values()].map((name) => name.slice(0, name.lastIndexOf("."))))];
+    const pads = k.find({ kind: "pad", ref: refs, fields: ["pad", "net", "id"], limit: 1000000 }).pads;
+    const named = new Set(pads.filter((pad) => wired.has(pad.id)).map((pad) => pad.name));
+    const nets = new Map();
+    for (const pad of pads) {
+      if (!named.has(pad.name) || own(pad, "selector")) continue;
+      const net = /^unconnected-\(/.test(pad.net) ? "" : pad.net;
+      (nets.get(pad.name) ?? nets.set(pad.name, new Set()).get(pad.name)).add(net);
+    }
+    for (const [name, held] of nets) if (held.size > 1) console.warn(`${name}: its pads are now on different nets (${[...held].map((net) => net || "no net").join(", ")}); a row or id changes one pad, "${name}" changes every pad of that number`);
+  };
+
   const removed = (refs, options) => {
     const problems = [], gone = new Set(), ids = new Set();
     for (const target of targets({ ref: refs }, "remove", problems)) {
@@ -314,37 +329,19 @@
     }
     if (problems.length) throw refuse(problems);
     const { board, schematic } = k.summary();
-    const all = (kind, fields) => [...k.find({ kind, fields, limit: 1000000 })];
-    const drawings = () => new Map(k.items({ document: "schematic" }).map((item) => [item.id, item]));
-    const spot = (document, x, y) => `${document} ${Math.round(x * 1000)} ${Math.round(y * 1000)}`;
-    const held = schematic ? drawings() : new Map();
-    const loose = new Set();
-    if (schematic) {
-      const document = new Map(all("symbol", ["id", "sheet"]).map((row) => [row.sheet, held.get(row.id)?.document]));
-      for (const pin of all("pin", ["ref", "sheet", "x", "y"])) if (gone.has(pin.ref)) loose.add(spot(document.get(pin.sheet), pin.x, pin.y));
-    }
+    const netsOfPins = () => new Map((schematic ? [...k.find({ kind: "pin", fields: ["ref", "number", "net"], limit: 1000000 })] : [])
+      .filter((pin) => !pin.ref.startsWith("#") && !gone.has(pin.ref)).map((pin) => [`${pin.ref}.${pin.number}`, pin.net]));
     const dangling = () => new Set(board ? (k.apply("board.cleanup_tracks_and_vias", { dangling_tracks: true, dangling_vias: true, dry_run: true }).output?.[0]?.report ?? []).flatMap((row) => row.items) : []);
     const opens = () => (board ? k.board.opens({ limit: 0 }).nets : {});
-    const before = dangling(), linked = opens();
-    k.apply("item.delete", { ids: [...ids] });
-    if (schematic) {
-      const document = new Map([...drawings()].map(([id, item]) => [id, item.document]));
-      const sheets = new Map(all("symbol", ["id", "sheet"]).map((row) => [row.sheet, document.get(row.id)]));
-      const pins = new Set(all("pin", ["ref", "sheet", "x", "y"]).filter((pin) => !pin.ref.startsWith("#") || /^#FLG/.test(pin.ref)).map((pin) => spot(sheets.get(pin.sheet), pin.x, pin.y)));
-      const at = (row) => spot(document.get(row.id), row.x, row.y);
-      const wires = all("wire", ["id", "x1", "y1", "x2", "y2"]).map((row) => ({ id: row.id, ends: [spot(document.get(row.id), row.x1, row.y1), spot(document.get(row.id), row.x2, row.y2)] }));
-      const tags = [...all("label", ["id", "x", "y"]), ...all("power", ["id", "ref", "x", "y"]).filter((row) => !/^#FLG/.test(row.ref ?? ""))].map((row) => ({ id: row.id, at: at(row) }));
-      for (const item of drawings().values()) if (item.kind === "no_connect") tags.push({ id: item.id, at: spot(item.document, item.x / 1e6, item.y / 1e6) });
-      const drop = new Set(), open = [...loose];
-      while (open.length) {
-        const here = open.pop();
-        if (pins.has(here)) continue;
-        const joined = wires.filter((wire) => !drop.has(wire.id) && wire.ends.includes(here));
-        if (joined.length > 1) continue;
-        tags.filter((tag) => tag.at === here).forEach((tag) => drop.add(tag.id));
-        for (const wire of joined) drop.add(wire.id), open.push(wire.ends.find((end) => end !== here) ?? here);
-      }
-      if (drop.size) k.apply("item.delete", { ids: [...drop] });
+    const before = dangling(), linked = opens(), named = netsOfPins();
+    k.apply("item.delete", { ids: [...ids], tidy_wires: true });
+    const renames = new Map();
+    for (const [pin, net] of netsOfPins()) {
+      const from = named.get(pin);
+      if (from === undefined || from === net || /^(Net|unconnected)-\(/.test(from)) continue;
+      const key = JSON.stringify([from, net]);
+      if (!renames.has(key)) renames.set(key, { from, to: net, pins: [] });
+      renames.get(key).pins.push(pin);
     }
     let copper = 0;
     for (let round = 0; board && round < 100; round++) {
@@ -355,7 +352,7 @@
     }
     const cut = Object.entries(opens()).filter(([net, count]) => count > (linked[net] ?? 0)).map(([net]) => net);
     const joined = cut.length ? k.board.autoroute({ nets: cut }) : undefined;
-    return { removed: [...gone], ...(joined ? { joined_again: cut } : {}), ...(copper ? { tracks_removed: copper } : {}) };
+    return { removed: [...gone], ...(renames.size ? { nets_renamed: [...renames.values()] } : {}), ...(joined ? { joined_again: cut } : {}), ...(copper ? { tracks_removed: copper } : {}) };
   };
 
   const patchParts = (first, second, third) => {
@@ -371,7 +368,7 @@
     const isMap = first && typeof first === "object" && !Array.isArray(first) && Object.keys(first).length > 0
       && Object.entries(first).every(([key, change]) => !KEYS.includes(key) && change && typeof change === "object" && !Array.isArray(change));
     const [edits, options] = named ? [{ ref: first, ...second }, third]
-      : [isMap ? Object.entries(first).map(([ref, change]) => ({ ref, ...change })) : first, second];
+      : [isMap ? Object.entries(first).map(([key, change]) => ({ [ID.test(key) ? "id" : "ref"]: key, ...change })) : first, second];
     const list = Array.isArray(edits) ? edits : edits && typeof edits === "object" ? [edits] : undefined;
     if (!list || !list.length) throw refuse([{ at: "edits", why: "give one patch or a list of patches: {ref | id, value, fields, pos, angle, layer, net, width, locked}" }]);
     const problems = [];
@@ -427,7 +424,7 @@
     const touched = new Set();
     let tech;
     const techOf = (id) => {
-      tech ??= new Map([...k.find({ kind: "pad", ref: [...new Set([...plan.values()].filter((one) => one.kind === "pad").map((one) => one.name))], fields: ["id", "tech"], limit: 1000000 })].map((pad) => [pad.id, pad.tech.split(" ").filter(Boolean)]));
+      tech ??= new Map([...k.find({ kind: "pad", ref: [...new Set([...plan.values()].filter((one) => one.kind === "pad").map((one) => one.name.slice(0, one.name.lastIndexOf("."))))], fields: ["id", "tech"], limit: 1000000 })].map((pad) => [pad.id, pad.tech.split(" ").filter(Boolean)]));
       return tech.get(id) ?? [];
     };
     const groups = new Map();
@@ -611,6 +608,7 @@
     const seats = shifted.length ? layouts().padRows(shifted) : [];
     const reply = calls.length && k.apply(calls, options === undefined ? undefined : how);
     const routes = shifted.length ? layouts().follow(shifted, seats) : undefined;
+    if (!how.preview) warnSplitPads([...plan.values()]);
     const names = [...new Set([...plan.values()].map((row) => row.name))];
     return { patched: plan.size, names: names.length > 24 ? [...names.slice(0, 24), `${names.length - 24} more`] : names, ...(twins.length ? { same_symbol_also: twins } : {}), ...(apart.length ? { symbols_moved_apart: apart } : {}), ...(routes ? { routes } : {}), ...(Object.keys(moved).length ? { pins_moved: moved } : {}), ...(Object.keys(lost).length ? { pins_gone: lost } : {}), ...(options?.preview ? { preview: reply } : {}) };
   };
@@ -641,33 +639,62 @@
 
   const whole = (row, change) => (change.x === undefined) === (change.y === undefined) ? change : { x: row.x, y: row.y, ...change };
 
-  const all = (kind) => rowsOfKind(kind);
+  const all = (kind, ref) => rowsOfKind(kind, ref);
   const keyOf = (row) => row.kind === "net" ? row.net : row.kind === "field" ? `${row.id} ${row.on} ${row.field} ${row.sheet}` : `${row.id}`;
+  const drawnBy = (kind, ref) => kind === "shape" && typeof ref === "string" ? ref : undefined;
+  const ownerOf = (id) => {
+    try {
+      return drawnBy("shape", k.item(id).ref);
+    } catch (error) {
+      if (!(error instanceof KelvinError)) throw error;
+      return undefined;
+    }
+  };
   const fresh = (row, cache) => {
-    let table = cache.get(row.kind);
-    if (!table) cache.set(row.kind, table = new Map(all(row.kind).map((one) => [keyOf({ ...one, kind: row.kind, id: one.id, on: one.on, field: one.field, sheet: one.sheet, net: one.net }), one])));
-    const found = table.get(keyOf(row));
+    const search = (owner) => {
+      const name = owner === undefined ? row.kind : `${row.kind} ${owner}`;
+      let table = cache.get(name);
+      if (!table) cache.set(name, table = new Map(all(row.kind, owner).map((one) => [keyOf({ ...one, kind: row.kind, id: one.id, on: one.on, field: one.field, sheet: one.sheet, net: one.net }), one])));
+      return table.get(keyOf(row));
+    };
+    let found = search(drawnBy(row.kind, row.ref || undefined));
+    if (!found && row.kind === "shape" && !row.ref) {
+      const owner = ownerOf(row.id);
+      if (owner !== undefined) found = search(owner);
+    }
     return found && { ...found, ...{ kind: row.kind, id: found.id ?? row.id, on: found.on, field: found.field, sheet: found.sheet, net: found.net, ref: found.ref, name: found.name } };
   };
   const snapshot = (row) => ({ kind: row.__kind, id: row.id, on: row.on, field: row.field, sheet: row.sheet, net: row.net, ref: row.ref, number: row.number, source: row.source, document: row.__document, x: row.x, y: row.y });
 
   const SCH_KINDS = { global_label: "label", hierarchical_label: "label", netclass_flag: "label", bus: "wire", text_box: "text", gr_text: "text", gr_text_box: "text", gr_line: "shape", segment: "track", arc: "track", footprint: "part", rule_area: "zone" };
-  const byId = (id, at, problems) => {
+  const idIndex = () => {
+    const rows = new Map(), loaded = new Set();
+    const load = (kind, ref) => {
+      const name = ref === undefined ? kind : `${kind} ${ref}`;
+      if (loaded.has(name)) return;
+      loaded.add(name);
+      for (const one of all(kind, ref)) if (!rows.has(one.id)) rows.set(one.id, { ...one, kind });
+    };
+    return { rows, load };
+  };
+  const byId = (id, at, problems, { rows, load }) => {
     const plain = id.replace(/^id:/, "");
-    let kind, error;
+    if (rows.has(plain)) return rows.get(plain);
+    let kind, owner, error;
     try {
       const found = k.item(plain);
       kind = SCH_KINDS[found.kind] ?? found.kind;
+      owner = drawnBy(kind, found.ref);
     } catch (failed) {
       if (!(failed instanceof KelvinError)) throw failed;
       error = failed.cause;
     }
-    if (kind === "symbol") kind = all("power").some((one) => one.id === plain) ? "power" : "symbol";
+    if (kind === "symbol") load("power");
     for (const one of kind ? [kind] : ["sheet_pin", "junction", "wire", "label", "group", "field"]) {
-      const found = all(one).find((row) => row.id === plain);
-      if (found) return { ...found, kind: one, id: found.id, on: found.on, field: found.field, sheet: found.sheet, net: found.net, ref: found.ref, number: found.number, name: found.name };
+      load(one, owner);
+      if (rows.has(plain)) return rows.get(plain);
     }
-    problems.push({ at, why: `id ${id}: ${error ?? `a ${kind} cannot be changed`}` });
+    problems.push({ at, why: `id ${id}: ${error ?? (kind ? `a ${kind} cannot be changed` : "patch cannot change this item by id; for a library item patch the rows of kelvin.find({kind, document: \"Lib:Name\"})")}` });
     return undefined;
   };
 
@@ -690,9 +717,9 @@
 
   const assign = (entries, options) => {
     if (options?.preview) throw refuse([{ at: "patch", why: "use do with preview: true to preview these edits" }]);
-    const problems = [], cache = new Map(), legacy = [], renames = {}, table = [];
+    const problems = [], cache = new Map(), index = idIndex(), legacy = [], renames = {}, table = [];
     for (const { row: given, id, change, at, taken } of entries) {
-      let row = taken ?? (given ? snapshot(given) : byId(id, at, problems));
+      let row = taken ?? (given ? snapshot(given) : byId(id, at, problems, index));
       if (!row) continue;
       if (change === undefined || (change !== null && (typeof change !== "object" || Array.isArray(change)))) {
         problems.push({ at, why: "say what to change, such as {layer: \"B.Cu\"}, or null to remove" });
@@ -726,9 +753,8 @@
         continue;
       }
       if (row.kind === "pad") {
-        const number = row.number ?? row.pad?.slice(row.ref.length + 1);
         if (wanted === null) problems.push({ at, why: "a pad leaves with its footprint; change the footprint in the library" });
-        else legacy.push([`${row.ref}.${number}`, whole(row, alias(wanted))]);
+        else legacy.push([row.id, whole(row, alias(wanted))]);
         continue;
       }
       if (row.kind === "pin") {
@@ -739,6 +765,7 @@
       }
       const now = fresh(row, cache);
       if (!now) problems.push({ at, why: `the ${row.kind} is no longer there; find it again` });
+      else if (wanted === null && drawnBy(row.kind, now.ref) !== undefined) problems.push({ at, why: "a footprint shape leaves with its footprint; change the footprint in the library" });
       else table.push({ row: now, change: wanted === null ? null : wanted, at });
     }
     const calls = [], done = [];

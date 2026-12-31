@@ -126,8 +126,8 @@ pub(super) fn selection_in(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<
             }
             Err(error) => return Err(error),
         };
-        if found == DocId::Board {
-            return Err(CommandError::argument("ids", format!("{id} is a board item; this command edits a schematic")));
+        if !matches!(found, DocId::Screen(_)) {
+            return Err(CommandError::argument("ids", format!("{id} is not a schematic item; use a board command, or a footprint_item command for a library footprint")));
         }
         if doc.is_some_and(|doc| doc != found) {
             return Err(CommandError::bad_argument("ids", "the items are on more than one sheet"));

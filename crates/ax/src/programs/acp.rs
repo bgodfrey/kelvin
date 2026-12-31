@@ -40,6 +40,7 @@ impl fmt::Display for Fault {
 
 pub struct Opening {
     pub(super) cwd: String,
+    pub(super) images: Vec<String>,
     pub(super) session: Option<String>,
     pub(super) servers: Value,
     pub(super) choice: Choice,
@@ -62,6 +63,7 @@ struct Talk {
     session: String,
     options: Value,
     ready: bool,
+    accepts_images: bool,
     queued: Option<String>,
     busy: bool,
     cancelled: bool,
@@ -98,6 +100,10 @@ fn kelvins_own(call: &Value) -> bool {
 }
 
 impl Talk {
+    fn new(opening: Opening, prompt: String, out: Sender<String>) -> Self {
+        Talk { out: Some(out), opening, calls: 0, waiting: None, session: String::new(), options: Value::Null, ready: false, accepts_images: false, queued: Some(prompt), busy: true, cancelled: false, text: String::new(), last: String::new(), broken: None }
+    }
+
     fn write(&mut self, message: Value) {
         if let Some(out) = &self.out
             && out.send(format!("{message}\n")).is_err()
@@ -113,14 +119,20 @@ impl Talk {
         self.write(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
     }
 
-    fn prompt(&mut self, text: &str) {
+    fn prompt(&mut self, text: &str, images: Vec<String>) {
         self.text.clear();
         self.last.clear();
-        let params = json!({ "sessionId": self.session, "prompt": [{ "type": "text", "text": text }] });
+        let mut prompt: Vec<Value> = images.into_iter().map(|data| json!({ "type": "image", "mimeType": "image/png", "data": data })).collect();
+        if !text.is_empty() { prompt.push(json!({ "type": "text", "text": text })); }
+        let params = json!({ "sessionId": self.session, "prompt": prompt });
         self.call(Call::Prompt, "session/prompt", params);
     }
 
     fn open(&mut self, capabilities: &Value) -> Result<(), Fault> {
+        self.accepts_images = capabilities["promptCapabilities"]["image"] == true;
+        if !self.accepts_images && !self.opening.images.is_empty() {
+            return Err(Fault::Refused("This agent does not accept images. Choose another agent.".into()));
+        }
         let mut params = json!({ "cwd": self.opening.cwd, "mcpServers": self.opening.servers });
         let method = match &self.opening.session {
             None => "session/new",
@@ -159,7 +171,8 @@ impl Talk {
             said.push(Said::Session(self.session.clone()));
         }
         if let Some(text) = self.queued.take() {
-            self.prompt(&text);
+            let images = std::mem::take(&mut self.opening.images);
+            self.prompt(&text, images);
         }
     }
 
@@ -304,7 +317,7 @@ impl Client {
                 }
             }
         })?;
-        let mut talk = Talk { out: Some(out), opening, calls: 0, waiting: None, session: String::new(), options: Value::Null, ready: false, queued: Some(prompt), busy: true, cancelled: false, text: String::new(), last: String::new(), broken: None };
+        let mut talk = Talk::new(opening, prompt, out);
         talk.call(
             Call::Initialize,
             "initialize",
@@ -354,7 +367,7 @@ impl Client {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn prompt(&self, text: &str) -> std::io::Result<()> {
+    pub(super) fn prompt(&self, text: &str, images: &[&[u8]]) -> std::io::Result<()> {
         let mut talk = self.talk();
         if talk.out.is_none() || talk.broken.is_some() {
             return Err(std::io::ErrorKind::BrokenPipe.into());
@@ -362,9 +375,12 @@ impl Client {
         if talk.busy {
             return Err(std::io::ErrorKind::ResourceBusy.into());
         }
+        if !images.is_empty() && !talk.accepts_images {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
         talk.busy = true;
         talk.cancelled = false;
-        talk.prompt(text);
+        talk.prompt(text, images.iter().map(|png| crate::ax::base64(png)).collect());
         Ok(())
     }
 
@@ -387,4 +403,33 @@ impl Client {
     pub(super) fn broken(&self) -> Option<Fault> {
         self.talk().broken.clone()
     }
+}
+
+#[cfg(test)]
+pub(super) fn check_image_turns() {
+    let (out, lines) = channel();
+    let opening = Opening { cwd: "/work".into(), images: vec!["YWJj".into()], session: None, servers: json!([]), choice: Choice::default() };
+    let mut talk = Talk::new(opening, "first".into(), out);
+    assert!(matches!(talk.open(&json!({})), Err(Fault::Refused(_))));
+    assert!(lines.try_recv().is_err());
+    talk.open(&json!({ "promptCapabilities": { "image": true } })).unwrap();
+    let next = || serde_json::from_str::<Value>(&lines.try_recv().unwrap()).unwrap();
+    assert_eq!(next()["method"], "session/new");
+    let mut said = Vec::new();
+    talk.answered(Call::Open, &json!({"result":{"sessionId":"id"}}), &mut said).unwrap();
+    let prompt = next();
+    assert_eq!(prompt["params"]["prompt"], json!([
+        {"type":"image","mimeType":"image/png","data":"YWJj"},
+        {"type":"text","text":"first"}
+    ]));
+    talk.turn_ended(None, Some("end_turn"), &mut said);
+    let client = Client(Arc::new(Mutex::new(talk)));
+    assert!(!client.busy());
+    client.prompt("", &[b"xyz"]).unwrap();
+    assert!(client.busy());
+    assert!(client.prompt("too soon", &[]).is_err());
+    assert_eq!(next()["params"]["prompt"], json!([{"type":"image","mimeType":"image/png","data":"eHl6"}]));
+    client.talk().turn_ended(None, Some("end_turn"), &mut said);
+    client.prompt("third", &[]).unwrap();
+    assert_eq!(next()["params"]["prompt"], json!([{"type":"text","text":"third"}]));
 }

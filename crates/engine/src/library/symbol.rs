@@ -102,7 +102,7 @@ impl SymbolLibrary {
             }
             "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string().into()))?.symbol_lib(),
             "Database" => {
-                let symbols = SchIoDatabase::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(read_error)?;
+                let symbols = SchIoDatabase::of_table(row.scope).enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(read_error)?;
                 live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
             }
             "HTTP" => {

@@ -114,7 +114,7 @@ To add another copy, or an agent with its own API key, create `agents.json` insi
 
 Set `like` to `claude`, `codex`, `droid`, or `opencode` to pick the command-line syntax Kelvin uses. Set `program` to a name on your `PATH` or a full path. Any value in `env` starting with `$` is read from your environment, and `$$` writes a literal `$`.
 
-For each request, Kelvin starts the agent with Kelvin's tools only, so the agent cannot run shell commands from the bar. Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with `--only-tools MCP:kelvin`, Codex runs with its shell, browser, and web search disabled and read-only file access, and OpenCode runs as an agent that may call only Kelvin's tools. In the datasheet check, after you press **Allow downloads**, the agent may also use its own web search.
+For each request, Kelvin starts the agent with Kelvin's tools only, so the agent cannot run shell commands from the bar. Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with `--only-tools MCP:kelvin`, Codex runs with its shell, browser, and web search disabled and read-only file access, and OpenCode runs as an agent that may call only Kelvin's tools. Press **Allow downloads** in chat or Checks to let agents search the web and download datasheets for this project. Searches send part numbers to a search engine. Ask again in the same chat.
 
 ### OpenCode
 

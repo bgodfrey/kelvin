@@ -3,15 +3,18 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::point_editor::Edited;
 
+use super::super::pcb_point_drag::Dragged;
 use super::super::{Call, DocId, Engine};
 
 mod library_copy;
 mod package;
 mod pad_commands;
 
-pub(super) const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
+pub(in crate::core) const R: &str = "(footprint \"R\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\") \
      (property \"Reference\" \"REF**\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-000000000001\") \
      (effects (font (size 1 1) (thickness 0.15)))) \
      (property \"Value\" \"R\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-000000000002\") \
@@ -706,8 +709,11 @@ fn the_handles_of_a_pad_in_an_open_library_footprint_resize_it_around_its_hole_a
     let handles = |engine: &Engine, id: &str| engine.query("board_item.edit_points", &json!({ "id": id })).unwrap()["points"].clone();
 
     assert_eq!(handles(&engine, PAD_1), json!([[-1_500_000, -500_000], [-500_000, -500_000], [-500_000, 500_000], [-1_500_000, 500_000]]));
+    let mut dragged = Dragged::grab(engine.design(), Kiid::parse(PAD_1).unwrap()).unwrap();
+    dragged.drag(Edited::Point(2), V2::new(500_000, 2_000_000), "");
     apply(&mut engine, "board_item.move_point", json!({ "id": PAD_1, "point": 2, "to": [500_000, 2_000_000] }));
     let resized = pad(&engine, PAD_1);
+    assert_eq!(dragged.edit_points()["points"], handles(&engine, PAD_1), "the release leaves the pad where the drag showed it");
     assert_eq!((resized.size(crate::pcb::layer::F_CU), resized.pos), (V2::new(2_000_000, 2_500_000), V2::new(-500_000, 750_000)));
     engine.undo().unwrap();
     assert_eq!(pad(&engine, PAD_1).size(crate::pcb::layer::F_CU), V2::new(1_000_000, 1_000_000));

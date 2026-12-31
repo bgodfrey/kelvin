@@ -47,11 +47,11 @@ struct Pin {
     goal: Goal,
 }
 
-fn is_power(symbol: &Symbol, libs: &BTreeMap<String, LibSymbol>) -> bool {
+pub(super) fn is_power(symbol: &Symbol, libs: &BTreeMap<String, LibSymbol>) -> bool {
     libs.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power != PowerKind::Normal)
 }
 
-fn is_wire(item: &SchItem) -> Option<(V2, V2)> {
+pub(super) fn is_wire(item: &SchItem) -> Option<(V2, V2)> {
     match item {
         SchItem::Line(line) if line.layer == LineLayer::Wire => Some((line.start, line.end)),
         _ => None,
@@ -108,7 +108,7 @@ fn names_a_net(item: &SchItem, libs: &BTreeMap<String, LibSymbol>) -> bool {
     }
 }
 
-fn same_name(a: &SchItem, b: &SchItem) -> bool {
+pub(super) fn same_name(a: &SchItem, b: &SchItem) -> bool {
     match (a, b) {
         (SchItem::Label(a), SchItem::Label(b)) => a.kind != LabelKind::Directive && a.kind == b.kind && a.text.text == b.text.text,
         (SchItem::Symbol(a), SchItem::Symbol(b)) => {
@@ -208,7 +208,7 @@ fn detach(commit: &mut Commit, pin: &Pin) -> Result<usize, CommandError> {
 
 fn power_symbol(commit: &Commit, name: &str) -> Option<(Symbol, LibSymbol)> {
     let design = commit.design();
-    design.documents().into_iter().filter(|doc| *doc != DocId::Board).find_map(|doc| {
+    design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))).find_map(|doc| {
         let screen = design.screen(doc);
         screen.items.iter().find_map(|item| match item {
             SchItem::Symbol(symbol) if is_power(symbol, &screen.lib_symbols) && symbol.fields.iter().any(|field| field.id == FieldId::Value && field.text.text == name) => {
@@ -221,7 +221,7 @@ fn power_symbol(commit: &Commit, name: &str) -> Option<(Symbol, LibSymbol)> {
 
 fn labels(commit: &Commit) -> Vec<(DocId, LabelKind, String)> {
     let design = commit.design();
-    design.documents().into_iter().filter(|doc| *doc != DocId::Board).flat_map(|doc| design.screen(doc).items.iter().filter_map(move |item| match item {
+    design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))).flat_map(|doc| design.screen(doc).items.iter().filter_map(move |item| match item {
         SchItem::Label(label) if label.kind != LabelKind::Directive => Some((doc, label.kind, escape_string(&label.text.text, EscapeContext::NetName))),
         _ => None,
     })).collect()

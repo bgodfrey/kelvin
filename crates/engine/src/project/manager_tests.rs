@@ -134,7 +134,18 @@ fn a_lock_held_by_a_live_handle_is_reported_and_a_dead_one_is_not() {
     let live = Lockfile::new(&file);
     assert!(!live.valid() && live.is_locked_by_me() && live.held_by_other_process());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), lock_info(&user_id(), &host_name()), "KiCad can still read who holds it");
+    let mut anyway = Lockfile::new(&file);
+    assert!(anyway.override_lock(true));
+    assert!(anyway.shared_with_another_process());
+    drop(anyway);
+    assert!(path.is_file(), "closing after an override leaves the live holder's lock");
+    let mut alone = Lockfile::new(&file);
+    assert!(alone.override_lock(false));
+    theirs.unlock().unwrap();
     drop((live, theirs));
+    assert!(!alone.shared_with_another_process(), "the other process has ended");
+    assert!(std::fs::File::open(&path).unwrap().try_lock().is_err(), "the question gives the lock back");
+    drop(alone);
     let stale = Lockfile::new(&file);
     assert!(!stale.valid() && !stale.held_by_other_process());
     std::fs::remove_file(&path).unwrap();

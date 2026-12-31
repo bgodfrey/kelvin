@@ -1,6 +1,7 @@
 pub mod access;
 pub mod assembly_guide;
 pub mod attach;
+pub mod attachments;
 pub mod autoroute;
 pub mod ax;
 pub mod board_checks;

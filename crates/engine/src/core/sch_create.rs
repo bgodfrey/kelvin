@@ -217,8 +217,8 @@ pub(super) fn point_iu(name: &str, point: [i64; 2]) -> Result<V2, CommandError> 
 
 pub(super) fn screen_document(design: &Design, name: &str) -> Result<DocId, CommandError> {
     match design.document(name)? {
-        DocId::Board => Err(CommandError::bad_argument("document", "the command works on a schematic document")),
-        doc => Ok(doc),
+        doc @ DocId::Screen(_) => Ok(doc),
+        _ => Err(CommandError::bad_argument("document", "the command works on a schematic document")),
     }
 }
 
@@ -252,7 +252,7 @@ pub(super) fn find_pin(design: &Design, doc: Option<DocId>, symbol_name: &str, p
 pub(super) fn find_pins(design: &Design, doc: Option<DocId>, symbol_name: &str, pin_name: &str) -> Result<Vec<PinAt>, CommandError> {
     let by_id = Kiid::parse(symbol_name).filter(|_| symbol_name.len() == 36);
     let mut drawn_units = Vec::new();
-    for candidate in design.documents().into_iter().filter(|candidate| *candidate != DocId::Board && doc.is_none_or(|d| d == *candidate)) {
+    for candidate in design.documents().into_iter().filter(|candidate| matches!(candidate, DocId::Screen(_)) && doc.is_none_or(|d| d == *candidate)) {
         let screen = design.screen(candidate);
         for item in &screen.items {
             let SchItem::Symbol(symbol) = item else { continue };

@@ -85,7 +85,7 @@ fn model_popover(s: &State) -> Option<El> {
         Picking::Chat => return None,
     };
     let menu = picker::menu(s, 340.0, 420.0)?;
-    Some(menu.anchored_fit(anchor, Side::Bottom, Align::Start, step::S1).modal(true, |s: &mut State| s.bots.picking = None))
+    Some(menu.anchored_fit(anchor, Side::Bottom, Align::Start, step::S1))
 }
 
 pub(super) fn view(s: &State, width: f32) -> El {

@@ -110,6 +110,8 @@ pub struct Message {
     pub why: String,
     #[serde(default)]
     pub on_behalf: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     #[serde(default)]
     pub passed: Option<u64>,
 }
@@ -393,9 +395,7 @@ impl Crew {
         found
     }
 
-    pub fn messages(&self) -> &[Message] {
-        &self.messages
-    }
+    pub fn messages(&self) -> &[Message] { &self.messages }
 
     pub fn message(&self, number: u64) -> Option<&Message> {
         self.messages.get(usize::try_from(number.checked_sub(1)?).ok()?)
@@ -801,10 +801,10 @@ impl Crew {
         for question in open.iter().filter(|question| is_gone(&question.to)) {
             let Party::Bot(name) = &question.to else { continue };
             let text = format!("{name} {how} without an answer.");
-            self.push(at, Message { number: 0, from: Party::Kelvin, to: question.from.clone(), text, ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None });
+            self.push(at, Message { number: 0, from: Party::Kelvin, to: question.from.clone(), text, ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None });
         }
         for question in open.iter().filter(|question| is_gone(&question.from) && !is_gone(&question.to)) {
-            self.push(at, Message { number: 0, from: Party::Kelvin, to: Party::Kelvin, text: String::new(), ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None });
+            self.push(at, Message { number: 0, from: Party::Kelvin, to: Party::Kelvin, text: String::new(), ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None });
         }
     }
 
@@ -917,7 +917,7 @@ impl Crew {
         if message.text.chars().count() > most || message.why.chars().count() + message.choices.iter().map(|choice| choice.label.chars().count() + choice.effect.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
             return Err(Fault::TooLong(most));
         }
-        if message.text.is_empty() {
+        if message.text.is_empty() && (message.from != Party::Person || message.images.is_empty()) {
             return Err(Fault::Empty);
         }
         if let Party::Bot(name) = &message.from {

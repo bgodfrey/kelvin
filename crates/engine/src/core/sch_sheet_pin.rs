@@ -75,7 +75,7 @@ pub(super) fn references_of_uses(design: &Design, doc: DocId, paths: &[KiidPath]
     }
     let numbers: Vec<Vec<i64>> = rows.iter().filter(|row| !row[0].starts_with('#')).filter_map(|row| row.iter().map(|own| Some(numbered(own)?.1)).collect()).collect();
     let home = (0..paths.len()).min_by_key(|at| numbers.iter().map(|row| row[*at].abs_diff(number)).min().unwrap_or(0)).unwrap_or(0);
-    let mut taken: HashSet<String> = design.documents().into_iter().filter(|doc| *doc != DocId::Board)
+    let mut taken: HashSet<String> = design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_)))
         .flat_map(|doc| symbols(doc).flat_map(|symbol| symbol.instances.iter().map(|instance| instance.reference.clone())))
         .collect();
     taken.insert(reference.to_string());

@@ -1,7 +1,7 @@
 ai_switch.rs	file	2
 autosave.rs	file	4
 autosave.rs	settings	3
-autosave.rs	wait	6
+autosave.rs	wait	7
 board_statistics/mod.rs	whole design	1
 bom_dialog/mod.rs	file	1
 bom_dialog/mod.rs	whole design	1
@@ -69,6 +69,7 @@ lib_fields/mod.rs	whole design	1
 lib_links/mod.rs	whole design	2
 library_tables/mod.rs	file	2
 library_tables/scenes.rs	file	1
+main.rs	file	1
 navlib/session.rs	wait	4
 navlib/spnav.rs	wait	3
 pad_table/mod.rs	whole design	2
@@ -243,7 +244,7 @@ shell/tools/meander.rs	whole design	1
 shell/tools/mod.rs	file	1
 shell/tools/pick.rs	whole design	1
 shell/tools/point_edit.rs	file	2
-shell/tools/point_edit.rs	whole design	14
+shell/tools/point_edit.rs	whole design	12
 shell/tools/point_edit/polygon.rs	whole design	1
 shell/tools/probe.rs	whole design	1
 shell/tools/route.rs	whole design	1

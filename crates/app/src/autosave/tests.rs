@@ -2,6 +2,8 @@ use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use kelvin_engine::project::lockfile::Lockfile;
+
 use crate::shell::confirm::{Reply, answer};
 use crate::shell::{View, open};
 
@@ -263,12 +265,67 @@ fn a_session_that_ends_without_asking_leaves_the_unsaved_work_to_be_offered() {
     let directory = copied_pic("session-end");
     let mut s = opened(&directory);
     retitle(&mut s, "Edited before the logoff");
+    s.run_autosave(&HistoryConfig::load());
+    let packed = || history_git(&directory, &["count-objects"]).unwrap().starts_with("0 ");
+    assert!(!packed());
+    s.autosave.settings = Some(Loaded { config: HistoryConfig::load(), interval: 0, size_limit: 1 });
+    s.autosave_tick(s.autosave.read_at + SETTINGS_LIFE);
+    s.autosave.packing.take().unwrap().0.join().unwrap();
+    assert!(packed(), "the open project packs its history");
+    let objects = directory.join(".history").join(".git").join("objects");
+    std::fs::rename(&objects, directory.join("away")).unwrap();
+    s.autosave.settings = Some(Loaded { config: HistoryConfig::load(), interval: 0, size_limit: 1 });
+    s.autosave.pack_beside_the_frame(directory.clone(), 0.0);
+    while !s.autosave.packing.as_ref().unwrap().0.is_finished() {
+        std::thread::yield_now();
+    }
+    std::fs::rename(directory.join("away"), &objects).unwrap();
+    s.autosave.pack_beside_the_frame(directory.clone(), 1.0);
+    assert!(s.autosave.packing.is_none(), "a failed pack waits before the next try");
+    s.autosave.pack_beside_the_frame(directory.clone(), 1.0 + PACK_RETRY);
+    assert!(s.autosave.packing.is_some(), "a failed pack does not end the packing of the session");
     s.close_autosave(true);
     drop(s);
+    let lock = directory.join("~pic_programmer.kicad_pro.lck");
+    std::fs::write(&lock, kelvin_engine::project::lockfile::lock_info("other", "process")).unwrap();
+    let live = std::fs::File::open(&lock).unwrap();
+    live.try_lock_shared().unwrap();
+    assert!(!asked_on_open(&directory).0.confirm.is_open(), "the draft belongs to a live process");
+    crate::project_manager::TEST_LOCKING.set(true);
+    let mut anyway = State::blank();
+    crate::project_manager::open(&mut anyway, &directory.join("pic_programmer.kicad_pro"), true);
+    live.unlock().unwrap();
+    anyway.check_autosave(&directory, |_, _| {});
+    assert!(!anyway.confirm.is_open(), "opened anyway beside a live process");
+    crate::project_manager::TEST_LOCKING.set(false);
+    drop(anyway);
     let (mut s, _) = asked_on_open(&directory);
     assert!(s.confirm.is_open());
     answer(&mut s, Reply::Yes);
     assert!(schematic(&directory).contains("Edited before the logoff"));
+    drop(s);
+    let mut s = opened(&directory);
+    let mut ours = Lockfile::new(&directory.join("pic_programmer.kicad_pro"));
+    let live = std::fs::File::open(&lock).unwrap();
+    live.try_lock_shared().unwrap();
+    assert!(ours.valid() || ours.override_lock(true));
+    s.manager.locks = vec![ours];
+    retitle(&mut s, "Discarded");
+    assert!(s.run_autosave(&HistoryConfig::load()));
+    s.close_autosave(false);
+    let drafts = || LocalHistory::with_config(&directory, HistoryConfig::load()).recovery_offer().is_some();
+    assert!(drafts(), "a close settles no draft while another process edits");
+    live.unlock().unwrap();
+    let neighbor = directory.join("~neighbor.kicad_pro.lck");
+    std::fs::write(&neighbor, "").unwrap();
+    let other = std::fs::File::open(&neighbor).unwrap();
+    other.try_lock_shared().unwrap();
+    s.close_autosave(false);
+    assert!(drafts(), "a close settles no draft while another process edits a project of the same folder");
+    other.unlock().unwrap();
+    s.close_autosave(false);
+    assert!(!drafts(), "the discarded edit is not offered once this window is alone");
+    drop(s);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -792,7 +849,7 @@ fn a_failed_timed_autosave_is_written_one_interval_later_without_another_edit() 
     std::fs::create_dir_all(copy.join("in the way")).unwrap();
     retitle(&mut s, "kept after the retry");
     let tick = |s: &mut State, now: f64| {
-        s.autosave.settings = Some(Loaded { config: config.clone(), interval: 10 });
+        s.autosave.settings = Some(Loaded { config: config.clone(), interval: 10, size_limit: 0 });
         s.autosave.read_at = now;
         s.autosave_tick(now);
         s.finish_autosave_for_test();
@@ -839,7 +896,7 @@ fn newer_autosave_after_the_save(enabled: bool) -> (bool, bool) {
     s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
     let mut config = HistoryConfig::load();
     config.enabled = enabled;
-    s.autosave.settings = Some(Loaded { config: config.clone(), interval: 1 });
+    s.autosave.settings = Some(Loaded { config: config.clone(), interval: 1, size_limit: 0 });
     retitle_now(&mut s, "saved state");
     let (release, held) = std::sync::mpsc::channel::<()>();
     s.autosave.writer().queue(move || {
@@ -871,7 +928,7 @@ fn an_edit_that_reaches_the_revision_of_the_last_autosave_is_autosaved_after_a_r
     let directory = one_sheet("reload-revision");
     let mut s = opened_file(&directory.join("t.kicad_pro"));
     let tick = |s: &mut State, now: f64| {
-        s.autosave.settings = Some(Loaded { config: HistoryConfig::load(), interval: 1 });
+        s.autosave.settings = Some(Loaded { config: HistoryConfig::load(), interval: 1, size_limit: 0 });
         retitle_now(s, "an edit");
         s.autosave_tick(now);
         s.autosave_tick(now + 5.0);

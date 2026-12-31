@@ -63,7 +63,7 @@ fn done(command: &str, rest: &[String]) -> Result<String, String> {
             sheets::allow_downloads(&folder).map_err(|error| error.to_string())?;
             let asked = sheets::sites(&folder);
             let asked = if asked.is_empty() { "none yet".to_owned() } else { asked.join(", ") };
-            format!("Kelvin may now download datasheets for this project, and the check may search the web, which sends part numbers to a search engine. Sites asked so far: {asked}\n")
+            format!("Kelvin may now download datasheets for this project, and agents may search the web, which sends part numbers to a search engine. Sites asked so far: {asked}\n")
         }
         ("dismiss", [id, reason @ ..]) if !reason.is_empty() => {
             let id = id.parse().map_err(|_| format!("{id} is not a finding number"))?;

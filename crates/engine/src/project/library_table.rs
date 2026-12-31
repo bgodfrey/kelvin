@@ -154,9 +154,13 @@ impl LibraryTableRow {
     }
 
     pub fn resolved_uri(&self, environment: &Environment, table_dir: &Path) -> PathBuf {
-        let working_dir = environment.get("KIPRJMOD").filter(|dir| !dir.is_empty()).map_or(table_dir, Path::new);
-        normalize(&working_dir.join(environment.expand(&self.uri, true)))
+        resolve_uri(&self.uri, environment, table_dir)
     }
+}
+
+pub fn resolve_uri(uri: &str, environment: &Environment, table_dir: &Path) -> PathBuf {
+    let working_dir = environment.get("KIPRJMOD").filter(|dir| !dir.is_empty()).map_or(table_dir, Path::new);
+    normalize(&working_dir.join(environment.expand(uri, true)))
 }
 
 fn normalize(path: &Path) -> PathBuf {

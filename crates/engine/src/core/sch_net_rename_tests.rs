@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::footprint_edit::tests::{R, write_library_project};
 use super::sheet_fixture_tests::{FONT, open_sheet, write_sheet};
 use super::{Call, Engine};
 
@@ -85,6 +86,7 @@ fn project(name: &str) -> Engine {
         format!("(junction (at 101.6 97.79) (diameter 0) (color 0 0 0 0) (uuid \"{}\"))", id(0x45)),
     ];
     write_sheet(&dir.join("s.kicad_sch"), CHILD, &libs, &child_items.join(" "));
+    write_library_project(&dir, R);
     Engine::open(&dir.join("t.kicad_sch")).unwrap()
 }
 
@@ -134,6 +136,7 @@ fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     assert!(!after.contains("(name \"SDA\")"), "SDA is gone:\n{after}");
     assert!(after.contains("(name \"SCL\")") && after.contains("R5"), "R5 is on the joined net:\n{after}");
     assert!(after.contains("R3"), "the child node joined too:\n{after}");
+    engine.apply_batch(&[Call { command: "footprint.edit".to_string(), args: json!({ "footprint": "Test:R" }) }]).unwrap();
     let connect = |pins: Value| Call { command: "pin.connect".to_string(), args: json!({ "pins": pins }) };
     engine.apply_batch(&[connect(json!({ "R4.2": "UART0/TX", "U1.1": "UART1/TX" })), connect(json!({ "R4.1": "/S/UART0/TX", "R3.1": "S/UART0/TX" }))]).unwrap();
     let after = netlist(&engine);
@@ -165,12 +168,67 @@ fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     assert!(on("/KEEP") && on("+3V3"), "a pin that leaves its net leaves the label and the power symbol to the other pin:\n{after}");
     engine.undo().unwrap();
     assert_eq!(netlist(&engine), before, "one undo restores both connections");
+    engine.apply_batch(&[Call { command: "item.delete".to_string(), args: json!({ "ids": [id(1)], "tidy_wires": true }) }]).unwrap();
+    let after = netlist(&engine);
+    let held = |name: &str| after.split("(net\n").any(|net| net.contains(&format!("(name \"{name}\")")) && net.contains("(ref \"R2\")"));
+    assert!(held("/KEEP") && held("+3V3"), "a deleted part leaves its label and its power symbol to the other pin:\n{after}");
+    let sheet = engine.design().render(engine.design().documents()[0]);
+    assert!(!sheet.contains("(wire"), "the wires to the deleted part go:\n{sheet}");
+    engine.undo().unwrap();
+    assert_eq!(netlist(&engine), before, "one undo restores the deleted part and its wires");
+    let at = |n: u32, x: f64, y: f64| placed("R", 0x100 + n * 3, &format!("R{n}"), x, y, &path, &[(1, 0x101 + n * 3), (2, 0x102 + n * 3)]);
+    let resistors = [at(1, 50.8, 50.8), at(2, 88.9, 50.8), at(3, 45.72, 41.91), at(5, 101.6, 41.91), at(6, 127.0, 41.91), at(7, 114.3, 41.91), at(8, 139.7, 88.9), at(9, 139.7, 77.47), at(10, 165.1, 50.8), at(11, 177.8, 50.8), at(12, 190.5, 50.8), at(13, 215.9, 50.8), at(14, 228.6, 50.8), at(15, 241.3, 50.8), at(16, 254.0, 50.8), at(17, 266.7, 50.8), at(18, 292.1, 50.8), at(19, 304.8, 50.8), at(20, 317.5, 50.8)];
+    let wires = [wire(50.8, 46.99, 50.8, 38.1, 0x200), wire(45.72, 38.1, 76.2, 38.1, 0x201), wire(101.6, 38.1, 127.0, 38.1, 0x202), wire(139.7, 85.09, 139.7, 63.5, 0x203), wire(165.1, 46.99, 165.1, 38.1, 0x204), wire(215.9, 46.99, 241.3, 46.99, 0x205), wire(254.0, 46.99, 254.0, 38.1, 0x206), wire(292.1, 46.99, 317.5, 46.99, 0x207), wire(304.8, 38.1, 304.8, 48.26, 0x208)];
+    let at_point = |name: &str, x: f64, y: f64, n: u32| tag("label", name, None, x, y, 0, n);
+    let labels = [at_point("XXX", 50.8, 43.18, 0x210), at_point("XXX", 88.9, 46.99, 0x211), at_point("YYY", 76.2, 38.1, 0x212), at_point("AAA", 165.1, 43.18, 0x213), at_point("BBB", 165.1, 38.1, 0x214), at_point("AAA", 177.8, 46.99, 0x215), at_point("BBB", 190.5, 46.99, 0x216), at_point("KEEP", 228.6, 46.99, 0x217), at_point("CROSS", 304.8, 46.99, 0x218)];
+    let vcc = |x: f64, y: f64, n: u32| tag("global_label", "VCC", Some("input"), x, y, 0, n);
+    let supply = [vcc(254.0, 43.18, 0x220), vcc(266.7, 46.99, 0x221), placed("+3V3", 0x222, "#PWR01", 254.0, 38.1, &path, &[(1, 0x223)]), placed("U", 0x224, "U1", 279.4, 50.8, &path, &[(1, 0x225), (2, 0x226)])];
+    let group = format!("(group \"\" (uuid \"{}\") (members \"{}\"))", id(0x230), id(0x103));
+    let loose = [resistors.join(" "), wires.join(" "), labels.join(" "), supply.join(" "), group].join(" ");
+    let mut engine = open_sheet(&crate::test_ref::scratch("sch-leftovers-mid-wire").join("t.kicad_sch"), ROOT, &LIBS.replace("{FONT}", FONT), &loose);
+    let removed: Vec<String> = [0x230, 0x10f, 0x11b, 0x11e, 0x127, 0x130, 0x136].map(id).to_vec();
+    engine.apply_batch(&[Call { command: "item.delete".to_string(), args: json!({ "ids": removed, "tidy_wires": true }) }]).unwrap();
+    let after = netlist(&engine);
+    let net_of = |reference: &str| after.split("(net\n").find(|net| net.contains(&format!("(ref \"{reference}\")\n\t\t\t\t(pin \"1\")"))).unwrap_or_else(|| panic!("{reference}.1 is in the netlist:\n{after}"));
+    let alone = |reference: &str| net_of(reference).contains("(name \"unconnected-(");
+    assert!(net_of("R2").contains("(name \"/XXX\")") && net_of("R3").contains("(name \"/YYY\")"), "a wire that only touches another wire does not join its net:\n{after}");
+    assert!(alone("R7") && alone("R8"), "a pin in the middle of a wire stays unconnected:\n{after}");
+    assert!(net_of("R11").contains("(name \"/AAA\")") && net_of("R11") == net_of("R12"), "a stub that ties two used names stays:\n{after}");
+    assert!(net_of("R14").contains("(name \"/KEEP\")") && alone("R15"), "a label on a pin in the middle of a wire does not join the wire:\n{after}");
+    assert!(net_of("R17").contains("(ref \"U1\")"), "a stub that ties a label to a hidden power pin's net stays:\n{after}");
+    assert!(net_of("R19").contains("(name \"/CROSS\")") && net_of("R19") == net_of("R20"), "a label on a pin where two wires cross joins them:\n{after}");
+    let sheet = engine.design().render(engine.design().documents()[0]);
+    assert_eq!(sheet.matches("(wire").count(), 6, "the other net's wire, R8's stub, the two ties and the crossing are left:\n{sheet}");
+    assert!(!sheet.contains("(xy 165.1 46.99)"), "the end at the removed pin is cut off the tie:\n{sheet}");
     let middle = placed("R", 0xc, "R3", 63.5, 50.8, &path, &[(1, 0xd), (2, 0xe)]);
     let mut engine = open_sheet(&crate::test_ref::scratch("sch-pin-mid-wire").join("t.kicad_sch"), ROOT, &LIBS.replace("{FONT}", FONT), &format!("{items} {middle}"));
     let before = netlist(&engine);
     let refused = engine.apply_batch(&[connect(json!({ "R3.1": "NEW" }))]).unwrap_err().to_string();
     assert!(refused.contains("R3.1 lies in the middle of a wire"), "{refused}");
     assert_eq!(netlist(&engine), before, "a refused mid-wire move must leave both ends connected");
+    let dir = project("library-open").design().dir.clone();
+    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
+    engine.apply_batch(&[Call { command: "footprint.edit".to_string(), args: json!({ "footprint": "Test:R" }) }]).unwrap();
+    let library = engine.design().footprint(engine.design().document("Test:R").unwrap()).uuid.to_string();
+    let block = engine.design().dir.join("blk.kicad_blocks").join("B1.kicad_block");
+    std::fs::create_dir_all(&block).unwrap();
+    std::fs::write(block.join("B1.kicad_sch"), "").unwrap();
+    let table = "(design_block_lib_table (version 7) (lib (name \"blk\") (type \"KiCad\") (uri \"${KIPRJMOD}/blk.kicad_blocks\") (options \"\") (descr \"\")))";
+    std::fs::write(engine.design().dir.join("design-block-lib-table"), table).unwrap();
+    for (command, args, said) in [
+        ("item.delete", json!({ "ids": [library] }), "footprint.delete removes"),
+        ("item.rotate", json!({ "ids": [library] }), "is not a schematic item"),
+        ("design_block.place", json!({ "block": "blk:B1", "document": "Test:R" }), "goes on a schematic or the board"),
+    ] {
+        let refused = engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap_err().to_string();
+        assert!(refused.contains(said), "{command}: {refused}");
+    }
+    let sheet = engine.design().dir.join("d.kicad_wks");
+    std::fs::write(&sheet, "(kicad_wks (version 20231118) (generator \"pl_editor\"))").unwrap();
+    let paste = Call { command: "clipboard.paste".to_string(), args: json!({ "document": "d.kicad_wks", "text": "x" }) };
+    let refused = Engine::open(&sheet).unwrap().apply_batch(&[paste]).unwrap_err().to_string();
+    assert!(refused.contains("ds_item.add changes a drawing sheet"), "{refused}");
 }
 
 #[test]

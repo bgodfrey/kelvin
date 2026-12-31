@@ -471,6 +471,7 @@ impl Agent {
                 let server_env: Vec<_> = server_env.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
                 acp = Some(super::acp::Opening {
                     cwd: work,
+                    images: Vec::new(),
                     session: session.map(str::to_owned),
                     servers: json!([{ "name": "kelvin", "command": kelvin, "args": server, "env": server_env }]),
                     choice: ask.choice.clone(),
@@ -478,7 +479,7 @@ impl Agent {
                 self.args.clone()
             }
         };
-        let keep = if member { Some(super::run::STEERED_FOR) } else { (token.is_some() && !ask.search).then_some(super::run::WARM_FOR) };
+        let keep = if member { Some(super::run::STEERED_FOR) } else { token.is_some().then_some(super::run::WARM_FOR) };
         Launch { program, args, env, stdin, files, keep: keep.filter(|_| self.like == Like::Claude), acp }
     }
 }

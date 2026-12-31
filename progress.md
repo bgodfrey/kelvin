@@ -1,5 +1,37 @@
 # Progress
 
+## 31 December, desktop file opens
+
+The desktop file handler now leaves Chief before opening a supported file. The two-project regression failed with Chief still visible, then passed alongside the tour and draft checks. The workspace check passed for all targets and all 11 source checks passed.
+
+On the Mac mini, all seven Launch Services opens showed the editor in an ad hoc test bundle. `plain-launch.png` showed Chief. The staged-from-chief, staged-kicad_pro, staged-kicad_pcb, staged-kicad_sch and staged-warm-kicad_pro captures showed the requested document. The board snapshots at 960 × 640 and 1440 × 900 in light and dark earned A. The cold staged-kelvin-assembly capture earned C because it showed “Choose a board project” at five seconds. The staged-warm-kelvin-assembly and staged-assembly-recheck captures showed both boards without input. Windows and Linux desktop launches remain untested.
+
+## 31 December, contributor PRs
+
+Merged #317, #318 and #323. Cold opens in the Mac test bundle went from 0/3 to 3/3. Warm opens passed 3/3. The packaged Mac editor at 4805cb1dec accepted all six file opens for #296, but Chief covered the document. The [silkscreen replay](docs/progress/050-silk.md) passed both JLCPCB checks. On #316 at 18d834fe76, Linux ran 3,130 tests with 0 failures and 143 ignored. The words and agent-text checks failed. The 51 save and recovery model cases matched expectations. The existing crew test reproduced empty image payloads for a shared message and a forwarded answer, then passed with the fix. Words found zero problems. Agent text passed at 11,595 bytes for the tool list and 1,060 for instructions.
+
+Chat users can review a pasted image beside a link and reopen it without leaving the board. Linux headless renders chat316-normal.png, chat316-dark.png, chat316-small.png and chat316-smalldark.png show the thumbnail, URL and composer at 1440 × 900 and 960 × 640. The viewer controls and image fit in chat316-viewer.png. Grade A for these states. The fixture used the editor reference as a pasted image. Native clipboard and browser launch remain unchecked.
+
+#319 is in the integration branch. The Linux editor wrote after-close316.png with its terminal closed. The theme, words and file-size checks found zero problems. All 12 source checks passed at 0c5ced8ac8. After integrating #323 the new Chief stderr replay passed against the real Linux runner, and test-bar, swallow and file-size found zero problems. #315 stays separate while the routing benchmark runs.
+
+At bd86fc6c57, Linux ran 25 test programs in 142 seconds. All 3,131 tests passed with 143 more ignored. All 12 source checks and the offline network check passed. The tool list was 11,496 bytes and the instructions were 1,210 bytes. The Windows regression recovered both images after a rejected send and reopened the draft using archive IDs. Closing Kelvin while an image is still being prepared remains untested.
+
+[Download consent](docs/progress/050-web.md) now applies on the next send. Windows passed 14 sidebar tests with 3 ignored. I checked agent-chat-narrow-dark.png and desk-one-light.png at 1280 × 800. Each shows one Allow downloads button and the search disclosure without clipping. Grade A for those states. The Windows probe used keyboard and pointer input with a stand-in provider. Live downloads remain untested.
+
+## Edit handles, 31 December
+
+[For #297](docs/progress/050-handles.md), all point editors keep the newest move for the next frame. Board drawing shapes now commit on release. The Windows line drag saved identical bytes and cut peak backlog from 6.55 s to 24 ms.
+
+The Linux integration run passed all four focused drag tests, including Undo and stale release. The theme and test-bar checks reported zero problems. In the 1440 × 900 headless point-editor-angles fixture, holeBefore.png shows a double fill and holeAfter.png shows the pad and tracks through the cutout. Grade B for faint diagonal seams in the translucent preview. Native pointer input and dark mode remain untested for this fixture.
+
+## EasyEDA Pro libraries, 31 December
+
+For #283. The Windows CLI previously rejected R0402. Both CLI conversion and the library manager now match all 290 pad numbers, centers and sizes in R0402, C0402 and the LS2K0300 BGA, plus 286 pin names, numbers and units in the five-unit LS2K0300 symbol. Inspected res.png, cap.png and bga.png. Four engine tests passed. Comments, file-size, dup-fn, dead-pub, test-bar and swallow found zero problems. The reporter’s archive and interactive UI remain untested.
+
+PR #324 follow-up. The library manager test found two pads instead of one before the fix. It now checks the surviving pad’s number, center and size after document replacement and deletion. KiCad 83bc97c5 replaces documents by type and UUID and names them from the index. Only the selected footprint translates its geometry. All four engine tests and six source checks passed again. The four CLI exports still match 290 pads and 286 pins. All five symbol labels now measure 2.4638 mm.
+
+On 96a473719c, Linux passed the library manager regression and the editor binary’s Undo recovery test, one case each. The workspace check covered all targets and all 11 source checks passed. The importer still unpacks the archive for each footprint. GitHub checks and review on the combined #316 head remain pending.
+
 ## Editor workflow 0.3.3, 30 December
 
 [Approved scope and verification](docs/progress/feel033.md) · Work continues on ux/editor-feel-033 from b670284999. Windows and Linux evidence covers selection, editing, navigation, View only, library repair, grid alignment, [Undo and draft recovery](docs/progress/feel033-undo.md), [wiring and copper](docs/progress/feel033-wiring.md), [routing through two vias](docs/progress/feel033-routing.md) and [part placement](docs/progress/feel033-place.md). [Board rotation](docs/progress/feel033-rotation.md) passed the first geometry and GPU comparisons. [Workspace recovery](docs/progress/feel033-workspace.md) now covers three process starts, split views, missing sheets and invalid cameras. The latest passes cover [measurement entry](docs/progress/feel033.md#measurement-entry), project controls and [first launch](docs/progress/feel033-start.md). [Proposal review](docs/progress/feel033-review.md) keeps Accept out of the path of a second click and guards key repeat. [Setup fields](docs/progress/feel033-settings.md) now keep invalid edits out of saved files. [Plugin setup](docs/progress/feel033-plugins.md) passed installation, consent and removal for 20 pinned packages on Linux. Runtime setup, plugin actions and the integrated replay are in progress.

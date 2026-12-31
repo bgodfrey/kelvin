@@ -25,3 +25,4 @@ brk-removeany    | Initial="none" Protocol="fixed" Mandatory=TRUE Break="removea
 brk-removeany-stale | Initial="stale" Protocol="fixed" Mandatory=TRUE Break="removeany"
 brk-removeunlocked | Initial="none" Protocol="fixed" Mandatory=TRUE Break="removeunlocked"
 brk-removeunlocked-stale | Initial="stale" Protocol="fixed" Mandatory=TRUE Break="removeunlocked"
+brk-relblind     | Initial="live" Protocol="fixed" CanRelease=TRUE Break="relblind"

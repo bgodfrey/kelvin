@@ -48,7 +48,8 @@ pub(super) fn delete_schematic_items(commit: &mut Commit, ids: &[Kiid]) -> Resul
 fn deletable(design: &Design, id: Kiid) -> Result<Option<(DocId, Deletable)>, CommandError> {
     match design.find_one(id) {
         Ok((DocId::Board, _)) | Err(CommandError::UnknownItem(_)) => Ok(None),
-        Ok((doc, _)) => Ok(Some((doc, Deletable::Item(id)))),
+        Ok((doc @ DocId::Screen(_), _)) => Ok(Some((doc, Deletable::Item(id)))),
+        Ok((DocId::Footprint(_) | DocId::DrawingSheet | DocId::SymbolLib(_), _)) => Err(CommandError::argument("ids", format!("{id} is a library document, not an item in one; footprint.delete removes a footprint from its library"))),
         Err(CommandError::InsideItem { parent, .. }) => {
             let Ok((doc @ DocId::Screen(_), _)) = design.find_one(parent) else { return Ok(None) };
             Ok(match design.sch_item(doc, parent) {

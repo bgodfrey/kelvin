@@ -14,6 +14,7 @@ pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, [window_w, window_h]
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
         .children(background_jobs::overlay(s))
+        .children(agentbar::gallery::viewer(s, [window_w, window_h]))
         .children(s.setup.as_ref().filter(|_| !s.confirm.is_open()).map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))

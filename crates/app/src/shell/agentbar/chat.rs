@@ -1,8 +1,8 @@
 use rune::{El, ScrollSpec, Shadow, col, el, icon, row, spacer, text};
-use rune_kit::{Markdown, MarkdownStyle, glyphs};
+use rune_kit::{MarkdownStyle, glyphs};
 
 use super::super::agent::presence_dot;
-use super::super::chrome::{Cut, Weight, button_caps, disabled_with, disclosure, icon_button, lifted};
+use super::super::chrome::{Cut, Weight, button_caps, chat_markdown, chat_prompt, disabled_with, disclosure, icon_button, lifted};
 use super::super::keymap::Action;
 use super::super::{State, dock, frame::BAR_H, icons};
 use super::store::{Outcome, Turn};
@@ -161,23 +161,27 @@ fn entry(s: &State, index: usize, named: bool, style: &MarkdownStyle) -> El {
     let turn = &turns[index];
     let bubbles = tasks::contacts(s);
     let asked = row().pl(BUBBLE_INSET).justify_end().child(
-        row().min_w(0.0).shrink().px(if bubbles { step::S4 } else { step::S3 }).py(if bubbles { step::S2H } else { step::S2 }).radius(if bubbles { radius::PLATE } else { radius::PANEL }).fill(if bubbles { c.primary_fill } else { c.well })
-            .child(text(&turn.prompt).font(if tasks::shown(s) { ty::MESSAGE } else { ty::BODY }).color(if bubbles { c.primary_ink } else { c.ink }).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
+        col().min_w(0.0).shrink().gap(step::S1H).px(if bubbles { step::S4 } else { step::S3 }).py(if bubbles { step::S2H } else { step::S2 }).radius(if bubbles { radius::PLATE } else { radius::PANEL }).fill(if bubbles { c.primary_fill } else { c.well })
+            .children(super::gallery::strip(s, index, turn))
+            .children((!turn.prompt.is_empty() || turn.attachments.is_empty()).then(|| chat_prompt(&turn.shown(), if tasks::shown(s) { ty::MESSAGE } else { ty::BODY }, if bubbles { c.primary_ink } else { c.ink }, if bubbles { c.primary_ink } else { s.theme.kit.c.text_accent }))),
     );
     let name = named.then(|| row().gap(step::S1H).items_center()
         .child(view::mark_icon(c, super::review::like_named(&turn.agent), 14.0))
         .child(Cut::Tail.text(&turn.agent).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1)));
-    let reply = (!turn.reply.is_empty()).then(|| Markdown::new(&turn.reply).selectable(true).tasks_read_only().scroll_wide(true)
-        .render(style).key(format!("chat-reply-{index}")).min_w(0.0));
+    let reply = (!turn.reply.is_empty()).then(|| chat_markdown(format!("chat-reply-{index}"), &turn.reply, style));
     let reply = reply.map(|body| if bubbles {
         row().pr(BUBBLE_INSET).child(col().min_w(0.0).shrink().radius(radius::PLATE).fill(c.ground).px(step::S4).py(step::S2H).child(body))
     } else { body });
+    let downloads = if index + 1 == turns.len() && super::editor_chat(s) && turn.outcome == Outcome::Answered {
+        s.engine.as_ref().and_then(|engine| super::super::checks::datasheets::chat_downloads(s, &engine.design().dir, &turn.reply, |s, error| s.agent_bar.problem = Some(error)))
+    } else { None };
     col().key(format!("chat-turn-{index}")).gap(step::S3).min_w(0.0)
         .child(asked)
         .child(col().gap(step::S2).min_w(0.0)
             .children(name)
             .children(steps(s, index, turn))
             .children(reply)
+            .children(downloads)
             .children(super::points::view(s, index, turn))
             .children(ended(s, turn, index + 1 == turns.len()))
             .children(super::save::view(s, index, turn).map(|save| row().ml(-step::S2).child(save.min_w(0.0)))))
@@ -316,7 +320,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
         _ => composer(s, line == Line::Working),
     };
     let menu = place::popover(s, line, inner, room).map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
-    col().key("agent-chat").pin(None, Some(BAR_H), Some(0.0), Some(0.0)).w(width).fill(c.panel)
+    let panel = col().key("agent-chat").pin(None, Some(BAR_H), Some(0.0), Some(0.0)).w(width).fill(c.panel)
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule).clip_rounded(0.0)
         .child(header(s))
         .child(thread(s, line))
@@ -332,7 +336,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
                     tx.instant();
                     view::escape(s, tx)
                 }
-                rune::Key::Text(typed) if composes && !ev.mods.alt => {
+                rune::Key::Text(typed) if composes && !ev.mods.alt && (typed != " " || tx.focused().is_none()) => {
                     tx.instant();
                     s.agent_bar.edit.paste(typed);
                     s.agent_bar.edit.focused = true;
@@ -340,5 +344,6 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
                 }
                 _ => false,
             }
-        })
+        });
+    if matches!(line, Line::Ask | Line::Working) { super::images::target(s, panel) } else { panel }
 }

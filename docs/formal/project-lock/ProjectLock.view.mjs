@@ -33,8 +33,11 @@ export const step = (action, from, to) => {
     case "Probe2":
     case "Probe3":
       return "a process asks whether a live process holds the lock";
-    case "RelRemove":
     case "RelDrop":
+    case "RelOpen":
+    case "RelLock":
+    case "RelRemove":
+    case "RelEnd":
       return "a process gives the lock back";
     case "Crash":
       return "a process dies";

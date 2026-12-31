@@ -842,6 +842,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
             tool = None;
         }
     }
+    if from_mesh && power::fill_necks(plan, base_board, inputs, &mut log, &rules, &mut fills, job)? { tool = None; }
     let verified = job.stop();
     if plan.full_check && verified == Stop::Run {
         let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());

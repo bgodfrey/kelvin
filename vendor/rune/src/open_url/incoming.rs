@@ -243,6 +243,8 @@ impl Glue for Native {
 /// Before the event loop starts (see the module docs).
 pub(crate) fn prepare() {
     INBOX.prepare(&Native);
+    #[cfg(target_os = "macos")]
+    mac::observe_launch();
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     INBOX.launched(super::instance::launch_links());
 }
@@ -345,6 +347,15 @@ mod mac {
             })
         }));
         if caught.is_err() { eprintln!("rune: open-documents handler panicked"); }
+    }
+
+    pub(super) fn observe_launch() {
+        let block = block2::RcBlock::new(|_: *mut AnyObject| install_documents());
+        unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let _: *mut AnyObject = msg_send![center, addObserverForName: objc2_app_kit::NSApplicationWillFinishLaunchingNotification,
+                object: std::ptr::null::<AnyObject>(), queue: std::ptr::null::<AnyObject>(), usingBlock: &*block];
+        }
     }
 
     /// Makes Rune's object the handler of open-documents Apple events, which replaces AppKit's

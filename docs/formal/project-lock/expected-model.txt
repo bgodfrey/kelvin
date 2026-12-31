@@ -128,3 +128,8 @@ brk-removeunlocked-stale:HoldsOsLock holds
 brk-removeunlocked-stale:HoldIsVisible holds
 brk-removeunlocked-stale:RefusedHoldsNothing holds
 brk-removeunlocked-stale:SomeoneWins violated
+brk-relblind:MutualExclusion holds
+brk-relblind:HoldsOsLock holds
+brk-relblind:HoldIsVisible violated
+brk-relblind:RefusedHoldsNothing holds
+brk-relblind:SomeoneWins holds

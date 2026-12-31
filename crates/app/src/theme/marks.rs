@@ -1,5 +1,9 @@
 use rune::{Color, oklch};
 
+pub fn preview_halo(ground: Color) -> Color {
+    ground.alpha(0.7)
+}
+
 pub fn agent_mark(index: usize) -> Color {
     match index % 6 {
         0 => oklch(0.62, 0.21, 27.0),

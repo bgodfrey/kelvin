@@ -50,6 +50,7 @@ use couples::Couple;
 use hunt::Hunt;
 use judge::{Baseline, Cut, Judge, Lost, Scar, Verdict};
 use lay::Laid;
+pub(super) use lay::laid_narrower;
 use negotiate::Mesh;
 use nets::Net;
 use warm::Warm;

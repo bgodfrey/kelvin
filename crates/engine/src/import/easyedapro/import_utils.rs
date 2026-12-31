@@ -35,7 +35,7 @@ pub fn zip_entries(file_name: &Path) -> Result<Vec<ZipEntry>, IoError> {
     zip::read_entries(&bytes).map_err(|_| IoError::new(format!("Cannot read ZIP archive '{shown}'")))
 }
 
-fn parse_json(bytes: &[u8]) -> Result<Value, IoError> {
+pub(super) fn parse_json(bytes: &[u8]) -> Result<Value, IoError> {
     serde_json::from_slice(strip_bom(bytes)).map_err(|error| IoError::new(error.to_string()))
 }
 

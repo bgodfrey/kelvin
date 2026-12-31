@@ -198,7 +198,7 @@ fn begin(s: &mut State) -> Result<(), String> {
     let id = chat.id;
     let request = BUILD.to_owned();
     chat.task = Some(Record { run, request: request.clone(), bot: Bot::Projects, job: Job::Brief, stage: Stage::InProgress });
-    chat.turns.push(Turn { agent: action.agent.name.clone(), prompt: request, steps: vec!["Preparing the pin plan".into()],
+    chat.turns.push(Turn { image_count: 0, attachments: Vec::new(), agent: action.agent.name.clone(), prompt: request, steps: vec!["Preparing the pin plan".into()],
         reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points: Vec::new() });
     bar.save();
     if bar.file().is_none_or(|file| bar.journal.unsaved.contains_key(&file)) {

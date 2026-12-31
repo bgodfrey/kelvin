@@ -202,10 +202,9 @@ fn effort_for(s: &State, account: &str, id: &str, wanted: &str) -> String {
         .cloned().unwrap_or_default()
 }
 
-fn close(s: &mut State, tx: &mut Tx) {
+fn close(s: &mut State) {
     s.bots.picking = None;
     forget(s);
-    tx.blur();
 }
 
 fn activate(s: &mut State, tx: &mut Tx, item: &Item) {
@@ -214,7 +213,7 @@ fn activate(s: &mut State, tx: &mut Tx, item: &Item) {
     match item {
         Item::Same => {
             write(s, &picking, Vec::new());
-            if picking != Picking::Helpers { close(s, tx); }
+            if picking != Picking::Helpers { close(s); }
         }
         Item::Model(account, id) => {
             let at = models.iter().position(|model| model.account == *account && model.model == *id);
@@ -223,12 +222,12 @@ fn activate(s: &mut State, tx: &mut Tx, item: &Item) {
             match (&picking, at) {
                 (Picking::Helpers, Some(at)) => { models.remove(at); write(s, &picking, models); }
                 (Picking::Helpers, None) => { models.push(model); write(s, &picking, models); }
-                (_, Some(_)) => close(s, tx),
+                (_, Some(_)) => close(s),
                 (_, None) => write(s, &picking, vec![model]),
             }
         }
         Item::SignIn(_) | Item::Add => {
-            close(s, tx);
+            close(s);
             act::go(s, Here::Accounts);
         }
         Item::Helpers => {
@@ -281,7 +280,7 @@ fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let Some(Item::Model(account, id)) = items.get(at) else { return false };
             if !step_effort(s, account, id, if ev.key == Key::Left { -1 } else { 1 }) { return false; }
         }
-        Key::Escape => close(s, tx),
+        Key::Escape => close(s),
         _ => return false,
     }
     tx.instant();
@@ -426,7 +425,7 @@ pub(super) fn menu(s: &State, width: f32, room: f32) -> Option<El> {
     let none = lines.is_empty().then(|| text("No model by that name").font(ty::LABEL).color(c.ink_muted).padding(step::S2));
     let head = if back.is_some() { space::HEADER_H + ROW + step::S1 } else { space::HEADER_H };
     Some(surface(c).key("bots-model-menu").w(width.min(WIDTH)).min_w(0.0).fill(c.raised).border(1.0, c.edge).radius(radius::PANEL)
-        .role("dialog").label("Choose a model")
+        .modal(true, close).role("dialog").label("Choose a model")
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| ev.key != Key::Enter && key(s, ev, tx))
         .children(back)
         .child(search)

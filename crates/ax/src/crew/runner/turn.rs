@@ -138,9 +138,12 @@ impl Engine {
             if live.steers && live.done.is_none() {
                 let new: Vec<&Message> = journal.crew().unread(name, member.seen).filter(|message| message.from == Party::Person).collect();
                 if let Some(upto) = new.last().map(|message| message.number) {
-                    let words: Vec<&str> = new.iter().map(|message| message.text.as_str()).collect();
+                    let words: Vec<&str> = new.iter().map(|message| message.text.as_str()).filter(|text| !text.is_empty()).collect();
+                    let prompt = if words.is_empty() { String::new() } else { format!("The person says: {}", words.join("\n")) };
                     let results = member.results_seen;
-                    if live.process.steer(&format!("The person says: {}", words.join("\n"))).is_ok() {
+                    if let Ok(images) = super::launch::attachments(&self.work, new.iter().copied())
+                        && live.process.steer(&prompt, &images).is_ok()
+                    {
                         live.steered = true;
                         changed |= record(journal, |_| Ok(vec![Event::Shown { name: name.to_owned(), upto, results, over: false }]));
                     }
@@ -263,7 +266,7 @@ impl Engine {
                 }
             }
             if let Some(back) = back {
-                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }));
+                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None }));
             }
             events.push(Event::Ended { name: name.clone(), phase, text, points });
             Ok(events)

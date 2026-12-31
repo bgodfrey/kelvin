@@ -268,10 +268,13 @@ fn footprint_title(data: &Value) -> Result<String, IoError> {
 }
 
 pub fn can_read_library(path: &Path) -> bool {
-    path.extension().is_some_and(|extension| ["elibz", "epro", "zip"].iter().any(|known| extension.eq_ignore_ascii_case(known)))
+    super::v3::is_library(path) || path.extension().is_some_and(|extension| ["elibz", "epro", "zip"].iter().any(|known| extension.eq_ignore_ascii_case(known)))
 }
 
 pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
+    if super::v3::is_library(library_path) {
+        return Ok(super::v3::library(library_path, "FOOTPRINT")?.into_keys().collect());
+    }
     let mut names = Vec::new();
     if has_extension(library_path, &["efoo"]) {
         let bytes = std::fs::read(library_path).unwrap_or_default();
@@ -305,6 +308,11 @@ pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Optio
         auto_position_fields(&Board::default(), &mut footprint);
         footprint
     };
+    if super::v3::is_library(library_path) {
+        let mut docs = super::v3::library(library_path, "FOOTPRINT")?;
+        return docs.remove(footprint_name)
+            .map(|doc| parse_footprint(&Value::Null, "", &doc.footprint_lines()?).map(finish)).transpose();
+    }
     let mut ignored = Vec::new();
     if has_extension(library_path, &["efoo"]) {
         let bytes = std::fs::read(library_path).unwrap_or_default();

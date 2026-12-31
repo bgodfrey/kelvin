@@ -19,6 +19,10 @@ pub enum Outcome {
 pub struct Turn {
     pub agent: String,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) image_count: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::shell) attachments: Vec<String>,
     pub steps: Vec<String>,
     pub reply: String,
     pub outcome: Outcome,
@@ -26,6 +30,17 @@ pub struct Turn {
     pub scripts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) points: Vec<super::points::Point>,
+}
+
+fn is_zero(value: &usize) -> bool { *value == 0 }
+
+impl Turn {
+    pub(super) fn shown(&self) -> String {
+        if self.image_count == 0 || !self.attachments.is_empty() { return self.prompt.clone(); }
+        let count = self.image_count;
+        let label = if count == 1 { "1 image".to_owned() } else { format!("{count} images") };
+        if self.prompt.is_empty() { label } else { format!("{}\n[{label}]", self.prompt) }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -36,6 +51,8 @@ pub struct Conversation {
     pub(in crate::shell) bot: super::tasks::Bot,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::shell) draft_images: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) task: Option<super::jobs::Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

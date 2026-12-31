@@ -133,12 +133,43 @@ fn a_point_drag_never_undoes_an_edit_that_it_did_not_make() {
     let zoom = s.canvases[super::super::BOARD].destination().1;
     s.canvases[super::super::BOARD].jump_to(([70_000_000.0, 60_000_000.0], zoom));
     let end = super::screen(&s, V2::new(80_000_000, 60_000_000));
+    let before = depth(&s);
+    assert!(super::point_edit::begin(&mut s, end));
+    assert!(super::point_edit::moved(&mut s, [end[0] + 40.0, end[1] + 30.0], Mods::default()));
+    s.run(Action::Undo);
+    assert_eq!(depth(&s), before, "Undo cancels the preview and keeps the line");
+    assert!(s.tools.active.is_none());
+
     assert!(super::point_edit::begin(&mut s, end), "the end of the line is a handle");
     assert!(super::point_edit::moved(&mut s, [end[0] + 40.0, end[1] + 30.0], Mods::default()));
     let moved_to = nudge(&mut s, "P1");
     assert!(super::point_edit::moved(&mut s, [end[0] + 80.0, end[1] + 60.0], Mods::default()));
     super::point_edit::cancel(&mut s);
     assert_eq!(named(&s, "P1").pos, moved_to, "Esc takes back the drag and nothing else");
+
+    s.set_selection(HashSet::from([line]));
+    assert!(super::point_edit::begin(&mut s, end));
+    let up = rune::Drag::at_point(rune::Phase::Up, end[0] + 40.0, end[1] + 30.0, 1200.0, 800.0, 1);
+    assert!(super::point_edit::moved(&mut s, [up.x, up.y], Mods::default()));
+    nudge(&mut s, "P1");
+    let revised = depth(&s);
+    super::primary(&mut s, &up, &mut rune::Tx::default());
+    let kept = usize::from(kelvin_engine::backplane::compatible());
+    assert_eq!(depth(&s), revised + kept, "release drops a preview from an older revision, and beside agents only when the held item changed");
+
+    let line: Kiid = {
+        s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "F.SilkS", "start": [60_000_000, 50_000_000], "end": [80_000_000, 50_000_000] }) }).unwrap();
+        s.last_added[0]
+    };
+    s.set_selection(HashSet::from([line]));
+    let end = super::screen(&s, V2::new(80_000_000, 50_000_000));
+    assert!(super::point_edit::begin(&mut s, end));
+    let up = rune::Drag::at_point(rune::Phase::Up, end[0] + 40.0, end[1] + 30.0, 1200.0, 800.0, 1);
+    assert!(super::point_edit::moved(&mut s, [up.x, up.y], Mods::default()));
+    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "item.move".into(), args: json!({ "ids": [line.to_string()], "dx": 1_000_000, "dy": 0 }) }]).unwrap();
+    let revised = depth(&s);
+    super::primary(&mut s, &up, &mut rune::Tx::default());
+    assert_eq!(depth(&s), revised, "a change of the held item drops the drag");
 }
 
 #[test]

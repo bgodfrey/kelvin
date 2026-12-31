@@ -55,7 +55,7 @@ fn step(crew: &Crew, dice: &mut Dice) -> Vec<Event> {
     let choice = if working.is_empty() && !matches!(choice, 4 | 9) { 0 } else { choice };
     let message = |from: Party, to: Party, ask: bool, answers: Option<u64>| {
         let number = crew.messages().len() as u64 + 1;
-        Event::Said(Message { number, from, to, text: format!("t{number}"), ask, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None })
+        Event::Said(Message { number, from, to, text: format!("t{number}"), ask, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None })
     };
     match choice {
         0 => dice.pick(&names(crew, |member| wakeable(crew, &member.seat.name))).into_iter()
@@ -149,6 +149,55 @@ fn holds(crew: &Crew) -> Result<(), String> {
     Ok(())
 }
 
+fn image_message(crew: &mut Crew) -> Event {
+    use kelvin_engine::kiid::Kiid;
+    use super::runner::launch::attachments;
+
+    let root = std::env::temp_dir().join(format!("kelvin-crew-image-{}", Kiid::random()));
+    let work = root.join("work");
+    let folder = root.join("conversations/images");
+    std::fs::create_dir_all(&folder).unwrap();
+    let bytes = b"image payload";
+    let id = kelvin_engine::project::backup::sha256_hex(bytes);
+    let path = folder.join(format!("{id}.png"));
+    std::fs::write(&path, bytes).unwrap();
+    let mut message = Message {
+        number: 1, from: Party::Person, to: Party::Bot("lead".into()), text: String::new(),
+        ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(),
+        images: vec![id], on_behalf: None, passed: None,
+    };
+    let encoded = serde_json::to_value(&message).unwrap();
+    let mut old = encoded.clone();
+    old.as_object_mut().unwrap().remove("images");
+    let blank: Message = serde_json::from_value(old).unwrap();
+    assert!(blank.images.is_empty());
+
+    assert!(matches!(crew.apply(2, Event::Said(blank)), Err(super::Fault::Empty)));
+    let saved: Message = serde_json::from_value(encoded).unwrap();
+    assert!(saved.text.is_empty());
+    assert_eq!(attachments(&work, std::iter::once(&saved)).unwrap(), vec![bytes.to_vec()]);
+    let mut team = crew.clone();
+    team.apply(1, Event::Said(saved.clone())).unwrap();
+    let mut helper = seat("helper");
+    helper.give = vec!["m1".into(), "m1".into()];
+    team.apply(2, Event::Started { by: "lead".into(), seat: helper }).unwrap();
+    let bot = super::prompt::About { name: "helper", instructions: "", memory: "", talk: Default::default(), design: "" };
+    let (_, given) = super::prompt::launch(&team, team.member("helper").unwrap(), &bot);
+    let shared = attachments(&work, given.into_iter()).unwrap();
+    let ask = Message { number: 2, from: Party::Bot("helper".into()), text: "Which board?".into(), ask: true, images: Vec::new(), ..saved.clone() };
+    team.apply(3, Event::Said(ask.clone())).unwrap();
+    team.apply(4, Event::Said(Message { number: 3, from: ask.to.clone(), to: Party::Person, passed: Some(2), ..ask })).unwrap();
+    team.apply(5, Event::Said(Message { number: 4, answers: Some(3), ..saved.clone() })).unwrap();
+    let forwarded = attachments(&work, team.unread("helper", 0)).unwrap();
+    assert_eq!((shared, forwarded), (vec![bytes.to_vec()], vec![bytes.to_vec()]));
+    message.from = Party::Bot("helper".into());
+    assert!(attachments(&work, std::iter::once(&message)).unwrap().is_empty());
+    std::fs::write(&path, b"replaced").unwrap();
+    assert!(attachments(&work, std::iter::once(&saved)).is_err());
+    kelvin_engine::fs_retry::remove_dir_all(&root).unwrap();
+    Event::Said(saved)
+}
+
 #[test]
 fn any_order_of_crew_events_keeps_the_rules_of_the_model_and_replays_to_the_same_crew() {
     for run in 0..RUNS {
@@ -156,6 +205,11 @@ fn any_order_of_crew_events_keeps_the_rules_of_the_model_and_replays_to_the_same
         let mut crew = Crew::default();
         let mut log = vec![Event::Opened { seat: seat("lead") }];
         crew.apply(0, log[0].clone()).expect("opens");
+        if run == 0 {
+            let event = image_message(&mut crew);
+            crew.apply(0, event.clone()).expect("an image without text is a message");
+            log.push(event);
+        }
         for at in 0..STEPS {
             for event in step(&crew, &mut dice) {
                 let before = crew.clone();

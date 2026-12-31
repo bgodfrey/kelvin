@@ -255,7 +255,7 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
     let request = Request { agent, choice, job, level, home, source, prompt };
     chat.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
-    chat.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points });
+    chat.turns.push(Turn { image_count: 0, attachments: Vec::new(), agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points });
     if let Some(chat) = automatic {
         bar.history.saved.push(chat);
     }

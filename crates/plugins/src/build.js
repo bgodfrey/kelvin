@@ -325,7 +325,6 @@
   const STRAY_MM = 3;
   const STITCH_MM = 6;
   const POUR_GAP_MM = 0.25;
-  const REF_MM = 0.8;
   const FRONT_VIA_MM = 25;
   const TWINS = [[/P$/, "N"], [/P$/, "M"], [/\+$/, "-"], [/H$/, "L"]];
   const RAIL_MM = 0.25;
@@ -1727,7 +1726,7 @@
       return report;
     };
 
-    const placeLabels = () => {
+    const placeLabels = (style) => {
       const held = new Set(k.find({ kind: "text", fields: ["text", "layer"], limit: 1000000 }).filter((row) => /^F\.Silk/.test(row.layer)).map((row) => row.text));
       const names = [...k.find({ kind: "field", fields: ["on", "shown", "layer", "text", "size", "angle", "x", "y"], limit: 1000000 })]
         .filter((row) => row.on === "board" && row.shown && /^F\.Silk/.test(row.layer))
@@ -1745,7 +1744,8 @@
         if (!pads.length) left.push({ text, why: `no pad ${near} on the board` });
         else {
           const group = number ? ref : `${ref}.`;
-          groups.set(group, [...(groups.get(group) ?? []), { text, near, size, x: number ? pads[0].x / 1e6 : middle("x"), y: number ? pads[0].y / 1e6 : middle("y"), w: text.length * size * 0.95, h: size * 1.2 }]);
+          const width = Math.max(style.width, k.mm(size)), height = Math.max(style.height, k.mm(size));
+          groups.set(group, [...(groups.get(group) ?? []), { text, near, width, height, x: number ? pads[0].x / 1e6 : middle("x"), y: number ? pads[0].y / 1e6 : middle("y"), w: text.length * width / 1e6 * 0.95, h: height / 1e6 * 1.2 }]);
         }
       }
       const at = (x, y) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
@@ -1762,13 +1762,12 @@
           ];
         }).filter((spots) => !outlineMm || rows.every((a, i) => spots[i][0] - a.w / 2 > outlineMm[0] + 0.4 && spots[i][0] + a.w / 2 < outlineMm[2] - 0.4 && spots[i][1] - a.h / 2 > outlineMm[1] + 0.4 && spots[i][1] + a.h / 2 < outlineMm[3] - 0.4))
           .filter((spots) => rows.every((a, i) => rows.every((b, j) => j <= i || apart(a, spots[i], b, spots[j], 0)) && names.every((name) => apart(a, spots[i], name, [name.x, name.y], 0.25))));
-        const settle = (wanted, scale, fits = () => true) => {
-          const rows = wanted.map((row) => ({ ...row, size: row.size * scale, w: row.w * scale, h: row.h * scale }));
+        const settle = (rows, fits = () => true) => {
           const covered = (row, spot) => bodies.some((body) => body.ref !== ref && !apart(row, spot, body, [body.x, body.y], 0));
           const away = (spots) => spots.reduce((sum, [x, y], i) => sum + Math.hypot(x - rows[i].x, y - rows[i].y) + (covered(rows[i], [x, y]) ? 100 : 0), 0);
           const layouts = sidesOf(rows).filter((spots) => rows.every((row, i) => fits(row, spots[i]))).sort((a, b) => away(a) - away(b));
           for (let from = 0; from < layouts.length; from += 8) {
-            const candidates = layouts.slice(from, from + 8).map((spots) => spots.map((spot, i) => ({ text: rows[i].text, centered: true, layer: "F.SilkS", size: [k.mm(rows[i].size), k.mm(rows[i].size)], at: spot.map(k.mm) })));
+            const candidates = layouts.slice(from, from + 8).map((spots) => spots.map((spot, i) => ({ text: rows[i].text, centered: true, layer: "F.SilkS", size: [rows[i].width, rows[i].height], thickness: style.thickness, at: spot.map(k.mm) })));
             const { accepted } = k.tryLabels({ candidates });
             if (accepted == null) continue;
             names.push(...rows.map(({ w, h }, i) => ({ x: layouts[from + accepted][i][0], y: layouts[from + accepted][i][1], w, h })));
@@ -1776,17 +1775,17 @@
           }
           return false;
         };
-        if (group.length <= 64 && (settle(group, 1) || settle(group, 0.8))) continue;
+        if (group.length <= 64 && settle(group)) continue;
         const others = k.pads([ref]).map((pad) => [pad.x / 1e6, pad.y / 1e6]);
         const nearest = (row, [x, y]) => group.length < 2 || others.every(([px, py]) => Math.hypot(x - px, y - py) > Math.hypot(x - row.x, y - row.y) - 0.01);
-        for (const row of group) if (group.length < 2 || !settle([row], 1, nearest) && !settle([row], 0.8, nearest)) left.push({ text: row.text, why: `no free silkscreen within reach of ${row.near}` });
+        for (const row of group) if (group.length < 2 || !settle([row], nearest)) left.push({ text: row.text, why: `no free silkscreen within reach of ${row.near}` });
       }
       return left;
     };
 
-    const placeTitle = () => {
+    const placeTitle = (style) => {
       for (const size of [1.8, 1.4, 1]) {
-        if (!layouts().text({ text: boardSpec.title, size_mm: size }).left) return [];
+        if (!layouts().text({ text: boardSpec.title, size_mm: size }, style).left) return [];
       }
       return [{ text: boardSpec.title, why: "no free silkscreen wide enough" }];
     };
@@ -2144,12 +2143,13 @@
         }
       }
       if (added.length) {
-        if (blank) k.apply([{ command: "board.edit_text_and_graphics", args: { ...showReferences(added, true).args, visible: undefined, text_width: REF_MM * 1e6, text_height: REF_MM * 1e6, thickness: REF_MM * 125e3 } }]);
+        const style = layouts().silkStyle();
+        k.apply([{ command: "board.edit_text_and_graphics", args: { ...showReferences(added, true).args, visible: undefined, text_width: style.width, text_height: style.height, thickness: style.thickness } }]);
         const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, clear_of_parts: true, hide_crowded: true, apply: true }).output[0];
         if (boardLabels.length || boardSpec?.title && outlineMm) {
           const named = k.find({ kind: "field", fields: ["on", "ref", "field", "shown"], limit: 1000000 }).filter((row) => row.on === "board" && row.shown && row.field === "Reference" && added.includes(row.ref)).map((row) => row.ref);
           if (named.length) k.apply([showReferences(named, false)]);
-          const left = [...placeLabels(), ...(boardSpec.title && outlineMm ? placeTitle() : [])];
+          const left = [...placeLabels(style), ...(boardSpec.title && outlineMm ? placeTitle(style) : [])];
           done.labels = { placed: boardLabels.length + (boardSpec.title && outlineMm ? 1 : 0) - left.length, ...(left.length ? { left } : {}) };
           if (named.length) k.apply([showReferences(named, true)]);
         }

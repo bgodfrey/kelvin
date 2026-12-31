@@ -32,7 +32,7 @@ fn connection(d: &DatabaseSettingsDialog, c: &Colors) -> El {
             .height(space::FIELD_H)
             .on_edit(move |s: &mut State| access(settings(s)))
             .on_change(|s: &mut State, _| settings(s).edited())
-            .on_submit(|s: &mut State, _| s.database_settings_test())
+            .on_submit(|s: &mut State, _| s.database_settings_allow_and_test())
             .build(&d.kit)
             .key(key)
     };
@@ -50,7 +50,7 @@ fn connection(d: &DatabaseSettingsDialog, c: &Colors) -> El {
             .child(line(c, "Username", input("database-user", "Username", &d.username, |d| &mut d.username)))
             .child(line(c, "Password", input("database-password", "Password", &d.password, |d| &mut d.password)))
     };
-    let test = chrome::button_if(&d.kit, "database-test", "Test connection", Weight::Secondary, d.has_potentially_valid_config()).on_press(State::database_settings_test);
+    let test = chrome::button_if(&d.kit, "database-test", "Test connection", Weight::Secondary, d.has_potentially_valid_config()).on_press(State::database_settings_allow_and_test);
     let status = d.load_error.as_ref().unwrap_or(&d.connection_status);
     let failed = d.details.is_some();
     let result = row().gap(space::BUTTON_GAP).items_center().pt(step::S1)

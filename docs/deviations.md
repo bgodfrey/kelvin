@@ -739,9 +739,9 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Reason class: loses or corrupts work
 - KiCad source: `include/lockfile.h`, `LOCKFILE`; its callers override a lock of their own user and host as stale.
 - KiCad does: a second program of the same user takes the lock over while the first one still edits, and each save drops the other's work.
-- Kelvin does: the holder keeps a shared OS lock on the lock file (`crates/engine/src/project/lockfile.rs`, file content unchanged). A second Kelvin process finds it held: the window shows the "already open" question, and `kelvin mcp` and the writing CLI commands refuse (`crates/ax/src/claim.rs`). A lock that no process holds is taken over as KiCad does, except that the CLI and `kelvin mcp` do not take over another user's or host's lock. On a volume without OS locks KiCad's rule applies. The takeover of a lock that no process holds is one step that only one process can win (`Lockfile::reclaim`): it locks the dead owner's file exclusively, removes it, creates a new one, and takes the shared lock on the handle that created it, and a process that creates a lock file does the same at once and gives it up when another process got there first. A process whose write into its new lock file fails (Windows refuses a write while another process probes the file) removes the file only when it holds the exclusive lock on it and the path still names it; KiCad removes whatever file is at the path, which can be a live process's new lock. KiCad overrides a lock of its own user only when no other KiCad runs (`Pgm().SingleInstance()->IsAnotherRunning()` in `common/eda_draw_frame.cpp` `LockFile`), so two KiCads cannot both take it; Kelvin runs several processes at once, so the lock file decides. "Open anyway" stays KiCad's `OverrideLock`: it writes over the file whoever holds it.
+- Kelvin does: the holder keeps a shared OS lock on the lock file (`crates/engine/src/project/lockfile.rs`, file content unchanged). A second Kelvin process finds it held: the window shows the "already open" question, and `kelvin mcp` and the writing CLI commands refuse (`crates/ax/src/claim.rs`). A lock that no process holds is taken over as KiCad does, except that the CLI and `kelvin mcp` do not take over another user's or host's lock. On a volume without OS locks KiCad's rule applies. The takeover of a lock that no process holds is one step that only one process can win (`Lockfile::reclaim`): it locks the dead owner's file exclusively, removes it, creates a new one, and takes the shared lock on the handle that created it, and a process that creates a lock file does the same at once and gives it up when another process got there first. A process whose write into its new lock file fails (Windows refuses a write while another process probes the file) removes the file only when it holds the exclusive lock on it and the path still names it; KiCad removes whatever file is at the path, which can be a live process's new lock. KiCad overrides a lock of its own user only when no other KiCad runs (`Pgm().SingleInstance()->IsAnotherRunning()` in `common/eda_draw_frame.cpp` `LockFile`), so two KiCads cannot both take it; Kelvin runs several processes at once, so the lock file decides. "Open anyway" takes the lock beside a live holder and leaves the holder's lock file as it is, where KiCad's `OverrideLock` writes over it and then removes it at close under the holder. While another Kelvin process holds a lock in the project folder, a project that opens offers no recovery of its unsaved work, and a window that closes marks nothing as saved in the local history (`crates/app/src/autosave.rs`), because the newest draft can belong to the other process. A close asks for this anew (`Lockfile::shared_with_another_process`), so a window that is alone by then settles its drafts as usual. An edit that was discarded while the other process was still open stays in the history, and Kelvin can offer it if that process then dies.
 - Why: two writers of one design lose work. Without the single step, processes that started together both took a dead owner's lock (627 and 677 of 1500 test rounds, 20 and 27 of them from no lock file at all).
-- Test: `project::manager_tests::a_lock_held_by_a_live_handle_is_reported_and_a_dead_one_is_not`, `claim::tests::kelvin_ax_claim_refuses_a_project_whose_lock_a_live_process_holds_and_names_attach`, `project::lock_race_tests::two_claimants_that_both_passed_the_probe_do_not_both_take_a_dead_owners_lock`, `project::lock_race_tests::processes_that_claim_one_project_lock_at_the_same_instant_never_both_own_it`.
+- Test: `autosave::tests::a_session_that_ends_without_asking_leaves_the_unsaved_work_to_be_offered`, `project::manager_tests::a_lock_held_by_a_live_handle_is_reported_and_a_dead_one_is_not`, `claim::tests::kelvin_ax_claim_refuses_a_project_whose_lock_a_live_process_holds_and_names_attach`, `project::lock_race_tests::two_claimants_that_both_passed_the_probe_do_not_both_take_a_dead_owners_lock`, `project::lock_race_tests::processes_that_claim_one_project_lock_at_the_same_instant_never_both_own_it`.
 - Outputs: the lock file holds the same bytes. The model is `docs/formal/project-lock/`.
 - Decided: the orchestrator, 2026-12-10: approved (the class "loses the user's work"; no file Kelvin writes differs).
 
@@ -2014,6 +2014,18 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: the same copper; the file holds scale 1 for that footprint.
 - Decided: 2026-12-25, by the orchestrator.
 
+### The local history is packed while the project is open
+
+- Lane: outside contribution
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp`, `LOCAL_HISTORY::EnforceSizeLimit` and `compactRepository`
+- KiCad does: packs the history only when the project closes and the history is over the size limit, on the UI thread.
+- Kelvin does: the same at close. Before that, `pack_beside_the_frame` (`crates/app/src/autosave.rs`) looks every 30 s, on its own thread, and `pack_loose_objects` (`crates/engine/src/vcs/history_limit.rs`) writes the loose objects into one more pack when they take over a quarter of the limit. It packs each loose object, also one that nothing names yet, and moves no commit, tag or mark, so it takes no history lock and an autosave or a save goes on beside it. A close stops a running pack and waits for it, and `enforce_size_limit` deletes what a killed pack left before it measures the history.
+- Why: a board of 6.5 MB fills the 100 MB limit in a day. The pack at close then holds the window for 10 s and more, and the desktop offers to kill Kelvin while it rewrites the history that holds the user's unsaved work.
+- Test: `the_size_limit_keeps_the_newest_commits_and_the_tagged_ones` (`crates/engine/src/vcs/tests_savers.rs`) and `a_session_that_ends_without_asking_leaves_the_unsaved_work_to_be_offered` (`crates/app/src/autosave/tests.rs`).
+- Outputs: the storage inside `.history/.git` differs. A history that is smaller for it reaches the limit later, so the trim at close drops old commits later. No commit, message or tag changed.
+- Decided: 2026-12-31, integration review of #302 in #316.
+
 ### Schematic Save As: the new project lists the new root sheet
 
 - Lane: outside contribution
@@ -2112,3 +2124,38 @@ Board2Pdf 2.0.0 uses the CLI version to choose the KiCad color profile. In a Kel
 - Outputs: no design file changes. A hotkey file that Kelvin saves has the same key for all three names. When a file has different keys for them, the first one that is set stays.
 - Test: `every_menu_entry_resolves_and_is_listed_once_in_its_palette`
 - Decided: 2026-12-30, the owner's order to finish and merge pull request 291.
+
+### A project's ODBC library connects only after the user allows it
+
+- Lane: outside contribution
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/sch_io/database/sch_io_database.cpp`, `connect`
+- KiCad does: it connects with the connection string of the library file, which can name a driver file in the project folder.
+- Kelvin does: a database library from the project's own table connects only after the user presses Test connection in its settings (`crates/engine/src/database/permission.rs`). The permission holds for that file and that connection. Libraries of the user's own table and SQLite files need none.
+- Why: a library search ran code from the project folder.
+- Test: `the_library_manager_reads_a_database_row_and_resolves_the_source_symbols`
+- Outputs: a library that is not allowed shows an error in place of its symbols.
+- Decided: 2026-12-31, integration review of #308 in #316.
+
+### A project's own git settings do not start programs
+
+- Lane: outside contribution
+- Reason class: cannot exist outside KiCad
+- KiCad source: `common/git/`, which uses libgit2. libgit2 runs no hook, no file monitor and no filter program.
+- KiCad does: nothing with those settings.
+- Kelvin does: it runs the `git` program, which obeys them. `Programs` (`crates/engine/src/vcs/programs.rs`) reads the repository's own configuration first. Hooks, the file monitor and `textconv` programs from it are off. An operation that would start a filter, merge driver, credential helper or another program from the repository's own configuration, or from the configuration of one of its submodules, is refused, and so is a push with a pre-push hook. The local history in `.history` runs none of them and never refuses. `git config --global --add kelvin.trustedRepository <folder>` brings git's normal behavior back for one repository.
+- Why: opening a project from a ZIP file or a shared folder ran a program that the project named.
+- Test: `programs_named_by_a_project_s_own_git_settings_do_not_run`
+- Outputs: none differ.
+- Decided: 2026-12-31, integration review of #309 in #316.
+
+### EasyEDA Pro .elibz2 libraries
+
+- Lane: 050-elibz2
+- Reason class: format added after KiCad 10.0.8.
+- KiCad source: KiCad 83bc97c5452a84f29d4cd13f8a84cbf570fe5c95, `common/io/easyedapro/easyedapro_v3_parser.cpp`, `pcbnew/pcb_io/easyedapro/pcb_io_easyedapro_v3_parser.cpp` and `eeschema/sch_io/easyedapro/sch_easyedapro_v3_parser.cpp`.
+- KiCad does: 10.0.8 cannot read .elibz2. The development branch reads .elibu documents inside the archive.
+- Kelvin does: `import/easyedapro/v3.rs` groups metadata and geometry by UUID and translates the records for the existing library readers.
+- Why: issue #283 reports having to redraw a community footprint.
+- Outputs: symbol and footprint libraries. Project import stays on the 10.0.8 reader.
+- Test: import the R0402 and C0402 exports from Hongshiits/furandoru-stc32g-e05 and KiCad’s LS2K0300 symbol and footprint samples.

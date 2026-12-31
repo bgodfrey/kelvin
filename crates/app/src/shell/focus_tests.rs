@@ -183,7 +183,7 @@ fn every_dialog_opens_on_a_field_or_its_main_action_and_escape_closes_it() {
 }
 
 #[test]
-fn words_typed_just_before_a_quit_are_on_disk_and_typing_does_not_wait_for_the_disk() {
+fn agent_drafts_keep_images_across_switches_and_save_text_before_quit_without_blocking_typing() {
     let folder = crate::test_ref::scratch("typed-draft");
     let mut rt = super::layout_tests::runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
@@ -205,6 +205,45 @@ fn words_typed_just_before_a_quit_are_on_disk_and_typing_does_not_wait_for_the_d
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert_eq!(kept(), "hell", "written after a short rest");
+    use super::bots::{Here, scenes::switch_draft};
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(16, 8).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let image = rune::ClipboardImage::from_png(png.into_inner()).unwrap();
+    rt.paste_content(rune::ClipboardContent::new("").with_image(image));
+    for _ in 0..200 {
+        frames(&mut rt, 1);
+        if !rt.state.bots.pictures.ready.is_empty() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(rt.state.bots.pictures.ready.len(), 1);
+    rt.update(|s, tx| {
+        let member = s.bots.here.clone();
+        let lead = Here::Chat { chat: "now".into(), member: "lead".into() };
+        switch_draft(s, lead);
+        assert_eq!(s.bots.edit.text, "hell");
+        assert_eq!(s.bots.pictures.ready.len(), 1);
+        let (send, recv) = std::sync::mpsc::channel();
+        s.bots.pictures.pending.push_back(super::agentbar::images::Pending::Loading(recv));
+        switch_draft(s, Here::Chat { chat: "a".into(), member: "lead".into() });
+        assert!(s.bots.pictures.is_empty());
+        assert!(s.bots.edit.text.is_empty());
+        send.send(Err("late result")).unwrap();
+        switch_draft(s, Here::default());
+        assert!(s.bots.pictures.is_empty());
+        switch_draft(s, member);
+        assert_eq!(s.bots.pictures.ready.len(), 1);
+        assert_eq!(s.bots.pictures.pending.len(), 1);
+        assert_eq!(s.bots.edit.text, "hell");
+        tx.focus("bots-input", false);
+    });
+    frames(&mut rt, 3);
+    let [x, y, w, h] = super::layout_tests::rect_of(&rt, "agent-image-0");
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    frames(&mut rt, 3);
+    assert!(rt.state.bots.pictures.is_empty());
+    assert_eq!(rt.state.bots.edit.text, "hell");
     rt.key(KeyEvent { key: Key::Text("o".into()), mods: Mods::default() });
     frames(&mut rt, 1);
     rt.update(super::leaving::left);

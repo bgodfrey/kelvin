@@ -90,7 +90,8 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
     let output = run(&mut whole, json!({}));
     let row = &output["narrowed"][0];
     let least = laid(&whole).0.iter().map(|&(_, track)| i64::from(track)).min();
-    assert!(least < Some(500_000) && row["width_nm"].as_i64() == least && row["class_width_nm"] == 500_000 && row["net"] == "A", "a run of the whole board names its narrower tracks too: {output}");
+    assert_eq!(least, Some(370_000), "0.5 mm of edge clearance leaves 0.375 mm for the track 0.6875 mm from the outline: {output}");
+    assert!(row["width_nm"].as_i64() == least && row["class_width_nm"] == 500_000 && row["net"] == "A", "a run of the whole board names its narrower tracks too: {output}");
 
     let first = [smd(3, (100.0, 104.0), (1.5, 1.5), "A"), smd(4, (97.5, 104.0), (1.0, 1.0), "A")].concat();
     let narrow = [smd(1, (108.0, 104.0), (0.3, 0.3), "A"), smd(2, (108.95, 104.0), (1.0, 1.0), "B")].concat();

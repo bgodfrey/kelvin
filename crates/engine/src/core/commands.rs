@@ -85,7 +85,10 @@ pub static COMMANDS: &[CommandDef] = &[
                       the group. On a schematic, as KiCad's delete does: a sheet pin leaves its sheet, a table cell \
                       loses its text, and at each connection point of a deleted item a junction that is deleted or no \
                       longer needed goes, and the wires that end there merge. Board tracks are not merged. On a board, a                       footprint field is hidden, a footprint text leaves its footprint, and a pad leaves it only when                       free pads are allowed.",
-        args: &[ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required()],
+        args: &[
+            ArgDef::new("ids", ArgKind::Ids, "The items to delete; on a schematic also sheet pins and table cells.").required(),
+            ArgDef::new("tidy_wires", ArgKind::Bool, "On a schematic, also delete the wires, labels and power symbols that served only the pins of the deleted symbols. Labels and power symbols that other pins use stay on their net."),
+        ],
         kicad_actions: &["common.Interactive.delete"],
         run: item_delete,
     },
@@ -826,7 +829,11 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (ids, fields) = super::sch_field_items::split(commit.design(), args.ids("ids"));
     super::sch_field_items::hide(commit, &fields)?;
+    let spots = if args.opt_bool("tidy_wires") == Some(true) { super::sch_leftovers::pin_spots(commit.design(), &ids) } else { BTreeMap::new() };
     let board_ids = sch_delete::delete_schematic_items(commit, &ids)?;
+    for (screen, spots) in spots {
+        super::sch_leftovers::drop_leftovers(commit, DocId::Screen(screen), &spots)?;
+    }
     let deleted_schematic = ids.len() != board_ids.len();
     let dropped_pads: Vec<Kiid> = board_ids
         .iter()

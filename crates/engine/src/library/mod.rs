@@ -65,6 +65,12 @@ pub enum LibraryError {
     Read { path: PathBuf, message: String },
 }
 
+impl LibraryError {
+    fn awaits_permission(&self) -> bool {
+        matches!(self, LibraryError::Read { message, .. } if message.contains(crate::database::permission::REFUSAL))
+    }
+}
+
 impl fmt::Display for LibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

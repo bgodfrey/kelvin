@@ -8,13 +8,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use kelvin_ax::crew::{self, Entry, Member, Party, Phase};
-use rune::{Cursor, El, Key, KeyEvent, Pixels, SurfaceFit, col, el, row, spacer, text};
+use rune::{Cursor, El, Key, KeyEvent, SurfaceFit, col, el, row, spacer, text};
 use rune_kit::{MarkdownStyle, glyphs};
 
 use super::super::preview::{self, Shot};
 use super::super::{State, busy, faces, works};
-use super::{entries, finished, pins};
-use crate::shell::{chrome::{Weight, button, icon_button}, icons};
+use super::{finished, pins};
+use crate::shell::{chrome::{Weight, button, chat_markdown, icon_button}, icons, image_view::{Viewport, fitted}};
 use crate::theme::{Appearance, radius, space, step, text as ty};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,35 +104,16 @@ struct Preview {
     loading: Option<View>,
     case: bool,
     expanded: bool,
-    zoom: f32,
-    pan: [f32; 2],
-    start: [f32; 2],
+    viewport: Viewport,
 }
 
 impl Preview {
     fn new(index: usize, view: View, focus: Option<String>) -> Self {
-        Self { index, view, chosen: false, focus, whole: false, images: BTreeMap::new(), current: BTreeSet::new(), loading: None, case: view == View::Case, expanded: false, zoom: 1.0, pan: [0.0; 2], start: [0.0; 2] }
+        Self { index, view, chosen: false, focus, whole: false, images: BTreeMap::new(), current: BTreeSet::new(), loading: None, case: view == View::Case, expanded: false, viewport: Viewport::new() }
     }
 
     fn live(&self) -> bool {
         self.index == LIVE
-    }
-
-    fn zoom(&mut self, factor: f32) {
-        let zoom = (self.zoom * factor).clamp(1.0, 6.0);
-        let ratio = if zoom == 1.0 { 0.0 } else { zoom / self.zoom };
-        self.pan = self.pan.map(|offset| offset * ratio);
-        self.zoom = zoom;
-    }
-
-    fn zoom_at(&mut self, factor: f32, x: f32, y: f32) {
-        let before = self.zoom;
-        self.zoom(factor);
-        if self.zoom > 1.0 {
-            let shift = 1.0 - self.zoom / before;
-            self.pan[0] += x * shift;
-            self.pan[1] += y * shift;
-        }
     }
 
     fn focus(&self) -> Option<&str> {
@@ -325,7 +306,7 @@ fn tabs(s: &State, preview: &Preview, id: &str) -> El {
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
                     s.bots.thread.reply.replay.stop();
-                    change(s, |p| { p.view = view; p.chosen = true; p.zoom(0.0); });
+                    change(s, |p| { p.view = view; p.chosen = true; p.viewport.zoom(0.0); });
                 })
         }))
 }
@@ -355,7 +336,7 @@ fn scope(s: &State, p: &Preview, id: &str, width: f32) -> Option<El> {
                     p.loading = None;
                     p.images.retain(|view, _| view.solid());
                     p.current.retain(|view| view.solid());
-                    p.zoom(0.0);
+                    p.viewport.zoom(0.0);
                 });
             })))
 }
@@ -386,41 +367,16 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
             .children(marks)
             .on_press(|s: &mut State| change(s, |p| p.expanded = true));
     }
-    let zoom = preview.zoom;
-    let origin = |size: f32, offset: f32| (size * (1.0 - zoom) * 0.5 + offset).clamp(size * (1.0 - zoom), 0.0);
-    area.fill(shot.ground(c.ground)).key("bots-view-detail").role("img").label(label)
-        .child(el().pin(Some(origin(w, preview.pan[0])), Some(origin(h, preview.pan[1])), None, None)
-            .size(w * zoom, h * zoom).pixels_fit(pixels, SurfaceFit::Fit))
-        .on_magnify(move |s: &mut State, e: rune::MagnifyEvent, tx| {
-            tx.instant();
-            change(s, |p| p.zoom_at(1.0 + e.delta, e.x - w / 2.0, e.y - h / 2.0));
-            true
-        })
-        .on_wheel(move |s: &mut State, e: rune::WheelEvent, tx| {
-            tx.instant();
-            change(s, |p| p.zoom_at((e.dy * 0.006).exp(), e.x - w / 2.0, e.y - h / 2.0));
-            true
-        })
-        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
-            tx.instant();
-            change(s, |p| {
-                if d.phase == rune::Phase::Down { p.start = p.pan; }
-                let limit = |dx: f32, size: f32| dx.clamp(-size * (zoom - 1.0) * 0.5, size * (zoom - 1.0) * 0.5);
-                p.pan = [limit(p.start[0] + d.dx, w), limit(p.start[1] + d.dy, h)];
-            });
-        })
+    preview.viewport.canvas(area.fill(shot.ground(c.ground)).key("bots-view-detail").role("img").label(label), pixels, [w, h], viewport)
+}
+
+fn viewport(s: &mut State) -> Option<&mut Viewport> {
+    s.bots.thread.reply.active.as_mut().map(|p| &mut p.viewport)
 }
 
 pub(super) fn shown(s: &State) -> Option<&Shot> {
     let p = s.bots.thread.reply.active.as_ref().filter(|p| !p.live() && p.focus().is_none() && !p.view.solid())?;
     p.images.get(&p.view)?.as_ref().ok()
-}
-
-fn fitted(pixels: &Pixels, w: f32, h: f32) -> [f32; 4] {
-    let (across, down) = pixels.size();
-    let scale = (w / across.max(1) as f32).min(h / down.max(1) as f32);
-    let (across, down) = (across as f32 * scale, down as f32 * scale);
-    [(w - across) / 2.0, (h - down) / 2.0, across, down]
 }
 
 fn panel(s: &State, p: &Preview, width: f32) -> El {
@@ -464,7 +420,7 @@ pub(super) fn first(s: &State, index: usize) -> String {
 pub(super) fn body(s: &State, index: usize, words: &str, column: f32, style: &MarkdownStyle) -> El {
     let parsed = embed(words);
     let active = s.bots.thread.reply.active.as_ref().filter(|p| p.index == index);
-    let markdown = |suffix, content| entries::markdown(format!("bots-reply-{index}-{suffix}"), content, style);
+    let markdown = |suffix, content| chat_markdown(format!("bots-reply-{index}-{suffix}"), content, style);
     if parsed.is_none() && active.is_none() { return markdown("text", words); }
     let (before, after) = parsed.as_ref().map_or((words, ""), |item| (item.before, item.after));
     let panel = if let Some(p) = active {
@@ -485,14 +441,14 @@ pub(super) fn body(s: &State, index: usize, words: &str, column: f32, style: &Ma
 }
 
 fn close(s: &mut State) {
-    change(s, |p| { p.expanded = false; p.zoom(0.0); });
+    change(s, |p| { p.expanded = false; p.viewport.zoom(0.0); });
 }
 
 pub(in crate::shell::bots) fn expanded(s: &State, [w, h]: [f32; 2]) -> Option<El> {
     let p = s.bots.thread.reply.active.as_ref().filter(|p| p.expanded)?;
     let c = &s.theme.c;
     let tool = |id: &str, glyph, label: &'static str, factor| icon_button(c, format!("bots-large-{id}"), glyph, space::ICON_BUTTON, false)
-        .label(label).help(label).on_press(move |s: &mut State| change(s, |p| p.zoom(factor)));
+        .label(label).help(label).on_press(move |s: &mut State| change(s, |p| p.viewport.zoom(factor)));
     let bar = row().h(48.0).px(step::S3).gap(step::S1).items_center()
         .child(tabs(s, p, "bots-large")).child(spacer())
         .children(scope(s, p, "bots-large", w - 144.0))
@@ -509,12 +465,7 @@ pub(in crate::shell::bots) fn key(s: &mut State, ev: &KeyEvent) -> bool {
     if !s.bots.thread.reply.active.as_ref().is_some_and(|p| p.expanded) { return false; }
     match &ev.key {
         Key::Escape => close(s),
-        Key::Text(t) => change(s, |p| match t.as_str() {
-            "+" | "=" => p.zoom(4.0 / 3.0),
-            "-" => p.zoom(0.75),
-            "0" => p.zoom(0.0),
-            _ => {}
-        }),
+        Key::Text(t) => change(s, |p| { p.viewport.shortcut(t); }),
         _ => return false,
     }
     true

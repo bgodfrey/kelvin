@@ -67,6 +67,7 @@
   const spot = (tag, x, y) => `(${tag} ${x.toFixed(6)} ${y.toFixed(6)})`;
   const circle = (row, value, out, name, change) => {
     if (row.shape !== "circle") fail(`${name} is of a circle; set ${row.shape === "rect" || row.shape === "line" ? "x1, y1, x2, y2" : "points"} on a ${row.shape}`);
+    if (typeof row.ref === "string") fail(`${name} of a footprint circle cannot change on the board; change the footprint in the library`);
     if (out.circled) return;
     out.circled = true;
     const cx = number(change.cx ?? row.cx, "cx"), cy = number(change.cy ?? row.cy, "cy"), d = positive(change.d ?? row.d, "d");

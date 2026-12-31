@@ -66,7 +66,7 @@ fn shape_of_type(kind: PinType) -> LabelShape {
 
 fn target_of(commit: &Commit, id: Kiid) -> Result<Target, CommandError> {
     let design = commit.design();
-    for doc in design.documents().into_iter().filter(|doc| *doc != DocId::Board) {
+    for doc in design.documents().into_iter().filter(|doc| matches!(doc, DocId::Screen(_))) {
         let screen = design.screen(doc);
         for item in &screen.items {
             match item {

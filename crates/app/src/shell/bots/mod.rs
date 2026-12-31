@@ -1,6 +1,9 @@
 pub(super) mod accept;
 mod act;
 mod composer;
+pub(super) use composer::INPUT;
+pub(super) use mentions::edited as mentions_edited;
+use super::agentbar::{gallery, images};
 mod crew_map;
 mod cursors;
 mod delivery;
@@ -57,6 +60,22 @@ pub enum Here {
     History,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum DraftKey {
+    Chat(String),
+    New(String),
+}
+
+impl Here {
+    fn draft_key(&self) -> Option<DraftKey> {
+        match self {
+            Self::Chat { chat, .. } => Some(DraftKey::Chat(chat.clone())),
+            Self::New { bot, .. } => Some(DraftKey::New(bot.clone())),
+            _ => None,
+        }
+    }
+}
+
 impl Default for Here {
     fn default() -> Self {
         Here::New { bot: "projects".into(), project: None }
@@ -103,6 +122,7 @@ pub struct Chat {
     pub title: String,
     pub crew: Crew,
     pub draft: String,
+    pub(super) draft_images: Vec<String>,
     pub unread: bool,
     pub held: bool,
 }
@@ -121,6 +141,9 @@ pub struct Desk {
     pub bots: BTreeMap<String, Bot>,
     pub order: Vec<String>,
     pub edit: TextEdit,
+    pub(super) pictures: images::Draft,
+    pub(super) picture_drafts: BTreeMap<DraftKey, images::Draft>,
+    pub(super) gallery: gallery::Gallery,
     pub small: bool,
     pub drawer: bool,
     pub picking: Option<picker::Picking>,
@@ -153,6 +176,10 @@ impl Drop for Desk {
 }
 
 impl Desk {
+    pub(super) fn home(&self) -> Option<&super::agentbar::Home> {
+        self.store.home.as_ref()
+    }
+
     pub fn chat(&self) -> Option<&Chat> {
         let Here::Chat { chat, .. } = &self.here else { return None };
         self.chats.iter().find(|known| known.id == *chat)
@@ -287,7 +314,8 @@ pub(super) fn poll(s: &mut State) -> bool {
         running::start(s);
     }
     let heard = setup::poll(s) | programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s) | window::poll(s);
-    heard | store::tick(&mut s.bots, s.ui.now)
+    let prepared = images::poll(&mut s.bots.pictures, &mut s.bots.problem, &s.waker, s.ui.now);
+    heard | prepared | s.bots.gallery.poll() | store::tick(&mut s.bots, s.ui.now)
 }
 
 pub(super) fn keep(s: &mut State) {
@@ -374,4 +402,30 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> boo
         }
         _ => false,
     }
+}
+
+#[cfg(test)]
+pub(in crate::shell) fn recover_images(s: &mut State, folder: &std::path::Path, pictures: images::Draft, ids: &[String]) {
+    scenes::saved_chat(s, folder);
+    s.bots.pictures = pictures;
+    act::send(s);
+    let start = std::time::Instant::now();
+    while s.bots.problem.is_none() {
+        running::poll(s);
+        assert!(start.elapsed().as_secs() < 10);
+        std::thread::yield_now();
+    }
+    assert_eq!(s.bots.pictures.ready.len(), ids.len());
+    store::sync(&mut s.bots);
+    let home = s.bots.store.home.clone().unwrap();
+    assert_eq!(store::kept(&home, "now").draft_images, ids);
+    let draft = std::mem::take(&mut s.bots.pictures);
+    act::go(s, Here::default());
+    s.bots.pictures = draft;
+    store::sync(&mut s.bots);
+    s.bots = Default::default();
+    store::load(&mut s.bots, home);
+    act::arrive(s, Here::default());
+    assert_eq!(store::draft_images(&s.bots), ids);
+    assert_eq!(s.bots.pictures.ready.len(), ids.len());
 }

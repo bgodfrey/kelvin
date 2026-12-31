@@ -311,7 +311,7 @@ fn a_run_is_bounded_by_its_calls_and_changes() {
 
 #[test]
 fn board_and_schematic_reads_are_separate_permissions() {
-    let mut engine = engine("reads");
+    let mut engine = opened("reads", &BOARD.replace("(25 ", "(5 \"F.SilkS\" user) (25 "));
     let mut script = Script::agent("kelvin.footprints()", crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::SchematicRead]);
     assert!(error(run(&mut engine, script, Mode::Apply)).contains("board.read"));
@@ -324,6 +324,10 @@ fn board_and_schematic_reads_are_separate_permissions() {
         let script = Script { permissions: Permissions::of(&[permission]), ..Script::agent("return kelvin.summary().board?.parts ?? null", crate::Caller::User) };
         assert_eq!(value(run(&mut engine, script, Mode::Apply)), seen, "{permission:?}");
     }
+    let mut script = Script::agent(r#"kelvin.board.text({text:"REV A",at_mm:[10,10]}); return kelvin.find({kind:"text",text:"REV A",fields:["size","thickness"]})"#, crate::Caller::User);
+    script.permissions = Permissions::of(&[Permission::BoardRead, Permission::BoardWrite]);
+    assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!([{"size":1,"thickness":0.15}]));
+    assert!(engine.project.is_none());
 }
 
 #[test]

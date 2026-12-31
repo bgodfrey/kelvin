@@ -128,7 +128,7 @@ impl Tale {
     fn says(&mut self, from: Party, to: Party, text: &str, ask: bool, answers: Option<u64>, about: &[&str], choices: &[&str]) -> u64 {
         let number = self.crew.messages().len() as u64 + 1;
         let about = about.iter().map(|label| Pointer::Item { document: "board".into(), id: String::new(), label: (*label).into() }).collect();
-        self.add(Event::Said(Message { number, from, to, text: text.into(), ask, answers, about, choices: choices.iter().map(|&words| Choice { label: words.into(), effect: String::new(), advised: false }).collect(), why: String::new(), on_behalf: None, passed: None }));
+        self.add(Event::Said(Message { number, from, to, text: text.into(), ask, answers, about, choices: choices.iter().map(|&words| Choice { label: words.into(), effect: String::new(), advised: false }).collect(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None }));
         number
     }
 
@@ -181,7 +181,7 @@ fn place(s: &mut State, tale: Tale, title: &str, member: &str) {
     let desk = &mut s.bots;
     let (id, bot) = ("now".to_owned(), tale.crew.lead().expect("a lead").seat.bot.clone());
     let project = desk.bots.get(&bot).and_then(|bot| bot.project.clone());
-    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), draft_images: Vec::new(), unread: false, held: false });
     desk.here = Here::Chat { chat: id, member: member.into() };
 }
 
@@ -191,7 +191,7 @@ fn other(s: &mut State, id: &str, bot_id: &str, asked: &str, finish: impl FnOnce
     tale.launch("lead");
     finish(&mut tale);
     let project: Option<PathBuf> = s.bots.bots.get(bot_id).and_then(|bot| bot.project.clone());
-    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), name: String::new(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), name: String::new(), project, title: asked.into(), crew: tale.crew, draft: String::new(), draft_images: Vec::new(), unread: false, held: false });
 }
 
 fn others(s: &mut State) {
@@ -253,7 +253,7 @@ fn asked(s: &mut State, message: Message, shortest: bool) {
     let number = tale.crew.messages().len() as u64 + 1;
     tale.add(Event::Said(Message { number, from: bot("layout"), to: bot("lead"), ..message.clone() }));
     tale.add(Event::Parked { name: "layout".into(), on: vec![format!("m{number}")] });
-    let passed = Message { number: number + 1, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(number), ..message };
+    let passed = Message { number: number + 1, from: bot("lead"), to: Party::Person, images: Vec::new(), on_behalf: Some("layout".into()), passed: Some(number), ..message };
     tale.add(Event::Said(passed));
     if !shortest {
         tale.add(Event::Noted(Note { key: "return".into(), text: "GND pour under L3, two vias at C2".into(), source: "Layout".into(), means: "The new supply stays quiet enough for the chip.".into(), instead: String::new(), by: bot("lead") }));
@@ -266,7 +266,7 @@ fn corner(why: &str, choices: [(&str, &str, bool); 2], about: &[&str]) -> Messag
     Message {
         number: 0, from: bot("lead"), to: Party::Person, text: "The boost inductor and the mounting hole H2 want the same corner. Which one moves?".into(), ask: true, answers: None,
         about: about.iter().map(|label| Pointer::Item { document: "board".into(), id: String::new(), label: (*label).into() }).collect(),
-        choices: choices.map(|(label, effect, advised)| Choice { label: label.into(), effect: effect.into(), advised }).to_vec(), why: why.into(), on_behalf: None, passed: None,
+        choices: choices.map(|(label, effect, advised)| Choice { label: label.into(), effect: effect.into(), advised }).to_vec(), why: why.into(), images: Vec::new(), on_behalf: None, passed: None,
     }
 }
 
@@ -960,6 +960,19 @@ fn page_versions(s: &mut State) {
 pub(in crate::shell) fn saved_chat(s: &mut State, folder: &std::path::Path) {
     member(s);
     s.bots.store.home = Some(crate::shell::agentbar::Home { config: folder.join("agents.json"), store: folder.join("store"), work: folder.join("work"), dirs: Vec::new(), kelvin: None });
+}
+
+#[cfg(test)]
+pub(in crate::shell) fn switch_draft(s: &mut State, here: Here) {
+    super::act::go(s, here);
+}
+
+#[cfg(test)]
+pub(in crate::shell) fn imported_chat(home: &crate::shell::agentbar::Home) -> Crew {
+    assert_eq!(super::store::migrate(home), (None, true));
+    let mut chats = kelvin_ax::crew::list(&home.work);
+    assert_eq!(chats.len(), 1);
+    chats.pop().unwrap().crew
 }
 
 #[cfg(test)]

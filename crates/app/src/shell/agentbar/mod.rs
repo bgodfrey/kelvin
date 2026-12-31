@@ -1,6 +1,8 @@
 mod answer;
+pub(super) mod gallery;
 pub(crate) mod chat;
 pub(in crate::shell) mod glyph;
+pub(super) mod images;
 mod jobs;
 mod line;
 pub(in crate::shell) mod menus;
@@ -122,6 +124,10 @@ pub struct Bar {
     pub edit_at: usize,
     issue_at: Option<usize>,
     pub edit: TextEdit,
+    pictures: images::Draft,
+    picture_drafts: HashMap<(Option<PathBuf>, u64), images::Draft>,
+    last_images: Vec<images::Picture>,
+    gallery: gallery::Gallery,
     pub home: Option<Home>,
     pub agents: Vec<Agent>,
     pub chosen: usize,
@@ -131,16 +137,17 @@ pub struct Bar {
     journal: store::Journal,
     pub running: Option<Running>,
     pub warm: Option<Warm>,
+    warm_search: bool,
     pub level: Level,
     save: save::SaveAs,
 }
 
 pub(crate) fn carry_conversation(s: &mut State, from: &Path, to: &Path) {
     let bar = &mut s.agent_bar;
-    let Some(home) = &bar.home else { return };
     let active = bar.project.as_deref() == Some(from) && bar.journal.loaded;
+    if active { bar.keep_draft(); }
+    let Some(home) = &bar.home else { return };
     let source = if active {
-        bar.history.active.draft.clone_from(&bar.edit.text);
         Some(&bar.history)
     } else {
         bar.journal.unsaved.get(&store::file_for(&home.store, from))
@@ -152,7 +159,7 @@ pub(crate) fn carry_conversation(s: &mut State, from: &Path, to: &Path) {
 
 impl Drop for Bar {
     fn drop(&mut self) {
-        if self.journal.loaded && (self.journal.due.is_some() || self.history.active.draft != self.edit.text) {
+        if self.journal.loaded && (self.journal.due.is_some() || self.draft_changed()) {
             self.save();
         }
         self.journal.retry(true);
@@ -167,6 +174,12 @@ impl Bar {
         self.agent().and_then(|agent| self.history.active.choices.get(&agent.session_key())).cloned().unwrap_or_default()
     }
 
+    fn keep_pictures(&mut self) {
+        if !self.pictures.is_empty() {
+            self.picture_drafts.insert((self.project.clone(), self.history.active.id), std::mem::take(&mut self.pictures));
+        }
+    }
+
     fn file(&self) -> Option<PathBuf> {
         let store = &self.home.as_ref()?.store;
         Some(match &self.project {
@@ -175,8 +188,19 @@ impl Bar {
         })
     }
 
-    fn save(&mut self) {
+    fn draft_changed(&self) -> bool {
+        self.history.active.draft != self.edit.text || self.pictures.changed(&self.history.active.draft_images)
+    }
+
+    fn keep_draft(&mut self) {
         self.history.active.draft.clone_from(&self.edit.text);
+        if let Some(home) = &self.home && let Err(problem) = self.pictures.save(&home.store, &mut self.history.active.draft_images) {
+            self.problem = Some(problem);
+        }
+    }
+
+    fn save(&mut self) {
+        self.keep_draft();
         if let Some(file) = self.file() {
             self.journal.due = None;
             self.journal.save(file, &self.history);
@@ -261,9 +285,10 @@ pub(super) fn follow_project(s: &mut State) {
     bar.home.get_or_insert_with(Home::of_this_computer);
     let focused = bar.edit.focused;
     let initial = (!bar.journal.loaded && !bar.edit.text.is_empty()).then(|| bar.edit.text.clone());
-    if bar.journal.loaded && (bar.journal.due.is_some() || bar.history.active.draft != bar.edit.text) {
+    if bar.journal.loaded && (bar.journal.due.is_some() || bar.draft_changed()) {
         bar.save();
     }
+    if bar.journal.loaded { bar.keep_pictures(); }
     bar.project = project;
     let file = bar.file().expect("the agent folder is set");
     let (history, problem) = match bar.journal.unsaved.get(&file) {
@@ -273,7 +298,7 @@ pub(super) fn follow_project(s: &mut State) {
     bar.journal.loaded = true;
     bar.history = history;
     if let Some(text) = initial && bar.history.active.draft != text {
-        if !bar.history.active.draft.is_empty() || !bar.history.active.turns.is_empty() {
+        if !bar.history.active.draft.is_empty() || !bar.history.active.draft_images.is_empty() || !bar.history.active.turns.is_empty() {
             let id = bar.history.next_id();
             let old = std::mem::replace(&mut bar.history.active, store::Conversation { id, ..Default::default() });
             bar.history.saved.push(old);
@@ -291,6 +316,15 @@ pub(super) fn follow_project(s: &mut State) {
 
 fn restore_chat(s: &mut State) {
     let bar = &mut s.agent_bar;
+    bar.pictures = bar.picture_drafts.remove(&(bar.project.clone(), bar.history.active.id)).unwrap_or_else(|| {
+        let mut pictures = images::Draft::default();
+        if let Some(home) = &bar.home && let Err(problem) = pictures.restore(&home.store, &bar.history.active.draft_images) {
+            bar.problem = Some(problem);
+        }
+        pictures
+    });
+    bar.last_images.clear();
+    gallery::restore(bar, s.waker.clone());
     bar.edit = TextEdit::new(&bar.history.active.draft);
     bar.menu = None;
     bar.edit_at = 0;
@@ -532,12 +566,24 @@ pub(super) fn choose(s: &mut State, index: usize) {
 pub(super) fn retry(s: &mut State) {
     let bar = &mut s.agent_bar;
     let Some(turn) = bar.history.active.turns.last().filter(|turn| matches!(turn.outcome, Outcome::Failed(_) | Outcome::Stopped)) else { return };
+    if turn.image_count != bar.last_images.len() {
+        let Some(pictures) = bar.home.as_ref().and_then(|home| gallery::for_retry(&home.store, turn)) else {
+            bar.problem = Some("The images from that message are no longer available. Attach them again in a new message.".into());
+            return;
+        };
+        bar.last_images = pictures;
+    }
     let failed = bar.history.active.turns.len() - 1;
     let nothing_came = turn.steps.is_empty() && turn.reply.is_empty();
     let draft = std::mem::replace(&mut bar.edit, TextEdit::new(turn.prompt.as_str()));
     bar.menu = None;
+    let pending = std::mem::take(&mut bar.pictures.pending);
+    let draft_images = std::mem::replace(&mut bar.pictures.ready, std::mem::take(&mut bar.last_images));
     submit(s);
     let bar = &mut s.agent_bar;
+    if !bar.pictures.ready.is_empty() { bar.last_images = std::mem::take(&mut bar.pictures.ready); }
+    bar.pictures.ready = draft_images;
+    bar.pictures.pending = pending;
     if bar.busy() && nothing_came {
         bar.history.active.turns.remove(failed);
     }
@@ -569,8 +615,8 @@ fn select_chat(s: &mut State, id: Option<u64>) {
     }
     end_warm(s);
     let bar = &mut s.agent_bar;
+    bar.keep_draft();
     let history = &mut bar.history;
-    history.active.draft.clone_from(&bar.edit.text);
     let next = match id {
         Some(id) => {
             let Some(index) = history.saved.iter().position(|chat| chat.id == id) else { return };
@@ -586,9 +632,11 @@ fn select_chat(s: &mut State, id: Option<u64>) {
             ..Default::default()
         },
     };
-    let old = std::mem::replace(&mut history.active, next);
-    if !old.turns.is_empty() || !old.draft.is_empty() {
-        history.saved.push(old);
+    let has_pictures = !bar.pictures.is_empty();
+    bar.keep_pictures();
+    let old = std::mem::replace(&mut bar.history.active, next);
+    if !old.turns.is_empty() || !old.draft.is_empty() || has_pictures {
+        bar.history.saved.push(old);
     }
     bar.problem = None;
     restore_chat(s);
@@ -601,9 +649,18 @@ fn run_id() -> String {
     format!("{:016x}{:016x}", half(), half())
 }
 
+fn editor_chat(s: &State) -> bool {
+    let chat = &s.agent_bar.history.active;
+    !tasks::shown(s) && chat.bot == tasks::Bot::Assistant && chat.task.is_none()
+}
+
 pub fn submit(s: &mut State) {
+    if editor_chat(s) && !s.agent_bar.pictures.pending.is_empty() { return; }
     let prompt = s.agent_bar.edit.text.trim().to_owned();
-    if prompt.is_empty() || !send(s, &prompt, &prompt, Sending::Chat) {
+    if prompt.is_empty() && (!editor_chat(s) || s.agent_bar.pictures.ready.is_empty()) {
+        return;
+    }
+    if !send(s, &prompt, &prompt, Sending::Chat) {
         return;
     }
     let bar = &mut s.agent_bar;
@@ -615,18 +672,15 @@ pub fn submit(s: &mut State) {
 
 pub(super) enum Sending {
     Chat,
-    Check { search: bool },
+    Check,
 }
 
 pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -> bool {
-    let (fresh, search) = match sending {
-        Sending::Chat => (false, false),
-        Sending::Check { search } => (true, search),
-    };
+    let fresh = matches!(sending, Sending::Check);
     if s.agent_bar.busy() {
         return false;
     }
-    if !fresh && (tasks::shown(s) || s.agent_bar.history.active.bot != tasks::Bot::Assistant || s.agent_bar.history.active.task.is_some()) {
+    if !fresh && !editor_chat(s) {
         follow_project(s);
         return jobs::send(s, prompt, shown);
     }
@@ -650,6 +704,7 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
         return false;
     };
     let work_base = home.work.clone();
+    let store = home.store.clone();
     let Some(project) = s.agent_bar.project.clone() else { return false };
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let run = run_id();
@@ -657,15 +712,23 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
     let session = s.agent_bar.history.active.sessions.get(&agent.session_key()).filter(|_| !fresh).cloned();
     let now = s.ui.now;
     let key = agent.key();
-    if fresh {
+    s.checks.datasheets.forget_downloads();
+    let search = s.engine.as_ref().is_some_and(|engine| s.checks.datasheets.downloads_allowed(&engine.design().dir));
+    if fresh || s.agent_bar.warm_search != search {
         end_warm(s);
+    }
+    s.agent_bar.warm_search = search;
+    if !fresh && !s.agent_bar.pictures.ready.is_empty() && agent.like == agents::Like::Droid {
+        s.agent_bar.problem = Some("Droid cannot take images in this chat. Choose another agent or remove the images.".into());
+        return false;
     }
     let warmed = (!fresh).then(|| warmed(s, &key, prompt, now)).flatten();
     let started = match warmed {
         Some(running) => Ok(running),
         None => {
-            let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, target: agents::Target::Editor { port, token: token.text() }, run: &run, work: &work, search }, vars);
-            Process::start(launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, fresh, key, failed: None })
+            let images = if fresh { Vec::new() } else { images::payload(&s.agent_bar.pictures.ready) };
+            let ask = Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, target: agents::Target::Editor { port, token: token.text() }, run: &run, work: &work, search };
+            Process::start_editor(&agent, &ask, vars, &images, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, fresh, key, failed: None })
         }
     };
     let bar = &mut s.agent_bar;
@@ -678,10 +741,12 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
             }
             bar.expanded_steps.clear();
             bar.shown_points.clear();
-            bar.history.active.turns.push(Turn { agent: agent.name, prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points: Vec::new() });
+            bar.last_images = if fresh { Vec::new() } else { std::mem::take(&mut bar.pictures.ready) };
+            let (attachments, problem) = bar.gallery.record(&store, &bar.last_images);
+            bar.history.active.turns.push(Turn { agent: agent.name, image_count: attachments.len(), attachments, prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points: Vec::new() });
             bar.save.clear();
             bar.running = Some(running);
-            bar.problem = None;
+            bar.problem = problem.map(|error| format!("Message sent. {error}"));
         }
         Err(error) => bar.problem = Some(format!("{} did not start: {error}. Check {}.", agent.name, agent.program.display())),
     }
@@ -694,7 +759,7 @@ fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
     let joined = warm.sessions.is_empty() || warm.sessions.iter().any(|id| s.agents.sessions.iter().any(|known| known.0 == *id));
     let mut process = warm.process;
     let same = warm.key == key && s.agent_bar.project.as_ref() == Some(&warm.project) && joined && matches!(process.ended(), Ended::Running);
-    (same && process.send(prompt).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, fresh: false, key: warm.key, failed: None })
+    (same && process.send_with_images(prompt, &images::payload(&s.agent_bar.pictures.ready)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, fresh: false, key: warm.key, failed: None })
 }
 
 fn dismiss(s: &mut State, run: &str, sessions: &[u64]) {
@@ -748,14 +813,14 @@ pub fn poll(s: &mut State) -> bool {
     }
     let listed = hear_models(s) | jobs::poll(s) | tasks::logins::poll(s) | routines::poll(s) | crate::shell::bots::poll(s);
     let bar = &mut s.agent_bar;
-    if bar.open && bar.journal.loaded && bar.history.active.draft != bar.edit.text {
+    if bar.open && bar.journal.loaded && bar.draft_changed() {
         bar.history.active.draft.clone_from(&bar.edit.text);
         bar.journal.due.get_or_insert(s.ui.now + 0.18);
     }
     if bar.journal.due.is_some_and(|due| s.ui.now >= due) {
         bar.save();
     }
-    let listed = listed | bar.journal.retry(false);
+    let listed = listed | bar.journal.retry(false) | bar.gallery.poll() | images::poll(&mut bar.pictures, &mut bar.problem, &s.waker, s.ui.now);
     let Some(running) = bar.running.as_mut() else { return listed };
     let mut heard = Vec::new();
     loop {
@@ -821,6 +886,7 @@ pub fn poll(s: &mut State) -> bool {
                 }
             };
         }
+        if bar.history.active.turns.last().is_some_and(|turn| turn.outcome == Outcome::Answered) { bar.last_images.clear(); }
         bar.save();
         if bar.open && !bar.docked && s.agents.pending.is_none() {
             bar.menu = Some(Menu::History);

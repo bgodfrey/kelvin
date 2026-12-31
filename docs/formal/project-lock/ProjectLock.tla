@@ -269,22 +269,47 @@ Fin(p) ==
 
 \* ------------------------------------------------------------------ release and death
 
-\* unlock_file: check_user_and_host reads the file at the path; remove_file(path); the hold drops.
-RelRemove(p) ==
+\* unlock_file: check_user_and_host reads the file at the path; the hold drops (an unlock, which ends the lock for a child that shares the handle).
+RelDrop(p) ==
     /\ CanRelease
     /\ pc[p] = "held"
     /\ st[p] = "valid"
-    /\ pc' = [pc EXCEPT ![p] = "relDrop"]
-    /\ st' = [st EXCEPT ![p] = "releasing"]
-    /\ path' = IF path # 0 /\ wrote[path] THEN 0 ELSE path
-    /\ UNCHANGED <<gen, wrote, shared, excl, h, nh, res>>
-
-RelDrop(p) ==
-    /\ pc[p] = "relDrop"
     /\ shared' = [g \in Inodes |-> shared[g] \ {p}]
+    /\ st' = [st EXCEPT ![p] = "releasing"]
+    /\ pc' = [pc EXCEPT ![p] = "relOpen"]
+    /\ UNCHANGED <<path, gen, wrote, excl, h, nh, res>>
+
+\* remove_unless_held: open the file at the path, try the exclusive lock, check that the path still names it, remove it, drop the handle.
+RelOpen(p) ==
+    /\ pc[p] = "relOpen"
+    /\ h' = [h EXCEPT ![p] = path]
+    /\ pc' = [pc EXCEPT ![p] = IF path = 0 THEN "relEnd" ELSE "relLock"]
+    /\ UNCHANGED <<path, gen, wrote, shared, excl, nh, res, st>>
+
+RelLock(p) ==
+    /\ pc[p] = "relLock"
+    /\ IF Break = "relblind"
+          THEN /\ pc' = [pc EXCEPT ![p] = "relRemove"]
+               /\ UNCHANGED excl
+          ELSE IF Free(h[p])
+               THEN /\ excl' = [excl EXCEPT ![h[p]] = p]
+                    /\ pc' = [pc EXCEPT ![p] = "relRemove"]
+               ELSE /\ pc' = [pc EXCEPT ![p] = "relEnd"]
+                    /\ UNCHANGED excl
+    /\ UNCHANGED <<path, gen, wrote, shared, h, nh, res, st>>
+
+RelRemove(p) ==
+    /\ pc[p] = "relRemove"
+    /\ path' = IF path = h[p] THEN 0 ELSE path
+    /\ pc' = [pc EXCEPT ![p] = "relEnd"]
+    /\ UNCHANGED <<gen, wrote, shared, excl, h, nh, res, st>>
+
+RelEnd(p) ==
+    /\ pc[p] = "relEnd"
+    /\ excl' = [g \in Inodes |-> IF excl[g] = p THEN None ELSE excl[g]]
     /\ st' = [st EXCEPT ![p] = "released"]
     /\ pc' = [pc EXCEPT ![p] = "done"]
-    /\ UNCHANGED <<path, gen, wrote, excl, h, nh, res>>
+    /\ UNCHANGED <<path, gen, wrote, shared, h, nh, res>>
 
 Crash(p) ==
     /\ Cardinality(Crashed) < MaxCrashes
@@ -306,7 +331,7 @@ Step(p) ==
     \/ OvWrite(p) \/ OvData(p) \/ OvHold(p) \/ OvShare(p)
     \/ TWrite(p) \/ TShare(p) \/ TVerify(p)
     \/ ROpen(p) \/ RLock(p) \/ RVerify(p) \/ RRemove(p) \/ RCreate(p) \/ Fin(p)
-    \/ RelRemove(p) \/ RelDrop(p) \/ Crash(p)
+    \/ RelDrop(p) \/ RelOpen(p) \/ RelLock(p) \/ RelRemove(p) \/ RelEnd(p) \/ Crash(p)
 
 Next == (\E p \in Procs : Step(p)) \/ Done
 

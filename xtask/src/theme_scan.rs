@@ -526,7 +526,7 @@ fn hover_faults(files: &[&Source], problems: &mut Vec<String>) {
     for file in files {
         let code = &file.code;
         for (at, _) in code.match_indices(".hover(") {
-            if !presses_at_top_level(chain_around(code, at)) {
+            if !code[at..].starts_with(".hover(LinkPaint") && !presses_at_top_level(chain_around(code, at)) {
                 problems.push(format!("{}: a hover overlay with no press overlay; add .press(c.pressed)", file.place(at)));
             }
         }

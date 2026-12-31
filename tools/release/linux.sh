@@ -102,6 +102,18 @@ snap() { local name=$1; shift; env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN
 t snap-wizard snap wizard --scene first-run-1 --at 1
 t snap-board snap board --at 3 "$pkg/project/pic_programmer.kicad_pro"
 
+t snap-after-terminal-close env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN_REF="$KELVIN_REF" KELVIN_OFFLINE=1 \
+  timeout 600 xvfb-run -a python3 - "$unit/bin/kelvin-app" --at 3 --snap "$pkg/after-close.png" "$pkg/project/pic_programmer.kicad_pro" <<'PYTHON'
+import os
+import sys
+
+master, slave = os.openpty()
+os.dup2(slave, 2)
+os.close(master)
+os.execv(sys.argv[1], sys.argv[1:])
+PYTHON
+test -s "$pkg/after-close.png"
+
 cp "$archive" "$image" linux-wizard.png linux-board.png "$out/"
 du -sm Kelvin
 ls -l "$archive" "$image"

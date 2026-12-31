@@ -254,5 +254,5 @@ impl Crew {
 }
 
 fn from_kelvin(to: Party, text: String, answers: Option<u64>) -> Message {
-    Message { number: 0, from: Party::Kelvin, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }
+    Message { number: 0, from: Party::Kelvin, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None }
 }

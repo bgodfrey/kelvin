@@ -75,10 +75,13 @@ impl State {
         let database = {
             let tables = panel(self);
             let selected = tables.selected.and_then(|row| tables.side()?.entries.get(row));
-            selected.filter(|entry| tables.kind == TableKind::Symbol && entry.cells[FORMAT].text.trim() == "Database").map(|entry| entry.cells[URI].text.trim().to_owned())
+            selected.filter(|entry| tables.kind == TableKind::Symbol && entry.cells[FORMAT].text.trim() == "Database").map(|entry| {
+                let table_dir = tables.side().and_then(|side| side.path.as_deref()?.parent()).unwrap_or(std::path::Path::new("")).to_owned();
+                (entry.cells[URI].text.trim().to_owned(), table_dir)
+            })
         };
-        if let Some(uri) = database {
-            let path = std::path::PathBuf::from(super::environment(self).expand(&uri, false));
+        if let Some((uri, table_dir)) = database {
+            let path = kelvin_engine::project::library_table::resolve_uri(&uri, &super::environment(self), &table_dir);
             self.open_database_settings(&path);
             return;
         }

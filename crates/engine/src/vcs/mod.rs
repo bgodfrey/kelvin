@@ -12,6 +12,7 @@ mod init;
 mod local_history;
 mod pcb_merge;
 mod preferences;
+mod programs;
 mod recovery_offer;
 mod remote;
 pub mod review;
@@ -34,6 +35,7 @@ mod tests_savers;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use crate::core::distances::sidecar as distance_sidecar;
@@ -84,22 +86,40 @@ pub struct Git {
     dir: PathBuf,
     git_dir: Option<PathBuf>,
     index: Option<PathBuf>,
+    programs: Arc<OnceLock<programs::Programs>>,
 }
 
 impl Git {
     pub fn new(dir: &Path) -> Git {
-        Git { dir: dir.to_path_buf(), git_dir: None, index: None }
+        Git { dir: dir.to_path_buf(), git_dir: None, index: None, programs: Arc::default() }
     }
 
     pub fn with_git_dir(git_dir: &Path, work_tree: &Path) -> Git {
-        Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()), index: None }
+        Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()), index: None, programs: Arc::default() }
     }
 
     pub(crate) fn with_index(&self, index: &Path) -> Git {
         Git { index: Some(index.to_path_buf()), ..self.clone() }
     }
 
-    pub(crate) fn command(&self, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, args: &[&str]) -> Result<Command, VcsError> {
+        let mut words = args.iter().copied();
+        let mut verb = words.next().unwrap_or_default();
+        while verb == "-c" {
+            words.next();
+            verb = words.next().unwrap_or_default();
+        }
+        let for_history = self.git_dir.is_some();
+        let programs = self.programs.get_or_init(|| programs::Programs::read(&self.dir, self.git_dir.as_deref()));
+        if !for_history && let Some(message) = programs.refusal(verb, &self.dir) {
+            return Err(VcsError::Git { command: verb.to_string(), code: None, message });
+        }
+        let (before, after) = args.split_at(args.len() - words.len());
+        let plain: &[&str] = match verb {
+            "diff" => programs.diff_options(for_history),
+            "status" if for_history => &["--ignore-submodules=dirty"],
+            _ => &[],
+        };
         crate::frame_guard::touch("process", || format!("git {}", args.join(" ")));
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.dir);
@@ -108,7 +128,9 @@ impl Git {
         }
         command
             .args(["-c", "core.quotepath=false"])
-            .args(args)
+            .args(before)
+            .args(plain)
+            .args(after)
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_LITERAL_PATHSPECS", "1")
@@ -117,13 +139,14 @@ impl Git {
         if let Some(index) = &self.index {
             command.env("GIT_INDEX_FILE", index);
         }
+        programs.quiet(&mut command, for_history);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-        command
+        Ok(command)
     }
 
     pub(crate) fn output(&self, args: &[&str]) -> Result<Output, VcsError> {
-        self.command(args).output().map_err(VcsError::Launch)
+        self.command(args)?.output().map_err(VcsError::Launch)
     }
 
     pub fn run(&self, args: &[&str]) -> Result<String, VcsError> {
@@ -132,7 +155,7 @@ impl Git {
 
     pub(crate) fn run_with(&self, args: &[&str], env: &[(&str, &str)], input: &[u8], limit: Option<Duration>) -> Result<String, VcsError> {
         use std::io::{Read, Write};
-        let mut command = self.command(args);
+        let mut command = self.command(args)?;
         command.envs(env.iter().copied());
         if input.is_empty() && limit.is_none() {
             let output = command.output().map_err(VcsError::Launch)?;

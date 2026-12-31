@@ -21,7 +21,7 @@ pub(super) fn display(crew: &kelvin_ax::crew::Crew, words: &str) -> String {
     shown
 }
 
-pub(super) fn edited(s: &mut State, _: &mut Tx) {
+pub(in crate::shell) fn edited(s: &mut State, _: &mut Tx) {
     let desk = &mut s.bots;
     desk.thread.mentions.selected.retain(|(at, id)| desk.bots.get(id).is_some_and(|bot| intact(&desk.edit.text, *at, &bot.name)));
 }

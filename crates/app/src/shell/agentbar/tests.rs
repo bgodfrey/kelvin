@@ -1,4 +1,5 @@
 mod datasheet;
+mod attachments;
 mod opencode;
 
 use std::path::{Path, PathBuf};
@@ -452,7 +453,7 @@ fn waiting_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<St
 }
 
 #[test]
-fn highlighted_chat_text_is_copied_beside_a_board_with_a_selected_part_and_while_the_input_has_the_keyboard() {
+fn chat_clipboard_copies_selected_text_and_keeps_pasted_images_with_their_draft() {
     let mut rt = runtime(1440.0, 900.0);
     rt.update(|s: &mut State, _| {
         s.install(open::open(Path::new(crate::test_ref::demo_for("chat-copy", "pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
@@ -482,6 +483,9 @@ fn highlighted_chat_text_is_copied_beside_a_board_with_a_selected_part_and_while
         frames(&mut rt, 2);
         assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("OpenCode needs an upgrade"), "typing: {typing}");
     }
+    rt.update(|_, tx| tx.focus("agent-input", true));
+    frames(&mut rt, 2);
+    attachments::paste_and_drop(&mut rt);
 }
 
 #[test]
@@ -580,7 +584,7 @@ fn last_reply(s: &State) -> String {
 }
 
 #[test]
-fn a_new_conversation_does_not_reuse_the_warm_agent() {
+fn conversations_keep_separate_agent_sessions_drafts_and_image_history() {
     let (mut s, dir) = with_bar("warm-new");
     let mut sessions = Vec::new();
     for i in 0..5 {
@@ -614,6 +618,8 @@ fn a_new_conversation_does_not_reuse_the_warm_agent() {
     }
     drop(s);
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
+    attachments::send_and_retry_images();
+    attachments::reopen_and_import_images();
 }
 
 pub(super) fn python() -> &'static str {

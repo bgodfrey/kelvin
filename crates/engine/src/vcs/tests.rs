@@ -384,3 +384,66 @@ fn removing_the_repository_deletes_only_the_git_directory_when_asked() {
     assert!(remove_vcs(temp.path(), true).is_err());
     assert!(temp.path().join(".git").is_file());
 }
+
+#[cfg(unix)]
+#[test]
+fn programs_named_by_a_project_s_own_git_settings_do_not_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp::new();
+    let ran = temp.path().join("ran");
+    let project = temp.path().join("project");
+    let program = temp.path().join("program.sh");
+    write(temp.path(), "program.sh", &format!("#!/bin/sh\necho \"$1\" >> '{}'\ncat\n", ran.display()));
+    std::fs::create_dir_all(&project).unwrap();
+    let make_executable = |file: &Path| std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    make_executable(&program);
+    let named = |word: &str| format!("'{}' {word}", program.display());
+    let submodule = project.join("parts");
+    std::fs::create_dir_all(&submodule).unwrap();
+    repository(&submodule, &[("part.txt", "one\n")]);
+    let repo = repository(&project, &[("a.kicad_pro", "{}\n"), ("a.kicad_pcb", "one\n")]);
+    git_in(&submodule, &["config", "core.fsmonitor", &named("monitor")]);
+    write(&submodule, "part.txt", "two\n");
+    git_in(&submodule, &["config", "diff.w.command", &named("diff")]);
+    write(&submodule, ".gitattributes", "part.txt diff=w\n");
+    git_in(&project, &["config", "diff.submodule", "diff"]);
+    assert_eq!(statuses(&repo, "")["parts"].0, GitStatus::Modified);
+    assert!(repo.diff(None, None, false, &[]).unwrap().1.contains("-dirty"));
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+    let plant = |dir: &Path| {
+        git_in(dir, &["config", "core.fsmonitor", &named("monitor")]);
+        for hook in ["post-index-change", "reference-transaction", "pre-push"] {
+            std::fs::copy(&program, dir.join(".git/hooks").join(hook)).unwrap();
+            make_executable(&dir.join(".git/hooks").join(hook));
+        }
+    };
+    plant(&project);
+    write(&project, "a.kicad_pcb", "two\n");
+    assert_eq!(statuses(&repo, "")["a.kicad_pcb"].0, GitStatus::Modified);
+    write(&project, "b.kicad_pcb", "new\n");
+    assert_eq!(repo.add_to_index(&["b.kicad_pcb".to_owned()]).done, ["b.kicad_pcb"]);
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+    let pushed = Repo::discover(&project).unwrap().git().run(&["push", "origin", "main"]).unwrap_err().to_string();
+    assert!(pushed.contains("pre-push hook") && pushed.contains("kelvin.trustedRepository"), "{pushed}");
+
+    assert!(LocalHistory::new(&project).commit_full_project_snapshot("before"));
+    let kept = project.join(".history");
+    plant(&kept);
+    git_in(&kept, &["config", "filter.x=y.clean", &named("clean")]);
+    git_in(&kept, &["config", "filter.x=y.required", "true"]);
+    for dir in [&project, &kept] {
+        write(dir, ".gitattributes", "*.kicad_pcb filter=x=y\n");
+    }
+    write(&project, "a.kicad_pcb", "three\n");
+    assert!(LocalHistory::new(&project).commit_full_project_snapshot("after"));
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+
+    git_in(&submodule, &["config", "filter.z.clean", &named("clean")]);
+    let refused = Repo::discover(&project).unwrap().file_status("").unwrap_err().to_string();
+    assert!(refused.contains("filter.z.clean in the submodule parts"), "{refused}");
+
+    git_in(&project, &["config", "filter.x=y.clean", &named("clean")]);
+    let refused = Repo::discover(&project).unwrap().file_status("").unwrap_err().to_string();
+    assert!(refused.contains("filter.x=y.clean"), "{refused}");
+    assert!(!ran.exists(), "{:?}", std::fs::read_to_string(&ran));
+}

@@ -9,9 +9,8 @@ use rune::Mods;
 use serde_json::json;
 
 use super::super::{Active, grid, grid_snapping, per_point, world};
-use super::{Source, arc_edit_mode, arc_mode_name, nm_per_iu, position};
+use super::{Source, Target, arc_edit_mode, arc_mode_name, nm_per_iu, position, put};
 use crate::shell::State;
-use crate::shell::feedback::Kind;
 
 #[derive(Clone, Debug)]
 pub(super) struct PolygonLine {
@@ -41,7 +40,7 @@ pub(super) fn start(s: &State, id: Kiid, line: usize) -> Option<Box<PolygonLine>
 pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
     let Some(mut line) = edit.polygon.clone() else { return false };
-    let (id, mut held, grab) = (edit.id, edit.held, edit.grab);
+    let (id, grab) = (edit.id, edit.grab);
     line.constraint.mode = if mods.cmd { PolygonLineMode::FixedLength } else { PolygonLineMode::Converging };
     let kind = grid::selection_grid(s, &[id]);
     let nm = nm_per_iu(s);
@@ -68,37 +67,23 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             cursor = found;
         }
     }
-    let mut applied = Ok(());
-    for (_k, (index, to)) in [(line.origin, origin), (line.end, end)].into_iter().enumerate() {
-        let mut args = Source::Board.args(id);
-        args["point"] = json!(index);
-        args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
-        args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
-        let call = Call { command: Source::Board.move_point().into(), args };
-        let append = super::super::on_top(s, held);
-        applied = s.engine_apply_with(call, append).map(|changed| {
-            if changed.is_some() {
-                held = super::super::revision(s);
-            }
-        });
-        if applied.is_err() {
-            break;
-        }
+    let moves = [(line.origin, origin), (line.end, end)]
+        .into_iter()
+        .map(|(index, to)| {
+            let mut args = Source::Board.args(id);
+            args["point"] = json!(index);
+            args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
+            args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
+            (Target::Point(index), to, Call { command: Source::Board.move_point().into(), args })
+        })
+        .collect();
+    if !put(s, moves) {
+        return false;
     }
-    match applied {
-        Ok(()) => {
-            line.current = (origin, end);
-            if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
-                edit.polygon = Some(line);
-                edit.cursor = cursor;
-                edit.held = held;
-            }
-            true
-        }
-        Err(message) => {
-            s.tools.active = None;
-            s.say(Kind::Refusal { near: None }, "Point editor", message);
-            false
-        }
+    line.current = (origin, end);
+    if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
+        edit.polygon = Some(line);
+        edit.cursor = cursor;
     }
+    true
 }

@@ -851,7 +851,16 @@
     };
   };
   const around = (x, y, w, h) => ({ x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 });
-  const text = (given) => {
+  const silkStyle = () => {
+    const defaults = k.query("setup", { page: "board_defaults" });
+    const rules = k.query("setup", { page: "constraints" });
+    return {
+      width: Math.max(1000000, defaults.silk_text_size_h),
+      height: Math.max(1000000, defaults.silk_text_size_v, rules.min_text_height),
+      thickness: Math.max(150000, defaults.silk_text_thickness, rules.min_text_thickness),
+    };
+  };
+  const text = (given, style) => {
     const target = "kelvin.board.text";
     const wanted = Array.isArray(given) ? given : [given];
     const [area] = k.board.outline().polygons ?? [];
@@ -881,10 +890,13 @@
     for (const one of wanted) {
       const o = options(target, one, ["text", "near", "at_mm", "layer", "size_mm", "angle"], TEXT_HINT);
       if (typeof o.text !== "string" || !o.text.trim()) throw refuse(target, `text is ${shown(o.text)}; expected the words to print`, TEXT_HINT);
-      const size = o.size_mm === undefined ? 1 : number(target, "size_mm", o.size_mm, TEXT_HINT);
       const layer = silk(o.layer ?? "F.SilkS");
+      const ink = style ?? (o.size_mm === undefined && layer.endsWith(".SilkS") && k.query("summary").project !== null ? silkStyle() : undefined);
+      const size = o.size_mm === undefined ? 1 : number(target, "size_mm", o.size_mm, TEXT_HINT);
+      const width = Math.max(mm(size), ink?.width ?? 0);
+      const height = Math.max(mm(size), ink?.height ?? 0);
       const back = layer.startsWith("B.");
-      const make = ([x, y]) => ({ text: o.text, layer, size: [mm(size), mm(size)], thickness: mm(size * 0.15), centered: true, at: [mm(x), mm(y)], ...(o.angle ? { angle: number(target, "angle", o.angle, TEXT_HINT) } : {}) });
+      const make = ([x, y]) => ({ text: o.text, layer, size: [width, height], thickness: Math.max(mm(size * 0.15), ink?.thickness ?? 0), centered: true, at: [mm(x), mm(y)], ...(o.angle ? { angle: number(target, "angle", o.angle, TEXT_HINT) } : {}) });
       if (o.at_mm !== undefined) {
         k.apply("board.add_text", make(point(target, "at_mm", o.at_mm, TEXT_HINT)));
         placed.push({ text: o.text, at_mm: o.at_mm });
@@ -893,8 +905,8 @@
       }
       if (!edge) throw refuse(target, "the board has no closed outline to search", "give at_mm, or draw the outline first");
       const lines = o.text.split("\n");
-      const long = Math.max(...lines.map((line) => line.length)) * size * 0.95;
-      const tall = lines.length * size * 1.4;
+      const long = Math.max(...lines.map((line) => line.length)) * width / 1e6 * 0.95;
+      const tall = lines.length * height / 1e6 * 1.4;
       const [w, h] = (o.angle ?? 0) % 180 === 90 ? [tall, long] : [long, tall];
       const hub = o.near === undefined ? undefined : Array.isArray(o.near) ? point(target, "near", o.near, TEXT_HINT) : placeOf(target, o.near);
       const xs = edge.map(([x]) => x);
@@ -958,5 +970,5 @@
     return lines.join("\n");
   };
 
-  return { place_group, arrange, decouple, fanout, reroute, autoroute, spacing, converge, read, follow, padRows, text, plane_vias, join_plane, PLANE_FIRST_MOST };
+  return { place_group, arrange, decouple, fanout, reroute, autoroute, spacing, converge, read, follow, padRows, text, silkStyle, plane_vias, join_plane, PLANE_FIRST_MOST };
 })();

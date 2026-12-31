@@ -327,7 +327,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::Origin(kind)) => drill_origin::primary(s, d, tx.mods(), kind),
         Some(Active::ZoomArea) => zoom_area::primary(s, d),
-        Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
+        Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         Some(Active::Plan(_)) => super::plan::primary(s, d, tx.mods()),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
@@ -397,7 +397,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
-        Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
+        Some(Active::PointEdit(_)) => point_edit::queue(s, point, tx),
         Some(Active::Plan(_)) => super::plan::moved(s, point),
         Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
@@ -1150,7 +1150,7 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx); rotate_card::poll(s, tx); view_angle::poll(s, tx); super::similar::poll(s, tx);
-    let edited = inplace::poll(s, tx) | snap_grid::poll(s);
+    let edited = inplace::poll(s, tx) | snap_grid::poll(s) | point_edit::flush(s);
     let routed = route::take_moved(s);
     route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);

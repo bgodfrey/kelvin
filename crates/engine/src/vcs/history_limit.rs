@@ -3,10 +3,16 @@
 // the new repository for the trimmed history.
 
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use super::local_history::{HistoryLock, LocalHistory};
 use super::{Git, VcsError};
+
+const PACKER_PAUSE: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Clone)]
 pub(super) struct Signature {
@@ -79,6 +85,37 @@ fn compact(git: &Git) {
     let _ = git.run(&["prune", "--expire=now"]);
 }
 
+fn loose_objects(objects: &Path, stop: &AtomicBool) -> Result<(u64, String), VcsError> {
+    let read = |folder: &Path| -> Result<Vec<std::fs::DirEntry>, VcsError> {
+        let failed = |error| VcsError::Io { path: folder.to_path_buf(), error };
+        std::fs::read_dir(folder).map_err(failed)?.map(|entry| entry.map_err(failed)).collect()
+    };
+    let (mut bytes, mut names) = (0, String::new());
+    for folder in read(objects)?.into_iter().filter(|folder| folder.file_name().len() == 2) {
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        for object in read(&folder.path())? {
+            let name = format!("{}{}", folder.file_name().to_string_lossy(), object.file_name().to_string_lossy());
+            if name.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                bytes += object.metadata().map_err(|error| VcsError::Io { path: object.path(), error })?.len();
+                names += &name;
+                names.push('\n');
+            }
+        }
+    }
+    Ok((bytes, names))
+}
+
+fn remove_unfinished_packs(packs: &Path) {
+    for entry in std::fs::read_dir(packs).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("tmp_") || name.to_string_lossy().starts_with(".tmp-") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
     let Some(listing) = git.try_run(&["ls-tree", "-r", "-l", "-z", commit]) else { return 0 };
     listing
@@ -93,6 +130,44 @@ fn new_blob_bytes(git: &Git, commit: &str, seen: &mut HashSet<String>) -> u64 {
 }
 
 impl LocalHistory {
+    pub fn pack_loose_objects(&self, max_loose_bytes: u64, stop: &AtomicBool) -> Result<(), VcsError> {
+        let objects = self.history.join(".git").join("objects");
+        let (bytes, names) = loose_objects(&objects, stop)?;
+        if bytes <= max_loose_bytes {
+            return Ok(());
+        }
+        let pack = objects.join("pack").join("pack");
+        self.run_until(&["-c", "pack.threads=2", "pack-objects", "-q", "--delta-base-offset", &pack.to_string_lossy()], names, stop)?;
+        self.run_until(&["prune-packed", "-q"], String::new(), stop)
+    }
+
+    fn run_until(&self, args: &[&str], input: String, stop: &AtomicBool) -> Result<(), VcsError> {
+        if stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let mut child = self.git.command(args)?.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(VcsError::Launch)?;
+        let (stdin, stderr) = (child.stdin.take(), child.stderr.take());
+        let writer = std::thread::spawn(move || stdin.map_or(Ok(()), |mut pipe| pipe.write_all(input.as_bytes())));
+        let reader = std::thread::spawn(move || stderr.map(std::io::read_to_string));
+        let finished = loop {
+            match child.try_wait().map_err(VcsError::Launch)? {
+                Some(status) => break Some(status),
+                None if stop.load(Ordering::Acquire) => break None,
+                None => std::thread::sleep(PACKER_PAUSE),
+            }
+        };
+        if finished.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let written = writer.join().expect("the writer does not panic");
+        let message = reader.join().expect("the reader does not panic").and_then(Result::ok).unwrap_or_default();
+        match finished {
+            Some(status) if !status.success() || written.is_err() => Err(VcsError::Git { command: args.join(" "), code: status.code(), message }),
+            _ => Ok(()),
+        }
+    }
+
     pub fn enforce_size_limit(&self, max_bytes: u64) -> bool {
         if max_bytes == 0 {
             return false;
@@ -106,6 +181,7 @@ impl LocalHistory {
         }
         let Ok(lock) = HistoryLock::acquire(&self.history) else { return false };
         self.recover_interrupted_swap();
+        remove_unfinished_packs(&self.history.join(".git").join("objects").join("pack"));
         if dir_size(&self.history) <= max_bytes {
             return true;
         }

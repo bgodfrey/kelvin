@@ -7,7 +7,9 @@ use crate::shell::explain::{ErrorKind, explain};
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::database::lib_settings::{DatabaseCacheSettings, DatabaseLibSettings, DatabaseSource};
+use kelvin_engine::database::permission;
 use kelvin_engine::database::sch_io_database::SchIoDatabase;
+use kelvin_engine::project::user_settings_dir;
 use rune::TextEdit;
 use rune_kit::Kit;
 
@@ -88,6 +90,37 @@ fn read_settings(path: &Path) -> (DatabaseLibSettings, Option<crate::shell::expl
 impl State {
     pub fn open_database_settings(&mut self, path: &Path) {
         self.load_database_settings(path);
+        self.database_settings_test_if_allowed();
+    }
+
+    fn database_settings_test_if_allowed(&mut self) {
+        let opened = dialog(self);
+        let source = opened.plugin.settings.as_ref().map(|settings| settings.source.clone()).unwrap_or_default();
+        if permission::is_allowed(user_settings_dir().as_deref(), &opened.path, &source) {
+            self.database_settings_test();
+        } else if opened.has_potentially_valid_config() {
+            opened.connection_status = "Not connected. An ODBC connection can run code from the library's author. Test connection allows it.".to_owned();
+        }
+    }
+
+    pub fn database_settings_allow_and_test(&mut self) {
+        let opened = dialog(self);
+        let (settings, issue) = read_settings(&opened.path);
+        let source = settings.source;
+        let unchanged = if opened.by_string {
+            opened.connection_string.text == source.connection_string
+        } else {
+            source.connection_string.is_empty() && opened.dsn.text.trim() == source.dsn && opened.username.text == source.username
+        };
+        let saved = match user_settings_dir() {
+            Some(dir) if issue.is_none() && unchanged && !permission::is_allowed(Some(&dir), &opened.path, &source) => permission::allow(&dir, &opened.path, &source),
+            _ => Ok(()),
+        };
+        if let Err(error) = saved {
+            opened.connection_status = "Kelvin could not save your permission for this library.".to_owned();
+            opened.details = Some(error.to_string());
+            return;
+        }
         self.database_settings_test();
     }
 
@@ -175,7 +208,7 @@ impl State {
         opened.plugin.settings = Some(settings);
         opened.load_error = None;
         opened.edited();
-        self.database_settings_test();
+        self.database_settings_test_if_allowed();
     }
 
     pub fn close_database_settings(&mut self) {

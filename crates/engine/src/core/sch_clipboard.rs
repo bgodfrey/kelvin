@@ -218,11 +218,13 @@ fn clipboard_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         }
         None => args,
     };
-    if matches!(doc, DocId::Footprint(_)) {
-        return footprint_edit::clipboard::paste(commit, args);
-    }
-    if doc == DocId::Board {
-        return pcb_clipboard::paste(commit, args);
+    match doc {
+        DocId::Footprint(_) => return footprint_edit::clipboard::paste(commit, args),
+        DocId::Board => return pcb_clipboard::paste(commit, args),
+        DocId::Screen(_) => {}
+        DocId::DrawingSheet | DocId::SymbolLib(_) => {
+            return Err(CommandError::bad_argument("document", "paste onto a schematic, the board or a library footprint; ds_item.add changes a drawing sheet"));
+        }
     }
     let current = current_sheet(commit.design(), doc, args.opt_text("page"))?;
     let special = args.opt_text("mode").map(|mode| match mode {

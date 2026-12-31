@@ -1,6 +1,7 @@
 pub mod connection;
 pub mod lib_settings;
 mod odbc;
+pub mod permission;
 pub mod sch_io_database;
 #[cfg(test)]
 mod tests;

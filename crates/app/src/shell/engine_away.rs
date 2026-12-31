@@ -18,7 +18,7 @@ use super::model::{ComponentEntry, Document, NetClassCache, NetEntry};
 use super::pcb::{Carry, Connected, Pcb};
 use super::plugins::{Seen, Settled};
 use super::sheets::Sheets;
-use super::{BOARD, BoardChange, SHEET, State, View, board_change, board_only, built_document, carry_over, drop_later, edit_tail, fresh_sheets, sheet_colors, sheet_scene, tools};
+use super::{BOARD, BoardChange, SHEET, State, View, board_change, built_document, carry_over, drop_later, edit_tail, fresh_sheets, leaves_sheets, sheet_colors, sheet_scene, tools};
 use crate::shell::feedback::Kind;
 
 const RATSNEST_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
@@ -198,7 +198,7 @@ impl Shown {
             }
         }
         let mut prepared = Prepared { document: None, carried: None, sheet: None };
-        let sheets_changed = returned.refreshed().is_some_and(|diff| !board_only(engine, diff));
+        let sheets_changed = returned.refreshed().is_some_and(|diff| !leaves_sheets(engine, diff));
         if let (true, Some(job), Some(schematic)) = (sheets_changed, sheet.as_mut(), engine.design().schematic.as_ref()) {
             let first = job.first.take().and_then(|first| job.sheets.before_nets(schematic).map(|sheets| (first, sheets)));
             let paths: Vec<String> = schematic.hierarchy.iter().map(|sheet| sheet.path.as_string()).collect();
@@ -229,7 +229,7 @@ impl Shown {
                 let (fresh, scene) = building.join().expect("the sheet scene build ends");
                 prepared.sheet = Some(PreparedSheet { sheets: fresh, zoom, scene: Some(scene) });
             });
-        } else if let Some(diff) = returned.refreshed().filter(|diff| board_only(engine, diff)) {
+        } else if let Some(diff) = returned.refreshed().filter(|diff| leaves_sheets(engine, diff)) {
             let change = &board_change(engine, diff);
             let snapshot = engine.design().board_snapshot();
             let design = engine.design();

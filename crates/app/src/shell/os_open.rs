@@ -12,7 +12,10 @@ pub(crate) fn toast_no_project(s: &mut State, folder: &Path) {
 
 pub fn open_from_os(s: &mut State, path: &Path, _tx: &mut Tx) {
     match classify(path) {
-        OsOpen::Open(file) => crate::project_manager::open(s, &file, false),
+        OsOpen::Open(file) => {
+            super::bots::leave(s);
+            crate::project_manager::open(s, &file, false);
+        }
         OsOpen::NoProject(ref folder) => toast_no_project(s, folder),
         OsOpen::CannotOpen => {
             let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());

@@ -265,7 +265,9 @@ fn two_projects_of_one_folder_open_in_two_tabs() {
     assert_eq!(tab_of(&s, &first), Some(0));
     assert_eq!(tab_of(&s, &second), None, "the other project of the folder is not this tab");
     assert_eq!(tab_of(&s, &first.with_extension("kicad_pcb")), Some(0), "the board of the open project shows its tab");
-    assert!(open_project(&mut s, second.clone(), false));
+    s.bots.shown = true;
+    crate::shell::os_open::open_from_os(&mut s, &second, &mut rune::Tx::default());
+    assert!(!s.bots.shown, "the project opened from the desktop must be visible in the editor");
     assert_eq!(tabs(&s).len(), 2, "ecc83-pp_v2 opens in a tab of its own");
     assert_eq!(s.workspace.active(), 1);
 }

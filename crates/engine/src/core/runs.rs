@@ -176,7 +176,7 @@ impl Engine {
 
     fn undone_past_save(&self) -> Vec<PathBuf> {
         let Some(entry) = self.redo.last().filter(|entry| entry.run == self.agent_run && !entry.saved.is_empty()) else { return Vec::new() };
-        self.design.documents().into_iter().filter_map(|doc| {
+        self.design.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_))).filter_map(|doc| {
             let file = self.design.file(doc);
             (entry.saved.contains(file) && std::fs::read_to_string(file).is_ok_and(|saved| saved != self.design.render(doc))).then(|| file.to_path_buf())
         }).collect()

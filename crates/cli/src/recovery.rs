@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use kelvin_ax::access::Level;
 use kelvin_ax::claim;
 use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::project::lockfile::held_by_another_process_in;
 use kelvin_engine::vcs::{AUTOSAVE_BASELINE, DraftState, HistoryConfig, HistoryManager, LocalHistory, RecoveryOffer, autosave_snapshot, autosave_write, format_commit_date, project_file_names};
 use serde_json::{Value, json};
 
@@ -111,7 +112,9 @@ impl Session {
 impl Recovery {
     pub(crate) fn of(engine: &Engine) -> Recovery {
         let (history, config) = history(engine);
-        let offer = if config.enabled {
+        let offer = if held_by_another_process_in(&engine.design().dir) {
+            None
+        } else if config.enabled {
             history.checked_recovery_offer().map(|(offer, disk)| Offer::History(offer, disk))
         } else {
             let open = documents(engine);

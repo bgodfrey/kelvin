@@ -55,9 +55,22 @@ pub(super) fn go(s: &mut State, here: Here) {
 pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.thread.mentions = Default::default();
     s.bots.thread.finished.changing = None;
+    if !s.bots.pictures.is_empty() && let Some(key) = s.bots.here.draft_key() {
+        s.bots.picture_drafts.insert(key, std::mem::take(&mut s.bots.pictures));
+    }
+    let cached = here.draft_key().and_then(|key| s.bots.picture_drafts.remove(&key));
     s.bots.here = here;
+    s.bots.gallery = Default::default();
+    restore_images(s);
     s.bots.picking = None;
     s.bots.problem = store::unsaved(&s.bots);
+    s.bots.pictures = cached.unwrap_or_else(|| {
+        let mut pictures = super::images::Draft::default();
+        if let Some(home) = &s.bots.store.home && let Err(problem) = pictures.restore(&home.store, store::draft_images(&s.bots)) {
+            s.bots.problem = Some(problem);
+        }
+        pictures
+    });
     s.bots.drawer = false;
     let opened = match &s.bots.here {
         Here::New { bot, .. } | Here::Page(bot) => Some(bot.clone()),
@@ -83,6 +96,14 @@ pub(super) fn arrive(s: &mut State, here: Here) {
         Here::Page(bot) => store::reopen(&mut s.bots, &bot),
         _ => {}
     }
+}
+
+pub(super) fn restore_images(s: &mut State) {
+    let Some(home) = &s.bots.store.home else { return };
+    let Here::Chat { chat, .. } = &s.bots.here else { return };
+    let Some(chat) = s.bots.chats.iter().find(|item| item.id == *chat) else { return };
+    let ids = chat.crew.messages().iter().rev().flat_map(|message| &message.images);
+    super::gallery::load(&mut s.bots.gallery, &home.store, ids, s.waker.clone());
 }
 
 fn held_back(s: &State, model: &Model) -> Option<String> {
@@ -125,23 +146,29 @@ pub(super) fn full(s: &mut State, on: bool) {
 }
 
 fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
+    send_message(s, to, text, answers, Vec::new());
+}
+
+fn send_message(s: &mut State, to: Party, text: String, answers: Option<u64>, images: Vec<String>) {
     let Some(number) = chat(s).map(|chat| chat.crew.messages().len() as u64 + 1) else { return };
     let op = match (answers, &to) {
-        (Some(number), _) => Op::Answer { number, text: text.clone() },
-        (None, Party::Bot(name)) => Op::Say { to: name.clone(), text: text.clone() },
+        (Some(number), _) => Op::Answer { number, text: text.clone(), images: images.clone() },
+        (None, Party::Bot(name)) => Op::Say { to: name.clone(), text: text.clone(), images: images.clone() },
         _ => return,
     };
     if let Some(chat) = chat(s) {
         chat.held = false;
     }
     if !perform(s, op) {
-        record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }));
+        record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), images, on_behalf: None, passed: None }));
     }
 }
 
 pub(super) fn send(s: &mut State) {
+    s.checks.datasheets.forget_downloads();
+    if !s.bots.pictures.pending.is_empty() { return; }
     let Some((text, team)) = super::mentions::resolve(s) else { return };
-    if text.is_empty() {
+    if text.is_empty() && s.bots.pictures.ready.is_empty() {
         return if s.bots.thread.finished.changing.is_none() { super::thread::plan::build_if_waiting(s) };
     }
     let target = if team.is_empty() { s.bots.member() } else { s.bots.chat().and_then(|chat| chat.crew.lead()) };
@@ -150,11 +177,26 @@ pub(super) fn send(s: &mut State) {
         s.bots.problem = Some(problem);
         return;
     }
+    let images = if s.bots.pictures.ready.is_empty() {
+        Vec::new()
+    } else {
+        if s.bots.account(&model.account).is_some_and(|account| account.like == Some(kelvin_ax::programs::agents::Like::Droid)) {
+            s.bots.problem = Some("Droid cannot take images. Choose another agent or remove the images.".into());
+            return;
+        }
+        let Some(home) = &s.bots.store.home else {
+            s.bots.problem = Some("Cannot save attachments in this conversation.".into());
+            return;
+        };
+        let (ids, problem) = s.bots.gallery.record(&home.store, &s.bots.pictures.ready);
+        if let Some(problem) = problem { s.bots.problem = Some(problem); return; }
+        ids
+    };
     let member = match &s.bots.here {
         Here::Chat { member, .. } => member.clone(),
         Here::New { bot, project } => {
             let (bot, project) = (bot.clone(), project.clone());
-            return start(s, &bot, project, text, team);
+            return start(s, &bot, project, text, team, images);
         }
         _ => return,
     };
@@ -168,27 +210,27 @@ pub(super) fn send(s: &mut State) {
         let to = Party::Bot(lead(chat));
         chat.held = false;
         if s.bots.store.home.is_some() {
-            if perform(s, Op::Mention { team, text }) {
+            if perform(s, Op::Mention { team, text, images }) {
+                s.bots.pictures.ready.clear();
                 s.bots.edit = TextEdit::default();
             }
         } else {
             for mate in team {
                 record(s, Event::TeamAdded { mate });
             }
-            say(s, to, text, None);
+            send_message(s, to, text, None, images);
+            s.bots.pictures.ready.clear();
             s.bots.edit = TextEdit::default();
         }
         return;
     }
     let to = Party::Bot(member);
     s.bots.edit = TextEdit::default();
-    match question(s) {
-        Some(number) => answer(s, number, &text),
-        None => say(s, to, text, None),
-    }
+    s.bots.pictures.ready.clear();
+    send_message(s, to, text, question(s), images);
 }
 
-fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team: Vec<crew::Teammate>) {
+fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team: Vec<crew::Teammate>, images: Vec<String>) {
     let Some(known) = s.bots.bot(bot) else { return };
     let Some(access) = known.effective_job() else {
         s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
@@ -204,8 +246,8 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team:
     }
     let work = s.bots.store.home.as_ref().map(|home| home.work.clone());
     let made = match &work {
-        Some(work) => crew::start(work, seat, &text).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),
-        None => scene_crew(seat, &text),
+        Some(work) => crew::start_with_images(work, seat, &text, images).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),
+        None => scene_crew(seat, &text, images),
     };
     let (id, crew) = match made {
         Ok(made) => made,
@@ -215,7 +257,8 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team:
         }
     };
     s.bots.edit = TextEdit::default();
-    let chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title: running::title(&crew), crew, draft: String::new(), unread: false, held: false };
+    s.bots.pictures.ready.clear();
+    let chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title: running::title(&crew), crew, draft: String::new(), draft_images: Vec::new(), unread: false, held: false };
     s.bots.thread.access = Default::default();
     s.bots.chats.push(chat);
     running::start(s);
@@ -225,9 +268,9 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team:
     go(s, Here::Chat { chat: id, member: "lead".into() });
 }
 
-fn scene_crew(seat: Seat, text: &str) -> Result<(String, Crew), String> {
+fn scene_crew(seat: Seat, text: &str, images: Vec<String>) -> Result<(String, Crew), String> {
     let mut crew = Crew::default();
-    let message = Message { number: 1, from: Party::Person, to: Party::Bot("lead".into()), text: text.to_owned(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None };
+    let message = Message { number: 1, from: Party::Person, to: Party::Bot("lead".into()), text: text.to_owned(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images, on_behalf: None, passed: None };
     for event in [Event::Opened { seat }, Event::Said(message)] {
         crew.apply(now(), event).map_err(|fault| fault.to_string())?;
     }
@@ -246,6 +289,8 @@ fn projects(s: &State) -> Vec<PathBuf> {
 
 pub(super) fn drop_bot(s: &mut State, id: &str) {
     s.bots.bots.remove(id);
+    s.bots.store.layout.draft_images.remove(id);
+    s.bots.picture_drafts.remove(&super::DraftKey::New(id.to_owned()));
     s.bots.order.retain(|known| known != id);
     for bot in s.bots.bots.values_mut() {
         bot.team.retain(|mate| mate.bot != id);

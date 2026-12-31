@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-use crate::command_line::without_a_window;
+use crate::vcs::Git;
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = without_a_window(&mut Command::new("git")).arg("-C").arg(dir).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let output = Git::new(dir).output(args).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -97,10 +97,9 @@ fn file_commit(repo: &Path, path: &str) -> Option<String> {
 }
 
 fn batch_check(repo: &Path, names: impl Iterator<Item = String>) -> Option<Vec<Option<String>>> {
-    let mut child = without_a_window(&mut Command::new("git"))
-        .arg("-C")
-        .arg(repo)
-        .args(["cat-file", "--batch-check=%(objectname)"])
+    let mut child = Git::new(repo)
+        .command(&["cat-file", "--batch-check=%(objectname)"])
+        .ok()?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

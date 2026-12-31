@@ -140,6 +140,7 @@ fn app_agents_launch_without_the_legacy_surface() {
 
 #[test]
 fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alone() {
+    super::acp::check_image_turns();
     let dir = scratch("idle-agent");
     let script = dir.join("agent.py");
     std::fs::write(&script, "import sys, time\nfor line in sys.stdin:\n    if 'slow' in line:\n        time.sleep(1.5)\n    print('{\"type\":\"result\",\"result\":\"ok\"}', flush=True)\n").unwrap();
@@ -172,6 +173,7 @@ fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
     let plain = codex.launch(&ask, vars()).args;
     assert!(!plain.iter().any(|arg| arg == "--model" || arg.contains("reasoning_effort")));
     let chosen = models::Choice { model: "gpt-6.3-astra".into(), effort: "high".into() };
+    super::images::check_image_launches(&chosen);
     let mut args = codex.launch(&Ask { choice: &chosen, ..ask }, vars()).args;
     let pos = args.iter().position(|arg| arg == "--model").unwrap();
     assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=\"high\""]);

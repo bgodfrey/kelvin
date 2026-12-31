@@ -112,8 +112,9 @@ fn interactive_opencode_is_held_to_kelvins_tools_whatever_the_users_settings_say
     assert_eq!(s.agent_bar.history.active.sessions.get(&key), Some(&session), "a second message stays in the session");
     held("second message");
 
-    assert!(send(&mut s, "Look it up.", "Look it up.", Sending::Check { search: true }), "{:?}", s.agent_bar.problem);
-    until(&mut s, "the check", |s| s.agent_bar.running.is_none());
+    kelvin_engine::datasheet_check::sheets::allow_downloads(&s.engine.as_ref().unwrap().design().dir).unwrap();
+    assert!(send(&mut s, "Look it up.", "Look it up.", Sending::Chat), "{:?}", s.agent_bar.problem);
+    until(&mut s, "the search", |s| s.agent_bar.running.is_none());
     let with_search: Vec<String> = offered().into_iter().filter(|name| !name.starts_with("kelvin_")).collect();
     assert_eq!(with_search, ["websearch"], "consent adds web search and nothing else");
 

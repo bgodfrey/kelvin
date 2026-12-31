@@ -246,7 +246,7 @@ fn points(member: &Member) -> Vec<Value> {
 fn deliver(draft: &mut Draft, name: &str, reply: &mut Map<String, Value>, over: bool) -> Result<(), Fault> {
     let Some(member) = draft.crew.member(name) else { return Ok(()) };
     let (read, seen, results_read, waiting) = (member.read, member.seen, member.results_read, member.phase == Phase::Waiting);
-    let messages: Vec<&Message> = draft.crew.unread(name, read).collect();
+    let messages: Vec<&Message> = draft.crew.unread(name, read).take_while(|m| m.number <= seen || m.images.is_empty()).collect();
     let upto = messages.last().map_or(seen, |message| message.number.max(seen));
     let new: Vec<Value> = messages.iter().map(|message| said(message)).collect();
     let finished: Vec<Value> = draft.crew.finished_since(name, results_read)
@@ -388,7 +388,7 @@ fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, about: &[Point
         let mut message = Message {
             number: 0, from: Party::Bot(me.to_owned()), to, text: say.text.clone(), ask: say.ask, answers: None,
             about: about.by_ref().take(say.about.len()).cloned().collect(),
-            choices: say.choices.clone(), why: say.why.clone(), on_behalf: None, passed: None,
+            choices: say.choices.clone(), why: say.why.clone(), images: Vec::new(), on_behalf: None, passed: None,
         };
         if let Some(number) = say.pass {
             let asked = draft.crew.message(number).ok_or(Fault::NoQuestion(number))?;
@@ -405,7 +405,7 @@ fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, about: &[Point
     for answer in &args.answer {
         messages.push(Message {
             number: 0, from: Party::Bot(me.to_owned()), to: Party::Person, text: answer.text.clone(), ask: false, answers: Some(answer.to),
-            about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None,
+            about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None,
         });
     }
     let mut sent = Vec::new();

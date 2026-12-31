@@ -139,5 +139,22 @@ fn the_library_manager_reads_a_database_row_and_resolves_the_source_symbols() {
     assert_eq!(symbol.field(FieldId::Footprint).map(|field| field.text.text.as_str()), Some("Resistor_SMD:R_0603_1608Metric"));
     assert_eq!(manager.rows(LibraryKind::Symbol).len(), 2);
 
+    let library = directory.join("qa_dblib.kicad_dbl");
+    let text = std::fs::read_to_string(&library).unwrap();
+    std::fs::write(&library, text.replace("SQLite3", "${CWD}/driver.so")).unwrap();
+    let refused = LibraryManager::new(Environment::new(), Some(&directory), None, None).symbol_library("Parts").unwrap_err().to_string();
+    assert!(refused.contains("needs your permission"), "{refused}");
+    let settings = directory.join("settings");
+    let source = |driver: &str| super::lib_settings::DatabaseSource { connection_string: format!("Driver={driver}"), ..Default::default() };
+    super::permission::allow(&settings, &library, &source("Parts")).unwrap();
+    assert!(super::permission::is_allowed(Some(&settings), &library, &source("Parts")));
+    assert!(!super::permission::is_allowed(Some(&settings), &library, &source("${CWD}/driver.so")));
+    let embedded = source("SQLite3;Database=${CWD}/parts.sqlite");
+    assert!(super::permission::is_allowed(None, &library, &embedded));
+    let named_as_driver = directory.join("a;Driver=evil.so;").join("parts.kicad_dbl");
+    let late_driver = super::lib_settings::DatabaseSource { connection_string: "Database=${CWD}/parts.sqlite;Driver=SQLite3".to_owned(), ..Default::default() };
+    assert!(super::permission::is_allowed(None, &library, &late_driver));
+    assert!(!super::permission::is_allowed(None, &named_as_driver, &late_driver));
+
     let _ = std::fs::remove_dir_all(&directory);
 }

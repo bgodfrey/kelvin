@@ -50,7 +50,11 @@ fn rows(pair: &Pair) -> Vec<(String, &'static str)> {
 
 #[test]
 fn changes_equal_the_diff_of_the_files_on_disk_after_a_save() {
-    let (mut engine, board) = project("changes");
+    let (_, board) = project("changes");
+    crate::core::footprint_edit::tests::write_library_project(board.parent().unwrap(), crate::core::footprint_edit::tests::R);
+    let mut engine = Engine::open(&board).unwrap();
+    engine.set_agent_run(Some(RUN));
+    engine.apply(Transaction { label: "open".to_string(), author: Author::Human, calls: vec![Call { command: "footprint.edit".to_string(), args: json!({ "footprint": "Test:R" }) }] }).unwrap();
     let before = board.with_file_name("before.kicad_pcb");
     std::fs::copy(&board, &before).unwrap();
     change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 2_000_000 }));

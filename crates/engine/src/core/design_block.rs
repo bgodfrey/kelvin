@@ -459,7 +459,8 @@ fn place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let placement = placement(args, doc);
     match doc {
         DocId::Board => pcb::place(commit, &block, &placement),
-        _ => sch::place(commit, &block, &placement),
+        DocId::Screen(_) => sch::place(commit, &block, &placement),
+        DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => Err(CommandError::bad_argument("document", "a design block goes on a schematic or the board; name one of those documents")),
     }
 }
 

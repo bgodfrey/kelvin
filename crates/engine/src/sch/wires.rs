@@ -29,6 +29,7 @@ pub struct PlacedPin {
     pub number: String,
     pub uuid: Kiid,
     pub visible: bool,
+    pub name: String,
 }
 
 pub fn symbol_pins(symbol: &Symbol, lib: Option<&LibSymbol>) -> Vec<PlacedPin> {
@@ -52,6 +53,7 @@ pub fn symbol_pins(symbol: &Symbol, lib: Option<&LibSymbol>) -> Vec<PlacedPin> {
             number: pin.number.clone(),
             uuid: pin.uuid,
             visible: lib_pin.visible,
+            name: if pin.alt.is_empty() { lib_pin.name.clone() } else { pin.alt.clone() },
         });
     }
     pins

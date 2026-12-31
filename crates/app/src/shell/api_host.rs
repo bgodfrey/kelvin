@@ -438,7 +438,7 @@ impl State {
             tools::cancel(self);
         }
         let changed = previous.disk_changes();
-        let stale: Vec<DocId> = previous.design().documents().into_iter().filter(|&doc| changed.iter().any(|file| file == previous.design().file(doc))).collect();
+        let stale: Vec<DocId> = previous.design().documents().into_iter().filter(|&doc| matches!(doc, DocId::Board | DocId::Screen(_) | DocId::DrawingSheet) && changed.iter().any(|file| file == previous.design().file(doc))).collect();
         for doc in stale {
             previous.mark_unsaved(doc);
         }
@@ -800,14 +800,22 @@ mod tests {
         let at = |s: &crate::shell::State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|found| found.uuid == footprint).unwrap().pos;
         let start = at(&s);
         s.run_command("item.move", serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }));
-        let (moved, depth) = (at(&s), s.engine.as_ref().unwrap().undo_depth());
+        let moved = at(&s);
         assert_ne!(moved, start, "the edit");
         let request = request_bytes(&token, "script", &cmd::RevertDocument { document: Some(board_document()) });
         s.engine.as_mut().unwrap().set_view_only(true).unwrap();
         client.request(&mut s, request.clone());
         assert_eq!((at(&s), s.engine.as_ref().unwrap().view_only()), (moved, true), "View only refuses the revert");
         s.engine.as_mut().unwrap().set_view_only(false).unwrap();
+        let library = directory.join("libs").join("pic_programmer_fp.pretty");
+        std::fs::create_dir_all(&library).unwrap();
+        std::fs::write(library.join("R.kicad_mod"), "(footprint \"R\" (layer \"F.Cu\"))").unwrap();
+        s.run_command("footprint.edit", serde_json::json!({ "footprint": "footprints:R" }));
+        assert!(s.engine.as_ref().unwrap().design().document("footprints:R").is_ok(), "the library footprint is open");
+        let depth = s.engine.as_ref().unwrap().undo_depth();
         let reply = client.request(&mut s, request.clone());
+        let sheet = directory.join("pic_sockets.kicad_sch");
+        std::fs::write(&sheet, std::fs::read_to_string(&sheet).unwrap() + "\n").unwrap();
         let mut headless = Engine::open(&file).unwrap();
         assert_eq!(reply, ApiServer::for_session(&headless, &token).handle_with(&mut headless, 1, &request), "the reply is the one without the recovery point");
         assert_eq!(at(&s), start, "the revert happened");

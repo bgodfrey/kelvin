@@ -1,5 +1,8 @@
 mod contact;
+mod necks;
 mod strip;
+
+pub(in crate::core::pcb_route_auto) use necks::fill_necks;
 
 use std::cell::RefCell;
 
@@ -76,6 +79,10 @@ impl Check<'_> {
                 }
             }
         }
+        self.keep_widths(log, trial, touched, area)
+    }
+
+    fn keep_widths(&mut self, log: &mut Vec<Entry>, mut trial: Vec<Entry>, mut touched: BTreeMap<Kiid, (i32, i32)>, area: Box2I) -> Result<bool, CommandError> {
         if touched.is_empty() || self.job.cancelled() { return Ok(false); }
         let mut board = board_with(self.base, &trial);
         for zone in &mut board.zones {

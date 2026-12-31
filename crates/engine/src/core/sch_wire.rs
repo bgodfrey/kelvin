@@ -42,7 +42,7 @@ pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
 
 fn cleanup_scope(commit: &Commit) -> Option<Cleanup> {
     let mut local = BTreeSet::new();
-    for (doc, before, after) in commit.touched(|doc| doc != DocId::Board) {
+    for (doc, before, after) in commit.touched(|doc| matches!(doc, DocId::Screen(_))) {
         let (Some(Seen::Sch(item)), other) = (after.or(before), before.zip(after)) else { continue };
         if !wires::is_connectable(item) && !matches!(item, SchItem::RuleArea(_)) {
             continue;

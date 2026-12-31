@@ -50,7 +50,7 @@ pub(crate) fn question(level: Talk) -> Message {
         ),
     };
     let choice = |(label, effect): (&str, &str), advised| Choice { label: label.into(), effect: effect.into(), advised };
-    Message { number: level as u64 + 1, from: Party::Bot("lead".into()), to: Party::Person, text: text.into(), ask: true, answers: None, about: Vec::new(), choices: vec![choice(first, true), choice(second, false)], why: why.into(), on_behalf: None, passed: None }
+    Message { number: level as u64 + 1, from: Party::Bot("lead".into()), to: Party::Person, text: text.into(), ask: true, answers: None, about: Vec::new(), choices: vec![choice(first, true), choice(second, false)], why: why.into(), images: Vec::new(), on_behalf: None, passed: None }
 }
 
 pub(super) fn step(open: &FirstRun, c: &Colors) -> El {

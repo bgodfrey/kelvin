@@ -78,7 +78,7 @@ pub(super) fn enter(s: &mut State, direction: Direction) {
     s.agent_bar.reload_bots();
     let bar = &mut s.agent_bar;
     bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default(), form: None, accounts: Default::default(), mentions: Default::default() });
-    if bar.history.active.bot == Bot::Assistant && bar.history.active.turns.is_empty() && bar.edit.text.is_empty() {
+    if bar.history.active.bot == Bot::Assistant && bar.history.active.turns.is_empty() && bar.edit.text.is_empty() && bar.pictures.is_empty() {
         bar.history.active.bot = Bot::Projects;
         bar.bot_defaults(Bot::Projects);
     }

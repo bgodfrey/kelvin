@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::acp::{Client, Fault};
-use super::agents::{Launch, session_id_ok, user_line};
+use super::agents::{Launch, session_id_ok};
 use super::models::Catalog;
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -174,6 +174,7 @@ pub struct Process {
     errors: Arc<Mutex<VecDeque<String>>>,
     turns: Option<Arc<Turns>>,
     acp: Option<Client>,
+    pub(super) images: Option<super::images::Folder>,
 }
 
 struct Turns {
@@ -277,7 +278,9 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
                 }
                 None => {
                     let mut kept = errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if !line.trim().is_empty() {
+                    let spawn_detail = kept.back().is_some_and(|error| error.starts_with("Error: spawn "))
+                        && (line.starts_with(char::is_whitespace) || line == "}");
+                    if !spawn_detail && !line.trim().is_empty() {
                         kept.push_back(line.trim().to_owned());
                     }
                     while kept.len() > KEPT_ERRORS {
@@ -338,6 +341,7 @@ impl Process {
             errors,
             turns,
             acp,
+            images: None,
         })
     }
 
@@ -346,21 +350,26 @@ impl Process {
     }
 
     pub fn send(&self, prompt: &str) -> std::io::Result<()> {
+        self.send_with_images(prompt, &[])
+    }
+
+    pub fn send_with_images(&self, prompt: &str, images: &[&[u8]]) -> std::io::Result<()> {
         if let Some(client) = &self.acp {
             while self.said.try_recv().is_ok() {}
-            return client.prompt(prompt);
+            return client.prompt(prompt, images);
         }
         let turns = self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?;
         while self.said.try_recv().is_ok() {}
-        turns.write(user_line(prompt))
+        turns.write(super::images::claude_line(prompt, images))
     }
 
     pub fn id(&self) -> u32 {
         self.child.id()
     }
 
-    pub fn steer(&self, prompt: &str) -> std::io::Result<()> {
-        self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?.write(user_line(prompt))
+    pub(crate) fn steer(&self, prompt: &str, images: &[Vec<u8>]) -> std::io::Result<()> {
+        let images: Vec<_> = images.iter().map(Vec::as_slice).collect();
+        self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?.write(super::images::claude_line(prompt, &images))
     }
 
     pub fn finish_input(&self) {
@@ -454,6 +463,19 @@ mod tests {
     use std::io::BufRead;
 
     use super::*;
+
+    #[test]
+    fn chief_reports_the_spawn_error_instead_of_the_closing_brace_unless_a_later_error_wins() {
+        let cause = "Error: spawn /opt/homebrew/bin/codex ENOENT";
+        for (tail, expected) in [("", cause), ("another failure\n", "another failure")] {
+            let trace = format!("{cause}\n    at onErrorNT (node:internal/child_process:484:16) {{\n  errno: -2,\n  code: 'ENOENT',\n  spawnargs: [\n    'mcp'\n  ]\n}}\n{tail}");
+            let errors = Arc::new(Mutex::new(VecDeque::new()));
+            let (wake, events) = channel();
+            spawn_reader(std::io::Cursor::new(trace), None, errors.clone(), Some(Arc::new(move || wake.send(()).unwrap())), None).unwrap();
+            events.into_iter().for_each(drop);
+            assert_eq!(errors.lock().unwrap().back().map(String::as_str), Some(expected));
+        }
+    }
 
     #[test]
     fn a_prompt_written_as_the_idle_watcher_closes_the_input_is_delivered_or_refused() {

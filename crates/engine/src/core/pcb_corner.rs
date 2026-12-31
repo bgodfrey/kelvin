@@ -175,8 +175,7 @@ fn read_item(design: &super::design::Design, id: Kiid) -> Result<BoardItem, Comm
     Ok(item)
 }
 
-fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
-    let design = commit.design();
+pub(super) fn edited_item(design: &super::design::Design, id: Kiid) -> Result<BoardItem, CommandError> {
     let item = read_item(design, id)?;
     if super::footprint_edit::child_document(design, id).is_err() && is_locked(design, id)? {
         return Err(CommandError::Refused(format!("{id} is locked. Unlock it to edit its points.")));
@@ -285,7 +284,7 @@ fn store(commit: &mut Commit, id: Kiid, item: BoardItem) -> Result<(), CommandEr
 fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let cursor = point(args, "at")?;
-    let mut item = edited_item(commit, id)?;
+    let mut item = edited_item(commit.design(), id)?;
     if let Some(mut outline) = outline_mut(&mut item) {
         outline.refuse_arcs()?;
         let mut nearest = (u32::MAX, 0, 0);
@@ -353,7 +352,7 @@ fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let corner = point(args, "corner")?;
-    let mut item = edited_item(commit, id)?;
+    let mut item = edited_item(commit.design(), id)?;
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
@@ -375,7 +374,7 @@ fn remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let cursor = point(args, "at")?;
-    let mut item = edited_item(commit, id)?;
+    let mut item = edited_item(commit.design(), id)?;
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
@@ -415,7 +414,7 @@ fn chamfer_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
 
 fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
-    let mut item = edited_item(commit, id)?;
+    let mut item = edited_item(commit.design(), id)?;
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
@@ -516,7 +515,7 @@ fn group_bounding_box(design: &super::design::Design, shapes: &[(Kiid, Drawing)]
 }
 
 fn move_group_point(commit: &mut Commit, id: Kiid, shapes: Vec<(Kiid, Drawing)>, edited: Edited, to: V2) -> Result<(), CommandError> {
-    edited_item(commit, id)?;
+    edited_item(commit.design(), id)?;
     let old_box = group_bounding_box(commit.design(), &shapes);
     let mut points = make_group_points(&old_box);
     if !points.has(edited) {
@@ -570,7 +569,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some((doc, pad)) = library_pad(commit.design(), id) {
         return move_pad_point(commit, doc, pad, edited, to);
     }
-    let mut item = edited_item(commit, id)?;
+    let mut item = edited_item(commit.design(), id)?;
     if let BoardItem::Generator(_) = item {
         return match edited {
             Edited::Point(index) if index < 4 => super::pcb_generators::move_point(commit, id, index, to),
@@ -609,7 +608,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     store(commit, id, item)
 }
 
-fn library_pad(design: &super::design::Design, id: Kiid) -> Option<(DocId, Pad)> {
+pub(super) fn library_pad(design: &super::design::Design, id: Kiid) -> Option<(DocId, Pad)> {
     let doc = super::footprint_edit::child_document(design, id).ok()?;
     design.footprint(doc).pads.iter().find(|pad| pad.uuid == id).map(|pad| (doc, pad.clone()))
 }
@@ -630,12 +629,29 @@ fn move_pad_point(commit: &mut Commit, doc: DocId, mut pad: Pad, edited: Edited,
     })
 }
 
+pub(super) fn pad_points_value(points: &EditPoints) -> Value {
+    json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": [] })
+}
+
+pub(super) fn points_value(points: &EditPoints, outline: bool, constrainers: &[Value]) -> Value {
+    let lines: Vec<Value> = points
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let center = line.has_center_point.then(|| points.position(Edited::Line(index))).map(|c| [c.x, c.y]);
+            json!({ "origin": line.origin, "end": line.end, "center": center })
+        })
+        .collect();
+    json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline, "constrainers": constrainers })
+}
+
 fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
     if let Some((doc, pad)) = library_pad(design, id) {
         let points = make_pad_points(&pad, F_CU, design.footprint(doc).locked);
-        return Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": [] }));
+        return Ok(pad_points_value(&points));
     }
     if let Some((table, cell)) = table_cell_of(design, id) {
         let Some(points) = make_table_cell_points(&table, cell) else {
@@ -657,15 +673,6 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let Some(points) = make_points(&item, board_holding(design, super::footprint_edit::child_document(design, id).ok()).design.max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
-    let lines: Vec<Value> = points
-        .lines
-        .iter()
-        .enumerate()
-        .map(|(index, line)| {
-            let center = line.has_center_point.then(|| points.position(Edited::Line(index))).map(|c| [c.x, c.y]);
-            json!({ "origin": line.origin, "end": line.end, "center": center })
-        })
-        .collect();
     let outline = matches!(&item, BoardItem::Zone(_)) || matches!(&item, BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly);
     let constrainers: Vec<Value> = (0..points.points.len())
         .map(|index| {
@@ -677,5 +684,5 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             found.map_or(Value::Null, |p| json!([p.x, p.y]))
         })
         .collect();
-    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline, "constrainers": constrainers }))
+    Ok(points_value(&points, outline, &constrainers))
 }

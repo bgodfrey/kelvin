@@ -122,12 +122,14 @@ pub(super) fn mode_button(s: &State, compact: bool) -> El {
 
 pub(super) fn send_button(s: &State) -> El {
     let c = &s.theme.c;
-    let ready = !s.agent_bar.edit.text.trim().is_empty();
+    let editor = super::editor_chat(s);
+    let preparing = editor && !s.agent_bar.pictures.pending.is_empty();
+    let ready = !preparing && (!s.agent_bar.edit.text.trim().is_empty() || (editor && !s.agent_bar.pictures.ready.is_empty()));
     let button = row().key("agent-send").size(SEG_H, SEG_H).items_center().justify_center().radius(radius::FULL).fill(if ready { c.ink } else { c.well }).role("button").label("Send").child(icon(&glyph::SEND, 16.0).color(if ready { c.panel } else { c.ink_muted }));
     if ready {
         button.help("Send").cursor(Cursor::Pointer).focusable(true).on_press(submit)
     } else {
-        button.disabled(true).help("Type a request to send")
+        button.disabled(true).help(if preparing { "Preparing images…" } else { "Type a request to send" })
     }
 }
 
@@ -201,6 +203,8 @@ pub(super) fn input(s: &State) -> El {
         "Describe your idea in a sentence or two".to_owned()
     } else if bots {
         format!("Message {}", bar.history.active.bot.title(bar))
+    } else if bar.docked && super::editor_chat(s) && bar.pictures.ready.is_empty() && bar.pictures.pending.is_empty() {
+        "Ask a question, paste or drop an image…".to_owned()
     } else { "Ask about this design…".to_owned() };
     let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)
@@ -210,8 +214,11 @@ pub(super) fn input(s: &State) -> El {
         .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
+    let field = super::images::field(s, field);
     let field = if bar.docked || bots { field } else { field.autofocus() };
-    col().key("agent-field").grow(1.0).min_w(0.0).min_h(SEG_H).justify_center().child(auto_grow(field, 1, INPUT_LINES))
+    let area = col().key("agent-field").grow(1.0).min_w(0.0).min_h(SEG_H).justify_center()
+        .children(super::images::previews(s)).child(auto_grow(field, 1, INPUT_LINES));
+    if bar.docked { area } else { super::images::target(s, area) }
 }
 
 fn example_row(s: &State) -> El {

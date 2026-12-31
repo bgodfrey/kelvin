@@ -414,7 +414,7 @@ impl State {
                     self.run_command(command, json!({ "ids": ids }));
                 }
             }
-            Action::Undo if tools::moving(self) => tools::cancel(self),
+            Action::Undo if tools::moving(self) || matches!(self.tools.active, Some(tools::Active::PointEdit(_))) => tools::cancel(self),
             Action::Undo => self.history(false),
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
