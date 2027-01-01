@@ -129,6 +129,10 @@ fn a_footprint_changes_its_side_with_a_place_or_angle_but_not_with_other_edits()
         write(&mut server, AGENT, &over(&bt::FootprintInstance { id: id.clone(), orientation: degrees(angle), ..Default::default() }));
         let now: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
         assert_eq!((footprint(&server).layer, now.orientation), (B_CU, degrees(angle)), "an angle that is named is the angle on the new side");
+        write(&mut server, AGENT, &part);
+        let angles = |footprint: &kelvin_engine::pcb::footprint::Footprint| footprint.fields.iter().map(|field| field.text.base.angle).collect::<Vec<_>>();
+        assert_eq!(angles(&footprint(&server)), angles(&before), "a whole footprint keeps the text angles it is sent with");
+        server.engine.step_in_order(false).unwrap();
         undo(&mut server);
     }
 

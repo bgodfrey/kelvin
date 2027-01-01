@@ -29,7 +29,7 @@ fn is_text_only(field: &bt::Field) -> bool {
     board_text.layer == bt::BoardLayer::BlUnknown as i32 && text.position.is_none() && text.attributes.is_none()
 }
 
-fn merge_field(given: &bt::Field, id: FieldId, field: &mut Field) -> Result<(), UnpackError> {
+fn merge_field(given: &bt::Field, before: &Field, field: &mut Field) -> Result<(), UnpackError> {
     if is_text_only(given) {
         let text = given.text.clone().unwrap_or_default().text.unwrap_or_default();
         field.text.base.text = text.text;
@@ -39,9 +39,11 @@ fn merge_field(given: &bt::Field, id: FieldId, field: &mut Field) -> Result<(), 
         field.text.base.visible |= given.visible;
         return Ok(());
     }
-    let angle = field.text.base.angle;
-    unpack_field(bt::Field { id: Some(bt::FieldId { id: id as i32 }), ..given.clone() }, field)?;
-    field.text.base.angle = angle;
+    let turned = field.text.base.angle;
+    unpack_field(bt::Field { id: Some(bt::FieldId { id: field.id as i32 }), ..given.clone() }, field)?;
+    if field.text.base.angle == before.text.base.angle {
+        field.text.base.angle = turned;
+    }
     Ok(())
 }
 
@@ -127,7 +129,9 @@ pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: 
     let mut start = stored.clone();
     start.drawings.clear();
     start.fields.retain(Field::is_mandatory);
-    update_on_its_side(&flipped(start, board)?, msg, board, nets)
+    let placed = bt::FootprintInstance { id: msg.id.clone(), position: msg.position, orientation: msg.orientation, ..Default::default() };
+    let Some(start) = update_on_its_side(&flipped(start, board)?, &placed, board, nets)? else { return Ok(None) };
+    update_on_its_side(&start, msg, board, nets)
 }
 
 fn update_on_its_side(stored: &Footprint, msg: &bt::FootprintInstance, board: &Board, nets: &mut Nets) -> Result<Option<Footprint>, UnpackError> {
@@ -163,8 +167,9 @@ fn update_on_its_side(stored: &Footprint, msg: &bt::FootprintInstance, board: &B
         (&msg.datasheet_field, FieldId::Datasheet),
         (&msg.description_field, FieldId::Description),
     ] {
-        if let (Some(proto), Some(field)) = (proto, footprint.fields.iter_mut().find(|field| field.id == id)) {
-            merge_field(proto, id, field)?;
+        let before = stored.fields.iter().find(|field| field.id == id);
+        if let (Some(proto), Some(before), Some(field)) = (proto, before, footprint.fields.iter_mut().find(|field| field.id == id)) {
+            merge_field(proto, before, field)?;
         }
     }
     if msg.attributes.is_some() {
