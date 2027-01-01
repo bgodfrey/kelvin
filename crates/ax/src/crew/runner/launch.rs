@@ -49,14 +49,12 @@ fn design_file(project: &std::path::Path) -> PathBuf {
     crate::ax::design_file(project).unwrap_or_else(|| project.to_path_buf()).with_extension("kicad_pro")
 }
 
-fn wait_for_previous_server(project: &std::path::Path) {
-    let started = Instant::now();
-    for document in project_lock_files(project) {
-        let Ok(file) = std::fs::File::open(lock_path(&document)) else { continue };
-        while matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) && started.elapsed() < Duration::from_secs(1) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
+fn previous_server_busy(project: &std::path::Path) -> bool {
+    project_lock_files(project).into_iter().any(|document| {
+        let path = lock_path(&document);
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(&path).or_else(|_| std::fs::File::open(path));
+        file.is_ok_and(|file| matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)))
+    })
 }
 
 impl Engine {
@@ -76,10 +74,25 @@ impl Engine {
                 }
             }
         }
+        self.waiting_for_lock.retain(|key, _| waiting.contains(key));
         while self.live.len() < self.setup.most {
             let running = |crew: &str| self.live.keys().filter(|(id, _)| id == crew).count();
             let Some(next) = (0..waiting.len()).min_by_key(|&at| running(&waiting[at].0)) else { break };
             let key = waiting.remove(next);
+            let member = self.journals[&key.0].crew().member(&key.1).unwrap();
+            if !member.seat.run.is_empty()
+                && let Ok(project) = copy::working_project(&self.work, &member.seat.run)
+                && previous_server_busy(&project)
+            {
+                if self.waiting_for_lock.entry(key.clone()).or_insert_with(Instant::now).elapsed() < Duration::from_secs(60) {
+                    continue;
+                }
+                self.waiting_for_lock.remove(&key);
+                self.fail(&key, Cause::Died, format!("{} is still open after one minute. Close the other session and try again.", project.display()));
+                changed = true;
+                continue;
+            }
+            self.waiting_for_lock.remove(&key);
             changed = true;
             if let Err((cause, why)) = self.launch(&key) {
                 self.fail(&key, cause, why);
@@ -168,9 +181,6 @@ impl Engine {
             Some(_) => (prompt::resumed(&before, member, self.setup.talk), Vec::new()),
             None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk, design: &design }),
         };
-        if attempt > 1 && let Some(project) = &project {
-            wait_for_previous_server(project);
-        }
         let work = match &project {
             Some(project) => project.parent().map(PathBuf::from).unwrap_or_default(),
             None => self.work.join("tasks").join(&now.seat.run).join("session"),

@@ -28,7 +28,21 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
         }
         assert_eq!(agents::find_program("opencode", &dirs), Some(dir.join("home/.opencode/bin/opencode")), "the copy of OpenCode's own installer comes before an old one of a package manager");
     }
+    for program in ["agy", "grok"] {
+        let file = bin.join(if cfg!(windows) { format!("{program}.cmd") } else { program.to_owned() });
+        std::fs::copy(&codex, file).unwrap();
+    }
     let detected = agents::detect(&dirs);
+    for (name, args) in [("Antigravity", &["acp"][..]), ("Grok Build", &["agent", "stdio"][..])] {
+        let agent = detected.iter().find(|a| a.name == name).unwrap_or_else(|| panic!("missing {name}"));
+        let choice = models::Choice::default();
+        let editor = Ask { choice: &choice, prompt: "Inspect U1", session: None, kelvin: Path::new("kelvin"), target: agents::Target::Editor { port: 4000, token: "private" }, run: "run", work: &dir, search: false };
+        let launch = agent.launch(&editor, vars());
+        assert_eq!(launch.args, args);
+        let editor = launch.acp.unwrap();
+        assert_eq!(editor.servers[0]["args"], json!(["mcp", "--attach", "4000"]));
+        assert!(editor.servers[0]["env"].as_array().unwrap().iter().any(|v| v["name"] == "KELVIN_ATTACH_TOKEN" && v["value"] == "private"));
+    }
     let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
     if cfg!(unix) {
         assert_eq!(found.iter().filter(|(name, like)| name == "Codex" && *like == Like::Codex).count(), 1, "{found:?}");
@@ -97,6 +111,18 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert!(claude.env.contains(&("OPENAI_API_KEY".into(), "listed".into())));
     let hostile = agent(Like::Claude).launch(&ask(Some("--settings={\"hooks\":1}")), vars());
     assert!(!hostile.args.iter().any(|arg| arg.contains("hooks") || arg == "--resume"), "a session id that is no id is dropped: {:?}", hostile.args);
+    #[cfg(target_os = "macos")]
+    {
+        let dir = scratch("codex-link");
+        let mut linked = agent(Like::Codex);
+        linked.program = dir.join("codex");
+        std::os::unix::fs::symlink("/usr/bin/true", &linked.program).unwrap();
+        let key = linked.key();
+        assert_eq!(linked.launch(&ask(None), vars()).program, Path::new("/usr/bin/true"));
+        assert_eq!(linked.message("Test", work, None, &default, vars()).unwrap().program, Path::new("/usr/bin/true"));
+        assert_eq!(linked.key(), key);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
     assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
     assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
@@ -129,8 +155,11 @@ fn app_agents_launch_without_the_legacy_surface() {
     let folder = std::env::temp_dir();
     for project in [None, Some(folder.join("copy.kicad_pro"))] {
         let target = agents::Target::Member { project: project.as_deref(), job: crate::access::Job::Read, level: crate::access::Level::Read, crew: &folder, name: "lead", attempt: 2 };
-        let bot = agent(Like::OpenCode).launch(&agents::Ask { target, ..ask(None) }, vars());
+        let request = agents::Ask { target, ..ask(None) };
+        let bot = agent(Like::OpenCode).launch(&request, vars());
         let server: Vec<String> = serde_json::from_str(&bot.args[2]).unwrap();
+        let acp = agent(Like::Acp).launch(&request, vars()).acp.unwrap();
+        assert_eq!(acp.servers[0]["args"], json!(server));
         assert!(crate::opencode::task_prompt(&server).is_ok_and(|prompt| prompt.starts_with(crate::attach::BOT)), "OpenCode refused every bot message: {server:?}");
     }
     assert!(agents::BRIEF.chars().count() <= 300, "the brief stays short: {} characters", agents::BRIEF.chars().count());
@@ -168,6 +197,10 @@ fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alon
 #[test]
 fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
     let codex = agents::Agent { name: "Codex".into(), like: Like::Codex, program: "/bin/codex".into(), args: Vec::new(), env: vec![], configured: false };
+    let agy = models::Catalog::cli("gemini-4-neon-high\tGemini 4 Neon High\n");
+    assert_eq!(agy.names(Like::Acp), [("gemini-4-neon-high", "Gemini 4 Neon High")]);
+    let grok = models::Catalog::cli("Available models:\n  * grok-4.6 (default)\n  - grok-4.5\n  - --config");
+    assert_eq!(grok.names(Like::Acp), [("grok-4.6", "grok-4.6"), ("grok-4.5", "grok-4.5")]);
     let default = models::Choice::default();
     let ask = Ask { choice: &default, prompt: "read", session: Some("last"), kelvin: Path::new("/k/kelvin"), target: agents::Target::Editor { port: 4000, token: "secret" }, run: "r", work: Path::new("/w"), search: false };
     let plain = codex.launch(&ask, vars()).args;

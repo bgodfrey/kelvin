@@ -17,7 +17,7 @@ fn shift() -> Mods {
 }
 
 fn alt_gr() -> Mods {
-    Mods { cmd: true, ctrl: true, alt: true, ..Mods::default() }
+    Mods { cmd: !cfg!(target_os = "macos"), ctrl: true, alt: true, ..Mods::default() }
 }
 
 fn option() -> Mods {

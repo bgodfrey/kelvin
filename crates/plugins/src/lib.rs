@@ -14,6 +14,7 @@ pub mod enclosure;
 mod error;
 mod export;
 mod fab_read;
+pub use fab_read::fabrication_summary;
 mod facade;
 mod files;
 mod insight;

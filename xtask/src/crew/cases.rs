@@ -375,6 +375,38 @@ fn blocked_edits(world: &World, reasons: &[&str]) -> Result<(), String> {
     require(blocked && !world.copy("lead").contains("EARLY"), &format!("early edits: {edits:?}"))
 }
 
+fn question(base: &Path) -> Outcome {
+    let list = scripts(vec![("lead", json!([
+        {"crew": {"say": [{"to": "person", "ask": true, "text": "Which side?", "choices": [{"label": "Front", "effect": "Use F.Cu"}, {"label": "Back", "effect": "Use B.Cu"}]}]}},
+        {"turn": "Waiting."}, {"end": "Answered."}
+    ]))]);
+    let world = World::new(base, "question", false, &list)?;
+    let id = world.start(Vec::new(), Vec::new())?;
+    let mut child = world.run(60)?;
+    loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            return Err(format!("runner exited before the answer: {status}"));
+        }
+        let crew = world.crew()?.crew;
+        let lead = crew.lead().ok_or("no lead")?;
+        if lead.phase == Phase::Parked {
+            let asked = crew.for_person().ok_or("lost the question at turn end")?;
+            require(asked.choices.len() == 2 && lead.launch.as_ref().is_some_and(|launch| launch.attempt == 1), "missing choices or premature restart")?;
+            crew::answer(&world.work(), &id, asked.number, "Back")?;
+            break;
+        }
+        if lead.phase.ended() {
+            finish(child)?;
+            return Err(format!("the turn closed the question before an answer: {:?}", lead.phase));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    finish(child)?;
+    let (phase, launches, _, said) = ending(&world, "")?;
+    require(phase == Phase::Done && launches == 2 && said == "Answered." && world.lines("prompts-lead.log").iter().any(|line| line.contains("Back")), "the answer did not resume the question")?;
+    Ok("both choices survived turn end and one answer resumed the bot once".to_owned())
+}
+
 fn agree(base: &Path) -> Outcome {
     let plan = json!({"goal": "A lamp", "gets": ["A board"], "parts": [part("power", "layout"), part("light", "layout")]});
     let mut fact = plan.clone();
@@ -609,7 +641,7 @@ pub(crate) fn all(only: Option<&str>) -> Result<bool, String> {
     let base = std::env::temp_dir().join(format!("kelvin-crew-{}", std::process::id()));
     std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
     require(kelvin()?.is_file(), "build the kelvin program first: cargo build -p kelvin-cli --bin kelvin")?;
-    let cases: [(&str, fn(&Path) -> Outcome); 14] = [("product", cases_product::product), ("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned), ("nothing", nothing), ("repair", repair), ("agree", agree)];
+    let cases: [(&str, fn(&Path) -> Outcome); 15] = [("question", question), ("product", cases_product::product), ("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned), ("nothing", nothing), ("repair", repair), ("agree", agree)];
     let started = Instant::now();
     let results: Vec<(usize, &str, Outcome, u64)> = std::thread::scope(|scope| {
         let base: &PathBuf = &base;

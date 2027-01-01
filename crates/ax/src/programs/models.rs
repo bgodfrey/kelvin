@@ -79,6 +79,20 @@ fn valid_slug(id: &str) -> bool {
 }
 
 impl Catalog {
+    pub(super) fn cli(output: &str) -> Self {
+        let models = output.lines().filter_map(|line| {
+            let line = line.trim();
+            let (id, name) = if let Some((id, name)) = line.split_once('\t') {
+                (id, name)
+            } else {
+                let id = line.strip_prefix("* ").or_else(|| line.strip_prefix("- "))?.split_whitespace().next()?;
+                (id, id)
+            };
+            valid_model(id).then(|| (id.to_owned(), name.to_owned()))
+        }).collect();
+        Self::offered(models, &[])
+    }
+
     pub fn listed(output: &str) -> Self {
         if output.starts_with('{') {
             return Self::listed_2(output);

@@ -131,6 +131,7 @@ impl Pass<'_> {
                 return Ok((read.unjoined == 0 && read.dangling_removed == 0 && !self.job.cancelled()).then_some(trial));
             }
             let Some((filled, nets)) = self.fills.severed.take() else { break };
+            if !self.plan.whole && nets.iter().any(|net| !self.plan.plane_nets.contains(net)) { break; }
             if let Some(entry) = super::rejoin::stitch(self.plan, self.base, self.inputs, &trial, &filled, &nets, self.rules, self.job)? {
                 trial.push(entry);
                 continue;

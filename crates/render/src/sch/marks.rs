@@ -13,7 +13,7 @@ impl SheetLayers {
         if !self.belong_to(scene) {
             return;
         }
-        for handle in self.marks.drain(..) {
+        for handle in self.marks.drain(..).rev() {
             scene.remove(handle);
         }
         let boxes: Vec<(V2, V2)> = items.into_iter().filter_map(|handles| handles.iter().filter(|&&h| !scene.is_backdrop(h)).filter_map(|&h| scene.bounds(h)).reduce(join)).collect();

@@ -310,6 +310,25 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
                 .on_key(move |s: &mut State, ev, tx| cell_keys(s, &keys, ev, tx))
         }
     };
+    let editor = if !locked && !editing && s.ui.view == View::Schematic
+        && s.doc.selection.as_ref().is_some_and(|sel| sel.actions.contains(&ItemAction::EditSymbol))
+        && let PropValue::Text(id) = &p.value
+    {
+        match p.name.as_str() {
+            "Library Link" => Some(("Edit symbol in schematic", None)),
+            "Footprint" if id.split_once(':').is_some_and(|(library, name)| !library.is_empty() && !name.is_empty()) => Some(("Edit library footprint", Some(id.clone()))),
+            _ => None,
+        }
+    } else { None };
+    let line = if let Some((label, footprint)) = editor {
+        let open = icon_button(c, format!("inspector-open-{}", p.name), &icons::FORWARD, space::ROW_H, false)
+            .role("button").label(label).help(label)
+            .on_press(move |s: &mut State| match &footprint {
+                Some(id) => s.open_library_footprint(id.clone(), true),
+                None => s.item_action(ItemAction::EditSymbol),
+            });
+        row().w_full().items_center().child(line.grow(1.0).min_w(0.0)).child(open)
+    } else { line };
     let error = editing.then(|| d.error.clone()).flatten();
     let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(crate::theme::step::S1H).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
     let draft = s.ui.inspect_held.pending(&p.name).filter(|_| !editing && !locked && p.edit == Edit::Field).map(|kept| unsaved(s, kept));

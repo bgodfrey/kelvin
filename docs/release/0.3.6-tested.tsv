@@ -1,0 +1,12 @@
+linux	bots	8d397bce1d34fdce360d5d3bfaec5ee55901066ea7b4ed203d75460165c93c9a	passed	https://github.com/hridaya423/kelvin/actions/runs/53154931541/job/164602307137
+linux	new	8d397bce1d34fdce360d5d3bfaec5ee55901066ea7b4ed203d75460165c93c9a	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374350
+linux	opens	8d397bce1d34fdce360d5d3bfaec5ee55901066ea7b4ed203d75460165c93c9a	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374471
+linux	update-with-agent	8d397bce1d34fdce360d5d3bfaec5ee55901066ea7b4ed203d75460165c93c9a	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374396
+macos	bots	8383e0e8c74da298394e76f5444bce5551b7a89dd8f425843e215a9e32fec144	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374326
+macos	new	8383e0e8c74da298394e76f5444bce5551b7a89dd8f425843e215a9e32fec144	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374482
+macos	opens	8383e0e8c74da298394e76f5444bce5551b7a89dd8f425843e215a9e32fec144	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374365
+macos	update-with-agent	8383e0e8c74da298394e76f5444bce5551b7a89dd8f425843e215a9e32fec144	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374476
+windows	bots	c77dd2fd1044ea06dc52602bd44cb7cf3da092df936fa7221a83982288554744	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374450
+windows	new	c77dd2fd1044ea06dc52602bd44cb7cf3da092df936fa7221a83982288554744	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374468
+windows	opens	c77dd2fd1044ea06dc52602bd44cb7cf3da092df936fa7221a83982288554744	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374433
+windows	update-with-agent	c77dd2fd1044ea06dc52602bd44cb7cf3da092df936fa7221a83982288554744	passed	https://github.com/hridaya423/kelvin/actions/runs/53153677326/job/164598374441

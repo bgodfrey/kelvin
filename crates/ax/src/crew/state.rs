@@ -1,3 +1,5 @@
+mod messages;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::path::PathBuf;
@@ -199,6 +201,7 @@ pub enum Event {
     Doing { name: String, words: String },
     TeamAdded { mate: Teammate },
     Said(Message),
+    Revise { number: u64, text: Option<String> },
     Read { name: String, upto: u64 },
     Shown { name: String, upto: u64, results: u64, over: bool },
     Chose { name: String, model: Model },
@@ -273,6 +276,7 @@ pub enum Fault {
     Stopped(String),
     Circle(Vec<String>),
     Unread,
+    NoLongerQueued,
     Over(String),
     NotYours(String),
     NoQuestion(u64),
@@ -308,6 +312,7 @@ impl fmt::Display for Fault {
             Fault::Ended(name) => write!(f, "{name} has finished. Write to it first to continue it."),
             Fault::Stopped(name) => write!(f, "{name} was stopped. Do not write to it; go on without it."),
             Fault::Circle(names) => write!(f, "{} would wait for you while you wait for them. Answer what they asked or ask your starter.", names.join(", ")),
+            Fault::NoLongerQueued => write!(f, "That message is no longer queued. Send a correction instead."),
             Fault::Unread => write!(f, "A new message is waiting for you. Read it, then call again if you still need to wait."),
             Fault::Over(name) => write!(f, "This run of {name} has ended. Stop here."),
             Fault::NotYours(what) => write!(f, "{what} is not yours to change. Ask the one who made it."),
@@ -398,7 +403,7 @@ impl Crew {
     pub fn messages(&self) -> &[Message] { &self.messages }
 
     pub fn message(&self, number: u64) -> Option<&Message> {
-        self.messages.get(usize::try_from(number.checked_sub(1)?).ok()?)
+        self.messages.get(usize::try_from(number.checked_sub(1)?).ok()?).filter(|m| !m.withdrawn())
     }
 
     pub fn notes(&self) -> &[Note] {
@@ -470,7 +475,7 @@ impl Crew {
 
     pub(crate) fn unread<'a>(&'a self, name: &str, after: u64) -> impl Iterator<Item = &'a Message> {
         let to = Party::Bot(name.to_owned());
-        self.messages.iter().skip(usize::try_from(after).unwrap_or(usize::MAX)).filter(move |message| message.to == to)
+        self.messages.iter().skip(usize::try_from(after).unwrap_or(usize::MAX)).filter(move |message| message.to == to && !message.withdrawn())
     }
 
     pub(crate) fn finished_since<'a>(&'a self, name: &'a str, after: u64) -> impl Iterator<Item = &'a Member> {
@@ -610,6 +615,7 @@ impl Crew {
                 self.at(&lead)?.seat.include(mate)?;
             }
             Event::Said(message) => self.said(at, message)?,
+            Event::Revise { number, text } => self.revise(number, text)?,
             Event::Read { name, upto } => {
                 let member = self.at(&name)?;
                 member.read = member.read.max(upto.min(member.seen));
@@ -910,90 +916,5 @@ impl Crew {
             return Party::Bot(parent);
         }
         message.to.clone()
-    }
-
-    fn said(&mut self, at: u64, mut message: Message) -> Result<(), Fault> {
-        let most = if message.from == Party::Person { MAX_BRIEF } else { MAX_TEXT };
-        if message.text.chars().count() > most || message.why.chars().count() + message.choices.iter().map(|choice| choice.label.chars().count() + choice.effect.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
-            return Err(Fault::TooLong(most));
-        }
-        if message.text.is_empty() && (message.from != Party::Person || message.images.is_empty()) {
-            return Err(Fault::Empty);
-        }
-        if let Party::Bot(name) = &message.from {
-            self.known(name)?;
-            if self.under_stopped(name) {
-                return Err(Fault::Stopped(name.clone()));
-            }
-        }
-        if message.ask && message.to == Party::Person && self.full() {
-            return Err(Fault::NotAsked);
-        }
-        if self.repeated(&message).is_some() {
-            return Ok(());
-        }
-        if message.number != self.messages.len() as u64 + 1 {
-            return Err(Fault::NoQuestion(message.number));
-        }
-        message.to = self.addressed(&message);
-        let mut original = None;
-        if let Some(number) = message.answers {
-            let asked = self.message(number).filter(|asked| asked.ask && !self.answered(number)).ok_or(Fault::NoQuestion(number))?;
-            let allowed = match (&message.from, &asked.to) {
-                (Party::Person | Party::Kelvin, _) => true,
-                (from, to) if from == to => true,
-                (Party::Bot(from), Party::Bot(to)) => self.above(from, to),
-                _ => false,
-            };
-            if !allowed {
-                return Err(Fault::NotYours(format!("m{number}")));
-            }
-            message.on_behalf = match &asked.to {
-                Party::Bot(name) if asked.to != message.from => Some(name.clone()),
-                _ => None,
-            };
-            message.ask = false;
-            original = asked.passed;
-        } else if let Some(number) = message.passed {
-            let asked = self.message(number).filter(|asked| asked.ask && !self.answered(number) && asked.to == message.from).ok_or(Fault::NoQuestion(number))?;
-            message.on_behalf = match &asked.from {
-                Party::Bot(name) => Some(name.clone()),
-                _ => None,
-            };
-        }
-        if message.from == message.to {
-            return Err(Fault::NotYours("A message to yourself".to_owned()));
-        }
-        if let Party::Bot(name) = &message.to {
-            let member = self.known(name)?;
-            let read = member.read;
-            let below_stopped = member.parent.as_deref().is_some_and(|parent| self.under_stopped(parent));
-            let continues = member.phase == Phase::Stopped && match &message.from {
-                Party::Person => true,
-                Party::Bot(from) => self.above(from, name),
-                Party::Kelvin => false,
-            };
-            if below_stopped || member.phase == Phase::Stopped && !continues {
-                return Err(Fault::Stopped(name.clone()));
-            }
-            if matches!(message.from, Party::Bot(_)) && self.unread(name, read).filter(|old| old.from == message.from).count() >= MAX_UNREAD {
-                return Err(Fault::Flood(name.clone()));
-            }
-            if continues {
-                self.reopen(at, &name.clone());
-            }
-        }
-        let copy = message.clone();
-        self.push(at, message);
-        let mut answers = original;
-        while let Some(number) = answers {
-            let Some(question) = self.message(number).filter(|_| !self.answered(number)) else { break };
-            let (to, next) = (question.from.clone(), question.passed);
-            if !matches!(&to, Party::Bot(name) if self.under_stopped(name)) {
-                self.push(at, Message { to, answers: Some(number), ..copy.clone() });
-            }
-            answers = next;
-        }
-        Ok(())
     }
 }

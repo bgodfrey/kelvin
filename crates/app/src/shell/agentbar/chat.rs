@@ -260,7 +260,7 @@ fn agent_button(s: &State) -> El {
         .children(effort.map(|effort| text(effort).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
         .on_press(|s: &mut State| {
-            if tasks::shown(s) && s.agent_bar.agents.is_empty() {
+            if tasks::shown(s) && s.agent_bar.agents.is_empty() && s.agent_bar.needs_access.is_empty() {
                 tasks::logins::open(s);
             } else {
                 super::toggle_menu(s, Menu::Provider);

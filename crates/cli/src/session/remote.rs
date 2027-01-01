@@ -205,10 +205,11 @@ pub(crate) fn forward(remote: &mut Remote, tool: &str, mut args: Value) -> Resul
             resend(remote, &request)
         }
         Attempt::ReadFailed => {
-            remote.reconnect()?;
             if !read_only(tool) {
+                remote.reconnect().map_err(|why| format!("{} {why}", lost_reply()))?;
                 return Err(lost_reply());
             }
+            remote.reconnect()?;
             resend(remote, &request)
         }
     }
@@ -297,8 +298,8 @@ fn attempt(remote: &mut Remote, request: &str) -> Attempt {
     drop(whole_line);
     let mut line = String::new();
     match remote.reader.read_line(&mut line) {
-        Ok(0) | Err(_) => Attempt::ReadFailed,
-        Ok(_) => Attempt::Replied(line),
+        Ok(_) if line.ends_with('\n') => Attempt::Replied(line),
+        _ => Attempt::ReadFailed,
     }
 }
 
@@ -395,8 +396,34 @@ mod tests {
         sent.iter().map(|message| message["tool"].as_str().unwrap()).collect()
     }
 
+    fn partial_replies() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for (tool, reply) in [("search", "{"), ("search", "{\"ok\":{\"text\":\"R1\"}}\n"), ("summary", "{\"ok\":{\"text\":\"saved\"}}\n")] {
+                let mut socket = listener.accept().unwrap().0;
+                let mut lines = BufReader::new(socket.try_clone().unwrap()).lines().skip(1);
+                let mut next = || serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()["tool"].clone();
+                assert_eq!(next(), tool);
+                socket.write_all(reply.as_bytes()).unwrap();
+                if tool == "search" && reply.ends_with('\n') {
+                    assert_eq!(next(), "save");
+                    socket.write_all(b"{").unwrap();
+                }
+            }
+        });
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut remote = Remote::join(stream, port, json!({"hello": "Probe"})).unwrap();
+        assert_eq!(forward(&mut remote, "search", json!({})).unwrap().text, "R1");
+        let err = forward(&mut remote, "save", json!({})).err().unwrap();
+        assert!(err.contains("may or may not have been proposed"), "{err}");
+        assert_eq!(forward(&mut remote, "summary", json!({})).unwrap().text, "saved");
+        server.join().unwrap();
+    }
+
     #[test]
-    fn contract_a_batch_that_fails_saves_nothing_and_is_not_asked_again_call_by_call() {
+    fn contract_a_failed_batch_is_not_split_and_only_interrupted_reads_are_retried() {
+        partial_replies();
         let sent = against(App::Switched, |remote| {
             let reply = surface(remote, "do", json!({ "code": "return 1;", "save": true })).unwrap().text;
             assert!(reply.contains("persisted: false") && reply.contains("opened another project"), "{reply}");

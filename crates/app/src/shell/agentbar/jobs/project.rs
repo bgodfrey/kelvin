@@ -209,7 +209,7 @@ fn begin(s: &mut State) -> Result<(), String> {
         return Err(error);
     }
     let live = Live { started: s.ui.now, phase: Phase::Building(events), folder, job: Job::Brief, design: false,
-        cancelled, failure: None, reader_done: false, product: None, scheduled: None, idea: false, answer: String::new() };
+        cancelled, failure: None, product: None, scheduled: None, idea: false, answer: String::new() };
     bar.jobs.live.insert(id, live);
     run_on_thread_or_here("kelvin-board-build", move || {
         let result = action.build(&progress);

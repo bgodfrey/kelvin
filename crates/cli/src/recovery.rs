@@ -83,6 +83,25 @@ impl Session {
         }
     }
 
+    pub(crate) fn keep_draft(&mut self) -> bool {
+        let Some(engine) = &self.engine else { return false };
+        let design = engine.design();
+        let recoverable = |&doc: &DocId| match doc {
+            DocId::Board => design.file(doc).starts_with(&design.dir),
+            DocId::Screen(_) => {
+                let file = design.file(doc);
+                file.starts_with(&design.dir) && design.schematic().kept_from_writing(file).is_none()
+            }
+            _ => false,
+        };
+        if engine.project_modified() || engine.drc_rules_modified() || engine.modified().is_empty() || !engine.modified().iter().all(recoverable) {
+            return false;
+        }
+        let revision = engine.revision();
+        self.keep_copy(true);
+        self.recovery.copied == Some(revision)
+    }
+
     pub(crate) fn recover(&mut self, save: bool) -> Result<DraftState, String> {
         self.access.save(self.engine.as_ref()).map_err(|why| why.to_string())?;
         if self.claim.is_none() {

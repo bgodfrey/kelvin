@@ -229,8 +229,47 @@ def bots():
     assert asked, "the message did not reach the model"
 
 
+def check_chat(program):
+    if system != "macos":
+        program, = glob.glob(f"{os.path.dirname(program)}/app-*/bin/kelvin-app" + (".exe" if system == "windows" else ""))
+
+    def replay(name, scene, events, at):
+        stem = f"{shots}/{system}-new-{name}"
+        script = pathlib.Path(f"{base}/events.json")
+        script.write_text(json.dumps(events))
+        subprocess.run([program, "--scene", scene, "--script", str(script), "--size", "1100x720", "--scale", "1",
+                        "--at", str(at), "--snap", stem + ".png", "--tree", stem + ".json"],
+                       cwd=base, env={**env, "KELVIN_OFFLINE": "1"}, check=True, timeout=120)
+        tree = json.loads(pathlib.Path(stem + ".json").read_text(encoding="utf-8"))
+        return {item.get("key") for item in tree["elements"]}
+
+    remove = [{"t": 0.35, "key": "bots-forget-b"}, {"t": 0.8, "focus": False}, {"t": 1.2, "focus": True}]
+    pending = replay("switch", "desk-history", remove, 4.9)
+    restored = replay("undo", "desk-history", remove + [{"t": 4.95, "key": "bots-restore"}], 6)
+    expired = replay("expired", "desk-history", remove, 6)
+    for keys in (pending, restored, expired):
+        assert {"bots-chat-row-a", "bots-chat-row-c", "bots-chat-row-d"} <= keys
+    assert "bots-restore" in pending and "bots-chat-row-b" not in pending
+    assert "bots-restore" not in restored and "bots-chat-row-b" in restored
+    assert "bots-restore" not in expired and "bots-chat-row-b" not in expired
+    paste = [{"t": 0.4, "key": "bots-input"}, {"t": 0.6, "paste": {"png": f"{shots}/{system}-new-undo.png"}}]
+    assert "agent-image-0" in replay("paste", "desk-list", paste, 3)
+
+    bom, placement, gerbers = (pathlib.Path(base, filename) for filename in ("bom.csv", "placement.cpl", "front.zip"))
+    bom.write_text("Reference,Value\nR38,47k\n", encoding="utf-8")
+    placement.write_text("Ref,X,Y\nR38,12.5,18.2\n", encoding="utf-8")
+    with zipfile.ZipFile(gerbers, "w") as archive:
+        archive.writestr("board-F_Cu.gtl", "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.25*%\nD10*\nX1000000Y1000000D02*\nX3000000Y1000000D01*\nM02*\n")
+    files = [str(path) for path in (bom, placement, gerbers)]
+    replay("files", "desk-list", [{"t": 0.35, "key": "bot-row-projects"}, {"t": 0.9, "drop_files": {"paths": files, "key": "bots-input"}}], 4)
+    draft = pathlib.Path(shots, f"{system}-new-files.json").read_text(encoding="utf-8")
+    for value in ("R38,47k", "R38,12.5,18.2", "Gerber summary", "board-F_Cu.gtl"):
+        assert value in draft, f"Missing from the Chief draft after dropping manufacturing files: {value}"
+
+
 def new_things():
     program, _ = unpack(new_feed)
+    check_chat(program)
     set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
     project = f"{base}/project"
     shutil.rmtree(project, ignore_errors=True)

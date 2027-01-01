@@ -18,15 +18,6 @@ pip install -q pyautogui pillow
 wait "$current"
 if [ "$CHECK" = update ]; then wait "$previous"; fi
 python -c "import hashlib;print('package under test', hashlib.file_digest(open('feed-new/$package','rb'),'sha256').hexdigest(), '$package')"
-if [ "$CHECK" = bots ]; then
-  url=https://github.com/anomalyco/opencode/releases/download/v${OPENCODE:-2.2.5}; mkdir -p oc
-  case $system in
-    windows) curl -sSfLo oc.zip $url/opencode-windows-x64.zip; 7z x -bso0 -bsp0 -y -ooc oc.zip ;;
-    macos) curl -sSfLo oc.zip $url/opencode-darwin-arm64.zip; unzip -q oc.zip -d oc ;;
-    linux) curl -sSfL $url/opencode-linux-x64.tar.gz | tar xz -C oc ;;
-  esac
-  export PATH="$PWD/oc:$PATH"; opencode --version
-fi
 . tools/release/desktop_points.sh
 if [ $system = windows ]; then
   # A runner has no graphics card, and the software renderer of its Windows crashes: use Microsoft's current one.
@@ -36,7 +27,20 @@ if [ $system = windows ]; then
   mv /c/Windows/System32/$d /c/Windows/System32/$d.off; cp warp/$d /c/Windows/System32/$d
 fi
 if [ $system = linux ]; then
-  sudo apt-get update -qq; sudo apt-get install -qq -y xvfb openbox scrot python3-tk mesa-vulkan-drivers libxkbcommon-x11-0 > /dev/null
+  echo "Installing the virtual desktop"
+  sudo timeout 120 apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update -q
+  sudo timeout 180 apt-get install -q -y xvfb openbox scrot python3-tk mesa-vulkan-drivers libxkbcommon-x11-0
   Xvfb :99 -screen 0 1440x900x24 > /dev/null 2>&1 & export DISPLAY=:99; sleep 2; openbox > /dev/null 2>&1 & sleep 1; touch ~/.Xauthority
 fi
+if [ "$CHECK" = bots ]; then
+  url=https://github.com/anomalyco/opencode/releases/download/v${OPENCODE:-2.2.5}; mkdir -p oc
+  case $system in
+    windows) curl -sSfLo oc.zip $url/opencode-windows-x64.zip; 7z x -bso0 -bsp0 -y -ooc oc.zip ;;
+    macos) curl -sSfLo oc.zip $url/opencode-darwin-arm64.zip; unzip -q oc.zip -d oc ;;
+    linux) curl -sSfL $url/opencode-linux-x64.tar.gz | tar xz -C oc ;;
+  esac
+  export PATH="$PWD/oc:$PATH"
+  if [ "$system" = linux ]; then timeout -k 5 30 opencode --version; else opencode --version; fi
+fi
+echo "Starting $system $CHECK with the packaged app"
 python -X utf8 tools/release/desktop_check.py "$CHECK" feed-new feed-old

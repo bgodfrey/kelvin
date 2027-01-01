@@ -209,6 +209,26 @@ fn any_order_of_crew_events_keeps_the_rules_of_the_model_and_replays_to_the_same
             let event = image_message(&mut crew);
             crew.apply(0, event.clone()).expect("an image without text is a message");
             log.push(event);
+            let launch = Event::Launched { name: "lead".into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new(), retry: false } };
+            let Event::Said(original) = &log[1] else { unreachable!() };
+            let events = [
+                launch,
+                Event::Said(Message { number: 2, text: "stale".into(), ..original.clone() }),
+                Event::Said(Message { number: 3, text: "typo".into(), ..original.clone() }),
+                Event::Revise { number: 2, text: None },
+                Event::Revise { number: 3, text: Some("corrected".into()) },
+            ];
+            for event in events {
+                crew.apply(0, event.clone()).unwrap();
+                log.push(event);
+            }
+            let new = crew.unread("lead", 1).collect::<Vec<_>>();
+            assert_eq!(new.iter().map(|m| (m.number, m.text.as_str())).collect::<Vec<_>>(), [(3, "corrected")]);
+            assert_eq!(new[0].images.len(), 1);
+            let shown = Event::Shown { name: "lead".into(), upto: 3, results: 0, over: false };
+            crew.apply(0, shown.clone()).unwrap();
+            log.push(shown);
+            assert!(matches!(crew.apply(0, Event::Revise { number: 3, text: None }), Err(super::Fault::NoLongerQueued)));
         }
         for at in 0..STEPS {
             for event in step(&crew, &mut dice) {

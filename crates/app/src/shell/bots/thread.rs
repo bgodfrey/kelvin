@@ -26,6 +26,8 @@ const TEAM_FACE: f32 = 20.0;
 
 #[derive(Default)]
 pub struct Own {
+    pub(super) editing: Option<u64>,
+    pub(super) correction: rune::TextEdit,
     pub(super) open: BTreeSet<(String, usize)>,
     pub(super) scrolled_up: bool,
     pub(super) mentions: composer::Mentions,

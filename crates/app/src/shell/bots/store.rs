@@ -6,6 +6,7 @@ use std::thread::JoinHandle;
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Library, Model, Standing, Taught, Version};
 use kelvin_ax::crew::{Cause, Crew, Event, Journal, Message, Party, Phase, Seat};
+use kelvin_ax::programs::agents::{Agent, Like};
 use kelvin_engine::atomic_file;
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +29,8 @@ pub(super) struct Layout {
     order: Vec<String>,
     pub(super) draft_images: BTreeMap<String, Vec<String>>,
     pub(super) drafts: BTreeMap<String, String>,
-    pub(super) allowed: BTreeSet<String>,
+    #[serde(flatten)]
+    pub(super) access: Access,
     pub(super) imported: bool,
     pub(super) fresh: BTreeSet<String>,
     pub(super) looked: BTreeMap<String, BTreeSet<String>>,
@@ -188,6 +190,36 @@ pub(super) fn migrate(home: &Home) -> (Option<String>, bool) {
 
 fn layout_file(home: &Home) -> PathBuf {
     home.config.with_file_name("desk.json")
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(in crate::shell) struct Access {
+    allowed: BTreeSet<String>,
+    disabled: BTreeSet<String>,
+}
+
+impl Access {
+    pub(in crate::shell) fn permits(&self, agent: &Agent) -> bool {
+        let key = agent.key();
+        !self.disabled.contains(&key) && (agent.like != Like::Acp || self.allowed.contains(&key))
+    }
+
+    pub(super) fn set(&mut self, key: &str, like: Like, enable: bool) {
+        if enable {
+            self.disabled.remove(key);
+            if like == Like::Acp { self.allowed.insert(key.to_owned()); }
+        } else {
+            self.allowed.remove(key);
+            self.disabled.insert(key.to_owned());
+        }
+    }
+
+    pub(super) fn disabled(&self, key: &str) -> bool { self.disabled.contains(key) }
+}
+
+pub(in crate::shell) fn allowed(home: &Home) -> Access {
+    read_layout(home).map(|layout| layout.access).unwrap_or_default()
 }
 
 fn read_layout(home: &Home) -> Result<Layout, String> {
@@ -530,7 +562,7 @@ fn finish_writing(desk: &mut Desk) {
 }
 
 fn remove_chats(desk: &mut Desk, chats: &Chats) {
-    let held_back = desk.places.removed.as_ref().map(|(_, chat)| chat.id.clone());
+    let held_back = desk.places.removed.as_ref().map(|removed| removed.chat.id.clone());
     if let Some(id) = &held_back && desk.store.left.insert(id.clone()) && let Some(feed) = &desk.feed {
         feed.act(id, Op::Leave);
     }
@@ -576,6 +608,11 @@ fn say(desk: &mut Desk) {
 }
 
 pub(super) fn sync(desk: &mut Desk) {
+    desk.places.removed = None;
+    flush(desk);
+}
+
+fn flush(desk: &mut Desk) {
     let Some(home) = desk.store.home.clone() else { return };
     finish_writing(desk);
     keep_draft(desk);
@@ -587,7 +624,9 @@ pub(super) fn sync(desk: &mut Desk) {
 }
 
 pub(super) fn tick(desk: &mut Desk, now: f64) -> bool {
-    let Some(home) = desk.store.home.clone() else { return false };
+    let expired = desk.places.removed.as_ref().is_some_and(|removed| now >= removed.until);
+    if expired { desk.places.removed = None; }
+    let Some(home) = desk.store.home.clone() else { return expired };
     let shown = desk.problem.clone();
     if desk.store.draft_due.is_none() && !draft_kept(desk) {
         desk.store.draft_due = Some(now + DRAFT_REST);
@@ -608,11 +647,13 @@ pub(super) fn tick(desk: &mut Desk, now: f64) -> bool {
         }
     }
     say(desk);
-    desk.problem != shown
+    expired || desk.problem != shown
 }
 
 pub(super) fn next(desk: &Desk, now: f64) -> Option<f64> {
-    if desk.store.writing.is_some() { Some(now + WRITING) } else { desk.store.draft_due }
+    let save = if desk.store.writing.is_some() { Some(now + WRITING) } else { desk.store.draft_due };
+    let undo = desk.places.removed.as_ref().map(|removed| removed.until);
+    save.into_iter().chain(undo).reduce(f64::min)
 }
 
 pub(super) fn unsaved(desk: &Desk) -> Option<String> {
@@ -633,7 +674,7 @@ pub(super) fn retry(desk: &mut Desk) {
             desk.store.written = Layout::default();
         }
     }
-    sync(desk);
+    flush(desk);
 }
 
 pub(super) fn reopen(desk: &mut Desk, id: &str) {

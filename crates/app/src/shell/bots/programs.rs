@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use kelvin_ax::bots::Model;
 use kelvin_ax::programs::accounts::{self, Status};
 use kelvin_ax::programs::agents::{self, Agent, Like};
-use kelvin_ax::programs::{models, run};
+use kelvin_ax::programs::models;
 use kelvin_engine::atomic_file;
 use serde_json::{Value, json};
 
@@ -50,14 +50,17 @@ fn list(config: &Path, dirs: &[std::path::PathBuf]) -> (Vec<Agent>, Option<Strin
     (listed, problem)
 }
 
-pub(super) fn allow(desk: &mut Desk, key: &str) {
-    desk.store.layout.allowed.insert(key.to_owned());
+pub(super) fn enable(s: &mut State, key: &str, enable: bool) {
+    let desk = &mut s.bots;
+    let Some(account) = desk.accounts.iter_mut().find(|a| a.key == key) else { return };
+    let Some(like) = account.like else { return };
+    account.allowed = enable;
+    desk.store.layout.access.set(key, like, enable);
     if let Some(feed) = &desk.feed {
-        feed.allowed(&desk.store.layout.allowed);
+        feed.allowed(&desk.store.layout.access);
     }
-    if let Some(account) = desk.accounts.iter_mut().find(|account| account.key == key) {
-        account.allowed = true;
-    }
+    s.agent_bar.enable(key, enable);
+    scan(s);
 }
 
 pub(super) fn scan(s: &mut State) {
@@ -72,19 +75,18 @@ pub(super) fn scan(s: &mut State) {
     for agent in &found {
         let key = agent.key();
         let known = before.iter().find(|account| account.key == key);
-        let models = known.filter(|_| agent.like == Like::OpenCode).map_or_else(|| known_models(agent), |account| account.models.clone());
+        let models = known.filter(|_| agent.lists_models()).map_or_else(|| known_models(agent), |account| account.models.clone());
         let standing = known.map_or(Standing::Unchecked, |account| account.standing);
-        let allowed = agent.like != Like::Acp || s.bots.store.layout.allowed.contains(&key);
+        let allowed = s.bots.store.layout.access.permits(agent);
         s.bots.accounts.push(Account { key: key.clone(), name: agent.name.clone(), like: Some(agent.like), models, standing, allowed });
-        if !online { continue; }
+        if !online || !allowed { continue; }
         if !agent.configured && matches!(agent.like, Like::Claude | Like::Codex) {
             ask(s, &send, agent.clone(), move |agent| Heard::Standing(agent.key(), accounts::status(agent)));
         }
-        if agent.like == Like::OpenCode && let Some(kelvin) = home.kelvin.clone() {
-            let launch = agent.models_launch(&kelvin, std::env::vars().collect());
+        if agent.lists_models() && let Some(kelvin) = home.kelvin.clone() {
             let work = home.work.join("models");
             ask(s, &send, agent.clone(), move |agent| {
-                let found = run::output(&launch, &work).map(|text| offered(&models::Catalog::listed(&text), Like::OpenCode)).unwrap_or_default();
+                let found = agent.models(&kelvin, &work).map(|catalog| offered(&catalog, agent.like)).unwrap_or_default();
                 Heard::Models(agent.key(), if found.is_empty() { program_default() } else { found })
             });
         }

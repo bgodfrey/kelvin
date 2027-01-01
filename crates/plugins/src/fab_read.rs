@@ -55,6 +55,11 @@ fn at(row: &mut Map<String, Value>, point: V2) {
     put(row, "y", mm(point.y));
 }
 
+pub fn fabrication_summary(path: &Path) -> Result<Value, String> {
+    let circuit = read_circuit(path).map_err(|error| error.to_string())?;
+    Ok(facts(&circuit, Shown::Summary))
+}
+
 fn facts(circuit: &Circuit, shown: Shown) -> Value {
     let mut out = Map::new();
     if let Some((min, max)) = circuit.extent {

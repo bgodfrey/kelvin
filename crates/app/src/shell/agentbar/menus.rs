@@ -61,7 +61,7 @@ pub(super) fn provider(s: &State, width: f32) -> El {
         }));
         menu = menu.child(rule(c));
     }
-    if bar.agents.is_empty() {
+    if bar.agents.is_empty() && bar.needs_access.is_empty() {
         menu = menu.child(note(c, "No agent found on this computer.".to_owned()));
     }
     for (index, agent) in bar.agents.iter().enumerate() {
@@ -75,10 +75,19 @@ pub(super) fn provider(s: &State, width: f32) -> El {
         let entry = item(c, format!("agent-pick-{index}"), mark_icon(c, Some(agent.like), 16.0), &agent.name, detail.as_deref(), index == bar.chosen);
         menu = menu.child(if running && index != bar.chosen { super::super::chrome::disabled_with(entry, Some("Stop the run to switch agent")) } else { entry.on_press(move |s: &mut State| choose(s, index)) });
     }
+    if !running {
+        for (index, agent) in bar.needs_access.iter().enumerate() {
+            menu = menu.child(item(c, format!("agent-allow-{index}"), mark_icon(c, Some(agent.like), 16.0), &agent.name, Some("Allow in Accounts"), false)
+                .on_press(|s: &mut State| {
+                    s.agent_bar.menu = None;
+                    super::super::bots::open_accounts(s);
+                }));
+        }
+    }
     if !running && super::line::of(s) == super::Line::Ask && bar.agent().is_some_and(|agent| agent.like != kelvin_ax::programs::agents::Like::Droid) {
         menu = menu.child(rule(c));
         let choice = bar.choice();
-        let effort = bar.agent().is_some_and(|agent| agent.like != kelvin_ax::programs::agents::Like::OpenCode || !bar.catalog().efforts(agent.like, &choice.model).is_empty());
+        let effort = bar.agent().is_some_and(|agent| !agent.lists_models() || !bar.catalog().efforts(agent.like, &choice.model).is_empty());
         for (field, key, title) in [(Menu::Model, "agent-menu-model", "Model"), (Menu::Effort, "agent-menu-effort", "Reasoning effort")].into_iter().take(if effort { 2 } else { 1 }) {
             let value = if field == Menu::Effort { choice.effort_title() } else { choice.model_title() };
             let entry = super::view::soft(c, key, format!("{title}. {value}")).px(space::ROW_PAD).gap(crate::theme::step::S1H).radius(radius::ROW)
@@ -190,7 +199,7 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
     }
     if entries.is_empty() && field == Menu::Model {
         let why = match agent.like {
-            kelvin_ax::programs::agents::Like::OpenCode => bar.model_list_problem().unwrap_or("Reading OpenCode's models\u{2026}"),
+            _ if agent.lists_models() => bar.model_list_problem().unwrap_or("Reading models…"),
             _ => "No local model list. Run Codex once and reopen this menu.",
         };
         menu = menu.child(note(c, why.to_owned()));

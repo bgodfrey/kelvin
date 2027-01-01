@@ -1,3 +1,6 @@
+mod manufacturing;
+pub(in crate::shell) use manufacturing::{FILES, accepts as manufacturing_file, poll as poll_files};
+
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,6 +66,7 @@ fn accepts(path: &Path) -> bool {
 #[derive(Default)]
 pub(in crate::shell) struct Draft {
     changed: bool,
+    documents: Option<Receiver<Result<String, String>>>,
     pub(in crate::shell) ready: Vec<Picture>,
     pub(in crate::shell) pending: std::collections::VecDeque<Pending>,
 }
@@ -87,18 +91,27 @@ impl Draft {
         let missing = || "Could not restore all draft images. Check the attachments before sending.".to_owned();
         if self.ready.len() + ids.len() > COUNT { return Err(missing()); }
         let mut size = self.ready.iter().map(|image| image.png.len()).sum::<usize>();
+        let mut complete = true;
         for id in ids {
-            let png = kelvin_ax::attachments::archived(store, id).ok_or_else(missing)?;
-            size += png.len();
-            if size > TOTAL { return Err(missing()); }
-            let preview = thumbnail(&unpack(&png).map_err(|_| missing())?);
-            self.ready.push(Picture { png, preview });
+            if let Some(png) = kelvin_ax::attachments::archived(store, id)
+                && size + png.len() <= TOTAL
+                && let Ok(image) = unpack(&png)
+            {
+                size += png.len();
+                self.ready.push(Picture { png, preview: thumbnail(&image) });
+            } else {
+                complete = false;
+            }
         }
-        Ok(())
+        if complete { Ok(()) } else { Err(missing()) }
     }
 
     pub(in crate::shell) fn is_empty(&self) -> bool {
-        self.ready.is_empty() && self.pending.is_empty()
+        self.ready.is_empty() && !self.preparing()
+    }
+
+    pub(in crate::shell) fn preparing(&self) -> bool {
+        !self.pending.is_empty() || self.documents.is_some()
     }
 }
 
@@ -172,6 +185,7 @@ fn paste_shortcut(s: &mut State, event: &rune::PhysicalInput, tx: &mut Tx) -> bo
     bar.pending.push_back(Pending::Reading(token.clone(), Some(due)));
     tx.wake_at(due);
     tx.read_clipboard(move |s: &mut State, content, tx| {
+        let wake = s.waker.clone();
         let (found, problem) = if bots {
             let desk = &mut s.bots;
             (reading(&mut desk.pictures, desk.picture_drafts.values_mut(), &token), &mut desk.problem)
@@ -181,11 +195,12 @@ fn paste_shortcut(s: &mut State, event: &rune::PhysicalInput, tx: &mut Tx) -> bo
         };
         let Some((bar, index, active)) = found else { return };
         bar.pending.remove(index);
+        let files = bots && manufacturing::load(bar, problem, content.files(), wake);
         if insert(bar, problem, content, index) {
             if active { poll(bar, problem, &s.waker, s.ui.now); }
             return;
         }
-        if !active || bots != s.bots.shown || tx.focused() != Some(input(bots)) || (!bots && !editor_chat(s)) { return; }
+        if files || !active || bots != s.bots.shown || tx.focused() != Some(input(bots)) || (!bots && !editor_chat(s)) { return; }
         if !content.text().is_empty() {
             if bots {
                 s.bots.edit.paste(content.text());
@@ -225,11 +240,16 @@ fn insert(bar: &mut Draft, problem: &mut Option<String>, content: &ClipboardCont
     true
 }
 
+pub(in crate::shell) fn load_file(s: &mut State, file: PathBuf) {
+    manufacturing::load(&mut s.bots.pictures, &mut s.bots.problem, &[file], s.waker.clone());
+}
+
 fn receive(s: &mut State, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if !s.bots.shown { super::follow_project(s); }
     let (wake, now) = (s.waker.clone(), s.ui.now);
+    let files = s.bots.shown && manufacturing::load(&mut s.bots.pictures, &mut s.bots.problem, content.files(), wake.clone());
     let (bar, problem) = current(s);
-    if !insert(bar, problem, content, bar.pending.len()) { return false; }
+    if !insert(bar, problem, content, bar.pending.len()) && !files { return false; }
     poll(bar, problem, &wake, now);
     tx.focus(input(s.bots.shown), true);
     true
@@ -241,7 +261,8 @@ pub(in crate::shell) fn field(s: &State, field: El) -> El {
 
 pub(in crate::shell) fn target(s: &State, area: El) -> El {
     if !s.bots.shown && !editor_chat(s) { return area; }
-    area.accepts_files(accepts).on_drop_files(|s: &mut State, paths: &[PathBuf], tx| {
+    let bots = s.bots.shown;
+    area.accepts_files(move |path| accepts(path) || bots && manufacturing_file(path)).on_drop_files(|s: &mut State, paths: &[PathBuf], tx| {
         receive(s, &ClipboardContent::new("").with_files(paths.iter().cloned()), tx);
     })
 }

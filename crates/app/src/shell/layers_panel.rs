@@ -397,7 +397,10 @@ pub fn foot_height(s: &State) -> f32 {
 
 pub fn split(s: &State, upper: f32) -> (f32, f32) {
     let closed = FOOT_PAD + FOOT_ROWS_CLOSED * space::ROW_H;
-    let list_min = space::CONTROL + LIST_ROWS_MIN * space::ROW_H + 4.0;
+    let rows = if s.ui.view == View::Board && s.appearance.tab == Tab::Nets {
+        nets::body_height(s, 0.0)
+    } else { LIST_ROWS_MIN * space::ROW_H };
+    let list_min = space::CONTROL + rows + 4.0;
     let shown = foot_height(s).min((upper - list_min).max(closed));
     ((upper - shown).max(LIST_H_MIN), shown)
 }

@@ -44,6 +44,14 @@ fn a_forbidden_step_is_never_promoted_to_the_recipe_or_the_first_result() {
         assert_eq!(reply.get("recipe"), None, "{query}: {reply}");
         assert!(!reply["needs"].to_string().contains("save:true"), "{query}: {reply}");
     }
+    for (query, action) in [
+        ("pathfinding", "board.autoroute"),
+        ("path finding", "board.autoroute"),
+        ("voltage drop", "kelvin.xray"),
+        ("voltage drop in cable", "calc.cable_size"),
+    ] {
+        assert_eq!(ranked_names(&replied(&docs, query, 1))[0], action, "{query}");
+    }
     let export = replied(&docs, "export STEP", 3);
     assert_eq!(ranked_names(&export)[0], "job.run");
     assert!(export["recipe"].as_str().unwrap().contains("--board-only"), "{export}");

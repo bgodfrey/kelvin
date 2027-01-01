@@ -59,7 +59,6 @@ struct Live {
     design: bool,
     cancelled: Arc<AtomicBool>,
     failure: Option<String>,
-    reader_done: bool,
     product: Option<project::Product>,
     idea: bool,
     answer: String,
@@ -264,7 +263,7 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
     let stop = cancelled.clone();
     let wake = s.waker.clone();
     let receive = background(wake.clone(), move || request.launch(&run, &child, &stop, wake));
-    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, reader_done: false, product: None, idea, answer: String::new(), scheduled: routine.map(|(_, profile, commit)| (profile, commit)) });
+    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, product: None, idea, answer: String::new(), scheduled: routine.map(|(_, profile, commit)| (profile, commit)) });
     if !bar.sent {
         bar.sent = true;
         crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
@@ -294,7 +293,7 @@ impl Live {
                 *changed = true;
             }
             Phase::Running(process) => {
-                loop {
+                let (ok, last_error) = loop {
                     match process.said.try_recv() {
                         Ok(Said::Note(text) | Said::Reply(text)) => {
                             if self.idea {
@@ -311,16 +310,15 @@ impl Live {
                         }
                         Ok(Said::Failed(cause)) => self.failure = Some(cause),
                         Ok(Said::Fault(fault)) => self.failure = Some(fault.to_string()),
+                        Ok(Said::Done) if process.warm() => break (true, None),
                         Ok(Said::Done | Said::Session(_) | Said::Offered(_) | Said::Used(_)) => {}
-                        Err(TryRecvError::Empty) => break,
-                        Err(TryRecvError::Disconnected) => {
-                            self.reader_done = true;
-                            break;
-                        }
+                        Err(TryRecvError::Empty) => return Ok(None),
+                        Err(TryRecvError::Disconnected) => match process.ended() {
+                            Ended::Running => return Ok(None),
+                            Ended::Finished { ok, last_error } => break (ok, last_error),
+                        },
                     }
-                }
-                if !self.reader_done { return Ok(None) }
-                let Ended::Finished { ok, last_error } = process.ended() else { return Ok(None) };
+                };
                 if let Some(failed) = self.failure.take() {
                     return Err(kelvin_ax::programs::run::logged_cause(failed, last_error.as_deref()));
                 }

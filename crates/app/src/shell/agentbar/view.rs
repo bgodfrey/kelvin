@@ -286,9 +286,11 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
+        _ if !s.agent_bar.needs_access.is_empty() => ("Allow an agent to start".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-accounts", "Accounts", Vec::new(), Weight::Secondary)
+            .on_press(super::super::bots::open_accounts))),
         _ => ("No agent connected".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-install", "Install…", Vec::new(), Weight::Secondary).on_press(|s: &mut State| super::chat::set(s, true)))),
     };
-    let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
+    let connect = (line == super::Line::NoAgent && s.agent_bar.needs_access.is_empty()).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()
         .gap(crate::theme::step::S1H)
         .items_center()

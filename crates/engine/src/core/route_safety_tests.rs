@@ -167,10 +167,13 @@ fn zone_cut_boundary_cases() {
 }
 
 #[test]
-fn a_zone_that_a_route_splits_is_joined_again_through_the_other_side() {
+fn a_split_zone_is_rejoined_only_when_its_net_is_in_scope() {
     let no_vias_for_a = "(version 1)\n(rule a (condition \"A.NetName == 'A'\") (constraint disallow via))\n";
     let (mut engine, path) = ruled_zone_board("zone-stitch", (110.0, 112.0), &[], no_vias_for_a);
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"] }))]).unwrap().output[0].clone();
+    let blocked = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"] }))]).unwrap().output[0].clone();
+    assert_eq!(blocked["routed"], 0, "{blocked}");
+    assert!(engine.design().pcb().tracks.is_empty(), "{blocked}");
+    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A", "GND"] }))]).unwrap().output[0].clone();
     assert_eq!(output["routed"], 1, "{output}");
     engine.save().unwrap();
     let mut filled = crate::pcb::drc::job::DrcBoard::load(&path).unwrap();

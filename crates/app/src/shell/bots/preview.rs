@@ -197,7 +197,7 @@ fn reload(request: Request) -> Update {
     update
 }
 
-pub(super) fn close(s: &mut State) {
+pub(in crate::shell) fn close(s: &mut State) {
     let own = std::mem::take(&mut s.bots.preview);
     if let Some(start) = own.slots && s.canvases.len() == start + 2 {
         s.canvases.truncate(start);
@@ -413,4 +413,17 @@ pub(super) fn view(s: &State, frame: &crate::shell::frame::Frame) -> Option<El> 
     Some(area.child(canvas::slot_scrolling(index, stage::canvases, |s, drag, tx| {
         if let Some((index, _)) = slot(s) { s.canvases[index].drag(drag, tx.clock()); }
     }, stage::scroll, |s, _| !s.bots.preview.edits.is_empty()).key("bots-copy").label("Design copy").focusable(true)))
+}
+
+#[test]
+fn handing_a_chat_to_another_project_does_not_leave_its_preview_pointing_past_the_canvases() {
+    let mut from = crate::shell::layout_tests::runtime(960., 640.);
+    let mut to = crate::shell::layout_tests::runtime(960., 640.);
+    let s = &mut from.state;
+    s.bots.preview.slots = Some(s.canvases.len());
+    s.canvases.extend([empty_canvas(), empty_canvas()]);
+    crate::shell::workspace::hand_app_to(s, &mut to.state);
+    for state in [s, &mut to.state] {
+        assert!(state.bots.preview.slots.is_none_or(|start| start + 2 <= state.canvases.len()));
+    }
 }

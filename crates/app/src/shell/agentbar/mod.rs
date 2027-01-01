@@ -130,6 +130,7 @@ pub struct Bar {
     gallery: gallery::Gallery,
     pub home: Option<Home>,
     pub agents: Vec<Agent>,
+    needs_access: Vec<Agent>,
     pub chosen: usize,
     pub problem: Option<String>,
     pub project: Option<PathBuf>,
@@ -218,7 +219,7 @@ impl Bar {
 
     fn catalog(&self) -> &models::Catalog {
         match self.agent() {
-            Some(agent) if agent.like == agents::Like::OpenCode => self.listed.get(&agent.key()).and_then(|listed| listed.as_ref().ok()).unwrap_or(&self.catalog),
+            Some(agent) if agent.lists_models() => self.listed.get(&agent.key()).and_then(|listed| listed.as_ref().ok()).unwrap_or(&self.catalog),
             _ => &self.catalog,
         }
     }
@@ -229,6 +230,14 @@ impl Bar {
 
     pub fn turn(&mut self) -> Option<&mut Turn> {
         self.history.active.turns.last_mut().filter(|turn| turn.outcome == Outcome::Running)
+    }
+
+    pub(in crate::shell) fn enable(&mut self, key: &str, enable: bool) {
+        let (from, to) = if enable { (&mut self.needs_access, &mut self.agents) } else { (&mut self.agents, &mut self.needs_access) };
+        if let Some(index) = from.iter().position(|agent| agent.key() == key) {
+            to.push(from.remove(index));
+            self.remember_agent();
+        }
     }
 
     pub(in crate::shell) fn scan(&mut self) {
@@ -252,9 +261,11 @@ impl Bar {
             }
         };
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
-        self.agents = agents::listed(found, own);
-        self.agents.retain(|agent| agent.like != agents::Like::Acp);
-        for agent in &mut self.agents { agent.use_search_path(&home.dirs); }
+        let mut listed = agents::listed(found, own);
+        listed.retain(|agent| agent.like != agents::Like::Acp || agent.lists_models());
+        for agent in &mut listed { agent.use_search_path(&home.dirs); }
+        let access = super::bots::allowed(home);
+        (self.agents, self.needs_access) = listed.into_iter().partition(|agent| access.permits(agent));
         self.reload_bots();
         self.remember_agent();
     }
@@ -478,19 +489,19 @@ fn toggle_menu(s: &mut State, menu: Menu) {
 fn list_models(s: &mut State, index: usize) {
     if kelvin_engine::offline::network_is_forbidden() { return; }
     let bar = &mut s.agent_bar;
-    let Some(agent) = bar.agents.get(index).filter(|agent| agent.like == agents::Like::OpenCode) else { return };
+    let Some(agent) = bar.agents.get(index).filter(|agent| agent.lists_models()) else { return };
     let key = agent.key();
     if bar.listed.contains_key(&key) || bar.listing.as_ref().is_some_and(|(listing, _)| *listing == key) {
         return;
     }
     let Some(home) = &bar.home else { return };
     let Some(kelvin) = home.kelvin.clone() else { return };
-    let launch = agent.models_launch(&kelvin, std::env::vars().collect());
+    let agent = agent.clone();
     let work = home.work.join("models");
     let (send, receive) = std::sync::mpsc::channel();
     let wake = s.waker.clone();
     kelvin_engine::threads::run_on_thread_or_here("kelvin-agent-models", move || {
-        let listed = run::output(&launch, &work).map(|text| models::Catalog::listed(&text));
+        let listed = agent.models(&kelvin, &work);
         let _ = send.send(listed);
         if let Some(wake) = wake {
             wake();

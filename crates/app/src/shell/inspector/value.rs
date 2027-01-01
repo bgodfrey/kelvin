@@ -299,6 +299,9 @@ mod tests {
 
         let dir = crate::test_ref::scratch("inspector-symbol-fields");
         std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+        std::fs::create_dir_all(dir.join("R.pretty")).unwrap();
+        std::fs::write(dir.join("fp-lib-table"), r#"(fp_lib_table (version 7) (lib (name "Resistor_SMD") (type "KiCad") (uri "${KIPRJMOD}/R.pretty") (options "") (descr "")))"#).unwrap();
+        std::fs::write(dir.join("R.pretty/R_0603_1608Metric.kicad_mod"), r#"(footprint "R_0603_1608Metric" (version 20260101) (generator "pcbnew") (layer "F.Cu"))"#).unwrap();
         let lib = format!(
             "(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) \
              (property \"Reference\" \"R\" (at 2.032 0 90) {FONT}) \
@@ -385,6 +388,17 @@ mod tests {
         assert_eq!(rt.state.inspected("Datasheet").map(|p| &p.value), Some(&PropValue::Text("https://example.com/r-rev2.pdf".into())));
         assert!(find_el(&rt, &cell_key("Datasheet")).is_some());
 
+        click(&mut rt, "inspector-open-Footprint");
+        assert_eq!(rt.state.ui.view, View::Footprint);
+        assert_eq!(rt.state.footprint_editor.open.as_deref(), Some(FOOTPRINT));
+        rt.update(|s, _| {
+            s.set_view(View::Schematic);
+            s.set_selection(Kiid::parse(SYMBOL).into_iter().collect());
+        });
+        step(&mut rt);
+        click(&mut rt, "inspector-open-Library Link");
+        assert_eq!(rt.state.ui.view, View::Symbol);
+        assert_eq!(rt.state.symbol_editor.schematic_symbol, Kiid::parse(SYMBOL));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

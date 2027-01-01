@@ -132,6 +132,7 @@ fn lines<'a>(s: &'a State, picking: &Picking) -> Vec<Line<'a>> {
         lines.push(Line::Item(Item::Same));
     }
     for account in &s.bots.accounts {
+        if s.bots.store.layout.access.disabled(&account.key) { continue; }
         let all = account.name.to_lowercase().contains(&query);
         let found: Vec<&Offered> = account.models.iter().filter(|model| all || model.name.to_lowercase().contains(&query)).collect();
         if found.is_empty() {

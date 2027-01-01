@@ -125,7 +125,7 @@ impl Survey<'_> {
 
     pub(super) fn mesh<'l>(&'l self, lattice: &'l Lattice, styles: Styles, crew: &mut Crew, spec: &RefCell<Spec>, bridged: &BTreeSet<Kiid>) -> Mesh<'l> {
         let Survey { plan, base, inputs, starts, recipe, coupled, job, .. } = *self;
-        let mason = Mason { ties: Ties::of(base), trapped: self.trapped, lattice, board: base, styles: &styles, job };
+        let mason = Mason { ties: Ties::of(base), lattice, board: base, styles: &styles, job };
         let mut walls = mason.build(crew, spec);
         for (style, walls) in styles.all.iter().zip(&mut walls) {
             openings::give_openings(base, bridged, lattice, style, walls);

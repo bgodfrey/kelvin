@@ -1,0 +1,15 @@
+version = "0.3.5"
+
+[[item]]
+id = "chat-images"
+title = "Share a screenshot in chat"
+sentence = "Paste an image or drop it on the message box. Kelvin keeps it with your draft when you switch chats or restart."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"
+
+[[item]]
+id = "undo-chat-removal"
+title = "Undo a chat deletion"
+sentence = "In All chats, select Undo within five seconds to bring a chat back. Leaving the list or quitting Kelvin finishes the deletion."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"

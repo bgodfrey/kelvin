@@ -52,7 +52,21 @@ pub(super) fn go(s: &mut State, here: Here) {
     arrive(s, here);
 }
 
+pub(super) fn revise(s: &mut State, number: u64, text: Option<String>) {
+    if s.bots.store.home.is_some() {
+        if !perform(s, Op::Revise { number, text }) { return; }
+    } else {
+        record(s, Event::Revise { number, text });
+    }
+    if s.bots.thread.editing == Some(number) {
+        s.bots.thread.editing = None;
+        s.bots.thread.correction = TextEdit::default();
+    }
+}
+
 pub(super) fn arrive(s: &mut State, here: Here) {
+    s.bots.thread.editing = None;
+    s.bots.thread.correction = TextEdit::default();
     s.bots.thread.mentions = Default::default();
     s.bots.thread.finished.changing = None;
     if !s.bots.pictures.is_empty() && let Some(key) = s.bots.here.draft_key() {
@@ -166,7 +180,7 @@ fn send_message(s: &mut State, to: Party, text: String, answers: Option<u64>, im
 
 pub(super) fn send(s: &mut State) {
     s.checks.datasheets.forget_downloads();
-    if !s.bots.pictures.pending.is_empty() { return; }
+    if s.bots.pictures.preparing() { return; }
     let Some((text, team)) = super::mentions::resolve(s) else { return };
     if text.is_empty() && s.bots.pictures.ready.is_empty() {
         return if s.bots.thread.finished.changing.is_none() { super::thread::plan::build_if_waiting(s) };
@@ -312,8 +326,12 @@ pub(super) fn retry(s: &mut State, name: &str) {
 }
 
 pub(super) fn attach(_: &mut State, tx: &mut Tx) {
-    let options = rune::FileDialogOptions { title: "Add a project".into(), ..Default::default() }.filter("Project or assembly", &["kicad_pro", "kelvin-assembly"]);
+    let types = ["kicad_pro", "kelvin-assembly"].into_iter().chain(super::images::FILES.iter().copied()).collect::<Vec<_>>();
+    let options = rune::FileDialogOptions { title: "Add a project or manufacturing file".into(), ..Default::default() }.filter("Project or manufacturing file", &types);
     tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| match result {
+        Ok(Some(file)) if super::images::manufacturing_file(&file) => {
+            super::images::load_file(s, file);
+        }
         Ok(Some(file)) => match &mut s.bots.here {
             Here::New { project, .. } => *project = Some(file),
             _ => {

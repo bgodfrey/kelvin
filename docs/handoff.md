@@ -1,3 +1,7 @@
+# Kelvin 0.3.5, 1 January 2027
+
+The public build is tagged v0.3.5. See [progress](../progress.md) for the release evidence and the later fixes on main. Keep #327 deferred. Verify #334 with the original Linux setup before claiming the full teardown is covered.
+
 # Kelvin editor workflow 0.3.3
 
 ## 30 December 2026

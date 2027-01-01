@@ -1,4 +1,4 @@
-import { Slab } from './engine';
+import { Slab, setScrolling } from './engine';
 import { introFrame, type Frame } from './intro-frame';
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -95,11 +95,17 @@ export async function playIntro(canvas: HTMLCanvasElement, signal: AbortSignal):
 async function mount(canvas: HTMLCanvasElement): Promise<void> {
   const key = canvas.dataset.slab!;
   const slab = new Slab(canvas, key);
+  const priority = new IntersectionObserver((entries) => {
+    slab.visible = entries[entries.length - 1].isIntersecting;
+  });
+  priority.observe(canvas);
   try {
     await slab.load();
   } catch (error) {
     slab.dispose();
     throw error;
+  } finally {
+    priority.disconnect();
   }
   const end = Number(slab.manifest.end);
   slab.hold[1] = 0.1;
@@ -172,6 +178,12 @@ async function mount(canvas: HTMLCanvasElement): Promise<void> {
 }
 
 export function mountSlabs(): void {
+  let settle = 0;
+  window.addEventListener('scroll', () => {
+    setScrolling(true);
+    clearTimeout(settle);
+    settle = window.setTimeout(() => setScrolling(false), 110);
+  }, { passive: true });
   const lazy = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {

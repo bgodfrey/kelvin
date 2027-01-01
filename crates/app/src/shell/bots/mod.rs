@@ -19,9 +19,11 @@ mod setup;
 pub(super) use places::install_choices;
 pub(super) mod routines;
 mod preview;
+pub(super) use preview::close as close_preview;
 mod running;
 pub(super) mod scenes;
 mod store;
+pub(super) use store::allowed;
 mod thread;
 pub(super) mod window;
 pub(super) use thread::reply::tick as replay;
@@ -315,7 +317,8 @@ pub(super) fn poll(s: &mut State) -> bool {
     }
     let heard = setup::poll(s) | programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s) | window::poll(s);
     let prepared = images::poll(&mut s.bots.pictures, &mut s.bots.problem, &s.waker, s.ui.now);
-    heard | prepared | s.bots.gallery.poll() | store::tick(&mut s.bots, s.ui.now)
+    let files = images::poll_files(&mut s.bots.pictures, &mut s.bots.edit, &mut s.bots.problem);
+    heard | prepared | files | s.bots.gallery.poll() | store::tick(&mut s.bots, s.ui.now)
 }
 
 pub(super) fn keep(s: &mut State) {
@@ -407,14 +410,13 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> boo
 #[cfg(test)]
 pub(in crate::shell) fn recover_images(s: &mut State, folder: &std::path::Path, pictures: images::Draft, ids: &[String]) {
     scenes::saved_chat(s, folder);
+    act::revise(s, 1, Some("Keep J1 on the left".into()));
+    wait_for_problem(s);
+    assert_eq!(s.bots.edit.text, "Keep J1 on the left");
+    s.bots.problem = None;
+    s.bots.edit = TextEdit::default();
     s.bots.pictures = pictures;
-    act::send(s);
-    let start = std::time::Instant::now();
-    while s.bots.problem.is_none() {
-        running::poll(s);
-        assert!(start.elapsed().as_secs() < 10);
-        std::thread::yield_now();
-    }
+    fail_send(s, "", false);
     assert_eq!(s.bots.pictures.ready.len(), ids.len());
     store::sync(&mut s.bots);
     let home = s.bots.store.home.clone().unwrap();
@@ -428,4 +430,51 @@ pub(in crate::shell) fn recover_images(s: &mut State, folder: &std::path::Path, 
     act::arrive(s, Here::default());
     assert_eq!(store::draft_images(&s.bots), ids);
     assert_eq!(s.bots.pictures.ready.len(), ids.len());
+
+    let archive = folder.join("store");
+    for away in [false, true] {
+        s.bots = Default::default();
+        let folder = folder.join(if away { "away" } else { "active" });
+        scenes::saved_chat(s, &folder);
+        s.bots.pictures.restore(&archive, ids).unwrap();
+        s.bots.edit = TextEdit::new("original");
+        let blocked = folder.join("store/unsent");
+        if away {
+            std::fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+            std::fs::write(&blocked, b"busy").unwrap();
+        }
+        fail_send(s, "newer", away);
+        if away {
+            std::fs::remove_file(&blocked).unwrap();
+            s.bots.problem = None;
+            s.bots.feed.as_ref().unwrap().wake();
+            wait_for_problem(s);
+        }
+        store::sync(&mut s.bots);
+        let kept = store::kept(s.bots.store.home.as_ref().unwrap(), "now");
+        assert_eq!(kept.draft, "newer");
+        assert!(kept.draft_images.is_empty());
+        let (_, path) = s.bots.problem.as_deref().unwrap().rsplit_once("Unsent message saved to ").unwrap();
+        let file = std::path::Path::new(path);
+        assert_eq!(file.parent().unwrap(), folder.join("store/unsent"));
+        assert_eq!(std::fs::read_to_string(file).unwrap(), format!("original\n../images/{}.png\n../images/{}.png", ids[0], ids[1]));
+    }
+}
+
+#[cfg(test)]
+fn fail_send(s: &mut State, next: &str, away: bool) {
+    act::send(s);
+    s.bots.edit = TextEdit::new(next);
+    if away { act::go(s, Here::default()); }
+    wait_for_problem(s);
+}
+
+#[cfg(test)]
+fn wait_for_problem(s: &mut State) {
+    let start = std::time::Instant::now();
+    while s.bots.problem.is_none() {
+        running::poll(s);
+        assert!(start.elapsed().as_secs() < 10);
+        std::thread::yield_now();
+    }
 }

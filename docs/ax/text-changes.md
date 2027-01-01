@@ -91,3 +91,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 2026-12-31 0e44359da9aee35a2175fd0e5bc4b9b9cf8aa69200967d481cb606c256484a21 names kelvin.check.datasheets and the project permission in chat. The repeated sheet example is shorter to keep the tool list within budget.
 
 2026-12-31 65d33a85818f9b32ec95e148a9e1796c3fbccc3f7f4cae609e74b7b5caf27429 combines the mounting-hole move option and the project permission for datasheet searches within the existing tool budget.
+
+2027-01-01 4c06d61a6306b2c9f297ec3fc767e68b09f4ad65a816e8d4331e6d65dc50cbaa directs agents to board.autoroute for pathfinding and kelvin.xray for voltage drop before they write their own solvers.

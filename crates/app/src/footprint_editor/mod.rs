@@ -221,6 +221,7 @@ impl State {
             self.refresh(crate::shell::BoardChange::None);
         }
         let Some((nickname, _)) = lib_id.split_once(':') else { return };
+        if self.ui.view == View::Schematic { self.show_footprint_editor(); }
         let fe = &mut self.footprint_editor;
         if !fe.expanded.iter().any(|n| n == nickname) {
             fe.expanded.push(nickname.to_owned());

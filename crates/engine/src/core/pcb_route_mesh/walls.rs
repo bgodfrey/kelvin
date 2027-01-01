@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -71,7 +71,6 @@ impl Walls {
 
 pub(super) struct Mason<'a> {
     pub(super) ties: Ties,
-    pub(super) trapped: &'a BTreeSet<i32>,
     pub(super) lattice: &'a Lattice,
     pub(super) board: &'a Board,
     pub(super) styles: &'a Styles,
@@ -202,8 +201,7 @@ impl Mason<'_> {
     }
 
     fn ban(&self, tool: &mut RouterTool, (diameter, drill): (i32, i32), via: &mut [u16]) {
-        let mut ban = ViaBan::of(self.board, &[], diameter, drill, tool.hole_to_hole_min());
-        ban.approach(self.trapped, drill);
+        let ban = ViaBan::of(self.board, &[], diameter, drill, tool.hole_to_hole_min());
         for (index, cell) in via.iter_mut().enumerate().filter(|(_, cell)| **cell != SHUT) {
             if index.is_multiple_of(SIDE * SIDE) && self.job.cancelled() {
                 return;

@@ -1,6 +1,7 @@
 use super::{Access, Asked, Need, STOP_WORDS, canonical, discovery, is_reference, stem};
 
 const TERMS: &[(&str, &str)] = &[
+    ("calc.cable_size", "cable voltage drop|wire gauge voltage drop"),
     ("calc.track_width", "measure track width|measure track current|measure track ampacity|track width amp|track width current"),
     ("calc.via_size", "measure via current|measure via ampacity|measure via resistance"),
     ("kelvin.symbols", "show schematic footprint sheet|show schematic symbol|show symbol sheet"),
@@ -10,6 +11,7 @@ const TERMS: &[(&str, &str)] = &[
     ("kelvin.lib.footprint", "show library footprint pad|show library package pad"),
     ("kelvin.properties", "show object property|show item property|show editable property"),
     ("kelvin.pads", "show pad location|show pad position|show pad coordinate|show pad signal|show pad net"),
+    ("kelvin.xray", "voltage drop|ir drop|current density"),
     ("kelvin.inspect", "review routing|check track angle|measure track length layer|review design|review board|check design|check board|check drc erc|review project|review schematic"),
     ("kelvin.brief", "keep result|summarize result|filter result"),
     ("kelvin.lib.create", "add library part|add library symbol footprint|add symbol footprint|add custom component|add library component|add pin pad|add footprint package|add qfn footprint|add bga footprint|add soic footprint|add header footprint|add footprint pitch|add project footprint|register project footprint"),
@@ -33,7 +35,7 @@ const TERMS: &[(&str, &str)] = &[
     ("board_item.set_track_via_properties", "change via size|change via drill|change via diameter|change placed via"),
     ("board.route", "route track|route pad|connect pad|route footprint"),
     ("board.autoroute_failed", "why autoroute|why autorouter|failed route|autoroute failure|why connect net"),
-    ("board.autoroute", "route all track|route all net|route missing track|route missing net|automatic connect|connect ratsnest|autoroute|route board|finish board|finish route|automatic wire|automatic route|connect board|wire board|resume route|continue route|retry unrouted|retry route|continue id"),
+    ("board.autoroute", "pathfinding|route all track|route all net|route missing track|route missing net|automatic connect|connect ratsnest|autoroute|route board|finish board|finish route|automatic wire|automatic route|connect board|wire board|resume route|continue route|retry unrouted|retry route|continue id"),
     ("board.route_diff_pair", "route differential pair|route pair|route differential"),
     ("board.route_ribbon", "route ribbon|route bus|route net together|route net side by side|route bundle"),
     ("board.fanout", "fanout|fan out pad|power pad|connect pad plane|pad via plane|stitch via ground pad|drop via pad|pad ground plane"),

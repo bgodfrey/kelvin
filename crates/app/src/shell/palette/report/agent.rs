@@ -30,7 +30,7 @@ pub fn offered(s: &mut State, scan: bool) -> Option<String> {
         s.agent_bar.scan();
     }
     let free = !s.agent_bar.busy();
-    s.agent_bar.agent().filter(|agent| free && !agent.configured && agent.like != Like::Droid).map(|agent| agent.name.clone())
+    s.agent_bar.agent().filter(|agent| free && !agent.configured && !matches!(agent.like, Like::Droid | Like::Acp)).map(|agent| agent.name.clone())
 }
 
 pub fn start(s: &mut State, prompt: &str) -> Result<Run, String> {

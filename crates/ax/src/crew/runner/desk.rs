@@ -61,6 +61,10 @@ pub fn start_with_images(work: &Path, seat: Seat, text: &str, images: Vec<String
     Ok(id)
 }
 
+pub fn revise(work: &Path, id: &str, number: u64, text: Option<String>) -> Result<(), String> {
+    open(work, id)?.write(|_| Ok(vec![Event::Revise { number, text }])).map_err(words)
+}
+
 pub fn say(work: &Path, id: &str, to: &str, text: &str) -> Result<(), String> {
     say_with_images(work, id, to, text, Vec::new())
 }

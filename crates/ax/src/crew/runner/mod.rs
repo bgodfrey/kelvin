@@ -17,7 +17,7 @@ use crate::programs::agents::{self, Agent};
 use crate::programs::accounts;
 use crate::talk::Talk;
 
-pub use desk::{Listed, agree, answer, choose, full, leave, list, mention, remove, say, start, stop, answer_with_images, mention_with_images, say_with_images, start_with_images};
+pub use desk::{Listed, agree, answer, choose, full, leave, list, mention, remove, revise, say, start, stop, answer_with_images, mention_with_images, say_with_images, start_with_images};
 
 const TICK: Duration = Duration::from_millis(100);
 const IDLE: Duration = Duration::from_secs(1);
@@ -89,6 +89,7 @@ pub(super) struct Engine {
     live: BTreeMap<Key, turn::Live>,
     held: BTreeMap<String, usize>,
     died: BTreeSet<Key>,
+    waiting_for_lock: BTreeMap<Key, std::time::Instant>,
 }
 
 fn lock_file(work: &Path) -> std::io::Result<File> {
@@ -124,7 +125,7 @@ impl Runner {
     pub fn start(work: PathBuf, setup: Setup) -> Result<Runner, Held> {
         let lock = lock_file(&work).and_then(|file| file.try_lock().map(|()| file).map_err(std::io::Error::from)).map_err(|_| Held(work.clone()))?;
         let (send, receive) = channel();
-        let mut engine = Engine { work: work.clone(), setup, wake: send.clone(), journals: BTreeMap::new(), live: BTreeMap::new(), held: BTreeMap::new(), died: BTreeSet::new() };
+        let mut engine = Engine { work: work.clone(), setup, wake: send.clone(), journals: BTreeMap::new(), live: BTreeMap::new(), held: BTreeMap::new(), died: BTreeSet::new(), waiting_for_lock: BTreeMap::new() };
         engine.scan();
         engine.hold_what_was_busy();
         let thread = std::thread::Builder::new().name("kelvin-crew".into()).spawn(move || {
@@ -225,4 +226,65 @@ impl Engine {
             (self.setup.on_change)();
         }
     }
+}
+
+#[test]
+fn a_locked_project_delays_only_its_own_agent_until_the_previous_server_exits() {
+    use crate::access::{Job, Level};
+    use crate::crew::Seat;
+    use crate::crew::copy;
+    use kelvin_engine::kiid::Kiid;
+    let work = std::env::temp_dir().join(Kiid::random().to_string());
+    let seat = Seat::lead(
+        &crate::bots::Bot::stock().next().unwrap(),
+        &Default::default(),
+        Job::Design,
+        Default::default(),
+        None,
+        vec![],
+    );
+    let run = Kiid::random().to_string();
+    let project = copy::create(&work.join("tasks").join(&run), "probe").unwrap();
+    let file = File::create(kelvin_engine::project::lockfile::lock_path(&project)).unwrap();
+    file.lock().unwrap();
+    let other = start(&work, seat.clone(), "other").unwrap();
+    let blocked = start(&work, Seat { run, ..seat }, "resume").unwrap();
+    let setup = Setup {
+        agents: vec![],
+        library: work.join("bots"),
+        kelvin: PathBuf::new(),
+        level: Level::Design,
+        talk: Talk::default(),
+        env: vec![],
+        most: 2,
+        quiet: QUIET,
+        on_change: Arc::new(|| {}),
+    };
+    let mut engine = Engine {
+        work: work.clone(),
+        setup,
+        wake: channel().0,
+        journals: BTreeMap::new(),
+        live: BTreeMap::new(),
+        held: BTreeMap::new(),
+        died: BTreeSet::new(),
+        waiting_for_lock: BTreeMap::new(),
+    };
+    engine.tick();
+    let phase = |id: &str| {
+        Journal::open(&crews(&work).join(id))
+            .unwrap()
+            .crew()
+            .lead()
+            .unwrap()
+            .phase
+            .clone()
+    };
+    assert_eq!(phase(&other), Phase::Failed(super::Cause::Account));
+    assert_eq!(phase(&blocked), Phase::Ready);
+    drop(file);
+    engine.tick();
+    assert_eq!(phase(&blocked), Phase::Failed(super::Cause::Account));
+    drop(engine);
+    std::fs::remove_dir_all(work).unwrap();
 }

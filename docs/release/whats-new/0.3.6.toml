@@ -1,0 +1,8 @@
+version = "0.3.6"
+
+[[item]]
+id = "manufacturing-files"
+title = "Share manufacturing files with Chief"
+sentence = "Drop a BOM or placement file into chat to see its contents before sending. A Gerber ZIP adds a summary."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"

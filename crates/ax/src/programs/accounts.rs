@@ -144,6 +144,7 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         Like::Claude | Like::OpenCode => " auth login",
         Like::Codex => " login",
         Like::Droid => "",
+        Like::Acp if agent.lists_models() => " login",
         Like::Acp => return None,
     };
     let program = quote(agent.program.to_str()?);

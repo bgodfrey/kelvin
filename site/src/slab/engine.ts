@@ -132,7 +132,7 @@ function pump(deadline?: IdleDeadline): void {
   }
   let idx = uploads.findIndex((u) => u.slab.visible);
   if (idx < 0) {
-    if (scrolling && deadline && deadline.timeRemaining() < 6) {
+    if (scrolling && (!deadline || deadline.timeRemaining() < 6)) {
       later(pump);
       return;
     }

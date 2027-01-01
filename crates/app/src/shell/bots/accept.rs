@@ -8,9 +8,9 @@ use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sexpr;
 use kelvin_engine::vcs::LocalHistory;
 use kelvin_engine::vcs::three_way::{Clash, Side as Version, Take};
-use rune::{El, row, spacer, text};
+use rune::{El, col, row, spacer, text};
 
-use super::super::chrome::{Weight, button};
+use super::super::chrome::{Weight, button, scrolled};
 use crate::project_manager::open_in_place;
 use super::composer::{asks, plate, quiet};
 use super::{Chat, Side, State, act, thread};
@@ -24,10 +24,10 @@ struct Found {
     words: String,
     takes: BTreeMap<PathBuf, Take>,
     conflicts: Vec<(PathBuf, Clash)>,
+    blocked: Option<String>,
     revision: Option<u64>,
     waits: bool,
     review: u64,
-    wanted: Wanted,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -105,7 +105,7 @@ pub(super) fn heard(s: &mut State, chat: String, at: u64, changes: Result<Change
     match summary(&changes) {
         Some(words) => {
             s.bots.put.done.remove(&chat);
-            let found = Found { at, changes, words, takes: BTreeMap::new(), conflicts: Vec::new(), revision: None, waits: false, review: 0, wanted: Wanted::Put };
+            let found = Found { at, changes, words, takes: BTreeMap::new(), conflicts: Vec::new(), blocked: None, revision: None, waits: false, review: 0 };
             s.bots.put.found.insert(chat, found);
         }
         None => handled(s, &chat, at),
@@ -391,18 +391,16 @@ fn act_on_intent(s: &mut State) -> bool {
     }
     let (Some(engine), Some(found)) = (s.engine.as_mut(), s.bots.put.found.get_mut(&id)) else { return false };
     let before = engine.revision();
-    if found.review != s.engine_nonce {
+    if found.review != s.engine_nonce || found.revision.is_some_and(|revision| revision != before) {
+        found.conflicts.clear();
         found.takes.clear();
         found.revision = None;
         found.review = s.engine_nonce;
     }
+    found.blocked = None;
     let parked = match task_merge::prepare(engine, &found.changes.original, &found.changes.proposed, &found.takes, found.revision) {
         Ok(Prepared::Ready(parked)) => parked,
         Ok(Prepared::Conflicts(conflicts)) => {
-            if found.revision != Some(before) {
-                found.takes.clear();
-            }
-            found.wanted = wanted;
             (found.conflicts, found.revision) = (conflicts, Some(before));
             return true;
         }
@@ -421,7 +419,7 @@ fn act_on_intent(s: &mut State) -> bool {
             return true;
         }
         Err(problem) => {
-            s.bots.problem = Some(problem);
+            found.blocked = Some(problem);
             return true;
         }
     };
@@ -458,15 +456,47 @@ fn not_now(s: &mut State, chat: String) {
     settled(s, &chat);
 }
 
-fn choose(s: &mut State, chat: String, path: PathBuf, clash: String, side: Version) {
-    let Some(found) = s.bots.put.found.get_mut(&chat) else { return };
-    if !found.conflicts.iter().any(|(file, open)| *file == path && open.id == clash) { return; }
-    found.takes.entry(path.clone()).or_default().each.insert(clash.clone(), side);
-    found.conflicts.retain(|(file, open)| *file != path || open.id != clash);
-    if found.conflicts.is_empty() {
-        let wanted = if found.wanted == Wanted::Look { Wanted::Look } else { Wanted::Put };
-        want(s, chat, wanted);
+fn choose(s: &mut State, chat: &str, path: &Path, clash: Option<&str>, side: Version) {
+    let Some(found) = s.bots.put.found.get_mut(chat) else { return };
+    found.blocked = None;
+    let take = found.takes.entry(path.to_owned()).or_default();
+    for (_, open) in found.conflicts.iter().filter(|(file, _)| file == path) {
+        match clash {
+            Some(id) if id == open.id => { take.each.insert(open.id.clone(), side); }
+            None => { take.each.entry(open.id.clone()).or_insert(side); }
+            _ => {}
+        }
     }
+}
+
+fn decisions(s: &State, chat: &str, found: &Found) -> El {
+    let c = &s.theme.c;
+    let mut rows = scrolled(col().key("bots-put-list").max_h(space::PRIMARY_H * 5.0).py(step::HALF).pr(step::S1).gap(step::S2));
+    for (index, group) in found.conflicts.chunk_by(|a, b| a.0 == b.0).enumerate() {
+        let path = &group[0].0;
+        let selected = |id: &str| found.takes.get(path).and_then(|take| take.each.get(id)).copied();
+        let left = group.iter().filter(|(_, clash)| selected(&clash.id).is_none()).count();
+        let pick = |id: Option<&str>, side, key: String, label: &str| {
+            let weight = if id.and_then(selected) == Some(side) { Weight::Primary } else { Weight::Secondary };
+            let (chat, path, id) = (chat.to_owned(), path.clone(), id.map(str::to_owned));
+            button(&s.theme.kit, key, label, weight)
+                .on_press(move |s: &mut State| choose(s, &chat, &path, id.as_deref(), side))
+        };
+        let mut header = row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
+            .child(text(format!("{} · {left} of {} unresolved", crate::shell::home::shown(path), group.len())).font(ty::LABEL_STRONG).color(c.ink).wrap_anywhere().grow(1.0).min_w(0.0));
+        if left > 1 {
+            header = header.child(pick(None, Version::Ours, format!("bots-put-rest-mine-{index}"), &format!("Keep mine ({left})")))
+                .child(pick(None, Version::Theirs, format!("bots-put-rest-theirs-{index}"), &format!("Use the bot's ({left})")));
+        }
+        rows = rows.child(header);
+        for (at, (_, clash)) in group.iter().enumerate() {
+            rows = rows.child(row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
+                .child(text(&clash.name).font(ty::LABEL).color(c.ink).wrap_anywhere().grow(1.0).min_w(0.0))
+                .child(pick(Some(&clash.id), Version::Ours, format!("bots-put-mine-{index}-{at}"), "Keep mine"))
+                .child(pick(Some(&clash.id), Version::Theirs, format!("bots-put-theirs-{index}-{at}"), "Use the bot's")));
+        }
+    }
+    rows
 }
 
 pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
@@ -502,27 +532,35 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
     }
     let found = s.bots.put.found.get(&chat.id).filter(|found| found.at == at)?;
     let id = chat.id.clone();
-    let clashes = found.conflicts.iter().enumerate().map(|(index, (path, clash))| {
-        let pick = |side: Version, key: &str, label: &str| {
-            let (chat, path, clash) = (id.clone(), path.clone(), clash.id.clone());
-            button(kit, format!("{key}-{index}"), label, Weight::Secondary)
-                .on_press(move |s: &mut State| choose(s, chat.clone(), path.clone(), clash.clone(), side))
-        };
-        row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
-            .child(text(format!("You and the bot both changed {}", clash.name)).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
-            .child(pick(Version::Ours, "bots-put-mine", "Keep mine"))
-            .child(pick(Version::Theirs, "bots-put-theirs", "Use the bot's"))
-    });
-    let looking = looking(s, &chat.id);
-    let busy = !looking && (s.bots.put.product.is_some() || s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
-    let clear = found.conflicts.is_empty();
+    let preview = looking(s, &chat.id);
+    let reviewing = preview && !found.conflicts.is_empty();
+    let words = if reviewing {
+        let choices = found.takes.values().flat_map(|take| take.each.values());
+        let mine = choices.clone().filter(|side| **side == Version::Ours).count();
+        format!("Conflict choices · {mine} yours, {} the bot's", choices.count() - mine)
+    } else { found.words.clone() };
+    let busy = !preview && (s.bots.put.product.is_some() || s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
+    let clear = found.blocked.is_none() && found.conflicts.iter().all(|(path, clash)| found.takes.get(path).is_some_and(|take| take.each.contains_key(&clash.id)));
     let actions = row().gap(space::BUTTON_GAP).items_center().flex_wrap()
         .child({
             let id = id.clone();
-            quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
+            if reviewing {
+                quiet(s, "bots-put-edit", "Edit choices", true).ml(-step::S2H).on_press(move |s: &mut State| {
+                    if looking(s, &id) {
+                        s.settle_proposal(false);
+                        s.bots.side = None;
+                    }
+                })
+            } else {
+                quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
+            }
         })
         .child(spacer())
-        .children((clear && !looking && !kelvin_ax::assembly::is_file(project) && design_summary(&found.changes).is_some()).then(|| {
+        .children(found.blocked.as_ref().map(|_| {
+            let id = id.clone();
+            button(kit, "bots-put-retry", "Check again", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
+        }))
+        .children((clear && !preview && !kelvin_ax::assembly::is_file(project) && design_summary(&found.changes).is_some()).then(|| {
             let id = id.clone();
             button(kit, "bots-put-look", "Look", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
         }))
@@ -532,17 +570,15 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
         }));
     Some(plate(s, "bots-put-card", "Changes wait for you")
         .child(asks(s, bot, who, &format!("wants to change {}", name(project))))
-        .child(text(found.words.clone()).font(ty::MESSAGE).color(c.ink).wrap())
-        .children(clashes)
+        .child(text(words).font(ty::MESSAGE).color(c.ink).wrap())
+        .children(found.blocked.as_ref().map(|reason| text(reason).font(ty::LABEL_STRONG).color(c.ink).wrap_anywhere()))
+        .children((!preview && !found.conflicts.is_empty()).then(|| decisions(s, &id, found)))
         .children((!busy).then_some(actions)))
 }
 
-pub(super) fn stage(s: &mut State, chat: &str, changes: Changes, clashes: &[&str]) {
+pub(super) fn stage(s: &mut State, chat: &str, changes: Changes, clashes: bool) {
     let Some(at) = s.bots.chats.iter().find(|known| known.id == chat).and_then(finished).map(|(at, _)| at) else { return };
-    let path = changes.proposed.keys().next().cloned().unwrap_or_default();
     s.bots.put.asked.insert(chat.to_owned(), at);
     heard(s, chat.to_owned(), at, Ok(changes));
-    let Some(found) = s.bots.put.found.get_mut(chat) else { return };
-    let version = || kelvin_engine::vcs::three_way::Version { text: None, at: None };
-    found.conflicts = clashes.iter().map(|&name| (path.clone(), Clash { id: name.into(), kind: "footprint".into(), name: name.into(), fields: Vec::new(), ours: version(), theirs: version(), taken: None })).collect();
+    if clashes { want(s, chat.to_owned(), Wanted::Look); }
 }

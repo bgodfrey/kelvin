@@ -69,7 +69,7 @@ fn contract_save_writes_through_the_checked_save_and_the_script_may_come_on_stdi
 }
 
 #[test]
-fn contract_a_save_the_checks_hold_back_exits_three_changes_no_file_and_leaves_no_draft() {
+fn contract_a_held_save_preserves_the_board_and_keeps_a_draft_only_when_requested() {
     let (dir, board) = project("held");
     let before = std::fs::read(&board).unwrap();
     for json in [true, false] {
@@ -94,6 +94,18 @@ fn contract_a_save_the_checks_hold_back_exits_three_changes_no_file_and_leaves_n
     assert_eq!(code, 0, "an earlier refused run left a draft that blocks the next one: {out}{err}");
     assert!(err.contains("saved:"), "{err}");
     assert!(std::fs::read_to_string(&board).unwrap().contains("(title \"viaonce\")"));
+
+    let before = std::fs::read(&board).unwrap();
+    let (code, out, err) = kelvin(&dir, &["b", SHORT, "--save", "--keep-draft", "--json"], None, None);
+    assert_eq!(code, 3, "{out}{err}");
+    let report = object(&out);
+    assert_eq!(report["saved"], false);
+    assert_eq!(report["draft_kept"], true);
+    assert_eq!(report["dropped_unsaved_edits"], false);
+    let (code, _, err) = kelvin(&dir, &["b", TITLE, "--save", "--keep-draft"], None, None);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("earlier session left a draft"), "{err}");
+    assert_eq!(std::fs::read(&board).unwrap(), before);
 }
 
 #[test]

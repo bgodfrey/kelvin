@@ -247,13 +247,22 @@ fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild
         rt.frame(1.0 / 120.0);
         let mut away = 0;
         for input in SHEET_INPUTS {
+            let before = rt.state.selected.clone();
             enter(&mut rt, input, at);
             rt.frame(1.0 / 120.0);
             away += usize::from(rt.state.away.is_some());
             settle(&mut rt);
             let edited = sheet_drawn(&rt.state);
             rt.state.rebuild_sheet();
+            if matches!(input, Entry::Click(..)) {
+                let state = &mut rt.state;
+                state.sheets.as_mut().unwrap().emphasize(&mut state.canvases[super::SHEET].scene, &before, &state.focus_items);
+                state.emphasize();
+            }
             assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
+            if matches!(input, Entry::Click(..)) {
+                rt.state.rebuild_sheet();
+            }
         }
         assert!(away > 0, "{project}: the edits went to the command thread");
     }

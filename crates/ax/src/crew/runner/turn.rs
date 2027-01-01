@@ -135,19 +135,25 @@ impl Engine {
                 changed = true;
                 continue;
             }
-            if live.steers && live.done.is_none() {
-                let new: Vec<&Message> = journal.crew().unread(name, member.seen).filter(|message| message.from == Party::Person).collect();
-                if let Some(upto) = new.last().map(|message| message.number) {
+            if live.steers && live.done.is_none() && journal.crew().unread(name, member.seen).any(|m| m.from == Party::Person) {
+                let mut sent = false;
+                let recorded = record(journal, |crew| {
+                    let Some(member) = crew.member(name) else { return Ok(Vec::new()) };
+                    if !busy(member) || member.launch.as_ref().is_none_or(|l| l.attempt != live.attempt) { return Ok(Vec::new()); }
+                    let new: Vec<&Message> = crew.unread(name, member.seen).filter(|m| m.from == Party::Person).collect();
+                    let Some(last) = new.last() else { return Ok(Vec::new()) };
                     let words: Vec<&str> = new.iter().map(|message| message.text.as_str()).filter(|text| !text.is_empty()).collect();
                     let prompt = if words.is_empty() { String::new() } else { format!("The person says: {}", words.join("\n")) };
-                    let results = member.results_seen;
                     if let Ok(images) = super::launch::attachments(&self.work, new.iter().copied())
                         && live.process.steer(&prompt, &images).is_ok()
                     {
+                        sent = true;
                         live.steered = true;
-                        changed |= record(journal, |_| Ok(vec![Event::Shown { name: name.to_owned(), upto, results, over: false }]));
+                        return Ok(vec![Event::Shown { name: name.to_owned(), upto: last.number, results: member.results_seen, over: false }]);
                     }
-                }
+                    Ok(Vec::new())
+                });
+                changed |= recorded && sent;
             }
             if let Some(done) = live.done
                 && (!live.steered || done.elapsed() >= AFTER_STEER)
@@ -203,7 +209,8 @@ impl Engine {
         }
         let (text, mut points) = prompt::claimed(member, &live.reply);
         let crew = journal.crew();
-        let settling = !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
+        let question = |crew: &super::Crew| crew.for_person().filter(|asked| matches!(&asked.from, Party::Bot(from) if from == &name)).map(|asked| asked.number);
+        let settling = question(crew).is_some() || !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
         let plan = crew.plan().filter(|plan| !settling && member.parent.is_none() && (crew.full() || plan.agreed));
         let access = member.seat.access;
         let planned = plan.is_some();
@@ -236,7 +243,13 @@ impl Engine {
         let attempt = live.attempt;
         record(journal, |crew| {
             let mut events = vec![live.spent(spent, &name)];
-            if !crew.member(&name).is_some_and(|member| busy(member) && member.launch.as_ref().is_some_and(|launch| launch.attempt == attempt)) {
+            let Some(member) = crew.member(&name).filter(|member| busy(member) && member.launch.as_ref().is_some_and(|launch| launch.attempt == attempt)) else {
+                return Ok(events);
+            };
+            if let Some(number) = question(crew)
+                && crew.unread(&name, member.seen).next().is_none()
+            {
+                events.push(Event::Parked { name: name.clone(), on: vec![format!("m{number}")] });
                 return Ok(events);
             }
             let (mut phase, mut text) = (Phase::Done, text);
@@ -266,7 +279,7 @@ impl Engine {
                 }
             }
             if let Some(back) = back {
-                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None }));
+                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: "Kelvin requested another turn.".into(), images: Vec::new(), on_behalf: None, passed: None }));
             }
             events.push(Event::Ended { name: name.clone(), phase, text, points });
             Ok(events)

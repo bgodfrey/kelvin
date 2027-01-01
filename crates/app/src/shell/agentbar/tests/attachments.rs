@@ -283,6 +283,14 @@ pub(super) fn reopen_and_import_images() {
     legacy.as_object_mut().unwrap().remove("attachments");
     let legacy: Turn = serde_json::from_value(legacy).unwrap();
     assert!(legacy.shown().ends_with("[2 images]"));
+    let expected = turn.attachments[1].clone();
+    rt.state.agent_bar.pictures = Default::default();
+    restore_chat(&mut rt.state);
+    rt.state.agent_bar.save();
+    let bar = &rt.state.agent_bar;
+    let (saved, problem) = History::load(&bar.file().unwrap(), bar.project.as_deref().unwrap());
+    assert!(problem.is_none());
+    assert_eq!(saved.active.draft_images, [expected]);
     drop(rt);
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }

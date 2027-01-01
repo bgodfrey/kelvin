@@ -160,6 +160,9 @@ impl Talk {
                 let params = json!({ "sessionId": self.session, "configId": id, "value": wanted });
                 return self.call(call, "session/set_config_option", params);
             }
+            if call == Call::Model && !wanted.is_empty() {
+                return self.call(call, "session/set_model", json!({ "sessionId": self.session, "modelId": wanted }));
+            }
         }
         self.opened(said);
     }
@@ -200,8 +203,9 @@ impl Talk {
                 self.configure(Call::Model, said);
             }
             Call::Model => {
-                if refused.is_none() {
-                    self.options = result["configOptions"].clone();
+                if let Some(fault) = refused { return Err(fault); }
+                if let Some(options) = result.get("configOptions") {
+                    self.options = options.clone();
                 }
                 self.configure(Call::Effort, said);
             }
@@ -416,7 +420,12 @@ pub(super) fn check_image_turns() {
     let next = || serde_json::from_str::<Value>(&lines.try_recv().unwrap()).unwrap();
     assert_eq!(next()["method"], "session/new");
     let mut said = Vec::new();
+    talk.opening.choice.model = "gemini-4-neon-high".into();
     talk.answered(Call::Open, &json!({"result":{"sessionId":"id"}}), &mut said).unwrap();
+    let model = next();
+    assert_eq!(model["method"], "session/set_model");
+    assert_eq!(model["params"], json!({"sessionId":"id", "modelId":"gemini-4-neon-high"}));
+    talk.answered(Call::Model, &json!({"result":{}}), &mut said).unwrap();
     let prompt = next();
     assert_eq!(prompt["params"]["prompt"], json!([
         {"type":"image","mimeType":"image/png","data":"YWJj"},

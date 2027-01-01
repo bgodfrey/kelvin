@@ -30,7 +30,7 @@ fn execute(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, St
     };
     let ran = codemode::execute(&mut session.plugins, session.engine.as_mut(), args, level);
     session.plugins.job = job;
-    let reply = ran.map(output).map_err(|why| blocked.filter(|_| why.contains("permission denied")).unwrap_or(why))?;
+    let reply = ran.map(output).map_err(|why| blocked.filter(|_| why.lines().any(|line| line == "reason: permission") || why.contains("permission denied")).unwrap_or(why))?;
     let Some(project) = session.plugins.imported.take() else { return Ok(reply) };
     let syntax = session.syntax;
     session.open_claimed(Some(project.clone()), || kelvin_ax::ax::open(serde_json::json!({ "path": project }), syntax))?;

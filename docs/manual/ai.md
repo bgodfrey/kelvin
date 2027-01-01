@@ -80,7 +80,7 @@ The button with the small bar at the top of the sidebar moves the chat back to t
 
 ### Choose a model and reasoning effort
 
-Open the agent menu on the left of the bar and select **Codex**, **Claude** or **OpenCode**. Open the menu again and choose **Model** or **Reasoning effort**. On wider windows, the model button also opens the list directly. Choose **Default** in either list to let the agent decide that setting.
+Open the agent menu on the left of the bar and select **Codex**, **Claude**, **OpenCode**, **Antigravity** or **Grok Build**. Open the menu again and choose **Model** or **Reasoning effort**. On wider windows, the model button also opens the list directly. Choose **Default** in either list to let the agent decide that setting.
 
 Kelvin remembers both choices for each agent in each project. Changing a choice starts a fresh agent session on the next message. Earlier messages remain in **History**. Wait for any active request to finish before switching.
 
@@ -97,6 +97,8 @@ The bar contains no model. It runs an agent program already installed on your co
 | Claude Code | `claude` | |
 | Codex | `codex` | Kelvin starts Codex without your `config.toml`, so sign in with `codex login` or set your key in `agents.json` |
 | Droid | `droid` | |
+| Antigravity | `agy` | Sign in with `agy login`. Kelvin reads the list from `agy models` |
+| Grok Build | `grok` | Sign in with `grok login`. Kelvin reads the list from `grok models` |
 | OpenCode | `opencode` | Version 1.19 or later, and OpenCode 2. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools |
 
 Kelvin searches your `PATH` and common install folders for these programs. Open the provider menu in the bar to see what Kelvin found, or choose **Rescan for agents** to search again.
@@ -114,7 +116,9 @@ To add another copy, or an agent with its own API key, create `agents.json` insi
 
 Set `like` to `claude`, `codex`, `droid`, or `opencode` to pick the command-line syntax Kelvin uses. Set `program` to a name on your `PATH` or a full path. Any value in `env` starting with `$` is read from your environment, and `$$` writes a literal `$`.
 
-For each request, Kelvin starts the agent with Kelvin's tools only, so the agent cannot run shell commands from the bar. Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with `--only-tools MCP:kelvin`, Codex runs with its shell, browser, and web search disabled and read-only file access, and OpenCode runs as an agent that may call only Kelvin's tools. Press **Allow downloads** in chat or Checks to let agents search the web and download datasheets for this project. Searches send part numbers to a search engine. Ask again in the same chat.
+For Antigravity and Grok Build, open **Accounts** and choose **Allow** beside the program. You can then select it in the agent bar or for Chief. Kelvin connects the program automatically. Review, Auto-apply and Trusted govern edits through Kelvin. Kelvin cannot restrict what these programs do with their own tools outside Kelvin.
+
+Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with `--only-tools MCP:kelvin`, Codex runs with its shell, browser, and web search disabled and read-only file access, and OpenCode runs as an agent that may call only Kelvin's tools. Press **Allow downloads** in chat or Checks to let agents search the web and download datasheets for this project. Searches send part numbers to a search engine. Ask again in the same chat.
 
 ### OpenCode
 

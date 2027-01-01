@@ -119,7 +119,7 @@ fn connected(s: &State) -> bool {
 }
 
 fn submit(s: &mut State) {
-    if !s.bots.pictures.pending.is_empty() { return; }
+    if s.bots.pictures.preparing() { return; }
     if s.bots.pictures.ready.is_empty() && above::choose(s) { return; }
     if connected(s) { act::send(s); } else { act::go(s, Here::Accounts); }
 }
@@ -167,7 +167,7 @@ fn round(key: &str, label: &str) -> El {
 
 fn send_button(s: &State) -> El {
     let c = &s.theme.c;
-    let preparing = !s.bots.pictures.pending.is_empty();
+    let preparing = s.bots.pictures.preparing();
     let empty = preparing || (s.bots.edit.text.trim().is_empty() && s.bots.pictures.ready.is_empty());
     let stop = s.bots.member().filter(|member| busy(&member.phase) && !s.bots.chat().is_some_and(|chat| chat.held)).map(|member| {
         let name = member.seat.name.clone();
@@ -179,7 +179,7 @@ fn send_button(s: &State) -> El {
     let button = round("bots-send", "Send").fill(if empty { c.well } else { c.ink })
         .child(icon(&&icons::MOVE_UP, 16.0).color(if empty { c.ink_muted } else { c.panel }));
     if empty {
-        button.disabled(true).help(if preparing { "Preparing images…" } else { "Write a message to send" })
+        button.disabled(true).help(if preparing { "Preparing attachments…" } else { "Write a message to send" })
     } else {
         row().gap(step::S1).children(stop).child(button.help("Send").cursor(Cursor::Pointer).focusable(true).on_press(submit))
     }
@@ -195,7 +195,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
         None => (None, None),
     };
     let attach = icon_button(c, "bots-attach".into(), &icons::PLUS, space::ICON_BUTTON, false)
-        .role("button").label("Add a project").help("Add a project").on_press_tx(act::attach);
+        .role("button").label("Add a project or manufacturing files").help("Add a project, Gerber ZIP, BOM or placement file").on_press_tx(act::attach);
     let mention = row().key("bots-at").size(space::ICON_BUTTON, space::ICON_BUTTON).items_center().justify_center().radius(radius::FULL)
         .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label("Mention a bot").help("Mention a bot")
         .child(text("@").font(ty::CONTACT).color(c.ink_muted))
@@ -232,6 +232,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
     let problem = s.bots.problem.as_ref().map(|words| text(words).key("bots-problem").font(ty::LABEL).color(c.error).wrap().pb(step::S2).role("alert"));
     let composer = col().key("bots-composer").w(width).min_w(0.0)
         .children(problem)
+        .children(s.bots.pictures.preparing().then(|| text("Preparing attachments…").font(ty::LABEL).color(c.ink_muted).pb(step::S2).role("status")))
         .children(line.map(|line| col().pb(step::S2).child(line)))
         .children(panel)
         .child(field)

@@ -144,6 +144,7 @@ fn a_pull_keeps_both_peoples_work_and_changes_nothing_until_clashes_are_answered
     assert_eq!(parse(&written).drawings.len(), 4);
     assert_eq!(git_in(&work, &["rev-list", "--parents", "-n", "1", "HEAD"]).split_whitespace().count(), 3);
     competing_and_one_sided_settings_are_never_lost();
+    filled_task_conflicts();
 }
 
 fn joined(name: &str, [base, ours, theirs]: [&str; 3]) -> (Vec<String>, String) {
@@ -177,4 +178,59 @@ fn competing_and_one_sided_settings_are_never_lost() {
     };
     let (clashes, _) = joined("b.kicad_pcb", [&zone(&[1, 2]), &zone(&[2]), &zone(&[1])]);
     assert_eq!(clashes.len(), 1, "{clashes:?}");
+}
+
+fn filled_task_conflicts() {
+    use crate::core::{Engine, task_merge::{self, Prepared}};
+    use super::three_way::Side;
+
+    let dir = Temp::new();
+    let filled = r#"(zone (net "GND") (layer "F.Cu") (uuid "00000000-0000-4000-8000-000000000002")
+        (polygon (pts (xy 2 0) (xy 9 0) (xy 9 9)))
+        (filled_polygon (layer "F.Cu") (pts (xy 3 1) (xy 8 1) (xy 8 7))))"#;
+    write(dir.path(), "b.kicad_pcb", &board(&(line(1, 10, "F.SilkS", "0.1") + filled)));
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    let live = task_merge::snapshot(&engine).unwrap();
+    let (path, text) = live.first_key_value().unwrap();
+    assert!(text.contains("(filled_polygon") && text.contains("(xy 2 0)") && text.contains("(end 10 0)"), "{text}");
+    let changed = |end, corner| [(path.clone(), text.replace("(end 10 0)", end).replace("(xy 2 0)", corner))].into();
+    let proposed = changed("(end 12 0)", "(xy 4 0)");
+    let base = changed("(end 11 0)", "(xy 2 0)");
+    let moved = changed("(end 11 0)", "(xy 4 0)");
+    let Prepared::Ready(draft) = task_merge::prepare(&mut engine, &base, &moved, &Default::default(), None).unwrap() else { panic!() };
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+    engine.commit_parked(draft, "separate edits", crate::core::Author::Human).unwrap();
+    let saved = &task_merge::snapshot(&engine).unwrap()[path];
+    assert!(saved.contains("(end 10 0)") && saved.contains("(xy 4 0)") && !saved.contains("(xy 3 1)"), "{saved}");
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    let without = |end| {
+        let mut board = text.replace("(end 10 0)", end);
+        let span = crate::sexpr::parse(&board).unwrap().child("zone").unwrap().span.clone();
+        board.replace_range(span, "");
+        [(path.clone(), board)].into()
+    };
+    let Prepared::Ready(removed) = task_merge::prepare(&mut engine, &base, &without("(end 11 0)"), &Default::default(), None).unwrap() else { panic!() };
+    engine.commit_parked(removed, "remove the zone", crate::core::Author::Human).unwrap();
+    let bare = task_merge::snapshot(&engine).unwrap();
+    assert!(bare[path].contains("(end 10 0)") && !bare[path].contains("(zone "));
+    let Prepared::Ready(added) = task_merge::prepare(&mut engine, &without("(end 11 0)"), &moved, &Default::default(), None).unwrap() else { panic!() };
+    engine.commit_parked(added, "add the zone", crate::core::Author::Human).unwrap();
+    assert_eq!(&task_merge::snapshot(&engine).unwrap()[path], saved);
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    let blocked = task_merge::prepare(&mut engine, &base, &proposed, &Default::default(), None).err().expect("a known zone blocker precedes the line conflict");
+    assert!(blocked.contains("b.kicad_pcb") && blocked.contains("zone"), "{blocked}");
+    let base = changed("(end 11 0)", "(xy 1 0)");
+    let Prepared::Conflicts(first) = task_merge::prepare(&mut engine, &base, &proposed, &Default::default(), None).unwrap() else { panic!() };
+    assert_eq!(first.iter().map(|(_, c)| c.kind.as_str()).collect::<Vec<_>>(), ["zone"]);
+    let revision = Some(engine.revision());
+    let take = |side| [(path.clone(), Take { each: [(first[0].1.id.clone(), side)].into(), ..Default::default() })].into();
+    assert!(task_merge::prepare(&mut engine, &base, &proposed, &take(Side::Theirs), revision).is_err());
+    let Prepared::Conflicts(rest) = task_merge::prepare(&mut engine, &base, &proposed, &take(Side::Ours), revision).unwrap() else { panic!() };
+    assert_eq!(rest.iter().map(|(_, c)| c.kind.as_str()).collect::<Vec<_>>(), ["gr_line"]);
+    let mut reviewed = take(Side::Ours);
+    reviewed.get_mut(path).unwrap().each.insert(rest[0].1.id.clone(), Side::Theirs);
+    let Prepared::Ready(draft) = task_merge::prepare(&mut engine, &base, &proposed, &reviewed, revision).unwrap() else { panic!() };
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+    engine.commit_parked(draft, "reviewed", crate::core::Author::Human).unwrap();
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), changed("(end 12 0)", "(xy 2 0)"));
 }

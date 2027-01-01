@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use kelvin_ax::bots::Model;
 use kelvin_ax::crew::{self, Changes, Crew, Journal, Party, Phase, Runner, Setup};
-use kelvin_ax::programs::agents::Like;
 use kelvin_ax::talk::Talk;
 use rune::TextEdit;
 
@@ -18,6 +17,7 @@ use crate::shell::agentbar::Home;
 const EVERY: Duration = Duration::from_secs(1);
 
 pub(super) enum Op {
+    Revise { number: u64, text: Option<String> },
     Mention { team: Vec<crew::Teammate>, text: String, images: Vec<String> },
     Say { to: String, text: String, images: Vec<String> },
     Answer { number: u64, text: String, images: Vec<String> },
@@ -31,10 +31,11 @@ pub(super) enum Op {
 
 enum Ask {
     Do(String, Op),
+    Unsent { words: String, ids: Vec<String>, problem: String },
     Resume(String),
     Proposal(String, u64),
     Save(String, u64, PathBuf, crew::SaveIntent),
-    Allowed(BTreeSet<String>),
+    Allowed(store::Access),
     Found(Vec<PathBuf>),
     Talk(Talk),
     Schedule(Vec<Due>),
@@ -74,7 +75,7 @@ impl Feed {
         self.send(Ask::Resume(chat.to_owned()));
     }
 
-    pub(super) fn allowed(&self, allowed: &BTreeSet<String>) {
+    pub(super) fn allowed(&self, allowed: &store::Access) {
         self.send(Ask::Allowed(allowed.clone()));
     }
 
@@ -117,7 +118,7 @@ struct Worker {
     online: bool,
     elsewhere: bool,
     refused: bool,
-    allowed: BTreeSet<String>,
+    allowed: store::Access,
     restart: bool,
     ask: Sender<Ask>,
     news: Sender<News>,
@@ -144,7 +145,7 @@ pub(super) fn start(s: &mut State) {
     let (news, heard) = channel();
     let mut worker = Worker {
         talk, home, journals: BTreeMap::new(), held: BTreeMap::new(), runner: None, online: !kelvin_engine::offline::network_is_forbidden(), elsewhere: false, refused: false,
-        allowed: desk.store.layout.allowed.clone(), restart: false, ask: ask.clone(), news, wake,
+        allowed: desk.store.layout.access.clone(), restart: false, ask: ask.clone(), news, wake,
     };
     match std::thread::Builder::new().name("kelvin-desk".into()).spawn(move || worker.run(&asked)) {
         Ok(thread) => desk.feed = Some(Feed { talk, ask, news: heard, thread: Some(thread) }),
@@ -166,20 +167,26 @@ impl Worker {
         }
         self.scan(true);
         self.tell(News::Loaded(imported));
+        let mut pending = Vec::new();
         loop {
             self.start_runner();
             let mut next = match asked.recv_timeout(EVERY) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Disconnected) => Some(Ask::Quit),
             };
             let mut due = Vec::new();
+            let mut quit = false;
             while let Some(ask) = next {
                 match ask {
-                    Ask::Quit => return,
+                    Ask::Quit => {
+                        quit = true;
+                        break;
+                    }
                     Ask::Wake => {}
                     Ask::Schedule(items) => due.extend(items),
                     Ask::Do(chat, op) => self.act(&chat, op),
+                    Ask::Unsent { words, ids, problem } => pending.push((words, ids, problem, false)),
                     Ask::Resume(chat) => {
                         self.held.remove(&chat);
                         if let Some(runner) = &self.runner {
@@ -211,6 +218,22 @@ impl Worker {
                 }
                 next = asked.try_recv().ok();
             }
+            pending.retain_mut(|(words, ids, problem, warned)| {
+                match kelvin_ax::attachments::save_unsent(&self.home.store, words, ids) {
+                    Ok(file) => {
+                        self.tell(News::Problem(format!("{problem} Unsent message saved to {}", file.display())));
+                        false
+                    }
+                    Err(error) => {
+                        if !*warned {
+                            self.tell(News::Problem(format!("{problem} Could not save the unsent message. {error} Keep Kelvin open while it retries.")));
+                            *warned = true;
+                        }
+                        true
+                    }
+                }
+            });
+            if quit { return; }
             self.scan(false);
             if self.restart || self.runner.is_none() { continue; }
             for item in due {
@@ -232,7 +255,7 @@ impl Worker {
         let wake = self.ask.clone();
         let mut setup = Setup::in_dirs(&self.home.config, &self.home.dirs, kelvin, Arc::new(move || { let _ = wake.send(Ask::Wake); }))?;
         setup.talk = self.talk;
-        setup.agents.retain(|agent| agent.like != Like::Acp || self.allowed.contains(&agent.key()));
+        setup.agents.retain(|agent| self.allowed.permits(agent));
         Ok(setup)
     }
 
@@ -335,11 +358,13 @@ impl Worker {
     fn act(&mut self, chat: &str, op: Op) {
         let work = self.home.work.clone();
         let draft = match &op {
+            Op::Revise { text: Some(text), .. } => Some((text.clone(), Vec::new())),
             Op::Mention { text, images, .. } | Op::Say { text, images, .. } | Op::Answer { text, images, .. } => Some((text.clone(), images.clone())),
             _ => None,
         };
         let removing = matches!(op, Op::Remove);
         let done = match op {
+            Op::Revise { number, text } => crew::revise(&work, chat, number, text),
             Op::Mention { team, text, images } => crew::mention_with_images(&work, chat, team, &text, images),
             Op::Say { to, text, images } => crew::say_with_images(&work, chat, &to, &text, images),
             Op::Answer { number, text, images } => crew::answer_with_images(&work, chat, number, &text, images),
@@ -358,6 +383,7 @@ impl Worker {
         if removing && done.is_ok() {
             self.journals.remove(chat);
             self.held.remove(chat);
+            self.tell(News::Gone(chat.to_owned()));
         }
         if let Err(problem) = done {
             self.tell(News::Failed { chat: chat.to_owned(), draft, problem });
@@ -392,7 +418,7 @@ pub(super) fn showing(s: &State, id: &str) -> bool {
 }
 
 fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<store::Kept>) {
-    if s.bots.places.removed.as_ref().is_some_and(|(_, chat)| chat.id == id) { return; }
+    if s.bots.places.removed.as_ref().is_some_and(|removed| removed.chat.id == id) { return; }
     if !crew.full() { s.bots.delivery.revoking.remove(&id); }
     let seen = showing(s, &id);
     if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) {
@@ -470,27 +496,33 @@ pub(super) fn poll(s: &mut State) -> bool {
             }
             News::Loaded(imported) => s.bots.store.layout.imported |= imported,
             News::Failed { chat, draft, problem } => {
-                s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
-                let Some((words, ids)) = draft else { continue };
+                let Some((words, ids)) = draft else {
+                    s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
+                    continue;
+                };
                 let active = matches!(&s.bots.here, Here::Chat { chat: current, .. } if current == &chat);
-                if active && s.bots.pictures.ready.is_empty() && let Some(current) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
-                    current.draft_images.clone_from(&ids);
+                let Some(home) = &s.bots.store.home else { continue };
+                let current = s.bots.chats.iter_mut().find(|known| known.id == chat);
+                let occupied = if active {
+                    !s.bots.edit.text.is_empty() || !s.bots.pictures.is_empty()
+                } else {
+                    current.as_ref().is_none_or(|known| !known.draft.is_empty() || !known.draft_images.is_empty())
+                        || s.bots.picture_drafts.contains_key(&super::DraftKey::Chat(chat))
+                };
+                if occupied {
+                    feed.send(Ask::Unsent { words, ids, problem });
+                    continue;
                 }
-                if !ids.is_empty() && let Some(home) = &s.bots.store.home {
-                    let pictures = if active {
-                        Some(&mut s.bots.pictures)
-                    } else {
-                        s.bots.picture_drafts.get_mut(&super::DraftKey::Chat(chat.clone()))
-                    };
-                    if let Some(pictures) = pictures && let Err(error) = pictures.restore(&home.store, &ids) {
+                s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
+                if active {
+                    s.bots.edit = TextEdit::new(&words);
+                    if let Err(error) = s.bots.pictures.restore(&home.store, &ids) {
                         s.bots.problem = Some(format!("{problem} {error}"));
                     }
                 }
-                if active && s.bots.edit.text.is_empty() {
-                    s.bots.edit = TextEdit::new(&words);
-                } else if let Some(chat) = s.bots.chats.iter_mut().find(|known| known.id == chat) {
-                    if !active { chat.draft_images.extend(ids); }
-                    chat.draft = words;
+                if let Some(current) = current {
+                    current.draft = words;
+                    current.draft_images = ids;
                 }
             }
             News::Elsewhere(elsewhere) => s.bots.elsewhere = elsewhere,

@@ -42,12 +42,40 @@ fn bot_of<'a>(s: &'a State, name: &str) -> &'a str {
     s.bots.chat().and_then(|chat| chat.crew.member(name)).map_or("projects", |member| member.seat.bot.as_str())
 }
 
-fn person(s: &State, words: &str, column: f32, index: usize, images: &[String]) -> El {
+fn queued_actions(s: &State, number: u64, queued: bool) -> El {
+    let c = &s.theme.c;
+    if s.bots.thread.editing == Some(number) {
+        let field = rune::text_input(&s.bots.thread.correction, ty::MESSAGE)
+            .key("queue-correction").label("Edit queued message").color(c.ink)
+            .caret(c.accent, c.accent_wash)
+            .on_edit(rune::edit_access(|s: &mut State| &mut s.bots.thread.correction));
+        let save = button(&s.theme.kit, "queue-save", if queued { "Save" } else { "Already sent" }, Weight::Primary)
+            .disabled(!queued || s.bots.thread.correction.text.trim().is_empty())
+            .on_press(move |s: &mut State| act::revise(s, number, Some(s.bots.thread.correction.text.clone())));
+        let cancel = button(&s.theme.kit, "queue-cancel", "Cancel", Weight::Secondary)
+            .on_press(|s: &mut State| s.bots.thread.editing = None);
+        return col().w_full().gap(step::S1H).child(rune::auto_grow(field, 1, 6)).child(row().gap(step::S1).child(cancel).child(save));
+    }
+    let edit = button(&s.theme.kit, format!("queue-edit-{number}"), "Edit", Weight::Secondary)
+        .on_press_tx(move |s: &mut State, tx| {
+            let Some(message) = s.bots.chat().and_then(|chat| chat.crew.message(number)) else { return };
+            s.bots.thread.correction = rune::TextEdit::new(&message.text);
+            s.bots.thread.editing = Some(number);
+            tx.focus("queue-correction", true);
+        });
+    let delete = button(&s.theme.kit, format!("queue-delete-{number}"), "Delete", Weight::Secondary)
+        .on_press(move |s: &mut State| act::revise(s, number, None));
+    row().gap(step::S1).child(edit).child(delete)
+}
+
+fn person(s: &State, words: &str, column: f32, index: usize, message: &Message, queued: bool) -> El {
     let c = &s.theme.c;
     row().justify_end().min_w(0.0).child(
         col().gap(step::S1H).min_w(0.0).shrink().max_w((column * PERSON_PART).floor()).px(step::S3H).py(step::S2H).radius(radius::PLATE).fill(c.well)
-            .children(super::super::gallery::thumbnails(s, &s.bots.gallery, index, images))
-            .children((!words.is_empty()).then(|| chat_prompt(words, ty::MESSAGE, c.ink, s.theme.kit.c.text_accent))),
+            .children(super::super::gallery::thumbnails(s, &s.bots.gallery, index, &message.images))
+            .children((!words.is_empty()).then(|| chat_prompt(words, ty::MESSAGE, c.ink, s.theme.kit.c.text_accent)))
+            .children(queued.then(|| text("Queued for the next turn").font(ty::LABEL).color(c.ink_muted)))
+            .children((queued || s.bots.thread.editing == Some(message.number)).then(|| queued_actions(s, message.number, queued))),
     )
 }
 
@@ -146,8 +174,15 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
     let key = format!("bots-message-{number}");
     let c = &s.theme.c;
     Some(match (&message.from, &message.to) {
-        (Party::Person, _) => Block { voice: Voice::Person, el: person(s, &super::super::mentions::display(&chat.crew, &message.text), column, index, &message.images).key(key) },
-        (Party::Kelvin, _) => Block { voice: Voice::Trace, el: text(&message.text).key(key).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true) },
+        (Party::Person, _) => {
+            let queued = chat.crew.queued(number);
+            let words = super::super::mentions::display(&chat.crew, &message.text);
+            Block { voice: Voice::Person, el: person(s, &words, column, index, message, queued).key(key) }
+        }
+        (Party::Kelvin, _) => {
+            let line = if message.why.is_empty() { message.text.clone() } else { format!("{} {}", message.why, message.text) };
+            Block { voice: Voice::Trace, el: text(line).key(key).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true) }
+        }
         (Party::Bot(from), Party::Person) => match &message.on_behalf {
             Some(behalf) if message.ask => exchange(s, member, &Message { from: Party::Bot(behalf.clone()), ..message.clone() }, behalf),
             _ => Block {

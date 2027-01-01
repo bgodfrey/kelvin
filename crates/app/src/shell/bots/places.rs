@@ -18,17 +18,24 @@ const COLUMN: f32 = 640.0;
 const TOP: f32 = 40.0;
 const ACCOUNT_ROW: f32 = 56.0;
 const CHAT_ROW: f32 = 48.0;
+const UNDO_SECONDS: f64 = 5.0;
 const DAY: u64 = 86_400;
 const LIMITS: &str = "Kelvin cannot limit what this program does outside Kelvin.";
 
 #[derive(Default)]
 pub struct Own {
     query: TextEdit,
-    pub(super) removed: Option<(usize, Chat)>,
+    pub(super) removed: Option<Removed>,
     adding: Option<Adding>,
     name: TextEdit,
     command: TextEdit,
     problem: Option<String>,
+}
+
+pub(super) struct Removed {
+    at: usize,
+    pub(super) chat: Chat,
+    pub(super) until: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -239,12 +246,14 @@ fn account_row(s: &State, account: &Account) -> El {
     let state = match account.standing {
         _ if !account.allowed => {
             let key = account.key.clone();
-            button(&s.theme.kit, format!("bots-allow-{key}"), "Allow", Weight::Secondary)
-                .label(format!("Allow {}", account.name))
-                .on_press(move |s: &mut State| programs::allow(&mut s.bots, &key))
+            let action = if account.like == Some(Like::Acp) { "Allow" } else { "Enable" };
+            button(&s.theme.kit, format!("bots-allow-{key}"), action, Weight::Secondary)
+                .label(format!("{action} {}", account.name))
+                .on_press(move |s: &mut State| programs::enable(s, &key, true))
         }
         Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
         Standing::Unchecked if account.like.is_none() || account.like != s.bots.setup.installed => el(),
+        Standing::Ready if matches!(account.like, Some(Like::Codex | Like::Claude)) => word("Signed in", c.ink_muted),
         Standing::Ready => word("Ready", c.ink_muted),
         Standing::Limit => word("Limit reached", c.warning),
         Standing::SignedOut | Standing::Unchecked => {
@@ -255,8 +264,17 @@ fn account_row(s: &State, account: &Account) -> El {
         }
         Standing::Missing => row().gap(step::S3).items_center().child(word("Not installed", c.ink_muted)).children(account.like.map(|like| get_it(s, like))),
     };
+    let state = if account.allowed && account.like.is_some() && account.standing != Standing::Missing {
+        let key = account.key.clone();
+        let busy = s.agent_bar.running.is_some() || s.bots.chats.iter().any(|chat| !kelvin_ax::crew::at_rest(&chat.crew));
+        let disable = button(&s.theme.kit, format!("bots-disable-{key}"), "Disable", Weight::Secondary)
+            .label(format!("Disable {} in Kelvin", account.name)).disabled(busy)
+            .help(if busy { "Wait for all agents to finish" } else { "Hide this account in Kelvin and keep its sign-in" })
+            .on_press(move |s: &mut State| programs::enable(s, &key, false));
+        row().items_center().gap(step::S2).child(state).child(disable)
+    } else { state };
     let line = entry_row(s, format!("bots-account-{}", account.key), mark_icon(c, account.like, 24.0), &account.name, Some(and_list(&names)), Some(state));
-    if account.allowed { return line; }
+    if account.allowed || account.like != Some(Like::Acp) { return line; }
     col().child(line).child(text(LIMITS).font(ty::LABEL).color(c.ink_muted).wrap().py(step::S2))
 }
 
@@ -410,12 +428,12 @@ fn matches(chat: &Chat, query: &str) -> bool {
 
 fn remove(s: &mut State, id: &str) {
     if let Some(at) = s.bots.chats.iter().position(|chat| chat.id == id) {
-        s.bots.places.removed = Some((at, s.bots.chats.remove(at)));
+        s.bots.places.removed = Some(Removed { at, chat: s.bots.chats.remove(at), until: s.ui.now + UNDO_SECONDS });
     }
 }
 
 fn restore(s: &mut State) {
-    if let Some((at, chat)) = s.bots.places.removed.take() {
+    if let Some(Removed { at, chat, .. }) = s.bots.places.removed.take() {
         let at = at.min(s.bots.chats.len());
         s.bots.chats.insert(at, chat);
     }
@@ -471,7 +489,7 @@ pub(super) fn history(s: &State, width: f32) -> El {
             .color(c.ink).caret(c.ink, c.accent_wash).min_w(0.0).grow(1.0)
             .on_edit(edit_access(|s: &mut State| &mut s.bots.places.query)));
     let mut children = vec![search];
-    let gone = own.removed.as_ref().map(|(_, chat)| (last_at(chat), chat));
+    let gone = own.removed.as_ref().map(|removed| (last_at(&removed.chat), &removed.chat));
     let mut group = "";
     let mut entries: Vec<(u64, &Chat, bool)> = chats.iter().map(|chat| (last_at(chat), *chat, false)).collect();
     if let Some((at, chat)) = gone {
@@ -491,3 +509,6 @@ pub(super) fn history(s: &State, width: f32) -> El {
     }
     column("bots-history", width, children)
 }
+
+#[cfg(test)]
+mod tests;

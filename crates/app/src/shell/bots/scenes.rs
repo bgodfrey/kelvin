@@ -331,29 +331,36 @@ fn done(s: &mut State) {
     s.bots.side = Some(Side::Crew);
 }
 
-fn putting(s: &mut State, clashes: &[&str]) {
+fn putting(s: &mut State, clashes: bool) {
     desk(s);
     others(s);
     let mut tale = Tale::new(PROGRAMMER, "lead", Job::Design);
     tale.says(Party::Person, bot("lead"), ASKED, false, None, &[], &[]);
     tale.add(Event::Launched { name: "lead".into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: "now".into(), retry: false } });
-    tale.does("lead", "Widened the supply tracks");
+    tale.does("lead", "Adjusted the placement of the power supply parts");
     tale.ends("lead", Phase::Done, "The new supply runs from USB and fits the old outline. It gives **13.1 V at 50 mA** in the simulation.", Vec::new());
     place(s, tale, ASKED, "lead");
-    let Some(path) = s.engine.as_ref().map(|engine| engine.design().dir.join("pic_programmer.kicad_pcb")) else { return };
-    let item = |kind: &str, count: usize| (0..count).map(|index| format!("({kind} (width 0.4) (uuid \"{kind}-{index}\"))")).collect::<String>();
-    let original = format!("(kicad_pcb {}{}{})", item("footprint", 12), item("segment", 30), item("via", 4));
-    let proposed = original.replace("0.4", "0.6");
-    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into(), files: Vec::new() };
+    let Some(engine) = &s.engine else { return };
+    let Some((path, board)) = &engine.design().board else { return };
+    let shifted = |dx| {
+        let mut copy = board.as_ref().clone();
+        for part in copy.footprints.iter_mut().take(20) {
+            let mut pos = part.pos;
+            pos.x += dx;
+            part.set_position(pos);
+        }
+        [(PathBuf::from(path.file_name().unwrap_or_default()), kelvin_engine::pcb::write_board(&copy))].into()
+    };
+    let changes = kelvin_ax::crew::Changes { original: shifted(if clashes { -100_000 } else { 0 }), proposed: shifted(100_000), files: Vec::new() };
     super::accept::stage(s, "now", changes, clashes);
 }
 
 fn put(s: &mut State) {
-    putting(s, &[]);
+    putting(s, false);
 }
 
 fn put_clash(s: &mut State) {
-    putting(s, &["L3", "H2"]);
+    putting(s, true);
 }
 
 fn one(s: &mut State) {

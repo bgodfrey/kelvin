@@ -186,6 +186,8 @@ pub fn details(s: &mut State) {
 
 pub fn provider_menu(s: &mut State) {
     bar(s);
+    s.agent_bar.agents.push(agent(Like::Acp, "Antigravity"));
+    s.agent_bar.needs_access.push(agent(Like::Acp, "Grok Build"));
     s.agent_bar.menu = Some(Menu::Provider);
 }
 

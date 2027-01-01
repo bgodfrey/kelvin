@@ -228,6 +228,8 @@ pub(super) fn phrases(text: &str) -> String {
         .replace("delete copper from ", "unfill ")
         .replace("rip up", "unroute")
         .replace("auto-route", "autoroute")
+        .replace("path finding", "pathfinding")
+        .replace("path-finding", "pathfinding")
         .replace("spreadsheet", "table")
 }
 

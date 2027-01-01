@@ -86,6 +86,8 @@ pub(crate) fn hand_app_to(from: &mut State, to: &mut State) {
 }
 
 fn hand_app(from: &mut State, to: &mut State, viewports: bool) {
+    super::bots::close_preview(from);
+    super::bots::close_preview(to);
     let kept_by_the_window = [Class::Window, Class::Carried];
     from.swap_fields(to, &kept_by_the_window);
     from.ui.swap_fields(&mut to.ui, &kept_by_the_window);
