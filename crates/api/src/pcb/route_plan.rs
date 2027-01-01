@@ -75,7 +75,7 @@ fn plane_zone(board: &Board, blank: Zone, plane: &Plane) -> Option<(Zone, bool)>
     };
     let outline = plane.outline.iter().map(ring).collect();
     let name = format!("plan:{}", plane.id);
-    let poured = board.zones.iter().find(|zone| zone.name == name);
+    let poured = board.zones.iter().find(|zone| zone.name == name && zone.net == net && zone.layers == layers);
     let mut zone = Zone { net, name, priority: plane.priority.max(0) as u32, outline, ..poured.map_or(blank, |zone| Zone::clone(zone)) };
     zone.un_fill();
     zone.set_layer_set(layers);

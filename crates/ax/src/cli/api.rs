@@ -80,15 +80,19 @@ pub fn run(args: &[String]) -> i32 {
         return usage_error("no project, board or schematic file was given");
     };
     let for_backplane = backplane::compatible();
-    let _claim = match (!lock_held_by_parent && !for_backplane).then(|| crate::claim::take(&file)).transpose() {
+    let waits_for_open_document = for_backplane && !keep_nets;
+    let _claim = match (!lock_held_by_parent && !waits_for_open_document).then(|| crate::claim::take(&file)).transpose() {
         Ok(claim) => claim,
         Err(error) => {
             eprintln!("{error}");
             return ERR_INVALID_INPUT_FILE;
         }
     };
-    let waits_for_open_document = for_backplane && !keep_nets;
-    let opened = if waits_for_open_document { Ok(Engine::empty()) } else { Engine::open(&file) };
+    let opened = match for_backplane {
+        true if waits_for_open_document => Ok(Engine::empty()),
+        true => kelvin_api::backplane::open_project(&file).map_err(|status| status.error_message),
+        false => Engine::open(&file).map_err(|error| error.to_string()),
+    };
     let mut engine = match opened {
         Ok(engine) => engine,
         Err(error) => {

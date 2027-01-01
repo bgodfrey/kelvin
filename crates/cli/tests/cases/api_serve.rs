@@ -118,6 +118,17 @@ fn a_server_for_a_script_opens_its_board_with_the_backplane_switch_too() {
             .unwrap();
         assert_eq!(ran.status.code(), Some(code), "{board} {keep_nets}: {}", String::from_utf8_lossy(&ran.stderr));
     }
+    let script = |socket: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kelvin"));
+        command.current_dir(&dir).env("KELVIN_BACKPLANE", "1").args(["api", "serve", "t.kicad_pcb", "--keep-nets", "--exit-on-eof", "--socket", socket]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        Server(command.spawn().unwrap())
+    };
+    let mut first = script("first.sock");
+    assert_eq!(ready_lines(&mut first).len(), 3);
+    let (code, errors) = finish(&mut script("second.sock"));
+    assert!(code == Some(3) && errors.contains("t.kicad_pcb is open in Kelvin"), "{code:?} {errors}");
+    drop(first);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

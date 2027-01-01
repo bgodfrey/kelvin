@@ -52,7 +52,7 @@ class Kicad:
         self.call(CC + "OpenDocument", type="DOCTYPE_PCB", path=str(board))
         self.document = self.call(CC + "GetOpenDocuments", type="DOCTYPE_PCB")["documents"][0]
 
-    def call(self, name, **body):
+    def call(self, name, /, **body):
         request = self.cls("kiapi.common.ApiRequest")()
         request.header.client_name, request.header.kicad_token = "backplane-routers", self.token
         request.message.Pack(self.json.ParseDict(body, self.cls(name)(), descriptor_pool=self.pool))
@@ -234,6 +234,21 @@ def check(board, out):
     return json.loads(out.read_text())
 
 
+def connections(board, folder):
+    """All open connections: the design rule check stops counting at COUNTED."""
+    with Kicad(copy_board(board, folder)) as kicad:
+        kicad.call("kiapi.board.commands.RefillZones", board=kicad.document)
+        found = kicad.call("kiapi.board.commands.KelvinQuery", header={"document": kicad.document}, name="connectivity.unconnected_count", arguments="{}")
+        return json.loads(found["result"])["count"]
+
+
+def open_connections(before, after, count):
+    found = [len(check["unconnected_items"]) for check in (before, after)]
+    if max(found) >= COUNTED:
+        found = [count("base"), count("final")]
+    return dict(zip(("before", "after"), found))
+
+
 def told(found):
     place = found["items"][0].get("pos", {}) if found["items"] else {}
     return {"type": found["type"], "what": [item["description"] for item in found["items"]][:2], "at_mm": [place.get("x"), place.get("y")]}
@@ -324,9 +339,7 @@ def work(job):
                     known[key] -= 1
                 else:
                     fresh.append(told(found))
-            report["open_connections"] = {"before": len(before["unconnected_items"]), "after": len(after["unconnected_items"])}
-            if len(after["unconnected_items"]) >= COUNTED:
-                report.setdefault("notes", []).append(f"KiCad's check stops counting at {COUNTED} open connections, so there may be more.")
+            report["open_connections"] = open_connections(before, after, lambda name: connections({"base": base, "final": final}[name], job / f"count-{name}"))
             report["still_open"] = [told(found)["what"] for found in after["unconnected_items"][:10]]
             report["new_errors"] = dict(collections.Counter(found["type"] for found in fresh))
             report["new_error_examples"] = fresh[:8]

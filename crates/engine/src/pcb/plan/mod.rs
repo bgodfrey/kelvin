@@ -279,6 +279,7 @@ impl BoardPlan {
             .chain(self.splits.iter().map(|x| &x.id))
             .chain(self.notes.iter().map(|x| &x.id))
             .chain(self.constraints.iter().map(|x| &x.id))
+            .chain(self.history.iter().flat_map(|entry| &entry.items))
             .map(String::as_str)
             .collect();
         (1..).map(|n| format!("{prefix}-{n}")).find(|id| !used.contains(id.as_str())).expect("the ids never run out")
@@ -316,7 +317,7 @@ impl BoardPlan {
     }
 
     pub fn plane_approved(&self, plane: &Plane) -> bool {
-        plane.status == Status::Approved && self.layer_status(&plane.layer) != Status::Rejected
+        matches!(plane.status, Status::Approved | Status::Routing) && self.layer_status(&plane.layer) != Status::Rejected
     }
 
     pub fn set_layer_status(&mut self, layer: &str, status: Status) {

@@ -9,7 +9,7 @@ use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::describe::track_length;
 use kelvin_engine::pcb::net_settings::NetSettings;
-use kelvin_engine::pcb::plan::{describe_layer, layer_chip, marker_counts, Audit, BoardPlan, PERSON, Progress, Status, TrackSpace};
+use kelvin_engine::pcb::plan::{describe_layer, layer_chip, marker_counts, Audit, BoardPlan, Group, PERSON, Progress, Status, TrackSpace};
 use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::{json, Map, Value};
 
@@ -144,6 +144,14 @@ fn merge_proposal(next: &mut BoardPlan, proposal: BoardPlan, client: &str) -> Ou
         }
     }
     outcome
+}
+
+fn ask_again(next: &mut BoardPlan, current: &BoardPlan) {
+    let same = |group: &Group| current.group(&group.id).is_some_and(|old| old.status != Status::Rejected && old.nets == group.nets);
+    let changed: BTreeSet<String> = next.groups.iter().filter(|group| group.status != Status::Rejected && !same(group)).map(|group| group.id.clone()).collect();
+    for corridor in next.corridors.iter_mut().filter(|corridor| changed.contains(&corridor.group)) {
+        corridor.status = proposed(corridor.status);
+    }
 }
 
 struct Editor<'a> {
@@ -376,6 +384,7 @@ impl PcbHandler {
             next.planes.retain(|p| stays(p.status, p.locked, p.edited, &p.author));
         }
         let Outcome { applied, reasons } = merge_proposal(&mut next, proposal, client);
+        ask_again(&mut next, &*plan(engine)?);
         self.commit_plan(engine, next, Change { client, label: "Agent proposed a routing plan", op: "propose", items: applied.clone() })?;
         let refused = reasons.keys().cloned().collect();
         Ok(bp::ProposePlanResponse { revision: plan(engine)?.revision, applied, refused, reasons: Value::Object(reasons).to_string() })
@@ -388,7 +397,10 @@ impl PcbHandler {
         let base = if request.base == 0 { current.revision } else { request.base };
         let mut editor = Editor { current: &current, client, base, doc: current.to_json(), outcome: Outcome::default() };
         let next = ops.iter().try_for_each(|op| editor.apply(op)).and_then(|()| BoardPlan::from_json(&editor.doc));
-        let next = next.map_err(|error| bad_request(format!("the ops make an invalid plan: {error}")))?;
+        let mut next = next.map_err(|error| bad_request(format!("the ops make an invalid plan: {error}")))?;
+        if is_agent(client) {
+            ask_again(&mut next, &current);
+        }
         let Outcome { applied, reasons } = editor.outcome;
         let label = if is_agent(client) { "Agent updated the routing plan" } else { "Updated the routing plan" };
         self.commit_plan(engine, next, Change { client, label, op: "update", items: applied.clone() })?;

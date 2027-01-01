@@ -1,18 +1,22 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/footprint.cpp (FOOTPRINT::Deserialize onto a clone of the footprint).
 
-use kelvin_engine::core::pcb_item::{move_item, position, BoardItem};
+use std::collections::{BTreeMap, BTreeSet};
+
+use kelvin_engine::core::pcb_item::{move_item, BoardItem};
 use kelvin_engine::core::pcb_transform::{flip_item, refusal, set_footprint_orientation, FlipContext};
 use kelvin_engine::geom::shape::FlipDirection;
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{Shape, ShapeType};
 use kelvin_engine::pcb::text::{Field, FieldId, Text};
 
-use super::footprint::{pack_footprint, unpack_footprint};
+use super::footprint::unpack_footprint;
 use super::graphics::unpack_field;
-use super::{BoardCtx, Nets};
+use super::Nets;
 use crate::enums::{layer_from_proto, layer_to_proto};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
@@ -63,50 +67,127 @@ fn turn_with_footprint(text: &mut Text, before: &Footprint, turned: &Footprint) 
     }
 }
 
-fn without_what_stays(msg: &bt::FootprintInstance, stored: &Footprint, board: &Board) -> bt::FootprintInstance {
-    let old = pack_footprint(&BoardCtx::new(board, Kiid::NIL), stored);
-    let mut msg = msg.clone();
-    if msg.definition.is_none() || msg.definition != old.definition {
-        return msg;
+fn side_of(layers: impl IntoIterator<Item = PcbLayerId>) -> Option<bool> {
+    let sides: BTreeSet<bool> = layers.into_iter().filter(|layer| layer.is_front() || layer.is_back()).map(PcbLayerId::is_back).collect();
+    sides.first().copied().filter(|_| sides.len() == 1)
+}
+
+fn sides(footprint: &Footprint) -> BTreeMap<Kiid, bool> {
+    let fields = footprint.fields.iter().filter(|field| !field.is_mandatory()).map(|field| (field.text.uuid, side_of([field.text.layer])));
+    let pads = footprint.pads.iter().map(|pad| (pad.uuid, side_of(pad.padstack.layer_set.seq())));
+    let drawings = footprint.drawings.iter().map(|drawing| (drawing.uuid(), side_of(drawing.layer_set().seq())));
+    let zones = footprint.zones.iter().map(|zone| (zone.uuid, side_of(zone.layers.seq())));
+    fields.chain(pads).chain(drawings).chain(zones).filter_map(|(id, side)| Some((id, side?))).collect()
+}
+
+fn mixed() -> UnpackError {
+    UnpackError::Refused("some parts of the footprint are given for its old side and some for the new one: change the layer alone first, then the rest".to_string())
+}
+
+struct Given {
+    over: bool,
+    at_old_place: bool,
+}
+
+fn given_definition(stored: &Footprint, given: &Footprint, by: V2) -> Result<Given, UnpackError> {
+    let before = sides(stored);
+    let (over, stays): (Vec<bool>, Vec<bool>) = sides(given).iter().map(|(id, side)| side != before.get(id).unwrap_or(&stored.layer.is_back())).partition(|over| *over);
+    let at = |by: V2| given.pads.iter().filter(|pad| stored.pads.iter().any(|old| old.uuid == pad.uuid && old.pos + by == pad.pos)).count();
+    let (unmoved, moved) = (at(V2::ZERO), at(by));
+    let over = match (over.is_empty(), stays.is_empty()) {
+        (false, false) => return Err(mixed()),
+        (true, true) => unmoved.max(moved) * 2 < given.pads.len(),
+        (true, false) => false,
+        (false, true) => true,
+    };
+    Ok(Given { over, at_old_place: unmoved >= moved })
+}
+
+fn named_fields(msg: &mut bt::FootprintInstance) -> [(FieldId, &mut Option<bt::Field>); 4] {
+    [
+        (FieldId::Reference, &mut msg.reference_field),
+        (FieldId::Value, &mut msg.value_field),
+        (FieldId::Datasheet, &mut msg.datasheet_field),
+        (FieldId::Description, &mut msg.description_field),
+    ]
+}
+
+fn field_is_over(stored: &Footprint, id: FieldId, given: &Option<bt::Field>) -> Option<bool> {
+    let given = given.as_ref().filter(|given| !is_text_only(given))?;
+    let old = stored.fields.iter().find(|field| field.id == id)?;
+    Some(side_of([layer_from_proto(given.text.as_ref()?.layer)])? != side_of([old.text.layer])?)
+}
+
+fn flipped(footprint: Footprint, board: &Board) -> Result<Footprint, UnpackError> {
+    let centre = footprint.pos;
+    let mut item = BoardItem::Footprint(footprint);
+    if let Some(why) = refusal(&item, None) {
+        return Err(UnpackError::Refused(why));
     }
-    msg.definition = None;
-    if msg.orientation == old.orientation {
-        msg.orientation = None;
-    }
-    for (field, old) in [
-        (&mut msg.reference_field, old.reference_field),
-        (&mut msg.value_field, old.value_field),
-        (&mut msg.datasheet_field, old.datasheet_field),
-        (&mut msg.description_field, old.description_field),
-    ] {
-        field.take_if(|given| Some(&*given) == old.as_ref());
-    }
-    msg
+    flip_item(&mut item, centre, FlipDirection::LeftRight, &FlipContext::new(board));
+    Ok(footprint_of(item))
+}
+
+fn moved_to(footprint: Footprint, place: V2) -> Footprint {
+    let by = place - footprint.pos;
+    let mut item = BoardItem::Footprint(footprint);
+    move_item(&mut item, by);
+    footprint_of(item)
+}
+
+fn footprint_of(item: BoardItem) -> Footprint {
+    let BoardItem::Footprint(footprint) = item else { unreachable!("the item is a footprint") };
+    footprint
 }
 
 pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: &Board, nets: &mut Nets) -> Result<Option<Footprint>, UnpackError> {
     let layer = layer_from_proto(msg.layer);
-    let other_side = layer != stored.layer && layer.is_external_copper() && stored.layer.is_external_copper();
-    let shortened = other_side.then(|| without_what_stays(msg, stored, board));
     let whole = msg.definition.is_some() && msg.attributes.is_some();
-    let msg = shortened.as_ref().unwrap_or(msg);
-    let mut item = BoardItem::Footprint(stored.clone());
-    if msg.position.is_some() {
-        move_item(&mut item, unpack_vector2(msg.position.as_ref(), "position")? - stored.pos);
+    if layer == stored.layer || !layer.is_external_copper() || !stored.layer.is_external_copper() {
+        return update_on_its_side(stored, msg, whole, board, nets);
     }
-    if other_side && msg.definition.is_none() {
-        if let Some(why) = refusal(&item, None) {
-            return Err(UnpackError::Refused(why));
+    let place = msg.position.as_ref().map(|at| unpack_vector2(Some(at), "position")).transpose()?.unwrap_or(stored.pos);
+    let mut definition = Given { over: false, at_old_place: true };
+    if msg.definition.is_some() {
+        let complete = bt::FootprintInstance { position: pack_vector2(stored.pos), ..msg.clone() };
+        let Some(given) = unpack_footprint(complete, board.copper_layer_count, nets)? else { return Ok(None) };
+        definition = given_definition(stored, &given, place - stored.pos)?;
+    }
+    let mut here = msg.clone();
+    if definition.over {
+        if named_fields(&mut here).into_iter().any(|(id, given)| field_is_over(stored, id, given) == Some(false)) {
+            return Err(mixed());
         }
-        let centre = position(item.as_ref()).unwrap_or(stored.pos);
-        flip_item(&mut item, centre, FlipDirection::LeftRight, &FlipContext::new(board));
+        let mut bare = stored.clone();
+        bare.drawings.clear();
+        bare.fields.retain(Field::is_mandatory);
+        return update_on_its_side(&flipped(moved_to(bare, place), board)?, msg, whole, board, nets);
     }
-    let BoardItem::Footprint(mut footprint) = item else { unreachable!("the item is a footprint") };
+    let mut there = bt::FootprintInstance { id: msg.id.clone(), layer: msg.layer, ..Default::default() };
+    here.layer = bt::BoardLayer::BlUnknown as i32;
+    there.orientation = here.orientation.take().filter(|given| Some(*given) != pack_angle(stored.orient));
+    for ((id, given), (_, later)) in named_fields(&mut here).into_iter().zip(named_fields(&mut there)) {
+        if field_is_over(stored, id, given) == Some(true) {
+            *later = given.take();
+        }
+    }
+    if definition.at_old_place {
+        here.position = None;
+    }
+    let Some(edited) = update_on_its_side(stored, &here, whole, board, nets)? else { return Ok(None) };
+    update_on_its_side(&flipped(moved_to(edited, place), board)?, &there, false, board, nets)
+}
+
+fn update_on_its_side(stored: &Footprint, msg: &bt::FootprintInstance, whole: bool, board: &Board, nets: &mut Nets) -> Result<Option<Footprint>, UnpackError> {
+    let mut footprint = stored.clone();
+    if msg.position.is_some() {
+        footprint = moved_to(footprint, unpack_vector2(msg.position.as_ref(), "position")?);
+    }
     if msg.orientation.is_some() {
         set_footprint_orientation(&mut footprint, unpack_angle(msg.orientation.as_ref()), board.design.max_error);
     }
     if msg.layer != bt::BoardLayer::BlUnknown as i32 {
-        footprint.layer = layer;
+        footprint.layer = layer_from_proto(msg.layer);
     }
     if msg.locked != ct::LockedState::LsUnknown as i32 {
         footprint.locked = is_locked(msg.locked);

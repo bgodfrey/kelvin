@@ -101,7 +101,7 @@ Kelvin has it. The schemas (`crates/api/proto`) take in the fork's messages for 
 read is left out of them, so a client sees an unknown field and not a silent loss.
 
 The server waits for `OpenDocument`, as the fork does. One started with `--keep-nets`, as the `pcbnew` module does for scripts, opens the named
-file at once. In the app `OpenDocument`, `CloseDocument` and `Shutdown` are refused, as in the fork: the window belongs to the person.
+file at once, unless another Kelvin has the project open. In the app `OpenDocument`, `CloseDocument` and `Shutdown` are refused, as in the fork: the window belongs to the person.
 
 | Request | Kelvin code (`crates/api/src`) |
 |---|---|
@@ -174,7 +174,8 @@ Not copied from bp.17.3:
 - After `AddLibraryTableEntry` it reports the project's other libraries as not loaded and not writable until they are used.
 
 - A footprint of which only the layer changes gets the other layer, while its pads and texts stay on the old side. Kelvin flips it from
-  left to right about its position, as the properties panel does. A footprint sent back whole with only another layer counts as that.
+  left to right about its position, as the properties panel does. So is one sent back with other edits beside the layer, as long as its
+  parts are given for the old side. Parts given for both sides are refused.
 - An update that names a few fields of a footprint deletes its variants and units. In Kelvin only a whole footprint without them does.
 - `SetCustomDesignRules` ignores a new order of the rules, although the last matching rule counts.
 - `SetNetClassAssignments` keeps only the last of several classes for one pattern, and cannot take off a bus such as `D[0..3]`.
@@ -241,10 +242,12 @@ Different on purpose:
 
 - A plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan` and then saves over the file.
 - An agent can set an item to `routing` only when the person has approved it, and nothing on a rejected layer or in a rejected group is
-  routed. A change by an agent to a corridor that is being routed needs a new approval. bp.17.3 takes `routing` from anyone.
+  routed. A change by an agent to a corridor that is being routed needs a new approval, and so do the corridors of a group that gets
+  other nets or is proposed again after it was rejected. bp.17.3 takes `routing` from anyone.
 - A note of the person is not replaced by a proposal, and an agent cannot name the person as the author. bp.17.3 looks at the author of the
   new note.
-- A plane that is poured again replaces its zone. bp.17.3 puts a second one on top.
+- A plane that is poured again replaces its zone when net and layer are the same. bp.17.3 puts a second one on top. The id of a deleted
+  plane is not given to a new one.
 
 ## Placement
 

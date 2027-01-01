@@ -214,7 +214,7 @@ pub(crate) fn unsaved(engine: &Engine, schematic: bool) -> bool {
     engine.modified().iter().any(|doc| matches!(doc, DocId::Screen(_)) == schematic)
 }
 
-pub(crate) fn open_project(project: &Path) -> Result<Engine, ApiResponseStatus> {
+pub fn open_project(project: &Path) -> Result<Engine, ApiResponseStatus> {
     let file = [project.to_path_buf(), project.with_extension("kicad_pcb"), project.with_extension("kicad_sch")].into_iter().find(|file| file.is_file());
     let mut engine = Engine::open(file.as_deref().unwrap_or(project)).map_err(|error| bad_request(error.to_string()))?;
     engine.finish_headless_load().map_err(|error| bad_request(error.to_string()))?;

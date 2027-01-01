@@ -150,10 +150,24 @@ fn definition_id(symbol: &Symbol) -> Option<ct::LibraryIdentifier> {
 
 pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Symbol, lib: &LibSymbol, path: &KiidPath) -> BTreeSet<Kiid> {
     let Some(instance) = symbol.instance(path).filter(|_| given.id == definition_id(symbol)) else { return BTreeSet::new() };
-    let Pins { placed, left_out, .. } = sort_pins(symbol, lib, instance.unit);
-    for item in given.items.iter_mut().filter_map(|child| child.item.as_mut()) {
+    let Pins { placed, others, left_out } = sort_pins(symbol, lib, instance.unit);
+    let held_for = |lib_pin: &Pin| symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin))));
+    let chosen_alt = |lib_pin: &Pin| held_for(lib_pin).filter(|held| !held.alt.is_empty() && held.alt != lib_pin.name).map(|held| held.alt.clone());
+    let mut unknown = Vec::new();
+    for (index, child) in given.items.iter_mut().enumerate() {
+        let (unit, style) = (child.unit.map_or(0, |unit| unit.unit), child.body_style.map_or(0, |style| style.style));
+        let Some(item) = child.item.as_mut() else { continue };
         let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
-        let Some((held, lib_pin)) = placed.iter().find(|(held, _)| sent.id == pack_kiid(held.uuid)) else { continue };
+        if let Some(other) = others.iter().find(|other| sent.id == pack_kiid(other.uuid)) {
+            if sent.active_alternate.is_none() && let Some(alt) = chosen_alt(other) {
+                *item = pack_any(&st::SchematicPin { active_alternate: Some(alt), ..sent });
+            }
+            continue;
+        }
+        let Some((held, lib_pin)) = placed.iter().find(|(held, _)| sent.id == pack_kiid(held.uuid)) else {
+            unknown.push((index, sent.number, unit, style));
+            continue;
+        };
         let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
         let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
         if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
@@ -164,18 +178,20 @@ pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Sy
     let (units, styles) = (given.unit_count as i32, given.body_style.len().max(1) as i32);
     let mut unplaced = BTreeSet::new();
     for lib_pin in left_out.into_iter().filter(|pin| pin.unit <= units && pin.body_style <= styles) {
-        let held = symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin))));
-        let id = held.map_or_else(Kiid::random, |held| held.uuid);
-        if held.is_none() {
+        let id = held_for(lib_pin).map(|held| held.uuid).unwrap_or_else(|| {
+            let id = Kiid::random();
             unplaced.insert(id);
-        }
-        let mut added = pin_child(lib_pin, id, "");
-        if let (Some(held), Some(item)) = (held.filter(|held| !held.alt.is_empty() && held.alt != lib_pin.name), &mut added.item)
-            && let Some(sent) = unpack_any::<st::SchematicPin>(item)
-        {
-            *item = pack_any(&st::SchematicPin { active_alternate: Some(held.alt.clone()), ..sent });
-        }
-        given.items.push(added);
+            id
+        });
+        let sent = unknown.iter().position(|(_, number, unit, style)| (number, unit, style) == (&lib_pin.number, &lib_pin.unit, &lib_pin.body_style)).map(|at| unknown.remove(at).0);
+        let index = sent.unwrap_or_else(|| {
+            given.items.push(pin_child(lib_pin, id, ""));
+            given.items.len() - 1
+        });
+        let Some(item) = given.items[index].item.as_mut() else { continue };
+        let Some(sent) = unpack_any::<st::SchematicPin>(item) else { continue };
+        let active_alternate = sent.active_alternate.clone().or_else(|| chosen_alt(lib_pin));
+        *item = pack_any(&st::SchematicPin { id: pack_kiid(id), active_alternate, ..sent });
     }
     unplaced
 }
