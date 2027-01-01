@@ -66,6 +66,10 @@ impl Status {
         })
     }
 
+    pub fn is_to_route(self) -> bool {
+        matches!(self, Status::Approved | Status::Routing)
+    }
+
     fn judgeable(self) -> bool {
         matches!(self, Status::Proposed | Status::Approved | Status::Rejected)
     }
@@ -309,15 +313,19 @@ impl BoardPlan {
     }
 
     pub fn corridor_approved(&self, corridor: &Corridor) -> bool {
-        corridor.status == Status::Approved && self.corridor_allowed(corridor)
-    }
-
-    pub fn corridor_allowed(&self, corridor: &Corridor) -> bool {
-        self.group(&corridor.group).is_none_or(|group| group.status != Status::Rejected) && self.layer_status(&corridor.layer) != Status::Rejected
+        let group_allowed = self.group(&corridor.group).is_none_or(|group| group.status != Status::Rejected);
+        corridor.status.is_to_route() && group_allowed && self.layer_status(&corridor.layer) != Status::Rejected
     }
 
     pub fn plane_approved(&self, plane: &Plane) -> bool {
-        matches!(plane.status, Status::Approved | Status::Routing) && self.layer_status(&plane.layer) != Status::Rejected
+        plane.status.is_to_route() && self.layer_status(&plane.layer) != Status::Rejected
+    }
+
+    pub fn stop_routing(&mut self) {
+        let corridors = self.corridors.iter_mut().map(|corridor| &mut corridor.status);
+        for status in corridors.chain(self.planes.iter_mut().map(|plane| &mut plane.status)).filter(|status| status.is_to_route()) {
+            *status = Status::Proposed;
+        }
     }
 
     pub fn set_layer_status(&mut self, layer: &str, status: Status) {

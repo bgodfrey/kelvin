@@ -148,50 +148,52 @@ fn definition_id(symbol: &Symbol) -> Option<ct::LibraryIdentifier> {
     pack::lib_id(&if symbol.lib_name.is_empty() { symbol.lib_id.clone() } else { LibId::parse(&symbol.lib_name).unwrap_or_default() })
 }
 
-pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Symbol, lib: &LibSymbol, path: &KiidPath) -> BTreeSet<Kiid> {
-    let Some(instance) = symbol.instance(path).filter(|_| given.id == definition_id(symbol)) else { return BTreeSet::new() };
-    let Pins { placed, others, left_out } = sort_pins(symbol, lib, instance.unit);
-    let held_for = |lib_pin: &Pin| symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin))));
-    let chosen_alt = |lib_pin: &Pin| held_for(lib_pin).filter(|held| !held.alt.is_empty() && held.alt != lib_pin.name).map(|held| held.alt.clone());
-    let mut unknown = Vec::new();
-    for (index, child) in given.items.iter_mut().enumerate() {
-        let (unit, style) = (child.unit.map_or(0, |unit| unit.unit), child.body_style.map_or(0, |style| style.style));
-        let Some(item) = child.item.as_mut() else { continue };
-        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
-        if let Some(other) = others.iter().find(|other| sent.id == pack_kiid(other.uuid)) {
-            if sent.active_alternate.is_none() && let Some(alt) = chosen_alt(other) {
-                *item = pack_any(&st::SchematicPin { active_alternate: Some(alt), ..sent });
-            }
-            continue;
-        }
-        let Some((held, lib_pin)) = placed.iter().find(|(held, _)| sent.id == pack_kiid(held.uuid)) else {
-            unknown.push((index, sent.number, unit, style));
-            continue;
-        };
-        let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
-        let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
-        if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
-            (sent.electrical_type, sent.shape) = (enums::pin_type(lib_pin.kind), enums::pin_shape(lib_pin.shape));
-            *item = pack_any(&sent);
+fn pair_pins<'a>(given: &mut st::SchematicSymbol, pins: &Pins<'a>) -> Vec<(usize, &'a Pin)> {
+    let known: Vec<(Option<ct::Kiid>, &Pin)> = pins.placed.iter().map(|(held, pin)| (pack_kiid(held.uuid), *pin)).chain(pins.others.iter().map(|pin| (pack_kiid(pin.uuid), *pin))).collect();
+    let (mut pairs, mut unknown) = (Vec::new(), Vec::new());
+    for (index, child) in given.items.iter().enumerate() {
+        let Some(sent) = child.item.as_ref().and_then(unpack_any::<st::SchematicPin>) else { continue };
+        match known.iter().find(|(id, _)| *id == sent.id) {
+            Some((_, pin)) => pairs.push((index, *pin)),
+            None => unknown.push((index, (sent.number, child.unit.map_or(0, |unit| unit.unit), child.body_style.map_or(0, |style| style.style)))),
         }
     }
     let (units, styles) = (given.unit_count as i32, given.body_style.len().max(1) as i32);
+    for pin in pins.left_out.iter().filter(|pin| pin.unit <= units && pin.body_style <= styles) {
+        let sent = unknown.iter().position(|(_, key)| *key == (pin.number.clone(), pin.unit, pin.body_style));
+        let index = sent.map_or(given.items.len(), |at| unknown.remove(at).0);
+        if index == given.items.len() {
+            given.items.push(pin_child(pin, pin.uuid, ""));
+        }
+        pairs.push((index, *pin));
+    }
+    pairs
+}
+
+pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Symbol, lib: &LibSymbol, path: &KiidPath) -> BTreeSet<Kiid> {
+    let Some(instance) = symbol.instance(path).filter(|_| given.id == definition_id(symbol)) else { return BTreeSet::new() };
+    let pins = sort_pins(symbol, lib, instance.unit);
     let mut unplaced = BTreeSet::new();
-    for lib_pin in left_out.into_iter().filter(|pin| pin.unit <= units && pin.body_style <= styles) {
-        let id = held_for(lib_pin).map(|held| held.uuid).unwrap_or_else(|| {
-            let id = Kiid::random();
-            unplaced.insert(id);
-            id
-        });
-        let sent = unknown.iter().position(|(_, number, unit, style)| (number, unit, style) == (&lib_pin.number, &lib_pin.unit, &lib_pin.body_style)).map(|at| unknown.remove(at).0);
-        let index = sent.unwrap_or_else(|| {
-            given.items.push(pin_child(lib_pin, id, ""));
-            given.items.len() - 1
-        });
+    for (index, lib_pin) in pair_pins(given, &pins) {
         let Some(item) = given.items[index].item.as_mut() else { continue };
-        let Some(sent) = unpack_any::<st::SchematicPin>(item) else { continue };
-        let active_alternate = sent.active_alternate.clone().or_else(|| chosen_alt(lib_pin));
-        *item = pack_any(&st::SchematicPin { id: pack_kiid(id), active_alternate, ..sent });
+        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
+        if let Some((held, _)) = pins.placed.iter().find(|(_, pin)| std::ptr::eq(*pin, lib_pin)) {
+            let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
+            let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
+            if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
+                (sent.electrical_type, sent.shape) = (enums::pin_type(lib_pin.kind), enums::pin_shape(lib_pin.shape));
+            }
+        } else if let Some(held) = symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin)))) {
+            sent.id = pack_kiid(held.uuid);
+            if sent.active_alternate.is_none() && sent.alternates.iter().any(|alt| alt.name == held.alt) {
+                sent.active_alternate = Some(held.alt.clone());
+            }
+        } else if pins.left_out.iter().any(|pin| std::ptr::eq(*pin, lib_pin)) {
+            let id = Kiid::random();
+            sent.id = pack_kiid(id);
+            unplaced.insert(id);
+        }
+        *item = pack_any(&sent);
     }
     unplaced
 }

@@ -100,6 +100,8 @@ struct Outcome {
     reasons: Map<String, Value>,
 }
 
+pub(super) const ZONE_PREFIX: &str = "plan:";
+const POURED: &str = "a plane that is no longer in the plan was poured under this id: use another one";
 const LOCKED: &str = "locked by the person";
 const EDITED: &str = "edited by the person; their version stays";
 
@@ -111,7 +113,7 @@ fn proposed(status: Status) -> Status {
     if matches!(status, Status::Approved | Status::Verified | Status::Routing) { Status::Proposed } else { status }
 }
 
-fn merge_proposal(next: &mut BoardPlan, proposal: BoardPlan, client: &str) -> Outcome {
+fn merge_proposal(next: &mut BoardPlan, proposal: BoardPlan, client: &str, taken: &BTreeSet<String>) -> Outcome {
     let mut outcome = Outcome::default();
     let author = |given: String| if given.is_empty() || (given == PERSON && is_agent(client)) { client.to_string() } else { given };
     for group in proposal.groups {
@@ -123,6 +125,10 @@ fn merge_proposal(next: &mut BoardPlan, proposal: BoardPlan, client: &str) -> Ou
         put(&mut next.corridors, corridor, |c| &c.id, |old| kept(old.locked, old.edited || old.author == PERSON), &mut outcome);
     }
     for mut plane in proposal.planes {
+        if taken.contains(&plane.id) {
+            outcome.reasons.insert(plane.id, POURED.into());
+            continue;
+        }
         plane.author = author(plane.author);
         plane.status = proposed(plane.status);
         put(&mut next.planes, plane, |p| &p.id, |old| kept(old.locked, old.edited || old.author == PERSON), &mut outcome);
@@ -154,8 +160,13 @@ fn ask_again(next: &mut BoardPlan, current: &BoardPlan) {
     }
 }
 
+fn poured_ids(engine: &Engine) -> Result<BTreeSet<String>, ApiResponseStatus> {
+    Ok(board(engine)?.1.zones.iter().filter_map(|zone| zone.name.strip_prefix(ZONE_PREFIX)).map(str::to_string).collect())
+}
+
 struct Editor<'a> {
     current: &'a BoardPlan,
+    poured: BTreeSet<String>,
     client: &'a str,
     base: u64,
     doc: Value,
@@ -169,8 +180,7 @@ impl Editor<'_> {
 
     fn may_route(&self, id: &str) -> Result<bool, String> {
         let plan = BoardPlan::from_json(&self.doc)?;
-        let corridor = plan.corridor(id).is_some_and(|corridor| corridor.status == Status::Routing || plan.corridor_approved(corridor));
-        Ok(corridor || plan.planes.iter().any(|plane| plane.id == id && plan.plane_approved(plane)))
+        Ok(plan.corridor(id).is_some_and(|corridor| plan.corridor_approved(corridor)) || plan.plane(id).is_some_and(|plane| plan.plane_approved(plane)))
     }
 
     fn add(&mut self, id: &str, op: &Value) -> Result<(), String> {
@@ -181,8 +191,9 @@ impl Editor<'_> {
             return Ok(());
         };
         let mut new_id = text(&item, "id").to_string();
-        if new_id.is_empty() || find(&self.doc, &new_id).is_some() {
-            new_id = BoardPlan::from_json(&self.doc)?.new_id(prefix);
+        if new_id.is_empty() || find(&self.doc, &new_id).is_some() || self.poured.contains(&new_id) {
+            let is_free = |id: &String| find(&self.doc, id).is_none() && !self.poured.contains(id);
+            new_id = (1..).map(|n| format!("{prefix}-{n}")).find(is_free).expect("the ids never run out");
             item["id"] = json!(new_id);
         }
         if is_agent(self.client) {
@@ -337,9 +348,7 @@ impl PcbHandler {
             "StopPlanRouting" => run(request, |client, request: bp::StopPlanRouting| {
                 validate_document(engine, request.board.as_ref())?;
                 let mut next = (*plan(engine)?).clone();
-                for corridor in next.corridors.iter_mut().filter(|corridor| matches!(corridor.status, Status::Routing | Status::Approved)) {
-                    corridor.status = Status::Proposed;
-                }
+                next.stop_routing();
                 self.commit_plan(engine, next, Change { client, label: "Back to planning", op: "replan", items: Vec::new() })?;
                 answer(engine)
             }),
@@ -378,12 +387,13 @@ impl PcbHandler {
         let proposal = serde_json::from_str(&request.json).map_err(|error| error.to_string()).and_then(|value: Value| BoardPlan::from_json(&value));
         let proposal = proposal.map_err(|error| bad_request(format!("invalid plan: {error}")))?;
         let mut next = (*plan(engine)?).clone();
+        let taken = poured_ids(engine)?.into_iter().filter(|id| next.plane(id).is_none()).collect();
         if request.mode() == bp::ProposeMode::PmReplaceProposed {
             let stays = |status, locked, edited, author: &str| status != Status::Proposed || locked || edited || author == PERSON;
             next.corridors.retain(|c| stays(c.status, c.locked, c.edited, &c.author));
             next.planes.retain(|p| stays(p.status, p.locked, p.edited, &p.author));
         }
-        let Outcome { applied, reasons } = merge_proposal(&mut next, proposal, client);
+        let Outcome { applied, reasons } = merge_proposal(&mut next, proposal, client, &taken);
         ask_again(&mut next, &*plan(engine)?);
         self.commit_plan(engine, next, Change { client, label: "Agent proposed a routing plan", op: "propose", items: applied.clone() })?;
         let refused = reasons.keys().cloned().collect();
@@ -395,7 +405,7 @@ impl PcbHandler {
         let ops = ops.as_array().filter(|ops| ops.iter().all(Value::is_object)).ok_or_else(|| bad_request("ops are a JSON array"))?;
         let current = plan(engine)?;
         let base = if request.base == 0 { current.revision } else { request.base };
-        let mut editor = Editor { current: &current, client, base, doc: current.to_json(), outcome: Outcome::default() };
+        let mut editor = Editor { current: &current, poured: poured_ids(engine)?, client, base, doc: current.to_json(), outcome: Outcome::default() };
         let next = ops.iter().try_for_each(|op| editor.apply(op)).and_then(|()| BoardPlan::from_json(&editor.doc));
         let mut next = next.map_err(|error| bad_request(format!("the ops make an invalid plan: {error}")))?;
         if is_agent(client) {

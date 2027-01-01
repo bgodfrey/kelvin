@@ -15,7 +15,7 @@ use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::zone::Zone;
 use serde_json::json;
 
-use super::plan::{audit, plan, Change};
+use super::plan::{audit, plan, Change, ZONE_PREFIX};
 use super::sketch_route::{is_routable_layer, route, route_request};
 use super::{board, PcbHandler};
 use crate::editor::apply_typed_as;
@@ -35,7 +35,7 @@ fn layer_id(board: &Board, name: &str) -> Option<PcbLayerId> {
 }
 
 fn next_corridor(plan: &BoardPlan, only: &BTreeSet<&str>) -> Option<usize> {
-    let wanted = |corridor: &Corridor| (only.is_empty() || only.contains(corridor.id.as_str())) && matches!(corridor.status, Status::Routing | Status::Approved) && plan.corridor_allowed(corridor);
+    let wanted = |corridor: &Corridor| (only.is_empty() || only.contains(corridor.id.as_str())) && plan.corridor_approved(corridor);
     let candidates = plan.corridors.iter().enumerate().filter(|(_, corridor)| wanted(corridor));
     candidates.min_by_key(|(_, corridor)| (corridor.status != Status::Routing, corridor.order)).map(|(index, _)| index)
 }
@@ -74,8 +74,8 @@ fn plane_zone(board: &Board, blank: Zone, plane: &Plane) -> Option<(Zone, bool)>
         chain
     };
     let outline = plane.outline.iter().map(ring).collect();
-    let name = format!("plan:{}", plane.id);
-    let poured = board.zones.iter().find(|zone| zone.name == name && zone.net == net && zone.layers == layers);
+    let name = format!("{ZONE_PREFIX}{}", plane.id);
+    let poured = board.zones.iter().find(|zone| zone.name == name);
     let mut zone = Zone { net, name, priority: plane.priority.max(0) as u32, outline, ..poured.map_or(blank, |zone| Zone::clone(zone)) };
     zone.un_fill();
     zone.set_layer_set(layers);

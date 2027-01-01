@@ -174,8 +174,9 @@ Not copied from bp.17.3:
 - After `AddLibraryTableEntry` it reports the project's other libraries as not loaded and not writable until they are used.
 
 - A footprint of which only the layer changes gets the other layer, while its pads and texts stay on the old side. Kelvin flips it from
-  left to right about its position, as the properties panel does. So is one sent back with other edits beside the layer, as long as its
-  parts are given for the old side. Parts given for both sides are refused.
+  left to right about its position, as the properties panel does. A new position
+  or angle may come with it, without the definition. A footprint sent whole is taken when nothing but the layer differs, or when
+  all its parts are given for the new side; otherwise it is refused, because it is not clear where its parts are meant to be.
 - An update that names a few fields of a footprint deletes its variants and units. In Kelvin only a whole footprint without them does.
 - `SetCustomDesignRules` ignores a new order of the rules, although the last matching rule counts.
 - `SetNetClassAssignments` keeps only the last of several classes for one pattern, and cannot take off a bus such as `D[0..3]`.
@@ -246,8 +247,8 @@ Different on purpose:
   other nets or is proposed again after it was rejected. bp.17.3 takes `routing` from anyone.
 - A note of the person is not replaced by a proposal, and an agent cannot name the person as the author. bp.17.3 looks at the author of the
   new note.
-- A plane that is poured again replaces its zone when net and layer are the same. bp.17.3 puts a second one on top. The id of a deleted
-  plane is not given to a new one.
+- A plane that is poured again replaces its zone, also with another net or layer. bp.17.3 puts a second one on top. The id of a
+  deleted plane that was poured is not given to a new one. Stopping the routing stops planes too.
 
 ## Placement
 

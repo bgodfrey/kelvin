@@ -98,7 +98,7 @@ fn edit_pad(part: &mut bt::FootprintInstance, number: &str, edit: impl Fn(&mut b
 }
 
 #[test]
-fn a_side_change_that_comes_with_other_edits_leaves_nothing_on_the_old_side() {
+fn a_footprint_changes_its_side_with_a_place_or_angle_but_not_with_other_edits() {
     let Some(mut server) = opened("other-side-edits") else { return };
     let part: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
     let before = footprint(&server);
@@ -119,15 +119,30 @@ fn a_side_change_that_comes_with_other_edits_leaves_nothing_on_the_old_side() {
     };
     undo(&mut server);
 
+    let id = part.id.clone();
+    let degrees = |value_degrees: f64| Some(ct::Angle { value_degrees });
+    let place = Some(ct::Vector2 { x_nm: 105 * MM, y_nm: 100 * MM });
+    write(&mut server, AGENT, &over(&bt::FootprintInstance { id: id.clone(), position: place, ..Default::default() }));
+    assert_eq!((places(&footprint(&server)), i64::from(footprint(&server).pos.x)), (places(&flipped), 105 * MM));
+    undo(&mut server);
+    for angle in [0.0, 90.0] {
+        write(&mut server, AGENT, &over(&bt::FootprintInstance { id: id.clone(), orientation: degrees(angle), ..Default::default() }));
+        let now: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
+        assert_eq!((footprint(&server).layer, now.orientation), (B_CU, degrees(angle)), "an angle that is named is the angle on the new side");
+        undo(&mut server);
+    }
+
     let mut edited = part.clone();
     edit_pad(&mut edited, "1", |pad| pad.net = Some(named("NEW")));
-    edited.position = Some(ct::Vector2 { x_nm: 105 * MM, y_nm: 100 * MM });
-    write(&mut server, AGENT, &over(&edited));
-    assert_eq!((places(&footprint(&server)), net(&server).as_str()), (places(&flipped), "NEW"));
-    assert_eq!(i64::from(footprint(&server).pos.x), 105 * MM);
-    undo(&mut server);
+    let mut half = part.clone();
+    edit_pad(&mut half, "1", |pad| pad.pad_stack.as_mut().unwrap().layers = vec![BoardLayer::BlBCu as i32]);
+    let moved = bt::FootprintInstance { position: place, ..part.clone() };
+    let turned = bt::FootprintInstance { orientation: degrees(90.0), ..part.clone() };
+    for mixed in [&edited, &half, &moved, &turned] {
+        assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &over(mixed)), cmd::ItemStatusCode::IscInvalidData);
+        assert!(footprint(&server) == before, "nothing is guessed about the parts of a footprint that changes more than its side");
+    }
 
-    edited.position = part.position;
     edit_pad(&mut edited, "1", |pad| pad.net = Some(named("LATER")));
     let commit = begin(&mut server, AGENT, board_document(BOARD));
     write(&mut server, AGENT, &edited);
@@ -139,11 +154,6 @@ fn a_side_change_that_comes_with_other_edits_leaves_nothing_on_the_old_side() {
     write(&mut server, AGENT, &back);
     assert_eq!(places(&footprint(&server)), places(&flipped), "a footprint given for its new side is taken as it is");
     undo(&mut server);
-
-    let mut half = part;
-    edit_pad(&mut half, "1", |pad| pad.pad_stack.as_mut().unwrap().layers = vec![BoardLayer::BlBCu as i32]);
-    assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &over(&half)), cmd::ItemStatusCode::IscInvalidData);
-    assert!(footprint(&server) == before);
 }
 
 #[test]
@@ -238,14 +248,22 @@ fn a_plane_that_is_poured_again_replaces_its_zone() {
     }
     assert_eq!(poured[0].0, poured[1].0);
     assert!(poured[0].1 < poured[1].1);
-    change(&mut server, json!([{ "op": "delete", "id": "p-1" }]));
-    let item = |id: &str| json!([{ "op": "add", "kind": "plane", "item": { "id": id, "net": "B", "layer": "B.Cu", "outline": [[[0, 0], [9, 0], [9, 9]]] } }]);
-    assert_eq!(change(&mut server, item("")).applied, ["p-2"], "the id of a deleted plane is not given again");
-    assert_eq!(change(&mut server, item("p-1")).applied, ["p-1"]);
+    change(&mut server, json!([{ "op": "set", "id": "p-1", "fields": { "net": "B", "layer": "F.Cu" } }]));
     approve(&mut server, "p-1", true);
     assert!(route(&mut server).done);
     let zones = &server.engine.design().pcb().zones;
-    assert_eq!((zones.len(), zones[0].uuid, zones[0].net == zones[1].net), (2, poured[0].0, false), "the copper of another net stays");
+    assert_eq!((zones.len(), zones[0].uuid, zones[0].layers.contains(F_CU)), (1, poured[0].0, true), "a plane that gets another net or layer keeps its zone");
+
+    approve(&mut server, "p-1", true);
+    assert_eq!(change(&mut server, json!([{ "op": "status", "id": "p-1", "status": "routing" }])).applied, ["p-1"]);
+    assert_eq!(status_of(&send_as(&mut server, "backplane", &bp::StopPlanRouting { board: board() })), ApiStatusCode::AsOk as i32);
+    assert!(route(&mut server).created.is_empty(), "a plane is not poured after the person stopped the routing");
+
+    change(&mut server, json!([{ "op": "delete", "id": "p-1" }]));
+    let item = |id: &str| json!([{ "op": "add", "kind": "plane", "item": { "id": id, "net": "A", "layer": "B.Cu", "outline": [[[0, 0], [9, 0], [9, 9]]] } }]);
+    assert_eq!(change(&mut server, item("")).applied, ["p-2"], "the id of a poured plane is not given again");
+    assert_eq!(change(&mut server, item("p-1")).applied, ["p-3"]);
+    assert_eq!(propose(&mut server, AGENT, plane(110)).refused, ["p-1"]);
 }
 
 #[test]
@@ -381,15 +399,22 @@ fn a_symbol_sent_back_keeps_its_hidden_pins_and_the_type_under_an_alternate() {
     let after = text(&server);
     assert_eq!((after.matches("(pin input").count(), after.matches("(uuid \"99999999").count()), (6, before.matches("(uuid \"99999999").count()), "{after}");
     let mut plain = symbol;
-    for child in &mut plain.definition.as_mut().unwrap().items {
-        if let Some(mut pin) = child.item.as_ref().and_then(unpack_any::<st::SchematicPin>) {
-            pin.active_alternate = None;
-            child.item = Some(pack_any(&pin));
+    let edit_pins = |symbol: &mut st::SchematicSymbolInstance, edit: fn(&mut st::SchematicPin)| {
+        for child in &mut symbol.definition.as_mut().unwrap().items {
+            if let Some(mut pin) = child.item.as_ref().and_then(unpack_any::<st::SchematicPin>) {
+                edit(&mut pin);
+                child.item = Some(pack_any(&pin));
+            }
         }
-    }
-    assert_eq!(write_in(&mut server, AGENT, header(document, None), &plain), cmd::ItemStatusCode::IscOk);
+    };
+    edit_pins(&mut plain, |pin| pin.active_alternate = None);
+    assert_eq!(write_in(&mut server, AGENT, header(document.clone(), None), &plain), cmd::ItemStatusCode::IscOk);
     let after = text(&server);
     assert_eq!((after.matches("(pin input line").count(), after.matches("(alternate \"RX\")").count(), after.matches("(alternate \"TX\")").count()), (6, 1, 0), "only the other unit still has its alternate, which was not shown: {after}");
+    edit_pins(&mut plain, |pin| pin.alternates.clear());
+    assert_eq!(write_in(&mut server, AGENT, header(document, None), &plain), cmd::ItemStatusCode::IscOk);
+    let after = text(&server);
+    assert_eq!(after.matches("(alternate \"RX\"").count(), 0, "an alternate that the definition has no more is not kept: {after}");
 }
 
 #[test]

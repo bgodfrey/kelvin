@@ -359,12 +359,7 @@ impl BoardPlan {
     }
 
     pub fn back_to_planning(&mut self) {
-        for corridor in self.corridors.iter_mut().filter(|item| matches!(item.status, Status::Routing | Status::Approved)) {
-            corridor.status = Status::Proposed;
-        }
-        for plane in self.planes.iter_mut().filter(|item| item.status == Status::Approved) {
-            plane.status = Status::Proposed;
-        }
+        self.stop_routing();
         for layer in self.layers.iter_mut().filter(|item| item.status == Status::Approved) {
             layer.status = Status::Proposed;
         }
