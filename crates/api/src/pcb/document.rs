@@ -143,7 +143,11 @@ impl PcbHandler {
             return Err(bad_request("the schematic of this project has unsaved changes; save it before reverting the board"));
         }
         let path = board(engine)?.0.to_path_buf();
-        let previous = std::mem::replace(engine, Engine::open(&path).map_err(|error| bad_request(error.to_string()))?);
+        let mut fresh = Engine::open(&path).map_err(|error| bad_request(error.to_string()))?;
+        if backplane::compatible() && !self.keep_reverted {
+            fresh.finish_headless_load().map_err(|error| bad_request(error.to_string()))?;
+        }
+        let previous = std::mem::replace(engine, fresh);
         if self.keep_reverted {
             self.reverted = Some(previous);
         }

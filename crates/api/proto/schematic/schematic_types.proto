@@ -117,6 +117,67 @@ message SchematicGraphicShape
   kiapi.common.types.LockedState locked = 3;
 }
 
+message SchematicImage
+{
+  kiapi.common.types.KIID id = 1;
+  kiapi.common.types.Vector2 position = 2;
+  kiapi.common.types.Vector2 transform_origin_offset = 3;
+  kiapi.common.types.Ratio image_scale = 4;
+  bytes image_data = 5;
+  kiapi.common.types.LockedState locked = 6;
+  kiapi.common.types.Angle orientation = 8;
+  optional double opacity = 9;
+}
+
+message Group
+{
+  kiapi.common.types.KIID id = 1;
+  string name = 2;
+  repeated kiapi.common.types.KIID items = 3;
+  kiapi.common.types.LockedState locked = 4;
+}
+
+message SchematicRuleArea
+{
+  kiapi.common.types.KIID id = 1;
+  kiapi.common.types.GraphicShape shape = 2;
+  kiapi.common.types.LockedState locked = 3;
+  bool exclude_from_sim = 4;
+  bool exclude_from_bom = 5;
+  bool exclude_from_board = 6;
+  bool dnp = 7;
+}
+
+message SchematicTableCell
+{
+  SchematicTextBox text_box = 1;
+  int32 column_span = 2;
+  int32 row_span = 3;
+}
+
+enum TableStrokeMode
+{
+  TSM_UNKNOWN = 0;
+  TSM_DISABLED = 1;
+  TSM_ENABLED = 2;
+}
+
+message SchematicTable
+{
+  kiapi.common.types.KIID id = 1;
+  int32 column_count = 2;
+  repeated kiapi.common.types.Distance column_widths = 3;
+  repeated kiapi.common.types.Distance row_heights = 4;
+  kiapi.common.types.LockedState locked = 5;
+  repeated SchematicTableCell cells = 6;
+  TableStrokeMode external_border = 7;
+  TableStrokeMode header_separator = 8;
+  kiapi.common.types.StrokeAttributes border_stroke = 9;
+  TableStrokeMode row_separators = 10;
+  TableStrokeMode column_separators = 11;
+  kiapi.common.types.StrokeAttributes separators_stroke = 12;
+}
+
 enum SchematicLabelShape
 {
   SLSH_UNKNOWN = 0;

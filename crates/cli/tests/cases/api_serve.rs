@@ -103,6 +103,24 @@ fn closing_the_parent_pipe_releases_the_same_board_for_the_next_python_server() 
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_server_for_a_script_opens_its_board_with_the_backplane_switch_too() {
+    let dir = project("serve-script");
+    for (board, keep_nets, code) in [("t.kicad_pcb", true, 0), ("missing.kicad_pcb", true, 3), ("missing.kicad_pcb", false, 0)] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_kelvin"))
+            .current_dir(&dir)
+            .env("KELVIN_BACKPLANE", "1")
+            .args(["api", "serve", board, "--exit-on-eof", "--socket"])
+            .arg(dir.join("api.sock"))
+            .args(keep_nets.then_some("--keep-nets"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(code), "{board} {keep_nets}: {}", String::from_utf8_lossy(&ran.stderr));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 const GROUPED_FOOTPRINT: &str = r#"(footprint "x" (layer "F.Cu") (uuid "22222222-2222-4222-8222-222222222222") (at 10 10) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (uuid "33333333-3333-4333-8333-333333333333")) (group "g" (uuid "44444444-4444-4444-8444-444444444444") (members "33333333-3333-4333-8333-333333333333")))"#;
 
 const LOAD_TWICE: &str = r#"

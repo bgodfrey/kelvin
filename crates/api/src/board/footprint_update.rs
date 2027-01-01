@@ -1,16 +1,18 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/footprint.cpp (FOOTPRINT::Deserialize onto a clone of the footprint).
 
-use kelvin_engine::core::pcb_item::{move_item, BoardItem};
-use kelvin_engine::core::pcb_transform::set_footprint_orientation;
+use kelvin_engine::core::pcb_item::{move_item, position, BoardItem};
+use kelvin_engine::core::pcb_transform::{flip_item, refusal, set_footprint_orientation, FlipContext};
+use kelvin_engine::geom::shape::FlipDirection;
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::shape::{Shape, ShapeType};
 use kelvin_engine::pcb::text::{Field, FieldId, Text};
 
-use super::footprint::unpack_footprint;
+use super::footprint::{pack_footprint, unpack_footprint};
 use super::graphics::unpack_field;
-use super::Nets;
+use super::{BoardCtx, Nets};
 use crate::enums::{layer_from_proto, layer_to_proto};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
@@ -61,22 +63,55 @@ fn turn_with_footprint(text: &mut Text, before: &Footprint, turned: &Footprint) 
     }
 }
 
+fn without_what_stays(msg: &bt::FootprintInstance, stored: &Footprint, board: &Board) -> bt::FootprintInstance {
+    let old = pack_footprint(&BoardCtx::new(board, Kiid::NIL), stored);
+    let mut msg = msg.clone();
+    if msg.definition.is_none() || msg.definition != old.definition {
+        return msg;
+    }
+    msg.definition = None;
+    if msg.orientation == old.orientation {
+        msg.orientation = None;
+    }
+    for (field, old) in [
+        (&mut msg.reference_field, old.reference_field),
+        (&mut msg.value_field, old.value_field),
+        (&mut msg.datasheet_field, old.datasheet_field),
+        (&mut msg.description_field, old.description_field),
+    ] {
+        field.take_if(|given| Some(&*given) == old.as_ref());
+    }
+    msg
+}
+
 pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: &Board, nets: &mut Nets) -> Result<Option<Footprint>, UnpackError> {
+    let layer = layer_from_proto(msg.layer);
+    let other_side = layer != stored.layer && layer.is_external_copper() && stored.layer.is_external_copper();
+    let shortened = other_side.then(|| without_what_stays(msg, stored, board));
+    let whole = msg.definition.is_some() && msg.attributes.is_some();
+    let msg = shortened.as_ref().unwrap_or(msg);
     let mut item = BoardItem::Footprint(stored.clone());
     if msg.position.is_some() {
         move_item(&mut item, unpack_vector2(msg.position.as_ref(), "position")? - stored.pos);
+    }
+    if other_side && msg.definition.is_none() {
+        if let Some(why) = refusal(&item, None) {
+            return Err(UnpackError::Refused(why));
+        }
+        let centre = position(item.as_ref()).unwrap_or(stored.pos);
+        flip_item(&mut item, centre, FlipDirection::LeftRight, &FlipContext::new(board));
     }
     let BoardItem::Footprint(mut footprint) = item else { unreachable!("the item is a footprint") };
     if msg.orientation.is_some() {
         set_footprint_orientation(&mut footprint, unpack_angle(msg.orientation.as_ref()), board.design.max_error);
     }
     if msg.layer != bt::BoardLayer::BlUnknown as i32 {
-        footprint.layer = layer_from_proto(msg.layer);
+        footprint.layer = layer;
     }
     if msg.locked != ct::LockedState::LsUnknown as i32 {
         footprint.locked = is_locked(msg.locked);
     }
-    let whole = bt::FootprintInstance {
+    let complete = bt::FootprintInstance {
         position: pack_vector2(footprint.pos),
         orientation: pack_angle(footprint.orient),
         layer: layer_to_proto(footprint.layer),
@@ -86,7 +121,7 @@ pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: 
         description_field: None,
         ..msg.clone()
     };
-    let Some(given) = unpack_footprint(whole, board.copper_layer_count, nets)? else { return Ok(None) };
+    let Some(given) = unpack_footprint(complete, board.copper_layer_count, nets)? else { return Ok(None) };
     for (proto, id) in [
         (&msg.reference_field, FieldId::Reference),
         (&msg.value_field, FieldId::Value),
@@ -148,7 +183,11 @@ pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: 
     if msg.embedded_files.is_some() {
         footprint.embedded_files = given.embedded_files;
     }
-    footprint.variants = given.variants;
-    footprint.units = given.units;
+    if whole || !msg.variants.is_empty() {
+        footprint.variants = given.variants;
+    }
+    if whole || !msg.symbol_units.is_empty() {
+        footprint.units = given.units;
+    }
     Ok(Some(footprint))
 }

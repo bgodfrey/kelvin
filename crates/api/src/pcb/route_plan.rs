@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kelvin_engine::core::pcb_item::BoardItem;
-use kelvin_engine::core::typed_items::{Typed, ADD_TYPED};
+use kelvin_engine::core::typed_items::{Typed, ADD_TYPED, REPLACE_TYPED};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -35,7 +35,7 @@ fn layer_id(board: &Board, name: &str) -> Option<PcbLayerId> {
 }
 
 fn next_corridor(plan: &BoardPlan, only: &BTreeSet<&str>) -> Option<usize> {
-    let wanted = |corridor: &Corridor| (only.is_empty() || only.contains(corridor.id.as_str())) && (corridor.status == Status::Routing || plan.corridor_approved(corridor));
+    let wanted = |corridor: &Corridor| (only.is_empty() || only.contains(corridor.id.as_str())) && matches!(corridor.status, Status::Routing | Status::Approved) && plan.corridor_allowed(corridor);
     let candidates = plan.corridors.iter().enumerate().filter(|(_, corridor)| wanted(corridor));
     candidates.min_by_key(|(_, corridor)| (corridor.status != Status::Routing, corridor.order)).map(|(index, _)| index)
 }
@@ -61,7 +61,7 @@ fn open_nets(engine: &Engine, pads: &NetPads) -> BTreeSet<String> {
     pads.iter().filter(|(_, pads)| pads.len() >= 2 && pads.iter().any(|(_, pad)| open.contains(pad))).map(|(net, _)| net.clone()).collect()
 }
 
-fn plane_zone(board: &Board, blank: Zone, plane: &Plane) -> Option<Zone> {
+fn plane_zone(board: &Board, blank: Zone, plane: &Plane) -> Option<(Zone, bool)> {
     let net = board.find_net_by_name(&plane.net)?;
     let mut layers = Lset::EMPTY;
     layers.set(layer_id(board, &plane.layer)?);
@@ -74,7 +74,12 @@ fn plane_zone(board: &Board, blank: Zone, plane: &Plane) -> Option<Zone> {
         chain
     };
     let outline = plane.outline.iter().map(ring).collect();
-    Some(Zone { net, layers, name: format!("plan:{}", plane.id), priority: plane.priority.max(0) as u32, outline, ..blank })
+    let name = format!("plan:{}", plane.id);
+    let poured = board.zones.iter().find(|zone| zone.name == name);
+    let mut zone = Zone { net, name, priority: plane.priority.max(0) as u32, outline, ..poured.map_or(blank, |zone| Zone::clone(zone)) };
+    zone.un_fill();
+    zone.set_layer_set(layers);
+    Some((zone, poured.is_some()))
 }
 
 fn add_items(items: Vec<BoardItem>) -> (Vec<Call>, Typed) {
@@ -94,9 +99,11 @@ impl PcbHandler {
             next.planes[index].status = if zone.is_some() { Status::Routed } else { Status::Failed };
             zones.extend(zone);
         }
-        let created: Vec<String> = zones.iter().map(|zone| zone.uuid.to_string()).collect();
+        let created: Vec<String> = zones.iter().map(|(zone, _)| zone.uuid.to_string()).collect();
         if !zones.is_empty() {
-            let (mut calls, typed) = add_items(zones.into_iter().map(BoardItem::Zone).collect());
+            let command = |poured: bool| if poured { REPLACE_TYPED } else { ADD_TYPED };
+            let mut calls: Vec<Call> = zones.iter().enumerate().map(|(index, (_, poured))| Call { command: command(*poured).to_string(), args: json!({ "index": index }) }).collect();
+            let typed = Typed { items: zones.into_iter().map(|(zone, _)| BoardItem::Zone(zone)).collect(), ..Typed::default() };
             calls.push(Call { command: "zone.fill_selected".to_string(), args: json!({ "zones": created }) });
             apply_typed_as(engine, &format!("{client}#plan"), "Plan: plane regions", calls, typed)?;
         }

@@ -62,9 +62,9 @@ pub(super) fn set(engine: &mut Engine, client: &str, request: &cmd::SetNetClassA
     }
     for given in &request.pattern_assignments {
         wanted.remove_pattern_assignment(&given.pattern);
-        if !given.netclass.is_empty() {
-            wanted.set_netclass_pattern_assignment(&given.pattern, &given.netclass);
-        }
+    }
+    for given in request.pattern_assignments.iter().filter(|given| !given.netclass.is_empty()) {
+        wanted.set_netclass_pattern_assignment(&given.pattern, &given.netclass);
     }
     let patterns: Vec<_> = wanted.pattern_assignments().map(|(pattern, netclass)| json!({ "pattern": pattern, "netclass": netclass })).collect();
     let call = Call { command: SET_NET_CLASS_ASSIGNMENTS.to_string(), args: json!({ "patterns": patterns, "nets": wanted.label_assignments }) };

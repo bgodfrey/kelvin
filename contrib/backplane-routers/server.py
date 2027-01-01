@@ -355,13 +355,13 @@ BY_DELAY = ("chip_ps", "chip_mm", "ps_per_mm", "outer_ps_per_mm")
 GROUPS = {"type": "array", "minItems": 1, "items": LIST, "description": "Groups of nets, names or * patterns, to match in length after routing. Both nets of a pair belong in the group."}
 SECONDS = {"type": "number", "minimum": 5, "maximum": 1800, "description": "Time limit for the routing."}
 TOOLS = [
-    {"name": "sketch_route", "description": "Route a few nets, or everything still open at some parts, on a copy of a board with SketchRoute. Takes seconds. Good for single nets and small groups. For differential pairs, impedance or a whole board use krt_route. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors, the kicad_edit call that applies it.",
+    {"name": "sketch_route", "description": "Route a few nets, or everything still open at some parts, on a copy of a board with SketchRoute. Takes seconds. Good for single nets and small groups. For differential pairs, impedance or a whole board use krt_route. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors and no more open connections than before, the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Net names or * patterns. A pattern leaves out nets with a copper pour; a name does not."}, "parts": {**LIST, "description": "Reference designators or * patterns, instead of nets: every open connection at these parts, power nets too."},
          "width_mm": {**NUMBER, "description": "Track width. Default: each net's class."}, "min_width_mm": {**NUMBER, "description": "A connection with no way at its width may go this narrow where the board's rules allow it."},
          "layer": {**TEXT, "description": "Copper layer to prefer, such as F.Cu or In2.Cu."},
          "layers": {**LIST, "description": "The only copper layers tracks may run on; vias may pass the others. Default: all but the planes, which are inner layers with a pour and next to no track (kept_free in the answer). Name them when an inner layer carries signals as well as a pour, or to leave a layer out."}, "no_vias": {"type": "boolean"}, "length_groups": GROUPS, **LENGTHS, "seconds": {**SECONDS, "default": 60}}}},
-    {"name": "krt_route", "description": "Route on a copy of a board with KiCadRoutingTools. Without nets and pairs: the whole board, power nets included, which can take several minutes. With them: only those nets, with differential pairs, matched lengths and impedance from the stackup. It may take up and re-route unlocked tracks that are in the way, `changes` in the answer counts them. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors and the pairs, lengths and widths are as asked for, the kicad_edit call that applies it.",
+    {"name": "krt_route", "description": "Route on a copy of a board with KiCadRoutingTools. Without nets and pairs: the whole board, power nets included, which can take several minutes. With them: only those nets, with differential pairs, matched lengths and impedance from the stackup. It may take up and re-route unlocked tracks that are in the way, `changes` in the answer counts them. The open board is not changed: the answer has the design rule check of the result and, when that found no new errors and no more open connections than before and the pairs, lengths and widths are as asked for, the kicad_edit call that applies it.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["board"], "properties": {
          "board": BOARD, "nets": {**LIST, "description": "Single-ended nets: names or * patterns."}, "pairs": {**LIST, "description": "Differential pair nets, both sides: names or * patterns."},
          "pair_ohm": {**NUMBER, "description": "Differential impedance: the width of each layer comes from the stackup."}, "pair_gap_mm": NUMBER, "single_ohm": {**NUMBER, "description": "Impedance of the single-ended nets."},
@@ -373,7 +373,7 @@ TOOLS = [
          "report_only": {"type": "boolean", "description": "Only say what would come out."}}}},
     {"name": "route_job", "description": "The state or result of a routing job. Waits up to 45 s for it to end; ask again while it runs.",
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["job"], "properties": {
-         "job": TEXT, "cancel": {"type": "boolean"}, "accept": {"type": "boolean", "description": "Give the applying call although there are new errors, requirements not met or changed copper pours. Only when the person has seen them and agrees."}}}},
+         "job": TEXT, "cancel": {"type": "boolean"}, "accept": {"type": "boolean", "description": "Give the applying call although there are new errors, more open connections than before, requirements not met or changed copper pours. Only when the person has seen them and agrees."}}}},
 ]
 GUIDE = ("Routers that work on a copy of the board. sketch_route: seconds, for single nets and small groups. krt_route: whole boards, differential pairs, impedance. match_lengths: equal lengths for nets that are routed; both routers do it too with length_groups. "
          "All answer with a job; route_job waits for it. One job runs at a time. Apply a result only with the kicad_edit call it comes with: it lands as one undoable change, and is refused when the board has changed since the copy. Then check the board as usual.")
@@ -386,12 +386,14 @@ def answer(job, accept=False):
     state.pop("pid", None)
     if state["state"] == "done":
         routed, base = state.pop("routed"), state.pop("base")
+        count = state.get("open_connections") or {"before": 0, "after": 0}
+        opened = count["after"] > count["before"]
         if not base:
             state["next"] = "Only a report: nothing was changed."
         elif not any(state["changes"].values()):
             state["next"] = "Nothing was routed: there is nothing to apply."
-        elif not accept and (state["new_errors"] or state.get("not_met") or any(state["pours"].values())):
-            what = ["new design rule errors"] * bool(state["new_errors"]) + ["pairs, lengths or widths that are not what was asked for (not_met)"] * bool(state.get("not_met")) + ["changed copper pours"] * any(state["pours"].values())
+        elif not accept and (state["new_errors"] or opened or state.get("not_met") or any(state["pours"].values())):
+            what = ["new design rule errors"] * bool(state["new_errors"]) + [f"more open connections than before ({count['after']} instead of {count['before']})"] * opened + ["pairs, lengths or widths that are not what was asked for (not_met)"] * bool(state.get("not_met")) + ["changed copper pours"] * any(state["pours"].values())
             state["next"] = f"The routed copy has {' and '.join(what)}, so there is no call to apply it yet. Show the person what changed and ask, or route again with other settings."
         else:
             message = {"board": "$doc", "routed_path": routed, "base_path": base, "keep_zones": not json.loads((job / "ask.json").read_text()).get("change_pours", False)}

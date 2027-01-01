@@ -108,32 +108,31 @@ fn kept(locked: bool, edited: bool) -> Option<&'static str> {
 }
 
 fn proposed(status: Status) -> Status {
-    if matches!(status, Status::Approved | Status::Verified) { Status::Proposed } else { status }
+    if matches!(status, Status::Approved | Status::Verified | Status::Routing) { Status::Proposed } else { status }
 }
 
 fn merge_proposal(next: &mut BoardPlan, proposal: BoardPlan, client: &str) -> Outcome {
     let mut outcome = Outcome::default();
-    let author = |given: String| if given.is_empty() { client.to_string() } else { given };
+    let author = |given: String| if given.is_empty() || (given == PERSON && is_agent(client)) { client.to_string() } else { given };
     for group in proposal.groups {
         put(&mut next.groups, group, |g| &g.id, |old| kept(old.locked, false), &mut outcome);
     }
     for mut corridor in proposal.corridors {
         corridor.author = author(corridor.author);
         corridor.status = proposed(corridor.status);
-        put(&mut next.corridors, corridor, |c| &c.id, |old| kept(old.locked, old.edited), &mut outcome);
+        put(&mut next.corridors, corridor, |c| &c.id, |old| kept(old.locked, old.edited || old.author == PERSON), &mut outcome);
     }
     for mut plane in proposal.planes {
         plane.author = author(plane.author);
         plane.status = proposed(plane.status);
-        put(&mut next.planes, plane, |p| &p.id, |old| kept(old.locked, old.edited), &mut outcome);
+        put(&mut next.planes, plane, |p| &p.id, |old| kept(old.locked, old.edited || old.author == PERSON), &mut outcome);
     }
     for split in proposal.splits {
         put(&mut next.splits, split, |s| &s.id, |_| None, &mut outcome);
     }
     for mut note in proposal.notes {
         note.author = author(note.author);
-        let of_person = note.author == PERSON;
-        put(&mut next.notes, note, |n| &n.id, |_| kept(false, of_person), &mut outcome);
+        put(&mut next.notes, note, |n| &n.id, |old| kept(false, old.author == PERSON), &mut outcome);
     }
     for mut layer in proposal.layers {
         match next.layers.iter_mut().find(|existing| existing.layer == layer.layer) {
@@ -160,6 +159,12 @@ impl Editor<'_> {
         self.outcome.reasons.insert(id.to_string(), why.into());
     }
 
+    fn may_route(&self, id: &str) -> Result<bool, String> {
+        let plan = BoardPlan::from_json(&self.doc)?;
+        let corridor = plan.corridor(id).is_some_and(|corridor| corridor.status == Status::Routing || plan.corridor_approved(corridor));
+        Ok(corridor || plan.planes.iter().any(|plane| plane.id == id && plan.plane_approved(plane)))
+    }
+
     fn add(&mut self, id: &str, op: &Value) -> Result<(), String> {
         let kind = text(op, "kind");
         let place = ARRAYS.iter().find(|(name, _, _)| *name == kind);
@@ -175,7 +180,7 @@ impl Editor<'_> {
         if is_agent(self.client) {
             item["author"] = json!(self.client);
             item["edited"] = json!(false);
-            if matches!(text(&item, "status"), "approved" | "verified") {
+            if matches!(text(&item, "status"), "approved" | "verified" | "routing") {
                 item["status"] = json!("proposed");
             }
         }
@@ -209,7 +214,7 @@ impl Editor<'_> {
                 if let Some(fields) = fields.as_object_mut().filter(|_| agent) {
                     fields.retain(|key, _| !matches!(key.as_str(), "status" | "locked" | "edited" | "author" | "id"));
                 }
-                let approved = matches!(text(item, "status"), "approved" | "verified");
+                let approved = matches!(text(item, "status"), "approved" | "verified" | "routing");
                 merge_patch(item, &fields);
                 if !item.is_object() {
                     return Err("fields are a JSON object".to_string());
@@ -231,7 +236,11 @@ impl Editor<'_> {
                     self.refuse(id, "approval is the person's (ApprovePlan); verification is VerifyPlan's");
                     return Ok(());
                 }
-                item["status"] = json!(status);
+                if agent && status == "routing" && !self.may_route(id)? {
+                    self.refuse(id, "only what the person approved is routed");
+                    return Ok(());
+                }
+                self.doc[array][index]["status"] = json!(status);
             }
             "progress" => {
                 let count = |key: &str| op.get(key).and_then(Value::as_i64).unwrap_or_default();

@@ -260,7 +260,10 @@ pub(crate) fn set(engine: &mut Engine, client: &str, given: &kb::BoardDesignRule
     let Some(project) = &engine.project else { return Err(bad_request("the board has no project to keep its design rules")) };
     let mut file = project.file.clone();
     let mut design = board.design.clone();
-    severities(&mut file, &given.severities)?;
+    let whole = given.constraints.is_some() && given.predefined_sizes.is_some() && given.solder_mask_paste.is_some() && given.teardrops.is_some() && given.via_protection.is_some();
+    if whole || !given.severities.is_empty() {
+        severities(&mut file, &given.severities)?;
+    }
     if let Some(given) = &given.constraints {
         constraints(&mut file, given)?;
     }
@@ -283,8 +286,10 @@ pub(crate) fn set(engine: &mut Engine, client: &str, given: &kb::BoardDesignRule
         design.cap_vias = given.cap;
         design.fill_vias = given.fill;
     }
-    let exclusions = in_order(given.exclusions.iter().cloned());
-    file.set(exclusion::PATH, exclusions.iter().map(exclusion_json).collect());
+    if whole || !given.exclusions.is_empty() {
+        let exclusions = in_order(given.exclusions.iter().cloned());
+        file.set(exclusion::PATH, exclusions.iter().map(exclusion_json).collect());
+    }
     if file != project.file || design != board.design {
         let rules = file.get(BASE).cloned().unwrap_or_default();
         let calls = vec![Call { command: SET_DESIGN_RULES.to_string(), args: json!({}) }];

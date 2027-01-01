@@ -77,6 +77,30 @@ fn a_board_whose_routing_plan_could_not_be_written_stays_unsaved() {
 }
 
 #[test]
+fn a_routing_plan_is_written_with_its_board_when_a_later_file_fails() {
+    for now in [true, false] {
+        let Some((mut engine, dir)) = opened(&format!("later-failed-{now}")) else { return };
+        set_plan(&mut engine, "mine");
+        let file = if now { dir.join("t.kicad_dru") } else { dir.join("t.kicad_pro") };
+        if now {
+            engine.design.drc_rules = Some("(version 1)".to_owned());
+            engine.drc_rules_modified = true;
+        } else {
+            engine.project_modified = true;
+            fs::remove_file(&file).unwrap();
+        }
+        fs::create_dir_all(file.join("in the way")).unwrap();
+        engine.accept_disk_changes();
+        let refused = if now { engine.save().unwrap_err() } else { engine.save_board_later(Editor::Board).unwrap().1.unwrap().write().unwrap_err() };
+        assert_eq!(refused.path, file);
+        let written = fs::read_to_string(dir.join("t.kicad_plan")).unwrap().contains("mine");
+        assert!(written || engine.modified().contains(&DocId::Board), "the board is saved, so its plan is too");
+        assert!(fs::read_to_string(dir.join("t.kicad_pcb")).unwrap().contains("10.99") == written);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn a_board_that_could_not_be_written_keeps_the_routing_plan_it_had() {
     for now in [true, false] {
         let Some((mut engine, dir)) = opened(&format!("board-failed-{now}")) else { return };

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use kelvin_engine::backplane::merge::{Insert, edit_rules, merge_rules, rule_key, rule_name, split_rules};
+use kelvin_engine::backplane::merge::{Insert, edit_rules, merge_rules, order_rules, rule_key, rule_name, split_rules};
 use kelvin_engine::core::{Engine, actor_for_client};
 use kelvin_engine::pcb::drc::rule_editor::parse_rules_text;
 
@@ -73,7 +73,8 @@ pub(crate) fn set(engine: &mut Engine, client: &str, read: &mut BTreeMap<String,
     let known = canonical(&base);
     let removed: Vec<String> = known.keys().filter(|name| !rules.iter().any(|rule| rule.name == **name)).cloned().collect();
     let changed: Vec<String> = given.into_iter().filter(|text| known.get(&rule_name(text)) != Some(text)).collect();
-    let ours = edit_rules(&base, &changed, &removed, Insert::Last);
+    let names: Vec<&str> = rules.iter().map(|rule| rule.name.as_str()).collect();
+    let ours = order_rules(&edit_rules(&base, &changed, &removed, Insert::Last), &names);
     if let Some(refused) = write(engine, client, "Set custom rules", [&base, &ours, &disk])? {
         return Ok(refused);
     }

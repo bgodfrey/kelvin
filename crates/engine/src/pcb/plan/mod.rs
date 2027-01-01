@@ -308,9 +308,11 @@ impl BoardPlan {
     }
 
     pub fn corridor_approved(&self, corridor: &Corridor) -> bool {
-        corridor.status == Status::Approved
-            && self.group(&corridor.group).is_none_or(|group| group.status != Status::Rejected)
-            && self.layer_status(&corridor.layer) != Status::Rejected
+        corridor.status == Status::Approved && self.corridor_allowed(corridor)
+    }
+
+    pub fn corridor_allowed(&self, corridor: &Corridor) -> bool {
+        self.group(&corridor.group).is_none_or(|group| group.status != Status::Rejected) && self.layer_status(&corridor.layer) != Status::Rejected
     }
 
     pub fn plane_approved(&self, plane: &Plane) -> bool {

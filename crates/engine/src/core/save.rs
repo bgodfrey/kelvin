@@ -287,9 +287,23 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         self.keep_files_of_run();
-        let plan = if board_saved { self.design.plan_after_board()? } else { None };
+        let mut plan = if board_saved { self.design.plan_after_board()? } else { None };
         let mut written = Vec::new();
-        while let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) {
+        loop {
+            if !self.modified.contains(&DocId::Board)
+                && let Some((path, text)) = plan.take()
+            {
+                written.push(path.clone());
+                if board_now {
+                    if let Err(error) = write_plan(&path, &text, &self.disk) {
+                        self.mark_unsaved(DocId::Board);
+                        return Err(error);
+                    }
+                } else {
+                    later.plan = Some((path, text));
+                }
+            }
+            let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) else { break };
             if let DocId::Footprint(_) = doc {
                 written.extend(self.save_footprint(doc)?);
                 continue;
@@ -340,17 +354,6 @@ impl Engine {
             written.push(path);
         }
         written.extend(self.save_project_into(later_if(board_now, &mut *later))?);
-        if let Some((path, text)) = plan {
-            written.push(path.clone());
-            if board_now {
-                if let Err(error) = write_plan(&path, &text, &self.disk) {
-                    self.mark_unsaved(DocId::Board);
-                    return Err(error);
-                }
-            } else {
-                later.plan = Some((path, text));
-            }
-        }
         Ok(written)
     }
 
@@ -558,20 +561,20 @@ impl LaterWrites {
                 note(file, locks);
                 note(path, &text);
                 super::distances::save(path, &text, file, locks, &self.stamps)?;
-                continue;
+            } else {
+                note(path, &text);
+                crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
+                self.stamps.note([path.as_path()]);
             }
-            note(path, &text);
-            crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
-            self.stamps.note([path.as_path()]);
+            if matches!(write, LaterWrite::Board(_)) && let Some((path, text)) = &self.plan {
+                note(path, text);
+                write_plan(path, text, &self.stamps)?;
+            }
         }
         for (_, path, text) in &self.texts {
             note(path, text);
             crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
             self.stamps.note([path.as_path()]);
-        }
-        if let Some((path, text)) = &self.plan {
-            note(path, text);
-            write_plan(path, text, &self.stamps)?;
         }
         Ok(())
     }

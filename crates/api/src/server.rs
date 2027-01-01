@@ -106,6 +106,10 @@ impl ApiServer {
         }
     }
 
+    pub(crate) fn headless_only(&self, what: &str) -> Result<(), ApiResponseStatus> {
+        if self.own_log.is_some() { Ok(()) } else { Err(status(ApiStatusCode::AsUnimplemented, format!("{what} is not available in this KiCad mode"))) }
+    }
+
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested
     }
@@ -197,12 +201,15 @@ impl ApiServer {
     }
 
     pub(crate) fn answer_with(&mut self, engine: &mut Engine, answer: impl FnOnce(&mut ApiServer) -> Vec<u8>) -> Vec<u8> {
+        let actor = engine.actor().to_owned();
         std::mem::swap(&mut self.engine, engine);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(self)));
         std::mem::swap(&mut self.engine, engine);
         match result {
             Ok(reply) => reply,
             Err(payload) => {
+                engine.act_as(&actor);
+                engine.set_rebasing(false);
                 let text = payload
                     .downcast_ref::<&str>()
                     .map_or_else(|| payload.downcast_ref::<String>().cloned().unwrap_or_else(|| "unknown".to_owned()), std::string::ToString::to_string);

@@ -14,7 +14,7 @@ use prost_types::Any;
 
 use super::backplane::{kicad_type, Sheets};
 use super::unpack::Unpacked;
-use super::{unpack, unpack_symbol};
+use super::{pack_symbol, unpack, unpack_symbol};
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::ApiResponseStatus;
@@ -113,6 +113,11 @@ impl Target<'_> {
             Some(SchItem::Symbol(existing)) => Some(existing.clone()),
             _ => None,
         };
+        let held = existing.as_ref().and_then(|existing| schematic(self.draft).screens[self.screen].screen.lib_symbols.get(&existing.sch_symbol_library_name()));
+        let unplaced = match (&existing, held, &mut input.definition) {
+            (Some(existing), Some(held), Some(given)) => pack_symbol::add_what_was_not_sent(given, existing, held, &self.path),
+            _ => Default::default(),
+        };
         let mut definition = match (from_library, &input.definition) {
             (Some(definition), _) => Some(definition),
             (None, Some(given)) => Some(unpack_symbol::definition(given, &symbol.sch_symbol_library_name()).map_err(refused)?),
@@ -121,6 +126,7 @@ impl Target<'_> {
         if let Some(definition) = &mut definition {
             unpack_symbol::show_pins(definition, &input);
             symbol.pins = std::mem::take(&mut definition.pins);
+            symbol.pins.retain(|pin| !unplaced.contains(&pin.uuid));
         }
         if let Some(existing) = &existing {
             symbol.instances.clone_from(&existing.instances);
@@ -135,7 +141,7 @@ impl Target<'_> {
                     if symbol.lib_name == existing.lib_name && !existing.lib_name.is_empty() {
                         symbol.lib_id = existing.lib_id.clone();
                     }
-                    if let Some(held) = schematic(self.draft).screens[self.screen].screen.lib_symbols.get(&existing.sch_symbol_library_name()) {
+                    if let Some(held) = held {
                         definition.lib.embedded_files = held.embedded_files.clone();
                     }
                 }

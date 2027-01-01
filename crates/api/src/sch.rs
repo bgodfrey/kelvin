@@ -6,6 +6,7 @@ mod edit;
 mod enums;
 mod merge;
 mod pack;
+mod pack_block;
 mod pack_symbol;
 mod sim;
 mod unpack;

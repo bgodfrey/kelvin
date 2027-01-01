@@ -393,6 +393,10 @@ impl Engine {
         self.coedit = shared.clone();
     }
 
+    pub fn actor(&self) -> &str {
+        &self.actor
+    }
+
     pub fn act_as(&mut self, actor: &str) -> String {
         std::mem::replace(&mut self.actor, actor.to_owned())
     }

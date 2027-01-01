@@ -37,12 +37,14 @@ impl std::error::Error for OutOfRange {}
 #[derive(Debug)]
 pub enum UnpackError {
     OutOfRange(OutOfRange),
+    Refused(String),
 }
 
 impl std::fmt::Display for UnpackError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             UnpackError::OutOfRange(error) => write!(f, "{error}"),
+            UnpackError::Refused(why) => f.write_str(why),
         }
     }
 }

@@ -143,7 +143,9 @@ impl NetSettings {
     }
 
     pub fn remove_pattern_assignment(&mut self, pattern: &str) {
-        self.patterns.retain(|(matcher, _)| matcher.pattern != pattern);
+        let mut named = vec![pattern.to_owned()];
+        for_each_bus_member(pattern, &mut |member| named.push(member.to_owned()));
+        self.patterns.retain(|(matcher, _)| !named.contains(&matcher.pattern));
     }
 
     pub fn set_netclass_pattern_assignment(&mut self, pattern: &str, netclass: &str) {

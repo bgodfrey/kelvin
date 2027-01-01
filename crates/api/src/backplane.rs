@@ -95,6 +95,7 @@ impl ApiServer {
     }
 
     fn shutdown(&mut self, request: &bp::Shutdown) -> Result<bp::ShutdownResponse, ApiResponseStatus> {
+        self.headless_only("Shutdown")?;
         if !request.force && self.engine.has_unsaved_changes() {
             return Err(bad_request(UNSAVED));
         }
@@ -103,6 +104,7 @@ impl ApiServer {
     }
 
     fn open_document(&mut self, request: &cmd::OpenDocument) -> Result<cmd::OpenDocumentResponse, ApiResponseStatus> {
+        self.headless_only("OpenDocument")?;
         let schematic = request.r#type() == ct::DocumentType::DoctypeSchematic;
         if !schematic && request.r#type() != ct::DocumentType::DoctypePcb {
             return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin's API opens boards and schematics only"));
@@ -160,6 +162,7 @@ impl ApiServer {
     }
 
     fn close_document(&mut self, request: &cmd::CloseDocument) -> Result<(), ApiResponseStatus> {
+        self.headless_only("CloseDocument")?;
         if self.pcb.is_none() && self.sch.is_none() {
             return Err(bad_request("No document is currently open"));
         }

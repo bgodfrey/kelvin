@@ -32,7 +32,7 @@ fn color(color: Color) -> Option<ct::Color> {
     (color != Color::UNSPECIFIED).then_some(ct::Color { r: color.r, g: color.g, b: color.b, a: color.a })
 }
 
-fn stroke(stroke: &Stroke) -> Option<ct::StrokeAttributes> {
+pub(super) fn stroke(stroke: &Stroke) -> Option<ct::StrokeAttributes> {
     Some(ct::StrokeAttributes { width: distance(stroke.width), style: enums::line_style(stroke.style), color: color(stroke.color) })
 }
 
@@ -181,6 +181,10 @@ fn polygon(points: &[V2], closed: bool) -> ct::graphic_shape::Geometry {
 }
 
 pub(super) fn shape(shape: &Shape) -> Any {
+    pack_any(&st::SchematicGraphicShape { shape: Some(graphic_shape(shape)), id: pack_kiid(shape.uuid), locked: locked_state(false) })
+}
+
+pub(super) fn graphic_shape(shape: &Shape) -> ct::GraphicShape {
     use ct::graphic_shape::Geometry;
     let geometry = match shape.kind {
         ShapeKind::Rectangle => Geometry::Rectangle(ct::GraphicRectangleAttributes {
@@ -200,11 +204,7 @@ pub(super) fn shape(shape: &Shape) -> Any {
         }),
     };
     let attributes = Some(ct::GraphicAttributes { stroke: stroke(&shape.stroke), fill: fill(&shape.fill) });
-    pack_any(&st::SchematicGraphicShape {
-        shape: Some(ct::GraphicShape { attributes, geometry: Some(geometry) }),
-        id: pack_kiid(shape.uuid),
-        locked: locked_state(false),
-    })
+    ct::GraphicShape { attributes, geometry: Some(geometry) }
 }
 
 pub(super) fn text(text: &Text) -> Any {
@@ -217,8 +217,12 @@ pub(super) fn text(text: &Text) -> Any {
 }
 
 pub(super) fn text_box(text_box: &TextBox) -> Any {
+    pack_any(&text_box_message(text_box))
+}
+
+pub(super) fn text_box_message(text_box: &TextBox) -> st::SchematicTextBox {
     let attributes = text_attributes(&text_box.text).map(|attributes| ct::TextAttributes { visible: false, ..attributes });
-    pack_any(&st::SchematicTextBox {
+    st::SchematicTextBox {
         id: pack_kiid(text_box.uuid),
         textbox: Some(ct::TextBox {
             top_left: vector(text_box.start),
@@ -235,7 +239,7 @@ pub(super) fn text_box(text_box: &TextBox) -> Any {
         margin_top: distance(text_box.margins[1]),
         margin_right: distance(text_box.margins[2]),
         margin_bottom: distance(text_box.margins[3]),
-    })
+    }
 }
 
 fn sheet_pin(pin: &SheetPin) -> st::SheetPin {

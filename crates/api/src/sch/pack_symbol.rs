@@ -7,13 +7,14 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::symbol_view::SymbolView;
 use kelvin_engine::sch::common::{KiidPath, LibId};
 use kelvin_engine::sch::field::{Field, FieldId};
-use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin};
-use kelvin_engine::sch::symbol::{Symbol, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
+use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinAlt};
+use kelvin_engine::sch::symbol::{Symbol, SymbolPin, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
 use prost_types::Any;
 
 use super::{enums, pack};
+use crate::kiapi::common::types as ct;
 use crate::kiapi::schematic::types as st;
-use crate::utils::{locked_state, pack_any, pack_kiid};
+use crate::utils::{locked_state, pack_any, pack_kiid, unpack_any};
 
 fn mandatory(fields: &[Field], id: FieldId) -> Option<st::SchematicField> {
     fields.iter().find(|field| field.id == id).map(pack::field)
@@ -108,7 +109,13 @@ pub(crate) fn library_symbol(lib: &LibSymbol, parent_name: &str) -> Any {
     pack_any(&packed)
 }
 
-fn pins(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> Vec<st::SchematicSymbolChild> {
+struct Pins<'a> {
+    placed: Vec<(&'a SymbolPin, &'a Pin)>,
+    others: Vec<&'a Pin>,
+    left_out: Vec<&'a Pin>,
+}
+
+fn sort_pins<'a>(symbol: &'a Symbol, lib: &'a LibSymbol, unit: i32) -> Pins<'a> {
     let lib_pin = |index: usize| match &lib.items[index] {
         LibItem::Pin(pin) => Some(pin),
         _ => None,
@@ -122,15 +129,55 @@ fn pins(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> Vec<st::SchematicSymbolC
         .collect();
     placed.sort_by_key(|(placed, _)| placed.uuid);
     let numbers: BTreeSet<&str> = placed.iter().map(|(placed, _)| placed.number.as_str()).collect();
-    let others = lib.items.iter().filter_map(|item| match item {
-        LibItem::Pin(pin) => Some(pin),
-        _ => None,
-    });
-    let others = others
-        .filter(|pin| pin.body_style == 0 || symbol.body_style == 0 || pin.body_style == symbol.body_style)
-        .filter(|pin| !numbers.contains(pin.number.as_str()))
-        .map(|lib_pin| child(pin(lib_pin, lib_pin.uuid, ""), lib_pin.unit, lib_pin.body_style, false));
-    placed.iter().map(|(placed, lib_pin)| child(pin(lib_pin, placed.uuid, &placed.alt), lib_pin.unit, lib_pin.body_style, false)).chain(others).collect()
+    let rest = (0..lib.items.len()).filter_map(lib_pin).filter(|pin| !placed.iter().any(|(_, sent)| std::ptr::eq(*sent, *pin)));
+    let (others, left_out) =
+        rest.partition(|pin| (pin.body_style == 0 || symbol.body_style == 0 || pin.body_style == symbol.body_style) && !numbers.contains(pin.number.as_str()));
+    Pins { placed, others, left_out }
+}
+
+fn pin_child(lib_pin: &Pin, id: Kiid, alt: &str) -> st::SchematicSymbolChild {
+    child(pin(lib_pin, id, alt), lib_pin.unit, lib_pin.body_style, false)
+}
+
+fn pins(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> Vec<st::SchematicSymbolChild> {
+    let Pins { placed, others, .. } = sort_pins(symbol, lib, unit);
+    placed.iter().map(|(placed, lib_pin)| pin_child(lib_pin, placed.uuid, &placed.alt)).chain(others.iter().map(|lib_pin| pin_child(lib_pin, lib_pin.uuid, ""))).collect()
+}
+
+fn definition_id(symbol: &Symbol) -> Option<ct::LibraryIdentifier> {
+    pack::lib_id(&if symbol.lib_name.is_empty() { symbol.lib_id.clone() } else { LibId::parse(&symbol.lib_name).unwrap_or_default() })
+}
+
+pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Symbol, lib: &LibSymbol, path: &KiidPath) -> BTreeSet<Kiid> {
+    let Some(instance) = symbol.instance(path).filter(|_| given.id == definition_id(symbol)) else { return BTreeSet::new() };
+    let Pins { placed, left_out, .. } = sort_pins(symbol, lib, instance.unit);
+    for item in given.items.iter_mut().filter_map(|child| child.item.as_mut()) {
+        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
+        let Some((held, lib_pin)) = placed.iter().find(|(held, _)| sent.id == pack_kiid(held.uuid)) else { continue };
+        let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
+        let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
+        if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
+            (sent.electrical_type, sent.shape) = (enums::pin_type(lib_pin.kind), enums::pin_shape(lib_pin.shape));
+            *item = pack_any(&sent);
+        }
+    }
+    let (units, styles) = (given.unit_count as i32, given.body_style.len().max(1) as i32);
+    let mut unplaced = BTreeSet::new();
+    for lib_pin in left_out.into_iter().filter(|pin| pin.unit <= units && pin.body_style <= styles) {
+        let held = symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin))));
+        let id = held.map_or_else(Kiid::random, |held| held.uuid);
+        if held.is_none() {
+            unplaced.insert(id);
+        }
+        let mut added = pin_child(lib_pin, id, "");
+        if let (Some(held), Some(item)) = (held.filter(|held| !held.alt.is_empty() && held.alt != lib_pin.name), &mut added.item)
+            && let Some(sent) = unpack_any::<st::SchematicPin>(item)
+        {
+            *item = pack_any(&st::SchematicPin { active_alternate: Some(held.alt.clone()), ..sent });
+        }
+        given.items.push(added);
+    }
+    unplaced
 }
 
 pub(super) fn symbol(symbol: &Symbol, lib: Option<&LibSymbol>, path: &KiidPath, human_readable: String) -> Option<Any> {
@@ -167,7 +214,7 @@ pub(super) fn symbol(symbol: &Symbol, lib: Option<&LibSymbol>, path: &KiidPath, 
     });
     let definition = lib.map(|lib| {
         let mut definition = definition(lib);
-        definition.id = pack::lib_id(&if symbol.lib_name.is_empty() { symbol.lib_id.clone() } else { LibId::parse(&symbol.lib_name).unwrap_or_default() });
+        definition.id = definition_id(symbol);
         definition.items.extend(pins(symbol, lib, instance.unit));
         definition
     });

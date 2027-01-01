@@ -14,7 +14,7 @@ A job never writes to the board it is asked about:
 1. It copies the board and routes the copy.
 2. It brings the result onto a second clean copy with Kelvin's `KelvinApplyRouting`, refills the zones and runs the design rule check there.
 3. The answer has the new errors, what stayed open and what was not met. A clean result comes with the `kicad_edit` call that applies it to the
-   open board as one undoable change. Without the agreement of the person there is no such call when there are new errors, pairs or lengths that are
+   open board as one undoable change. Without the agreement of the person there is no such call when there are new errors, more open connections than before, pairs or lengths that are
    not as asked for, or changed copper pours.
 
 `KelvinApplyRouting` refuses when the pads, tracks, vias or zones of the open board have changed since the copy was made.

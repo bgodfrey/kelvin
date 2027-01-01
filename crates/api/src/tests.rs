@@ -15,6 +15,7 @@ use crate::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponse, ApiStatusC
 use crate::server::ApiServer;
 use crate::utils::{pack_any, unpack_any};
 
+mod agent_edits;
 mod coedit;
 mod coedit_questions;
 mod coedit_random;

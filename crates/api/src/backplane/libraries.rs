@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{Engine, VIEW_ONLY};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::tables::LibraryScopeName;
 use kelvin_engine::library::{LibraryKind, LibraryRow};
@@ -168,6 +168,9 @@ pub(super) fn add_entry(engine: &mut Engine, request: &cmd::AddLibraryTableEntry
     let Some(path) = engine.libraries().table_path(kind, scope) else {
         return Ok(answer(Code::LcsNotFound, Some(missing.to_string())));
     };
+    if scope == LibraryScopeName::Project && engine.view_only() {
+        return Ok(answer(Code::LcsReadOnly, Some(VIEW_ONLY.to_string())));
+    }
     if path.exists() && !atomic_file::is_writable(&path) {
         return Ok(answer(Code::LcsReadOnly, Some(format!("Library table '{}' is read-only", path.display()))));
     }

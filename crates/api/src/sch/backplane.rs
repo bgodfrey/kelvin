@@ -14,7 +14,7 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use prost_types::Any;
 
-use super::{document, edit, pack, pack_symbol, schematic, SchHandler};
+use super::{document, edit, pack, pack_block, pack_symbol, schematic, SchHandler};
 use crate::enums::{kicad_t_from_proto, KicadT};
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
@@ -23,13 +23,14 @@ use crate::kiapi::schematic::commands as sc;
 use crate::kiapi::schematic::types as st;
 use crate::server::{bad_request, run, status, unhandled, ApiResult};
 
-const ALLOWED_TYPES: [KicadT; 17] = [
+const ALLOWED_TYPES: [KicadT; 18] = [
     KicadT::SchJunction,
     KicadT::SchNoConnect,
     KicadT::SchBusWireEntry,
     KicadT::SchBusBusEntry,
     KicadT::SchLine,
     KicadT::SchShape,
+    KicadT::SchRuleArea,
     KicadT::SchBitmap,
     KicadT::SchTextbox,
     KicadT::SchText,
@@ -43,8 +44,8 @@ const ALLOWED_TYPES: [KicadT; 17] = [
     KicadT::SchSheet,
 ];
 
-pub(super) fn kicad_type(item: &SchItem) -> Option<KicadT> {
-    Some(match item {
+pub(super) fn kicad_type(item: &SchItem) -> KicadT {
+    match item {
         SchItem::Symbol(_) => KicadT::SchSymbol,
         SchItem::Bitmap(_) => KicadT::SchBitmap,
         SchItem::Sheet(_) => KicadT::SchSheet,
@@ -63,8 +64,8 @@ pub(super) fn kicad_type(item: &SchItem) -> Option<KicadT> {
             LabelKind::Hierarchical => KicadT::SchHierLabel,
             LabelKind::Directive => KicadT::SchDirectiveLabel,
         },
-        SchItem::RuleArea(_) => return None,
-    })
+        SchItem::RuleArea(_) => KicadT::SchRuleArea,
+    }
 }
 
 fn unpack_sheet_path(path: &ct::SheetPath) -> KiidPath {
@@ -159,10 +160,10 @@ impl<'a> Sheets<'a> {
             SchItem::Text(text) => pack::text(text),
             SchItem::TextBox(text_box) => pack::text_box(text_box),
             SchItem::Label(label) => pack::label(label),
-            SchItem::Bitmap(_) => return Err(not_handled("images")),
-            SchItem::RuleArea(_) => return Err(not_handled("rule areas")),
-            SchItem::Table(_) => return Err(not_handled("tables")),
-            SchItem::Group(_) => return Err(not_handled("groups")),
+            SchItem::Bitmap(image) => pack_block::image(image),
+            SchItem::RuleArea(area) => pack_block::rule_area(area),
+            SchItem::Table(table) => pack_block::table(table),
+            SchItem::Group(group) => pack_block::group(group),
         }))
     }
 
@@ -193,10 +194,6 @@ impl<'a> Sheets<'a> {
         sheets.sort_by(|&a, &b| compare_page_num(&self.schematic.hierarchy[a].page_number, &self.schematic.hierarchy[b].page_number));
         sheets
     }
-}
-
-fn not_handled(kind: &str) -> ApiResponseStatus {
-    status(ApiStatusCode::AsUnimplemented, format!("Kelvin's API does not read schematic {kind} yet"))
 }
 
 fn get_open_documents(engine: &Engine, request: &cmd::GetOpenDocuments) -> Result<cmd::GetOpenDocumentsResponse, ApiResponseStatus> {
@@ -237,8 +234,7 @@ fn get_items(engine: &Engine, design: &Design, request: &cmd::GetItems) -> Resul
     for kind in types {
         for (sheet, entry) in sheets.schematic.hierarchy.iter().enumerate().filter(|(_, entry)| only.as_ref().is_none_or(|path| path == &entry.path)) {
             for item in &sheets.schematic.screens[entry.screen].screen.items {
-                let wanted = kicad_type(item).map_or(request.types.is_empty(), |found| found == kind);
-                if wanted {
+                if kicad_type(item) == kind {
                     items.extend(sheets.pack(item, sheet)?);
                 }
             }

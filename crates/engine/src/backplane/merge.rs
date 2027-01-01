@@ -244,6 +244,27 @@ pub fn edit_rules(text: &str, upserts: &[String], removes: &[String], insert: In
     join(&parts)
 }
 
+pub fn order_rules(text: &str, names: &[&str]) -> String {
+    let wanted: Vec<String> = names.iter().map(|name| rule_key(name)).collect();
+    let mut parts = split_rules(text);
+    let places: Vec<usize> = (0..parts.len()).filter(|&at| wanted.contains(&parts[at].key)).collect();
+    let mut sorted: Vec<Part> = places.iter().map(|&at| parts[at].clone()).collect();
+    sorted.sort_by_key(|part| wanted.iter().position(|key| *key == part.key));
+    if places.iter().zip(&sorted).all(|(&at, part)| parts[at].key == part.key) {
+        return text.to_owned();
+    }
+    let header = take_header(&mut parts[places[0]]);
+    if !header.is_empty() {
+        let first = parts[places[0]].clone();
+        sorted.iter_mut().filter(|part| part.key == first.key).take(1).for_each(|part| part.text.clone_from(&first.text));
+        sorted[0].text = format!("{header}\n\n{}", sorted[0].text);
+    }
+    for (at, part) in places.into_iter().zip(sorted) {
+        parts[at] = part;
+    }
+    join(&parts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +288,17 @@ mod tests {
     fn a_rule_put_first_leaves_the_header_on_top() {
         let edited = edit_rules(FILE, &[NEW.to_string()], &[], Insert::First);
         assert!(edited.starts_with(&format!("(version 1)\n\n# Header\n\n{NEW}\n# near one\n(rule one\n")), "{edited}");
+    }
+
+    #[test]
+    fn rules_change_places_while_the_header_and_other_parts_stay() {
+        assert_eq!(order_rules(FILE, &["one", "t (w) o"]), FILE);
+        let text = format!("{FILE}\n{NEW}");
+        let ordered = order_rules(&text, &["new", "one"]);
+        let at = |part: &str| ordered.find(part).unwrap_or_else(|| panic!("{part} in {ordered}"));
+        let places = [at("# Header"), at("(rule \"new\""), at("# near one\n(rule one"), at("(rule one")];
+        assert!(places.is_sorted(), "{ordered}");
+        assert_eq!(split_rules(&ordered).len(), split_rules(&text).len(), "{ordered}");
     }
 
     #[test]

@@ -100,6 +100,9 @@ With the switch, `kelvin api serve` speaks the API of bp.17.3 that Backplane's b
 Kelvin has it. The schemas (`crates/api/proto`) take in the fork's messages for what is listed here; a field Kelvin does not
 read is left out of them, so a client sees an unknown field and not a silent loss.
 
+The server waits for `OpenDocument`, as the fork does. One started with `--keep-nets`, as the `pcbnew` module does for scripts, opens the named
+file at once. In the app `OpenDocument`, `CloseDocument` and `Shutdown` are refused, as in the fork: the window belongs to the person.
+
 | Request | Kelvin code (`crates/api/src`) |
 |---|---|
 | `GetVersion`, open, close, save state, lock files, idle exit, orphaned sockets | `backplane.rs`, `nng.rs`, `server.rs` |
@@ -134,15 +137,17 @@ With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: t
 
 Not there yet: `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
 checks Kelvin does not have (left out of `GetBoardDesignRules`, and `SetBoardDesignRules` leaves the stored ones alone), the messages for custom properties, ellipses, line endings
-and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols. Changing design variants or the file of an existing sheet through the
+and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols. Images, tables, groups and rule areas of a schematic can be read, not changed. Changing design variants or the file of an existing sheet through the
 schematic API is refused with a message.
 
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
 keeps the rectangle. Saving the project adds KiCad 10.0's default settings and keeps `design_settings` at version 3; the fork
 writes version 4.
 
-`SetBoardDesignRules` replaces all severities and accepted violations, as in the fork, also when the request has none. The fork then
-has no severities until the project is read again, and Kelvin goes back to the defaults at once.
+`SetBoardDesignRules` with all five groups of settings replaces all severities and accepted violations, as in the fork, also when the
+request has none. The fork then has no severities until the project is read again, and Kelvin goes back to the defaults at once. A request
+without one of the groups leaves severities and accepted violations alone unless it names some. The fork clears them there too, and
+Backplane's fab profiles send the limits only.
 
 A violation accepted in Kelvin because of a pin conflict is saved both as a warning and as an error: Kelvin's own key does not tell
 them apart. One on a field's text is saved without the id the fork gives that field anew at each start.
@@ -168,8 +173,16 @@ Not copied from bp.17.3:
 - It answers the path of a name such as `a*b` as `a*b.kicad_mod`, but writes `a_b.kicad_mod`. Kelvin answers the path it wrote.
 - After `AddLibraryTableEntry` it reports the project's other libraries as not loaded and not writable until they are used.
 
+- A footprint of which only the layer changes gets the other layer, while its pads and texts stay on the old side. Kelvin flips it from
+  left to right about its position, as the properties panel does. A footprint sent back whole with only another layer counts as that.
+- An update that names a few fields of a footprint deletes its variants and units. In Kelvin only a whole footprint without them does.
+- `SetCustomDesignRules` ignores a new order of the rules, although the last matching rule counts.
+- `SetNetClassAssignments` keeps only the last of several classes for one pattern, and cannot take off a bus such as `D[0..3]`.
+
 Nor these, of its schematic API:
 
+- A symbol sent back unchanged loses the pins of its other body style and those of other units that share a number with one of its own. A
+  pin that shows an alternate function gets the type and shape of it for good.
 - A sheet created with the name of a file that exists gets an empty screen, and saving empties the file. Kelvin shows the file.
 - An update that changes the file name of a sheet keeps the old contents under the new name. Kelvin refuses it.
 - A symbol sent back unchanged gets a second, equal copy of its definition in the file (`GND_10_1`), and one whose definition has
@@ -224,8 +237,14 @@ is an `ET_PLAN_CHANGED` event.
 Different from the fork: outside the plan view its single-letter keys are not offered for rebinding, as the board uses the same
 letters.
 
-Different on purpose: a plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan`
-and then saves over the file.
+Different on purpose:
+
+- A plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan` and then saves over the file.
+- An agent can set an item to `routing` only when the person has approved it, and nothing on a rejected layer or in a rejected group is
+  routed. A change by an agent to a corridor that is being routed needs a new approval. bp.17.3 takes `routing` from anyone.
+- A note of the person is not replaced by a proposal, and an agent cannot name the person as the author. bp.17.3 looks at the author of the
+  new note.
+- A plane that is poured again replaces its zone. bp.17.3 puts a second one on top.
 
 ## Placement
 

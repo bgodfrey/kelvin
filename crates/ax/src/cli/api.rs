@@ -87,7 +87,8 @@ pub fn run(args: &[String]) -> i32 {
             return ERR_INVALID_INPUT_FILE;
         }
     };
-    let opened = if for_backplane { Ok(Engine::empty()) } else { Engine::open(&file) };
+    let waits_for_open_document = for_backplane && !keep_nets;
+    let opened = if waits_for_open_document { Ok(Engine::empty()) } else { Engine::open(&file) };
     let mut engine = match opened {
         Ok(engine) => engine,
         Err(error) => {

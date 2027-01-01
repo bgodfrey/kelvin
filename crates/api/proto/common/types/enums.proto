@@ -86,11 +86,11 @@ enum KiCadObjectType
   KOT_WSG_PAGE = 50;
 
   KOT_SCH_GROUP = 51;
+  KOT_SCH_RULE_AREA = 55;
   KOT_PCB_BARCODE = 52;
 
   reserved 53;
   reserved 54;
-  reserved 55;
 
   KOT_PCB_POINT = 56;
 }
