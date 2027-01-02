@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::timing::links::{RESISTIVE, across, declared};
 
 use super::super::pcb_route_spec::Spec;
 
-const SERIES: [&str; 5] = ["R", "RN", "RA", "RP", "FB"];
 const MOST_PADS: usize = 10;
 const STUB_PADS: usize = 2;
 
@@ -19,27 +19,10 @@ pub(super) struct Chains {
     links: Vec<Link>,
 }
 
-fn declared(board: &Board) -> BTreeMap<i32, &str> {
-    let Some(origin) = &board.kicad11 else { return BTreeMap::new() };
-    origin.net_chains.iter().filter_map(|(net, chain)| Some((board.find_net_by_name(net)?, chain.as_str()))).collect()
-}
-
 fn span(footprint: &Footprint, nets: [i32; 2]) -> i64 {
     let [from, to] = nets.map(|net| footprint.pads.iter().filter(move |pad| pad.net == net));
     let spans = from.flat_map(|from| to.clone().map(|to| i64::from((from.pos - to.pos).euclidean_norm())));
     spans.max().unwrap_or(0)
-}
-
-fn across(footprint: &Footprint) -> Vec<[i32; 2]> {
-    let kind = footprint.reference().trim_end_matches(|letter: char| letter.is_ascii_digit());
-    let mut pads: Vec<(u32, i32)> = footprint.pads.iter().filter_map(|pad| Some((pad.number.parse().ok()?, pad.net))).collect();
-    pads.sort_unstable();
-    pads.dedup();
-    let numbered = pads.iter().enumerate().all(|(index, &(number, _))| number as usize == index + 1);
-    if !SERIES.contains(&kind) || !numbered || !pads.len().is_multiple_of(2) {
-        return Vec::new();
-    }
-    (0..pads.len() / 2).map(|index| [pads[index].1, pads[pads.len() - 1 - index].1]).collect()
 }
 
 impl Chains {
@@ -52,7 +35,7 @@ impl Chains {
         let mut links = Vec::new();
         for (part, footprint) in board.footprints.iter().enumerate() {
             let terminated = |a: i32, b: i32| spec.net(a).is_some_and(|net| net.partner == Some(b));
-            let guessed = across(footprint).into_iter().filter(|&[a, b]| a != b && !terminated(a, b) && signal(a) && signal(b) && pads[&a].min(pads[&b]) == STUB_PADS);
+            let guessed = across(footprint, &RESISTIVE).into_iter().map(|ends| ends.map(|(_, net)| net)).filter(|&[a, b]| a != b && !terminated(a, b) && signal(a) && signal(b) && pads[&a].min(pads[&b]) == STUB_PADS);
             let members: BTreeSet<i32> = footprint.pads.iter().map(|pad| pad.net).filter(|net| declared.contains_key(net)).collect();
             let told = members.iter().flat_map(|&a| members.range(a + 1..).map(move |&b| [a, b])).filter(|[a, b]| declared[a] == declared[b]);
             links.extend(guessed.chain(told).map(|nets| Link { nets, part, span: span(footprint, nets) }));

@@ -33,6 +33,79 @@ const DASH: &[(f32, f32)] = &[(0.0, 0.0), (0.006, 1.0), (0.028, 1.0), (0.045, 0.
 pub struct Own {
     pub at: BTreeMap<String, Pointer>,
     pub hover: Option<String>,
+    pending: Option<Archive>,
+}
+
+struct Archive {
+    chat: String,
+    results: BTreeMap<String, u64>,
+    title: String,
+}
+
+fn eligible(member: &Member) -> bool {
+    member.parent.is_some() && member.phase.ended() && member.result != 0
+}
+
+pub(super) fn archived(s: &State, chat: &Chat, member: &Member) -> bool {
+    eligible(member) && s.bots.store.layout.archived_helpers.get(&chat.id).and_then(|results| results.get(&member.seat.name)) == Some(&member.result)
+}
+
+fn ask_archive(s: &mut State, target: Option<&str>) {
+    let Some(chat) = s.bots.chat() else { return };
+    let results: BTreeMap<_, _> = chat.crew.members()
+        .filter(|member| target.is_none_or(|seat| seat == member.seat.name) && eligible(member) && !archived(s, chat, member))
+        .map(|member| (member.seat.name.clone(), member.result))
+        .collect();
+    if results.is_empty() { return; }
+    let title = if results.len() == 1 {
+        let Some(member) = results.keys().next().and_then(|seat| chat.crew.member(seat)) else { return };
+        format!("Archive the chat with {}?", name(&chat.crew, s, member))
+    } else {
+        format!("Archive {} finished chats?", results.len())
+    };
+    s.bots.map.pending = Some(Archive { chat: chat.id.clone(), title, results });
+}
+
+fn show_archive(s: &mut State, tx: &mut rune::Tx, target: Option<&str>) {
+    ask_archive(s, target);
+    if s.bots.map.pending.is_some() {
+        tx.scroll_to_y("crew-scroll", 0.0);
+        tx.focus("crew-cancel-archive", true);
+    }
+}
+
+fn confirm_archive(s: &mut State) {
+    let Some(mut request) = s.bots.map.pending.take() else { return };
+    let Some(chat) = s.bots.chat().filter(|chat| chat.id == request.chat) else { return };
+    request.results.retain(|seat, result| chat.crew.member(seat).is_some_and(|member| eligible(member) && member.result == *result));
+    if request.results.is_empty() { return; }
+    let switch = s.bots.member().is_some_and(|member| request.results.contains_key(&member.seat.name));
+    let lead = chat.crew.lead().map(|member| member.seat.name.clone());
+    s.bots.store.layout.archived_helpers.entry(request.chat).or_default().extend(request.results);
+    if switch && let Some(lead) = lead { act::open_member(s, &lead); }
+}
+
+fn archive_controls(s: &State, chat: &Chat, width: f32) -> Option<El> {
+    let kit = &s.theme.kit;
+    if let Some(request) = s.bots.map.pending.as_ref().filter(|request| request.chat == chat.id) {
+        return Some(col().w(width).gap(step::S2)
+            .child(text(request.title.clone()).font(ty::BODY_MEDIUM).color(s.theme.c.ink).wrap().w(width))
+            .child(text("The crew keeps its history. You can restore archived chats here.").font(ty::LABEL).color(s.theme.c.ink_muted).wrap().w(width))
+            .child(row().gap(step::S2)
+                .child(chrome::button(kit, "crew-confirm-archive", "Archive", Weight::Primary).on_press(confirm_archive))
+                .child(chrome::button(kit, "crew-cancel-archive", "Cancel", Weight::Secondary).on_press(|s: &mut State| s.bots.map.pending = None))));
+    }
+    let (mut finished, mut hidden) = (0, 0);
+    for member in chat.crew.members().filter(|member| eligible(member)) {
+        if archived(s, chat, member) { hidden += 1; } else { finished += 1; }
+    }
+    if finished + hidden == 0 { return None; }
+    let id = chat.id.clone();
+    Some(row().gap(step::S2)
+        .children((finished > 0).then(|| chrome::button(kit, "crew-archive-finished", "Archive finished", Weight::Secondary)
+            .help("Archive all finished helper chats").on_press_tx(|s: &mut State, tx| show_archive(s, tx, None))))
+        .children((hidden > 0).then(|| chrome::button(kit, "crew-restore", &format!("Restore ({hidden})"), Weight::Secondary)
+            .help("Restore all archived chats in this crew").on_press(move |s: &mut State| { s.bots.store.layout.archived_helpers.remove(&id); }))))
 }
 
 struct Line<'a> {
@@ -64,7 +137,7 @@ impl Line<'_> {
     }
 
     fn end(&self) -> f32 {
-        if self.narrow { space::ICON_BUTTON } else { END }
+        if self.narrow && !(eligible(self.member) && matches!(self.member.phase, Phase::Stopped | Phase::Failed(_))) { space::ICON_BUTTON } else { END }
     }
 }
 
@@ -77,14 +150,19 @@ pub(super) fn name(crew: &Crew, s: &State, member: &Member) -> String {
     }
 }
 
-fn lines<'a>(crew: &'a Crew, width: f32) -> Vec<Line<'a>> {
+fn lines<'a>(s: &State, chat: &'a Chat, width: f32) -> Vec<Line<'a>> {
+    let crew = &chat.crew;
     let mut order: Vec<(&Member, Option<usize>)> = Vec::new();
     let mut stack: Vec<(&Member, Option<usize>)> = crew.lead().map(|lead| (lead, None)).into_iter().collect();
     while let Some((member, parent)) = stack.pop() {
-        let index = order.len();
-        order.push((member, parent));
+        let next = if archived(s, chat, member) {
+            parent
+        } else {
+            order.push((member, parent));
+            Some(order.len() - 1)
+        };
         let children: Vec<&Member> = crew.children(&member.seat.name).collect();
-        stack.extend(children.into_iter().rev().map(|child| (child, Some(index))));
+        stack.extend(children.into_iter().rev().map(|child| (child, next)));
     }
     let asked: Vec<&Message> = crew.open_questions().filter(|message| matches!((&message.from, &message.to), (Party::Bot(_), Party::Bot(_)))).collect();
     let wired = !asked.is_empty();
@@ -190,11 +268,18 @@ fn end(s: &State, line: &Line, who: &str) -> El {
         return held.child(chrome::icon_button(c, format!("crew-stop-{target}"), &icons::STOP, space::ICON_BUTTON, false)
             .role("button").label(format!("Stop {who}")).help("Stop").on_press(move |s: &mut State| act::stop(s, &target)));
     }
+    let held = if eligible(member) {
+        let name = target.clone();
+        held.child(chrome::icon_button(c, format!("crew-archive-{name}"), &icons::PANEL_HIDE, space::ICON_BUTTON, false)
+            .role("button").label(format!("Archive {who}")).help("Archive chat").on_press_tx(move |s: &mut State, tx| show_archive(s, tx, Some(&name))))
+    } else {
+        held
+    };
     if matches!(member.phase, Phase::Stopped | Phase::Failed(_)) {
         return held.child(chrome::icon_button(c, format!("crew-go-{target}"), &glyphs::TRIANGLE_RIGHT, space::ICON_BUTTON, false)
             .role("button").label(format!("Continue {who}")).help("Continue").on_press(move |s: &mut State| act::again(s, &target)));
     }
-    held.children(aged)
+    if eligible(member) { held } else { held.children(aged) }
 }
 
 fn member_row(s: &State, crew: &Crew, line: &Line, width: f32, shown: bool) -> El {
@@ -231,9 +316,13 @@ fn member_row(s: &State, crew: &Crew, line: &Line, width: f32, shown: bool) -> E
                 s.bots.map.hover = None;
             }
         })
-        .on_key(move |s: &mut State, ev, _| match &ev.key {
+        .on_key(move |s: &mut State, ev, tx| match &ev.key {
             rune::Key::Backspace | rune::Key::Delete => {
-                act::stop(s, &keyed);
+                if s.bots.chat().and_then(|chat| chat.crew.member(&keyed)).is_some_and(|member| member.phase.ended()) {
+                    show_archive(s, tx, Some(&keyed));
+                } else {
+                    act::stop(s, &keyed);
+                }
                 true
             }
             rune::Key::Text(typed) if typed == "c" && s.bots.chat().and_then(|chat| chat.crew.member(&keyed)).is_some_and(|member| matches!(member.phase, Phase::Stopped | Phase::Failed(_))) => {
@@ -335,7 +424,7 @@ pub(super) fn glints(live: &[Vec<[f32; 2]>], key: &str) -> Vec<El> {
 fn drawing(s: &State, chat: &Chat, width: f32) -> El {
     let c = &s.theme.c;
     let crew = &chat.crew;
-    let rows = lines(crew, width);
+    let rows = lines(s, chat, width);
     let height = rows.last().map_or(0.0, |line| line.top + line.height);
     let wired = crew.open_questions().any(|message| matches!((&message.from, &message.to), (Party::Bot(_), Party::Bot(_))));
     let row_width = width - if wired { WIRE_ROOM } else { 0.0 };
@@ -378,7 +467,7 @@ fn drawing(s: &State, chat: &Chat, width: f32) -> El {
 
 fn summary(s: &State, chat: &Chat) -> El {
     let c = &s.theme.c;
-    let members: Vec<&Member> = chat.crew.members().collect();
+    let members: Vec<&Member> = chat.crew.members().filter(|member| !archived(s, chat, member)).collect();
     let count = |is: fn(&Phase) -> bool| members.iter().filter(|member| is(&member.phase)).count();
     let mut words = vec![if members.len() == 1 { "1 bot".to_owned() } else { format!("{} bots", members.len()) }];
     let counted = [
@@ -403,12 +492,12 @@ fn decision(s: &State, chat: &Chat) -> Option<El> {
     })?;
     let member = chat.crew.member(name_of)?;
     let who = name(&chat.crew, s, member);
-    let lead = chat.crew.lead()?.seat.name.clone();
+    let open = name_of.to_owned();
     let words = format!("{who} needs a decision");
     Some(row().key("crew-decision").h(space::CONTROL).px(step::S2).gap(step::S3).items_center()
         .radius(radius::CONTROL).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true)
         .focus_ring(stroke::RING, -stroke::RING, c.focus_ring).role("button").label(words.clone())
-        .on_press(move |s: &mut State| act::open_member(s, &lead))
+        .on_press(move |s: &mut State| act::open_member(s, &open))
         .child(faces::face(s, &member.seat.bot, FACE))
         .child(Cut::Tail.text(words).font(ty::BODY_MEDIUM).color(c.warning).max_lines(1).min_w(0.0)))
 }
@@ -436,6 +525,10 @@ fn notes(s: &State, chat: &Chat, width: f32) -> Option<El> {
     Some(col().w(width).pt(28.0 - step::S4).child(text("Agreed").font(ty::BODY_MEDIUM).color(c.ink).pb(step::S1)).children(entries))
 }
 
+pub(super) fn cancel_archive(s: &mut State) -> bool {
+    s.bots.map.pending.take().is_some()
+}
+
 pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     let column = col().key("crew-map").w(width).h(height);
     let Some(chat) = s.bots.chat() else { return column };
@@ -444,6 +537,7 @@ pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     column.child(chrome::scrolled(col().key("crew-scroll").w(width).h(height).min_h(0.0))
         .child(col().padding(pad).gap(step::S4)
             .child(summary(s, chat))
+            .children(archive_controls(s, chat, inner))
             .children(decision(s, chat))
             .child(drawing(s, chat, inner))
             .children(notes(s, chat, inner))))

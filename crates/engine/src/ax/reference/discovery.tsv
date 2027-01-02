@@ -84,6 +84,9 @@ pin.connect	put a schematic pin on a named net or free it|rewire a part by pin n
 pin.swap_labels	exchange which signals two pins connect to
 symbol.swap_unit_labels	exchange signals between opamp channels or gate units
 pin.helper	add short stubs or labels to many pins at once
+pin.swap_pairs	swap two differential pairs on a chip|uncross high-speed lanes at an FPGA or connector
+pin.swap_gates	swap two gates or units of a logic chip or op-amp to ease routing
+pin.swap_choices	which pin, pair or gate swaps are legal and save the most routing
 pin.swap_functions	swap two chip pin assignments on the schematic and board and list firmware changes
 pin.swap_pins	reorder where the pins sit on a placed symbol
 project.rescue_symbols	recover symbols that changed or vanished from their library into a rescue library
@@ -312,6 +315,8 @@ board_formatting.set	dash pattern ratios on the PCB
 plot_settings.set	gerber output options and plot directory
 component_classes.set	group components into classes by condition
 custom_rules.set	advanced conditional constraints text from board setup
+board.rigid_flex	check bend clearances and folded board collisions|show the layer stack in each rigid and flexible region
+board_layers.set_rigid_flex	set the layer stack for each flexible region|regenerate keepouts and labels for the bend lines
 board_layers.set	rename inner layers as signal or power plane
 board_layers.set_track_direction	Manhattan routing: horizontal tracks on one layer, vertical on the other
 board_layers.set_route_costs	autorouter weights: fewer vias, or straighter tracks along the layer direction
@@ -358,7 +363,11 @@ board.import_specctra_session	bring back a .ses file from freerouting
 board.swap_pad_nets	exchange signals on two pads to ease routing
 board.swap_gate_nets	exchange logic gate connections in one chip on the layout
 board.regenerate_generators	recompute length matching serpentines
+board.save_timing_group	keep the drivers, receivers, series parts and skew limit of a bus
+board.remove_timing_group	forget a saved timing group
+board.retune_receiver	fix the branch that arrives too early or too late without moving the others
 board.move_tuning_pattern	slide a serpentine along its trace
+board.edit_tuning_pattern	change serpentine target length or delay|retune existing length matching meanders
 board.place_tuning_pattern	length match by adding meanders|delay or skew tuning wiggles|length matching of a pair
 board.update_from_schematic	sync the PCB with netlist changes|forward annotate new components onto the board
 board.import_netlist	apply a netlist file from another schematic tool
@@ -591,6 +600,7 @@ board.search	table of parts zones nets or drill sizes matching a query
 board.nets	signals with number of unconnected pads each
 board.net_items	every pad track and via on one signal
 board.ratsnest	airwires still to be routed|missing connections
+board.timing	arrival time and skew at each receiver in picoseconds|driver to receiver delay through resistors and coupling capacitors|memory bus timing budget
 board.crosstalk	noise a clock trace puts on an analog input|parasitic extraction of two parallel traces|mutual capacitance and inductance between tracks as a SPICE model
 board.select_unconnected	parts at the other end of airwires
 board.migrate_3d_models_missing	which package shapes cannot be found
@@ -719,7 +729,18 @@ board.origin	where is the grid zero point now|read the drill and place file refe
 item.bounding_box	how big is this footprint|width and height of the rectangle around selected parts
 pad.polygon	corner points of a copper pad|exact shape of a soldering land
 text.extents	how wide will this label be before I place it|room a string needs on the silkscreen
+board.apply_rule_preset	apply hand solder rules|set USB differential pair constraints|apply a high voltage spacing preset
+board.set_net_rule	set the width or clearance of one net|change the rule that applies to a net, in its class or the rules file
+board.rule_preset	check distance to the first trace bend|check pad entry and spacing across layers|preview high voltage USB or hand solder rules
+board.net_rules	which rule sets the width of this net|show the clearance, length and impedance rules that apply to a net
 board.set_signal_type	these nets are USB, make the traces the right width|set the trace width for HDMI, Ethernet or a 50 ohm antenna
 board.signal_widths	how wide must a USB pair be on this board|trace width and gap for 90 ohm on my stackup
 board.signal_marks	where is a fast trace the wrong width or over a gap in the ground plane
 board.check_signals	find gaps in the ground under fast traces|spot long via stubs and coupled lines on a clock or data bus
+component.place	place an approved part from the reusable component library|put the approved regulator on the schematic
+component.update	update placed parts after the component library changes|bring these resistors up to the library
+component.search	search reusable approved company parts|find the 3.3 volt regulator we buy
+component.get	show one reusable component with references and suppliers|what part number is this regulator
+component.libraries	list reusable component libraries|what part libraries do I have
+component.differences	compare the schematic with reusable component libraries|what changed since these parts were placed
+component.bom	count reusable and ordinary parts for purchasing|make a bill of materials with manufacturer numbers

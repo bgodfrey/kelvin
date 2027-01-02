@@ -1,29 +1,34 @@
 // Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_spice.cpp.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::io::Write;
-use std::path::PathBuf;
 
 use crate::io_error::IoError;
 use crate::font::markup;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design;
+use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::field::FieldId;
 use crate::sch::label::{LabelKind, LabelShape};
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
+use crate::sim::common_models::{self, Part, PartPin, Supply};
 use crate::sim::generator::{SpiceGenerator, SpiceItem};
 use crate::sim::ibis::ibis_device;
+use crate::sim::infer::{infer_sim_model, is_plain_amount};
 use crate::sim::lib_mgr::{SimLibMgr, SymbolModelInput, sim_environment};
 use crate::sim::migrate::tokenize;
-use crate::sim::model::{Kind, SIM_NODES_FORMAT_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value};
+use crate::sim::model::{
+    Kind, SIM_DEVICE_FIELD, SIM_LIBRARY_FIELD, SIM_NAME_FIELD, SIM_NODES_FORMAT_FIELD, SIM_PARAMS_FIELD, SIM_PINS_FIELD, SIM_VALUE_FIELD, SimField, SimModel,
+    get_field_value, set_field_value,
+};
 use crate::sim::raw_spice::LIB_PARAM;
+use crate::sim::value::Notation;
 use crate::sim::xspice_parser::{Rule as XspiceRule, parse_node_sequence};
 use crate::sim::{Reporter, Severity, files};
 
 use super::Netlist;
-use super::base::SymbolRef;
+use super::base::{PinInfo, SymbolRef};
 use super::spice_run::{RunCircuit, net_node_name};
 
 pub const OPTION_ADJUST_INCLUDE_PATHS: u32 = 0x0010;
@@ -59,8 +64,28 @@ struct PortInfo {
     shape: LabelShape,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuppliedAs {
+    Model,
+    KicadDefault,
+    Open,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Supplied {
+    pub reference: String,
+    pub part: String,
+    pub about: String,
+    pub supplied_as: SuppliedAs,
+    pub unpowered: bool,
+}
+
 pub struct SpiceExporter<'n, 'a> {
     pub(super) n: &'n Netlist<'a>,
+    common_models: bool,
+    supplied: Vec<Supplied>,
+    unmodelled: Vec<Part>,
+    net_sources: BTreeMap<String, String>,
     lib_mgr: SimLibMgr,
     items: Vec<(SpiceItem, SimModel)>,
     directives: Vec<String>,
@@ -72,33 +97,6 @@ pub struct SpiceExporter<'n, 'a> {
     sheet_root: Option<usize>,
     pub(super) run: RunCircuit,
     pub reporter: Reporter,
-}
-
-fn user_cache_path() -> PathBuf {
-    let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let base = match std::env::var_os("KICAD_CACHE_HOME").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
-        None if cfg!(target_os = "macos") => home().join("Library/Caches"),
-        None => std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home().join(".cache"), PathBuf::from),
-    };
-    base.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0")
-}
-
-fn prepare_ibis_cache() -> Option<PathBuf> {
-    let cache_dir = user_cache_path().join("ibis");
-    if files::served() {
-        return Some(cache_dir);
-    }
-    if !cache_dir.is_dir() {
-        std::fs::create_dir_all(&cache_dir).ok()?;
-    }
-    for entry in std::fs::read_dir(&cache_dir).ok()?.flatten() {
-        if entry.path().extension().is_some_and(|extension| extension.eq_ignore_ascii_case("cache")) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    Some(cache_dir)
 }
 
 pub fn convert_to_spice_markup(net_name: &str) -> String {
@@ -150,6 +148,25 @@ pub fn symbol_model_input<'s>(d: &Design, screen: usize, symbol: &'s Symbol, she
     SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers }
 }
 
+fn part_of(reference: &str, symbol: &Symbol, lib: &LibSymbol, value: &str, device: &str, pins: &[PinInfo]) -> Part {
+    let net_of = |number: &str| pins.iter().find(|pin| pin.num == number).map(|pin| pin.net_name.clone());
+    let lib_pins = lib.items.iter().filter_map(|item| match item {
+        LibItem::Pin(pin) if pin.body_style == 0 || pin.body_style == symbol.body_style => Some(pin),
+        _ => None,
+    });
+    let pins = lib_pins
+        .flat_map(|pin| expand_stacked_pin_notation(&pin.number).0.into_iter().map(|number| PartPin { unit: pin.unit, net: net_of(&number), number, name: pin.name.clone() }))
+        .collect();
+    Part {
+        reference: reference.to_owned(),
+        symbol: symbol.lib_id.item_name.clone(),
+        value: value.to_owned(),
+        device: device.to_owned(),
+        hints: format!("{} {}", lib.name, lib.keywords).to_uppercase(),
+        pins,
+    }
+}
+
 pub fn model_pin_numbers(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> (Vec<String>, Vec<String>) {
     let lib_pin_unit = |pin: &crate::sch::symbol::SymbolPin| match pin.lib_pin.and_then(|i| lib.items.get(i)) {
         Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
@@ -183,6 +200,10 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         let environment = sim_environment(&text_variables, project_dir.as_deref());
         SpiceExporter {
             n,
+            common_models: false,
+            supplied: Vec::new(),
+            unmodelled: Vec::new(),
+            net_sources: BTreeMap::new(),
             lib_mgr: SimLibMgr::new(project_dir, environment).with_embedded_files(&loaded.schematic.embedded_files),
             items: Vec::new(),
             directives: Vec::new(),
@@ -195,6 +216,33 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             run: RunCircuit::default(),
             reporter: Reporter::default(),
         }
+    }
+
+    pub fn for_run(n: &'n Netlist<'a>) -> SpiceExporter<'n, 'a> {
+        let mut exporter = SpiceExporter::new(n, false);
+        exporter.common_models = true;
+        exporter.lib_mgr.add_embedded_file(common_models::LIBRARY_FILE, common_models::LIBRARY.as_bytes().to_vec());
+        exporter
+    }
+
+    pub fn netlist(&self) -> &'n Netlist<'a> {
+        self.n
+    }
+
+    pub(crate) fn library_location(&self, path: &str) -> String {
+        self.lib_mgr.project_absolute_path(&self.lib_mgr.expand(path).replace('\\', "/"))
+    }
+
+    pub fn supplied(&self) -> &[Supplied] {
+        &self.supplied
+    }
+
+    pub fn unmodelled(&self) -> &[Part] {
+        &self.unmodelled
+    }
+
+    pub fn schematic_net(&self, spice_net: &str) -> Option<&str> {
+        self.net_sources.get(&spice_net.to_lowercase()).map(String::as_str)
     }
 
     pub fn with_current_sheet(mut self, sheet: usize) -> SpiceExporter<'n, 'a> {
@@ -320,13 +368,13 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.nets.clear();
         self.items.clear();
         self.model_names.clear();
+        self.supplied.clear();
+        self.unmodelled.clear();
+        self.net_sources.clear();
         self.begin_run();
         let mut ref_names = HashSet::new();
         let mut nc_counter = 1;
         let mut references_found = HashSet::new();
-        if prepare_ibis_cache().is_none() {
-            return;
-        }
         for sheet in self.sheet_list() {
             for s in self.exported_symbols(sheet) {
                 let Some(lib) = self.n.find_next_symbol(&mut references_found, s, sheet) else { continue };
@@ -377,7 +425,10 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         let had_sim_fields = fields.iter().any(|field| field.name.starts_with("Sim.") && !field.text.is_empty());
         let current_sheet = 0;
         let (unit_pin_numbers, lib_pin_numbers) = model_pin_numbers(symbol, lib, d.unit_selection(symbol, current_sheet));
-        let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
+        let mut input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
+        if self.common_models && !self.supply_model(&mut input, &reference, symbol, lib, &pins) {
+            return Ok(());
+        }
         let resolve = |text: &str, depth: i32| d.symbol_text(screen, symbol, &unescape_string(text), current_sheet, depth);
         let lib_model = self.lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut self.reporter)?;
         item.base_model_name = lib_model.name;
@@ -394,19 +445,17 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                 }
             }
             Kind::Ibis(_) => {
-                let cache_dir = user_cache_path().join("ibis");
-                let cache = cache_dir.join(format!("{reference}.cache"));
-                let cache_file = (!files::served()).then(|| std::fs::File::create(&cache));
-                let cache_filepath = format!("{}{}", cache_dir.to_string_lossy(), std::path::MAIN_SEPARATOR);
-                let model_data = ibis_device(&model, &item, &self.lib_mgr, &cache_filepath, &mut self.reporter)?;
-                match cache_file {
-                    Some(Ok(mut cache_file)) => {
-                        let _ = cache_file.write_all(model_data.as_bytes());
-                    }
-                    Some(Err(_)) => {}
-                    None => files::keep(&cache, model_data.as_bytes())?,
+                let scratch = std::env::temp_dir().join(crate::kiid::Kiid::random().to_string());
+                if !files::served() {
+                    std::fs::create_dir(&scratch)?;
                 }
-                self.raw_includes.insert(cache.to_string_lossy().into_owned());
+                let folder = format!("{}{}", scratch.display(), std::path::MAIN_SEPARATOR);
+                let model_data = ibis_device(&model, &item, &self.lib_mgr, &folder, &mut self.reporter);
+                if !files::served() {
+                    std::fs::remove_dir_all(&scratch)?;
+                }
+                let file = crate::sim::lib_mgr::keep_library("ibis.cache", model_data?.as_bytes())?;
+                self.raw_includes.insert(file);
             }
             _ => {}
         }
@@ -415,6 +464,9 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
         for pin in &pins {
             let net_name = self.generate_item_pin_net_name(&pin.net_name, nc_counter);
+            if self.common_models {
+                self.net_sources.entry(net_name.to_lowercase()).or_insert_with(|| pin.net_name.clone());
+            }
             if !pin.net_name.is_empty() {
                 self.run.net_nodes.insert(unescape_string(&pin.net_name), net_name.clone());
             }
@@ -425,6 +477,42 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         read_node_pattern(&mut item)?;
         self.items.push((item, model));
         Ok(())
+    }
+
+    fn supply_model(&mut self, input: &mut SymbolModelInput, reference: &str, symbol: &Symbol, lib: &LibSymbol, pins: &[PinInfo]) -> bool {
+        let field = |name: &str| input.fields.iter().find(|field| field.name == name).map(|field| field.text.trim().to_owned()).unwrap_or_default();
+        if [SIM_LIBRARY_FIELD, SIM_NAME_FIELD, SIM_PARAMS_FIELD].iter().any(|name| !field(name).is_empty()) {
+            return true;
+        }
+        let device = field(SIM_DEVICE_FIELD);
+        if matches!(device.as_str(), "SPICE" | "SUBCKT" | "XSPICE" | "IBIS") {
+            return true;
+        }
+        let value = field(SIM_VALUE_FIELD);
+        let mut numbers = input.unit_pin_numbers.clone();
+        numbers.sort();
+        let understood = infer_sim_model(input.prefix, &numbers, &input.fields, None, 0, Notation::Si).is_some();
+        if understood && (is_plain_amount(&value) || !input.prefix.starts_with(['R', 'C', 'L'])) {
+            return true;
+        }
+        let part = part_of(reference, symbol, lib, &value, &device, pins);
+        let (fields, about, supplied_as, unpowered) = match common_models::supply(&part) {
+            Some(Supply::Model { fields, about, unpowered }) => (fields, about, SuppliedAs::Model, unpowered),
+            Some(Supply::KicadDefault { about }) => (Vec::new(), about, SuppliedAs::KicadDefault, false),
+            Some(Supply::Open { about }) => (Vec::new(), about, SuppliedAs::Open, false),
+            None if understood || !device.is_empty() => return true,
+            None => {
+                self.reporter.report(&format!("No simulation model definition found for symbol '{reference}'."), Severity::Error);
+                self.unmodelled.push(part);
+                return false;
+            }
+        };
+        let own_pins = !device.is_empty() && !field(SIM_PINS_FIELD).is_empty() && !fields.iter().any(|(name, _)| *name == SIM_LIBRARY_FIELD);
+        for (name, text) in fields.iter().filter(|(name, _)| !(own_pins && *name == SIM_PINS_FIELD)) {
+            set_field_value(&mut input.fields, name, text);
+        }
+        self.supplied.push(Supplied { reference: reference.to_owned(), part: part.value, about, supplied_as, unpowered });
+        supplied_as != SuppliedAs::Open
     }
 
     fn generate_name(&mut self, proposed: &str) -> String {

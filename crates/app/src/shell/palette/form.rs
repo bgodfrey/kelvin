@@ -1,12 +1,12 @@
 
-use kelvin_engine::core::{args::schema, ArgDef, Call, CommandDef, CommandError, Diff, find_command};
+use kelvin_engine::core::{args::schema, ArgDef, Call, CommandDef, CommandError, Diff, Stamp, find_command};
 use kelvin_engine::properties::CoordType;
 use kelvin_engine::settings::color4d::{COLOR_REFS, Color4d, NBCOLORS};
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use rune::{Color, Cursor, El, Key, TextEdit, col, edit_access, el, row, text, text_input};
 use serde_json::{Map, Value, json};
 
-use super::super::dialog_shell::{Primary, Spec, dialog_with};
+use super::super::dialog_shell::{Primary, Spec, dialog_with, docked};
 use super::form_footer::{footer, primary_of};
 use super::form_import::{self, ImportDraft};
 use super::form_alternates::{self, AlternatesDraft};
@@ -23,6 +23,7 @@ use kelvin_app::canvas::CANVAS_MARK;
 use crate::dialogs::{Dialog, Picker, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
+mod memory;
 mod fields;
 
 pub(super) const FIELD_H: f32 = 32.0;
@@ -42,6 +43,7 @@ pub struct Field {
     schema: Value,
     pub input: Input,
     pub error: Option<String>,
+    pub now: Option<String>,
     pub label: String,
     pub(crate) choice_labels: Vec<String>,
     pub(super) follows: Vec<(&'static str, Vec<String>)>,
@@ -121,6 +123,10 @@ pub struct Form {
     pub checker: Option<Box<Checker>>,
     pub own_steps: Vec<(usize, usize)>,
     pub applying: bool,
+    pub loaded: crate::dialogs::Values,
+    pub stamp: Option<Stamp>,
+    pub gone: bool,
+    pub focus_requested: bool,
     pub subject: String,
     pub effect: bool,
     pub help: Option<crate::syntax_help::Document>,
@@ -155,7 +161,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: friendly_label(def.name), choice_labels: Vec::new(), follows: Vec::new(), hint: None, unit_text: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, selected_pick: None, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None, named: Vec::new() };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, now: None, label: friendly_label(def.name), choice_labels: Vec::new(), follows: Vec::new(), hint: None, unit_text: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, selected_pick: None, movable: false, layer_commands: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None, named: Vec::new() };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -479,6 +485,10 @@ impl Form {
             checker: None,
             own_steps: Vec::new(),
             applying: false,
+            loaded: Default::default(),
+            stamp: None,
+            gone: false,
+            focus_requested: false,
             subject: String::new(),
             effect: true,
             help: None,
@@ -494,6 +504,10 @@ impl Form {
     }
 
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
+        Self::of_dialog_ids(s, dialog, None)
+    }
+
+    pub fn of_dialog_ids(s: &State, dialog: &'static Dialog, given_ids: Option<Vec<String>>) -> Option<Form> {
         let (name, title, description) = match find_command(dialog.command) {
             Some(command) => (command.name, command.title, command.description),
             None => match kelvin_engine::core::find_route_step(dialog.command) {
@@ -641,57 +655,9 @@ impl Form {
                 field
             })
             .collect();
-        let ids = s.shown_selection().iter().map(ToString::to_string).collect();
+        let ids = given_ids.unwrap_or_else(|| s.shown_selection().iter().map(ToString::to_string).collect());
         let (document, page) = sheet_of(s);
         Some(Form { dialog: Some(dialog), ids, document, page, ..Form::with_fields(name, title, description, fields, units) })
-    }
-
-    pub fn values(&self) -> Values {
-        let first = |f: &Field| f.def.default.and_then(|d| serde_json::from_str(d).ok());
-        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), f.value(self.units).or_else(|| first(f))?))).collect()
-    }
-
-    pub fn saved(&self) -> Values {
-        let saved = |f: &Field| match &f.input {
-            Input::Text(edit) if f.is_length() => length_nm(edit.text.trim(), self.units).map(Value::from),
-            Input::Text(_) if f.by_label => f.value(self.units).or_else(|| Some(Value::String(String::new()))),
-            Input::Text(edit) => Some(Value::String(edit.text.clone())),
-            Input::Toggle(on) => on.map(Value::Bool),
-            Input::Choice(index) => index.map(Value::from),
-            Input::Many(_) => f.value(self.units),
-        };
-        self.fields.iter().filter_map(|f| Some((f.def.name.to_owned(), saved(f)?))).collect()
-    }
-
-    pub fn restore(&mut self, saved: &Values) {
-        let units = self.units;
-        for f in &mut self.fields {
-            let (is_length, choices) = (f.is_length(), f.choices().len());
-            if let (Input::Many(ticked), Some(Value::Array(names))) = (&mut f.input, saved.get(f.def.name)) {
-                for (on, pick) in ticked.iter_mut().zip(&f.picks) {
-                    *on = names.iter().any(|name| name.as_str() == Some(pick.value.as_str()));
-                }
-                continue;
-            }
-            if !is_length && let Some(Value::String(text)) = saved.get(f.def.name) {
-                f.set_text(text);
-                continue;
-            }
-            match (&mut f.input, saved.get(f.def.name)) {
-                (Input::Text(edit), Some(Value::Number(n))) if is_length => {
-                    if let Some(nm) = n.as_i64() {
-                        *edit = TextEdit::new(field_length(nm, units));
-                    }
-                }
-                (Input::Toggle(on), Some(Value::Bool(saved))) => *on = Some(*saved),
-                (Input::Choice(index), Some(Value::Number(n))) => {
-                    if let Some(i) = n.as_u64().map(|i| i as usize).filter(|&i| i < choices) {
-                        *index = Some(i);
-                    }
-                }
-                _ => {}
-            }
-        }
     }
 
     pub fn fill_length(&mut self, name: &str, nm: i64) {
@@ -833,8 +799,14 @@ pub fn check(s: &mut State) {
     crate::dialogs::pcb::zone_manager::draw_preview(s);
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     let components = &s.doc.components;
+    if matches!(form.name, "pin.swap_functions" | "pin.swap_pairs" | "pin.swap_gates" | "board.save_timing_group" | "board.retune_receiver") { form.details = None; }
     if form.export.is_some() {
         form_export::check(form, engine);
+        return;
+    }
+    if form.gone {
+        let subject = form.subject.split(" \u{b7} ").next().filter(|part| !part.is_empty()).unwrap_or("The item");
+        form.outcome = Outcome::Failed(format!("{subject} is no longer on the {}. Undo brings it back.", if s.ui.view == View::Board { "board" } else { "sheet" }));
         return;
     }
     for field in &mut form.fields {
@@ -866,9 +838,7 @@ pub fn check(s: &mut State) {
     calls.extend(crate::dialogs::pcb::zone_manager::renames(form));
     form.outcome = match engine.preview_batch_output(&calls) {
         Ok((diff, output, writes_files)) => {
-            if form.name == "pin.swap_functions" {
-                form.summary = output.first().and_then(|value| value["firmware"].as_str()).map(str::to_owned);
-            }
+            if let Some(value) = output.first() { super::form_report::preview(form, value); }
             form.changed = output.first().and_then(|answer| answer["changed"].as_u64()).map(|n| n as usize);
             form.effect = writes_files || !diff.is_empty() || form.changed.is_some_and(|n| n > 0) || form.dialog.is_none();
             Outcome::Preview(diff)
@@ -902,6 +872,7 @@ pub fn apply(s: &mut State) {
         form_export::run(s);
         return;
     }
+    super::form_rebase::refresh(s);
     check(s);
     let Some(form) = s.palette.form.as_ref() else { return };
     if !matches!(form.outcome, Outcome::Preview(_)) || form.applying {
@@ -916,22 +887,28 @@ pub fn apply(s: &mut State) {
     let Some(form) = s.palette.form.as_ref() else { return };
     if call.command == "board.filter_selection" {
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         crate::dialogs::pcb::filter_selection::apply(s, call.args);
         return;
     }
     if matches!(call.command.as_str(), "label.add" | "text.add") && matches!(&s.tools.active, Some(crate::shell::tools::Active::SheetDraw(d)) if d.stages()) {
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         crate::shell::tools::stage_label(s, call);
         return;
     }
     if call.command == "lib_text.add" && matches!(&s.tools.active, Some(crate::shell::tools::Active::SymbolDraw(_))) {
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         s.symbol_placed(call);
         return;
     }
@@ -941,8 +918,10 @@ pub fn apply(s: &mut State) {
     }
     if call.command == "clipboard.paste" && form.dialog.is_some() {
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         s.paste_special_apply(&call.args);
         return;
     }
@@ -956,8 +935,10 @@ pub fn apply(s: &mut State) {
             form_import::remember_file(form);
         }
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         crate::shell::tools::begin_import(s, call.args);
         return;
     }
@@ -966,8 +947,10 @@ pub fn apply(s: &mut State) {
             form_import::remember_file(form);
         }
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         s.import_sheet_graphics(call);
         return;
     }
@@ -975,8 +958,10 @@ pub fn apply(s: &mut State) {
         let command = creating.command;
         let settings = if creating.flat { call.args.clone() } else { call.args["settings"].clone() };
         crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
+        super::change_form(s, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
         if command == "footprint.renumber_pads" {
             crate::shell::tools::pad_tool::settled(s, settings);
         } else if command == "board.place_tuning_pattern" {
@@ -1137,9 +1122,11 @@ pub fn close(s: &mut State) {
     crate::dialogs::pcb::zone_manager::cancelled(s);
     let creating = s.palette.form.as_ref().is_some_and(|f| f.creating.is_some());
     let from_list = std::mem::take(&mut s.palette.form_from_list);
-    if s.palette.form.take().is_some_and(|f| !from_list || f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
-        s.ui.palette_open = false;
-    }
+    super::change_form(s, |s| {
+        if s.palette.form.take().is_some_and(|f| !from_list || f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
+            s.ui.palette_open = false;
+        }
+    });
     if creating {
         crate::shell::tools::zone_settings::abandon(s);
     }
@@ -1294,7 +1281,8 @@ fn field_view(form: &Form, index: usize, t: &crate::theme::Theme) -> El {
         Some(error) => Some(text(error).font(ty::LABEL).color(c.error).wrap()),
         None => Some(field.note(form.units)).filter(|note| !note.is_empty()).map(|note| text(note).font(ty::LABEL).color(c.ink_muted).wrap()),
     };
-    col().key(format!("field-{}", field.def.name)).gap(crate::theme::step::S1H).w_full().child(head).child(control).children(note)
+    let now = field.now.as_ref().map(|note| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
+    col().key(format!("field-{}", field.def.name)).gap(crate::theme::step::S1H).w_full().child(head).child(control).children(note).children(now)
 }
 
 fn inline_input(form: &Form, name: &str, c: &Colors) -> El {
@@ -1396,11 +1384,13 @@ pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: 
     }
     let inline_error = inline.and_then(|(_, name)| form.fields.iter().find(|f| f.def.name == name)).and_then(|f| f.error.as_ref());
     let error = field.error.as_ref().or(inline_error).map(|error| row().pl(label_w + 16.0).child(text(error).font(ty::LABEL).color(c.error).wrap()));
+    let now = field.now.as_ref().map(|note| row().pl(label_w + 16.0).child(text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap()));
     col().key(format!("field-{}", field.def.name))
         .gap(4.0)
         .w_full()
         .child(parts::field_row(label, control, first_line.is_some()))
         .children(error)
+        .children(now)
 }
 
 fn page_preview(c: &Colors) -> El {
@@ -1409,7 +1399,7 @@ fn page_preview(c: &Colors) -> El {
 }
 
 fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, c: &Colors, window: [f32; 2]) -> El {
-    let label_w = dialog_label_w(dialog, form);
+    let label_w = dialog_label_w(dialog, form).min(if super::docked_form(s) { 126.0 } else { DIALOG_LABEL_W });
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().px(space::DIALOG_PAD).py(crate::theme::step::S2H).gap(8.0);
     fields = fields.children(form_table::grid(form, c, window));
@@ -1489,7 +1479,7 @@ pub fn view(s: &State, form: &Form, window: [f32; 2], top: Option<f32>) -> El {
     };
     let fields = if form.applying { fields.inert().opacity(crate::theme::motion::DISABLED_OPACITY) } else { fields };
     let empty = (form.fields.is_empty() && form.export.is_none() && form.dialog.is_none_or(|d| d.report.is_empty())).then(|| el().px(space::DIALOG_PAD).py(crate::theme::step::S2H).child(text("This command takes no arguments.").font(ty::BODY).color(c.ink_muted)));
-    let content = if form.dialog.is_some_and(|dialog| dialog.modeless) { col().autofocus() } else { col() }
+    let content = if form.dialog.is_some_and(|dialog| dialog.modeless || dialog.beside) { col().autofocus() } else { col() }
         .w_full()
         .children(about)
         .child(crate::shell::import::step_fields(s, fields))
@@ -1509,12 +1499,15 @@ pub fn view(s: &State, form: &Form, window: [f32; 2], top: Option<f32>) -> El {
         click_outside: true,
         close: Some(super::dismiss),
     };
-    let modal = form.dialog.is_none_or(|dialog| !dialog.modeless);
-    let at = form.dialog.filter(|dialog| dialog.command == "board_item.create_array").map(|_| {
-        let (width, _) = super::super::dialog_shell::fit(window, &spec.width, space::HEADER_H, space::DIALOG_FOOTER_H);
-        [(window[0] - width).max(0.0), super::super::frame::BAR_H]
-    });
-    dialog_with(s, window, spec, with_report(s, form, content), footer(s, form), modal, at).on_key(|s: &mut State, ev, tx| match ev.key {
+    let body = with_report(s, form, content);
+    let foot = footer(s, form);
+    let shell = if super::docked_form(s) {
+        docked(s, window, spec, body, foot)
+    } else {
+        let modal = form.dialog.is_none_or(|dialog| !dialog.modeless);
+        dialog_with(s, window, spec, body, foot, modal, None)
+    };
+    shell.on_key(|s: &mut State, ev, tx| match ev.key {
         Key::Enter => {
             tx.instant();
             enter(s);

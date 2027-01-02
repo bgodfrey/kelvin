@@ -29,6 +29,7 @@ pub static UPDATE_SYMBOL_FIELDS: Dialog = Dialog {
     args,
     apply: "Update fields",
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

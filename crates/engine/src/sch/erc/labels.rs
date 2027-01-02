@@ -141,6 +141,7 @@ impl Erc<'_, '_> {
     }
 
     pub(super) fn test_similar_labels(&mut self) {
+        let kicad11 = self.netlist.design.schematic.kicad11_rules_note().is_some();
         let graph = &self.netlist.graph;
         let design = self.netlist.design;
         let mut general: HashMap<String, Vec<Entry>> = HashMap::new();
@@ -152,11 +153,23 @@ impl Erc<'_, '_> {
                     let text = match item.ty {
                         ItemType::Label(LabelKind::Local | LabelKind::Hierarchical | LabelKind::Global) => shown_text(design, &item.text, sheet),
                         ItemType::Pin if item.pin.as_ref().is_some_and(|p| p.is_power()) => {
-                            design.symbol_value(item.screen, design.symbol(item.screen, item.index), sheet)
+                            let pin = graph.pin_data(id);
+                            if kicad11 && pin.is_global_power() && !pin.parent_global_power {
+                                pin.shown_name.clone()
+                            } else {
+                                design.symbol_value(item.screen, design.symbol(item.screen, item.index), sheet)
+                            }
                         }
                         _ => continue,
                     };
-                    general.entry(text.to_lowercase()).or_default().push(self.entry(id, text, sheet));
+                    let key = if kicad11 {
+                        let (prefix, value, units) = crate::jobs::bom_strings::split_string(text.trim());
+                        let prefix = if prefix == "+" { "" } else { &prefix };
+                        format!("{prefix}{value}{}", units.replace(['µ', 'μ'], "u")).to_lowercase()
+                    } else {
+                        text.to_lowercase()
+                    };
+                    general.entry(key).or_default().push(self.entry(id, text, sheet));
                 }
             }
         }
@@ -179,10 +192,20 @@ impl Erc<'_, '_> {
                         (true, false) | (false, true) => ErcCode::SimilarLabelAndPower,
                         (false, false) => ErcCode::SimilarLabels,
                     };
-                    let item = ErcItem::new(code)
+                    if kicad11 && !self.enabled(code) {
+                        continue;
+                    }
+                    let mut item = ErcItem::new(code)
                         .items(Some(graph.item_ref(a.item)), Some(graph.item_ref(b.item)))
                         .sheet_specific(a.sheet)
                         .sheets(a.sheet, Some(b.sheet));
+                    if kicad11 {
+                        item = item.message(match code {
+                            ErcCode::SimilarPower => "Power pins are similar",
+                            ErcCode::SimilarLabelAndPower => "Power pin and label are similar",
+                            _ => "Labels are similar",
+                        }.to_owned());
+                    }
                     markers.push((item, graph.table.items[a.item].start, design.sheets[a.sheet].screen));
                 }
             }

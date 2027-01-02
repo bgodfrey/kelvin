@@ -64,6 +64,7 @@ pub static TEARDROPS: Dialog = Dialog {
     check,
     apply: "Apply and Close",
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

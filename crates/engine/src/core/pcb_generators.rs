@@ -14,7 +14,7 @@ use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::pcb::generator::{TuningMode, TuningPattern, TuningStatus};
 use crate::pcb::track::BoardTrack;
 use crate::properties::units::message_text_from_value;
-use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit, PlaceOptions};
+use crate::router::pcb_tuning_pattern::{self, regenerate, PatternChange, PatternEdit, PlaceOptions, Regenerated};
 
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
@@ -36,7 +36,7 @@ pub(super) const REGENERATE: CommandDef = CommandDef {
                   unless the pattern overrides the rules. The tracks within the pattern's outline become its members. \
                   Without ids, every generator of the board is rebuilt in board order. The output gives each \
                   generator's tuning status and tuned length in nanometres. A pattern without valid base lines gets \
-                  them from the tracks at its ends first. A pattern that tunes in the time domain is refused.",
+                  them from the tracks at its ends first. A pattern that tunes in the time domain is rebuilt when its layer has a delay for its net class, and refused with the reason otherwise.",
     args: &[ArgDef::new("ids", ArgKind::Ids, "The generators to rebuild, in order (KiCad's selection order); without it, all of them.")],
     kicad_actions: &["pcbnew.Generator.showManager", "pcbnew.Generator.regenerateAll", "pcbnew.Generator.regenerateAllTuning", "pcbnew.Generator.regenerateSelected"],
     run: regenerate_generators,
@@ -49,7 +49,7 @@ pub(super) const MOVE: CommandDef = CommandDef {
     description: "Moves one tuning pattern by an offset, as KiCad's Move tool does with a lone pattern: the pattern's \
                   ends move, its tracks and base lines stay, and the router tunes the line again between the moved \
                   ends, so that the pattern slides along its line. A locked pattern makes KiCad move nothing, and \
-                  the command is refused; so is a pattern that tunes in the time domain. \
+                  the command is refused. A time-domain pattern is rebuilt when its layer has a delay for its net class, and refused with the reason otherwise. \
                   board_item.move_exact moves a pattern with its tracks. The output gives the pattern's tuning \
                   status and tuned length in nanometres.",
     args: &[
@@ -59,6 +59,30 @@ pub(super) const MOVE: CommandDef = CommandDef {
     ],
     kicad_actions: &["pcbnew.Generator.genStartEdit", "pcbnew.Generator.genUpdateEdit", "pcbnew.Generator.genFinishEdit"],
     run: move_tuning_pattern,
+};
+
+pub(super) const EDIT: CommandDef = CommandDef {
+    name: "board.edit_tuning_pattern",
+    effects: &[],
+    title: "Edit a tuning pattern",
+    description: "Edits the settings of one tuning pattern and tunes it again, as the OK of KiCad's Tuning Pattern                   Properties does. Omitted settings keep the pattern's values. A target argument is allowed when the                   pattern already overrides the custom rules or when this call sets override_custom_rules true. A                   locked pattern is refused. A time-domain pattern is rebuilt when its layer has a delay for its net                   class, and refused with the reason otherwise; then nothing on the board changes. The output gives                   the pattern's tuning status and tuned length in nanometres, with the tuned delay in picoseconds for                   a time-domain pattern.",
+    args: &[
+        ArgDef::new("id", ArgKind::Id, "The tuning pattern.").required(),
+        ArgDef::new("min_amplitude", ArgKind::Integer, "Least meander amplitude in nanometres, not above max_amplitude. Omit to keep the pattern's value."),
+        ArgDef::new("max_amplitude", ArgKind::Integer, "Greatest meander amplitude in nanometres. Omit to keep the pattern's value."),
+        ArgDef::new("spacing", ArgKind::Integer, "Spacing between meanders in nanometres. Omit to keep the pattern's value."),
+        ArgDef::new("corner_style", ArgKind::Text, "Corner style of a meander. Omit to keep the pattern's value.").values(&["chamfer", "round"]),
+        ArgDef::new("corner_radius_percentage", ArgKind::Integer, "Corner radius in percent, clamped to 0 to 100. Omit to keep the pattern's value."),
+        ArgDef::new("single_sided", ArgKind::Bool, "Put the meanders on one side only. Omit to keep the pattern's value."),
+        ArgDef::new("override_custom_rules", ArgKind::Bool, "True takes your target in place of the net's length rule. Omit to keep the pattern's value."),
+        ArgDef::new("target_length", ArgKind::Integer, "Target length in nanometres; needs override_custom_rules unless the pattern already overrides the rules. Omit to keep the pattern's value."),
+        ArgDef::new("time_domain", ArgKind::Bool, "Tune delay instead of length. Omit to keep the pattern's value."),
+        ArgDef::new("target_delay", ArgKind::Integer, "Target delay in picoseconds, 0 to 2147; needs override_custom_rules unless the pattern already overrides the rules. Omit to keep the pattern's value."),
+        ArgDef::new("target_skew", ArgKind::Integer, "Target skew in nanometres; needs override_custom_rules unless the pattern already overrides the rules. Omit to keep the pattern's value."),
+        ArgDef::new("target_skew_delay", ArgKind::Integer, "Target skew in picoseconds, 0 to 2147; needs override_custom_rules unless the pattern already overrides the rules. Omit to keep the pattern's value."),
+    ],
+    kicad_actions: &[],
+    run: edit_tuning_pattern,
 };
 
 pub(super) const PLACE: CommandDef = CommandDef {
@@ -71,8 +95,8 @@ pub(super) const PLACE: CommandDef = CommandDef {
                   side of the line that `to` lies on. The router tunes the line between the ends to the target of \
                   the net's length rule (the skew rule in diff_pair_skew mode), with the board's tuning pattern \
                   defaults for the mode; a pair mode tunes the track's net with its coupled net. The tracks within \
-                  the pattern's outline become its members. A track inside a tuning pattern is refused, and so is a \
-                  net whose rule is in the time domain. The output gives the new pattern's id, tuning status and \
+                  the pattern's outline become its members. A track inside a tuning pattern is refused. A time-domain pattern is rebuilt when \
+                  its layer has a delay for its net class, and refused with the reason otherwise. The output gives the new pattern's id, tuning status and \
                   tuned length in nanometres. Example: {\"track\":\"<track id>\",\"at\":[100000000,80000000],\"to\":[110000000,81000000]}.",
     args: &[
         ArgDef::new("track", ArgKind::Id, "The track or arc to tune.").required(),
@@ -127,16 +151,26 @@ fn run_edit(commit: &mut Commit, uuid: Kiid, edit: PatternEdit) -> Result<Json, 
     let regenerated = regenerate(board, project_file, rules.as_ref(), use_connected_track_width, generator, edit)
         .map_err(|reason| CommandError::Refused(format!("generator {uuid}: {reason}")))?;
 
-    let members = stage_changes(commit, regenerated.changes)?;
-    let pattern = regenerated.generator.pattern;
-    let entry = tuning_entry(uuid, &pattern);
-    commit.modify(DocId::Board, uuid, |slot| {
+    let entry = tuning_entry(uuid, &regenerated.generator.pattern, regenerated.delay);
+    stage_edited(commit, regenerated)?;
+    Ok(entry)
+}
+
+pub(super) fn stage_edited(commit: &mut Commit, edited: Regenerated) -> Result<(), CommandError> {
+    let members = stage_changes(commit, edited.changes)?;
+    let pattern = edited.generator.pattern;
+    commit.modify(DocId::Board, edited.generator.uuid, |slot| {
         if let Item::Board(BoardItem::Generator(generator)) = slot {
             generator.pattern = pattern;
             generator.members.extend(members);
         }
-    })?;
-    Ok(entry)
+    })
+}
+
+pub(super) fn stage_placed(commit: &mut Commit, placed: Regenerated) -> Result<(), CommandError> {
+    let mut generator = placed.generator;
+    generator.members = stage_changes(commit, placed.changes)?;
+    commit.add(DocId::Board, Item::Board(BoardItem::Generator(generator)))
 }
 
 fn stage_changes(commit: &mut Commit, changes: Vec<PatternChange>) -> Result<Vec<Kiid>, CommandError> {
@@ -156,13 +190,17 @@ fn stage_changes(commit: &mut Commit, changes: Vec<PatternChange>) -> Result<Vec
     Ok(members)
 }
 
-fn tuning_entry(uuid: Kiid, pattern: &TuningPattern) -> Json {
+fn tuning_entry(uuid: Kiid, pattern: &TuningPattern, delay: Option<i64>) -> Json {
     let status = match pattern.status {
         TuningStatus::TooLong => "too_long",
         TuningStatus::TooShort => "too_short",
         TuningStatus::Tuned => "tuned",
     };
-    json!({ "id": uuid, "status": status, "tuning_length": pattern.tuning_length })
+    let mut entry = json!({ "id": uuid, "status": status, "tuning_length": pattern.tuning_length });
+    if pattern.is_time_domain && let Some(delay) = delay {
+        entry["delay_ps"] = json!((delay as f64 / 1000.0).round() / 1000.0);
+    }
+    entry
 }
 
 fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -203,6 +241,24 @@ pub(super) fn move_point(commit: &mut Commit, id: Kiid, index: usize, to: V2) ->
     Ok(())
 }
 
+fn edit_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = args.id("id");
+    if !is_generator(commit, id) {
+        return Err(CommandError::argument("id", format!("{id} is not a generator of the board")));
+    }
+    refuse_locked(commit, &[id])?;
+    let pattern = &commit.design().pcb().generators.iter().find(|generator| generator.uuid == id).expect("the generator is on the board").pattern;
+    let options = tuning_options(args, pattern.override_custom_rules)?;
+    let least = options.min_amplitude.unwrap_or(pattern.min_amplitude);
+    let greatest = options.max_amplitude.unwrap_or(pattern.max_amplitude);
+    if least > greatest {
+        return Err(CommandError::bad_argument("min_amplitude", "The least amplitude is more than the greatest."));
+    }
+    let entry = run_edit(commit, id, PatternEdit::Edit(Box::new(options)))?;
+    commit.output(entry);
+    Ok(())
+}
+
 pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(), CommandError> {
     let (rules, use_connected_track_width) = router_settings(commit);
 
@@ -220,7 +276,7 @@ pub(super) fn remove_generators(commit: &mut Commit, ids: &[Kiid]) -> Result<(),
     Ok(())
 }
 
-fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
+fn tuning_options(args: &Args, already_overrides: bool) -> Result<PlaceOptions, CommandError> {
     let length = |name: &str| -> Result<Option<i32>, CommandError> {
         args.opt_int(name)
             .map(|value| i32::try_from(value).ok().filter(|&v| v >= 0).ok_or_else(|| CommandError::argument(name, format!("{value} is not a length"))))
@@ -234,8 +290,8 @@ fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
             .transpose()
     };
     let options = PlaceOptions {
-        spacing_steps: args.int("spacing_steps").clamp(-1000, 1000) as i32,
-        amplitude_steps: args.int("amplitude_steps").clamp(-1000, 1000) as i32,
+        spacing_steps: args.opt_int("spacing_steps").unwrap_or(0).clamp(-1000, 1000) as i32,
+        amplitude_steps: args.opt_int("amplitude_steps").unwrap_or(0).clamp(-1000, 1000) as i32,
         min_amplitude: length("min_amplitude")?,
         max_amplitude: length("max_amplitude")?,
         spacing: length("spacing")?,
@@ -255,7 +311,7 @@ fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
         ("target_skew", options.target_skew.is_some()),
         ("target_skew_delay", options.target_skew_delay.is_some()),
     ] {
-        if given && options.override_custom_rules != Some(true) {
+        if given && options.override_custom_rules != Some(true) && !already_overrides {
             return Err(CommandError::argument(name, format!("A {} needs override_custom_rules.", name.replace('_', " "))));
         }
     }
@@ -273,7 +329,7 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         "diff_pair_skew" => TuningMode::DiffPairSkew,
         _ => TuningMode::Single,
     };
-    let options = place_options(args)?;
+    let options = tuning_options(args, false)?;
     let (rules, use_connected_track_width) = router_settings(commit);
     let board = commit.design().pcb();
     let picked = board.tracks.iter().find_map(|track| match track {
@@ -301,11 +357,8 @@ fn place_tuning_pattern(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     )
         .map_err(|reason| CommandError::Refused(format!("the tuning pattern: {reason}")))?;
 
-    let mut generator = placed.generator;
-    generator.members = stage_changes(commit, placed.changes)?;
-    commit.output(tuning_entry(generator.uuid, &generator.pattern));
-    commit.add(DocId::Board, Item::Board(BoardItem::Generator(generator)))?;
-    Ok(())
+    commit.output(tuning_entry(placed.generator.uuid, &placed.generator.pattern, placed.delay));
+    stage_placed(commit, placed)
 }
 
 pub(super) const GENERATORS: QueryDef = QueryDef {

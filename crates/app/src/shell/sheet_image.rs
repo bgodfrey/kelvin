@@ -23,7 +23,7 @@ impl State {
         let page = self.sheets.as_ref().map(|sheets| sheets.page_size).filter(|page| page.x > 0 && page.y > 0)?;
         let size = image_size(page);
         let camera = Camera::fit(V2::ZERO, page, size, 0.0);
-        Some(kelvin_render::render_png(&self.canvases[SHEET].scene, &camera, size))
+        kelvin_render::try_render_png(&self.canvases[SHEET].scene, &camera, size).ok()
     }
 
     pub fn copy_sheet_image(&mut self, tx: &mut Tx) {

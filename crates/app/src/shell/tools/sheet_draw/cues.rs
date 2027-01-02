@@ -125,6 +125,9 @@ impl Draw {
             return "click to choose the next symbol".to_owned();
         }
         if let Some(placing) = &self.placing {
+            if let Some(choice) = &placing.component {
+                return format!("Place {} · {}", choice.id, choice.mpn);
+            }
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
             }

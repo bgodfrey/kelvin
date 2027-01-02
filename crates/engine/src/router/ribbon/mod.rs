@@ -453,7 +453,8 @@ impl RibbonPlacer {
             Err(RibbonBlocked::NoRoom) if aim == Aim::Cursor => Vec::new(),
             found => found?,
         };
-        self.rest_waits |= ctx.settings.mode() == PnsMode::Shove && !self.at_rest;
+        self.rest_waits |= ctx.settings.mode().can_shove() && !self.at_rest;
+        let hug_push = ctx.settings.mode() == PnsMode::HugThenShove && self.at_rest;
         if ctx.settings.mode() == PnsMode::Shove && self.at_rest {
             for plan in found.iter().take(SHOVES_TRIED).filter_map(|way| self.plan(way, aim)) {
                 if let Some(shown) = self.shoved(ctx, plan) {
@@ -465,12 +466,25 @@ impl RibbonPlacer {
             return Ok(shown);
         }
         let near = |gave_up: V2| f64::from(gave_up.x - to.x).hypot(f64::from(gave_up.y - to.y)) < TRY_AGAIN;
-        if aim == Aim::Cursor && self.gave_up.is_some_and(near) {
+        let gave_up_near = aim == Aim::Cursor && self.gave_up.is_some_and(near);
+        if gave_up_near && !hug_push {
             return Err(RibbonBlocked::NoRoom);
         }
-        let shown = self.woven(ctx, loom, to, aim, &found);
-        if aim == Aim::Cursor {
-            self.gave_up = (shown.is_err() && !self.is_spent()).then_some(to);
+        let shown = if gave_up_near {
+            Err(RibbonBlocked::NoRoom)
+        } else {
+            let shown = self.woven(ctx, loom, to, aim, &found);
+            if aim == Aim::Cursor {
+                self.gave_up = (shown.is_err() && !self.is_spent()).then_some(to);
+            }
+            shown
+        };
+        if shown.is_err() && hug_push {
+            for plan in found.iter().take(SHOVES_TRIED).filter_map(|way| self.plan(way, aim)) {
+                if let Some(shoved) = self.shoved(ctx, plan) {
+                    return Ok(shoved);
+                }
+            }
         }
         shown
     }

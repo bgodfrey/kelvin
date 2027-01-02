@@ -60,7 +60,12 @@ fn a_command_without_document_runs_on_the_only_schematic() {
     runs_without_document(
         &mut engine,
         "sheet.add",
-        json!({ "name": "Sub", "file": "sub.kicad_sch", "at": point, "size": [25_400_000, 12_700_000] }),
+        json!({ "name": "Sub", "file": "sub.kicad_sch", "at": point, "size": [25_400_000, 12_700_000], "page": "0" }),
+    );
+    runs_without_document(
+        &mut engine,
+        "sheet.add",
+        json!({ "name": "Beside", "file": "beside.kicad_sch", "at": [76_200_000, 25_400_000], "size": [25_400_000, 12_700_000] }),
     );
 
     let (_dir, mut engine) = one_schematic("item-add");

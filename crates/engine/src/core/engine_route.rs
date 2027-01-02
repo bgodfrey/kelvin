@@ -30,13 +30,13 @@ impl Engine {
         let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
         Ok(RouteStep {
             applied,
-            routing: status.routing,
+            routing: status.routing && self.route.tool.is_some(),
             corner_mode: route_steps::corner_mode_name(status.corner_mode),
             nets,
             layer: self.design.pcb().layer_name(status.active_layer),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],
-            placing_via: status.placing_via,
+            placing_via: status.placing_via && self.route.tool.is_some(),
             note,
         })
     }
@@ -282,17 +282,10 @@ impl Engine {
     }
 
     pub(super) fn commit_route(&mut self, changes: Vec<crate::router::pns_kicad_iface::BoardChange>) -> Result<Applied, CommandError> {
-        let mut kept = self.route.take_for_commit();
+        let kept = self.route.take_for_commit();
         self.clear_route_ratsnest();
-        if let Some(mut tool) = kept.take() {
-            if tool.routing_in_progress() {
-                self.route.retire(tool);
-            } else {
-                kept = Some(tool);
-            }
-        }
         let shape = route_steps::BoardShape::of(self.design.pcb());
-        let replay = kept.is_some().then(|| changes.clone());
+        let replay = kept.map(|tool| (tool, changes.clone()));
         if !self.design.knows_board_children()
             && let Some(children) = self.board_children.take(self.revision)
         {
@@ -301,20 +294,25 @@ impl Engine {
         let mut commit = Commit::new(&mut self.design, self.project.as_ref());
         if let Err(error) = pcb_route::apply(&mut commit, changes).and_then(|()| pcb_teardrops::push_hook(&mut commit)) {
             commit.revert();
-            if let Some(tool) = kept {
+            if let Some((tool, _)) = replay {
                 self.route.retire(tool);
             }
             return Err(error);
         }
         let Finished { pickers, outputs: output, .. } = commit.finish();
-        let keep = match (kept.as_mut(), replay.as_ref()) {
-            (Some(tool), Some(replay)) => !tool.dirty() && shape == route_steps::BoardShape::of(self.design.pcb()) && tool.committed(replay),
-            _ => false,
-        };
-        match kept {
-            Some(tool) if keep && !tool.dirty() => self.route.keep(tool, self.design.pcb()),
-            Some(tool) => self.route.retire(tool),
-            None => {}
+        if let Some((mut tool, changes)) = replay {
+            let routing = tool.routing_in_progress();
+            let reusable = !tool.dirty() && shape == route_steps::BoardShape::of(self.design.pcb());
+            if !(routing || reusable) || !tool.committed(&changes) {
+                self.route.retire(tool);
+            } else if routing {
+                if !reusable {
+                    tool.retire_when_idle();
+                }
+                self.route.go_on(tool, self.design.pcb());
+            } else {
+                self.route.keep(tool, self.design.pcb());
+            }
         }
         let label = "Routing".to_string();
         let diff = self.diff(&pickers);

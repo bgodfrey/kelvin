@@ -27,7 +27,7 @@ pub struct MultiRunTuner {
 }
 
 pub fn new_multi_run_tuner(netlist: &Netlist, reference: &str) -> Result<MultiRunTuner, IoError> {
-    let mut exporter = SpiceExporter::new(netlist, false);
+    let mut exporter = SpiceExporter::for_run(netlist);
     exporter.read_schematic_and_libraries();
     let (_, model) = exporter
         .items()

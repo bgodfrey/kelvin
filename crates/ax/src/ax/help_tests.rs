@@ -6,7 +6,7 @@ use super::tests::{copied, scratch};
 use super::{Syntax, Views, call};
 
 #[test]
-fn a_create_path_without_a_project_name_is_refused_before_any_file_is_written() {
+fn creation_refuses_missing_names_and_legacy_board_collisions_before_writing() {
     let dir = scratch("ax-create-unnamed");
     let root = dir.to_str().unwrap();
     let inside = [format!("{root}/."), format!("{root}/.."), format!("{root}/sub/."), format!("{root}/.kicad_pro"), format!("{root}/..kicad_pro"), format!("{root}/  ")];
@@ -15,6 +15,12 @@ fn a_create_path_without_a_project_name_is_refused_before_any_file_is_written() 
         assert!(refused.contains("names no project"), "{path:?}: {refused}");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{path:?} wrote into the folder");
     }
+    let legacy = dir.join("node.brd");
+    std::fs::write(&legacy, b"legacy board").unwrap();
+    let Err(refused) = super::create_project(json!({ "path": dir.join("node.kicad_pro") }), Syntax::Mcp) else { panic!("created over a legacy board") };
+    assert!(refused.contains("node.brd already exists"), "{refused}");
+    assert_eq!(std::fs::read(&legacy).unwrap(), b"legacy board");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

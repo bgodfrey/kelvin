@@ -43,13 +43,13 @@ impl State {
             ..FileDialogOptions::default()
         }
         .filter(kind, &[extension]);
-        tx.save_file(options, move |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
-            if let Ok(Some(path)) = result {
-                if schematic {
-                    s.save_schematic_to(&path, copy);
-                } else {
-                    s.save_board_to(&path, copy);
-                }
+        tx.save_file(options, move |s: &mut State, result: rune::FileDialogResult, tx: &mut Tx| {
+            let Ok(Some(path)) = result else { return };
+            let save = move |s: &mut State, path: PathBuf| if schematic { s.save_schematic_to(&path, copy) } else { s.save_board_to(&path, copy) };
+            if kelvin_engine::flatpak::shared_alone(&path) {
+                crate::project_manager::shared_folder(tx, &path, save);
+            } else {
+                save(s, path);
             }
         });
         true

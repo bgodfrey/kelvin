@@ -62,7 +62,10 @@ pub fn new_symbol(lib: &LibSymbol, lib_id: LibId, sheet_path: &KiidPath, unit: i
 }
 
 pub fn append_symbol(screen: &mut Screen, mut symbol: Symbol, mut lib: LibSymbol) {
-    lib.sort_items();
+    let new_index = lib.sort_items();
+    for pin in &mut symbol.pins {
+        pin.lib_pin = pin.lib_pin.map(|old| new_index[old]);
+    }
     let name = symbol.sch_symbol_library_name();
     match screen.lib_symbols.get(&name) {
         None => {

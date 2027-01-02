@@ -204,6 +204,9 @@ fn cached_text<'a>(run: &DrcRun<'a>, item: ItemId) -> Option<&'a Text> {
 fn cached_entry_shape(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> Option<ParentShape> {
     match cached_text(run, item) {
         Some(text) => Some(ParentShape::Shape(run.caches.text_shape(run.board, item, text))),
+        None if (layer == F_MASK || layer == B_MASK) && matches!(item, ItemId::Pad { .. }) => {
+            Some(ParentShape::Shape(Arc::new(super::solder_mask::aperture_shape(run, item, layer))))
+        }
         None => entry_shape(run.board, item, layer),
     }
 }
@@ -249,7 +252,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         _ => None,
     };
     let carried = carried_pairs.is_some();
-    let pairs = carried_pairs.unwrap_or_else(|| tree.colliding_pair_candidates(&tree, &judged_pairs, largest));
+    let mut pairs = carried_pairs.unwrap_or_else(|| tree.colliding_pair_candidates(&tree, &judged_pairs, largest));
+    if pcb.kicad11.is_some() {
+        rects.packed_order(&mut pairs, |id| !off_board.as_ref().is_some_and(|off| off.contains(&tree.entry(id).parent)));
+    }
     let tests: Vec<PairTest> = {
         let context = PairContext {
             run: &*run,

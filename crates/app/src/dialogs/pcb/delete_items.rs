@@ -44,6 +44,7 @@ pub static DELETE_ITEMS: Dialog = Dialog {
     shown,
     apply: "Delete",
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

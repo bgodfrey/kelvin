@@ -520,7 +520,7 @@ impl LinePlacer {
             .enforce(line, exit_pad, entry_pad)
     }
 
-    fn rh_walk_only(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, new_head: &mut Line, new_tail: &mut Line) -> bool {
+    pub(super) fn rh_walk_only(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, new_head: &mut Line, new_tail: &mut Line) -> bool {
         let mut walk_full = Line::default();
         let mut via_ok = false;
 
@@ -637,7 +637,7 @@ impl LinePlacer {
         true
     }
 
-    fn rh_shove_only(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, new_head: &mut Line, new_tail: &mut Line) -> bool {
+    pub(super) fn rh_shove_only(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, new_head: &mut Line, new_tail: &mut Line) -> bool {
         let mut walk_solids = Line::default();
         let mut via_ok = false;
 
@@ -692,6 +692,7 @@ impl LinePlacer {
         match ctx.settings.mode() {
             PnsMode::MarkObstacles => self.rh_mark_obstacles(ctx, p, new_head, new_tail),
             PnsMode::Walkaround => self.rh_walk_only(ctx, p, new_head, new_tail),
+            PnsMode::HugThenShove => self.rh_hug_then_shove(ctx, p, new_head, new_tail),
             PnsMode::Shove => self.rh_shove_only(ctx, p, new_head, new_tail),
         }
     }

@@ -4,6 +4,8 @@ Kelvin is a desktop PCB editor for KiCad 10 projects. It opens and saves `.kicad
 
 This manual covers both the desktop app and the `kelvin` command-line program for the version in this repository. Use it to start a project, learn the editing workflow, set up an AI agent, or look up a shortcut or flag. Every shortcut, menu name, command, and flag on these pages matches the code in this repository. If something behaves differently, [open an issue](https://github.com/hridaya423/kelvin/issues/new?template=bug.yml).
 
+Using Linux? See [Build and install Kelvin with Flatpak](flatpak.md) for a local build and project folder access.
+
 ## Start a project from scratch
 
 A new board follows the same path as in KiCad, inside one window:

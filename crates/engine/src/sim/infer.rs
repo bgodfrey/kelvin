@@ -153,3 +153,35 @@ pub fn infer_sim_model(
     }
     None
 }
+
+pub fn is_plain_amount(value: &str) -> bool {
+    IDEAL_VAL.is_match(value) || SOURCE_VAL.is_match(value)
+}
+
+static LEADING_AMOUNT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+(?:[.,]\d+)?)\s?([pnuµμmkKMGR]?)(\d*)\s?([A-Za-zΩΩ]*)$").expect("the leading amount pattern is valid"));
+
+pub fn leading_value(value: &str, units: &str) -> Option<String> {
+    let value = value.trim();
+    let mut words = value.split([' ', '/', ';', '_', '@']).filter(|word| !word.is_empty());
+    let first = words.next()?;
+    let joined = words.next().filter(|_| first.chars().all(|c| c.is_ascii_digit() || c == '.')).map(|second| format!("{first}{second}"));
+    [Some(first.to_owned()), joined].into_iter().flatten().find_map(|text| {
+        let found = LEADING_AMOUNT.captures(&text)?;
+        let unit = &found[4];
+        if !(unit.is_empty() || unit.eq_ignore_ascii_case("ohm") || unit.eq_ignore_ascii_case("ohms") || (unit.chars().count() == 1 && units.contains(unit))) {
+            return None;
+        }
+        let whole = found[1].replace(',', ".");
+        if !found[3].is_empty() && whole.contains('.') {
+            return None;
+        }
+        let number = if found[3].is_empty() { whole } else { format!("{whole}.{}", &found[3]) };
+        let scale = match &found[2] {
+            "µ" | "μ" => "u",
+            "R" => "",
+            "K" => "k",
+            scale => scale,
+        };
+        Some(format!("{number}{scale}"))
+    })
+}

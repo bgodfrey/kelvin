@@ -11,6 +11,7 @@ pub mod form_import;
 pub mod form_table;
 pub mod form_alternates;
 pub mod form_report;
+pub mod form_rebase;
 mod form_names;
 mod form_zone;
 pub mod hotkeys;
@@ -33,6 +34,7 @@ use crate::dialogs::Dialog;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub use form_apply::open_form;
+pub(crate) use form_rebase::{change_form, dirty, docked_form, panel_width};
 pub use enable::{disabled, reason_for_action};
 
 pub(super) const WIDTH: f32 = 600.0;
@@ -901,13 +903,9 @@ fn frame(s: &State, results: El, empty: Option<El>, selected: Option<&Hit>) -> E
 
 pub const DIALOG_TOP: f32 = 0.08;
 
-fn modeless_form_open(s: &State) -> bool {
-    s.palette.form.as_ref().is_some_and(|form| form.dialog.is_some_and(|dialog| dialog.modeless))
-}
+fn canvas_form_open(s: &State) -> bool { s.palette.form.as_ref().is_some_and(|form| form.dialog.is_some_and(|dialog| dialog.modeless || dialog.beside)) }
 
-pub(super) fn blocks_canvas_keys(s: &State, tx: &Tx) -> bool {
-    s.ui.palette_open && !(modeless_form_open(s) && tx.focused().is_none_or(|key| key.starts_with("canvas")))
-}
+pub(super) fn blocks_canvas_keys(s: &State, tx: &Tx) -> bool { s.ui.palette_open && !(canvas_form_open(s) && tx.focused().is_none_or(|key| key.starts_with("canvas"))) }
 
 pub(super) fn dismiss(s: &mut State) {
     if let Some(editor) = s.palette.hotkeys.as_mut().filter(|e| e.conflict.is_some() || e.capture.is_some()) {

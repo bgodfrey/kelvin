@@ -552,6 +552,9 @@ pub(crate) fn list_entry<S>(tool: &Tool<S>) -> Value {
     if !annotations.is_empty() {
         entry["annotations"] = Value::Object(annotations);
     }
+    if tool.name == "do" {
+        entry["_meta"] = json!({ "anthropic/alwaysLoad": true });
+    }
     entry
 }
 

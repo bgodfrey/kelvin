@@ -282,6 +282,7 @@ fn a_locked_project_delays_only_its_own_agent_until_the_previous_server_exits() 
     };
     assert_eq!(phase(&other), Phase::Failed(super::Cause::Account));
     assert_eq!(phase(&blocked), Phase::Ready);
+    file.unlock().unwrap();
     drop(file);
     engine.tick();
     assert_eq!(phase(&blocked), Phase::Failed(super::Cause::Account));

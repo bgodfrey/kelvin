@@ -274,7 +274,7 @@ impl<'a> Island<'a> {
         let upright = marks.iter().enumerate().filter(|(_, mark)| mark.symbol == dir_index(natural)).find_map(|(index, mark)| Some((index, self.mark_extra(net, at, mark).filter(clear)?)));
         upright.or_else(|| {
             let index = marks.iter().position(|mark| mark.symbol == dir_index(outward) && mark.path.is_empty())?;
-            Some((index, self.mark_extra(net, at, &marks[index])?))
+            Some((index, self.mark_extra(net, at, &marks[index]).filter(clear)?))
         })
     }
 
@@ -581,17 +581,23 @@ impl<'a> Island<'a> {
         let own = held.shapes[shape].solids.iter().copied().reduce(Rect::merge).unwrap_or(Rect::point((0, 0)));
         let around = self.bounds().unwrap_or(Rect::point((0, 0)));
         let wide = around.x1 - around.x0 > 2 * 150;
-        for gap in 0..400 {
-            let at = if wide {
-                (around.x0.div_euclid(2) - own.x0.div_euclid(2) + 6, around.y1.div_euclid(2) - own.y0.div_euclid(2) + 6 + gap)
-            } else {
-                (around.x1.div_euclid(2) - own.x0.div_euclid(2) + 8 + gap, around.y0.div_euclid(2) - own.y0.div_euclid(2) + 2)
-            };
-            if let Some(trial) = self.trial(part, shape, at) {
-                self.settle(part, trial, Vec::new());
-                return;
+        let usual = self.labels_first;
+        for labels_first in [usual, !usual] {
+            self.labels_first = labels_first;
+            for gap in 0..400 {
+                let at = if wide {
+                    (around.x0.div_euclid(2) - own.x0.div_euclid(2) + 6, around.y1.div_euclid(2) - own.y0.div_euclid(2) + 6 + gap)
+                } else {
+                    (around.x1.div_euclid(2) - own.x0.div_euclid(2) + 8 + gap, around.y0.div_euclid(2) - own.y0.div_euclid(2) + 2)
+                };
+                if let Some(trial) = self.trial(part, shape, at) {
+                    self.labels_first = usual;
+                    self.settle(part, trial, Vec::new());
+                    return;
+                }
             }
         }
+        self.labels_first = usual;
         let at = (around.x0.div_euclid(2), around.y1.div_euclid(2) - own.y0.div_euclid(2) + 410);
         let extra = Extra { solids: held.shapes[shape].solids.iter().map(|rect| rect.shift(at)).collect(), pins: held.shapes[shape].pins.iter().zip(&held.nets).map(|((offset, _), net)| (add(at, *offset), net.unwrap_or(usize::MAX))).collect(), wires: Vec::new() };
         let marked = self.clusters(part, shape, at).into_iter().flat_map(|(net, outward, pins)| pins.into_iter().map(move |at| Marked { net, at, outward: dir_index(outward), mark: 0 })).collect();

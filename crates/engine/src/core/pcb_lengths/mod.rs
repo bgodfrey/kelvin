@@ -9,3 +9,4 @@ mod room;
 mod shortcuts;
 
 pub(super) use command::MATCH_LENGTHS;
+pub(super) use plan::first_harm;

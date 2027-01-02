@@ -136,9 +136,15 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     let run = if simulator.running.is_some() {
         Button::new(if compact { "Stop" } else { "Stop simulation" }).variant(ButtonVariant::Danger).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_stop()).build(k).key("sim-stop")
     } else {
-        Button::new(if compact { "Run" } else { "Run simulation" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
+        Button::new(if simulator.run.as_ref().is_some_and(|run| run.stale) { "Run again" } else if compact { "Run" } else { "Run simulation" }).variant(ButtonVariant::Submit).control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_run()).build(k).key("sim-run")
     };
-    let analysis = simulator.run.as_ref().filter(|_| !compact).map(|run| text(analysis::plain_name(analysis::page_of_command(&run.command))).font(ty::LABEL).color(c.ink_muted));
+    let analysis = simulator.run.as_ref().and_then(|run| {
+        if run.stale {
+            Some(text("Previous run").font(ty::LABEL_STRONG).color(c.ink))
+        } else {
+            (!compact).then(|| text(analysis::plain_name(analysis::page_of_command(&run.command))).font(ty::LABEL).color(c.ink_muted))
+        }
+    });
     let edit = Button::new("Edit analysis").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_analysis_open(false)).build(k).key("sim-analysis-edit");
     row().h(TOOLBAR_H).px(16.0).gap(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(command).children(analysis).child(edit).child(run)
 }
@@ -183,6 +189,7 @@ fn analysis_tabs(s: &State, c: &Colors, compact: bool) -> El {
         .children((0..simulator.tabs.len()).map(tab))
         .child(pill(c, "tab-new", "+", false, |s: &mut State| s.simulator_analysis_open(true)).w(24.0).px(0.0).justify_center())
         .child(spacer())
+        .child(pill(c, "volts", simulator.voltages.label(), simulator.voltages.enabled, State::toggle_voltages).help(simulator.voltages.help().to_owned()))
         .child(pill(c, "workbook-open", if compact { "Open" } else { "Open workbook" }, false, |s: &mut State| s.simulator_open_workbook()))
         .child(pill(c, "workbook-save", if compact { "Save" } else { "Save workbook" }, false, |s: &mut State| s.simulator_save_workbook()))
         .child(pill(c, "workbook-save-as", "Save as\u{2026}", false, |s: &mut State| s.run(Action::SimSaveWorkbookAs)))
@@ -198,6 +205,10 @@ fn tabs(s: &State, c: &Colors) -> El {
         });
     strip(TABS_H).px(12.0).gap(4.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).children(shown.map(|bottom| {
         let on = simulator.bottom == bottom;
+        let label = match simulator.run.as_ref() {
+            Some(run) if bottom == Bottom::Console && run.notes > 0 => format!("Console ({})", run.notes),
+            _ => bottom.label().to_owned(),
+        };
         el().key(format!("sim-bottom-{}", bottom as usize))
             .h(space::FIELD_H)
             .px(8.0)
@@ -207,7 +218,7 @@ fn tabs(s: &State, c: &Colors) -> El {
             .press(c.pressed)
             .fill(if on { c.active } else { rune::Color::TRANSPARENT })
             .on_press(move |s: &mut State| s.simulator_bottom(bottom))
-            .child(text(bottom.label()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+            .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
     }))
 }
 
@@ -735,7 +746,7 @@ fn plot_area(s: &State, c: &Colors, w: f32, h: f32) -> El {
         Some(run) if run.traces.is_empty() && !run.points.is_empty() => col()
             .w(w)
             .h(h)
-            .child(row().h(48.0).px(12.0).items_center().gap(12.0).child(text("Operating point").font(ty::BODY_STRONG).color(c.ink)).child(text("The values are also on the schematic.").font(ty::LABEL).color(c.ink_muted)))
+            .child(row().h(48.0).px(12.0).items_center().gap(12.0).child(text("Operating point").font(ty::BODY_STRONG).color(c.ink)).child(text(if run.stale { "Previous run. The design has changed." } else if simulator.voltages.enabled { "Wire voltages update separately." } else { "Values from the last run." }).font(ty::LABEL).color(c.ink_muted)))
             .child(point_rows(c, &run.points, h - 48.0)),
         Some(run) if run.traces.is_empty() && failure::classify(None, &run.log, &run.netlist).is_some() => {
             let failure = failure::classify(None, &run.log, &run.netlist).expect("checked by the guard");

@@ -79,6 +79,19 @@ pub(super) fn move_to(s: &mut State, docked: bool) {
     s.agent_bar.edit.focused = true;
 }
 
+pub(in crate::shell) fn can_open_from_presence(s: &State) -> bool {
+    s.agent_bar.docked && crate::ai_switch::on(s) && !tasks::shown(s)
+}
+
+pub(in crate::shell) fn open_from_presence(s: &mut State, tx: &mut rune::Tx) {
+    if !can_open_from_presence(s) { return; }
+    if !s.ui.panels { dock::keeping_still(s, |s| s.ui.panels = true); }
+    if !s.agent_bar.open { super::toggle(s); }
+    if matches!(line::of(s), Line::Ask | Line::Working) {
+        tx.focus_when_shown("agent-input", true);
+    }
+}
+
 pub(super) fn open_button(s: &State) -> El {
     let c = &s.theme.c;
     view::soft(c, "agent-chat-open", "Open chat sidebar").w(view::SEG_H).justify_center()
@@ -205,15 +218,20 @@ fn empty(s: &State) -> El {
         .children(EXAMPLES.into_iter().enumerate().map(example))
 }
 
-pub(super) fn thread(s: &State, line: Line) -> El {
+pub(super) fn reply_style(s: &State, bot: bool) -> MarkdownStyle {
     let c = &s.theme.c;
-    let bot = tasks::shown(s);
-    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY })
+    MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY })
         .heading_font(1, ty::BODY_STRONG).heading_font(2, ty::BODY_STRONG).heading_font(3, ty::BODY_STRONG).heading_font(4, ty::BODY_STRONG)
         .strong_weight(600.0).list(step::S5, step::S1)
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)
         .table_font(ty::LABEL).table_outline(None).table_rules(c.rule).table_header_rule(c.edge).table_header_fill(c.panel).table_header_text(c.ink_muted).table_header_weight(500.0)
-        .table_cell_padding(step::S2, step::S1H).table_min_column(64.0).table_flush_left(true).table_full_width(true);
+        .table_cell_padding(step::S2, step::S1H).table_min_column(64.0).table_flush_left(true).table_full_width(true)
+}
+
+pub(super) fn thread(s: &State, line: Line) -> El {
+    let c = &s.theme.c;
+    let bot = tasks::shown(s);
+    let style = reply_style(s, bot);
     let turns = &s.agent_bar.history.active.turns;
     let mixed = turns.array_windows().any(|[a, b]| a.agent != b.agent);
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)

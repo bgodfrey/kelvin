@@ -35,6 +35,7 @@ pub static OFFSET_ITEM: Dialog = Dialog {
     selection: true,
     load,
     closed,
+    beside: true,
     ..Dialog::PLAIN
 };
 

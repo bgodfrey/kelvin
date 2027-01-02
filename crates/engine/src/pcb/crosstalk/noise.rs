@@ -127,7 +127,7 @@ impl Ladder {
     }
 }
 
-fn peak(sections: &[Section], drive: &Drive, same_way: bool) -> Noise {
+fn peak(sections: &[Section], drive: &Drive, same_way: bool, mut sample: impl FnMut(f64, f64, f64, f64)) -> Noise {
     let ramp = ramp_s(drive);
     let slowest = drive.driver_ohm.max(drive.victim_ohm).min(drive.load_ohm);
     let farads: f64 = sections.iter().map(|section| (section.line.farad_per_m[0].max(section.line.farad_per_m[1]) + section.line.mutual_farad_per_m) * section.length_nm * 1e-9).sum::<f64>() + drive.load_pf * 1e-12;
@@ -167,6 +167,7 @@ fn peak(sections: &[Section], drive: &Drive, same_way: bool) -> Noise {
             *i = [change[0] - i[0], change[1] - i[1]];
         }
         volts = next;
+        sample(now, volts[0][0], volts[nodes - 1][0], volts[listened][1]);
         if volts[listened][1].abs() > worst.volts.abs() {
             worst = Noise { volts: volts[listened][1], at_ns: now * 1e9, same_way };
         }
@@ -175,6 +176,46 @@ fn peak(sections: &[Section], drive: &Drive, same_way: bool) -> Noise {
 }
 
 pub(super) fn worst(sections: &[Section], drive: &Drive) -> Noise {
-    let [same, against] = [true, false].map(|same_way| peak(sections, drive, same_way));
+    let [same, against] = [true, false].map(|same_way| peak(sections, drive, same_way, |_, _, _, _| {}));
     if against.volts.abs() > same.volts.abs() { against } else { same }
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct SignalTrace {
+    pub load_ohm: f64,
+    pub reference_ohm: f64,
+    pub receiver_dc_v: f64,
+    pub receiver_peak_v: f64,
+    pub reflected_peak_v: f64,
+    pub quiet_peak_v: f64,
+    pub quiet_peak_ns: f64,
+    pub samples: Vec<[f64; 5]>,
+}
+
+pub(super) fn trace(sections: &[Section], drive: &Drive, same_way: bool) -> Result<SignalTrace, String> {
+    drive.check()?;
+    let first = sections.first().ok_or("No coupled trace sections")?.line;
+    let reference_ohm = (first.henry_per_m[0] / (first.farad_per_m[0] + first.mutual_farad_per_m)).sqrt();
+    let copper: f64 = sections.iter().map(|s| s.line.ohm_per_m[0] * s.length_nm * 1e-9).sum();
+    let receiver_dc_v = drive.volts * drive.load_ohm / (drive.driver_ohm + copper + drive.load_ohm);
+    let mut samples = vec![[0.0; 5]];
+    let mut receiver_peak_v = 0.0_f64;
+    let mut reflected_peak_v = 0.0_f64;
+    let ramp = ramp_s(drive);
+    let noise = peak(sections, drive, same_way, |time, source, received, quiet| {
+        let current = (drive.volts * (time / ramp).min(1.0) - source) / drive.driver_ohm;
+        let reflected = (source - reference_ohm * current) / 2.0;
+        receiver_peak_v = receiver_peak_v.max(received);
+        if reflected.abs() > reflected_peak_v.abs() {
+            reflected_peak_v = reflected;
+        }
+        samples.push([time * 1e9, source, received, reflected, quiet]);
+    });
+    if samples.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("The coupled line calculation did not converge".into());
+    }
+    Ok(SignalTrace {
+        load_ohm: drive.load_ohm, reference_ohm, receiver_dc_v, receiver_peak_v,
+        reflected_peak_v, quiet_peak_v: noise.volts, quiet_peak_ns: noise.at_ns, samples,
+    })
 }

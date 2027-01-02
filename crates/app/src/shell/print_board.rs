@@ -55,6 +55,9 @@ pub(super) fn destination(values: &Value, job: Option<&JobSpec>) -> Option<Strin
     if job?.name != JOB.name || values["send_to_printer"].as_bool() != Some(true) {
         return None;
     }
+    if kelvin_engine::flatpak::running() {
+        return Some("Then opens the PDF, so that you can print it from your PDF viewer.".to_owned());
+    }
     let text = |name: &str| values[name].as_str().unwrap_or_default().trim();
     Some(match (text("print_output_file"), text(PRINTER)) {
         ("", "") => "Then sends it to the default printer.".to_owned(),
@@ -67,7 +70,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
         "print_edges_on_all_pages" => values["print_page_per_layer"].as_bool() == Some(true),
         "layers" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
-        "printer_name" | "print_output_file" => values["send_to_printer"].as_bool() == Some(true),
+        "printer_name" | "print_output_file" => !kelvin_engine::flatpak::running() && values["send_to_printer"].as_bool() == Some(true),
         "custom_scale" => values["print_scale"].as_str() == Some("custom"),
         "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),
         _ => false,
@@ -101,6 +104,10 @@ pub(super) fn prepared(args: &Value) -> Value {
 const PRINT_SCRIPT: &str = include_str!("print_to_printer.ps1");
 
 fn send_to_printer(pdf: &Path, printer: &str, output_file: &str) -> Result<(), String> {
+    if kelvin_engine::flatpak::running() {
+        let opened = crate::project_manager::files::open_in_system(pdf.as_os_str());
+        return opened.then_some(()).ok_or_else(|| format!("The PDF viewer did not start. Open {} yourself to print it.", pdf.display()));
+    }
     let mut command = if cfg!(target_os = "windows") {
         let script = pdf.with_extension("print.ps1");
         std::fs::write(&script, PRINT_SCRIPT).map_err(|error| format!("The print script was not written: {error}."))?;

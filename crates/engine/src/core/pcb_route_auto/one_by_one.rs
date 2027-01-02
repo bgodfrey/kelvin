@@ -41,7 +41,13 @@ impl Search<'_> {
         }).collect();
         let mut best = Laid { failed, ..Laid::of(meshed.to_vec()) };
         let mut closed = BTreeSet::new();
-        if let Some(more) = self.guarded(meshed).and_then(|kept| self.again(Some(&kept))).filter(|more| joined(&more.log).len() >= done.len()) {
+        if let Some(more) = self.guarded(meshed).and_then(|kept| self.again(Some(&kept))).filter(|more| {
+            let count = joined(&more.log).len();
+            count > done.len() || count == done.len() && {
+                let mut spec = self.rules.borrow_mut();
+                quality::measure(self.plan, &mut spec, &more.log) <= quality::measure(self.plan, &mut spec, meshed)
+            }
+        }) {
             best = more;
             closed = std::mem::take(self.closed);
         }

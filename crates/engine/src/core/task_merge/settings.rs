@@ -5,6 +5,9 @@ use serde_json::{Map, Value};
 
 use super::Snapshot;
 use crate::core::Engine;
+use crate::core::design::{BoardSettings, ScreenSettings};
+use crate::core::DocId;
+use crate::sch::LibSymbol;
 use crate::core::distances::Distance;
 use crate::project::project_file::ProjectFile;
 use crate::vcs::three_way::{Clash, Side, Take, Version};
@@ -15,6 +18,9 @@ pub(in crate::core) enum Setting {
     Project(ProjectFile),
     Rules(Option<String>),
     Distances(Vec<Distance>),
+    BoardSettings(BoardSettings),
+    ScreenSettings { index: usize, settings: ScreenSettings },
+    LibSymbol { doc: DocId, name: String, symbol: Option<LibSymbol> },
 }
 
 pub fn is_settings(path: &Path) -> bool {

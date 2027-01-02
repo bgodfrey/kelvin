@@ -8,7 +8,7 @@ use crate::shell::{State, parts};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub(super) fn about_text(form: &Form) -> String {
-    if form.name == "pin.swap_functions" && matches!(form.outcome, Outcome::Preview(_)) && let Some(summary) = &form.summary {
+    if matches!(form.name, "pin.swap_functions" | "pin.swap_pairs" | "pin.swap_gates") && matches!(form.outcome, Outcome::Preview(_)) && let Some(summary) = &form.summary {
         return summary.clone();
     }
     if form.name == "board.add_microwave_polygon" {
@@ -16,6 +16,49 @@ pub(super) fn about_text(form: &Form) -> String {
     }
     let unit = form.units.short_name();
     form.description.replace("in nanometres", &format!("in {unit}")).replace("nanometres", unit)
+}
+
+pub(super) fn preview(form: &mut Form, output: &serde_json::Value) {
+    let words = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+    let ps = |value: &serde_json::Value| value.as_f64().map_or_else(|| "Incomplete".to_string(), |v| format!("{v} ps"));
+    match form.name {
+        "pin.swap_functions" | "pin.swap_pairs" | "pin.swap_gates" => {
+            form.summary = output["firmware"].as_str().map(str::to_owned);
+            let rows = output["pins"].as_array().into_iter().flatten()
+                .map(|row| ["net", "from", "to", "function"].map(|key| words(&row[key]))).collect();
+            form.details = Some(Details::table("Schematic and board", ["Net", "From pin", "To pin", "Function"], rows));
+        }
+        "board.save_timing_group" | "board.retune_receiver" => {
+            let retune = form.name == "board.retune_receiver";
+            let mut issues = Vec::new();
+            let mut rows = Vec::new();
+            for row in output["receivers"].as_array().into_iter().flatten() {
+                let (driver, receiver) = (words(&row["driver"]), words(&row["receiver"]));
+                if retune {
+                    rows.push([driver, receiver, ps(&row["before_ps"]), ps(&row["after_ps"])]);
+                    continue;
+                }
+                for note in ["missing", "assumed"].into_iter().flat_map(|key| row[key].as_array().into_iter().flatten()).chain([&row["why"]]).filter_map(serde_json::Value::as_str) {
+                    issues.push(if note.starts_with(&format!("{receiver} ")) { note.to_owned() } else { format!("{receiver} · {note}") });
+                }
+                let mut state = words(&row["state"]);
+                if state == "no_limit" { state = "no limit".into(); }
+                if row["skew_ps"].is_number() { state = format!("{state} · {}", ps(&row["skew_ps"])); }
+                rows.push([driver, receiver, ps(&row["arrival_ps"]), state]);
+            }
+            issues.extend(output["notes"].as_array().into_iter().flatten().map(words));
+            for part in output["confirm"].as_array().into_iter().flatten() {
+                issues.push(format!("Check whether the signal continues through {}.", words(&part["part"])));
+            }
+            let columns = if retune { ["Driver", "Receiver", "Before", "After"] } else { ["Driver", "Receiver", "Arrival", "Status and skew"] };
+            let mut panel = Details::table("Receiver timing", columns, rows);
+            if !issues.is_empty() {
+                panel.groups.push(Group { name: "Review".into(), rows: issues.into_iter().map(|text| [String::new(), text, String::new()]).collect(), missing: None });
+            }
+            form.details = Some(panel);
+        }
+        _ => {}
+    }
 }
 
 pub struct Details {
@@ -352,7 +395,7 @@ const WELL_MOST: usize = 10;
 
 fn noun(kinds: &[&str], count: usize) -> String {
     match kinds {
-        ["settings"] => "settings".to_owned(),
+        ["settings"] => if count == 1 { "setting" } else { "settings" }.to_owned(),
         [kind] if !kind.contains('_') => format!("{kind}{}", if count == 1 { "" } else { "s" }),
         _ => format!("item{}", if count == 1 { "" } else { "s" }),
     }

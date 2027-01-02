@@ -726,7 +726,7 @@ impl Studio {
         let targets = self.targets.as_ref().expect("made above");
         let groups = self.groups.as_ref().expect("made above");
         let camera = view.camera;
-        let projection = glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix);
+        let projection = scene_projection(camera, &placed.instances);
         let view_proj = glm::mul(&projection, &camera.view_matrix);
         let inverse_view = glm::inverse(&camera.view_matrix);
         let eye = [inverse_view[3][0], inverse_view[3][1], inverse_view[3][2]];
@@ -819,6 +819,25 @@ impl Studio {
         pass.set_bind_group(0, &groups.composite, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+fn scene_projection(camera: &TrackBall, instances: &Instances) -> Mat4 {
+    let mut projection = glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix);
+    if camera.projection_type == ProjectionType::Perspective {
+        let view = &camera.view_matrix;
+        let mut nearest = -view[3][2];
+        for axis in 0..3 {
+            let z = view[axis][2];
+            nearest -= (z * instances.bounds_min[axis]).max(z * instances.bounds_max[axis]);
+        }
+        let near = nearest * 0.9;
+        let far = camera.frustum.far_d;
+        if near > camera.frustum.near_d && near < far {
+            projection[2][2] = far / (near - far);
+            projection[3][2] = near * projection[2][2];
+        }
+    }
+    projection
 }
 
 struct FrameCamera {

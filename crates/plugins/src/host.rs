@@ -69,6 +69,10 @@ pub(crate) struct HostState {
 
 impl HostState {
     pub(crate) fn new(engine: &mut Engine, script: &Script, mode: Mode, logs: LogSink, clock: Arc<Clock>) -> Result<HostState, Failure> {
+        let mut outputs = Outputs::default();
+        if !script.nothing_open && matches!(script.author, kelvin_engine::core::Author::Agent { .. }) {
+            outputs.session_at_start = Some(kelvin_engine::ax::Measurement::of(engine));
+        }
         if script.permissions.has(Permission::ProjectWrite) {
             engine.start_board_project();
         }
@@ -90,7 +94,7 @@ impl HostState {
             changes: 0,
             reach: Reach { external: script.external, dry: mode == Mode::Preview, reads: script.reads.clone() },
             datasheets: Default::default(),
-            outputs: Outputs::default(),
+            outputs,
             clock,
             interrupt: None,
             mode,

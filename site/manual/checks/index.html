@@ -54,6 +54,20 @@
 </ul>
 <h2 id="parity">Parity</h2>
 <p>Open the <strong>Parity</strong> tab to compare the board with the schematic and list any parts, nets, or fields that disagree. When they match, the panel displays <strong>The board and the schematic agree on parts, nets and fields.</strong> Enabling <strong>Test for parity between PCB and schematic</strong> runs the same comparison during <strong>Run DRC</strong>.</p>
+<h2 id="compare-net-rules">Compare net rules</h2>
+<p>Open <strong>Net Inspector</strong> from the command palette and choose <strong>Rules table</strong>. The table shows preferred track width, minimum clearance, preferred pair gap, maximum length and target impedance. A blank gap means Kelvin found no matching differential partner.</p>
+<p>Click a net name to see which class, board setting or custom rule supplies each value. Clearance depends on the other net. A range in the table opens the breakdown. <strong>Assumed</strong> means Kelvin evaluated the rule with a test track outside the board because a track was missing on that layer. A location rule can give a different answer once you route there. Run DRC on the actual layout before fabrication.</p>
+<p>Click a single value, enter the new value and press <strong>Enter</strong>. Use <strong>Escape</strong> to cancel or <strong>Undo</strong> to reverse a change. For a different limit, click the net name and choose <strong>Edit</strong> beside the rule. The default edit writes a net-specific rule to the project&#39;s <code>.kicad_dru</code> file on save. Editing the source can change every net that uses it.</p>
+<p>Impedance targets use the project&#39;s net classes and tuning profiles. A differential target applies to both nets. If other nets share the class, give the selected nets a separate class before changing their target.</p>
+<h2 id="check-a-rule-preset">Check a rule preset</h2>
+<p>In the <strong>Rules table</strong>, click a net name, then <strong>Presets</strong>. Review the distances in your current units.</p>
+<ul class="dots">
+<li><strong>Hand solder</strong> starts at 0.30 mm for width and first bend. Clearance starts at 0.25 mm or the strongest existing clearance, whichever is larger.</li>
+<li><strong>USB 2.0</strong> and <strong>USB 3</strong> use both sides of a named pair. Check the proposed widths and gap for each layer against the board stackup. Both presets target 90 Ω differential impedance.</li>
+<li><strong>High voltage</strong> requires approved values for clearance and spacing between layers. Kelvin cannot determine those values from voltage alone. A spacing check cannot establish electrical safety or verify creepage.</li>
+</ul>
+<p>Refill zones before you choose <strong>Check copper</strong>. Kelvin checks how the trace fits across the pad, the distance from pad copper to the first bend and, if you enter an interlayer limit, the separation between copper surfaces on different layers. That last check uses saved copper fills and the stackup thicknesses. Review any skipped checks, including arcs that start inside pads. Choose <strong>Show</strong> on a finding to locate the copper.</p>
+<p><strong>Apply rules</strong> changes the KiCad routing rules in one undo step. It leaves existing tracks in place. The pad, first bend and interlayer checks run here on demand. KiCad DRC does not run them or store those limits. Repeat the checks after editing the layout and run DRC before export.</p>
 <h2 id="other-inspections">Other inspections</h2>
 <p>To see why a clearance or rule applies to the current selection, open <strong>Inspect &gt; Clearance Resolution</strong> or <strong>Inspect &gt; Constraints Resolution</strong>. Run <strong>Compare Footprint with Library</strong> or <strong>Compare Symbol with Library</strong> to see how a placed part differs from its library entry. Open <strong>Inspect &gt; Show Board Statistics</strong> to count the items on the board.</p>
 <h2 id="check-the-design-against-its-datasheets">Check the design against its datasheets</h2>

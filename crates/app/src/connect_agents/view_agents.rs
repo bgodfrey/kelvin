@@ -138,6 +138,14 @@ pub fn view(s: &State) -> El {
         return page;
     }
     let page = page.child(review_choice(s, c));
+    if kelvin_engine::flatpak::running() {
+        let command = format!("{} mcp --attach", kelvin_engine::flatpak::CLI);
+        let copied = command.clone();
+        let copy = button(c, "copy-attach", "Copy", Weight::Quiet, true).on_press_tx(move |_: &mut State, tx| tx.copy(copied.clone()));
+        return page
+            .child(note(c, "Flatpak keeps Kelvin apart from the agents on this computer. Add this MCP server to your agent:"))
+            .child(row().items_center().child(text(command).font(ty::MONO).color(c.ink).selectable(true)).child(spacer()).child(copy));
+    }
     let Some(open) = s.connect_agents.as_deref() else { return page.child(note(c, "No agents found.")) };
     let keys = s.keymap.caps(Action::AgentBar);
     let copy = button(c, "copy-attach", "Copy", Weight::Quiet, true).on_press_tx(|_: &mut State, tx| tx.copy("kelvin mcp --attach"));

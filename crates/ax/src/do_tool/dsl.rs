@@ -22,7 +22,7 @@ const WIDTH: &str = r##"{ const ids = copper(["track"], @NETS@); if (ids.length)
 const RIPUP: &str = r##"{ const ids = copper(["track", "via"], @NETS@); if (ids.length) kelvin.apply("item.delete", {ids}); out.push("ripup " + ids.length + " tracks and vias"); }
 "##;
 
-const ROUTE: &str = r##"{ const done = kelvin.board.autoroute(@ARGS@); const {connections, routed, vias, board_opens, high_voltage, note} = done; const said = {route: note ?? `${routed} of ${connections} routed, ${board_opens} open on the board, ${vias} vias`, ...(done.failed?.length ? {failed: done.failed.length} : {}), ...(high_voltage ? {high_voltage} : {})}; out.push(Object.keys(said).length === 1 ? "route " + said.route : said); }
+const ROUTE: &str = r##"{ const done = kelvin.board.autoroute(@ARGS@); const {connections, routed, vias, board_opens, high_voltage, note} = done; const said = {route: note ?? `${routed} of ${connections} routed, ${board_opens} open on the board, ${vias} vias`, ...(done.failed?.length ? {failed: done.failed.length, first: done.failed.slice(0, 5).map(({net, blocker, fix}) => ({net, blocker, fix})), next: "converge budget=300"} : {}), ...(high_voltage ? {high_voltage} : {})}; out.push(Object.keys(said).length === 1 ? "route " + said.route : said); }
 "##;
 
 const POUR: &str = r##"out.push(kelvin.board.pour(@SPEC@));

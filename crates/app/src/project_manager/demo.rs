@@ -203,6 +203,15 @@ pub(crate) fn reopen(s: &mut State, file: PathBuf, reload: impl FnOnce(&mut Stat
 }
 
 pub(crate) fn launch_file(s: &mut State, path: PathBuf) -> Option<PathBuf> {
+    if kelvin_engine::flatpak::shared_alone(&path) || (kelvin_engine::flatpak::running() && !path.exists()) {
+        if s.first_run.is_some() {
+            s.manager.shared_file = Some(path);
+        } else {
+            super::launch(s);
+            super::open(s, &path, false);
+        }
+        return None;
+    }
     if crate::shell::os_open::is_altium(&path) {
         super::launch(s);
         super::open(s, &path, false);

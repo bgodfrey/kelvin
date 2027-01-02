@@ -30,6 +30,8 @@ pub(super) const CROSSTALK: QueryDef = QueryDef {
         ArgDef::new("victim_ohm", ArgKind::Number, "The resistance that drives the victim net. Omit for 50."),
         ArgDef::new("load_ohm", ArgKind::Number, "The input resistance of each receiver. Omit for 1e6."),
         ArgDef::new("load_pf", ArgKind::Number, "The input capacitance of each receiver in picofarads. Omit for 5."),
+        ArgDef::new("waveforms", ArgKind::Bool, "Include time in ns and source, receiver, reflected and quiet-line voltages in V. The reflected wave uses the first section’s single-ended reference impedance.").default("false"),
+        ArgDef::new("compare_load_ohm", ArgKind::Number, "Repeat with this input resistance on both receivers. Keep the original worst-case direction and all other inputs fixed."),
         ArgDef::new("spice", ArgKind::Text, "The SPICE text to add as spice. Omit for none.").values(&["subcircuit", "deck"]),
     ],
     run: crosstalk,
@@ -81,6 +83,24 @@ fn crosstalk(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         "sections": sections,
         "notes": found.notes(),
     });
+    let compare = args.opt_number("compare_load_ohm");
+    let waveforms = args.bool("waveforms");
+    if compare.is_some() || waveforms {
+        let trace = |input: Drive| -> Result<Json, CommandError> {
+            let mut trace = found.signal_trace(&input, noise.same_way).map_err(refused)?;
+            if !waveforms {
+                trace.samples.clear();
+            }
+            Ok(json!(trace))
+        };
+        reply["baseline"] = trace(drive)?;
+        if let Some(load_ohm) = compare {
+            reply["comparison"] = trace(Drive { load_ohm, ..drive })?;
+        }
+        if waveforms {
+            reply["columns"] = json!(["time_ns", "source_v", "receiver_v", "reflected_v", "quiet_v"]);
+        }
+    }
     match args.opt_text("spice") {
         Some("subcircuit") => reply["spice"] = json!(found.subcircuit(board, &drive)),
         Some("deck") => reply["spice"] = json!(found.deck(board, &drive, &noise)),

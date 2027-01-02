@@ -29,6 +29,7 @@ pub fn answer(args: &[String]) -> Option<String> {
         ["merge", ..] => kelvin_ax::merge::USAGE.to_owned(),
         ["mcp", ..] if words.iter().any(|word| *word == "--attach" || word.starts_with("--attach=")) => attach(),
         ["mcp", ..] => MCP.to_owned(),
+        ["crew", ..] => crate::crew::USAGE.to_owned(),
         ["api", ..] => kelvin_ax::cli::api::USAGE.to_owned(),
         ["render", ..] => kelvin_ax::preview::USAGE.to_owned(),
         [name @ ("parts" | "lib"), rest @ ..] => parts_help(name, rest)?,

@@ -12,7 +12,7 @@ use super::super::footprint_rotate::set_footprint_orientation;
 use super::super::item::Drawing;
 use super::super::layer::{F_CU, IN1_CU, Lset};
 use super::super::pad::Pad;
-use super::super::padstack::{CopperLayerProps, PadShape, ZONE_CONNECTION_INHERITED};
+use super::super::padstack::{CopperLayerProps, DrillShape, PadShape, ZONE_CONNECTION_INHERITED};
 use super::super::sort::ordered_set_by_less;
 use super::super::zone::{Zone, cmp_footprint_zones};
 use super::describe::{barcode_description, shape_description, zone_description};
@@ -39,6 +39,37 @@ macro_rules! test {
 struct Comparison<'b, 'r> {
     board: &'b Board,
     report: Option<&'r mut Vec<String>>,
+}
+
+fn pad_orientation_differs(board: &Board, a: &Pad, b: &Pad, fp: &Footprint, lib: &Footprint) -> bool {
+    let relative = |pad: &Pad, parent: &Footprint| (pad.padstack.orientation - parent.orient).normalize().degrees();
+    let (first, second) = (relative(a, fp), relative(b, lib));
+    if board.kicad11.is_none() {
+        return differs_d(first, second);
+    }
+    let angle = (first - second).abs() % 360.0;
+    let delta = angle.min(360.0 - angle);
+    if !differs_d(delta, 0.0) {
+        return false;
+    }
+    let (a, b) = (&a.padstack, &b.padstack);
+    if a.mode != b.mode || a.drill.shape != b.drill.shape {
+        return true;
+    }
+    let mut circular = [a, b].iter().all(|stack| {
+        let d = &stack.drill;
+        d.shape == DrillShape::Circle || (d.shape == DrillShape::Oblong && d.size.x == d.size.y)
+    });
+    let mut half_turn = !differs_d(delta, 180.0);
+    for layer in a.unique_layers() {
+        let (x, y) = (&a.copper_layer(layer).shape, &b.copper_layer(layer).shape);
+        if x.shape != y.shape || [x, y].iter().any(|s| s.offset != crate::geom::V2::ZERO || s.trapezoid_delta_size != crate::geom::V2::ZERO) {
+            return true;
+        }
+        circular &= x.shape == PadShape::Circle || (x.shape == PadShape::Oval && x.size.x == x.size.y);
+        half_turn &= matches!(x.shape, PadShape::Circle | PadShape::Rectangle | PadShape::Oval | PadShape::RoundRect);
+    }
+    !circular && !half_turn
 }
 
 fn sorted_drawings(footprint: &Footprint, keep: fn(&Drawing) -> bool) -> Vec<&Drawing> {
@@ -105,8 +136,7 @@ impl Comparison<'_, '_> {
 
         test!(self, diff, a.attribute != b.attribute, format!("{name} pad type differs."));
         test!(self, diff, a.property != b.property, format!("{name} fabrication property differs."));
-        let relative = |pad: &Pad, parent: &Footprint| (pad.padstack.orientation - parent.orient).normalize().degrees();
-        test!(self, diff, differs_d(relative(a, fp), relative(b, lib)), format!("{name} orientation differs."));
+        test!(self, diff, pad_orientation_differs(self.board, a, b, fp, lib), format!("{name} orientation differs."));
 
         for layer in a.padstack.unique_layers() {
             let layer_name = self.board.layer_name(layer);

@@ -40,6 +40,7 @@ fn permits(a: Action) -> bool {
             | Action::RouteCornerArc45
             | Action::RouteCornerArc90
             | Action::RouteModeShove
+            | Action::RouteModeHug
             | Action::RouteModeWalkaround
             | Action::RouteModeHighlight
             | Action::RouteModeCycle

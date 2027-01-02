@@ -231,7 +231,7 @@ pub(crate) fn timed_out(clock: &Clock, file: &str) -> Failure {
             "time limit",
             file,
             format!("the script ran for more than {} s outside engine calls", limits.cpu.as_secs_f64()),
-            "look for a loop that never ends; every run must finish",
+            "nothing of this run is kept. Search and solve with the engine, whose calls do not count: kelvin.board.autoroute and kelvin.converge route, kelvin.xray solves voltage drop. Otherwise look for a loop that never ends; a do limit above 50 also gives the script a tenth of it",
         ),
     }
 }

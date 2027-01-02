@@ -82,6 +82,9 @@ fn a_dry_run_and_a_preview_store_no_draft() {
 
 #[test]
 fn a_route_stops_searching_before_the_callers_limit_and_stops_checking_at_it() {
+    let limited = Job::with_limit(Duration::ZERO);
+    limited.route_ended();
+    assert!(limited.cancelled(), "an unrelated command must not clear the original deadline");
     let job = Job::default();
     job.bound(Duration::from_secs(100));
     job.restart(None);
@@ -93,4 +96,8 @@ fn a_route_stops_searching_before_the_callers_limit_and_stops_checking_at_it() {
     assert_eq!(job.stop(), Stop::Finish, "no time is left to check anything more");
     job.route_ended();
     assert_eq!(job.stop(), Stop::Run, "the reserve belongs to the route alone");
+    job.restart(Some(Duration::ZERO));
+    assert!(job.cancelled());
+    job.route_ended();
+    assert!(!job.cancelled(), "a route's own limit ends with the route, not with the script");
 }

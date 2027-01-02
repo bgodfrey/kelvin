@@ -221,5 +221,5 @@ pub fn view(s: &State, open: &FirstRun) -> El {
         .children(format_note(open).map(note))
         .child(ledger(s, open, found))
         .children(error)
-        .child(note("Kelvin sends anonymous counts and checks GitHub for updates at startup and hourly. It never sends designs or file names. Change both in Preferences.".to_owned()))
+        .child(note(if kelvin_engine::flatpak::running() { "Kelvin sends anonymous counts. It never sends designs or file names. Change this in Preferences.".to_owned() } else { "Kelvin sends anonymous counts and checks GitHub for updates at startup and hourly. It never sends designs or file names. Change both in Preferences.".to_owned() }))
 }

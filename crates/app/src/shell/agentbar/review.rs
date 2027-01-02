@@ -260,7 +260,7 @@ pub(in crate::shell) fn review_in_dock(s: &State) -> bool {
         && kind(s) == Kind::Edits
         && matches!(s.ui.view, crate::shell::View::Board | crate::shell::View::Schematic)
         && crate::shell::dock::properties::docked(s)
-        && crate::shell::chooser::panel_width(s).is_none()
+        && crate::shell::palette::panel_width(s).is_none()
         && !crate::shell::tools::snap_grid::showing(s)
         && !super::tasks::shown(s)
 }

@@ -111,7 +111,6 @@ fn opened(file: &Path) -> Result<(Engine, Snapshot, Snapshot), String> {
 }
 
 fn project_name(words: &str) -> String {
-    const ASKING: [&str; 26] = ["a", "an", "and", "build", "can", "complete", "create", "design", "draw", "from", "help", "i", "make", "me", "my", "need", "new", "nothing", "please", "scratch", "simple", "small", "the", "want", "with", "you"];
     let kept = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
     let split: Vec<&str> = words.split(|c: char| !kept(c)).filter(|word| word.chars().any(char::is_alphanumeric)).collect();
     let lower: Vec<String> = split.iter().map(|word| word.to_lowercase()).collect();
@@ -122,12 +121,7 @@ fn project_name(words: &str) -> String {
         ["the", "name"] => lower[at] != "of" && lower[at.saturating_sub(8)..at].iter().any(|word| matches!(word.as_str(), "project" | "board" | "design")),
         _ => false,
     });
-    let picked: Vec<&str> = match said.or(file) {
-        Some(at) => vec![split[at]],
-        None => split.into_iter().skip_while(|word| ASKING.contains(&word.to_lowercase().as_str())).take_while(|word| !matches!(word.to_lowercase().as_str(), "from" | "that" | "which" | "with" | "using" | "and" | "for")).take(5).collect(),
-    };
-    let name: String = picked.join("-").chars().take(40).collect();
-    if name.is_empty() { "board".to_owned() } else { name }
+    said.or(file).map_or_else(|| "untitled".to_owned(), |i| split[i].chars().take(40).collect())
 }
 
 pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {

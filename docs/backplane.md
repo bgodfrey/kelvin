@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`5baeb1454` (0.3.4, merged 31 December 2026). Rust 1.99.1.
+`dc0aac332` (0.3.7, merged 2 January 2027). Rust 1.99.1.
 
 With the switch on Kelvin sends no usage data (`usage.rs`, `counts`), whatever its settings say: not the counts that upstream shares by
 default, and not the daily count that has no setting. The windows inside Backplane also skip Kelvin's own start-up notices and update check.
@@ -239,6 +239,7 @@ letters.
 
 Different on purpose:
 
+- A plan file that changed on disk after a save was queued stops that save before the board is written.
 - A plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan` and then saves over the file.
 - An agent can set an item to `routing` only when the person has approved it, and nothing on a rejected layer or in a rejected group is
   routed. A change by an agent to a corridor that is being routed needs a new approval, and so do the corridors of a group that gets
@@ -603,6 +604,8 @@ When a file of the project changes on disk (looked at twice a second; taken once
   `ResolveConflict`, counts. After a reload over unsaved work a notice offers the old design back.
 - The fork decides per document. Kelvin reads the project as a whole, so unsaved work in the schematic also holds back a changed board.
 - As with the fork, no event says that the person kept their copy in the editor itself, so Backplane's own row stays until the next reload.
+- "Keep this copy" stays an answer in the embedded editor: the next save writes over the change on disk. Upstream has offered only
+  "Keep editing" since 0.3.7, which then refuses to save that file.
 
 Fixed on the way, with the switch off too:
 
@@ -610,9 +613,6 @@ Fixed on the way, with the switch off too:
   was there before (often black), until the next full draw.
 - A box or line drawn before the first text of a sheet put the ground behind the texts on top of them: only slivers of the
   letters showed. That ground was also darkened when a selection dims the rest.
-- That ground is four pixels wide at the zoom of the last paint, and a new zoom alone does not paint a sheet without named
-  groups again. A sheet painted before it was shown, as after `SetTheme`, or far zoomed out hid its wires, symbols and texts
-  once zoomed in. It is now never wider than at the zoom that shows the whole page.
 - "Reload", then "Save", in the question about a file that changed on disk asked the same question again without end.
 - The first change to a view that was never shown, with a part selected, framed the part for a canvas of size zero (a wild
   zoom; a crash in debug builds).

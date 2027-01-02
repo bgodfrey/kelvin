@@ -22,6 +22,7 @@ mod destination_dialog;
 mod job_settings;
 mod remote_panel;
 mod remote_symbols;
+mod components;
 mod render_job;
 mod sim_model_dialog;
 mod advanced_config_dialog;

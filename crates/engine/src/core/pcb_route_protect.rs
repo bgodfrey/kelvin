@@ -151,7 +151,7 @@ impl Plan {
     }
 
     pub(super) fn movable(&self, board: &Board, item: &BoardTrack) -> bool {
-        self.protect.movable(board, item) && self.repair.as_ref().is_none_or(|scope| scope.region.contains_box(&track_bbox(board,item))) && !self.net_intent(item.net()).is_some_and(|intent| intent.protect || intent.skip)
+        !self.fixed_mates.contains(&item.net()) && self.protect.movable(board, item) && self.repair.as_ref().is_none_or(|scope| scope.region.contains_box(&track_bbox(board,item))) && !self.net_intent(item.net()).is_some_and(|intent| intent.protect || intent.skip)
     }
 
     pub(super) fn world_board(&self, base: &Board) -> Board {

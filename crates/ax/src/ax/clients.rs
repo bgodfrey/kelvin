@@ -394,6 +394,11 @@ mod tests {
             assert_eq!(change.after, read(&file));
             assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
         }
+        let file = Client::Codex.config(&machine);
+        put(&file, &format!("[mcp_servers.kelvin]\ncommand = '{EXE}'\nargs = ['mcp']\ntool_timeout_sec = 900\n"));
+        connect(&machine, Client::Codex, EXE, "skill", false).unwrap();
+        let after = read(&file);
+        assert!(after.contains("tool_input_schema_max_bytes = 65536") && after.contains("omit_tools_from") && after.contains("tool_timeout_sec = 900"), "an earlier Codex entry shows the tools whole and keeps the user's own limit: {after}");
     }
 
     #[test]

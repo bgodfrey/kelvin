@@ -301,3 +301,45 @@ pub fn intercepts_negative_x(start_angle: f64, end_angle: f64) -> bool {
     }
     start_angle < 180.0 && end > 180.0
 }
+
+pub(crate) fn arc_center_11(start: V2, mid: V2, end: V2) -> V2 {
+    let point = |p: V2| (f64::from(p.x), f64::from(p.y));
+    let ((ax, ay), (bx, by), (cx, cy)) = (point(start), point(mid), point(end));
+    let coincident = |x: f64, y: f64| x * x + y * y < 4.0;
+    let center = if ax.max(bx).max(cx) - ax.min(bx).min(cx) < 5.0 && ay.max(by).max(cy) - ay.min(by).min(cy) < 5.0 {
+        ((ax + bx + cx) / 3.0, (ay + by + cy) / 3.0)
+    } else if coincident(ax - bx, ay - by) || coincident(bx - cx, by - cy) {
+        ((ax + cx) / 2.0, (ay + cy) / 2.0)
+    } else if coincident(ax - cx, ay - cy) {
+        ((ax + bx) / 2.0, (ay + by) / 2.0)
+    } else {
+        let relative = |p: V2| (i128::from(p.x) - i128::from(start.x), i128::from(p.y) - i128::from(start.y));
+        let ((ux, uy), (vx, vy)) = (relative(mid), relative(end));
+        let d = 2 * (ux * vy - vx * uy);
+        if d == 0 {
+            let scale = 1e17 / (cx - ax).hypot(cy - ay);
+            ((ax + cx) / 2.0 + (cy - ay) * scale, (ay + cy) / 2.0 - (cx - ax) * scale)
+        } else {
+            let b2 = ux * ux + uy * uy;
+            let c2 = vx * vx + vy * vy;
+            let x = (i128::from(start.x) * d + b2 * vy - c2 * uy) as f64 / d as f64;
+            let y = (i128::from(start.y) * d + c2 * ux - b2 * vx) as f64 / d as f64;
+            let mut center = (x, y);
+            if x.abs().max(y.abs()) < 9_007_199_254_740_992.0 {
+                for grid in [100.0, 10.0] {
+                    let snap = |v: f64| (v / grid + 0.5).floor() * grid;
+                    let (sx, sy) = (snap(x), snap(y));
+                    let radius = |x, y| V2D::new(sx - x, sy - y).euclidean_norm();
+                    let (a, b, c) = (radius(ax, ay), radius(bx, by), radius(cx, cy));
+                    if a.max(b).max(c) - a.min(b).min(c) <= 1.0 {
+                        center = (sx, sy);
+                        break;
+                    }
+                }
+            }
+            center
+        }
+    };
+    let round = |v: f64| ki_round(v.clamp(f64::from(i32::MIN + 100), f64::from(i32::MAX - 100)));
+    V2::new(round(center.0), round(center.1))
+}

@@ -100,9 +100,22 @@ pub(super) fn head(s: &State, room: f32, leading: f32) -> El {
     let mut left: Vec<El> = Vec::new();
     let mut fresh = None;
     match &s.bots.here {
-        Here::New { bot, .. } => {
+        Here::New { bot, project } => {
             left.push(faces::face(s, bot, 24.0));
             left.push(title(s, s.bots.name(bot)));
+            let open = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| &project.path);
+            if let Some(path) = project.as_ref().or(open).filter(|path| path.extension().is_some_and(|ext| ext == "kicad_pro" || ext == "kelvin-assembly")) {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                let (label, hint, next) = if project.is_some() {
+                    (format!("Working on {name}"), "Start a separate project instead", None)
+                } else {
+                    (format!("Use {name}"), "Work on the open project", Some(path.clone()))
+                };
+                left.push(word_button(s, "bots-project", &label, ty::LABEL_STRONG, false).help(hint)
+                    .on_press(move |s: &mut State| {
+                        if let Here::New { project, .. } = &mut s.bots.here { project.clone_from(&next); }
+                    }));
+            }
         }
         Here::Chat { member, .. } => {
             if let Some(chat) = s.bots.chat() {

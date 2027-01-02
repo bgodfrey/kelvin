@@ -19,7 +19,7 @@ const LISTED_FILES: usize = 100;
 const REPLY_CHANGE_ROWS: usize = 8;
 const REPLY_ROUTE_FIELDS: &[&str] = &[
     "run_id", "status", "stopped", "routed", "of", "failed_total", "not_tried_count", "open_by", "board_opens", "net_opens", "board_copper", "vias", "length_mm", "seconds", "held", "continue_id",
-    "continue_max_seconds", "retry", "repair", "warnings", "warnings_omitted", "narrowed", "narrowed_omitted", "not_applied", "not_applied_omitted",
+    "continue_max_seconds", "retry", "repair", "pair_skew", "warnings", "warnings_omitted", "narrowed", "narrowed_omitted", "not_applied", "not_applied_omitted",
 ];
 const REPLY_ROW_FIELDS: [&str; 9] = ["net", "from", "to", "why", "kind", "blocker", "fix", "at_mm", "layer"];
 pub const REPLY_RESULT_BYTES: usize = kelvin_engine::ax::budget::SCRIPT_BYTES;
@@ -417,6 +417,9 @@ fn same(script: &Value, engine: &Value) -> bool {
 fn reported(outcome: &Outcome, shown: impl Fn(&Value, &mut Map<String, Value>), replying: Option<&[&Value]>) -> Value {
     let mut out = Map::new();
     out.insert("ok".into(), json!(outcome.result.is_ok()));
+    if let Some(source) = outcome.outputs.session_at_start {
+        out.insert("session_at_start".into(), json!(source));
+    }
     let returned = match &outcome.result {
         Ok(Some(value)) => {
             shown(value, &mut out);

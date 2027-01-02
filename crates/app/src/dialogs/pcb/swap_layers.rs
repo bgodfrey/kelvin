@@ -43,6 +43,7 @@ pub static SWAP_LAYERS: Dialog = Dialog {
     shown,
     apply: "Swap layers",
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

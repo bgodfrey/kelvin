@@ -1,5 +1,237 @@
 # Progress
 
+## 2 January 2027, after 0.3.7
+
+[0.3.7](https://github.com/hridaya423/kelvin/releases/tag/v0.3.7) shipped from 6e61df619f. The signed manifest, all eight public packages and the website version verified. The [release CI](https://github.com/hridaya423/kelvin/actions/runs/53320485396) passed on f2d5bd6646.
+
+The changes below follow the release. A same-length replacement with its original timestamp used to get overwritten. A second reproduction changed the board between queuing the save and writing it. The extended regression failed both times and now passes. Saves check file contents and queued writes check again after serialization. Routine display polling still checks size and modification time. Concurrent edits after the final check remain possible.
+
+The KiCad 11.0.0-rc1 comparison went from 12 to 19 matching board reports out of 20. All 36 schematic reports matched. Keep investigating the two missed clearance errors near RV301 on complex_hierarchy. For KiCad 10, both builds matched 17 of 19 demo board reports with 406 clearance and 149 unconnected findings each. The same two demos differed on unconnected endpoints. These controls do not cover smogsens or lys.
+
+Together the changes passed the locked all-target workspace check and the complete ordinary Linux suite with 3,139 passed, 143 ignored and zero failed. The original Wayland and Windows 10 environments remain unverified.
+
+## 2 January 2027, Kelvin 0.3.7 from updated main
+
+The January 2 release request supersedes the January 1 hold. The replacement binaries use 6e61df619f, based on c507fe34b2. The Linux workspace run passed 3,139 tests with 143 ignored across 25 test programs. Both Windows release tests passed, including printing and the KiCad footprint wizard comparison. Apple accepted the app and disk image. The Linux archives passed the launch checks. The signed manifest verified all five archives. The README check counted 4 default tools and 755 in full mode. All five site tests and the site build passed.
+
+The Linux release run passed 122 tests and failed two because Microsoft Print to PDF and the footprint wizard reference cases were absent. Both passed on Windows. The incremental comparison covered index 0 in that run. All 302 other runs passed, including 21,716 edits across 301 boards with no mismatch. The fakeboard fixture could not open and contributed no edits.
+
+All [12 desktop jobs](https://github.com/hridaya423/kelvin/actions/runs/53319649075) passed against matching archive hashes. Inspected 159 PNGs under shots-{macos-15,ubuntu-24.04,windows-2022}-{bots,new,opens,update}, including the keyboard and pointer checks for proposal acceptance, BOM editing, the queue, editor menus and Undo across chats. The packaged board and wizard captures on all three platforms and the Mac and Windows opening screens drew correctly. The Windows job uses a newer software renderer than the one in #376. The original Windows 10 configuration and COSMIC display in #342 remain unverified.
+
+Keep the subsequent #377 save checks and the KiCad 11 comparisons separate from these binaries. The save regression reproduced overwrites for external edits with unchanged size and timestamp, and for a write queued before another edit. Both cases passed in the focused run of 23 tests. The save branch passed the same 3,139 workspace tests. The KiCad 11 comparison matched 19 of 20 board reports and 36 of 36 schematic reports. Two clearance findings near RV301 on complex_hierarchy are still missing. On KiCad 10 the release and the follow-up matched 17 of 19 reports. Both differed on the endpoints in the unrouted mixer and Tiny Tapeout.
+
+## 2 January 2027, continuing a differential pair
+
+On Windows the original router dropped both preview heads after the first click. With #378 the preview continued, but the rules saw none of the six new segments when that click also made teardrops. Each click now updates the rules independently of whether the router can be reused for another job. A router that cannot follow the changes retires.
+
+The regression checks both heads on the next move, all placed tracks in the rules, a second click, two via pairs, destination pads and one-step Undo. All 66 selected routing tests passed on Windows. Two longer autorouter tests were skipped. The 11 source checks passed.
+
+## 2 January 2027, SPICE examples and KiCad 11 comparisons
+
+All 18 KiCad simulation demos matched independent ngspice runs on Windows and Linux. The 97 common-model measurements passed. The [manufacturer comparison](docs/progress/road-models.md) covered 100 models from eight makers. Four more TI examples now match, bringing the total to 46. Keep the 44 differences, nine locked models and the failed TLV3603 transient visible. A Linux process exit after royer1 did not recur under the debugger.
+
+The combined Linux run passed the workspace check and 92 focused tests (51 engine, five command and 36 app). Two release-only ngspice tests were skipped. Windows passed the workspace check and ran the manufacturer comparison above.
+
+## 2 January 2027, keeping an open editor in sync with the saved design
+
+In #377 an editor could overwrite another program's save after the user deferred a reload. The regression on PIC Programmer wrote a new board title from another editor, chose to keep working, edited the title locally and saved. On main, Save succeeded. Now Save refuses the overwrite. Cancel retains both the unsaved title in the editor and the original bytes on disk. Reopening the saved project reads the outside title. An explicit replacement between two Kelvin tabs applies only to the shared files shown at the prompt.
+
+The tab and project menu keep the reload action available. Bot proposals check for an outside write at preparation and acceptance. A dismissed result stays dismissed. A fresh MCP session on StickHub reported clean, locally edited and externally changed states. The last save returned blocked and left the outside file untouched. The older check tool identified both live and saved checks. All 35 Windows workspace, layout and revert tests passed. The Linux repeat with Escape enabled and the old status text removed from the prompt passed 39 tests including four confirmation tests. I inspected the six Linux captures in drift-final. The outside-clean, outside-dirty and outside-close prompts show the relevant choices. Cancel is the default when discarding edits. The outside-menu and outside-title captures show the reload action and the marker. The desk-put-clash card offers Reload saved project and Dismiss proposal.
+
+The disk watcher compares size and modification time. A program that preserves both can escape detection. The short replay does not reproduce a multi-hour Wayland session.
+
+## 2 January 2027, KiCad 11 electrical and board comparisons
+
+The first comparison against KiCad 11.0.0-rc1 found 15,639 electrical report differences and 560 board report differences. Each design runs in a private copy. KiCad upgraded 36 root schematics and 20 boards but left 80 child sheets in older formats. The harness compares each Kelvin report with three KiCad runs and keeps the smallest difference count. It rejects failed runs and incomplete reports.
+
+The tenth run matched all 36 schematic reports. CM5 Minima regained its no-connect warning and RoyalBlue regained two output conflicts while suppressing the warnings the project ignores. VME-Wren no longer has four extra warnings at wire endpoints. Normalizing the duplicate closing point in older filled symbol outlines removed the last six library differences. Kelvin only normalizes the comparison. It keeps the original file data.
+
+Twelve of 20 board reports match. The twelfth run found 165 differences on the other eight boards, including 110 silkscreen overlap entries and 28 unconnected pairs. Using the same centers for routed arcs removed all 46 VME-Wren length differences. Accounting for line width on circular silkscreen strokes removed another six differences on Jetson and One Air Max. The KiCad 11 arc center calculation reduced the differences on Tiny Tapeout from 34 to two. All three missing Tiny Tapeout mask bridges now appear. Two clearance reports on Complex Hierarchy still need investigation. At RV301, measuring the saved fill edges gives 0.508499 mm to pad 3 and 0.512935 mm to its teardrop. A straight line between vertices (98.545997, 101.3045) and (100.007667, 100.73944) skips six intervening vertices and reproduces both KiCad reports, 0.4695 and 0.4872 mm. That line is absent from the saved outline. Keep the existing restrictions on editing unsupported objects.
+
+## 2 January 2027, interrupted 2D rendering on Windows
+
+For #376 I canceled the pending buffer map in a private build, using the same StickHub board for the original and corrected versions. The original CLI panicked with BufferAsyncError and exited 101. An MCP edit with a preview closed the design. Undo and Redo both failed and Save wrote nothing.
+
+With the fix the board and schematic commands refused the image with exit 1 and left no incomplete PNG. The layer export reported its own error. In the same MCP session the title edit applied, the preview reported its error, Undo and Redo worked, and Save wrote the new title. I checked the saved file. Normal rendering, Windows 11 WARP and an explicit Vulkan backend all produced PNGs. An unavailable backend and an unknown adapter returned errors. All 11 source checks passed.
+
+This exercises a canceled readback on Windows 11. I have not tested the Windows 10 WARP driver from the report. The default Windows backend is still DirectX 12. No replacement system DLL ships with this change.
+
+## 2 January 2027, helper archives and thumbnail shutdown
+
+For #375, the session list and crew map hide finished helpers by crew, seat and completion number. The journal remains the source of the transcript. The new archive never deletes journal or provider data. In a Linux replay, the 2,526-byte journal survived archive, reload, retry and a stale confirmation. The active helper became visible again. The Windows chat Undo and project handoff tests passed.
+
+I inspected the 1536 × 1024 Linux desk-crew and desk-stopped captures. The baseline showed six and seven rows. In crew375final, ask and keyboard show the same named confirmation with Cancel focused. Escape in cancelled left all six rows. Removed shows five. Bulk shows four after archiving three helpers and restored shows seven. Welcome and first show three recent board thumbnails and two demo thumbnails.
+
+Two of eight short Linux archive runs crashed after the test returned. GDB caught a welcome thumbnail opening Vulkan during teardown. The window now cancels pending thumbnail renders and waits for active draws. With Vulkan enabled, all 24 archive runs and 24 chat Undo controls exited normally. I did not test a lost GPU or a hung driver during exit.
+
+## 2 January 2027, regional stackups in review
+
+The four-layer replay changed a 90° bend to 60° after saving and reopening, kept all four generated IDs, preserved unrelated project data and left a hand-edited rule area unchanged. Moving the fold line by 1 mm exposed a missing check in the app and a refusal to regenerate. Both cases now pass. The 90° bend covered 297.03756 mm² in 30 strips. A 180° fold with a 0.1 mm inside radius collided. The same fold at 3 mm cleared it. The replay caught a front-layer trace crossing into an inner-only region and accepted the inner trace.
+
+A private Onion Ring E3 copy used the six regions from its fabrication notes. All six retained In2.Cu and In3.Cu at 104 µm. Five 27° bends measured 799999.66 nm each. Undo, Redo and save/reopen passed. The first check incorrectly flagged 87 hidden fields on silk. Ignoring invisible fields removed all 87. An independent comparison then found that the hole rule skipped every region edge. The corrected checker uses contour intersections and the actual round or slotted drill. A separate calculation on all 739 vias predicted 472 warnings at 1.27 mm. All 472 matched by via UUID and region, with none missing or extra. There were also 132 library configuration warnings, 45 zone and five track warnings. Physical sample verification remains open.
+
+## 2 January 2027, January contributor checks
+
+The Windows short-partner case in #367 produced two zero-width tracks before the change. All ten generator cases passed with the fix. For #365, a two-pin layout probe jumped to row 410 before the change. The first patch placed it on row 2 but still chose an overlapping sideways ground. Checking that fallback kept row 2 and selected the free space.
+
+I inspected the pre-change and patched PIC Programmer captures at 1536 × 1024 on Linux. In prbefore and prafter, panelopen and selectopen show the two 3D path lists changing from 160 to 440 points. In prafter, panelchoose and selectchoose show the second path selected and the lists closed after a pointer tap. The halo373 before and after captures at 0, 410 and 715 wheel units show the schematic at three scales. The original near-blank sheet did not reproduce on this project. For #369 I inspected folder369/new.png, shortcut.png and clone.png. The new project form, Ctrl+N and Clone all proposed the open PIC Programmer directory. I did not replay a custom folder across a second project switch.
+
+The scratch runner with a disposable parent deleted a different numeric folder and copied its network log before the revision. The revised runner kept the sentinel, returned 0, 7 and 143 from three concurrent runs, forwarded termination, removed only its own folders and separated the logs on Linux and macOS. A forced kill may leave its folder.
+
+Windows passed 35 plugin cases for build, setup and wiring. Six separate script probes caught conflicting goals on one drawn pin, a diamond-shaped zone, a priority overflow on another layer, a thin diagonal pour, missing board outlines and routing on power layers. All six passed after correction. An isolated check reproduced the circle centre overflow from #374 and then rejected three impossible coordinate changes while preserving a valid circle’s radius. I inspected the nine typed374 captures for track, footprint and symbol, including the apply and cancel variants. At 1536 × 1024 on Linux, the track preview moved End Y from 119.38 to 120.88 mm, the footprint moved X from 110.49 to 122.49 mm and the symbol moved X from 31.75 to 41.75 mm. Enter applied all three previews. Escape restored all three original coordinates. All 11 source checks and the combined Windows workspace check passed.
+
+In #370, an unrelated command could clear a caller’s deadline. The CLI also saved a changed board when the script reported a discard and the caller requested partial routing. Windows reproduced both failures. The correction limits the partial save to timeouts and keeps the original deadline outside a route. All eight Windows CLI cases passed, including a mixed script with a discard and a timeout. The three engine checks and the inspector group passed before the final contributor updates.
+
+The contributor updated #367 through #372 while verification was running. Those heads are now included. The new #368 probes reproduced two extra cases. Moving a two-layer zone could leave behind a tied zone on its other layer. Running out of priority numbers could abort a batch. The priority calculation now moves the whole group and detects overflow before the first write. All eight probes passed along with the 35 plugin cases, the Windows workspace check and 11 source checks. Standalone boards still get layer types from the board. The isolated scratch runner keeps its own cleanup scope. On the final ten heads, all seven document and routing tests passed on Windows, along with the inspector replay. Vercel required permission for the contributor’s preview deployment.
+
+## 2 January 2027, comparing receiver loads
+
+Select two routed nets and keep the first waveform for comparison. Changing the load keeps the receiver direction fixed. The faint trace shows the first run. The board.crosstalk query can also return samples in ns and V.
+
+I inspected the Linux sitest7 before, held and after captures at 1536 × 1024. With pointer and keyboard input I kept the 1 MΩ result and entered 50 Ω. On the same generated board the receiver peak changed from 3.96 V to 1.65 V and the quiet input from +469 mV to −162 mV. The maximum sample differences against ngspice at 2 ps were 1.37 mV at the receiver, 1.42 mV on the quiet trace, 7.22 mV at the source and 12.19 mV on the reflected wave. Windows checked all targets and the 11 source checks passed.
+
+The model covers parallel outer-layer runs over a reference plane. It omits the connections between those runs. This compares the solver with its circuit in ngspice. A comparison with measurements of the same physical board remains open.
+
+## 2 January 2027, receiver timing and checked swaps
+
+In Windows and Linux fixture projects, pair and gate swaps exchanged four pin nets on the schematic and board. Undo, Redo, save and reopen preserved the expected mapping. The original prototype allowed a locked multi-unit symbol to swap. The same operation now fails before modifying the design. Different pair groups and reversed polarity also fail. Firmware advice describes the remap without searching project source files.
+
+The hand-calculated timing examples covered three branches at 250, 244 and 183 ps, a 147 ps path through a resistor, a 150.75 ps path through a coupling capacitor, and a 190.99 ps path with a via. A loop returned no arrival. In Windows, retuning the middle branch to 250 ps and then 253 ps preserved its neighbors at 250 and 183 ps through Undo, Redo, save and reopen. Negative and out-of-range targets left the revision unchanged. All 22 selected generator, unit and swap tests passed.
+
+I inspected the Linux combined3 pair, gate, locked and reverse captures and the scrolled combined5 time capture. The preview shows net and pin changes or receiver delays and skew. The Windows replay in windows-timing.png shows one package assumption and the three expected skews of 0, −6 and −67 ps. All eleven source checks and the locked workspace check for all targets passed on Windows. The tests used generated projects with explicit package and component delays. They do not establish signal integrity on physical hardware.
+
+## 2 January 2027, open chat from agent activity
+
+The activity button opens docked chat and focuses its input when available. Clicking it again keeps chat open. With AI disabled it remains a status readout. The Linux source check reproduced #364's missing press feedback. All eleven checks and the locked all-target Windows workspace check passed after the correction.
+
+On Linux, I inspected PIC Programmer captures at 1440 × 900 with scripted pointer taps. In combined5, normal0, normal1 and normal2 show the closed sidebar, open sidebar and text entered after a second tap. focus0 and focus1 show the panels returning from focus mode. off0 and off1 keep the sidebar closed. The agent discovery fixture accepted no requests. The check covered opening and typing only.
+
+## 2 January 2027, agent argument units
+
+The Linux integration run exposed a command unit mismatch. Component search paginates by row and component placement takes coordinates in nanometres. Both the Windows and Linux argument checks failed on those two entries. After correcting the unit classification and baseline, Linux passed the eleven source checks, the locked workspace check with all targets and 176 selected engine tests. Another 49 were ignored and 1,955 were outside the filter.
+
+## 2 January 2027, routing presets
+
+Select a net in the Rules table, then open Presets to review hand soldering, USB 2.0, USB 3 or high voltage. The proposed routing settings and the existing copper are separate. Applying settings leaves tracks in place. Kelvin checks pad exits, bends and interlayer spacing on request. The last check uses the saved copper and stackup. Enter approved limits for high voltage. A spacing check cannot certify a design.
+
+On Windows each preset found ten of ten planted narrow pad entries, ten of ten bends too close to the pad and ten of ten interlayer violations. The matching controls had zero findings. The same run refused weaker clearance and restored the previous effective rules with one Undo. A separate 41-file Linux run sampled the first routed net on 30 boards, with 1,662 pad exits and 1,163 bends. A 19 nm discrepancy on Wren went away after applying Kelvin’s existing geometry tolerance to pad width. The 66 remaining findings need independent review.
+
+Inspected eight Linux screenshots. PIC Programmer showed seven exits, seven bends and zero findings on /CLOCK-RB6. Applying the preset set the width to 0.30 mm. Undo restored the 0.50 mm width and the separate 0.25, 0.28 and 0.508 mm clearance rules. The high voltage form required distances, the unpaired USB check refused the net and the dark 860 by 590 layout kept both actions visible. The manual build, five site tests and the measured figures check passed.
+
+## 2 January 2027, Alt+Tab and Rust builds
+
+For #363, the Linux window replay opened the main menu whether Alt came up before focus left or after it returned. With the patch the menu stayed closed in both cases. A fresh Alt tap and F10 still opened it. Inspected all seven captures before and after. These are injected focus and modifier events. The desktop switcher itself was outside the replay.
+
+For #362, Rust 1.97.1 reproduced E0658 on the reported expression. All ten workspace members now declare Rust 1.98. Cargo 1.97.1 refused the launcher before compiling it. The launcher and the expression passed on macOS with 1.98.1. The Windows workspace check passed on 1.98.1 with all targets and the lockfile.
+
+## 2 January 2027, named crew deliveries
+
+For #353, pass `--name 'Lab 2'` to `kelvin crew deliver` to rename a standalone project. The saved copy and the crew's working copy now use the same name. Earlier deliveries stay in place. A Linux replay saved PIC Programmer three times, edited the renamed copy, checked the next proposal and verified both conflicts and a second rename. Windows passed all 11 repository checks and the locked workspace check for all targets. Assemblies and refreshing an already open chat remain unverified.
+
+## 2 January 2027, rules in Net Inspector
+
+Open **Net Inspector** and choose **Rules table**. Select a value to change it, or open a net to see the minimum, preferred value, maximum, source and layers. An assumed layer uses a test track. Run DRC again on the actual layout.
+
+PIC Programmer exposed a missing rule. The detailed query showed the 0.937 mm GND to VPP clearance and the original table omitted it. After the fix both returned 0.937 mm on Windows. On Linux the query evaluated 111 nets. Two attempts to overwrite an unrelated custom rule failed without changing the file. A width override survived save and reopen. Reset removed it and Undo restored the file. Editing the shared width changed 0.80 mm to 0.82 mm and Undo restored 0.80 mm. A single-net impedance edit refused to change the shared POWER class. A 52.5 Ω target for /CLOCK-RB6 persisted while /DATA-RB7 kept its original settings.
+
+The first narrow screenshot showed overlapping headers. The first advanced Edit action left the form hidden. Inspected nine final Linux captures including those fixes, dark mode, switching to detail, invalid input, Escape, a 0.38 mm edit and Undo back to 0.50 mm. Windows passed 117 agent interface tests and 43 selected DRC tests with 28 ignored. Five site tests passed. These replays do not cover every board or every rule condition.
+
+Compared the table to Kelvin’s DRC evaluator across 41 KiCad files. Thirty had eligible traces on 3,550 nets. All 70,702 widths, 70,507 track clearances, 1,567,360 track-to-zone clearances, 14,904 differential gaps and 18 length limits matched. Each track used one other net on its layer where available, its differential partner where present and every eligible foreign zone. These counts cover applicable limits. Routed lengths, solver accuracy and comparison against KiCad need separate checks.
+
+Jetson exposed a slow path in a rule that treats zones differently from tracks. The original table took 34 seconds in the Linux debug build. A first attempt with arcs expanded comparisons to every track pair. Grouping by item type, layer, routing state and condition results reduced that to 0.90 seconds on 865 nets. Wren took 1.59 seconds on 1,305 nets. A rule with two minimum fields also exposed an ambiguous edit. Kelvin now refuses to change that source.
+
+## 2 January 2027, project review and crew merges
+
+Open **Component Library** from the command palette. Components, Symbols and Footprints share one search. The drawing views group parts that use the same drawing. Review project compares each linked symbol to its approved part before changing any fields. The editor still needs a way to create, revise and approve a library row without using the CLI.
+
+The first #356 replay registered parts in a different settings folder from the app. Giving both processes the same private settings folder showed five parts. The first Edit symbol replay stayed on the board. After the fix both drawing buttons opened the right editors. Inspected 15 Linux replays of PIC Programmer, including dark mode and an 860 by 590 window. An alternate number selected the right part, the draft was unavailable for placement, and Undo removed R22. Review showed 0.25 and 0.10 for R995. Applying the correction changed one item and Undo restored 0.25. The Linux workspace check and all 11 source checks passed. A second CLI run preserved the two manufacturer numbers across an update and reopen and refused stale or draft revisions.
+
+The #347 report involved an unsupported task merge. Reproduced the problem with project settings and tested a separate hazard in the proposed fix. Ignoring generated zones would have accepted a changed legacy copper polygon. Kelvin now compares those polygons even when it has to reorder them. The failed Windows regression passed after the fix, together with the other three merge tests, 11 source checks, the workspace check and CI. The original report did not include the project. Its exact conflict remains unverified.
+
+Adding the Flatpak guide without listing it in the generator broke the manual build. The fix passed all five site tests, the measurements check and Site CI.
+
+## 2 January 2027, routing and Linux packaging
+
+The combined Windows build passed all 11 source checks, the locked workspace check for all targets and 94 routing tests. A Wren drag could drop copper 1.6755 mm from the last preview after a shove followed by a slide. The router now keeps the last clean solution together with its preview. On Windows, four Wren track drags, four Jetson track drags and four Wren pair drags each played 61 moves. No drop differed from the displayed solution and Undo restored the original copper. The slowest immediate previews took 52, 15 and 93 ms respectively in the debug build. Four Wren via drags stayed under 20 ms. One drop was blocked. A via solve still took up to 9.55 seconds.
+
+Jetson differential routing previously panicked on an empty path. The corrected replay displayed 418 previews, none over 17 ms. All 36 pauses showed a solution or a blocked state, with the slowest calculation taking 1.86 seconds. This replay did not complete a connection. These timings measure router calls, excluding display latency. The delay estimate excludes packages and vias. Inspected the routing controls, single and paired traces, narrow layout and settings.
+
+The [Flatpak build](docs/manual/flatpak.md) produced a local x86-64 bundle at 7c3bc57af0. The installed app rendered PIC Programmer and loaded ngspice offline. A document portal grant let the command line preview the board by absolute path, but relative paths originally failed when the portal lost its working directory name. Both previews now leave the board checksum unchanged. A saved title block revision reopened with 63 parts. A private file outside the grant remained inaccessible. The desktop chooser and a store installation remain untested. No package was published.
+
+## 2 January 2027, component libraries (#356)
+
+Kelvin can maintain a CSV component library from the CLI. The agent commands place approved parts and update selected schematic fields at a reviewed revision. The Linux check built every workspace target and passed all 11 source checks. Eight focused engine tests passed. On copies of PIC Programmer, the checked save rejected unconnected pins. With explicit no-connects, the preview left the files unchanged and the save placed a part with its library tables. Two approved manufacturer numbers stayed separate in the BOM. Both stale and draft updates left the two sheets byte-identical. After approval the cost changed on both parts and their chosen numbers survived reopening. SQLite integrity and a row check passed. The KiCad ODBC chooser remains unverified.
+
+Initial placement produced a false difference between “Resistor” and the library description. Repeating after the fix produced an empty changes list. BOM export initially overwrote a test CSV and followed a link to a disposable project file. Both writes are now refused, both checksums stayed unchanged and a new export worked.
+
+The datasheet comparison is on a separate branch. Its generator originally planted one change from zero to zero. The corrected run changed 20 of 40 samples. Kelvin identified 18 of the 20 by the expected category, with four warnings on unchanged samples. On all 40 original parts, seven raised warnings, 22 matched and 11 could not be checked. Review those discrepancies before integration.
+
+## 2 January 2027, editor and roadmap integration
+
+The public version stays at 0.3.6. No new release is authorized.
+
+PR #361 merged at 922f0d1e1d. Windows checked every workspace target and passed the Snap to grid interaction test. It covers an empty selection, a track, and a footprint on pic_programmer. Six GitHub checks passed. Vercel required the project team's approval to build a contributor preview.
+
+The board and schematic property forms can sit beside the canvas. Editing a footprint coordinate while the board changes must preserve a partial entry and show the current coordinate. Replacing the live value with the draft in the check gave “Now - mm” instead of “Now 110.99 mm”. The restored build passed the move, deletion and Undo exercise. Linux passed 427 app tests, skipped 18 and separately passed the full dialog focus and Escape sweep. The workspace and 11 source checks passed. Reviewed PNGs from the default, board-footprint-properties, track-properties, zone-properties, pad-properties, text-item-properties, group-properties and create-array scenes at 1440 × 900, plus the footprint, track and array forms at 1040 × 700. A keyboard and pointer replay at the smaller size applied 111.75 mm to C1 and reopened Properties with that value. In the click-and-delete replay the click cleared the selection. The in-process test targets the exact footprint for that reason.
+
+The remaining editor work includes timing eight matching KiCad tasks, grouping more fixes in Checks, and timing the first board. The combined roadmap trial is separate. Its first Windows check stopped on two simulation initializers and the first Linux source scan failed six checks. No roadmap row is complete on the strength of a build alone.
+
+## 1 January 2027, raised markings in Studio (#360)
+
+On Linux a STEP block with 72 markings from 0.1 to 20 micrometres high showed triangular gaps as it receded. Studio now uses the closest extent of the board and visible models to set the depth range for perspective drawing. The camera and picking geometry stay unchanged. All 72 marks were intact in board-60.png, board-120.png and board-240.png after the fix. I inspected paired 3d-front, 3d-bottom, 3d-ortho, 3d-zoomed, 3d-turned and 3d-grid screenshots on pic_programmer. Orthographic and classic grid images were pixel-identical. The Linux workspace check with all targets and all 11 source checks passed. The reporter supplied pictures, so the test used a generated STEP fixture instead of the original Hi-Link model.
+
+## 1 January 2027, board hover and screen replays
+
+Hovering on a track now highlights its net when the preview settles. Moving away removes it. Picking and cycling overlapping tracks still uses the click order. A selection or pinned net takes priority. Undo and a changed net clear the temporary color before rebuilding the scene.
+
+All 96 Linux replays rendered. On pic_programmer, C1 moved from 110.4900 to 110.9900 mm on Right and to 110.5400 mm on the fine nudge. Undo and Redo recovered the original and the moved positions. Label completion offered VCC, VPP/MCLR and VPP_ON for V, and GND for G. There were 19 exact saved-wire comparisons, seven checks that Tab left ambiguous wiring alone and 13 offer, dismissal and scale checks. Hover and Tab changed the VCC net beyond the picked segment. Moving off the board restored the baseline image exactly.
+
+At 120 scripted moves per second, 241 samples per board, CPU frame time at the 95th percentile was 7.69 ms on pic_programmer, 7.13 ms on StickHub and 9.05 ms on CM5. These are Linux offscreen CPU times. On Windows the drawn crosshairs were within two logical pixels per axis of all 12 pointer positions with grid snapping on, before and after zooming in the ordinary editor, docked chat and Agents. #342 still needs the reported COSMIC session. Images reviewed include hover.png, cycle.png, leave.png, nudge-before.png, nudge-right.png, nudge-fine.png, nudge-undo.png, nudge-redo.png, label.png, label-gnd.png and all 12 plain, chat and agents crosshair captures.
+
+## 1 January 2027, editor replay and new reports
+
+Main at d099fb4470 includes #357 and #358. Before the fixes on 7676d8176f, Undo left a completed route segment in place and Snap to grid timed out after a click. On Windows the integrated tree passed all ten regular routing and editing cases, the separate seeded worker replay and all eleven source checks. The merged tree matches the tested tree. Contributor preview deployments lacked Vercel access.
+
+For #359, the unmodified case builder refused four of six Linux trials with M2.5 mounting holes. The floor was 4, 5, 6 or 10 mm. The same six trials now pass. A second run with 15 screw and two snap designs produced 34 valid, single-solid STEP files. The bore and counterbore samples on both holes passed for M1.6 through M5. One 2 mm control had insufficient lid depth for a stock screw. On a synthetic 66 × 48 × 1.6 mm board with a 3.25 mm part, ten cases built without warnings and reproduced every outside dimension given in the report. No physical case was printed.
+
+On Windows, the length field rejected mixed inches such as -1 3/8". The corrected field reads that as -34.925 mm. The extended length test passed, including a mixed fraction with no suffix in inch mode. All eleven source checks, the workspace check with all targets and 34 focused tests passed. The focused run omitted two release cases.
+
+The #342 Linux pointer replay exercised Board and Schematic at three zoom levels each in the ordinary editor, chat and Agents design view. The previous code placed all 18 pointer events within 0.007 logical pixels of the expected canvas position. That result leaves the reported COSMIC crosshair offset unexplained. Keep #342 open.
+
+The January work covers all 21 rows in the January 1 roadmap. Compare each lane against its original acceptance criteria, review the code and rerun the affected checks on the integrated tree. Keep the separate bug hunt for after integration. #359 adds a screw-joint failure on thick case floors.
+
+## 1 January 2027, roadmap work and release hold
+
+Keep 0.3.7 unpublished. The signed packages remain in the GitHub draft targeting b79c204c6f. All 12 desktop jobs passed and the checks on main at 4db2c9336d succeeded. Downloads and the workspace version follow 0.3.6 while the release is on hold. Five site tests and the site build passed with those links restored.
+
+The January 1 checklist has 21 rows. Independent work covers imports, components, rules, editing, packaging, Chief, simulation, routing and rigid flex. Check each change against the approved requirements and the actual project data before merging. The final bug hunt follows integration. Draft pull requests remain outside the queue.
+
+## 1 January 2027, 0.3.7 integration
+
+The approved scope covers #338, #339, #341, #342 and #346 through #355. Leave drafts #340, #344 and #345 alone. #343 merged at 092d0cd13a after 8 Mac keymap tests passed. The review branch replayed approval withdrawal and the Markdown card at 880 and 1100 pixels. The release branch takes the queue, editor and deterministic fixture changes separately.
+
+The 0.3.6 Mac CLI reproduced all three Altium reports. The Mac replay imported both documents and exported two distinct references from both project and sheet input. Windows passed the new Altium case and 11 source checks. With the pin remap disabled, the case lost both junctions. Restoring it passed. #315 now has the current agent text hash. Linux passed 210 plugin tests before the additional channel blocker fix. After the blocker fix at 70bfbcc1d4, the three routing cases passed on Linux, Windows and macOS, and 545 Linux engine tests passed with 41 ignored. The Mac run needed the stock KiCad library path. Windows passed 116 of 117 AX tests. The one failure required a Unix-only Codex permission profile on Windows. The corrected platform-specific test passed on Windows and macOS. All 77 Windows CLI tests passed.
+
+For #354 and #355, 0.3.6 showed top-level help for crew and left m2 unresolved on plan approval. The proposed substring match also answered “Before we proceed, which voltage should I use?” The narrower question check passed the replay and allowed withdrawal to reopen the ask. All 15 Mac crew scenarios passed, including the follow-up reply and plan access checks. Inspected check-question, check-answered, check-queued, check-withdrawn, ask-choices and ask-draft under ~/kelvin-build/fix037/shots. Eight scene checks passed. A live COSMIC session, the pane split, project recovery, PR integration and the package checks remain to verify. A second manual save of a PIC Programmer fixture returned the first path. Five board merge fixtures did not reproduce #347. Keep the mismatch check intact.
+
+#315 and #351 merged. Main at 34339946ba includes the Altium follow-up and the test budget fix. The Linux runner accounted for 3,278 cases across 25 programs. It ran 3,135 and ignored 143. None failed. After that run, a replay exposed a hidden answer in the helper chat. The fix at 7cfbd5d650 passed the Mac replay in ask-sent.png. All nine Mac desktop scenarios passed. Dragging changed the design width from 523 to 373 px and switching views kept 373 px. Inspected fixed-three.png during loading. Persistence across restarts and hover on COSMIC remain unverified. The CLI now delivers a new PIC Programmer copy without changing the original bytes. In-place renaming and the original #347 mismatch remain open. CI passed on main at f06db98fdb.
+
+The release build b79c204c6f passed the same 25-program run with 3,135 passed, 143 ignored and zero failures. Windows, Linux and Mac package checks passed. Inspected the release wizard and board images on all three systems, the Mac and Windows intro, and the nine Mac editor-shots/check-*.png captures. Apple accepted both the app and DMG. The Windows installer is unsigned. The five archive digests and signature verified. The packaged CLI passed readme-claims with 4 default and 734 full tools. Five site tests and the production build passed. All 12 desktop checks passed in run 53210478806. Inspected 159 images in shots-53210478806. Linux changed four U2 fields because the selected 74HC125 has four schematic units. The other two desktops selected a single-unit part. Each system saved the polygon, kept both Altium references and completed nine editor replays. All three local OpenCode providers received one request each. Windows passed the three-page Microsoft Print to PDF test and the 48-case footprint wizard comparison. The Linux release run passed 122 and failed 2. Linux had no Microsoft Print to PDF and its wizard oracle lacked cases.json. Both tests passed separately on Windows. The same Linux engine binary also passed all 48 wizard cases against freshly generated KiCad 10.0.8+dfsg-1 data.
+
+The incremental DRC sweep covered the 303 eligible corpus files. The release run covered index 0. The 302 additional runs passed. Of those, 301 boards had 23,459 edits, 18,400 incremental updates and no mismatches against full Kelvin checks. The one non-board was qa/data/pcbnew/plugins/fakeboard.kicad_pcb, which contains the text “A fake Board file for testing”. These runs do not establish parity with KiCad on the older smogsens and lys projects. Release files are in ~/kelvin-build/release-0.3.7.
+
+## Saved projects, fabrication, ERC and pair repair, 1 January
+
+PR #315 on 035-agent-tools. Reproduced two incorrect project creation reports through MCP. The new project guard refuses a legacy .brd before writing. The CLI uses the returned list of created files and keeps keyed retries idempotent. ERC now reserves PWR_FLAG for a verified supply with no power output pin. Readback and package checks use the drill header and then the filename suffix. NPTH-demo-PTH.drl previously failed validation and all three plated holes came back unplated without the header.
+
+Pair tuning now matches the same two components on both nets, keeps the shorter leg and tries local shortcuts before replacing the longer trace. A rejected route restores the prior timer. Copper and label trials request uncapped rule results and still refuse incomplete comparisons. On /SS_C1_R2 the negative leg now reaches U23 like the positive leg. Its measured length is 48.919 mm instead of 39.679 mm to U21.
+
+The original regression cases failed before the changes in results/red5.log, red6.log and red7.log under output/pcbench/pd-hub-leg-repair in the main checkout. On Linux, d940151030 passed all 117 AX, 77 CLI and 210 plugin tests, the six source checks and the MCP text pin. The 21 changed source files matched the tested copy. The independent agent server probe measured 11,582 tool bytes and 1,210 instruction bytes.
+
+On the same Meridian board, previewing 20 pairs kept five repairs instead of zero. Median command time fell from 10.11 s to 3.06 s. Two local searches timed out and rolled back. All 20 commands returned a result. After saving, full copper mismatch fell from 227.28 to 221.83 mm and via count from 191 to 183. Shorter legs stayed unchanged. KiCad 10.0.8 reported zero errors, opens or schematic mismatches.
+
+Remaining work includes the 17 pairs still above 0.5 mm, ground coverage, spacing and the original fab findings. No improved pair reached 0.1 mm. On three older cases the fixed short leg retained two improvements where replacing both legs previously retained three. The latest test is a replay, without a fresh design or new token and cost measurements.
+
 ## 1 January, Kelvin 0.3.6
 
 The packages use 71ced60f47, based on 5ee56c2b6e. Later commits record checks, documentation and website links. The Windows 10 crashes, the smogsens and lys comparisons, and #74 remain open. The Docs tab decision in #327 is deferred.
@@ -84,6 +316,42 @@ Windows run 53078206082 repackaged the programs from 53070695724 with ECC83 avai
 On Linux, all 11 source checks, six focused library tests, 14 app tests and 50 file, font and fixture tests passed. Three opt-in CLI tests were skipped. The workspace check and Clippy passed for all targets.
 
 Judged the light and dark captures of agent-bar-provider-menu, conflicts and preview at 960×640 and 1440×900. The picker and conflict list earned A. The narrow preview earned B for the shortened project name. The provider picker showed Antigravity and routed Grok Build to Accounts. F9 and a click on Allow enabled just Grok Build (scan.png and approved.png). In partial.png, picked.png and scroll.png a click preserved the prior choice, an override took effect and the wheel reached the last of 20 conflicts. The preview showed 19 live choices and one bot choice. Edit choices restored the selections (edit.png). Put into the project moved C2 and showed Undo (commit.png). The question scene kept both answers visible (question.png). #327 stays open for a separate decision.
+
+## Two-leg repair, 31 December
+
+The new `board.tune({nets:["D+","D-"], reroute:true})` tries replacing both unlocked legs of a detour. It keeps the same measurement endpoints and rejects regressions in DRC, opens, width, vias, longest path or sampled ground coverage across the pair. Ordinary tuning still adds folds.
+
+On the prior hub, ordinary tuning changed none of the 21 selected sections. The new option improved three. The endpoint script now handles overlapping round ends and joins in the middle of a trace. That correction lowered the initial count above 0.5 mm from 21 to 19. On the same 35 sections, median mismatch fell from 0.642 to 0.595 mm after repair, the count above 0.5 mm fell from 19 to 18 and physical SuperSpeed vias fell from 147 to 142. The worst stayed at 6.979 mm. KiCad found no errors, unconnected items or schematic discrepancies. Ground coverage improved on all three pairs, though one leg lost 1.1 percentage points.
+
+The fresh Astra High run kept none of 40 two-leg attempts. The first 20 stopped at the connectivity or DRC check. After silkscreen cleanup, 19 replacements left gaps and one extended the longest route or added vias. Across series capacitors, Kelvin had 22 of 26 SuperSpeed paths over 0.5 mm versus 17 on the prior board and zero on fresh KiCad. Kelvin used 38.89M tokens in 45m 01s ($20.16 estimated), KiCad 29.24M in 36m 11s ($17.81). Both passed KiCad error-level DRC and parity. Both failed the independent fabrication geometry checks. The single Kelvin Gerber open grouped two unassigned J1.MP mounting pads. Next, match the endpoints across both legs and try preserving the shorter leg while repairing the detour.
+
+The ground regression failed with its guard disabled and passed after restoration. Seven repository checks passed. Linux debug passed all 117 AX, 77 CLI and 210 plugin tests. Evidence lives in output/pcbench/pd-hub-dual-retry in the main checkout. Both benchmark machines and the temporary Linux build were removed.
+
+## Pair-aware retries, 31 December
+
+The previous hub run dropped pair mode and narrowed SuperSpeed signals during targeted retries. Named-net retries now default to pair mode. For named nets, the router protects a mate that was complete before the request. Freezing newly laid mates on internal retries raised the full-board replay from 9 to 12 opens, so the router can still move its own new copper. A width below an assigned pair class needs explicit soft mode on the affected net. One gap gets a bounded search beside the finished trace. Swapping the routing order of a single missing leg exhausted the budget on the first attempt, so multi-gap repairs use the ordinary search and check skew afterward.
+
+On the previous hub, both builds restored 5/10 three-pad connections and 1/5 two-pad connections at class width. Both preserved the finished mates. The new build reported three completed pairs over their skew limits and rejected 0.105 mm against a 0.330311 mm class. The regression failed with the guard disabled and passed with it restored. The whole-board replay matches the baseline on all 829/838 connections, nine opens and 19/30 pairs above their router skew limit. Linux passed 83 selected engine tests including both release cases, 117 AX, 77 CLI and 210 plugin tests. The agent-text, comments, file-size, dup-fn, dead-pub, test-bar and swallow checks passed. Evidence lives in output/pcbench/pd-hub-pair-retry in the main checkout.
+
+Astra 6.3 High ran on the same prompt with separate 8-core Linux hosts. Kelvin took 40m 04s, 35.19M tokens and an estimated $18.68. KiCad took 36m 57s, 27.18M tokens and $16.83. Both had zero Gerber opens or shorts. Kelvin held the class width across all measured SuperSpeed tracks. Its worst endpoint mismatch fell from 12.130 to 6.979 mm, but 21/35 sections still exceeded 0.5 mm versus 0/35 for KiCad. Adjacent ground coverage fell from 85.4% to 55.1%. All 16 direct agent autoroute calls enabled pairs explicitly. None triggered the width refusal. The fresh design does not isolate the effect of retries. Both submissions failed independent fabrication geometry checks. Next, compare rerouting both unlocked legs against a one-leg repair on identical copper.
+
+## Differential pair routing, 31 December
+
+The first experiment applied stronger ground and coupling preferences during the initial route and left 11 connections open on the USB hub, up from nine. The revised search applies those preferences during refinement. The router protects assigned pair dimensions and checks pair quality when comparing otherwise equal candidates. With the old tie-break restored, the checkpoint regression chose a shorter mismatched route. With the new one, all 41 selected Linux routing tests passed.
+
+The tuner now handles entries shared by both traces. On the fixed hub, the revised build connected 829 of 838, equal to the baseline. The whole-net report improved from 20 to 19 missed skew limits across 30 groups. /SSA1T went from 0.573 mm to 0.022 mm. The worst endpoint mismatch stayed at 11.659 mm. The two fresh Astra High runs use cff047fb7c for Kelvin, before merging #316. Results and scripts live under output/pcbench/pd-hub-rerun in the main checkout. The merged branch passed 51 routing tests including the two release cases, 117 AX tests, 77 CLI tests, 210 plugin tests and all seven source checks. A four-pair debug run on the hub timed out without a tuning report. A small board with 1.150 mm skew and a 0.150 mm limit showed the corrected failure reason without an empty rule name.
+
+The new Kelvin run took 36m07s and an estimated $19.22. The KiCad run took 40m14s and $19.11. The common checker found zero opens and shorts on both. Both failed its geometry limits. Kelvin improved nominal width coverage from 59% to 86% and adjacent ground from 51% to 85%. Endpoint mismatches over 0.5 mm rose from 18 to 24 among 34 measured sections. KiCad had 3 of 38. The first Kelvin route timed out with 38 opens. The agent switched pairs off and requested widths down to 0.100 mm on retries. The benchmark uses the independent endpoint script throughout.
+
+On SS_LINKR_P, the trace met the via at its rim. Checking only the center of the trace end missed this contact. The stronger fixture failed with the old predicate. After including the trace radius, all 210 plugin tests passed. The agent's original dry run on the submitted board measured 35 of 35 sections, up from 34. The recovered pair measured 22.587 and 21.143 mm. This fix changes diagnosis only. The next routing improvement is to keep both polarities at their class dimensions during targeted retries and show the tradeoff before narrowing.
+
+## Agent routing, 31 December
+
+On the USB hub, `kelvin.converge` cut the open connections from three to one. A retry on `/PCDET` closed the last one. The saved board still missed the requested differential geometry. In a separate replay, 20 of 30 pairs measured by the router exceeded their length limits. The agent reply now reports the largest excess and flags runs that left routed pairs unchecked. A narrow board reproduced the missed 8 mm mismatch on `USB_P1` and `USB_N1`. The same board now shows the pair and its limit. The check concerns copper length. Impedance and operation under load remain unverified.
+
+The tuner had rejected six connected SuperSpeed sections because the track ends overlapped without sharing an exact point. It now measures all 35 sections on the saved board. The centered and offset fixtures both measured 20 mm through one via. A gap at the trace or via still reported one open. Repair now preserves numbered pairs, reroutes other signal nets on moved parts and uses the failures from the accepted restart.
+
+On Linux, 116 agent, 77 CLI and 210 plugin tests passed. The plugin suite passed again after the contact fix. The agent-text, comments, file-size, dup-fn, dead-pub, test-bar and swallow checks passed. Next, check width, gap and the return path when selecting routes. An equal number of opens can hide a worse pair.
 
 ## 31 December, desktop file opens
 

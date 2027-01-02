@@ -13,7 +13,7 @@ fn name(found: &Crosstalk, board: &Board) -> String {
 }
 
 pub(super) fn subcircuit(found: &Crosstalk, board: &Board, drive: &Drive) -> String {
-    let (aggressor, victim) = (board.net_name(found.aggressor), board.net_name(found.victim));
+    let [aggressor, victim] = [found.aggressor, found.victim].map(|id| board.net_name(id).replace(['\r', '\n'], " "));
     let totals = found.totals();
     let mut out = format!(
         "* {aggressor} beside {victim}: {:.2} mm in {} sections, for edges of {} ns and slower\n* A1 A2: the two ends of {aggressor}. B1 B2: the ends of {victim} at the same places. REF: the plane.\n.subckt {} A1 A2 B1 B2 REF\n",
@@ -58,8 +58,8 @@ pub(super) fn deck(found: &Crosstalk, board: &Board, drive: &Drive, noise: &Nois
     let end = (noise.at_ns * 1e-9 * 2.0).max(4.0 * ramp);
     format!(
         "Noise of {} on {}\n{}X1 a1 a2 b1 b2 0 {}\nV1 in 0 PWL(0 0 {ramp:.4e} {})\nRA in a1 {}\nRAL a2 0 {}\nCAL a2 0 {}p\nRB {driven} 0 {}\nRBL {loaded} 0 {}\nCBL {loaded} 0 {}p\n.tran {:.4e} {end:.4e}\n.end\n",
-        board.net_name(found.aggressor),
-        board.net_name(found.victim),
+        board.net_name(found.aggressor).replace(['\r', '\n'], " "),
+        board.net_name(found.victim).replace(['\r', '\n'], " "),
         subcircuit(found, board, drive),
         name(found, board),
         drive.volts,

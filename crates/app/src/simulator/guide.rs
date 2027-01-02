@@ -135,7 +135,7 @@ impl State {
         true
     }
 
-    fn simulator_guide_place(&mut self, lib_id: &str) {
+    pub(super) fn simulator_guide_place(&mut self, lib_id: &str) {
         self.simulator_expand(false);
         self.set_view(View::Schematic);
         crate::shell::tools::start_symbol_place(self, lib_id.to_owned(), false);

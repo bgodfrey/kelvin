@@ -155,6 +155,7 @@ pub static COPPER_ZONE_PROPERTIES: Dialog = Dialog {
     apply: "Save zone changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 
@@ -167,6 +168,7 @@ pub static LEGACY_TEARDROP_PROPERTIES: Dialog = Dialog {
     apply: "Save teardrop changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 
@@ -201,6 +203,7 @@ pub static NON_COPPER_ZONE_PROPERTIES: Dialog = Dialog {
     apply: "Save zone changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

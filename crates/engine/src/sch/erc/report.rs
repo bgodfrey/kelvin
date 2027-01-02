@@ -325,7 +325,12 @@ fn format_severities(severities: i32) -> String {
     if names.is_empty() { "None".to_string() } else { names.join(", ") }
 }
 
+fn report_sheet(item: &ErcItem, root: usize, per_instance: bool) -> usize {
+    item.main_sheet.or(if per_instance { item.specific_sheet } else { None }).unwrap_or(root)
+}
+
 pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32, units: Units) -> String {
+    let per_instance = netlist.loaded.schematic.kicad11_rules_note().is_some();
     let design = netlist.design;
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy: Vec<usize> = netlist.loaded.hierarchy.clone();
@@ -340,7 +345,7 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let (mut total, mut errors, mut warnings) = (0, 0, 0);
     for &sheet in &hierarchy {
         text.push_str(&format!("\n***** Sheet {}\n", design.path_human_readable(sheet, false, false)));
-        for &m in filtered.iter().filter(|&&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet) {
+        for &m in filtered.iter().filter(|&&m| report_sheet(&markers[m].item, hierarchy[0], per_instance) == sheet) {
             let marker = &markers[m];
             let item = &marker.item;
             let severity = settings.severity(item.code);
@@ -380,11 +385,12 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
 }
 
 pub fn report_sheets(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker], severities: i32) -> Vec<(usize, Vec<usize>)> {
+    let per_instance = netlist.loaded.schematic.kicad11_rules_note().is_some();
     let (filtered, _) = provider(netlist, settings, markers, severities);
     let hierarchy = &netlist.loaded.hierarchy;
     hierarchy
         .iter()
-        .map(|&sheet| (sheet, filtered.iter().copied().filter(|&m| markers[m].item.main_sheet.unwrap_or(hierarchy[0]) == sheet).collect()))
+        .map(|&sheet| (sheet, filtered.iter().copied().filter(|&m| report_sheet(&markers[m].item, hierarchy[0], per_instance) == sheet).collect()))
         .collect()
 }
 

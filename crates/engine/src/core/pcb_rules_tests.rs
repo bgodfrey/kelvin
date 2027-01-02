@@ -84,3 +84,23 @@ fn an_unsaved_rule_is_used_by_the_router_and_the_via_check() {
     assert!(!free, "the way under the B pad is blocked by the unsaved rule");
     assert!(detoured.iter().any(|track| !on_line(track)), "the route detours around the B pad: {detoured:?}");
 }
+
+#[test]
+fn a_custom_clearance_against_the_fourth_net_survives_the_table_and_only_marks_routed_layers() {
+    let segments = (1..=4)
+        .map(|n| format!(r#"(segment (start 0 {n}) (end 10 {n}) (width 0.25) (layer "F.Cu") (net "N{n}") (uuid "10000000-0000-4000-8000-00000000000{n}"))"#))
+        .collect::<Vec<_>>().join("\n");
+    let mut engine = board("pair-clearance", &segments);
+    let text = r#"(version 1)
+(rule "Power to clock" (condition "A.NetName == 'N1' && B.NetName == 'N4'") (constraint clearance (min 0.937mm)))"#;
+    engine.apply_batch(&[call("drc_rules.set", json!({ "text": text }))]).unwrap();
+    for detail in [true, false] {
+        let reply = engine.query("board.net_rules", &json!({ "nets": ["N1"], "detail": detail })).unwrap();
+        let answers = reply["nets"][0]["clearance"].as_array().unwrap();
+        let pair = answers.iter().find(|row| row["with"] == json!(["N4"])).expect("N4 has a separate clearance");
+        assert_eq!(pair["min"], 937_000);
+        assert_eq!(pair["from"]["min"]["name"], "Power to clock");
+        assert_eq!(pair["layers"], json!(["F.Cu"]));
+        assert_eq!(pair["assumed_layers"], json!(["B.Cu"]));
+    }
+}

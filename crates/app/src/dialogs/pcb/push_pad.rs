@@ -22,6 +22,7 @@ pub static PUSH_PAD: Dialog = Dialog {
     apply: "Change Pads on Current Footprint",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

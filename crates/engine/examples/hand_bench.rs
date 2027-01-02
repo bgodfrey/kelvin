@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::shape_arc::ShapeArc;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -15,6 +16,9 @@ use kelvin_engine::router::{pns_counters, time_limit};
 use serde_json::{Value, json};
 
 const WOBBLE: f64 = 350_000.0;
+const SAME_LENGTH: f64 = 2e-3;
+const SAME_PLACE: f64 = 0.1;
+const REACHED: f64 = 2_000.0;
 
 struct Options {
     board: String,
@@ -32,6 +36,7 @@ struct Options {
     save: Option<PathBuf>,
     draw: Option<PathBuf>,
     digest: bool,
+    prove: bool,
     worst: usize,
 }
 
@@ -54,22 +59,122 @@ struct Replay {
     finished: usize,
     ghosts: Vec<f64>,
     shown: usize,
+    stalls: Vec<(f64, String)>,
+    short: usize,
+    pushing: usize,
+    nets_of: Option<HashMap<Kiid, i32>>,
+    proof: Option<Proof>,
+    last: Option<Shown>,
+}
+
+#[derive(Default)]
+struct Proof {
+    gestures: usize,
+    pushed: usize,
+    differs: Vec<String>,
+    not_undone: Vec<String>,
+}
+
+type Sum = BTreeMap<(i32, i32, i32), [f64; 3]>;
+
+struct Shown {
+    change: Sum,
+    origin: V2,
+    vias: BTreeSet<(i32, i32)>,
+}
+
+fn net_of(track: &BoardTrack) -> i32 {
+    match track {
+        BoardTrack::Track(track) => track.net,
+        BoardTrack::Via(via) => via.net,
+    }
+}
+
+fn add(sum: &mut Sum, key: (i32, i32, i32), origin: V2, points: &[V2], sign: f64) {
+    for pair in points.windows(2) {
+        let length = distance(pair[0], pair[1]) / 1e6 * sign;
+        let middle = |a: i32, b: i32, o: i32| (f64::from(a) / 2.0 + f64::from(b) / 2.0 - f64::from(o)) / 1e6;
+        let entry = sum.entry(key).or_default();
+        entry[0] += length;
+        entry[1] += length * middle(pair[0].x, pair[1].x, origin.x);
+        entry[2] += length * middle(pair[0].y, pair[1].y, origin.y);
+    }
+}
+
+fn add_tracks<'a>(sum: &mut Sum, origin: V2, tracks: impl Iterator<Item = &'a BoardTrack>, sign: f64) {
+    for track in tracks {
+        if let BoardTrack::Track(track) = track {
+            let points = match track.mid {
+                Some(mid) => ShapeArc::new(track.start, mid, track.end, track.width).convert_to_polyline(500, None).cpoints().to_vec(),
+                None => vec![track.start, track.end],
+            };
+            add(sum, (track.net, track.layer.0, track.width), origin, &points, sign);
+        }
+    }
+}
+
+fn via_places<'a>(tracks: impl Iterator<Item = &'a BoardTrack>) -> BTreeSet<(i32, i32)> {
+    tracks.filter_map(|track| if let BoardTrack::Via(via) = track { Some((via.pos.x, via.pos.y)) } else { None }).collect()
+}
+
+impl Shown {
+    fn of(engine: &Engine) -> Shown {
+        let preview = engine.route_preview().unwrap_or_default();
+        let origin = preview.items.iter().find_map(|item| if let PreviewShape::Chain { points, .. } = &item.shape { points.first().copied() } else { None }).unwrap_or_default();
+        let hidden: BTreeSet<Kiid> = preview.hidden.iter().copied().collect();
+        let tracks = &engine.design().pcb().tracks;
+        let mut shown = Shown { change: Sum::new(), origin, vias: via_places(tracks.iter().filter(|track| !hidden.contains(&track.uuid()))) };
+        add_tracks(&mut shown.change, origin, tracks.iter().filter(|track| hidden.contains(&track.uuid())), -1.0);
+        for item in preview.items {
+            match item.shape {
+                PreviewShape::Chain { points, width } => add(&mut shown.change, (item.net, item.layer.0, width), origin, &points, 1.0),
+                PreviewShape::Via { center, .. } => drop(shown.vias.insert((center.x, center.y))),
+                PreviewShape::Solid { .. } => {}
+            }
+        }
+        shown
+    }
+
+    fn against(mut self, before: &Board, board: &Board) -> Option<String> {
+        add_tracks(&mut self.change, self.origin, before.tracks.iter(), 1.0);
+        add_tracks(&mut self.change, self.origin, board.tracks.iter(), -1.0);
+        let off = self.change.iter().find(|(_, sum)| sum[0].abs() > SAME_LENGTH || sum[1].abs().max(sum[2].abs()) > SAME_PLACE);
+        match off {
+            Some((key, sum)) => Some(format!("net {} layer {} width {}: shown minus laid {:.4} mm, moment {:.4} {:.4} mm2", key.0, key.1, key.2, sum[0], sum[1], sum[2])),
+            None => (via_places(board.tracks.iter()) != self.vias).then(|| "a via landed beside the one shown".to_string()),
+        }
+    }
 }
 
 impl Replay {
     fn step(&mut self, engine: &mut Engine, name: &str, args: Value, what: impl FnOnce() -> String) -> bool {
+        let fixes = matches!(name, "route.fix" | "route.drag_fix" | "route.take_ghost");
+        let last = (fixes && self.proof.is_some()).then(|| Shown::of(engine));
         pns_counters::reset();
         let started = Instant::now();
         let result = engine.route_step(name, &args);
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if name == "route.move" {
-            self.moves.push((ms, what()));
+            let what = what();
+            self.moves.push((ms, what.clone()));
+            let preview = engine.route_preview().unwrap_or_default();
+            engine.route_meter();
+            self.stalls.push((started.elapsed().as_secs_f64() * 1000.0, what));
+            if let (Ok(step), Some([x, y])) = (&result, point_of(&args)) {
+                self.short += usize::from(distance(V2::new(step.end[0], step.end[1]), V2::new(x, y)) > REACHED);
+                let nets_of = self.nets_of.get_or_insert_with(|| engine.design().pcb().tracks.iter().map(|track| (track.uuid(), net_of(track))).collect());
+                let own: Vec<i32> = step.nets.clone();
+                self.pushing += usize::from(preview.hidden.iter().any(|id| nets_of.get(id).is_some_and(|net| !own.contains(net))));
+            }
         }
         if let Some(hash) = self.digest.as_mut() {
             let shown = format!("{:?}{:?}", engine.route_preview(), result.as_ref().map(|step| (step.routing, step.end)).ok());
             for byte in shown.bytes() {
                 *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
             }
+        }
+        if fixes || name == "route.cancel" {
+            self.last = last.filter(|_| result.as_ref().is_ok_and(|step| !step.routing));
         }
         match result {
             Ok(step) => {
@@ -88,6 +193,38 @@ impl Replay {
 }
 
 impl Replay {
+    fn prove(&mut self, engine: &mut Engine, what: &str, own: &BTreeSet<i32>, before: &Board) {
+        self.nets_of = None;
+        let last = self.last.take();
+        let Some(proof) = self.proof.as_mut() else { return };
+        let old = copper(before);
+        if copper(engine.design().pcb()) == old {
+            return;
+        }
+        proof.gestures += 1;
+        if let Some(why) = last.and_then(|last| last.against(before, engine.design().pcb())) {
+            proof.differs.push(format!("{what}: {why}"));
+        }
+        let place = |track: &&BoardTrack| match track {
+            BoardTrack::Track(track) => (track.net, track.layer.0, track.start.x, track.start.y, track.end.x, track.end.y),
+            BoardTrack::Via(via) => (via.net, -1, via.pos.x, via.pos.y, 0, 0),
+        };
+        let places: BTreeSet<_> = engine.design().pcb().tracks.iter().map(|track| place(&track)).collect();
+        proof.pushed += before.tracks.iter().filter(|track| !own.contains(&net_of(track)) && !places.contains(&place(track))).count();
+        if engine.undo().is_none() || copper(engine.design().pcb()) != old {
+            proof.not_undone.push(what.to_string());
+        } else {
+            engine.redo();
+        }
+    }
+
+    fn settle(&mut self, engine: &mut Engine) {
+        let started = Instant::now();
+        let settled = engine.route_step("route.settle", &json!({}));
+        self.ghosts.push(started.elapsed().as_secs_f64() * 1000.0);
+        self.shown += usize::from(settled.is_ok_and(|step| step.note.is_none()));
+    }
+
     fn ghost(&mut self, engine: &mut Engine) -> bool {
         let started = Instant::now();
         let found = engine.route_step("route.ghost", &json!({}));
@@ -96,6 +233,17 @@ impl Replay {
         self.shown += usize::from(shown);
         shown
     }
+}
+
+fn point_of(args: &Value) -> Option<[i32; 2]> {
+    let at = args["at"].as_array()?;
+    Some([at.first()?.as_i64()? as i32, at.get(1)?.as_i64()? as i32])
+}
+
+fn copper(board: &Board) -> Vec<String> {
+    let mut tracks: Vec<String> = board.tracks.iter().map(|track| format!("{track:?}")).collect();
+    tracks.sort_unstable();
+    tracks
 }
 
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -188,9 +336,30 @@ fn hand_moves(from: V2, to: V2, stride: f64, walked: &mut f64) -> Vec<V2> {
         .collect()
 }
 
-fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<(), String> {
-    let paths = hand_paths(engine.design().pcb(), options.paths);
-    let nets: BTreeSet<i32> = paths.iter().filter_map(|path| engine.design().pcb().find_net_by_name(&path.net)).collect();
+fn partner(board: &Board, net: &str) -> Option<i32> {
+    let other = [("+", "-"), ("_P", "_N"), ("P", "N")].iter().find_map(|(p, n)| net.strip_suffix(p).map(|stem| format!("{stem}{n}")))?;
+    board.find_net_by_name(&other)
+}
+
+fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay, pairs: bool) -> Result<(), String> {
+    let board = engine.design().pcb();
+    let mut paths = hand_paths(board, if pairs { usize::MAX } else { options.paths });
+    if pairs {
+        let halfway = |path: HandPath| {
+            let other = designer_path(board, partner(board, &path.net)?)?;
+            let middle = |point: &Waypoint| {
+                let near = other.points.iter().map(|q| q.at).min_by(|a, b| distance(*a, point.at).total_cmp(&distance(*b, point.at))).filter(|at| distance(*at, point.at) < 3e6);
+                Waypoint { at: near.map_or(point.at, |near| V2::new(near.x.midpoint(point.at.x), near.y.midpoint(point.at.y))), layer: point.layer }
+            };
+            let points = path.points.iter().enumerate().map(|(index, point)| if index == 0 || index + 1 == path.points.len() { *point } else { middle(point) }).collect();
+            Some(HandPath { net: path.net, points })
+        };
+        paths = paths.into_iter().filter_map(halfway).collect();
+        paths.truncate(options.paths);
+    }
+    let own = |path: &HandPath| -> BTreeSet<i32> { board.find_net_by_name(&path.net).into_iter().chain(partner(board, &path.net).filter(|_| pairs)).collect() };
+    let own: Vec<BTreeSet<i32>> = paths.iter().map(own).collect();
+    let nets: BTreeSet<i32> = own.iter().flatten().copied().collect();
     let ids: Vec<String> = engine
         .design()
         .pcb()
@@ -203,10 +372,11 @@ fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<
         .map(|track| track.uuid().to_string())
         .collect();
     engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": ids }) }]).map_err(|e| format!("delete: {}", e.error))?;
-    for path in &paths {
+    for (path, own) in paths.iter().zip(&own) {
+        let before = engine.design().pcb().clone();
         let layer = |layer: PcbLayerId| engine.design().pcb().layer_name(layer);
         let names: Vec<String> = path.points.iter().map(|point| layer(point.layer)).collect();
-        if !replay.step(engine, "route.start", json!({ "at": at(path.points[0].at), "net": path.net, "layer": names[0], "mode": options.mode }), String::new) {
+        if !replay.step(engine, "route.start", json!({ "at": at(path.points[0].at), "net": path.net, "layer": names[0], "mode": options.mode, "diff_pair": pairs }), String::new) {
             continue;
         }
         let mut walked = 0.0;
@@ -224,6 +394,9 @@ fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<
             }
             for (step, point) in hand_moves(pair[0].at, pair[1].at, options.step, &mut walked).into_iter().enumerate() {
                 routing = routing && replay.step(engine, "route.move", json!({ "at": at(point) }), || format!("{} leg {index} step {step}", path.net));
+                if pairs && routing && options.prove && step % 5 == 4 && engine.route_unfinished() {
+                    replay.settle(engine);
+                }
                 if routing && options.ghost {
                     left = left.saturating_sub(1);
                     let shown = replay.ghost(engine);
@@ -234,7 +407,7 @@ fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<
                     }
                 }
             }
-            if routing && index + 2 < path.points.len() && path.points[index + 2].at != pair[1].at {
+            if routing && !pairs && index + 2 < path.points.len() && path.points[index + 2].at != pair[1].at {
                 routing = replay.step(engine, "route.fix", json!({ "at": at(pair[1].at) }), String::new);
             }
         }
@@ -247,6 +420,7 @@ fn trace(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<
         } else {
             replay.step(engine, "route.cancel", json!({}), String::new);
         }
+        replay.prove(engine, &path.net, own, &before);
     }
     Ok(())
 }
@@ -284,6 +458,14 @@ fn part(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result<(
     Ok(())
 }
 
+fn vias(board: &Board) -> Vec<(Kiid, V2, PcbLayerId)> {
+    let poured: BTreeSet<i32> = board.zones.iter().map(|zone| zone.net).collect();
+    let mut vias: Vec<_> = board.tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(via) } else { None }).filter(|via| via.net > 0 && !via.locked && !poured.contains(&via.net)).collect();
+    vias.sort_by_key(|via| via.uuid);
+    let mut seen = BTreeSet::new();
+    vias.into_iter().filter(|via| seen.insert(via.net)).map(|via| (via.uuid, via.pos, PcbLayerId(0))).collect()
+}
+
 fn track(engine: &mut Engine, options: &Options, replay: &mut Replay, pairs: bool) -> Result<(), String> {
     let board = engine.design().pcb();
     let names: BTreeSet<&str> = board.nets.iter().map(String::as_str).collect();
@@ -292,8 +474,11 @@ fn track(engine: &mut Engine, options: &Options, replay: &mut Replay, pairs: boo
     let mut tracks: Vec<_> = board.tracks.iter().filter_map(|track| if let BoardTrack::Track(track) = track { Some(track) } else { None }).filter(|track| (!pairs || paired(track.net)) && ordinary.contains(&(track.end - track.start).euclidean_norm().into())).collect();
     tracks.sort_by_key(|track| track.uuid);
     let mut seen = BTreeSet::new();
-    let tracks: Vec<_> = tracks.into_iter().filter(|track| seen.insert(track.net)).take(options.paths).map(|track| (track.uuid, track.start + (track.end - track.start) / 2.0, track.layer)).collect();
-    for (uuid, middle, layer) in tracks {
+    let middles = tracks.into_iter().filter(|track| seen.insert(track.net)).map(|track| (track.uuid, track.start + (track.end - track.start) / 2.0, track.layer));
+    let dragged: Vec<_> = if options.gesture == "via" { vias(board) } else { middles.collect() };
+    let nets: HashMap<Kiid, i32> = board.tracks.iter().map(|track| (track.uuid(), net_of(track))).collect();
+    for (uuid, middle, layer) in dragged.into_iter().take(options.paths) {
+        let before = engine.design().pcb().clone();
         let board_layer = layer;
         let layer = engine.design().pcb().layer_name(layer);
         let mut args = json!({ "at": at(middle), "items": [uuid.to_string()], "layer": layer, "mode": options.mode });
@@ -307,17 +492,21 @@ fn track(engine: &mut Engine, options: &Options, replay: &mut Replay, pairs: boo
             let far = options.radius * (f64::from(step) / 30.0 * std::f64::consts::PI).sin();
             replay.step(engine, "route.move", json!({ "at": at(middle + V2::new((far * 0.6) as i32, far as i32)) }), || format!("{uuid} step {step}"));
             if step % 5 == 4 && engine.route_unfinished() {
-                let started = Instant::now();
-                let settled = engine.route_step("route.settle", &json!({}));
-                replay.ghosts.push(started.elapsed().as_secs_f64() * 1000.0);
-                replay.shown += usize::from(settled.is_ok_and(|step| step.note.is_none()));
+                replay.settle(engine);
             }
             if [9, 14].contains(&step) {
                 draw(engine, board_layer.0, &format!("pair-{}-{step:02}", &uuid.to_string()[..8]), options, &[middle]);
             }
         }
-        if options.save.is_some() {
-            replay.step(engine, "route.drag_fix", json!({ "at": at(middle + V2::new((options.radius * 0.3) as i32, (options.radius * 0.5) as i32)) }), String::new);
+        if options.save.is_some() || options.prove {
+            let drop = json!({ "at": at(middle + V2::new((options.radius * 0.3) as i32, (options.radius * 0.5) as i32)) });
+            replay.step(engine, "route.move", drop.clone(), || format!("{uuid} drop"));
+            if engine.route_unfinished() {
+                replay.step(engine, "route.settle", json!({}), String::new);
+            }
+            let own = BTreeSet::from([nets[&uuid]]);
+            replay.step(engine, "route.drag_fix", drop, String::new);
+            replay.prove(engine, &uuid.to_string(), &own, &before);
         } else {
             replay.step(engine, "route.cancel", json!({}), String::new);
         }
@@ -419,6 +608,7 @@ fn ribbon(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result
         if !ids.is_empty() {
             engine.apply_batch(&[Call { command: "item.delete".into(), args: json!({ "ids": ids }) }]).map_err(|e| format!("delete: {}", e.error))?;
         }
+        let before = engine.design().pcb().clone();
         let items: Vec<String> = bundle.from.iter().map(|(id, _)| id.to_string()).collect();
         let start = bundle.from[bundle.from.len() / 2].1;
         if !replay.step(engine, "route.start_ribbon", json!({ "at": at(start), "items": items, "mode": options.mode }), String::new) {
@@ -433,10 +623,7 @@ fn ribbon(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result
         for (step, point) in path.into_iter().enumerate() {
             replay.step(engine, "route.move", json!({ "at": at(point) }), || format!("net {first} and {last} step {step}"));
             if step % 10 == 9 && engine.route_unfinished() {
-                let started = Instant::now();
-                let settled = engine.route_step("route.settle", &json!({}));
-                replay.ghosts.push(started.elapsed().as_secs_f64() * 1000.0);
-                replay.shown += usize::from(settled.is_ok_and(|step| step.note.is_none()));
+                replay.settle(engine);
             }
             ghostly = options.ghost && replay.ghost(engine);
             if shown_at.contains(&step) {
@@ -448,12 +635,13 @@ fn ribbon(engine: &mut Engine, options: &Options, replay: &mut Replay) -> Result
         } else {
             replay.finished += 1;
         }
+        replay.prove(engine, &format!("bundle of net {first}"), &bundle.nets.iter().copied().collect(), &before);
     }
     Ok(())
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
-    let mut options = Options { board: "video/video.kicad_pcb".into(), gesture: "trace".into(), mode: "walkaround".into(), paths: 12, step: 170_000.0, radius: 2.5e6, pads: 110, strands: 8, repeat: 3, push_parts: false, bare: false, ghost: false, save: None, draw: None, digest: false, worst: 5 };
+    let mut options = Options { board: "video/video.kicad_pcb".into(), gesture: "trace".into(), mode: "walkaround".into(), paths: 12, step: 170_000.0, radius: 2.5e6, pads: 110, strands: 8, repeat: 3, push_parts: false, bare: false, ghost: false, save: None, draw: None, digest: false, prove: false, worst: 5 };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = || iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{arg} needs a value"));
@@ -474,6 +662,7 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--save" => options.save = Some(value()?.into()),
             "--worst" => options.worst = value()?.parse().map_err(|_| "--worst is a number")?,
             "--digest" => options.digest = true,
+            "--prove" => options.prove = true,
             other => return Err(format!("unknown option {other}")),
         }
     }
@@ -488,9 +677,11 @@ fn bench(options: &Options) -> Result<Value, String> {
     let mut best: Option<Replay> = None;
     for _ in 0..options.repeat.max(1) {
         let mut engine = Engine::open(&copy).map_err(|e| format!("open: {e}"))?;
-        let mut replay = Replay { digest: options.digest.then_some(0xcbf2_9ce4_8422_2325), moves: Vec::new(), refused: 0, blocked: BTreeMap::new(), finished: 0, ghosts: Vec::new(), shown: 0 };
+        let mut replay = Replay { digest: options.digest.then_some(0xcbf2_9ce4_8422_2325), moves: Vec::new(), refused: 0, blocked: BTreeMap::new(), finished: 0, ghosts: Vec::new(), shown: 0, stalls: Vec::new(), short: 0, pushing: 0, nets_of: None, proof: options.prove.then(Proof::default), last: None };
         match options.gesture.as_str() {
-            "trace" => trace(&mut engine, options, &mut replay)?,
+            "trace" => trace(&mut engine, options, &mut replay, false)?,
+            "couple" => trace(&mut engine, options, &mut replay, true)?,
+            "via" => track(&mut engine, options, &mut replay, false)?,
             "ribbon" => ribbon(&mut engine, options, &mut replay)?,
             "pair" => track(&mut engine, options, &mut replay, true)?,
             "drag" => track(&mut engine, options, &mut replay, false)?,
@@ -501,7 +692,10 @@ fn bench(options: &Options) -> Result<Value, String> {
             engine.save_board_copy(file, true).map_err(|e| format!("save: {e}"))?;
         }
         match &mut best {
-            Some(best) if best.moves.len() == replay.moves.len() => best.moves.iter_mut().zip(&replay.moves).for_each(|(kept, new)| kept.0 = kept.0.min(new.0)),
+            Some(best) if best.moves.len() == replay.moves.len() => {
+                best.moves.iter_mut().zip(&replay.moves).for_each(|(kept, new)| kept.0 = kept.0.min(new.0));
+                best.stalls.iter_mut().zip(&replay.stalls).for_each(|(kept, new)| kept.0 = kept.0.min(new.0));
+            }
             _ => best = Some(replay),
         }
     }
@@ -515,10 +709,17 @@ fn bench(options: &Options) -> Result<Value, String> {
     let round = |ms: f64| (ms * 100.0).round() / 100.0;
     let mut ghosts = replay.ghosts.clone();
     ghosts.sort_by(f64::total_cmp);
+    let mut stalls = replay.stalls.clone();
+    stalls.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let waits: Vec<f64> = stalls.iter().rev().map(|(ms, _)| *ms).collect();
+    let over = |limit: f64| waits.iter().filter(|ms| **ms > limit).count();
+    let proof = replay.proof.as_ref().map(|proof| json!({ "gestures": proof.gestures, "pushed_tracks": proof.pushed, "drop_differs_from_preview": proof.differs, "one_undo_does_not_restore": proof.not_undone }));
     Ok(json!({
         "ghosts": { "asked": ghosts.len(), "shown": replay.shown, "p50": round(percentile(&ghosts, 0.5)), "p95": round(percentile(&ghosts, 0.95)), "max": round(percentile(&ghosts, 1.0)) },
         "board": options.board, "gesture": options.gesture, "mode": options.mode, "moves": times.len(),
         "p50": round(percentile(&times, 0.5)), "p95": round(percentile(&times, 0.95)), "p99": round(percentile(&times, 0.99)), "max": round(percentile(&times, 1.0)),
+        "shown": { "p50": round(percentile(&waits, 0.5)), "p95": round(percentile(&waits, 0.95)), "p99": round(percentile(&waits, 0.99)), "max": round(percentile(&waits, 1.0)), "over_16_ms": over(16.0), "over_100_ms": over(100.0), "worst": stalls.iter().take(options.worst).map(|(ms, what)| format!("{ms:.1} ms {what}")).collect::<Vec<_>>() },
+        "stops_short": replay.short, "pushing_moves": replay.pushing, "proof": proof,
         "refused": replay.refused, "blocked": replay.blocked, "finished": replay.finished,
         "digest": replay.digest.map(|hash| format!("{hash:016x}")),
         "worst": worst.iter().take(options.worst).map(|(ms, what)| format!("{ms:.1} ms {what}")).collect::<Vec<_>>(),
@@ -533,7 +734,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("hand-bench: {message}\nusage: hand-bench [--board FILE] [--gesture trace|drag|pair|part|ribbon] [--strands N] [--mode walkaround|shove] [--paths N] [--step MM] [--radius MM] [--pads N] [--repeat N] [--push-parts] [--bare] [--save FILE] [--draw DIR] [--digest] [--worst N]");
+            eprintln!("hand-bench: {message}\nusage: hand-bench [--board FILE] [--gesture trace|couple|drag|via|pair|part|ribbon] [--strands N] [--mode walkaround|shove|hug] [--paths N] [--step MM] [--radius MM] [--pads N] [--repeat N] [--push-parts] [--bare] [--save FILE] [--draw DIR] [--digest] [--prove] [--worst N]");
             ExitCode::FAILURE
         }
     }

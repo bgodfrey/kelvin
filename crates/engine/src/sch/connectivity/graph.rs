@@ -292,7 +292,7 @@ impl<'a> ConnectionGraph<'a> {
         })
     }
 
-    fn buses_and_wires_through(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {
+    pub(super) fn buses_and_wires_through(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {
         self.lines_near(screen, point).filter(move |&id| {
             let item = self.item(id);
             matches!(item.ty, ItemType::Wire | ItemType::Bus) && !item.is_end_point(point) && is_point_on_segment(item.start, item.end, point)

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim: simulation values, models, SPICE libraries and the SPICE netlist generators.
 
 pub mod behavioral;
+pub mod common_models;
 pub mod files;
 pub mod generator;
 pub mod ibis;
@@ -33,6 +34,7 @@ mod tests;
 pub mod tline;
 pub mod types;
 pub mod value;
+mod vendor_file;
 pub mod worker;
 pub mod xspice_parser;
 

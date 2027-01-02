@@ -139,6 +139,10 @@ pub(crate) fn external(s: &mut State, files: &[PathBuf]) -> bool {
     pushed
 }
 
+pub(crate) fn changed(s: &State) -> bool {
+    s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| !tab.changed.is_empty())
+}
+
 pub(super) fn ask_when_due(s: &mut State) {
     if !s.vcs_working() && !s.workspace.tabs.get(s.workspace.active).is_some_and(|tab| tab.quiet) {
         ask(s);
@@ -176,7 +180,7 @@ pub(crate) fn keep(s: &mut State) {
 
 fn save_before_reload(s: &mut State) -> bool {
     let marks = forget(s);
-    if let Some(engine) = &s.engine {
+    if crate::embed::on() && let Some(engine) = &s.engine {
         engine.accept_disk_changes();
     }
     let saved = s.save_now() && !s.unsaved_project();
@@ -214,33 +218,46 @@ pub(crate) fn ask(s: &mut State) {
     let verb = if changed.iter().all(|changed| !changed.file.exists()) { "removed" } else { "saved" };
     let dirty = s.unsaved_work();
     let held = if only_outside { "is open here" } else { "this tab also holds" };
-    let message = if dirty {
+    let overlap = changed.iter().any(|change| mine.contains(&change.file));
+    let embedded = crate::embed::on();
+    let message = if embedded {
+        let asks = if dirty { "Reload asks whether to save your edits first; saving them writes over that change" } else { "Reload opens the saved project" };
+        format!("{by} {verb} {file}, which {held}. {asks}. Keep this copy keeps the version here: its next save of {file} writes over that change.")
+    } else if dirty && overlap {
+        format!("{by} {verb} {file}. You also edited it here. Reload asks before discarding your edits. To keep both versions, keep editing and save a copy.")
+    } else if dirty {
         let work: Vec<String> = mine.iter().map(|file| name_of(file)).collect();
-        let over: Vec<String> = changed.iter().filter(|changed| mine.contains(&changed.file)).map(|changed| name_of(&changed.file)).collect();
-        let overwrite = if over.is_empty() {
-            String::new()
-        } else {
-            let whose = if only_outside { "the change on disk".to_owned() } else { format!("{by}'s change") };
-            format!("; saving {} there writes over {whose}", listed(&over))
-        };
-        format!("{by} {verb} {file}, which {held}. This tab has unsaved changes to {}. Reload first asks whether to save them{overwrite}, then loads the project from disk. Keep this copy keeps this tab as it is.", listed(&work))
+        format!("{by} {verb} {file}, which {held}. This tab has unsaved changes to {}. Reload asks whether to save them before opening the project from disk.", listed(&work))
     } else {
-        let over_change = if only_outside { "the change on disk" } else if outside { "the other changes" } else { "the other tab's change" };
-        format!("{by} {verb} {file}, which {held}. Reload loads the project from disk with that change. Keep this copy keeps the version this tab loaded: its next save of {file} writes over {over_change}.")
+        format!("{by} {verb} {file}, which {held}. Reload opens the saved project. You can keep editing and review the disk change from the project menu.")
     };
-    let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
-        let active = s.workspace.active;
+    let stay = if embedded { (Reply::No, "Keep this copy") } else { (Reply::Cancel, "Keep editing") };
+    let mut buttons = vec![(Reply::Yes, "Reload"), stay];
+    let replace = s.engine.as_ref().filter(|_| !embedded && !outside && overlap).map(|engine| {
+        buttons.push((Reply::Ok, "Replace shared files"));
+        let files: Vec<_> = changed.iter().filter(|change| mine.contains(&change.file)).map(|change| change.file.clone()).collect();
+        engine.allow_shared_file_replacement(&files)
+    });
+    let dialog = Dialog::new(&title, &message, move |s: &mut State, answer| {
         if answer.reply == Reply::No {
             keep(s);
             return;
         }
+        let active = s.workspace.active;
         if let Some(tab) = s.workspace.tabs.get_mut(active) {
             tab.quiet = true;
+        }
+        if answer.reply == Reply::Ok && let Some(replace) = replace {
+            replace();
+            forget(s);
+            s.save_now();
+            return;
         }
         if answer.reply != Reply::Yes {
             return;
         }
         s.before_dropping_the_project("reloading", save_before_reload, |s| {
+            s.keep_view = Some(s.ui.view);
             forget(s);
             reload(s);
         });
@@ -248,7 +265,8 @@ pub(crate) fn ask(s: &mut State) {
     .about(ABOUT)
     .icon(Icon::Warning)
     .extra(&names.join("\n"))
-    .buttons(&[(Reply::Yes, "Reload"), (Reply::No, "Keep this copy")], Some(if dirty { Reply::No } else { Reply::Yes }));
+    .buttons(&buttons, Some(if dirty { stay.0 } else { Reply::Yes }));
+    let dialog = if buttons.len() == 3 { dialog.destructive(Reply::Ok) } else { dialog };
     confirm::show(s, dialog);
 }
 

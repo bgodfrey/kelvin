@@ -111,6 +111,7 @@ impl Inliner<'_> {
         if depth > MOST_DEPTH {
             return Err(IoError::new(format!("The model files include each other more than {MOST_DEPTH} levels deep.")));
         }
+        let mut source_header = false;
         for (at, raw) in lines.enumerate() {
             let line = raw.trim_start();
             if starts(line, ".control") {
@@ -122,8 +123,20 @@ impl Inliner<'_> {
                 self.line(raw)?;
                 continue;
             }
-            if depth > 0 && line.trim_end().eq_ignore_ascii_case(".end") {
-                continue;
+            if depth > 0 {
+                let skip_separator = source_header && line.trim_end() == "-";
+                source_header = starts(line, "*SRC=");
+                if skip_separator || line.trim_end().eq_ignore_ascii_case(".end") {
+                    continue;
+                }
+                if line.split_ascii_whitespace().next().is_some_and(|word| word.eq_ignore_ascii_case(".model"))
+                    && let Some((model, end)) = raw.trim_end().rsplit_once(')')
+                    && end.eq_ignore_ascii_case(".ends")
+                {
+                    self.line(&format!("{model})"))?;
+                    self.line(end)?;
+                    continue;
+                }
             }
             let (inc, lib) = (starts(line, ".inc"), starts(line, ".lib"));
             let named = match lib && self.lib_lines != LibLines::IncludeFiles {

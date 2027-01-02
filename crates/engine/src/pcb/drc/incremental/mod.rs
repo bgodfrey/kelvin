@@ -453,6 +453,7 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
     };
     let use_run = use_run.take().expect("a check reports once");
     let mut violations: Vec<Violation> = noted.iter().map(|noted| noted.violation.clone()).collect();
+    crate::pcb::flex::check::note_flex(&expr, source.project, &mut violations);
     resolve_exclusions(&mut violations, &exclusions);
     note_unread(expr.board, &mut violations);
     let context = ReportContext::new(&expr, wanted.units, board_uuid, BoardFile::new(source.path).full_name(), DateTime::now().iso8601());

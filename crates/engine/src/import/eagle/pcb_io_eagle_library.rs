@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/eagle/pcb_io_eagle.cpp: CanReadLibrary, cacheLib, FootprintEnumerate, and
 // FootprintLoad.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -41,4 +42,9 @@ pub fn footprint_enumerate(path: &Path, log: &mut WxLog) -> Vec<String> {
 
 pub fn footprint_load(path: &Path, name: &str) -> Option<Footprint> {
     cache_lib(path).templates.get(name).map(duplicate_footprint)
+}
+
+pub fn footprints_load(path: &Path, names: &BTreeSet<String>) -> BTreeMap<String, Footprint> {
+    let io = cache_lib(path);
+    names.iter().filter_map(|name| Some((name.clone(), duplicate_footprint(io.templates.get(name)?)))).collect()
 }

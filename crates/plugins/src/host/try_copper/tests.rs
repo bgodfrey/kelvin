@@ -48,7 +48,12 @@ fn tracks(engine: &Engine) -> Vec<BoardTrack> {
 
 #[test]
 fn a_crossing_candidate_is_rejected_with_the_obstruction_and_the_alternate_is_one_undo_step() {
-    let mut engine = engine("try-alternate", &[part(1, "J1", (110, 115), "SIG"), part(2, "J2", (130, 115), "SIG"), part(3, "J3", (120, 115), "BLK")]);
+    let mut items = vec![part(1, "J1", (110, 115), "SIG"), part(2, "J2", (130, 115), "SIG"), part(3, "J3", (120, 115), "BLK")];
+    for i in 0..210 {
+        let (x, y) = (105 + i % 30, 102 + i / 30);
+        items.push(format!(r#"(gr_text "x" (at {x} {y}) (layer "F.SilkS") (effects (font (size 0.2 0.2) (thickness 0.03))))"#));
+    }
+    let mut engine = engine("try-alternate", &items);
     let original = tracks(&engine);
     let outcome = go(&mut engine, &format!("return kelvin.tryCopper({{candidates: [{DIRECT}, {AROUND}]}})"));
     let result = value(&outcome);

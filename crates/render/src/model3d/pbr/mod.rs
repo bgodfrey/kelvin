@@ -92,6 +92,6 @@ impl StudioHeadless {
     }
 
     pub fn rgba(&self) -> Vec<u8> {
-        crate::headless::texture_rgba(&self.device, &self.queue, &self.target, self.size)
+        crate::headless::texture_rgba(&self.device, &self.queue, &self.target, self.size).expect("read the rendered image")
     }
 }

@@ -338,7 +338,9 @@ impl Engine {
         draft.checkpoints = mark.checkpoints;
         let mark = mark.position;
         if mark.routes < draft.held_routes.len() {
-            self.restore_routes(draft.held_routes[mark.routes].clone());
+            let previous = draft.held_routes[mark.routes].clone();
+            self.run_job.rewind_route_limit(previous.limit);
+            self.restore_routes(previous);
             draft.held_routes.truncate(mark.routes);
         }
         draft.files.truncate(mark.files);

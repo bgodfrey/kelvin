@@ -187,6 +187,7 @@ pub fn refusal(prop: &Prop, value: &Value, error: &PropError, doc: Doc) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::typed_place_tests;
 
     const D: Prop = Prop::DEFAULT;
 
@@ -278,6 +279,15 @@ mod tests {
         assert_eq!(refusal(&radius, &Value::Int(2_000_000), &error, MM), "Width: Value must be less than or equal to 1.27 mm");
     }),
             ("clicking_datasheet_then_footprint_keeps_datasheet_text_and_row", clicking_datasheet_then_footprint_keeps_datasheet_text_and_row),
+            ("a_typed_track_end_redraws_the_track_until_escape_or_enter", typed_place_tests::a_typed_track_end_redraws_the_track_until_escape_or_enter),
+            ("each_key_typed_into_a_position_shows_in_the_frame_that_takes_it", typed_place_tests::each_key_typed_into_a_position_shows_in_the_frame_that_takes_it),
+            ("a_typed_position_moves_the_drawn_item_to_where_enter_puts_it", typed_place_tests::a_typed_position_moves_the_drawn_item_to_where_enter_puts_it),
+            ("a_typed_shape_point_draws_the_shape_that_enter_writes", typed_place_tests::a_typed_shape_point_draws_the_shape_that_enter_writes),
+            ("a_typed_sheet_position_moves_the_drawn_item_and_escape_puts_it_back", typed_place_tests::a_typed_sheet_position_moves_the_drawn_item_and_escape_puts_it_back),
+            ("a_board_edit_while_a_position_is_typed_keeps_the_preview_and_escape_still_restores_the_item", typed_place_tests::a_board_edit_while_a_position_is_typed_keeps_the_preview_and_escape_still_restores_the_item),
+            ("a_look_change_while_a_position_is_typed_draws_what_the_same_change_before_typing_draws", typed_place_tests::a_look_change_while_a_position_is_typed_draws_what_the_same_change_before_typing_draws),
+            ("a_typed_position_that_cannot_be_shown_leaves_the_picture_alone", typed_place_tests::a_typed_position_that_cannot_be_shown_leaves_the_picture_alone),
+            ("a_typed_pad_position_moves_the_pad_in_the_footprint_editor", typed_place_tests::a_typed_pad_position_moves_the_pad_in_the_footprint_editor),
         ];
         crate::test_cases::run_cases(cases);
     }

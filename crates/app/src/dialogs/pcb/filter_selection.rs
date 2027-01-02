@@ -38,6 +38,7 @@ pub static FILTER_SELECTION: Dialog = Dialog {
     apply: "Filter",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

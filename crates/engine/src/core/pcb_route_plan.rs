@@ -91,6 +91,19 @@ pub(super) fn skipped(board: &Board, edges: &[UnconnectedEdge], nets: &Option<BT
         .collect()
 }
 
+pub(super) fn fixed_mates(board: &Board, edges: &[UnconnectedEdge], connections: &[super::pcb_route_auto::Connection], intent: Option<&super::pcb_route_intent::DesignIntent>, pairs: bool) -> BTreeSet<i32> {
+    let (true, Some(intent)) = (pairs, intent) else { return BTreeSet::new() };
+    let mut mates: BTreeSet<_> = connections.iter().filter_map(|c| {
+        let mate = intent.get(c.net)?.pair_mate?;
+        (intent.get(mate)?.pair_mate == Some(c.net)).then_some(mate)
+    }).collect();
+    for edge in edges {
+        mates.remove(&edge.net);
+    }
+    mates.retain(|&mate| board.tracks.iter().any(|track| matches!(track, crate::pcb::track::BoardTrack::Track(t) if t.net == mate)));
+    mates
+}
+
 pub(super) fn describe(board: &Board, plan: &Plan, spec: &mut Spec) -> Value {
     let name = |net: i32| plan.net_names[net as usize].clone();
     let mut counts: BTreeMap<i32, (usize, usize)> = BTreeMap::new();

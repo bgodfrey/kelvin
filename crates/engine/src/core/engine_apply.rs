@@ -403,6 +403,12 @@ impl Engine {
                 }
                 Setting::Rules(text) => Picker::DrcRules { other: std::mem::replace(&mut self.design.drc_rules, text) },
                 Setting::Distances(kept) => Picker::Distances { other: std::mem::replace(&mut self.design.distances, kept) },
+                Setting::BoardSettings(settings) => Picker::BoardSettings { other: self.design.swap_board_settings(settings) },
+                Setting::ScreenSettings { index, settings } => Picker::ScreenSettings { index, other: self.design.swap_screen_settings(index, settings) },
+                Setting::LibSymbol { doc, name, symbol } => {
+                    let other = self.design.swap_lib_symbol(doc, &name, symbol);
+                    Picker::LibSymbol { doc, name, other }
+                },
             });
         }
         if pickers.is_empty() {

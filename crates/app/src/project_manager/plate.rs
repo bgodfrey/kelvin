@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::board::Board;
@@ -10,7 +10,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, DisplayOptions, Inputs, Palette, TrackClearanceMode, ViewOptions, Visibility};
-use kelvin_render::{Camera, render_rgba};
+use kelvin_render::{Camera, try_render_rgba};
 
 pub const SCALE: f32 = 2.0;
 const SUPER: u32 = 2;
@@ -210,22 +210,26 @@ pub(crate) fn load(board_file: &Path) -> Option<(Board, V2, V2)> {
 }
 
 #[cfg(test)]
-pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
+pub fn draw(board_file: &Path, room: [f32; 2], margin: f32, closed: Option<&RwLock<bool>>) -> Option<Picture> {
     type Key = (std::path::PathBuf, Option<(u64, std::time::SystemTime)>, [u32; 3]);
     type Drawn = Arc<std::sync::OnceLock<Option<Picture>>>;
     static DRAWN: std::sync::LazyLock<std::sync::Mutex<HashMap<Key, Drawn>>> = std::sync::LazyLock::new(Default::default);
     let stamp = std::fs::metadata(board_file).ok().and_then(|file| Some((file.len(), file.modified().ok()?)));
     let key = (board_file.to_owned(), stamp, [room[0], room[1], margin].map(f32::to_bits));
-    let drawn = DRAWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(key).or_default().clone();
-    drawn.get_or_init(|| drawn_afresh(board_file, room, margin)).clone()
+    let drawn = DRAWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(key.clone()).or_default().clone();
+    let picture = drawn.get_or_init(|| drawn_afresh(board_file, room, margin, closed)).clone();
+    if picture.is_none() {
+        DRAWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&key);
+    }
+    picture
 }
 
 #[cfg(not(test))]
-pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
-    drawn_afresh(board_file, room, margin)
+pub fn draw(board_file: &Path, room: [f32; 2], margin: f32, closed: Option<&RwLock<bool>>) -> Option<Picture> {
+    drawn_afresh(board_file, room, margin, closed)
 }
 
-fn drawn_afresh(board_file: &Path, [room_x, room_y]: [f32; 2], margin: f32) -> Option<Picture> {
+fn drawn_afresh(board_file: &Path, [room_x, room_y]: [f32; 2], margin: f32, closed: Option<&RwLock<bool>>) -> Option<Picture> {
     let (board, lo, hi) = load(board_file)?;
     let inputs = Inputs::default();
     let [span_x, span_y] = [f64::from(hi.x) - f64::from(lo.x), f64::from(hi.y) - f64::from(lo.y)];
@@ -238,8 +242,11 @@ fn drawn_afresh(board_file: &Path, [room_x, room_y]: [f32; 2], margin: f32) -> O
     let fine = |length: f64| ((length * pixels_per_nm).round() as u32).div_ceil(SUPER) * SUPER;
     let size = (fine(span_x) + 2 * edge, fine(span_y) + 2 * edge);
     let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm, rotation_deg: 0.0 };
-    let paint = render_rgba(&BoardScene::build(&board, &inputs, channels(), pixels_per_nm).scene, &camera, size);
-    let shape = render_rgba(&BoardScene::build(&board, &inputs, silhouette(), pixels_per_nm).scene, &camera, size);
+    let guard = closed.map(|closed| closed.read().unwrap_or_else(std::sync::PoisonError::into_inner));
+    if guard.as_deref() == Some(&true) { return None; }
+    let paint = try_render_rgba(&BoardScene::build(&board, &inputs, channels(), pixels_per_nm).scene, &camera, size).ok()?;
+    let shape = try_render_rgba(&BoardScene::build(&board, &inputs, silhouette(), pixels_per_nm).scene, &camera, size).ok()?;
+    drop(guard);
     let look = materials_of(&board);
     let [w, h] = [(size.0 / SUPER) as usize, (size.1 / SUPER) as usize];
     let cells = (SUPER * SUPER) as f32;

@@ -400,6 +400,7 @@ pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value, 
     script.limits = Limits::agent();
     if let Some(left) = engine.run_job().time_left() {
         script.limits.wall = left + std::time::Duration::from_secs(1);
+        script.limits.cpu = script.limits.cpu.max(left / 10);
         script.limits.grace = REPORTING;
     }
     let ran = kelvin_plugins::run(engine, script, if args.preview { Mode::Preview } else { Mode::Apply });

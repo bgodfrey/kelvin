@@ -210,6 +210,7 @@ pub fn mode_menu_read_only(s: &mut State) {
 pub fn history(s: &mut State) {
     bar(s);
     s.agent_bar.menu = Some(Menu::History);
+    s.agent_bar.history.active.turns[1].reply = "**Clearance violations**\n\n| Part | Count | Status |\n|---|---:|---|\n| U2 | 6 | Move rejected |\n| C1 | 0 | Unchanged |".to_owned();
 }
 
 fn scripted(s: &mut State) {

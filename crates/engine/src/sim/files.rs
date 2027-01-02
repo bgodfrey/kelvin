@@ -74,11 +74,20 @@ pub fn keep(path: &Path, data: &[u8]) -> io::Result<()> {
         served.kept.insert(normalize(path), Some(Arc::new(data.to_vec())));
         return Ok(());
     }
-    if path.is_file() {
-        return Ok(());
-    }
+    use std::io::Write;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(path, data)
+    match std::fs::File::create_new(path) {
+        Ok(mut file) => file.write_all(data),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let metadata = path.symlink_metadata()?;
+            if metadata.is_file() && metadata.len() == data.len() as u64 && std::fs::read(path)? == data {
+                Ok(())
+            } else {
+                Err(io::Error::new(io::ErrorKind::InvalidData, "The cached simulation model differs from its source."))
+            }
+        }
+        Err(error) => Err(error),
+    }
 }

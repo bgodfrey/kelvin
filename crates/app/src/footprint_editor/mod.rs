@@ -342,7 +342,13 @@ impl State {
             self.say(Kind::Refusal { near: None }, "Export View as PNG", "The view has no size yet.");
             return;
         }
-        let png = kelvin_render::render_png(&canvas.scene, &canvas.camera(1.0), size);
+        let png = match kelvin_render::try_render_png(&canvas.scene, &canvas.camera(1.0), size) {
+            Ok(png) => png,
+            Err(error) => {
+                self.say(Kind::Refusal { near: None }, "Export View as PNG", error);
+                return;
+            }
+        };
         match std::fs::write(path, png) {
             Ok(()) => self.say(Kind::Info, "Export View as PNG", format!("The view is saved as {}.", path.display())),
             Err(error) => self.say(Kind::Refusal { near: None }, "Export View as PNG", format!("Can't save file '{}': {error}", path.display())),
@@ -440,6 +446,7 @@ impl State {
     }
 
     pub fn rebuild_footprint(&mut self, fit: bool) {
+        self.withdraw_typed_place();
         let mut doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
         if doc.is_none()
             && let (Some(uuid), Some(engine)) = (self.footprint_editor.open_footprint, &self.engine)

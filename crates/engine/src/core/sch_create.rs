@@ -28,7 +28,7 @@ use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90
 use crate::sch::wires::{self, symbol_pins};
 use crate::sch::LibSymbol;
 
-use super::args::{Anchor, ArgDef, ArgKind, Args, schematic_document_for_commit, set_if_given};
+use super::args::{Anchor, ArgDef, ArgKind, Args, schematic_document_for_commit, set_if_given, told_document};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
@@ -190,7 +190,7 @@ pub(super) const SHEET_ADD: CommandDef = CommandDef {
                   any other schematic file is loaded into the sheet (a file with sheets is refused). The page is the next free \
                   number unless `page` is set.",
     args: &[
-        DOCUMENT,
+        ArgDef::new("document", ArgKind::Text, "The schematic document that gets the sheet; left out, the root sheet."),
         ArgDef::new("name", ArgKind::Text, "The sheet name.").required(),
         ArgDef::new("file", ArgKind::Text, "The sheet file, relative to the document's directory, ending in .kicad_sch.").file(FileArg::Path).required(),
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
@@ -510,6 +510,73 @@ fn follow_power_symbols_setting(lib: &mut LibSymbol, setting: i64) {
     }
 }
 
+pub(super) struct SymbolPlacement<'a> {
+    pub unit: i32,
+    pub body_style: i32,
+    pub position: V2,
+    pub angle: i64,
+    pub mirror: &'a str,
+    pub reference: Option<&'a str>,
+    pub annotate: bool,
+    pub value: Option<&'a str>,
+    pub footprint: Option<&'a str>,
+    pub fields: &'a [(String, String)],
+    pub autoplace: bool,
+    pub id: Kiid,
+}
+
+pub(super) fn place_resolved_symbol(commit: &mut Commit, doc: DocId, lib_id: &LibId, lib: LibSymbol, placement: SymbolPlacement<'_>) -> Result<Kiid, CommandError> {
+    let mut symbol = new_symbol(&lib, lib_id, placement.position, placement.unit, placement.body_style);
+    let lib = super::sch_change_symbols::append_lib_symbol(commit, doc, &mut symbol, lib)?;
+    symbol.uuid = placement.id;
+    symbol.transform.set_orientation(orientation(placement.angle, placement.mirror));
+    let paths = sheet_paths(commit.design(), doc);
+    let reference = placement.reference.map_or_else(|| format!("{}?", symbol.prefix), str::to_string);
+    let project_name = commit.design().schematic().project_name.clone();
+    set_reference_on_paths(&mut symbol, &paths, &reference, &project_name);
+    for (path, own) in paths.iter().zip(super::sch_sheet_pin::references_of_uses(commit.design(), doc, &paths, &reference)) {
+        if let Some(instance) = symbol.instances.iter_mut().find(|instance| instance.path == *path) {
+            instance.reference = own;
+        }
+    }
+    if let Some(value) = placement.value {
+        symbol.field_mut(FieldId::Value).set_text(value);
+    }
+    if let Some(footprint) = placement.footprint {
+        symbol.field_mut(FieldId::Footprint).set_text(footprint);
+    }
+    for (name, text) in placement.fields {
+        if text.is_empty() {
+            continue;
+        }
+        let index = match symbol.field_by_name(name) {
+            Some(index) => index,
+            None => {
+                symbol.fields.push(super::sch_fields::new_field(commit.design(), &symbol, name));
+                symbol.fields.len() - 1
+            }
+        };
+        symbol.fields[index].set_text(text);
+        symbol.fields[index].text.visible = false;
+        symbol.fields[index].text.pos = placement.position;
+    }
+    let always = lib.power != PowerKind::Normal || reference.starts_with('#');
+    if placement.reference.is_none() && (placement.annotate || always) {
+        let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
+        commit.set_refdes_tracker(tracker);
+    }
+    if placement.autoplace {
+        super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    }
+    let id = symbol.uuid;
+    commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
+    let screen = commit.design().screen(doc);
+    let points = screen.items.iter().filter(|item| item.uuid() == id).map(|item| wires::connection_points(item, &screen.lib_symbols)).collect::<Vec<_>>();
+    trim_overlapping_wires(commit, doc, &points)?;
+    add_junctions_if_needed(commit, doc, &[id])?;
+    Ok(id)
+}
+
 fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = schematic_document_for_commit(commit, args)?;
     let lib_id = LibId::parse(args.text("lib_id"))
@@ -523,39 +590,21 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let body_style = i32::try_from(args.int("body_style")).ok().filter(|style| (1..=lib.body_style_count().max(1)).contains(style));
     let body_style = body_style.ok_or_else(|| CommandError::bad_argument("body_style", "the symbol has no such body style"))?;
     let position = point_iu("at", args.point("at"))?;
-    let mut symbol = new_symbol(&lib, &lib_id, position, unit, body_style);
-    let lib = super::sch_change_symbols::append_lib_symbol(commit, doc, &mut symbol, lib)?;
-    symbol.uuid = new_id(args);
-    symbol.transform.set_orientation(orientation(args.int("angle"), args.text("mirror")));
-    let paths = sheet_paths(commit.design(), doc);
-    let reference = args.opt_text("reference").map_or_else(|| format!("{}?", symbol.prefix), str::to_string);
-    let project_name = commit.design().schematic().project_name.clone();
-    set_reference_on_paths(&mut symbol, &paths, &reference, &project_name);
-    for (path, own) in paths.iter().zip(super::sch_sheet_pin::references_of_uses(commit.design(), doc, &paths, &reference)) {
-        if let Some(instance) = symbol.instances.iter_mut().find(|instance| instance.path == *path) {
-            instance.reference = own;
-        }
-    }
-    if let Some(value) = args.opt_text("value") {
-        symbol.field_mut(FieldId::Value).set_text(value);
-    }
-    if let Some(footprint) = args.opt_text("footprint") {
-        symbol.field_mut(FieldId::Footprint).set_text(footprint);
-    }
-    let always = lib.power != PowerKind::Normal || reference.starts_with('#');
-    if args.opt_text("reference").is_none() && (args.bool("annotate") || always) {
-        let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
-        commit.set_refdes_tracker(tracker);
-    }
-    if args.bool("autoplace") {
-        super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
-    }
-    let id = symbol.uuid;
-    commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
-    let screen = commit.design().screen(doc);
-    let points = screen.items.iter().filter(|item| item.uuid() == id).map(|item| wires::connection_points(item, &screen.lib_symbols)).collect::<Vec<_>>();
-    trim_overlapping_wires(commit, doc, &points)?;
-    add_junctions_if_needed(commit, doc, &[id])
+    place_resolved_symbol(commit, doc, &lib_id, lib, SymbolPlacement {
+        unit,
+        body_style,
+        position,
+        angle: args.int("angle"),
+        mirror: args.text("mirror"),
+        reference: args.opt_text("reference"),
+        annotate: args.bool("annotate"),
+        value: args.opt_text("value"),
+        footprint: args.opt_text("footprint"),
+        fields: &[],
+        autoplace: args.bool("autoplace"),
+        id: new_id(args),
+    })?;
+    Ok(())
 }
 
 pub(super) fn trim_overlapping_wires(commit: &mut Commit, doc: DocId, items_points: &[Vec<V2>]) -> Result<(), CommandError> {
@@ -792,7 +841,14 @@ pub(super) fn next_page_number(design: &Design) -> String {
 }
 
 fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let doc = schematic_document_for_commit(commit, args)?;
+    let root = commit.design().schematic.as_ref().and_then(|schematic| schematic.top_levels.first()).map(|path| DocId::Screen(path.screen));
+    let doc = match root {
+        Some(root) if args.opt_text("document").is_none() => {
+            let name = commit.design().name(root);
+            told_document(commit, (root, Some(name)))
+        }
+        _ => schematic_document_for_commit(commit, args)?,
+    };
     let file_name = args.text("file").replace('\\', "/");
     if !file_name.ends_with(".kicad_sch") || file_name.trim().len() <= ".kicad_sch".len() {
         return Err(CommandError::argument("file", format!("{file_name:?} does not end in .kicad_sch")));

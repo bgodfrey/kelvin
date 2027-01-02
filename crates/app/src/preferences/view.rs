@@ -166,7 +166,7 @@ fn body_row(s: &State, p: &Preferences, at: (usize, usize), layer: &mut Vec<El>)
     let item = &PAGES[page].rows[index];
     match item {
         Row::Group(title) => group_label(c, title).mt(10.0),
-        Row::Note(note) => text(*note).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
+        Row::Note(note) => text(super::pages::note(note)).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Check(label, path) => {
             let on = p.flag(item, file);
             let shown = if *path == "editing.ctrl_click_highlight" {
@@ -698,7 +698,7 @@ fn body(s: &State, p: &Preferences, layer: &mut Vec<El>) -> El {
     let mut rows: Vec<El> = match p.matches() {
         Some(hits) => found(s, p, &hits, layer),
         None if PAGES[p.page].title == crate::connect_agents::TITLE => vec![crate::connect_agents::view(s)],
-        None => (0..PAGES[p.page].rows.len()).map(|index| body_row(s, p, (p.page, index), layer)).collect(),
+        None => (0..PAGES[p.page].rows.len()).filter(|&index| !super::pages::hidden(&PAGES[p.page].rows[index])).map(|index| body_row(s, p, (p.page, index), layer)).collect(),
     };
     let entry = &PAGES[p.page];
     let searching = !p.filter.text.trim().is_empty();

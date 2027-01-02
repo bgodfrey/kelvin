@@ -10,16 +10,22 @@ impl Crew {
     pub fn queued(&self, number: u64) -> bool {
         let Some(message) = self.message(number) else { return false };
         let Party::Bot(name) = &message.to else { return false };
-        message.from == Party::Person && message.answers.is_none()
+        message.from == Party::Person
+            && (message.answers.is_none() || self.plan().is_some_and(|plan| plan.approval_message == Some(number)))
             && self.member(name).is_some_and(|m| m.launch.is_some() && !m.phase.ended() && number > m.seen)
     }
 
     pub(super) fn revise(&mut self, number: u64, text: Option<String>) -> Result<(), Fault> {
         if !self.queued(number) { return Err(Fault::NoLongerQueued); }
+        if text.as_ref().is_some_and(|words| words.trim().is_empty()) { return Err(Fault::Empty); }
+        if text.as_ref().is_some_and(|words| words.chars().count() > MAX_BRIEF) { return Err(Fault::TooLong(MAX_BRIEF)); }
+        if let Some(plan) = self.plan.as_mut().filter(|plan| plan.approval_message == Some(number)) {
+            plan.agreed = false;
+            plan.approval_message = None;
+        }
         let message = &mut self.messages[number as usize - 1];
+        message.answers = None;
         if let Some(words) = text {
-            if words.trim().is_empty() { return Err(Fault::Empty); }
-            if words.chars().count() > MAX_BRIEF { return Err(Fault::TooLong(MAX_BRIEF)); }
             message.text = words;
         } else {
             message.text.clear();

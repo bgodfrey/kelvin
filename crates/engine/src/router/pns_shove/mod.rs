@@ -425,6 +425,28 @@ impl Shove {
         true
     }
 
+    pub fn is_unlocked_tag(&self, node: NodeId) -> bool {
+        self.node_stack.iter().any(|t| t.node == node && !t.locked)
+    }
+
+    pub fn settled_node(&self) -> NodeId {
+        self.node_stack.iter().rev().find(|t| t.locked).map(|t| t.node).unwrap_or(self.root)
+    }
+
+    pub fn release(&mut self, world: &mut World<'_>) {
+        let settled = self.settled_node();
+        while let Some(tag) = self.node_stack.last() {
+            if tag.locked {
+                break;
+            }
+            let node = tag.node;
+            self.prune_root_lines(world, node);
+            world.delete_node(node);
+            self.node_stack.pop();
+        }
+        self.current_node = settled;
+    }
+
     pub fn rewind_springback_to(&mut self, world: &mut World<'_>, node: NodeId) -> bool {
         let Some(start) = self.node_stack.iter().position(|t| t.node == node) else { return false };
         world.kill_children(node);

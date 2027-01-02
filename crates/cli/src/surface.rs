@@ -481,7 +481,6 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
         only.then(|| kelvin_ax::ax::design_file(Path::new("."))).flatten().map(|file| file.to_string_lossy().into_owned())
     });
     let mut created = String::new();
-    let mut retried_create = false;
     if create {
         let Some(mut path) = path else { return Err("do: create: true needs a path to make the new project at".to_owned()) };
         if let Some(name) = path.strip_suffix(".kicad_pcb").or_else(|| path.strip_suffix(".kicad_sch")) {
@@ -489,12 +488,9 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
         }
         let (key, no_action) = do_tool::validate_create(&args)?;
         let before = key.as_deref().map(|key| session.keys.created(key, &path, &args)).transpose()?.flatten();
-        let digest = match before {
+        match before {
             Some(Some(first)) => return Ok(output_of(first)),
-            Some(_) => {
-                retried_create = true;
-                None
-            }
+            Some(_) => {}
             None => {
                 if session.has_unsaved() {
                     if deleted_project(session, Path::new(&path)) {
@@ -505,23 +501,18 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
                         return Err(UNSAVED.to_owned());
                     }
                 }
-                let digest = agent_create(session, "open", json!({ "path": path }))?;
+                let (digest, files) = agent_create(session, json!({ "path": path }))?;
                 if let Some(key) = key {
                     session.keys.store_created(key, path.clone(), &args);
                 }
-                Some(digest)
+                if no_action {
+                    session.keys.store_created_reply(&digest.text, &digest.png_base64);
+                    return Ok(digest);
+                }
+                if !files.is_empty() {
+                    created = format!("{}\n", toon::to_string(&json!({ "created": files })));
+                }
             }
-        };
-        if no_action && let Some(digest) = digest {
-            session.keys.store_created_reply(&digest.text, &digest.png_base64);
-            return Ok(digest);
-        }
-        if !retried_create {
-            let chosen = Path::new(&path);
-            let project = kelvin_engine::project::create::new_project_file(chosen, chosen.extension().is_none());
-            let project = project.strip_prefix(".").unwrap_or(&project);
-            let files = ["kicad_pro", "kicad_sch", "kicad_pcb"].map(|ext| project.with_extension(ext).to_string_lossy().replace('\\', "/"));
-            created = format!("{}\n", toon::to_string(&json!({ "created": files })));
         }
     } else if let Some(path) = path
         && !is_open(session, &path)
@@ -868,6 +859,8 @@ mod tests {
         let bare = json!({ "path": dir.join("bare.kicad_pro"), "create": true, "key": "bare" });
         let first = call(bare.clone()).unwrap();
         assert_eq!(call(bare).unwrap(), format!("repeated: true\n{first}"));
+        let reopened = call(json!({ "path": dir.join("bare.kicad_pro"), "create": true, "code": "return 11" })).unwrap();
+        assert!(reopened.contains("result: 11") && !reopened.contains("created["), "{reopened}");
         let coded = json!({ "path": dir.join("coded.kicad_pro"), "create": true, "key": "coded", "code": "return 7" });
         let first = call(coded.clone()).unwrap();
         assert!(first.contains("created[3]") && first.contains("result: 7"), "{first}");

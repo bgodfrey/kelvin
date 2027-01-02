@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_arc.cpp.
+// Port of KiCad 10.0.8 and 11.0.0-rc1 libs/kimath/src/geometry/shape_arc.cpp.
 
 use super::box2::Box2I;
 use super::circle::Circle;
@@ -24,11 +24,12 @@ pub struct ShapeArc {
     bbox: Box2I,
     center: V2,
     radius: f64,
+    kicad11: bool,
 }
 
 impl PartialEq for ShapeArc {
     fn eq(&self, o: &ShapeArc) -> bool {
-        o.start == self.start && o.end == self.end && o.mid == self.mid && o.width == self.width
+        o.start == self.start && o.end == self.end && o.mid == self.mid && o.width == self.width && o.kicad11 == self.kicad11
     }
 }
 
@@ -52,8 +53,12 @@ impl ShapeArc {
         a
     }
 
-    pub fn new(arc_start: V2, arc_mid: V2, arc_end: V2, width: i32) -> ShapeArc {
-        let mut a = ShapeArc { start: arc_start, mid: arc_mid, end: arc_end, width, ..ShapeArc::default() };
+    pub fn new(start: V2, mid: V2, end: V2, width: i32) -> ShapeArc {
+        Self::from_points(start, mid, end, width, false)
+    }
+
+    pub(crate) fn from_points(start: V2, mid: V2, end: V2, width: i32, kicad11: bool) -> ShapeArc {
+        let mut a = ShapeArc { start, mid, end, width, kicad11, ..ShapeArc::default() };
         a.update_values();
         a
     }
@@ -206,7 +211,7 @@ impl ShapeArc {
         }
         let circle = ShapeCircle::new(center, radius as i32);
         let clearance_sq = Seg::square(clearance);
-        if self.central_angle().as_degrees() > 180.0
+        if (!self.kicad11 || self.width == 0) && self.central_angle().as_degrees() > 180.0
             && (self.start - self.end).squared_euclidean_norm() < clearance_sq
         {
             let a_dist_sq = (seg.a - center).squared_euclidean_norm();
@@ -233,6 +238,23 @@ impl ShapeArc {
         actual: &mut Option<&mut i32>,
         location: &mut Option<&mut V2>,
     ) -> bool {
+        if self.kicad11 {
+            let mut closest = i32::MAX;
+            let mut nearest = V2::ZERO;
+            for &candidate in candidates {
+                let mut distance = 0;
+                let mut at = V2::ZERO;
+                if self.collide_point(candidate, clearance, Some(&mut distance), Some(&mut at)) && distance < closest {
+                    closest = distance;
+                    nearest = at;
+                    if closest == 0 || actual.is_none() { break; }
+                }
+            }
+            if closest == i32::MAX { return false; }
+            if let Some(out) = actual { **out = closest; }
+            if let Some(out) = location { **out = nearest; }
+            return true;
+        }
         let mut any_collides = false;
         for &candidate in candidates {
             let collides =
@@ -292,7 +314,11 @@ impl ShapeArc {
     }
 
     fn update_values(&mut self) {
-        self.center = calc_arc_center(self.start, self.mid, self.end);
+        self.center = if self.kicad11 {
+            super::trigo::arc_center_11(self.start, self.mid, self.end)
+        } else {
+            calc_arc_center(self.start, self.mid, self.end)
+        };
         self.radius = (self.start.to_v2d() - self.center.to_v2d()).squared_euclidean_norm().sqrt();
         let mut points = vec![self.start, self.mid, self.end];
         let mut start_angle = self.start_angle();
@@ -399,7 +425,11 @@ impl ShapeArc {
         let seg_nearest_pt = seg.nearest_point(self.center());
         if self.slice_contains_point(seg_nearest_pt) {
             let circle_nearest_pt = circle.nearest_point(seg_nearest_pt);
-            keep_nearest(&mut dist_sq, seg_nearest_pt, circle_nearest_pt, seg_nearest_pt.squared_distance(circle_nearest_pt), &mut pt_a, &mut pt_b);
+            let (a, b) = if self.kicad11 { (circle_nearest_pt, seg_nearest_pt) } else { (seg_nearest_pt, circle_nearest_pt) };
+            keep_nearest(&mut dist_sq, a, b, a.squared_distance(b), &mut pt_a, &mut pt_b);
+        }
+        if self.kicad11 && dist_sq < Seg::square(self.width() / 2) {
+            return (pt_b, pt_b, 0);
         }
         self.nearest_from_stroke(pt_a, pt_b, dist_sq)
     }
@@ -574,12 +604,19 @@ impl ShapeArc {
     }
 
     pub fn length(&self) -> f64 {
-        (self.radius() * self.central_angle().as_radians()).abs()
+        let angle = self.central_angle();
+        if self.kicad11 && angle == ANGLE_0 {
+            return f64::from(self.chord().length());
+        }
+        (self.radius() * angle.as_radians()).abs()
     }
 
     pub fn central_angle(&self) -> EdaAngle {
         if self.start == self.end {
             return ANGLE_360;
+        }
+        if self.kicad11 && self.is_effective_line() {
+            return ANGLE_0;
         }
         let center = self.center().to_v2l();
         let mut angle = EdaAngle::from_vector_d((self.end.to_v2l() - center).to_v2d())

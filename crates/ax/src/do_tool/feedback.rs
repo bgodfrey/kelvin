@@ -1,5 +1,5 @@
 use super::{Action, Undo};
-use kelvin_engine::ax::Hint;
+use kelvin_engine::ax::{Checked, Hint, rule_hint};
 use serde_json::{Map, Value, json};
 
 pub(super) fn look<S>(state: &mut S, inner: super::Inner<S>, look: &Value, schematic: bool, reply: &mut Value, pictures: &mut Vec<String>) {
@@ -203,7 +203,7 @@ fn repairs(reply: &Value, erc: bool, row: &Value) -> Vec<Hint> {
         (false, "silk_overlap" | "silk_over_copper" | "silk_edge_clearance") if reply["result"]["finish"]["silk"].is_null() => tidy_labels(row),
         (true, "pin_not_connected") => pins(row, "pin numbers, names, nets and types; wire a pin that needs a net, mark no-connect only if it is meant to be open"),
         (true, "pin_to_pin") => pins(row, "compare pin numbers, names and types with the datasheet before a wire or symbol change"),
-        (true, "power_pin_not_driven" | "pin_not_driven") => pins(row, "see the undriven pin's net; a power flag is right only if that net is really supplied"),
+        (true, code @ ("power_pin_not_driven" | "pin_not_driven")) => pins(row, rule_hint(Checked::Erc, code)),
         _ => Vec::new(),
     }
 }

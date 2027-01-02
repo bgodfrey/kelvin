@@ -1,0 +1,359 @@
+id	quantity	conditions	low	high	maker_value	source
+vishay-si4202dy	vth	id=0.00025	1.21	1.59	1.4	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	rds	vgs=10 id=8	0.01057	0.01303	0.0118	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	rds	vgs=4.5 id=5	0.01255	0.01545	0.014	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	gfs	vds=15 id=8	21.1	26.9	24	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	vsd	is=3	0.661	0.819	0.74	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	ciss	vds=15	6.376e-10	7.804e-10	7.09e-10	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	coss	vds=15	1.345e-10	1.655e-10	1.5e-10	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	crss	vds=15	5.71e-11	7.09e-11	6.4e-11	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	qg	vds=15 vgs=10 id=8	9.4e-09	1.26e-08	1.1e-08	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si4202dy	qg	vds=15 vgs=4.5 id=8	4.99e-09	6.21e-09	5.6e-09	https://www.vishay.com/docs/63205/si4202dy.pdf Simulated Data
+vishay-si1902cdl	vth	id=0.00025	0.778	0.962	0.87	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	rds	vgs=4.5 id=1	0.1714	0.2106	0.191	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	rds	vgs=2.5 id=0.3	0.2245	0.2755	0.25	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	gfs	vds=10 id=1	2.02	2.58	2.3	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	vsd	is=0.8	0.751	0.929	0.84	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	ciss	vds=10	5.53e-11	6.87e-11	6.2e-11	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	coss	vds=10	1.75e-11	2.25e-11	2e-11	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	crss	vds=10	6.34e-12	7.86e-12	7.1e-12	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	qg	vds=10 vgs=10 id=1	9.4e-10	1.26e-09	1.1e-09	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-si1902cdl	qg	vds=10 vgs=4.5 id=1	4.72e-10	5.88e-10	5.3e-10	https://www.vishay.com/docs/63305/si1902cdl.pdf Simulated Data
+vishay-sis780dn	vth	id=0.00025	1.12	1.48	1.3	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	rds	vgs=10 id=15	0.00985	0.01215	0.011	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	rds	vgs=4.5 id=10	0.01327	0.01633	0.0148	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	gfs	vds=15 id=15	20.2	25.8	23	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	vsd	is=1	0.373	0.467	0.42	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	ciss	vds=15	6.43e-10	7.87e-10	7.15e-10	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	coss	vds=15	1.831e-10	2.249e-10	2.04e-10	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	crss	vds=15	6.25e-11	7.75e-11	7e-11	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	qg	vds=15 vgs=10 id=10	1.03e-08	1.37e-08	1.2e-08	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-sis780dn	qg	vds=15 vgs=4.5 id=10	5.53e-09	6.87e-09	6.2e-09	https://www.vishay.com/docs/63425/sis780dn.pdf Simulated Data
+vishay-si4776dy	vth	id=0.00025	1.03	1.37	1.2	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	rds	vgs=10 id=10	0.0112	0.0148	0.013	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	rds	vgs=4.5 id=7	0.0139	0.0181	0.016	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	gfs	vds=15 id=10	20.2	25.8	23	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	vsd	is=1	0.391	0.489	0.44	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	ciss	vds=15	4.657e-10	5.703e-10	5.18e-10	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	coss	vds=15	1.3e-10	1.6e-10	1.45e-10	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	crss	vds=15	5.17e-11	6.43e-11	5.8e-11	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	qg	vds=15 vgs=10 id=10	7.6e-09	1.04e-08	9e-09	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-si4776dy	qg	vds=15 vgs=4.5 id=10	4.18e-09	5.22e-09	4.7e-09	https://www.vishay.com/docs/63440/si4776dy.pdf Simulated Data
+vishay-sir774dp	vth	id=0.00025	1.3	1.7	1.5	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	rds	vgs=10 id=15	0.00184	0.00236	0.0021	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	rds	vgs=4.5 id=10	0.00229	0.00291	0.0026	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	gfs	vds=15 id=15	75.1	92.9	84	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	vsd	is=5	0.382	0.478	0.43	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	ciss	vds=15	2.8885e-09	3.5315e-09	3.21e-09	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	coss	vds=15	6.547e-10	8.013e-10	7.28e-10	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	crss	vds=15	2.65e-10	3.25e-10	2.95e-10	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	qg	vds=15 vgs=10 id=10	4.81e-08	5.99e-08	5.4e-08	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sir774dp	qg	vds=15 vgs=4.5 id=10	2.47e-08	3.13e-08	2.8e-08	https://www.vishay.com/docs/63445/sir774dp.pdf Simulated Data
+vishay-sia929dj	vth	id=0.00025 p	0.58	0.82	0.7	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	rds	vgs=10 id=3 p	0.0517	0.0643	0.058	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	rds	vgs=4.5 id=2 p	0.0589	0.0731	0.066	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	gfs	vds=15 id=3 p	8.41	10.39	9.4	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	vsd	is=3.4 p	0.769	0.951	0.86	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	ciss	vds=15 p	5.224e-10	6.396e-10	5.81e-10	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	coss	vds=15 p	5.26e-11	6.54e-11	5.9e-11	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	crss	vds=15 p	4.54e-11	5.66e-11	5.1e-11	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	qg	vds=15 vgs=10 id=4.3 p	9.4e-09	1.26e-08	1.1e-08	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-sia929dj	qg	vds=15 vgs=4.5 id=4.3 p	4e-09	6e-09	5e-09	https://www.vishay.com/docs/63515/sia929dj.pdf Simulated Data
+vishay-si5999edu	vth	id=0.00025 p	0.4	1.6	1	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	rds	vgs=4.5 id=3.5 p	0.0418	0.0522	0.047	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	rds	vgs=2.5 id=1.5 p	0.0688	0.0852	0.077	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	gfs	vds=10 id=3.5 p	7.6	10.4	9	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	vsd	is=4 p	0.733	0.907	0.82	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	ciss	vds=10 p	4.432e-10	5.428e-10	4.93e-10	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	coss	vds=10 p	1.273e-10	1.567e-10	1.42e-10	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	crss	vds=10 p	1.084e-10	1.336e-10	1.21e-10	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	qg	vds=10 vgs=10 id=5 p	1.111e-08	1.369e-08	1.24e-08	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si5999edu	qg	vds=10 vgs=4.5 id=5 p	5.71e-09	7.09e-09	6.4e-09	https://www.vishay.com/docs/63665/si5999edu.pdf Simulated Data
+vishay-si1922edh	vth	id=0.00025	0.445	0.555	0.5	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	rds	vgs=4.5 id=1	0.148	0.182	0.165	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	rds	vgs=2.5 id=1	0.1687	0.2073	0.188	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	gfs	vds=4 id=1.5	4	6	5	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	vsd	is=1.2	0.715	0.885	0.8	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	qg	vds=10 vgs=8 id=1.5	6.52e-10	8.08e-10	7.3e-10	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-si1922edh	qg	vds=10 vgs=4.5 id=1.5	3.91e-10	4.89e-10	4.4e-10	https://www.vishay.com/docs/63730/si1922edh.pdf Simulated Data
+vishay-sir798dp	vth	id=0.00025	1.48	1.92	1.7	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	rds	vgs=10 id=20	0.00094	0.00126	0.0011	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	rds	vgs=4.5 id=15	0.00139	0.00181	0.0016	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	gfs	vds=15 id=20	94	116	105	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	vsd	is=3	0.418	0.522	0.47	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	ciss	vds=15	4.5625e-09	5.5775e-09	5.07e-09	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	coss	vds=15	8.275e-10	1.0125e-09	9.2e-10	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	crss	vds=15	3.865e-10	4.735e-10	4.3e-10	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	qg	vds=15 vgs=10 id=20	7.33e-08	9.07e-08	8.2e-08	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-sir798dp	qg	vds=15 vgs=4.5 id=20	3.64e-08	4.56e-08	4.1e-08	https://www.vishay.com/docs/63885/sir798dp.pdf Simulated Data
+vishay-si4204dy	vth	id=0.00025	1.03	1.37	1.2	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	rds	vgs=10 id=10	0.00337	0.00423	0.0038	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	rds	vgs=4.5 id=8	0.00436	0.00544	0.0049	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	gfs	vds=15 id=10	40	50	45	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	vsd	is=3	0.625	0.775	0.7	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	ciss	vds=10	1.7185e-09	2.1015e-09	1.91e-09	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	coss	vds=10	5.53e-10	6.77e-10	6.15e-10	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	crss	vds=10	2.092e-10	2.568e-10	2.33e-10	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	qg	vds=10 vgs=10 id=10	2.65e-08	3.35e-08	3e-08	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-si4204dy	qg	vds=10 vgs=4.5 id=10	1.3e-08	1.7e-08	1.5e-08	https://www.vishay.com/docs/65325/si4204dy.pdf Simulated Data
+vishay-sia975dj	vth	id=0.00025 p	0.535	0.665	0.6	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	rds	vgs=4.5 id=4.3 p	0.0346	0.0434	0.039	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	rds	vgs=2.5 id=3.6 p	0.0499	0.0621	0.056	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	gfs	vds=6 id=4.6 p	9.4	12.6	11	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	vsd	is=4.5 p	0.4	1.6	1	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	ciss	vds=6 p	8.113e-10	9.927e-10	9.02e-10	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	coss	vds=6 p	2.443e-10	2.997e-10	2.72e-10	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	crss	vds=6 p	2.227e-10	2.733e-10	2.48e-10	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	qg	vds=6 vgs=8 id=5.6 p	1.39e-08	1.81e-08	1.6e-08	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sia975dj	qg	vds=6 vgs=4.5 id=5.6 p	8.32e-09	1.028e-08	9.3e-09	https://www.vishay.com/docs/65765/sia975dj.pdf Simulated Data
+vishay-sij458dp	vth	id=0.00025	1.48	1.92	1.7	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	rds	vgs=10 id=20	0.00157	0.00203	0.0018	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	rds	vgs=4.5 id=15	0.00184	0.00236	0.0021	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	gfs	vds=10 id=20	85.9	106.1	96	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	vsd	is=10	0.652	0.808	0.73	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	ciss	vds=15	4.4095e-09	5.3905e-09	4.9e-09	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	coss	vds=15	8.158e-10	9.982e-10	9.07e-10	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	crss	vds=15	4.108e-10	5.032e-10	4.57e-10	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	qg	vds=15 vgs=10 id=20	7.33e-08	9.07e-08	8.2e-08	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sij458dp	qg	vds=15 vgs=4.5 id=20	3.64e-08	4.56e-08	4.1e-08	https://www.vishay.com/docs/65830/sij458dp.pdf Simulated Data
+vishay-sia910ed	vth	id=0.00025	0.553	0.687	0.62	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	rds	vgs=4.5 id=5.2	0.0202	0.0258	0.023	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	rds	vgs=2.5 id=4.8	0.0247	0.0313	0.028	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	gfs	vds=10 id=5.2	17.5	22.5	20	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	vsd	is=5.4	0.724	0.896	0.81	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	ciss	vds=6	4.09e-10	5.01e-10	4.55e-10	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	coss	vds=6	1.723e-10	2.117e-10	1.92e-10	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	crss	vds=6	1.282e-10	1.578e-10	1.43e-10	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	qg	vds=6 vgs=8 id=6.8	7.96e-09	9.84e-09	8.9e-09	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-sia910ed	qg	vds=6 vgs=4.5 id=6.8	4.72e-09	5.88e-09	5.3e-09	https://www.vishay.com/docs/65850/sia910ed.pdf Simulated Data
+vishay-si4712dy	vth	id=0.00025	1.48	1.92	1.7	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	rds	vgs=10 id=15	0.0085	0.0115	0.01	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	rds	vgs=4.5 id=10	0.0112	0.0148	0.013	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	gfs	vds=15 id=15	34.6	43.4	39	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	vsd	is=1	0.418	0.522	0.47	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	ciss	vds=15	9.715e-10	1.1885e-09	1.08e-09	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	coss	vds=15	1.804e-10	2.216e-10	2.01e-10	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	crss	vds=15	6.79e-11	8.41e-11	7.6e-11	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	qg	vds=15 vgs=10 id=10	1.39e-08	1.81e-08	1.6e-08	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-si4712dy	qg	vds=15 vgs=4.5 id=10	6.7e-09	9.3e-09	8e-09	https://www.vishay.com/docs/65885/si4712dy.pdf Simulated Data
+vishay-sir846dp	vth	id=0.00025	2.11	2.69	2.4	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	rds	vgs=10 id=20	0.00571	0.00709	0.0064	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	rds	vgs=7.5 id=15	0.00634	0.00786	0.0071	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	gfs	vds=15 id=20	43.6	54.4	49	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	vsd	is=5	0.688	0.852	0.77	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	ciss	vds=50	2.5825e-09	3.1575e-09	2.87e-09	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	coss	vds=50	1.2235e-09	1.4965e-09	1.36e-09	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	crss	vds=50	6.97e-11	8.63e-11	7.8e-11	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	qg	vds=50 vgs=10 id=20	4.18e-08	5.22e-08	4.7e-08	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-sir846dp	qg	vds=50 vgs=7.5 id=20	3.28e-08	4.12e-08	3.7e-08	https://www.vishay.com/docs/65895/sir846dp.pdf Simulated Data
+vishay-si8473ed	vth	id=0.00025 p	0.445	0.555	0.5	https://www.vishay.com/docs/65980/si8473ed.pdf Simulated Data
+vishay-si8473ed	rds	vgs=4.5 id=1 p	0.031	0.039	0.035	https://www.vishay.com/docs/65980/si8473ed.pdf Simulated Data
+vishay-si8473ed	rds	vgs=2.5 id=1 p	0.04	0.05	0.045	https://www.vishay.com/docs/65980/si8473ed.pdf Simulated Data
+vishay-si8473ed	gfs	vds=10 id=1 p	9.4	12.6	11	https://www.vishay.com/docs/65980/si8473ed.pdf Simulated Data
+vishay-si8473ed	vsd	is=1 p	0.67	0.83	0.75	https://www.vishay.com/docs/65980/si8473ed.pdf Simulated Data
+vishay-sib417ed	vth	id=0.00025 p	0.661	0.819	0.74	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	rds	vgs=4.5 id=5.8 p	0.0427	0.0533	0.048	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	rds	vgs=2.5 id=5 p	0.0589	0.0731	0.066	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	gfs	vds=10 id=5.8 p	8.5	11.5	10	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	vsd	is=4.6 p	0.769	0.951	0.86	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	ciss	vds=4 p	5.044e-10	6.176e-10	5.61e-10	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	coss	vds=4 p	1.948e-10	2.392e-10	2.17e-10	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	crss	vds=4 p	1.219e-10	1.501e-10	1.36e-10	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	qg	vds=4 vgs=5 id=5.8 p	5.17e-09	6.43e-09	5.8e-09	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-sib417ed	qg	vds=4 vgs=4.5 id=5.8 p	4.63e-09	5.77e-09	5.2e-09	https://www.vishay.com/docs/66505/sib417ed.pdf Simulated Data
+vishay-si3932dv	vth	id=0.00025	1.48	1.92	1.7	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	rds	vgs=10 id=3.4	0.0418	0.0522	0.047	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	rds	vgs=4.5 id=3	0.0517	0.0643	0.058	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	gfs	vds=15 id=3.4	8.5	11.5	10	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	vsd	is=2.7	0.742	0.918	0.83	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	ciss	vds=15	2.065e-10	2.535e-10	2.3e-10	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	coss	vds=15	3.82e-11	4.78e-11	4.3e-11	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	crss	vds=15	1.3e-11	1.7e-11	1.5e-11	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	qg	vds=15 vgs=10 id=3.4	3.1e-09	3.9e-09	3.5e-09	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3932dv	qg	vds=15 vgs=4.5 id=3.4	1.48e-09	1.92e-09	1.7e-09	https://www.vishay.com/docs/66525/si3932dv.pdf Simulated Data
+vishay-si3460dd	vth	id=0.00025	0.4	0.6	0.5	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	rds	vgs=4.5 id=5.1	0.0202	0.0258	0.023	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	rds	vgs=2.5 id=4.7	0.0229	0.0291	0.026	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	gfs	vds=10 id=5.1	24.7	31.3	28	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	vsd	is=5	0.661	0.819	0.74	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	ciss	vds=10	5.773e-10	7.067e-10	6.42e-10	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	coss	vds=10	8.23e-11	1.017e-10	9.2e-11	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	crss	vds=10	3.73e-11	4.67e-11	4.2e-11	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	qg	vds=10 vgs=8 id=5	9.4e-09	1.26e-08	1.1e-08	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si3460dd	qg	vds=10 vgs=4.5 id=5	6.07e-09	7.53e-09	6.8e-09	https://www.vishay.com/docs/66625/si3460dd.pdf Simulated Data
+vishay-si4228dy	vth	id=0.00025	0.751	0.929	0.84	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	rds	vgs=10 id=7	0.0121	0.0159	0.014	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	rds	vgs=4.5 id=7	0.013	0.017	0.015	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	gfs	vds=15 id=7	23.8	30.2	27	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	vsd	is=6.9	0.733	0.907	0.82	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	ciss	vds=12.5	7.096e-10	8.684e-10	7.89e-10	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	coss	vds=12.5	1.354e-10	1.666e-10	1.51e-10	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	crss	vds=12.5	6.97e-11	8.63e-11	7.8e-11	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	qg	vds=12.5 vgs=10 id=8.6	1.3e-08	1.7e-08	1.5e-08	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-si4228dy	qg	vds=12.5 vgs=4.5 id=8.6	6.52e-09	8.08e-09	7.3e-09	https://www.vishay.com/docs/66645/si4228dy.pdf Simulated Data
+vishay-sir882dp	vth	id=0.00025	1.57	2.03	1.8	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	rds	vgs=10 id=20	0.00643	0.00797	0.0072	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	rds	vgs=4.5 id=15	0.0085	0.0105	0.0095	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	gfs	vds=10 id=20	55.3	68.7	62	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	vsd	is=5	0.688	0.852	0.77	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	ciss	vds=10	1.7455e-09	2.1345e-09	1.94e-09	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	coss	vds=10	1.0435e-09	1.2765e-09	1.16e-09	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	crss	vds=10	4.99e-11	6.21e-11	5.6e-11	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	qg	vds=10 vgs=10 id=20	2.83e-08	3.57e-08	3.2e-08	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-sir882dp	qg	vds=10 vgs=4.5 id=20	1.57e-08	2.03e-08	1.8e-08	https://www.vishay.com/docs/66660/sir882dp.pdf Simulated Data
+vishay-si7456cd	vth	id=0.00025	1.84	2.36	2.1	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	rds	vgs=10 id=10	0.0175	0.0225	0.02	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	rds	vgs=4.5 id=8	0.0211	0.0269	0.024	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	gfs	vds=10 id=10	20.2	25.8	23	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	vsd	is=4	0.697	0.863	0.78	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	ciss	vds=50	6.583e-10	8.057e-10	7.32e-10	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	coss	vds=50	4.072e-10	4.988e-10	4.53e-10	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	crss	vds=50	2.83e-11	3.57e-11	3.2e-11	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	qg	vds=50 vgs=10 id=10	1.21e-08	1.59e-08	1.4e-08	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-si7456cd	qg	vds=50 vgs=4.5 id=10	6.88e-09	8.52e-09	7.7e-09	https://www.vishay.com/docs/66680/si7456cd.pdf Simulated Data
+vishay-sqd50n04	vth	id=0.00025	1.57	2.03	1.8	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	rds	vgs=10 id=20	0.00256	0.00324	0.0029	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	rds	vgs=4.5 id=20	0.0031	0.0039	0.0035	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	gfs	vds=15 id=15	32.8	41.2	37	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	vsd	is=30	0.4	1.6	1	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	ciss	vds=25	4.3465e-09	5.3135e-09	4.83e-09	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	coss	vds=25	6.538e-10	8.002e-10	7.27e-10	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	crss	vds=25	2.758e-10	3.382e-10	3.07e-10	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-sqd50n04	qg	vds=20 vgs=10 id=50	7.6e-08	9.4e-08	8.5e-08	https://www.vishay.com/docs/66870/sqd50n04.pdf Simulated Data
+vishay-si7997dp	vth	id=0.00025 p	1.12	1.48	1.3	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	rds	vgs=10 id=20 p	0.00382	0.00478	0.0043	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	rds	vgs=4.5 id=20 p	0.00553	0.00687	0.0062	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	gfs	vds=15 id=20 p	13.9	18.1	16	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	vsd	is=10 p	0.706	0.874	0.79	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	ciss	vds=15 p	5.5885e-09	6.8315e-09	6.21e-09	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	coss	vds=15 p	5.485e-10	6.715e-10	6.1e-10	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	crss	vds=15 p	4.936e-10	6.044e-10	5.49e-10	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	qg	vds=15 vgs=10 id=20 p	8.05e-08	9.95e-08	9e-08	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-si7997dp	qg	vds=15 vgs=4.5 id=20 p	4.18e-08	5.22e-08	4.7e-08	https://www.vishay.com/docs/66925/si7997dp.pdf Simulated Data
+vishay-sir482dp	vth	id=0.00025	1.21	1.59	1.4	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	rds	vgs=10 id=20	0.004	0.005	0.0045	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	rds	vgs=4.5 id=20	0.00526	0.00654	0.0059	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	gfs	vds=10 id=20	42.7	53.3	48	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	vsd	is=3	0.643	0.797	0.72	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	ciss	vds=15	1.4215e-09	1.7385e-09	1.58e-09	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	coss	vds=15	3.091e-10	3.789e-10	3.44e-10	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	crss	vds=15	1.138e-10	1.402e-10	1.27e-10	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	qg	vds=15 vgs=10 id=10	2.2e-08	2.8e-08	2.5e-08	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sir482dp	qg	vds=15 vgs=4.5 id=10	1.12e-08	1.48e-08	1.3e-08	https://www.vishay.com/docs/66990/sir482dp.pdf Simulated Data
+vishay-sis448dn	vth	id=0.00025	1.21	1.59	1.4	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	rds	vgs=10 id=10	0.004	0.005	0.0045	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	rds	vgs=4.5 id=7	0.00526	0.00654	0.0059	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	gfs	vds=15 id=10	42.7	53.3	48	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	vsd	is=3	0.643	0.797	0.72	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	ciss	vds=15	1.4215e-09	1.7385e-09	1.58e-09	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	coss	vds=15	3.091e-10	3.789e-10	3.44e-10	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	crss	vds=15	1.138e-10	1.402e-10	1.27e-10	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	qg	vds=15 vgs=10 id=10	2.2e-08	2.8e-08	2.5e-08	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-sis448dn	qg	vds=15 vgs=4.5 id=10	1.12e-08	1.48e-08	1.3e-08	https://www.vishay.com/docs/66995/sis448dn.pdf Simulated Data
+vishay-si7774dp	vth	id=0.00025	1.12	1.48	1.3	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	rds	vgs=10 id=15	0.00283	0.00357	0.0032	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	rds	vgs=4.5 id=10	0.00346	0.00434	0.0039	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	gfs	vds=15 id=15	71.5	88.5	80	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	vsd	is=5	0.445	0.555	0.5	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	ciss	vds=15	2.2945e-09	2.8055e-09	2.55e-09	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	coss	vds=15	5.44e-10	6.66e-10	6.05e-10	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	crss	vds=15	2.173e-10	2.667e-10	2.42e-10	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	qg	vds=15 vgs=10 id=10	3.82e-08	4.78e-08	4.3e-08	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+vishay-si7774dp	qg	vds=15 vgs=4.5 id=10	1.93e-08	2.47e-08	2.2e-08	https://www.vishay.com/docs/67120/si7774dp.pdf Simulated Data
+onsemi-2n7002	rds	vgs=10 id=0.5	0.91	1.49	1.2	https://www.onsemi.com/download/data-sheet/pdf/nds7002a-d.pdf typical
+onsemi-2n7002	vsd	is=0.115	0.699	1.061	0.88	https://www.onsemi.com/download/data-sheet/pdf/nds7002a-d.pdf typical
+onsemi-2n7002	ciss	vds=25	1.55e-11	2.45e-11	2e-11	https://www.onsemi.com/download/data-sheet/pdf/nds7002a-d.pdf typical
+onsemi-2n7002	coss	vds=25	8.3e-12	1.37e-11	1.1e-11	https://www.onsemi.com/download/data-sheet/pdf/nds7002a-d.pdf typical
+onsemi-2n7002	crss	vds=25	2.7e-12	5.3e-12	4e-12	https://www.onsemi.com/download/data-sheet/pdf/nds7002a-d.pdf typical
+onsemi-mmbt3904	hfe	ic=1e-3 vce=1	70	300	-	https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf limits
+onsemi-mmbt3904	hfe	ic=10e-3 vce=1	100	300	-	https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf limits
+onsemi-mmbt3904	vcesat	ic=10e-3 ib=1e-3	0	0.2	-	https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf limits
+onsemi-mmbt3904	vbesat	ic=10e-3 ib=1e-3	0.65	0.85	-	https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf limits
+onsemi-ndt3055l	vth	id=250e-6	1.23	1.97	1.6	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	rds	vgs=10 id=4	0.051	0.089	0.07	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	rds	vgs=4.5 id=3.7	0.0819	0.1241	0.103	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	vsd	is=2.5	0.59	1.01	0.8	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	ciss	vds=25	2.755e-10	4.145e-10	3.45e-10	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	coss	vds=25	8.75e-11	1.325e-10	1.1e-10	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	crss	vds=25	2.35e-11	3.65e-11	3e-11	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-ndt3055l	qg	vds=40 vgs=10 id=4	9.9e-09	1.61e-08	1.3e-08	https://www.onsemi.com/download/data-sheet/pdf/ndt3055l-d.pdf typical
+onsemi-fdp2710	vth	id=250e-6	3.15	4.85	4	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	rds	vgs=10 id=25	0.02899	0.04361	0.0363	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	gfs	vds=10 id=25	49.9	76.1	63	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	ciss	vds=25	4.3755e-09	6.5645e-09	5.47e-09	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	coss	vds=25	3.403e-10	5.117e-10	4.26e-10	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	crss	vds=25	7.71e-11	1.169e-10	9.7e-11	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-fdp2710	qg	vds=125 vgs=10 id=50	6.19e-08	9.41e-08	7.8e-08	https://www.onsemi.com/download/data-sheet/pdf/fdp2710-d.pdf typical
+onsemi-nvd5c688nl	rds	vgs=10 id=10	0.01819	0.02741	0.0228	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	gfs	vds=5 id=10	15.5	24.5	20	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	vsd	is=10	0.67	1.13	0.9	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	ciss	vds=25	3.195e-10	4.805e-10	4e-10	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	coss	vds=25	1.355e-10	2.045e-10	1.7e-10	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	crss	vds=25	9.1e-12	1.49e-11	1.2e-11	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+onsemi-nvd5c688nl	qg	vds=48 vgs=4.5 id=10	2.67e-09	4.13e-09	3.4e-09	https://www.onsemi.com/download/data-sheet/pdf/nvd5c688nl-d.pdf typical
+tsc-bss138	vth	id=250e-6	0.83	1.37	1.1	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	rds	vgs=10 id=0.26	0.83	1.37	1.1	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	rds	vgs=4.5 id=0.24	0.91	1.49	1.2	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	ciss	vds=25	2.51e-11	3.89e-11	3.2e-11	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	coss	vds=25	7.5e-12	1.25e-11	1e-11	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	crss	vds=25	4.3e-12	7.7e-12	6e-12	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-bss138	qg	vds=25 vgs=10 id=0.26	1.1e-09	2.9e-09	2e-09	https://services.taiwansemi.com/storage/resources/datasheet/BSS138_A2007.pdf typical
+tsc-tsm150nb04lcv	vth	id=250e-6	1.31	2.09	1.7	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	rds	vgs=10 id=8	0.0067	0.0113	0.009	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	rds	vgs=4.5 id=7	0.0099	0.0161	0.013	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	ciss	vds=20	8.099e-10	1.2161e-09	1.013e-09	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	coss	vds=20	8.99e-11	1.361e-10	1.13e-10	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	crss	vds=20	5.07e-11	7.73e-11	6.4e-11	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-tsm150nb04lcv	qg	vds=20 vgs=10 id=8	1.47e-08	2.33e-08	1.9e-08	https://services.taiwansemi.com/storage/resources/datasheet/TSM150NB04LCV_A2008.pdf typical
+tsc-ss14	vf	if=1	0.2	0.5	-	https://services.taiwansemi.com/storage/resources/datasheet/SS12%20SERIES_R2305.pdf limits
+panjit-pja138k	vth	id=250e-6	0.75	1.25	1	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	rds	vgs=10 id=0.5	0.763	1.157	0.96	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	rds	vgs=4.5 id=0.2	0.995	1.505	1.25	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	rds	vgs=2.5 id=0.1	2.179	3.281	2.73	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	vsd	is=0.5	0.683	1.037	0.86	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	ciss	vds=25	1.95e-11	3.05e-11	2.5e-11	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	coss	vds=25	7.55e-12	1.145e-11	9.5e-12	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pja138k	crss	vds=25	1.63e-12	2.57e-12	2.1e-12	https://www.panjit.com.tw/upload/datasheet/PJA138K.pdf typical
+panjit-pjc138k	vth	id=250e-6	0.75	1.25	1	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	rds	vgs=10 id=0.5	0.763	1.157	0.96	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	rds	vgs=4.5 id=0.2	0.995	1.505	1.25	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	rds	vgs=2.5 id=0.1	2.179	3.281	2.73	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	vsd	is=0.5	0.683	1.037	0.86	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	ciss	vds=25	1.95e-11	3.05e-11	2.5e-11	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	coss	vds=25	7.55e-12	1.145e-11	9.5e-12	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjc138k	crss	vds=25	1.63e-12	2.57e-12	2.1e-12	https://www.panjit.com.tw/upload/datasheet/PJC138K.pdf typical
+panjit-pjx8838	vth	id=250e-6	0.683	1.037	0.86	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	rds	vgs=10 id=0.5	0.91	1.49	1.2	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	rds	vgs=4.5 id=0.2	0.99	1.61	1.3	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	rds	vgs=2.5 id=0.1	1.31	2.09	1.7	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	vsd	is=0.5	0.67	1.13	0.9	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	ciss	vds=25	2.83e-11	4.37e-11	3.6e-11	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	coss	vds=25	8.3e-12	1.37e-11	1.1e-11	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjx8838	crss	vds=25	5.23e-12	7.97e-12	6.6e-12	https://www.panjit.com.tw/upload/datasheet/PJX8838.pdf typical
+panjit-pjp100n06sa	vth	id=250e-6	1.63	2.57	2.1	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	rds	vgs=10 id=20	0.00387	0.00593	0.0049	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	rds	vgs=4.5 id=10	0.00611	0.00929	0.0077	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	vsd	is=20	0.675	1.025	0.85	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	ciss	vds=30	1.6307e-09	2.4473e-09	2.039e-09	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	coss	vds=30	5.555e-10	8.345e-10	6.95e-10	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjp100n06sa	crss	vds=30	7.23e-11	1.097e-10	9.1e-11	https://www.panjit.com.tw/upload/datasheet/PJP100N06SA-AU.pdf typical
+panjit-pjq4576ap	vth	id=250e-6	1.1	2.9	2	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	rds	vgs=10 id=10	0.01091	0.01649	0.0137	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	rds	vgs=4.5 id=6	0.01627	0.02453	0.0204	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	vsd	is=1	0.51	0.89	0.7	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	ciss	vds=50	8.067e-10	1.2113e-09	1.009e-09	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	coss	vds=50	1.379e-10	2.081e-10	1.73e-10	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+panjit-pjq4576ap	crss	vds=50	1.79e-11	2.81e-11	2.3e-11	https://www.panjit.com.tw/upload/datasheet/PJQ4576AP-AU.pdf typical
+central-cmlt3904e	hfe	ic=1e-3 vce=1	187.5	282.5	235	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF typical
+central-cmlt3904e	hfe	ic=10e-3 vce=1	171.5	258.5	215	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF typical
+central-cmlt3904e	hfe	ic=50e-3 vce=1	87.5	132.5	110	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF typical
+central-cmlt3904e	vcesat	ic=10e-3 ib=1e-3	0	0.1	-	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF limits
+central-cmlt3904e	vbesat	ic=10e-3 ib=1e-3	0.595	0.905	0.75	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF typical
+central-cmlt3904e	vbesat	ic=50e-3 ib=5e-3	0.675	1.025	0.85	https://central.aeminc.com/datasheets/CMLT3904E_06E_46E.PDF typical
+central-1n4148	vf	if=10e-3	0.4	1	-	https://my.centralsemi.com/datasheets/1N4148.PDF limits
+central-1n4148	cj	vr=0	0	4e-12	-	https://my.centralsemi.com/datasheets/1N4148.PDF limits
+central-1n4710	vz	iz=50e-6	23.75	26.25	-	https://my.centralsemi.com/datasheets/1N4678-4717.PDF limits
+diodes-bzt52c3v3	vz	iz=5e-3	3.1	3.5	-	https://www.diodes.com/assets/Datasheets/ds18004.pdf limits
+diodes-bzt52c12t	vz	iz=5e-3	11.4	12.7	-	https://www.diodes.com/assets/Datasheets/ds30502.pdf limits
+wurth-cbf	z	f=100e6	30	50	-	the value in the maker's model name, its 25 % or 20 % tolerance
+wurth-csgp	c	f=1e3	3.76e-06	5.64e-06	-	the value in the maker's model name, its 25 % or 20 % tolerance

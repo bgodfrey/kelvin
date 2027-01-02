@@ -10,6 +10,7 @@ impl State {
             Ok(connected) => Some(connected),
         };
         self.connecting = None;
+        self.withdraw_typed_place();
         let rules = self.ratsnest_rules();
         let (Some(connected), Some(pcb)) = (connected, self.pcb.as_mut()) else { return false };
         if !pcb.holds_board(&connected.board) {
@@ -85,6 +86,7 @@ impl State {
     }
 
     pub(super) fn install_board(&mut self, (pcb, mut scene): (Pcb, Scene)) {
+        self.withdraw_typed_place();
         let canvas = &mut self.canvases[BOARD].scene;
         scene.inherit_upload(std::mem::replace(canvas, Scene::new([0.0; 3])));
         *canvas = scene;
@@ -238,7 +240,7 @@ impl State {
             self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
             return None;
         }
-        self.finish_board_rebuild(); self.xray_unpaint();
+        self.finish_board_rebuild(); self.xray_unpaint(); self.withdraw_typed_place();
         let board = &self.ghost_board().or_else(|| self.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board.clone()))?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;

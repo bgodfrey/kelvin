@@ -34,7 +34,7 @@ fn ran(returned: Value, outputs: &[&Value]) -> Outcome {
 }
 
 #[test]
-fn a_stopped_autoroute_keeps_the_row_that_names_the_nets_not_tried() {
+fn the_route_reply_keeps_untried_nets_and_missed_pair_limits() {
     let mut output = autorouted("A", "r1");
     output["stopped"] = json!("time_limit");
     output["not_tried"] = json!([{ "net": "SCL", "from_name": "U1.1", "to_name": "U2.1" }]);
@@ -42,6 +42,16 @@ fn a_stopped_autoroute_keeps_the_row_that_names_the_nets_not_tried() {
     let report = reply(&ran(applied(vec![as_the_script_sees(&output)]), &[&output]));
     assert_eq!(report["reports"][0]["not_tried_nets"], json!(["SCL"]), "{report}");
     assert_eq!(report["left"][0]["net"], "A", "{report}");
+
+    output["pairs"] = json!([
+        {"pair":["CLK_P","CLK_N"],"skew_nm":150000,"skew_limit_nm":150000},
+        {"pair":["USB_P1","USB_N1"],"skew_nm":8000000,"skew_limit_nm":1000},
+        {"pair":["RX+","RX-"],"skew_nm":8100000,"skew_limit_nm":200000},
+    ]);
+    let short = reply(&ran(json!("done"), &[&output]));
+    assert_eq!(short["autoroute"]["pair_skew"], json!({
+        "over_limit":2, "worst_excess_pair":["USB_P1","USB_N1"], "skew_nm":8000000, "limit_nm":1000
+    }), "{short}");
 }
 
 const WALLED: &str = r#"(kicad_pcb

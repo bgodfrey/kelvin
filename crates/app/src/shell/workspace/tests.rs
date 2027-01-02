@@ -217,8 +217,9 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     assert!(!s.save_now(), "B's save waits for an answer");
     assert!(s.confirm.is_open(), "B is told that A saved the sheet");
     assert!(!std::fs::read_to_string(&sheet).unwrap().contains("from-B"), "nothing was written over A's change");
-    super::super::confirm::answer(&mut s, super::super::confirm::Reply::No);
-    assert!(s.save_now(), "Keep this copy lets B save its version");
+    super::super::confirm::answer(&mut s, super::super::confirm::Reply::Cancel);
+    assert!(!s.save_now(), "keeping the tab open does not authorize a later overwrite");
+    super::super::confirm::answer(&mut s, super::super::confirm::Reply::Ok);
     let after = std::fs::read_to_string(&sheet).unwrap();
     assert!(after.contains("from-B") && !after.contains("from-A"), "the user chose B's copy");
     poll(&mut s, 1.0);
@@ -309,7 +310,7 @@ fn reload_after_a_shared_save_asks_before_it_drops_the_tabs_other_unsaved_work()
     poll(&mut s, 2.0);
     let shown = confirm::shown_texts(&s).expect("B is asked");
     assert!(shown.message.contains("unsaved changes to complex_hierarchy.kicad_pcb"), "{}", shown.message);
-    assert_eq!(shown.default, Some(Reply::No), "Keep this copy is the default while the tab holds unsaved work");
+    assert_eq!(shown.default, Some(Reply::Cancel), "Keep editing is the default while the tab holds unsaved work");
     confirm::answer(&mut s, Reply::Yes);
     let save = confirm::shown_texts(&s).expect("Reload asks about the unsaved work first");
     assert_eq!(save.title, "Save Changes?");
@@ -344,22 +345,34 @@ fn an_outside_change_to_the_board_is_offered_for_reload_and_blocks_a_silent_over
     let shown = confirm::shown_texts(&s).expect("the outside change is offered");
     assert_eq!(shown.title, "pic_programmer.kicad_pcb changed on disk");
     assert!(shown.message.contains("Another program saved pic_programmer.kicad_pcb"), "{}", shown.message);
-    assert_eq!(shown.buttons, ["Reload", "Keep this copy"]);
+    assert_eq!(shown.buttons, ["Reload", "Keep editing"]);
     assert_eq!(shown.default, Some(Reply::Yes), "a clean tab defaults to Reload");
     assert_eq!(tabs(&s).len(), 1, "a one-tab window stays one project row");
     let rows = crate::shell::project_menu::rows(&s).into_iter().filter(|row| matches!(row, crate::shell::palette::menu::Row::Project(_))).count();
     assert_eq!(rows, 1, "the project menu lists one project");
+    confirm::answer(&mut s, Reply::Cancel);
+    poll(&mut s, 5.0);
+    assert!(!s.confirm.is_open(), "deferring does not reopen the question on every poll");
     retitle_board(&mut s, "ours");
     let written_outside = std::fs::read(&board).unwrap();
     assert!(!s.save_now(), "the save waits for the answer");
     assert_eq!(std::fs::read(&board).unwrap(), written_outside, "nothing is overwritten");
     confirm::answer(&mut s, Reply::Yes);
     let ask_save = confirm::shown_texts(&s).expect("reload asks about the unsaved work first");
-    assert_eq!(ask_save.title, "Save Changes?");
+    assert_eq!(ask_save.title, "Files changed on disk");
+    assert_eq!(ask_save.buttons, ["Discard local edits", "Cancel"]);
+    assert_eq!(ask_save.default, Some(Reply::Cancel));
+    confirm::answer(&mut s, Reply::Cancel);
+    assert_eq!(std::fs::read(&board).unwrap(), written_outside);
+    assert!(s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board).contains("(title \"ours\")"));
+    assert!(tabs(&s)[0].changed_on_disk);
+    s.run(Action::Revert);
+    confirm::answer(&mut s, Reply::Yes);
     confirm::answer(&mut s, Reply::No);
     let reopened = s.pending.take().expect("reload opens the project again");
     open_here(&mut s, &reopened);
     assert!(s.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board).contains("(title \"theirs\")"), "reload loads the outside change");
+    assert!(!tabs(&s)[0].changed_on_disk);
     let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }
 

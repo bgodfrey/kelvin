@@ -324,7 +324,7 @@ pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
     layout.pinned |= !matches!(s.ui.view, View::Board | View::Schematic) || s.tour.is_some() || s.native.panel.is_some() || s.native.assembly.is_some();
     properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
     let mut resolved = resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s));
-    let chooser = super::chooser::panel_width(s);
+    let chooser = super::palette::panel_width(s);
     if snap_grid::showing(s) || chooser.is_some() {
         resolved.inspector = chooser.unwrap_or_else(|| layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min((window[0] - MIN_CANVAS_W).max(CHECKS_MIN))).min(window[0]);
         if window[0] < NARROW_WINDOW || window[0] - resolved.sidebar - resolved.inspector < min_canvas_w(s) {
@@ -715,7 +715,7 @@ pub fn splitters(s: &State, frame: &Frame) -> Vec<El> {
     if frame.sidebar > 0.0 {
         out.push(splitter(s, Side::Left, frame));
     }
-    if frame.inspector > 0.0 && super::chooser::panel_width(s).is_none() {
+    if frame.inspector > 0.0 && super::palette::panel_width(s).is_none() {
         out.push(splitter(s, Side::Right, frame));
     }
     if frame.dock > 0.0 {
@@ -840,7 +840,7 @@ fn sidebar_contents(s: &State, frame: &Frame) -> El {
 }
 
 pub fn right(s: &State, frame: &Frame) -> Option<El> {
-    if frame.inspector <= 0.0 || super::chooser::panel_width(s).is_some() {
+    if frame.inspector <= 0.0 || super::palette::panel_width(s).is_some() {
         return None;
     }
     let c = &s.theme.c;

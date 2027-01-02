@@ -23,6 +23,7 @@ pub static GET_FOOTPRINT: Dialog = Dialog {
     apply: "",
     buttons: &BUTTONS,
     default: Some(0),
+    beside: true,
     ..Dialog::PLAIN
 };
 

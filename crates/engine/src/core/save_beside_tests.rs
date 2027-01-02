@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
@@ -30,6 +31,17 @@ fn set_plan(engine: &mut Engine, note: &str) {
     engine.modified.insert(DocId::Board);
 }
 
+fn lock(file: &Path, locked: bool) {
+    let folder = file.with_extension("locked");
+    if !folder.exists() {
+        fs::create_dir(&folder).unwrap();
+        let held = folder.join("held");
+        if file.exists() { fs::rename(file, &held).unwrap() } else { fs::write(&held, "").unwrap() }
+        symlink(&held, file).unwrap();
+    }
+    fs::set_permissions(&folder, fs::Permissions::from_mode(if locked { 0o555 } else { 0o755 })).unwrap();
+}
+
 #[test]
 fn a_routing_plan_that_changed_on_disk_is_not_overwritten() {
     let Some((mut engine, dir)) = opened("changed") else { return };
@@ -43,6 +55,13 @@ fn a_routing_plan_that_changed_on_disk_is_not_overwritten() {
     engine.accept_disk_changes();
     engine.save().unwrap();
     assert!(fs::read_to_string(dir.join("t.kicad_plan")).unwrap().contains("mine") && engine.disk_changes().is_empty(), "its own write is no change on disk");
+    set_plan(&mut engine, "mine again");
+    let board = fs::read(dir.join("t.kicad_pcb")).unwrap();
+    let writes = engine.save_board_later(Editor::Board).unwrap().1.unwrap();
+    fs::write(dir.join("t.kicad_plan"), &theirs).unwrap();
+    assert_eq!(writes.write().unwrap_err().changed_on_disk().unwrap(), [dir.join("t.kicad_plan")]);
+    assert_eq!(fs::read_to_string(dir.join("t.kicad_plan")).unwrap(), theirs, "a plan that changed after the save was queued stays");
+    assert!(fs::read(dir.join("t.kicad_pcb")).unwrap() == board, "the board waits for its plan");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -52,8 +71,7 @@ fn a_board_whose_routing_plan_could_not_be_written_stays_unsaved() {
         let Some((mut engine, dir)) = opened(&format!("failed-{now}")) else { return };
         set_plan(&mut engine, "mine");
         let file = dir.join("t.kicad_plan");
-        fs::remove_file(&file).unwrap();
-        fs::create_dir_all(file.join("in the way")).unwrap();
+        lock(&file, true);
         engine.accept_disk_changes();
         let refused = if now {
             engine.save().unwrap_err()
@@ -65,11 +83,10 @@ fn a_board_whose_routing_plan_could_not_be_written_stays_unsaved() {
             writes.documents().into_iter().for_each(|doc| engine.mark_unsaved(doc));
             refused
         };
-        assert_eq!(refused.path, file, "a folder stands where the plan goes");
+        assert_eq!(refused.path, file, "the folder of the plan takes no new file");
         assert!(fs::read_to_string(dir.join("t.kicad_pcb")).unwrap().contains("10.99"), "the board itself is written");
         assert!(engine.modified().contains(&DocId::Board), "the board is still unsaved, so the next save writes the plan");
-        fs::remove_dir_all(&file).unwrap();
-        engine.accept_disk_changes();
+        lock(&file, false);
         engine.save().unwrap();
         assert!(fs::read_to_string(&file).unwrap().contains("mine"));
         let _ = fs::remove_dir_all(&dir);
@@ -87,15 +104,15 @@ fn a_routing_plan_is_written_with_its_board_when_a_later_file_fails() {
             engine.drc_rules_modified = true;
         } else {
             engine.project_modified = true;
-            fs::remove_file(&file).unwrap();
         }
-        fs::create_dir_all(file.join("in the way")).unwrap();
+        lock(&file, true);
         engine.accept_disk_changes();
         let refused = if now { engine.save().unwrap_err() } else { engine.save_board_later(Editor::Board).unwrap().1.unwrap().write().unwrap_err() };
         assert_eq!(refused.path, file);
         let written = fs::read_to_string(dir.join("t.kicad_plan")).unwrap().contains("mine");
         assert!(written || engine.modified().contains(&DocId::Board), "the board is saved, so its plan is too");
         assert!(fs::read_to_string(dir.join("t.kicad_pcb")).unwrap().contains("10.99") == written);
+        lock(&file, false);
         let _ = fs::remove_dir_all(&dir);
     }
 }
@@ -106,12 +123,12 @@ fn a_board_that_could_not_be_written_keeps_the_routing_plan_it_had() {
         let Some((mut engine, dir)) = opened(&format!("board-failed-{now}")) else { return };
         set_plan(&mut engine, "mine");
         let file = dir.join("t.kicad_pcb");
-        fs::remove_file(&file).unwrap();
-        fs::create_dir_all(file.join("in the way")).unwrap();
+        lock(&file, true);
         engine.accept_disk_changes();
         let refused = if now { engine.save().unwrap_err() } else { engine.save_board_later(Editor::Board).unwrap().1.unwrap().write().unwrap_err() };
         assert_eq!(refused.path, file);
         assert!(fs::read_to_string(dir.join("t.kicad_plan")).unwrap().contains("first"), "the plan on disk belongs to the board on disk");
+        lock(&file, false);
         let _ = fs::remove_dir_all(&dir);
     }
 }

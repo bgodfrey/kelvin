@@ -116,8 +116,8 @@ fn grouped(s: &State) -> Vec<(Option<Head>, Vec<&Bot>)> {
     out
 }
 
-fn helpers(chat: &Chat) -> impl Iterator<Item = &Member> {
-    chat.crew.members().skip(1)
+fn helpers<'a>(s: &'a State, chat: &'a Chat) -> impl Iterator<Item = &'a Member> {
+    chat.crew.members().skip(1).filter(move |member| !super::crew_map::archived(s, chat, member))
 }
 
 fn at_work(chat: &Chat) -> bool {
@@ -125,7 +125,7 @@ fn at_work(chat: &Chat) -> bool {
 }
 
 fn is_open(s: &State, bot: &str) -> bool {
-    s.bots.latest(bot).is_some_and(|chat| helpers(chat).next().is_some() && s.bots.list.toggled.get(bot).copied().unwrap_or_else(|| at_work(chat)))
+    s.bots.latest(bot).is_some_and(|chat| helpers(s, chat).next().is_some() && s.bots.list.toggled.get(bot).copied().unwrap_or_else(|| at_work(chat)))
 }
 
 fn items(s: &State) -> Vec<Item> {
@@ -143,8 +143,8 @@ fn items(s: &State) -> Vec<Item> {
             out.push(Item::Bot(bot.id.clone()));
             if !query.is_empty() || !is_open(s, &bot.id) { continue; }
             let Some(chat) = s.bots.latest(&bot.id) else { continue };
-            let count = helpers(chat).count();
-            out.extend(helpers(chat).take(HELPERS_SHOWN).map(|member| Item::Helper { bot: bot.id.clone(), chat: chat.id.clone(), member: member.seat.name.clone() }));
+            let count = helpers(s, chat).count();
+            out.extend(helpers(s, chat).take(HELPERS_SHOWN).map(|member| Item::Helper { bot: bot.id.clone(), chat: chat.id.clone(), member: member.seat.name.clone() }));
             if count > HELPERS_SHOWN {
                 out.push(Item::More { bot: bot.id.clone(), chat: chat.id.clone(), count: count - HELPERS_SHOWN });
             }
@@ -214,7 +214,7 @@ fn standing_line(s: &State, chat: &Chat) -> Option<String> {
         Phase::Stopped => Some("Stopped".into()),
         Phase::Done | Phase::Short => Some(ending(lead)).filter(|said| !said.is_empty()),
         Phase::Working if !lead.doing.is_empty() => Some(lead.doing.clone()),
-        _ => helpers(chat).filter(|member| member.phase == Phase::Working && !member.doing.is_empty())
+        _ => helpers(s, chat).filter(|member| member.phase == Phase::Working && !member.doing.is_empty())
             .max_by_key(|member| did_at(member))
             .map(|member| format!("{}: {}", member_name(s, member), member.doing))
             .or_else(|| Some(lead.doing.clone()).filter(|words| !words.is_empty())),
@@ -372,7 +372,7 @@ fn bot_row(s: &State, id: &str) -> El {
         .child(Cut::Tail.text(line.words).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0).grow(1.0).shrink());
     let first = row().min_w(0.0).gap(step::S1H).items_center()
         .child(Cut::Tail.text(bot.name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0).grow(1.0).shrink())
-        .children(chat.filter(|chat| helpers(chat).next().is_some()).map(|_| chevron(s, id, open)))
+        .children(chat.filter(|chat| helpers(s, chat).next().is_some()).map(|_| chevron(s, id, open)))
         .children(chat.map(|chat| text(since(last_at(chat))).font(ty::LABEL).color(c.ink_muted)))
         .children(unread(s, id).then(|| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.accent).label("Unread")));
     let face = pressable_row(s, key.clone(), Some(id.to_owned()), BOT_H).px(step::S2).gap(step::S2H).label(words)

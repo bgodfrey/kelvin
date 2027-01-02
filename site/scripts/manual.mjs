@@ -19,6 +19,7 @@ export const PAGES = [
   { file: 'ai.md', slug: 'ai', label: 'Working with AI', sub: 'Agent bar, MCP, command line' },
   { file: 'from-kicad-and-altium.md', slug: 'from-kicad-and-altium', label: 'From KiCad and Altium', sub: 'Terms and shortcuts' },
   { file: 'keyboard-shortcuts.md', slug: 'keyboard-shortcuts', label: 'Keyboard shortcuts', sub: 'Every default key' },
+  { file: 'flatpak.md', slug: 'flatpak', label: 'Linux Flatpak', sub: 'Build, install and open a project' },
   { file: 'command-line.md', slug: 'command-line', label: 'Command line', sub: 'kelvin commands and flags' },
 ];
 
@@ -114,6 +115,8 @@ const searchCopy = {
     'Check the exact board and schematic extensions Kelvin can import from 14 tools, how to save in KiCad format and which files open directly.'],
   'keyboard-shortcuts': ['PCB editor keyboard shortcuts | Kelvin for Mac, Windows and Linux',
     'Find shortcuts for schematic editing, board layout and routing by key or action. Compare Kelvin and KiCad key bindings on macOS, Windows and Linux.'],
+  'flatpak': ['Build and install Kelvin on Linux with Flatpak',
+    'Build Kelvin from source, install the local Flatpak and share a KiCad project folder with the app. Check which files and tools are available inside the sandbox.'],
   'command-line': ['Kelvin CLI reference | PCB checks, exports and automation',
     'Look up Kelvin commands and flags for KiCad projects. Run DRC and ERC, export Gerbers, compare designs and script PCB workflows from a terminal.'],
 };

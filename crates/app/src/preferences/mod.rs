@@ -491,7 +491,7 @@ impl Preferences {
             PAGES
                 .iter()
                 .enumerate()
-                .flat_map(|(page, entry)| entry.rows.iter().enumerate().filter(|(_, row)| row.label().is_some_and(|label| label.to_lowercase().contains(&query))).map(move |(index, _)| (page, index)))
+                .flat_map(|(page, entry)| entry.rows.iter().enumerate().filter(|(_, row)| !pages::hidden(row) && row.label().is_some_and(|label| label.to_lowercase().contains(&query))).map(move |(index, _)| (page, index)))
                 .collect()
         })
     }

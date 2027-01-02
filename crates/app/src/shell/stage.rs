@@ -113,6 +113,7 @@ impl State {
     }
 
     pub fn emphasize(&mut self) {
+        self.withdraw_typed_place();
         self.tools.select.hover = None;
         let ghost = self.sheet_ghost_shown();
         let sheet_shown = super::workspace::split::shows(self, View::Schematic);
@@ -147,6 +148,7 @@ impl State {
             lit.extend(self.pad_table.as_ref().and_then(|table| table.rows.get(table.active.0)).and_then(|draft| Kiid::parse(&draft.id)));
             pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &lit, &[], true);
         }
+        self.follow_typed_place();
     }
 
     pub(crate) fn board_emphasis(&self) -> super::pcb::BoardEmphasis {
@@ -472,7 +474,7 @@ impl State {
     }
 
     fn dialog_rect(&self) -> Option<[f64; 4]> {
-        self.palette.form.as_ref().filter(|f| self.ui.palette_open && f.dialog.is_some())?;
+        self.palette.form.as_ref().filter(|f| self.ui.palette_open && f.dialog.is_some() && !super::palette::docked_form(self))?;
         let ([w, h], [window_w, window_h]) = (rune::memo::layout_size("palette")?, rune::memo::layout_size("shell")?);
         let (x, y) = (f64::from(window_w - w) / 2.0, f64::from(window_h * super::palette::DIALOG_TOP));
         Some([x, y, x + f64::from(w), y + f64::from(h)])
@@ -671,6 +673,8 @@ pub(super) fn hold_at_edge(s: &mut State, index: usize) -> bool {
 pub(super) fn window_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.ui.focused = focused;
     if !focused {
+        s.palette.alt_down = None;
+        s.palette.menu.take_if(|menu| menu.anchor == Some(super::palette::menubar::BUTTON));
         s.ui.pan_pointer = None;
         s.canvases.iter_mut().for_each(Canvas::cancel_navigation);
         tools::touched(s, canvas::Touch::PanEnd);
@@ -751,7 +755,7 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
                 return;
             }
             let window = e.window();
-            let at = if s.tools.active.is_none() && s.tools.select.at_rest() && matches!(s.ui.view, View::Board | View::Schematic) {
+            let at = if !s.bots.shown && s.tools.active.is_none() && s.tools.select.at_rest() && matches!(s.ui.view, View::Board | View::Schematic) {
                 let [x, y, ..] = super::frame::Frame::of(s, s.ui.window_size).focus_rect(s);
                 [window.x - x, window.y - y]
             } else {

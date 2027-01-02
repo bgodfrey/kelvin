@@ -298,6 +298,22 @@ Each lane edits only its own section, so that merges stay clean.
 - Test: the `kelvin-api` test of the commit and history of `InteractiveMoveItems` and the `kelvin-app` test that drives the move tool over the socket.
 - Decided: 2026-11-24, the orchestrator.
 
+### Schematic import: a sheet that already has the project's name
+
+- Lane: interchange
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/files-io.cpp`, `SCH_EDIT_FRAME::importFile`
+- KiCad does: for every format it sets the file name of the first top-level sheet and of the root screen to `<project>.kicad_sch`. When another sheet already has that name, two sheets have one file name and the second save replaces the first.
+- Kelvin does: `import_schematic` (`crates/engine/src/core/project_import_sch.rs`) does not give the root this name when another screen's file is already `<project>.kicad_sch`, compared without case. If the loader has already given the root this name, the root takes the name of the source file. Otherwise it renames as KiCad does.
+- Why: with the exact port one sheet of the design is lost without a message.
+- Test: `an_altium_design_keeps_its_nets_links_and_parameters_through_import`, cases `a_second_sheet_that_has_the_project_s_name_is_not_overwritten` and `a_child_sheet_that_has_the_project_s_name_does_not_replace_the_root_sheet` (`crates/engine/src/core/import_altium_tests.rs`).
+- Outputs: a project without such a sheet gets KiCad's file names. In the other case both sheets keep their own names, so no `<project>.kicad_sch` is written.
+- Decided on 1 January 2027 after reviewing #351.
+
+### Altium sheets used more than once
+
+KiCad 10.0.8 looks up a child sheet by its source path in `SCH_IO_ALTIUM::ParseAltiumSch`. Once a screen has its KiCad output name, loading the same source again can create another screen that overwrites the first. Kelvin indexes screens by source path so one child file keeps both instance paths. For a project import, the root screen also takes the UUID used by the project and its instance paths. Otherwise a standalone netlist export can lose one reference. The repeated sheet case in `an_altium_design_keeps_its_nets_links_and_parameters_through_import` guards #349. When a named sheet cannot be read, Kelvin identifies that file so the user can recover the missing design data (#350).
+
 ## Lane plugins
 
 ### Python line readers, FILE_OUTPUTFORMATTER, SafeReadFile, GAL_SET and PLOT_PARAMS: calls that end the process or open an assert dialog
@@ -2159,3 +2175,40 @@ Board2Pdf 2.0.0 uses the CLI version to choose the KiCad color profile. In a Kel
 - Why: issue #283 reports having to redraw a community footprint.
 - Outputs: symbol and footprint libraries. Project import stays on the 10.0.8 reader.
 - Test: import the R0402 and C0402 exports from Hongshiits/furandoru-stc32g-e05 and KiCad’s LS2K0300 symbol and footprint samples.
+
+## Lane krm-hug
+
+### Hug and push, a fourth routing mode beside KiCad's three
+
+- Lane: krm-hug
+- Reason class: cannot exist outside KiCad's own program (an ordered feature)
+- KiCad source: `pcbnew/router/pns_line_placer.cpp` (`LINE_PLACER::routeHead`), `pcbnew/router/pns_dragger.cpp` (`DRAGGER::Drag`)
+- KiCad does: walkaround slides around every obstacle and never pushes; shove walks around pads only and pushes every track in the straight line of the route.
+- Kelvin does: the modes of KiCad are unchanged. In the added hug mode, routing (`pns_line_placer/hug.rs`, `pns_diff_pair_placer/hug.rs`), dragging (`pns_dragger/hug.rs`) and ribbons (`ribbon/mod.rs` `solve`) first slide along the edge of obstacles and push only when the slide cannot reach the pointer, and copper pushed by an earlier move springs back when the slide reaches again.
+- Why: the owner ordered the mode; pushing only when sliding does not fit keeps the copper of others where it was.
+- Outputs: no file, number or order differs in the three modes of KiCad.
+- Decided: the owner's approved plan of 2026-12-29 (Hug & Push).
+
+### Reject a differential pair with no path
+
+- KiCad 10.0.8 starts `DIFF_PAIR_PLACER::tryWalkDp` in `pcbnew/router/pns_diff_pair_placer.cpp` with a positive score and tests for a positive score after all four attempts. If none succeeds, the default pair has no points.
+- Kelvin requires a successful candidate before optimization. The Jetson AGX Thor replay reached the last point of an empty chain and panicked. Hug and push also checks that both tracks have a segment before reading their ends.
+- This prevents a crash. Successful candidates keep their original score, order and geometry.
+
+### A pair tuning pattern with no base line for the partner keeps the track widths
+
+- Lane: routing
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/generators/pcb_tuning_pattern.cpp`, `PCB_TUNING_PATTERN::Update` and `EditFinish`.
+- KiCad does: in a pair mode where `initBaseLines` finds no base line on the coupled net, `resetToBaseline` never runs, so `EditFinish` gives every track outside the pattern a width that was never set (`m_assembledLineWidth` has no initializer).
+- Kelvin does: `edit_finish` (`crates/engine/src/router/pcb_tuning_pattern/mod.rs`) restores the width only when `reset_to_baseline` recorded one, so those tracks keep their own width.
+- Why: Kelvin's copy of the unset width is 0, which leaves copper with no width on the board.
+- Outputs: only the width of tracks that would otherwise have no defined width.
+- Test: `placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it` (`crates/engine/src/core/pcb_generators_tests.rs`), its last assert.
+- Accepted on 2 January 2027 to prevent a zero-width copper trace.
+
+### Keep simulation files out of KiCad’s IBIS cache
+
+The KiCad 10.0.8 SPICE exporter prepares its IBIS directory before it reads symbols. Kelvin did this in KiCad’s own cache. Simulating amplifier-ac deleted a file belonging to another session, even though the design has no IBIS parts. If the directory could not be created, the export skipped every symbol.
+
+Kelvin prepares a private directory only for the driver calculation. It stores the generated model by content alongside extracted simulation libraries, checks existing contents before reuse and reports write failures. The path in an IBIS include changes. The driver equations and pin assignments stay the same.

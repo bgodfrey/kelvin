@@ -43,6 +43,16 @@ pub(super) fn decode_ini_bytes(bytes: &[u8]) -> String {
     }
 }
 
+pub fn altium_project_parameters(project_file: &Path) -> Vec<(String, String)> {
+    let Ok(bytes) = std::fs::read(project_file) else { return Vec::new() };
+    read_ini(&decode_ini_bytes(&bytes))
+        .iter()
+        .filter(|group| group.name.strip_prefix("Parameter").is_some_and(|number| number.parse::<u32>().is_ok()))
+        .map(|group| (group.read("Name").to_owned(), group.read("Value").to_owned()))
+        .filter(|(name, _)| !name.is_empty())
+        .collect()
+}
+
 pub fn altium_project_documents(project_file: &Path) -> ProjectDocuments {
     let mut documents = ProjectDocuments::default();
     let Ok(bytes) = std::fs::read(project_file) else { return documents };

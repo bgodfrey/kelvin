@@ -26,6 +26,7 @@ pub(super) use super::pcb_route_contract::AUTOROUTE;
 use super::job::{Job, Phase, Stop};
 
 mod checkpoint;
+mod quality;
 mod costs;
 pub(super) mod contact_width;
 pub(in crate::core) mod draft;
@@ -42,7 +43,7 @@ mod stitch;
 pub(super) mod planes;
 pub(super) use {checkpoint::{Checked, Checkpoints}, planes::ClockRoom};
 use one_by_one::joined;
-use super::{pcb_route_limits::written, pcb_route_mesh::blind::Blind};
+use super::pcb_route_mesh::blind::Blind;
 use super::pcb_autoroute::selected_items;
 use super::pcb_route_close::{close_lengths, length_windows, lowered, read_spec};
 use super::pcb_route_connect::{field_route, FieldStats, STOPPED};
@@ -50,11 +51,11 @@ use super::pcb_route_couple::{Group, groups, match_lengths, route_group};
 use super::pcb_route_field::Bias;
 use super::pcb_route_pairs::PairLeg;
 use super::pcb_route_check::{ReadBack, settle};
-use super::pcb_route_report::{AutorouteReport, Verified, added_length, not_tried, phase_times};
+use super::pcb_route_report::{AutorouteReport, Verified, added_length, not_tried, phase_times, vias_in};
 use super::pcb_route_plan::{Skipped, end_name, skipped};
 use super::pcb_route_spec::{Spec, Window};
 use super::pcb_route_explain::explain;
-use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, built_on, limit, narrowed, refuse};
+use super::pcb_route_limits::{Limit, ViaBan, apart, apply_to_board, built_on, limit, narrowed, refuse, written};
 use super::pcb_route_verify::{BaseFills, Breach, Remedy, breaches, warnings};
 use super::pcb_route::RouterInputs;
 use super::CommandError;
@@ -467,10 +468,6 @@ fn octile_length(from: V2, to: V2) -> i64 {
     dx.max(dy) + dx.min(dy) * 41_421 / 100_000
 }
 
-pub(super) fn vias_in(log: &[Entry]) -> usize {
-    log.iter().flat_map(|entry| &entry.changes).filter(|change| matches!(change, BoardChange::Add { item: BoardTrack::Via(_), .. })).count()
-}
-
 #[derive(Clone)]
 pub(super) struct Plan {
     pub(super) repair: Option<super::pcb_route_repair::Scope>,
@@ -489,6 +486,7 @@ pub(super) struct Plan {
     pub(super) net_names: Vec<String>,
     pub(super) vias: bool, pub(super) blinds: Vec<Blind>,
     pub(super) pairs: bool,
+    pub(super) fixed_mates: BTreeSet<i32>,
     pub(super) shove: bool,
     pub(super) second_pass: bool,
     pub(super) first_nets: BTreeSet<i32>,
@@ -542,6 +540,7 @@ impl Plan {
             edges.retain(|edge| bounds.contains(edge.source_pos) || bounds.contains(edge.target_pos));
         }
         let connections = connections(board, &edges, &nets, &items);
+        let fixed_mates = super::pcb_route_plan::fixed_mates(board, &edges, &connections, intent, args.bool("pairs") && nets.is_some());
         let skipped = skipped(board, &edges, &nets, &items);
         let middle = search_layers(board);
         let map = Arc::new(planes::PlaneMap::new(board));
@@ -549,7 +548,7 @@ impl Plan {
         let layers_for = connections.iter().map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: args.bool("vias"), bias: None, avoid_pour: None }).collect();
         let plane_nets = board.zones.iter().filter(|z| items.is_empty() && args.opt_json("region_mm").is_none()
             && z.net > 0 && z.is_filled && !z.is_rule_area && nets.as_ref().is_none_or(|selected| selected.contains(&z.net))).map(|z| z.net).collect();
-        Ok(Plan { retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), directions: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), clock_room: ClockRoom::Wide, prepared:0, connections, layers_for, searched: middle, net_names: board.nets.clone(), vias: args.bool("vias"), blinds: if args.bool("vias") { Blind::read(board, args)? } else { Vec::new() }, pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: costs::via_cost(args), pair_via_cost: costs::via_cost(args), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
+        Ok(Plan { fixed_mates, retry: args.bool("retry"), second_pass: false, first_nets: BTreeSet::new(), retry_max: None, plane_nets, repair: None, keepouts:Arc::new(dfm::keepouts::Keepouts::new(board)), dfm:args.bool("dfm"), windows: BTreeMap::new(), experiment: Default::default(), directions: Default::default(), intent: None, map, plane_cost:args.bool("plane_cost"), clock_room: ClockRoom::Wide, prepared:0, connections, layers_for, searched: middle, net_names: board.nets.clone(), vias: args.bool("vias"), blinds: if args.bool("vias") { Blind::read(board, args)? } else { Vec::new() }, pairs: args.bool("pairs"), shove: protect.shove_mode(), protect, explain: args.bool("explain"), timing: args.bool("timing"), field: args.bool("field"), variants: args.bool("variants"), via_cost: costs::via_cost(args), pair_via_cost: costs::via_cost(args), skew: args.opt_int("skew").map(|skew| skew.max(0)), file: file.to_path_buf(), skipped, full_check, whole: items.is_empty() && nets.is_none() && args.opt_json("region_mm").is_none() })
     }
 }
 
@@ -628,7 +627,7 @@ pub(super) fn lay(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool: 
                 break;
             }
             let open: Vec<usize> = group.connections.iter().copied().filter(|index| !done.contains(index) && !planes::is_drop(&connections[*index]) && !limits.get(index).is_some_and(|limit| limit.refused || limit.no_pair) && !layers[*index].source.is_empty() && !layers[*index].target.is_empty()).collect();
-            if open.is_empty() {
+            if open.is_empty() || open.len() > 1 && group.nets.iter().any(|net| plan.fixed_mates.contains(net)) {
                 continue;
             }
             let pair = group.nets.map(|net| net_names[net as usize].clone());
@@ -893,9 +892,9 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         }
     }
 
-    let untuned = if plan.pairs && pairs.is_empty() && job.cancelled() {
-        let joined = |net: i32| log.iter().flat_map(|entry| &entry.of).any(|&index| connections[index].net == net);
-        groups(plan).iter().filter(|group| group.nets.into_iter().all(joined)).count()
+    let untuned = if pairs.is_empty() && !log.is_empty() {
+        let joined: BTreeSet<_> = log.iter().flat_map(|entry| &entry.of).map(|&index| connections[index].net).collect();
+        groups(plan).iter().filter(|group| group.nets.iter().all(|net| joined.contains(net) || plan.fixed_mates.contains(net))).count()
     } else {
         0
     };
@@ -971,7 +970,8 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         output["warnings"].as_array_mut().expect("warnings array").push(json!({"code":"zones_filled_before_search","count":plan.prepared,"items":[]}));
     }
     if untuned > 0 {
-        output["warnings"].as_array_mut().expect("warnings array").push(json!({"code":"pair_lengths_not_tuned","count":untuned,"items":[]}));
+        let code = if plan.pairs && job.cancelled() { "pair_lengths_not_tuned" } else { "pair_skew_unchecked" };
+        output["warnings"].as_array_mut().expect("warnings array").push(json!({"code":code,"count":untuned,"items":[]}));
     }
     if let Some(intent) = &plan.intent {
         output["intent"] = intent.summary();

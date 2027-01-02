@@ -224,6 +224,13 @@ impl ErcItem {
         self
     }
 
+    pub(super) fn on_instance(self, sheet: Option<usize>) -> ErcItem {
+        match sheet {
+            Some(sheet) => self.sheet_specific(sheet).sheets(sheet, None),
+            None => self,
+        }
+    }
+
     pub fn sheet_specific(mut self, sheet: usize) -> ErcItem {
         self.specific_sheet = Some(sheet);
         self

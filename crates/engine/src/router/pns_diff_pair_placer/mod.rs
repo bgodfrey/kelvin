@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_diff_pair_placer.h and pns_diff_pair_placer.cpp.
 
+mod hug;
+
 use std::collections::BTreeSet;
 
 use crate::geom::direction45::{AngleType, Direction45};
@@ -48,6 +50,7 @@ pub struct DiffPairPlacer {
     current_trace: DiffPair,
     current_trace_ok: bool,
     head_fitted: bool,
+    pending_hug: bool,
     current_end_item: Option<ItemId>,
     idle: bool,
     has_fixed_anything: bool,
@@ -85,6 +88,7 @@ impl DiffPairPlacer {
             current_trace: DiffPair::default(),
             current_trace_ok: false,
             head_fitted: false,
+            pending_hug: false,
             current_end_item: None,
             idle: true,
             has_fixed_anything: false,
@@ -297,7 +301,7 @@ impl DiffPairPlacer {
     }
 
     fn try_walk_dp(&self, ctx: &mut AlgoCtx<'_, '_>, node: NodeId, pair: &mut DiffPair, solids_only: bool) -> bool {
-        let mut best = DiffPair::default();
+        let mut best = None;
         let mut best_score = 100000000000000.0_f64;
 
         for attempt in 0..=3 {
@@ -315,14 +319,14 @@ impl DiffPairPlacer {
 
                 if score < best_score {
                     best_score = score;
-                    best = p;
+                    best = Some(p);
                 }
             }
 
             ctx.world.delete_node(tmp);
         }
 
-        if best_score > 0.0 {
+        if let Some(best) = best {
             let optimizer = Optimizer::new(node, ctx.settings.get_corner_mode());
 
             pair.set_shape_from(&best);
@@ -351,6 +355,7 @@ impl DiffPairPlacer {
         match ctx.settings.mode() {
             PnsMode::MarkObstacles => self.rh_mark_obstacles(ctx, p),
             PnsMode::Walkaround => self.rh_walk_only(ctx, p),
+            PnsMode::HugThenShove => self.rh_hug_then_shove(ctx, p),
             PnsMode::Shove => self.rh_shove_only(ctx, p),
         }
     }
@@ -671,6 +676,11 @@ impl DiffPairPlacer {
     }
 
     pub fn move_to(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, end_item: Option<ItemId>) -> bool {
+        self.move_head(ctx, p, end_item, false)
+    }
+
+    pub(in crate::router) fn move_head(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2, end_item: Option<ItemId>, quick: bool) -> bool {
+        self.pending_hug = false;
         self.current_end_item = end_item;
         self.fit_ok = false;
 
@@ -678,7 +688,11 @@ impl DiffPairPlacer {
             ctx.world.delete_node(last);
         }
 
-        let retval = self.route(ctx, p);
+        let retval = if quick && ctx.settings.mode() == PnsMode::HugThenShove {
+            self.preview_hug(ctx, p)
+        } else {
+            self.route(ctx, p)
+        };
 
         let latest_node = self.node();
         self.last_node = Some(ctx.world.branch(latest_node));
@@ -708,6 +722,9 @@ impl DiffPairPlacer {
     }
 
     pub fn fix_route(&mut self, ctx: &mut AlgoCtx<'_, '_>, _p: V2, _end_item: Option<ItemId>, force_finish: bool) -> bool {
+        if self.pending_hug && !self.settle_hug(ctx) {
+            return false;
+        }
         if !self.fit_ok && !ctx.settings.allow_drc_violations() {
             return false;
         }
@@ -758,7 +775,7 @@ impl DiffPairPlacer {
 
         self.last_fix_node = Some(last_node);
 
-        if ctx.settings.mode() == PnsMode::Shove {
+        if ctx.settings.mode().can_shove() {
             self.shove = Some(Shove::new(self.world.expect("diff pair placer has no world")));
         }
 

@@ -104,6 +104,13 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
     }
 }
 
+pub fn typed_place(s: &mut State, kind: &str, name: &str, added: &str) {
+    scene(s, kind, false);
+    s.begin_edit(name, &mut Tx::default());
+    s.ui.inspect.field = rune::TextEdit::new(format!("{}{added}", s.ui.inspect.original));
+    s.ui.inspect.field.focused = true;
+}
+
 pub fn long_sheet_path(s: &mut State) {
     scene(s, "sheet", false);
     s.item_action(super::super::model::ItemAction::FieldProperties);

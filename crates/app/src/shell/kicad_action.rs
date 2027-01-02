@@ -69,7 +69,11 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
         return Some("Schematic items turn in steps of 90 degrees. Press R.");
     }
     if id == "kelvin.Board.snapToGrid" {
-        return (s.ui.view != View::Board).then_some("The board editor does this.");
+        if s.ui.view != View::Board {
+            return Some("The board editor does this.");
+        }
+        let footprint = s.board().is_some_and(|board| board.footprints.iter().any(|footprint| s.selected.contains(&footprint.uuid)));
+        return (!footprint).then_some("Select a footprint first.");
     }
     if !matches!(s.ui.view, View::Board | View::Footprint) {
         return Some("The board and footprint editors do this.");

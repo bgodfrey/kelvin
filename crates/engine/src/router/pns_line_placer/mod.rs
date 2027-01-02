@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_line_placer.h and pns_line_placer.cpp.
 
+pub(crate) mod hug;
 mod route;
 
 use std::collections::BTreeSet;
@@ -387,7 +388,7 @@ impl LinePlacer {
         self.mouse_trail_tracer.set_default_directions(self.initial_direction, Direction45::new(Directions::Undefined));
         self.mouse_trail_tracer.set_mouse_disabled(!ctx.settings.auto_posture);
 
-        let n = if ctx.settings.mode() == PnsMode::Shove { self.shove().current_node() } else { self.node() };
+        let n = if ctx.settings.mode().can_shove() { self.shove().current_node() } else { self.node() };
 
         self.fixed_tail.add_stage(self.fix_start, self.current_layer, self.placing_via, self.direction, n);
         true
@@ -503,7 +504,7 @@ impl LinePlacer {
         }
 
         if !settings.allow_drc_violations() {
-            let check_node = if settings.mode() == PnsMode::Shove {
+            let check_node = if settings.mode().can_shove() {
                 self.shove().current_node()
             } else {
                 self.world.expect("line placer has no world")
@@ -511,7 +512,7 @@ impl LinePlacer {
 
             if let Some(obs) = ctx.world.check_colliding(check_node, ItemRef::from(&pl), ANY_T) {
                 let obs_is_solid = ctx.world.resolve(obs.item, ItemRef::from(&pl)).of_kind(SOLID_T);
-                if settings.mode() != PnsMode::Shove || obs_is_solid {
+                if !settings.mode().can_shove() || obs_is_solid {
                     return false;
                 }
             }
@@ -678,7 +679,7 @@ impl LinePlacer {
         self.shove_mut().rewind_springback_to(ctx.world, commit);
         self.shove_mut().unlock_springback_node(commit);
 
-        if ctx.settings.mode() == PnsMode::Shove {
+        if ctx.settings.mode().can_shove() {
             let node = self.shove().current_node();
             self.current_node = Some(node);
             ctx.world.kill_children(node);
@@ -693,7 +694,7 @@ impl LinePlacer {
     }
 
     pub fn commit_placement(&mut self, ctx: &mut AlgoCtx<'_, '_>) -> bool {
-        if ctx.settings.mode() == PnsMode::Shove {
+        if ctx.settings.mode().can_shove() {
             self.shove_mut().rewind_to_last_locked_node();
             let node = self.shove().current_node();
             self.last_node = Some(node);

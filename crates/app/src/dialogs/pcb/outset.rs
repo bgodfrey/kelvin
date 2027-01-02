@@ -49,6 +49,7 @@ pub static OUTSET: Dialog = Dialog {
     apply: "Outset",
     buttons: &BUTTONS,
     selection: true,
+    beside: true,
     ..Dialog::PLAIN
 };
 

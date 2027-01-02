@@ -13,7 +13,7 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text, text_input}
 use rune_kit::{Checkbox, Select, SelectAppearance};
 use serde_json::{Value, json};
 
-use super::{Pane, Prompt, Recent, default_folder};
+use super::{Pane, Prompt, Recent, suggest_folder};
 use crate::shell::State;
 use crate::shell::feedback::Kind;
 use crate::shell::palette::form_export;
@@ -27,9 +27,7 @@ const FAB_W: f32 = 320.0;
 pub fn load_templates(s: &mut State) {
     s.manager.template_folders = TemplateFolders::resolve(&Environment::from_process());
     super::template_list::load(s);
-    if s.manager.folder.text.is_empty() {
-        s.manager.folder = TextEdit::new(default_folder(s).display().to_string());
-    }
+    suggest_folder(s);
     s.manager.form_error = None;
     s.manager.copy_from = None;
     s.manager.fab_menu_open = false;
@@ -135,6 +133,10 @@ pub fn create(s: &mut State, overwrite: bool) {
         return;
     };
     let Some(file) = chosen_file(s) else { return };
+    if kelvin_engine::flatpak::kept_private(Path::new(s.manager.folder.text.trim())) {
+        s.manager.form_error = Some("Choose the folder with Browse. Flatpak would keep this one in Kelvin's private data.".into());
+        return;
+    }
     let approved = if overwrite {
         match s.manager.prompt.take() {
             Some(Prompt::Overwrite { project, files }) if project == file => files,

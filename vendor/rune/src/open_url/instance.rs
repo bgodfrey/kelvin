@@ -12,7 +12,8 @@
 //!
 //! Linux starts a new process for every launch too (a desktop entry, `xdg-open myapp://…`). The
 //! first process binds a Unix socket in the user's runtime folder
-//! (`$XDG_RUNTIME_DIR/rune-instance-<id>.sock`, which only the user can reach); a later one
+//! (`$XDG_RUNTIME_DIR/rune-instance-<id>.sock`, or `$XDG_RUNTIME_DIR/app/<flatpak-id>/rune-instance-<id>.sock`
+//! inside a Flatpak, which only the user can reach); a later one
 //! connects, sends the same message and waits for the same answer. A socket left by a process
 //! that died refuses the connection: the launch removes it and binds its own. One held by a
 //! process that doesn't answer is taken over the same way, as Windows passes over its name.
@@ -711,7 +712,12 @@ mod linux {
     /// too long for a socket.
     fn socket_path(id: &str) -> Option<PathBuf> {
         let clean: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '-' }).collect();
-        let dir = match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute() && d.is_dir()) {
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute() && d.is_dir());
+        let shared = std::env::var_os("FLATPAK_ID").and_then(|id| {
+            let dir = runtime.as_ref()?.join("app").join(id);
+            dir.is_dir().then_some(dir)
+        });
+        let dir = match shared.or(runtime) {
             Some(dir) => dir,
             None => own_temp_dir()?,
         };

@@ -40,7 +40,7 @@ pub(crate) struct Connection {
     items: Vec<ItemId>,
     via_count: i32,
     pub(crate) total: f64,
-    total_delay: f64,
+    pub(crate) total_delay: f64,
 }
 
 impl Connection {

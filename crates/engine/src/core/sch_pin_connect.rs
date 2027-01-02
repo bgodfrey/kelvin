@@ -58,7 +58,7 @@ pub(super) fn is_wire(item: &SchItem) -> Option<(V2, V2)> {
     }
 }
 
-fn on(point: V2, (start, end): (V2, V2)) -> bool {
+pub(super) fn on(point: V2, (start, end): (V2, V2)) -> bool {
     test_segment_hit(point, start, end, 0)
 }
 
@@ -143,7 +143,7 @@ fn cut_off(commit: &mut Commit, doc: DocId, pin: &Pin) -> Result<usize, CommandE
 }
 
 fn cut(commit: &mut Commit, doc: DocId, pin: &Pin) -> Result<(usize, V2), CommandError> {
-    let mut removed = 0;
+    let mut removed = super::sch_leftovers::drop_dead_branches(commit, doc, pin.at.position)?;
     let mut here = pin.at.position;
     loop {
         let screen = commit.design().screen(doc);

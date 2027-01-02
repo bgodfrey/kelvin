@@ -22,6 +22,7 @@ impl State {
             self.show_appearance();
             return;
         }
+        self.withdraw_typed_place();
         let fe = &mut self.footprint_editor;
         let a = &fe.appearance;
         let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) else { return };
@@ -33,6 +34,7 @@ impl State {
             self.flip_board();
             return;
         }
+        self.withdraw_typed_place();
         let fe = &mut self.footprint_editor;
         let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) else { return };
         fe.appearance.flipped = !fe.appearance.flipped;
@@ -77,6 +79,7 @@ impl State {
             self.show_layers();
             return;
         }
+        self.withdraw_typed_place();
         let palette = self.footprint_palette().board(self.theme.c.appearance);
         let theme = self.footprint_board_theme();
         let layers = visible_layers(&self.footprint_editor.layers);

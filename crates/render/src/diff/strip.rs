@@ -57,7 +57,7 @@ pub(super) trait Document {
     fn cluster_gap(&self) -> i32;
     fn depth(&self, entry: usize, diff: &Diff) -> Option<i32>;
     fn focus_layer(&mut self, entries: &[usize], diff: &Diff) -> [Option<String>; 2];
-    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>>;
+    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Result<Option<Vec<u8>>, String>;
 }
 
 struct Cluster {
@@ -315,7 +315,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         let above = y as f32;
         let (lo, hi) = document.extent(view);
         let frame = Camera::fit(lo, hi, size, 36.0);
-        if let Some(rgba) = document.render(&mut gpu, view, Which::Changes, &frame, size) {
+        if let Some(rgba) = document.render(&mut gpu, view, Which::Changes, &frame, size)? {
             sheet.page.picture(MARGIN, y, size.0, &rgba);
         }
         let mut placed: Vec<(f32, f32)> = Vec::new();
@@ -370,7 +370,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
             };
             let name = layer.map_or_else(|| pane.to_owned(), |layer| format!("{pane} \u{b7} {layer} in front"));
             sheet.page.text(x as f32 + 2.0, line as f32 + 32.0, 21.0, Face::Medium, sheet.look.muted, &name);
-            match document.render(&mut gpu, cluster.view, which, &frame, size) {
+            match document.render(&mut gpu, cluster.view, which, &frame, size)? {
                 Some(rgba) => {
                     sheet.page.picture(x, line + 44, size.0, &rgba);
                     if which != Which::Changes {

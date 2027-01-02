@@ -699,7 +699,7 @@ impl Scope {
             unfilled: true,
             clean_len: 0,
             routed: log.iter().map(|entry| entry.of.len()).sum(),
-            vias: super::pcb_route_auto::vias_in(log),
+            vias: super::pcb_route_report::vias_in(log),
             length_nm: super::pcb_route_report::added_length(&changes),
             elapsed_ms: job.elapsed().as_millis() as u64,
             changes: Arc::new(changes),

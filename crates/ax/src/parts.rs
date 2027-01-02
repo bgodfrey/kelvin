@@ -13,13 +13,18 @@ use crate::cli::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN};
 
 mod archive;
 mod check;
+mod library;
 
 pub const USAGE: &str = "usage: kelvin parts import <C-number>... [--project DIR] [--replace] [--refresh] [--json]
        kelvin parts import <file.zip> [--part NAME] [--footprint NAME] [--name NEW] [--project DIR] [--replace] [--json]
        kelvin parts search <part number or keywords> [--limit N] [--refresh] [--json]
        kelvin parts create-part --spec part.json [--project DIR] [--replace] [--json]
        kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod] [--symbol NAME] [--json]
-Check local files, create a part from dimensions, import a part ZIP (SnapMagic, Ultra Librarian, Component Search Engine, EasyEDA) or search and import LCSC parts. With --json, an LCSC import prints {imported, failed}.";
+       kelvin parts library new DIR --name NAME [--category ID:TITLE[:FIELD,FIELD]]...
+       kelvin parts library add DIR | remove NAME|DIR | list | check LIB | search LIB [WORDS] | show LIB ID
+       kelvin parts library draft LIB --spec FILE.json | approve LIB ID... | retire LIB ID... | changes LIB [--from REV]
+       kelvin parts library export-kicad LIB OUT | compare PROJECT | bom PROJECT [--csv FILE]
+Check local files, create a part from dimensions, import a part ZIP (SnapMagic, Ultra Librarian, Component Search Engine, EasyEDA) or search and import LCSC parts. Manage reusable component libraries with library. With --json, an LCSC import prints {imported, failed}.";
 
 pub const CHECK_HELP: &str = "Read one or both local files. For a library with multiple symbols give --symbol NAME. Checks the symbol and footprint with the editor checks, and compares pin and pad numbers when both files are given. Does not check a datasheet or load project library tables.
 Exit 0 for clean checks, 5 for findings, 3 for unreadable or invalid input, 1 for usage.";
@@ -68,6 +73,9 @@ fn parse(args: &[String]) -> Result<Args, String> {
 
 pub fn run(args: &[String]) -> Outcome {
     let Some((command, rest)) = args.split_first() else { return Outcome::failed(ERR_ARGS, USAGE) };
+    if command == "library" {
+        return library::run(rest);
+    }
     if command == "check" {
         return check::run(rest);
     }

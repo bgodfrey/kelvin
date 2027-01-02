@@ -195,3 +195,44 @@ fn undo_while_routing_removes_the_last_segment_only() {
         .fold(0.0, f64::max);
     assert!(reach > 0.15 && reach < 0.375, "only the first fixed segment stays: it reaches {reach} of the way");
 }
+
+#[test]
+fn snap_to_grid_finishes_its_check_after_a_click_on_the_board() {
+    let (mut rt, _) = running_board();
+    let snap = Action::Command("kelvin.Board.snapToGrid");
+    let mut from = V2::ZERO;
+    rt.update(|s: &mut State, _| {
+        from = named(s, "P101").pos;
+        let track = long_track(s).0;
+        for selected in [HashSet::new(), HashSet::from([track])] {
+            s.set_selection(selected);
+            assert_eq!(crate::shell::palette::reason_for_action(s, snap), Some("Select a footprint first."), "the action is off without a footprint");
+        }
+    });
+    let point = window_point(&mut rt, from);
+    rt.pointer_move(point.0, point.1);
+    rt.pointer_down(point.0, point.1);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(point.0, point.1);
+    rt.frame(1.0 / 60.0);
+    rt.update(|s: &mut State, _| {
+        let slot = super::super::grid_slot(View::Board);
+        s.ui.grid[slot] = s.ui.grids[slot].iter().position(|&size| size == 1_000_000).unwrap();
+        select_footprints(s, &["P101"]);
+        assert_eq!(crate::shell::palette::reason_for_action(s, snap), None, "a footprint turns it on");
+        s.run(snap);
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !rt.elements().iter().any(|e| e.key.as_deref() == Some("snap-grid-apply")) {
+        assert!(Instant::now() < deadline, "the panel shows the result of the check");
+        std::thread::sleep(Duration::from_millis(1));
+        rt.frame(1.0 / 60.0);
+    }
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    rt.update(|s: &mut State, _| {
+        let to = named(s, "P101").pos;
+        assert_ne!(to, from, "the part moved");
+        assert_eq!((to.x % 1_000_000, to.y % 1_000_000), (0, 0), "its origin is on the 1 mm grid");
+    });
+}

@@ -9,6 +9,9 @@ mod members;
 mod navigator;
 mod scenes;
 mod symbol;
+mod typed_place;
+#[cfg(test)]
+mod typed_place_tests;
 mod value;
 
 use std::borrow::Cow;
@@ -24,7 +27,9 @@ pub use held::Held;
 pub use navigator::{details, navigator, navigator_room};
 pub(super) use members::breadcrumb;
 pub(crate) use members::empty_fields;
-pub use scenes::{long_sheet_path, scene};
+pub use scenes::{long_sheet_path, scene, typed_place};
+pub use typed_place::TypedPlace;
+pub(super) use typed_place::overlay as typed_overlay;
 
 use super::chrome::{Cut, face, group_label, icon_button, panel};
 use super::keymap::Action;
@@ -185,8 +190,15 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
         .min_w(0.0)
         .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
-        .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
-        .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));
+        .on_input_change(|s: &mut State, _| {
+            s.ui.inspect.error = None;
+            s.follow_typed_place();
+        })
+        .on_input_key(move |s: &mut State, ev, tx| {
+            let taken = field_keys(s, &keys_for, ev, tx);
+            s.follow_typed_place();
+            taken
+        });
     let input = if s.edits_free_text() { input.help("Shift+Enter starts a new line") } else { input.single_line() };
     row().items_center().gap(crate::theme::step::S1).grow(1.0).min_w(0.0)
         .px(space::ROW_PAD)
@@ -321,8 +333,8 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
         }
     } else { None };
     let line = if let Some((label, footprint)) = editor {
-        let open = icon_button(c, format!("inspector-open-{}", p.name), &icons::FORWARD, space::ROW_H, false)
-            .role("button").label(label).help(label)
+        let open = super::chrome::button(&s.theme.kit, format!("inspector-open-{}", p.name), "Edit", super::chrome::Weight::Secondary)
+            .h(space::ROW_H).label(label).help(label)
             .on_press(move |s: &mut State| match &footprint {
                 Some(id) => s.open_library_footprint(id.clone(), true),
                 None => s.item_action(ItemAction::EditSymbol),

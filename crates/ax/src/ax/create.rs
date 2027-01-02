@@ -8,10 +8,14 @@ use serde_json::{Value, json};
 use super::{OpenArgs, Out, Reply, Syntax, first_summary, read_design, with_path};
 
 pub fn create_project(args: Value, syntax: Syntax) -> Result<(Engine, Reply), String> {
+    create_project_with_files(args, syntax).map(|(engine, reply, _)| (engine, reply))
+}
+
+pub fn create_project_with_files(args: Value, syntax: Syntax) -> Result<(Engine, Reply, Vec<String>), String> {
     with_path(args, syntax, new_project)
 }
 
-fn new_project(args: OpenArgs, out: Out) -> Result<(Engine, Reply), AxError> {
+fn new_project(args: OpenArgs, out: Out) -> Result<(Engine, Reply, Vec<String>), AxError> {
     let chosen = Path::new(&args.path);
     let last = args.path.split(std::path::is_separator).rfind(|part| !part.is_empty()).unwrap_or_default();
     if matches!(last.strip_suffix(".kicad_pro").unwrap_or(last).trim(), "" | "." | "..") {
@@ -27,7 +31,8 @@ fn new_project(args: OpenArgs, out: Out) -> Result<(Engine, Reply), AxError> {
     let project_file = new_project_file(chosen, create_folder);
     let files: Vec<std::path::PathBuf> = ["kicad_pro", "kicad_sch", "kicad_pcb"].into_iter().map(|extension| project_file.with_extension(extension)).collect();
     let mut existing = Vec::new();
-    for file in &files {
+    let legacy = project_file.with_extension("brd");
+    for file in files.iter().chain([&legacy]) {
         match std::fs::symlink_metadata(file) {
             Ok(_) => existing.push(shown_path(file)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -35,18 +40,21 @@ fn new_project(args: OpenArgs, out: Out) -> Result<(Engine, Reply), AxError> {
         }
     }
     if !existing.is_empty() {
-        if existing.len() == files.len()
+        if existing.len() == files.len() && !existing.contains(&shown_path(&legacy))
             && let Ok(engine) = read_design(&project_file, &args.path)
             && is_blank(&engine)
         {
-            return Ok(first_summary(engine, out, |_, _| {}));
+            let (engine, reply) = first_summary(engine, out, |_, _| {});
+            return Ok((engine, reply, Vec::new()));
         }
         return Err(AxError::new(Fault::Refused, Some(&args.path), format!("{} already exists", existing.join(", ")), "open it without create"));
     }
     let made = project_op("project.new", &json!({ "path": args.path, "create_folder": create_folder }))
         .map_err(|error| AxError::new(Fault::Refused, Some(&args.path), error.to_string(), "check that the folder can be written"))?;
     let project = made["project"].as_str().map(Path::new).unwrap_or(&project_file);
-    Ok(first_summary(read_design(project, &args.path)?, out, |_, summary| summary.created = files.iter().map(|file| shown_path(file)).collect()))
+    let created: Vec<_> = files.iter().map(|file| shown_path(file)).collect();
+    let (engine, reply) = first_summary(read_design(project, &args.path)?, out, |_, summary| summary.created.clone_from(&created));
+    Ok((engine, reply, created))
 }
 
 fn is_blank(engine: &Engine) -> bool {

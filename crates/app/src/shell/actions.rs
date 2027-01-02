@@ -77,11 +77,12 @@ impl State {
                 find_bar::open(self);
             }
             Action::Palette | Action::Find => {
+                if crate::dialogs::keep_draft(self, "Search or run a command") { return; }
                 self.ui.palette_open = !self.ui.palette_open || a == Action::Find;
                 self.ui.query = TextEdit::new(if a == Action::Find { "@" } else { "" });
                 self.ui.palette_index = 0;
                 crate::dialogs::remember(self);
-                self.palette.form = None;
+                palette::change_form(self, |s| s.palette.form = None);
             }
             Action::TogglePanels => dock::toggle_focus(self, dock::via_of(self)),
             Action::ToggleLayers | Action::ToggleHierarchy => dock::files::in_design(self, true, |s| dock::toggle(s, dock::Side::Left, dock::via_of(s))),
@@ -426,6 +427,7 @@ impl State {
             Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
+            Action::Components if self.engine.is_some() => crate::components::open(self),
             Action::ShowSymbolBrowser if self.engine.is_some() => self.open_symbol_viewer(),
             Action::ShowFootprintBrowser if self.engine.is_some() => self.open_footprint_viewer(),
             Action::FootprintExportView if self.ui.view == View::Footprint => self.footprint_editor.view_png_requested = true,

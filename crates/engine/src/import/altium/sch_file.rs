@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/altium/sch_io_altium.cpp: LoadSchematicFile, ParseAltiumSch, ParseStorage,
 // ParseAdditional, ParseFileHeader and ParseASCIISchematic, and eeschema/sch_screen.cpp: UpdateSymbolLinks.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::io_error::IoError;
@@ -34,6 +34,7 @@ pub struct LoadedSchematic {
     pub min_wire_width: Option<i32>,
     pub min_bus_width: Option<i32>,
     pub top_level_sheets: Vec<TopLevelSheetInfo>,
+    pub text_vars: BTreeMap<String, String>,
 }
 
 fn is_binary_file(path: &Path) -> bool {
@@ -248,6 +249,7 @@ impl SchLoader<'_> {
         }
 
         let current_screen = self.current_screen();
+        self.loaded_sheets.insert(path.canonicalize().unwrap_or_else(|_| path.to_owned()), current_screen);
         let parent_directory = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let sheet_items: Vec<usize> = self.screens[current_screen]
             .screen
@@ -265,25 +267,20 @@ impl SchLoader<'_> {
             let load_file = resolve_sheet_file_name(&parent_directory, &sheet_file);
             let full_name = load_file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             if full_name.is_empty() || !(load_file.is_file() && std::fs::File::open(&load_file).is_ok()) {
-                self.message(
-                    format!(
-                        "The file name for sheet {sheet_name} is undefined, this is probably an Altium signal harness that got converted to a sheet."
-                    ),
-                    Sev::Info,
-                );
+                let reason = if sheet_file.trim().is_empty() {
+                    format!("The file name for sheet {sheet_name} is undefined, this is probably an Altium signal harness that got converted to a sheet.")
+                } else {
+                    format!("Cannot read {sheet_file} for sheet {sheet_name}. Check the file name and access permissions.")
+                };
+                self.message(reason, Sev::Info);
                 let target = self.push_screen(PathBuf::new());
                 self.sheet_targets.insert(sheet_uuid, target);
                 continue;
             }
 
-            let root_altium = self.root_file_path.clone().unwrap_or_default();
-            if load_file == root_altium {
-                self.sheet_targets.insert(sheet_uuid, 0);
-                self.set_sheet_file_name(current_screen, item_index, &kicad_file_name(&load_file));
-                continue;
-            }
-
-            let target = self.push_screen(PathBuf::new());
+            let source = load_file.canonicalize().unwrap_or_else(|_| load_file.clone());
+            let loaded = self.loaded_sheets.get(&source).copied();
+            let target = loaded.unwrap_or_else(|| self.push_screen(PathBuf::new()));
             self.sheet_targets.insert(sheet_uuid, target);
             if wx_trim(&sheet_name).is_empty() {
                 let base_name = load_file.file_stem().map(|stem| stem.to_string_lossy().replace('/', "_")).unwrap_or_default();
@@ -303,6 +300,12 @@ impl SchLoader<'_> {
                     let field = sheet.fields.iter_mut().find(|field| field.id == FieldId::SheetName).expect("a sheet has a name field");
                     field.set_text(&name);
                 }
+            }
+
+            if loaded.is_some() {
+                let file = self.screens[target].file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| kicad_file_name(&load_file));
+                self.set_sheet_file_name(current_screen, item_index, &file);
+                continue;
             }
 
             self.sheet_path.push(SheetFrame { screen: target, uuid: sheet_uuid, item: Some(ItemRef { screen: current_screen, item: item_index }) });
@@ -382,6 +385,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     loader.flush_messages();
     let mut screens = std::mem::take(&mut loader.screens);
     let sheet_targets = std::mem::take(&mut loader.sheet_targets);
+    let text_vars = std::mem::take(&mut loader.text_vars);
     let mut parts = std::mem::take(&mut loader.symbol_parts);
     update_symbol_links(&mut screens, &mut parts);
     let (min_wire_width, min_bus_width) = line_widths(&screens);
@@ -400,5 +404,5 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
 
     let mut schematic = imported_schematic(screens, sheet_screens, root_uuid, project_name);
     normalize_repeated_sheet_instances(&mut schematic);
-    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width, top_level_sheets: Vec::new() })
+    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width, top_level_sheets: Vec::new(), text_vars })
 }

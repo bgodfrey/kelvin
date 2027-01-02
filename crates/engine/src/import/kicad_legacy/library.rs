@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp (LP_CACHE, FootprintEnumerate and FootprintLoad).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -106,6 +106,10 @@ pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, IoError> {
 
 pub fn footprint_load(path: &Path, name: &str) -> Result<Option<Footprint>, IoError> {
     Ok(read_library_file(path)?.remove(name))
+}
+
+pub fn footprints_load(path: &Path, names: &BTreeSet<String>) -> Result<BTreeMap<String, Footprint>, IoError> {
+    Ok(read_library_file(path)?.into_iter().filter(|(name, _)| names.contains(name)).collect())
 }
 
 #[cfg(test)]

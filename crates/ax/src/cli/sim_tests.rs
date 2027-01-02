@@ -15,6 +15,9 @@ fn transient(log: &str, out: &[f64]) -> Simulation {
     let vector = |name: &str, values: &[f64]| Vector { name: name.to_string(), kind: String::new(), data: Data::Real(values.to_vec()) };
     let raw = RawPlot { title: String::new(), plot_name: String::new(), vectors: vec![vector("time", &[0.0, 1e-3, 2e-3]), vector("/out", out)] };
     Simulation {
+        supplied: Vec::new(),
+        warnings: Vec::new(),
+        failure: None,
         command: ".tran 1u 2m".to_string(),
         sim_type: SimType::Tran,
         options: OPTION_DEFAULT_FLAGS,

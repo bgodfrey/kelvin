@@ -23,6 +23,13 @@ fn settings_dir() -> Option<std::path::PathBuf> {
     if crate::dialogs::session_only() { None } else { kelvin_engine::project::user_settings_dir() }
 }
 
+pub(crate) fn remember_chat(s: &mut State, width: f32) {
+    let (Some(dir), Some(key)) = (settings_dir(), project_key(s)) else { return };
+    if let Err(error) = update_entry(&dir, key, |entry| { entry.insert("chat_width".into(), json!(width)); }) {
+        eprintln!("kelvin: could not save the chat width: {error}");
+    }
+}
+
 pub(super) fn save(s: &State) {
     let Some(dir) = settings_dir() else { return };
     let Some(key) = project_key(s) else { return };
@@ -221,8 +228,10 @@ fn read(s: &State, value: &Value) -> Option<Split> {
 
 pub(crate) fn restore(s: &mut State, requested: Option<View>) {
     *s.split = Split::default();
+    s.bots.chat_width = None;
     let (Some(dir), Some(key)) = (settings_dir(), project_key(s)) else { return };
     let entry = &kelvin_json::read(&dir)["splits"][&key];
+    s.bots.chat_width = entry["chat_width"].as_f64().map(|width| width as f32).filter(|width| width.is_finite());
     if let Some(pair) = read(s, entry).filter(|p| !p.on || requested.is_none() || p.holds(s.ui.view)) {
         *s.split = pair;
         if pair.on {

@@ -35,6 +35,32 @@ KiCad's `kicad-cli pcb drc --schematic-parity` looks for a schematic with the bo
 
 Open **File > Board Setup...** to configure the board stack-up, net classes, design rule constraints, pre-defined track and via sizes, and the severity of each DRC rule. Kelvin saves this setup in the project files so KiCad 10 reads it directly. For board-house stack-ups and the track widths that hit a target impedance, see `kelvin pcb stackup` in [Command line](command-line.md).
 
+### Regional stackups and bends
+
+Use a project with a closed board outline and a defined stackup. Draw each region as a closed polygon or square-cornered rectangle on a user drawing layer. Draw a straight line across the flexible region for each bend. Keep those drawings on the board. Kelvin uses their UUIDs when the outline or fold moves.
+
+Read `kelvin.query("board.rigid_flex", {})` in code mode. The result includes the saved definition, copper layers, thicknesses, bend widths, estimated copper strain and folded board warnings. A strain of 0.01 means 1%. The following example adds a flexible section to a four-layer board. Replace the two UUIDs with the ones from your drawings.
+
+```js
+const { definition } = kelvin.query("board.rigid_flex", {})
+const cover = [{ material: "Polyimide", thickness: 25000 }]
+definition.regions.push({
+  name: "Ribbon", kind: "flex", outline: "50000000-0000-4000-8000-000000000002",
+  top: "In1.Cu", bottom: "In2.Cu", top_cover: cover, bottom_cover: cover
+})
+definition.bends.push({
+  name: "Fold", line: "50000000-0000-4000-8000-000000000003",
+  angle: 90, radius: 6000000, usage: "static"
+})
+kelvin.apply("board_layers.set_rigid_flex", { definition })
+```
+
+Lengths are in nanometres. List each cover from the core outward. Positive angles fold toward the front. For repeated movement choose `dynamic`. Set `min_radius` on the bend to use a supplier limit in place of Kelvin’s strain and thickness estimates. Set `hole_to_flex` and `folded_clearance` on the definition to the shop’s drill and folded gap limits. They start at 1.27 mm and 0 mm.
+
+Run DRC after applying a definition. Check copper at transitions, hole spacing, bend radius and folded collisions. Kelvin checks the board and stiffeners. Check assembled parts, cables and the folding path separately. Ask the manufacturer to verify the stack drawing and bend limits before fabrication. The regional definition lives in the project file. The board carries ordinary rule areas and labels.
+
+After moving a drawing, read and apply the definition again. If you edited a generated rule area or label, Kelvin stops before replacing it. Keep a copy of your edit and restore the original generated item, or remove that item and regenerate it. Undo reverses the project and board changes together.
+
 ## Place footprints
 
 - To place a footprint from a library, choose **Place** in the tool strip or press `A`, then search the footprint libraries in the chooser.
@@ -95,12 +121,16 @@ Track widths and via sizes come from each net's net class and the pre-defined si
 | Pick the next or previous track width | `W`, `Shift+W` |
 | Increase or decrease the via size | `'` and `\` |
 | Enter a custom track and via size | `Q` |
-| Cycle the router mode (shove, walkaround, highlight collisions) | `Shift+R` |
+| Cycle the router mode (shove, hug and push, walkaround, highlight collisions) | `Shift+R` |
 | Open the router settings | **Interactive Router Settings...** (`Ctrl+Shift+,`) |
 
 By default a track leaves and enters a pad straight along one of the pad's axes, for one track width past the pad edge, before it bends. For a pad that is turned by an angle that is not a multiple of 45 degrees, the bend after that stub can be shallower than 45 degrees. To turn this off, clear **Leave and enter pads straight** in **Interactive Router Settings...** (`Ctrl+Shift+,`), or run **Straight pad exits** to switch it. The routing readout shows **Straight pad exits** or **Free pad exits**. The setting belongs to the router session: Kelvin writes it to no board, project or settings file, and the command line router and agents start with it on.
 
-You can also switch router modes directly with **Router Shove Mode**, **Router Walkaround Mode**, and **Router Highlight Mode**.
+You can also switch router modes directly with **Router Shove Mode**, **Router Hug and Push Mode**, **Router Walkaround Mode**, and **Router Highlight Mode**.
+
+**Hug and push** tries a short detour around an obstacle before pushing movable copper aside. Move back and the pushed tracks can return to their original positions. During a drag, pause to let Kelvin finish checking a tight spot. It also checks the route before you drop it.
+
+**Preview delay** estimates the travel time through the proposed copper in picoseconds. It uses the stack-up shown beside the impedance estimate and the mean length for a pair. It excludes vias and package delays. If Kelvin cannot identify a reference plane, it omits the estimate.
 
 To route a selected connection directly, press `Shift+X` (**Route Selected**), or press `Shift+E` to route it from the other end. To adjust an existing track, select it and press `D` (**Drag 45 Degree Mode**) or `G` (**Drag Free Angle**). To remove copper from a selected track, press `Backspace` (**Unroute Segment**) or `Shift+Delete` (**Delete Full Track**).
 

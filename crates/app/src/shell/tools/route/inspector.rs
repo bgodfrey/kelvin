@@ -38,6 +38,7 @@ pub fn inspector(s: &State) -> Option<(El, f32)> {
     let mut rows = vec![line("Layer", row().items_center().gap(crate::theme::step::S1H).min_w(0.0).child(swatch).child(value(layer)))];
     if let Some(lines) = &lines {
         rows.push(line("Width", value(lines.width.clone())));
+        rows.push(line("Clearance", value(lines.clearance.clone())));
         if let Some(gap) = &lines.gap {
             rows.push(line("Gap", value(gap.clone())));
         }
@@ -51,6 +52,9 @@ pub fn inspector(s: &State) -> Option<(El, f32)> {
     rows.push(crate::shell::signals::while_routing(s));
     if let Some(lines) = docked {
         rows.push(line("Length", value(lines.length.clone())));
+        if let Some(delay) = &lines.head_delay {
+            rows.push(line("Preview delay", value(delay.clone())));
+        }
         if let Some(ohms) = &lines.impedance {
             rows.push(line("Impedance", value(ohms.clone())));
         }

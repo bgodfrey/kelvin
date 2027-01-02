@@ -71,6 +71,7 @@ pub static CREATE_ARRAY: Dialog = Dialog {
     apply: "Create array",
     buttons: &BUTTONS,
     selection: true,
+    beside: true,
     ..Dialog::PLAIN
 };
 

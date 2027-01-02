@@ -126,8 +126,15 @@ fn app_agents_launch_without_the_legacy_surface() {
     let codex = agent(Like::Codex).launch(&ask(Some("t-1")), vars());
     assert_eq!(&codex.args[codex.args.len() - 3..], ["resume", "t-1", "-"]);
     assert!(codex.args.windows(2).any(|pair| pair == ["-C", "/w/pic-1"]) && codex.args.windows(2).any(|pair| pair == ["--disable", "shell_tool"]), "{:?}", codex.args);
-    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "mcp_servers.kelvin.tool_input_schema_max_bytes=65536", "mcp_servers.kelvin.omit_tools_from=[\"deferred\",\"code_mode\"]", "mcp_servers.kelvin.env_vars=[\"KELVIN_ATTACH_TOKEN\"]", "default_permissions=\"kelvin\"", if cfg!(unix) { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}" } else { "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\"}" }] {
+    for setting in ["mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"4000\"]", "mcp_servers.kelvin.tool_timeout_sec=86400", "mcp_servers.kelvin.tool_input_schema_max_bytes=65536", "mcp_servers.kelvin.omit_tools_from=[\"deferred\",\"code_mode\"]", "mcp_servers.kelvin.env_vars=[\"KELVIN_ATTACH_TOKEN\"]"] {
         assert!(codex.args.iter().any(|arg| arg == setting), "{setting}: {:?}", codex.args);
+    }
+    let permissions: Vec<_> = codex.args.iter().map(String::as_str)
+        .filter(|arg| arg.starts_with("default_permissions=") || arg.starts_with("permissions.") || arg.starts_with("sandbox_mode=")).collect();
+    if cfg!(windows) {
+        assert_eq!(permissions, [r#"sandbox_mode="read-only""#]);
+    } else {
+        assert_eq!(permissions, [r#"default_permissions="kelvin""#, "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"/w/pic-1\"=\"read\",\"/bin\"=\"read\",\"/tmp\"=\"none\",\"/private/tmp\"=\"none\",\"/var/tmp\"=\"none\"}"]);
     }
     assert!(!codex.args.iter().any(|arg| arg == "-s" || arg == "--sandbox"), "a sandbox mode would replace the permission profile");
     assert!(codex.args.windows(2).any(|pair| pair == ["--disable", "hooks"]), "no hook runs, wherever Codex keeps their trust: {:?}", codex.args);

@@ -69,6 +69,7 @@ pub struct FpFrame {
 pub struct Parser<'a> {
     pub lx: Lexer<'a>,
     pub required_version: i32,
+    pub kicad11_geometry: bool,
     pub too_recent: bool,
     pub layer_indices: HashMap<String, PcbLayerId>,
     pub layer_masks: HashMap<String, Lset>,
@@ -105,6 +106,7 @@ impl<'a> Parser<'a> {
         Parser {
             lx: Lexer::new(source),
             required_version: 0,
+            kicad11_geometry: false,
             too_recent: false,
             layer_indices,
             layer_masks,

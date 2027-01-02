@@ -51,7 +51,9 @@ fn stored_in_millimetres(operation: &str, name: &str) -> bool {
 
 fn integer_length(operation: &str, name: &str) -> bool {
     match (operation, name) {
-        ("footprint.candidates" | "items" | "library.items" | "library.search", "offset") => false,
+        ("component.search" | "footprint.candidates" | "items" | "library.items" | "library.search", "offset") => false,
+        ("board.rule_preset" | "board.apply_rule_preset", "width" | "clearance" | "gap" | "first_bend" | "interlayer") => true,
+        ("board.set_net_rule", "min" | "opt" | "max") => true,
         ("board.set_pad_properties" | "footprint.set_pad_properties", "trapezoid_delta") | ("lib_symbol.create", "pin_text_position") | ("lib_pin.repeat", "step") => true,
         _ => length_named(name),
     }

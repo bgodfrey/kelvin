@@ -30,6 +30,7 @@ pub static IMAGE_PROPERTIES: Dialog = Dialog {
     buttons: &[Button { label: "Set minimum size", press: set_minimum_size }],
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

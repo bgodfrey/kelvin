@@ -55,6 +55,11 @@
     "sub": "Every default key"
   },
   {
+    "href": "/manual/flatpak/",
+    "label": "Linux Flatpak",
+    "sub": "Build, install and open a project"
+  },
+  {
     "href": "/manual/command-line/",
     "label": "Command line",
     "sub": "kelvin commands and flags"

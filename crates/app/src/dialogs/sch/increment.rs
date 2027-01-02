@@ -23,6 +23,7 @@ pub static INCREMENT: Dialog = Dialog {
     args,
     renamed: &[("all_sheets", "sheets"), ("document", "sheets"), ("page", "sheets")],
     apply: "Increment",
+    beside: true,
     ..Dialog::PLAIN
 };
 

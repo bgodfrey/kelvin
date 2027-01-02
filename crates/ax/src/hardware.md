@@ -52,10 +52,11 @@ Placement: this decides whether the board works
 Copper: every current has a short way back
 - 1 oz outer copper, 10 C rise: 0.5 mm carries 1 A, 1 mm 2 A, 2.5 mm 4 A; a 0.3 mm via carries 1 A. A supply rail is at least 0.3 mm and narrows only at a fine-pitch pad.
 - Two layers: parts and signals in front, the back one unbroken ground. Pour GND on F.Cu and B.Cu. Back tracks are short hops, never a slot across the return of a fast or quiet signal. Do not split analog and digital ground: separate them by placement. From four layers on, layer 2 is whole ground.
-- USB and other pairs: both lines on one layer, side by side, over unbroken ground, under 25 mm to the chip. A signal that changes layers has a ground via beside it.
+- USB and other pairs: both lines on one layer, side by side, over unbroken ground, under 25 mm to the chip. A signal that changes layers has a ground via beside it. Pass pairs:true to board.autoroute. Check skew, width, gap and reference planes after the last repair. Zero opens alone cannot confirm impedance.
 - A crossing that equal pins, channels or gates can undo: swap them in the circuit, not with vias. Leave no copper island without a ground via.
 - kelvin.build adds vias under exposed pads and a pour on a regulator's output tab. Check finish.heat_vias and finish.heat_pours, and finish.capacitor_vias. An autoroute adds none of these: to route again after moving parts, delete the tracks and vias, then run the same build again.
 
 Finish: ready to order and to use
 - board.title is the name and revision. board.labels names every connector and each of its pins, with voltage and polarity, and LEDs and buttons by what they do. Text is 1 mm, readable with the parts mounted, reference texts stay shown.
-- finish.measured: far_capacitors empty, thin_rails empty, back_mm under a fifth of track_mm. No open net and no error. If one net stays open, make the board 10 % larger or free that side and build again before routing by hand.
+- finish.measured: far_capacitors empty, thin_rails empty, back_mm under a fifth of track_mm. No open net and no error. If nets stay open, run kelvin.converge({budget_s: 300}) with limit: 600: it nudges parts, or takes up the tracks and routes the whole board again, and keeps only gains. Route everything in one call: nets routed in parts wall in the ones that come later. Read blocked.failed for blockers and suggested moves. Check fixed connectors and board dimensions before changing placement. Do not write a router.
+- Voltage drop: kelvin.xray({power: {J1: 12}}), on every rail over 1 A.

@@ -532,7 +532,6 @@ impl BoardDraw {
             isolated = BoardView { revision, board, inputs, scene, overlay };
             &mut isolated
         };
-        let gpu = gpu(&mut views.gpu)?;
         let shown_pixels = camera(frame, size).2;
         let mut drawn: Vec<String> = said.into_iter().collect();
         let mut rendered: Vec<(u32, Vec<u8>, (u32, u32))> = Vec::new();
@@ -601,14 +600,14 @@ impl BoardDraw {
             for &handle in &added {
                 scene.scene.set_emphasis(handle, Emphasis::Keep);
             }
-            let png = gpu.png(&mut scene.scene, &camera, pixels);
+            let png = preview_png(&mut views.gpu, &mut scene.scene, &camera, pixels);
             for handle in added {
                 scene.scene.remove(handle);
             }
             if !lit.is_empty() {
                 scene.scene.clear_emphasis();
             }
-            rendered.push((*target, png, pixels));
+            rendered.push((*target, png?, pixels));
         }
         let Delivered { pixels, png, saved } = deliver(&rendered, size, save_size, show, save.as_ref(), shown_pixels, box_mm(frame, 1e6))?;
         if !shown.is_empty() {
@@ -621,6 +620,14 @@ impl BoardDraw {
         let picture = Picture { view: View::Board, sheet: None, box_mm: box_mm(frame, 1e6), size: [pixels.0, pixels.1], revision, drawn, saved };
         Ok((picture, png))
     }
+}
+
+fn preview_png(held: &mut Option<Headless>, scene: &mut Scene, camera: &Camera, pixels: (u32, u32)) -> Result<Vec<u8>, AxError> {
+    let result = gpu(held)?.png(scene, camera, pixels);
+    result.map_err(|failure| {
+        *held = None;
+        AxError::new(Fault::Refused, None, failure, "Retry the preview or use another graphics adapter.")
+    })
 }
 
 fn gpu(held: &mut Option<Headless>) -> Result<&mut Headless, AxError> {

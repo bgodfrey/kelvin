@@ -107,7 +107,7 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
         (scene.scene, frame, parts)
     };
     let (_, camera, pixels) = camera(frame, EDGE);
-    let png = gpu(&mut None).map_err(|error| error.to_string())?.png(&mut scene, &camera, pixels);
+    let png = preview_png(&mut None, &mut scene, &camera, pixels).map_err(|error| error.to_string())?;
     Ok(ReplyView { png, frame, parts, board: facts })
 }
 

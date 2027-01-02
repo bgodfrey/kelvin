@@ -328,7 +328,7 @@ pub fn poll(s: &mut State) -> bool {
         cancel(s);
         return true;
     }
-    if s.tools.press.is_some() || s.away.is_some() {
+    if super::gesture_active(s) || s.away.is_some() {
         return false;
     }
     if current_key(s).is_none_or(|key| key != card.key) {

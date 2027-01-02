@@ -435,6 +435,9 @@ impl DrcCaches {
                     }
                     true
                 });
+                if pcb.kicad11.is_some() {
+                    tree.pack_by_index();
+                }
                 Arc::new(tree)
             })
             .clone()

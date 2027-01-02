@@ -59,6 +59,23 @@ impl<'b> Reader<'b> {
         std::str::from_utf8(&rest[..end]).ok().map(|line| line.trim_end_matches('\r'))
     }
 
+    fn text_value(&mut self, index: Option<usize>, complex: bool) -> Result<(f64, f64), IoError> {
+        let invalid = || IoError::new("invalid value in text raw file");
+        let line = self.line().ok_or_else(invalid)?;
+        let mut parts = line.split_whitespace();
+        if let Some(index) = index
+            && parts.next().and_then(|s| s.parse::<usize>().ok()) != Some(index)
+        {
+            return Err(IoError::new("unexpected sample index in text raw file"));
+        }
+        let value = parts.next().ok_or_else(invalid)?;
+        if parts.next().is_some() {
+            return Err(invalid());
+        }
+        let (real, imag) = if complex { value.split_once(',').ok_or_else(invalid)? } else { (value, "0") };
+        Ok((real.parse().map_err(|_| invalid())?, imag.parse().map_err(|_| invalid())?))
+    }
+
     fn f64(&mut self) -> Result<f64, IoError> {
         let bytes = self.bytes.get(self.at..self.at + 8).ok_or_else(|| IoError::new("raw file ends inside its values"))?;
         self.at += 8;
@@ -99,21 +116,34 @@ pub fn read_raw(bytes: &[u8]) -> Result<Vec<RawPlot>, IoError> {
                     variables.push((columns[1].to_string(), columns[2].to_string()));
                 }
                 continue;
-            } else if text == "Binary:" {
+            } else if matches!(text, "Binary:" | "Values:") {
                 break;
             }
             line = reader.line();
+        }
+        let ascii = match line {
+            Some("Binary:") => false,
+            Some("Values:") => true,
+            _ => return Err(IoError::new("missing raw file data")),
+        };
+        if variables.is_empty() {
+            return Err(IoError::new("missing raw file variables"));
         }
         claimed::check("The number of points", (points as u64).saturating_mul(variables.len() as u64), size_of::<f64>(), bytes.len())?;
         let mut data: Vec<Data> = variables
             .iter()
             .map(|_| if complex { Data::Complex(Vec::with_capacity(points)) } else { Data::Real(Vec::with_capacity(points)) })
             .collect();
-        for _ in 0..points {
-            for values in &mut data {
+        for index in 0..points {
+            for (column, values) in data.iter_mut().enumerate() {
+                let sample = if ascii {
+                    reader.text_value((column == 0).then_some(index), complex)?
+                } else {
+                    (reader.f64()?, if complex { reader.f64()? } else { 0.0 })
+                };
                 match values {
-                    Data::Real(values) => values.push(reader.f64()?),
-                    Data::Complex(values) => values.push((reader.f64()?, reader.f64()?)),
+                    Data::Real(values) => values.push(sample.0),
+                    Data::Complex(values) => values.push(sample),
                 }
             }
         }

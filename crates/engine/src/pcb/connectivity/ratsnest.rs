@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/ratsnest/ratsnest_data.cpp and ratsnest_data.h, with CN_EDGE from pcbnew/connectivity/connectivity_algo.h and CN_ANCHOR::ConnectedItemsCount from connectivity_items.cpp.
+// Port of KiCad 10.0.8 pcbnew/ratsnest/ratsnest_data.cpp and ratsnest_data.h, with KiCad 11.0.0-rc1 ratsnest_data.cpp for newer boards, CN_EDGE from pcbnew/connectivity/connectivity_algo.h and CN_ANCHOR::ConnectedItemsCount from connectivity_items.cpp.
 
 use std::collections::HashMap;
 
@@ -194,25 +194,44 @@ impl RnNet {
         let mut triang_edges = Vec::with_capacity(self.nodes.len() + self.board_edges.len());
         triangulate(&self.nodes, list, board, &mut triang_edges);
         triang_edges.extend_from_slice(&self.board_edges);
-        stl_sort::sort_by(&mut triang_edges, |a, b| a.weight < b.weight);
-        self.kruskal_mst(&triang_edges, list)
+        self.kruskal_mst(&mut triang_edges, list, board.kicad11.is_some())
     }
 
-    fn kruskal_mst(&mut self, edges: &[CnEdge], list: &CnList) -> Vec<(AnchorId, i32)> {
+    fn kruskal_mst(&mut self, edges: &mut Vec<CnEdge>, list: &CnList, kicad11: bool) -> Vec<(AnchorId, i32)> {
         let mut dset = DisjointSet::new(self.nodes.len());
         self.rn_edges.clear();
         let tags: Vec<(AnchorId, i32)> = (0..).zip(self.nodes.iter()).map(|(i, &node)| (node, i)).collect();
         let tag_of: HashMap<AnchorId, usize> = tags.iter().map(|&(node, tag)| (node, tag as usize)).collect();
-        for edge in edges {
-            let (Some(source), Some(target)) = (edge.source, edge.target) else { continue };
+        let tag = |n: NodeRef| match n {
+            NodeRef::Anchor(id) => tag_of[&id],
+            NodeRef::Made(i) => self.made[i].tag as usize,
+        };
+        if !kicad11 {
+            stl_sort::sort_by(edges, |a, b| a.weight < b.weight);
+        }
+        edges.retain(|edge| {
+            let (Some(source), Some(target)) = (edge.source, edge.target) else { return false };
             if self.node_dirty(source, list) || self.node_dirty(target, list) {
-                continue;
+                return false;
             }
-            let tag = |n: NodeRef| match n {
-                NodeRef::Anchor(id) => tag_of[&id],
-                NodeRef::Made(i) => self.made[i].tag as usize,
-            };
-            if dset.unite(tag(source), tag(target)) && edge.weight > 0 {
+            if kicad11 && edge.weight == 0 {
+                dset.unite(tag(source), tag(target));
+                return false;
+            }
+            true
+        });
+        let endpoints = |edge: &CnEdge| {
+            (tag(edge.source.expect("validated source")), tag(edge.target.expect("validated target")))
+        };
+        if kicad11 {
+            edges.sort_by_cached_key(|edge| {
+                let (a, b) = endpoints(edge);
+                (edge.weight, a.min(b), a.max(b))
+            });
+        }
+        for edge in edges {
+            let (a, b) = endpoints(edge);
+            if dset.unite(a, b) && edge.weight > 0 {
                 self.rn_edges.push(*edge);
             }
         }
@@ -240,7 +259,7 @@ impl RnNet {
             .count()
     }
 
-    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList) -> Option<NodeRef> {
+    fn optimize_zone_anchor(&mut self, pos: V2, layers: Lset, anchor: NodeRef, list: &CnList, kicad11: bool) -> Option<NodeRef> {
         let a = self.anchor(anchor, list);
         let item = a.item?;
         let mut closest_dist_sq = V2L::from(a.pos - pos).squared_euclidean_norm();
@@ -257,22 +276,24 @@ impl RnNet {
             }
             for &pt in zone.outline().cpoints() {
                 let dist_sq = V2L::from(pt - pos).squared_euclidean_norm();
-                if dist_sq < closest_dist_sq {
+                if dist_sq < closest_dist_sq
+                    || kicad11 && dist_sq == closest_dist_sq && closest.is_some_and(|(p, _)| (pt.x, pt.y) < (p.x, p.y))
+                {
                     closest = Some((pt, c));
                     closest_dist_sq = dist_sq;
                 }
             }
         }
         let (pt, zone_item) = closest?;
-        Some(self.make_anchor(pt, zone_item))
+        Some(self.make_anchor(pt, zone_item, if kicad11 { a.cluster } else { None }))
     }
 
-    fn make_anchor(&mut self, pos: V2, item: ItemId) -> NodeRef {
-        self.made.push(CnAnchor { pos, item: Some(item), tag: CnAnchor::TAG_UNCONNECTED, noline: false, cluster: None });
+    fn make_anchor(&mut self, pos: V2, item: ItemId, cluster: Option<u64>) -> NodeRef {
+        self.made.push(CnAnchor { pos, item: Some(item), tag: CnAnchor::TAG_UNCONNECTED, noline: false, cluster });
         NodeRef::Made(self.made.len() - 1)
     }
 
-    fn optimize_zone_to_zone_anchors(&mut self, a: NodeRef, b: NodeRef, list: &CnList) -> Option<(NodeRef, NodeRef)> {
+    fn optimize_zone_to_zone_anchors(&mut self, a: NodeRef, b: NodeRef, list: &CnList, board: &Board) -> Option<(NodeRef, NodeRef)> {
         let (Some(item_a), Some(item_b)) = (self.anchor(a, list).item, self.anchor(b, list).item) else { return None };
         let connected_a = list.items[item_a].connected_items();
         let connected_b = list.items[item_b].connected_items();
@@ -283,9 +304,21 @@ impl RnNet {
         for (ia, pa) in centers(connected_a) {
             pairs.extend(centers_b.iter().map(|&(ib, pb)| ((pb - pa).squared_euclidean_norm(), ia, ib)));
         }
-        stl_sort::sort_by(&mut pairs, |x, y| x.0 < y.0);
+        let kicad11 = board.kicad11.is_some();
+        if kicad11 {
+            let island_key = |i: ItemId| {
+                let item = &list.items[i];
+                let ItemRef::Zone(z) = item.parent else { unreachable!() };
+                let layer = item.zone.as_ref().expect("a zone layer");
+                (board.zone(z).uuid, layer.layer.0, layer.subpoly_index)
+            };
+            pairs.sort_unstable_by_key(|&(dist, ia, ib)| (dist, island_key(connected_a[ia]), island_key(connected_b[ib])));
+        } else {
+            stl_sort::sort_by(&mut pairs, |x, y| x.0 < y.0);
+        }
         const C_POLY_PAIRS_LIMIT: usize = 3;
         let mut result = None;
+        let mut best = i64::MAX;
         for &(_, ia, ib) in pairs.iter().take(C_POLY_PAIRS_LIMIT) {
             let (zone_a, zone_b) = (connected_a[ia], connected_b[ib]);
             if zone_a == zone_b {
@@ -294,11 +327,20 @@ impl RnNet {
             let outline_a = list.items[zone_a].zone.as_ref().expect("a zone layer").outline();
             let outline_b = list.items[zone_b].zone.as_ref().expect("a zone layer").outline();
             if let Some((pa, pb)) = outline_a.closest_segments_fast(outline_b) {
+                if kicad11 {
+                    let dist = (V2L::from(pb) - V2L::from(pa)).squared_euclidean_norm();
+                    if dist >= best {
+                        continue;
+                    }
+                    best = dist;
+                }
                 result = Some((pa, zone_a, pb, zone_b));
             }
         }
         let (pa, zone_a, pb, zone_b) = result?;
-        Some((self.make_anchor(pa, zone_a), self.make_anchor(pb, zone_b)))
+        let cluster_a = if kicad11 { self.anchor(a, list).cluster } else { None };
+        let cluster_b = if kicad11 { self.anchor(b, list).cluster } else { None };
+        Some((self.make_anchor(pa, zone_a, cluster_a), self.make_anchor(pb, zone_b, cluster_b)))
     }
 
     pub fn optimize_rn_edges(&mut self, list: &CnList, board: &Board) {
@@ -314,15 +356,15 @@ impl RnNet {
             };
             if self.connected_items_count(source, list, board) == 0 {
                 let (pos, layers) = (self.anchor(source, list).pos, parent_layers(self, source));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, target, list, board.kicad11.is_some()) {
                     self.rn_edges[i].target = Some(optimized);
                 }
             } else if self.connected_items_count(target, list, board) == 0 {
                 let (pos, layers) = (self.anchor(target, list).pos, parent_layers(self, target));
-                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list) {
+                if let Some(optimized) = self.optimize_zone_anchor(pos, layers, source, list, board.kicad11.is_some()) {
                     self.rn_edges[i].source = Some(optimized);
                 }
-            } else if let Some((a, b)) = self.optimize_zone_to_zone_anchors(source, target, list) {
+            } else if let Some((a, b)) = self.optimize_zone_to_zone_anchors(source, target, list, board) {
                 self.rn_edges[i].source = Some(a);
                 self.rn_edges[i].target = Some(b);
             }
@@ -458,23 +500,42 @@ fn triangulate(all_nodes: &[AnchorId], list: &CnList, board: &Board, mst_edges: 
     } else {
         let delaunator = Delaunator::new(&node_pts).expect("non-colinear nodes triangulate");
         let triangles = &delaunator.triangles;
-        for t in triangles.chunks_exact(3) {
-            add_edge(mst_edges, anchors[t[0]], anchors[t[1]]);
-            add_edge(mst_edges, anchors[t[1]], anchors[t[2]]);
-            add_edge(mst_edges, anchors[t[2]], anchors[t[0]]);
-        }
-        for (i, &half) in delaunator.halfedges.iter().enumerate() {
-            if half == INVALID_INDEX {
-                continue;
+        if board.kicad11.is_some() {
+            for (i, &opposite) in delaunator.halfedges.iter().enumerate() {
+                if opposite != INVALID_INDEX && opposite < i {
+                    continue;
+                }
+                let next = if i % 3 == 2 { i - 2 } else { i + 1 };
+                add_edge(mst_edges, anchors[triangles[i]], anchors[triangles[next]]);
             }
-            add_edge(mst_edges, anchors[triangles[i]], anchors[triangles[half]]);
+        } else {
+            for t in triangles.chunks_exact(3) {
+                add_edge(mst_edges, anchors[t[0]], anchors[t[1]]);
+                add_edge(mst_edges, anchors[t[1]], anchors[t[2]]);
+                add_edge(mst_edges, anchors[t[2]], anchors[t[0]]);
+            }
+            for (i, &half) in delaunator.halfedges.iter().enumerate() {
+                if half == INVALID_INDEX {
+                    continue;
+                }
+                add_edge(mst_edges, anchors[triangles[i]], anchors[triangles[half]]);
+            }
         }
     }
     for chain in &mut anchor_chains {
         if chain.len() < 2 {
             continue;
         }
-        stl_sort::sort_by(chain, |&a, &b| list.anchors[a].cluster < list.anchors[b].cluster);
+        if board.kicad11.is_some() {
+            let mut ranks = HashMap::new();
+            for &id in chain.iter() {
+                let next = ranks.len();
+                ranks.entry(list.anchors[id].cluster).or_insert(next);
+            }
+            chain.sort_by_key(|&id| ranks[&list.anchors[id].cluster]);
+        } else {
+            stl_sort::sort_by(chain, |&a, &b| list.anchors[a].cluster < list.anchors[b].cluster);
+        }
         for pair in chain.windows(2) {
             let weight = if list.anchors[pair[0]].cluster != list.anchors[pair[1]].cluster { 1 } else { 0 };
             mst_edges.push(CnEdge::new(pair[0], pair[1], weight));

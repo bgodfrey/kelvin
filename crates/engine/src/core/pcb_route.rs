@@ -51,9 +51,9 @@ pub(super) const ROUTE: CommandDef = CommandDef {
         )
         .default("\"F.Cu\""),
         ArgDef::new("width", ArgKind::Integer, "The track width in nanometres, positive, such as 250000. Omit to let the router choose it (start item width, else net class width)."),
-        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions.")
+        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions. hug slides along obstacles first and pushes tracks and vias only when that does not fit.")
             .default("\"walkaround\"")
-            .values(&["walkaround", "shove", "mark_obstacles"]),
+            .values(&["walkaround", "shove", "hug", "mark_obstacles"]),
     ],
     kicad_actions: &[
         "pcbnew.InteractiveRouter.SingleTrack",
@@ -84,6 +84,7 @@ pub(super) fn copper_layer(board: &Board, name: &str) -> Result<PcbLayerId, Comm
 pub(super) fn mode(name: &str) -> PnsMode {
     match name {
         "shove" => PnsMode::Shove,
+        "hug" => PnsMode::HugThenShove,
         "mark_obstacles" => PnsMode::MarkObstacles,
         _ => PnsMode::Walkaround,
     }

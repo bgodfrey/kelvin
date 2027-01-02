@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::ax::{AxError, Fault, nm_of, toon};
 use kelvin_engine::core::Engine;
+use kelvin_engine::flatpak;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -644,7 +645,7 @@ Read several settings at once with `return kelvin.setup(["constraints","mask_pas
 
 For a full stack, use `board_stackup: {copper_mm:[0.035,0.018,0.018,0.035], dielectric_mm:[0.2,1.294,0.2]}` front to back. The copper count sets the layer count. Use `items` to update individual layers.
 
-Enable artwork layers with `kelvin.setup({board_layers:{enable:["F.Mask","B.SilkS"]}})`; other layers stay on. In a clean standalone project send the patch as `do {path,setup:patch,save:true}`; attached, omit `path` and the user reviews it in the app. Use an existing class's exact case. Mixing other edits with setup holds any rule change for review. Pages you omit stay as they are. This call edits the title, merges variables and updates a class in one Undo step:
+Enable artwork layers with `kelvin.setup({board_layers:{enable:["F.Mask","B.SilkS"]}})`; other layers stay on. In a clean standalone project send the patch as `do {path,setup:patch,save:true}`; attached, omit `path` and the user reviews it in the app. Use an existing class's exact case. Mixing other edits with setup holds any rule change for review. Pages you omit stay as they are. Patterns merge too; drop one with `net_classes: {patterns: [{pattern: "+5V", netclass: null}]}`. This call edits the title, merges variables and updates a class in one Undo step:
 
 ```js
 return kelvin.setup({
@@ -779,13 +780,14 @@ It reads the open schematic and changes nothing. It needs server level `all`, be
 
 ## Routing and repair
 
-Read net names with `kelvin.find({kind: "net"})`. Send this with `save: true, limit: 180`, so checks and the save fit after the search:
+Route every open net in one call. Nets routed in parts wall in the rest. Send this with `save: true, limit: 600`, so checks and the save fit after the search:
 
 ```js
-kelvin.apply("board.autoroute", {nets: ["/SDA", "/SCL"], max_seconds: 60});
+kelvin.board.autoroute({max_seconds: 300, retry: true});
+return kelvin.converge({budget_s: 200});
 ```
 
-Pass the design file as `path` if a folder has several projects. Without `nets` the whole board is routed. Read the automatic route summary before requesting tracks or images. For remaining pad pairs use `return kelvin.board.opens()` or pass `{nets:["GND","/SDA"],limit:0}` for counts. `board_opens` counts the whole board. `net_opens` counts just the requested nets. Compare routed against total and read each failure. A stop or timeout holds the save. Inspect the checked draft before deciding whether to continue or request a separate save. Use the returned `continue` call if the original intent still applies. It carries a `continue_id` for the remaining connections. Do not rebuild the request from a sample of nets. If no continuation is offered, inspect the failures before changing strategy. Preserve locks. Save a stopped route only on explicit request, in a separate call.
+`converge` nudges parts, or takes up unlocked tracks and routes again, keeps only gains and names what blocks each open connection. Lock hand-made tracks first. Pass `nets: ["/SDA", "/SCL"]` to route only those, for a repair. Pass the design file as `path` if a folder has several projects. Read the automatic route summary before requesting tracks or images. For remaining pad pairs use `return kelvin.board.opens()` or pass `{nets:["GND","/SDA"],limit:0}` for counts. `board_opens` counts the whole board. `net_opens` counts just the requested nets. Compare routed against total and read each failure. A stop or timeout holds the save. Inspect the checked draft before deciding whether to continue or request a separate save. Use the returned `continue` call if the original intent still applies. It carries a `continue_id` for the remaining connections. Do not rebuild the request from a sample of nets. If no continuation is offered, inspect the failures before changing strategy. Preserve locks. Save a stopped route only on explicit request, in a separate call.
 
 If the design calls for a local path from each power pad to a plane, preview `kelvin.apply("board.fanout", {nets:["GND"], max_distance_mm:1, preview:true})` before export. Choose the distance from the design requirement. Review the proposed changes and any unresolved pads. Use `preview:false` to apply. A routed net alone does not require extra vias.
 
@@ -835,7 +837,7 @@ kelvin sch export bom -o bom.csv top.kicad_sch
 
 `kelvin pcb update`, `pcb autoroute`, `pcb optimize-tracks` and `pcb stitch` write only when the save checks pass, and an autoroute that stopped early writes nothing. `--force` writes anyway, so use it only when the user asks.
 
-For a one-off change pipe JS to `kelvin do PROJECT - --save`. Omit `--save` to preview. Exit 3 means the save checks held the edit and the shell dropped the draft.
+For a one-off change pipe JS to `kelvin do PROJECT - --save`. Omit `--save` to preview. Exit 3 means the save checks held the edit and the shell dropped the draft. A route that stops early is saved only with `--keep-stopped`.
 
 For a reusable plugin run `kelvin plugin scaffold ID --dir DIR`. Edit `DIR/ID/index.js` with the generated types in that folder. To get the type files separately, save the output of `kelvin plugin api` as kelvin.d.ts and `kelvin plugin api --operations` as kelvin-operations.d.ts. Run `kelvin plugin test DIR/ID --board FILE` on a copy. Then use `kelvin plugin run DIR/ID --board FILE`. Both commands exit 3 for new DRC or ERC errors. The design stays unsaved. Separate exports may already exist.
 
@@ -924,37 +926,34 @@ fn setup(argv: &[String], out: Out) -> i32 {
     match argv {
         [flag] if flag == "--print" => {
             match out.format {
-                Format::Json => say!("{}", json!({"skill": skill(), "workflows": workflows(), "registration": registration(&exe), "types": kelvin_plugins::reference::TYPES})),
+                Format::Json => say!("{}", json!({"skill": skill(), "workflows": workflows(), "registration": super::install::registration(&exe), "types": kelvin_plugins::reference::TYPES})),
                 Format::Toon => {
                     say!("{}\n{}", skill(), workflows());
-                    say!("---\n\n# MCP registration\n\n{}", registration(&exe));
+                    say!("---\n\n# MCP registration\n\n{}", super::install::registration(&exe));
                     say!("# API types\n\n{TYPES_NOTE}");
                 }
             }
             0
         }
-        [flag, client, rest @ ..] if flag == "--install" && (rest.is_empty() || rest == ["--force"]) => match super::install::install(client, &exe, &skill(), !rest.is_empty()) {
-            Ok(done) => {
-                say!("{}", out.text(&json!({ "installed": client, "done": done, "level": LEVEL_NOTE }), &[]));
-                0
-            }
-            Err(error) => {
+        [flag, client, rest @ ..] if flag == "--install" && (rest.is_empty() || rest == ["--force"]) => {
+            if flatpak::running() {
+                let error = AxError::new(Fault::Refused, None, "Flatpak keeps the settings of your agents out of reach", format!("add an MCP server to the agent yourself with the command: {} mcp", flatpak::CLI));
                 complain!("{}", out.error(&error));
-                1
+                return 1;
             }
-        },
+            match super::install::install(client, &exe, &skill(), !rest.is_empty()) {
+                Ok(done) => {
+                    say!("{}", out.text(&json!({ "installed": client, "done": done, "level": super::install::LEVEL_NOTE }), &[]));
+                    0
+                }
+                Err(error) => {
+                    complain!("{}", out.error(&error));
+                    1
+                }
+            }
+        }
         _ => bad_argument("setup takes --print or --install CLIENT [--force]", help(), out),
     }
-}
-
-const LEVEL_NOTE: &str = "project. For part downloads, Git writes, other programs or files outside the project, add \"--level\", \"all\" after \"mcp\" in the server's arguments";
-
-fn registration(exe: &str) -> String {
-    format!(
-        "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {exe} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {exe} mcp\n\nDroid (~/.factory/mcp.json, skill in ~/.factory/skills/kelvin/SKILL.md) and Cursor (~/.cursor/mcp.json):\n  {}\n\nOpenCode (~/.config/opencode/opencode.json, skill in ~/.config/opencode/skills/kelvin/SKILL.md):\n  {}\n\nLevel: {LEVEL_NOTE}\n",
-        json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } }),
-        json!({ "mcp": { "kelvin": { "type": "local", "command": [exe, "mcp"] } } })
-    )
 }
 
 #[cfg(test)]

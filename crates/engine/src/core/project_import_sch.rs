@@ -127,6 +127,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             Ok(Loaded {
                 sheet_names,
                 default_line_widths: (imported.min_wire_width, imported.min_bus_width),
+                text_variables: imported.text_vars.into_iter().collect(),
                 ..Loaded::of(imported.schematic)
             })
         }
@@ -243,9 +244,13 @@ pub(super) fn import_schematic(
     if relinked > 0 {
         log.message(&format!("Re-linked {relinked} imported footprint assignment(s) to library '{cache}'."));
     }
-    if !(format == SchematicFormat::Altium && is_altium_project(input)) {
-        let top = schematic.top_levels[0].screen;
-        schematic.screens[top].file = dir.join(format!("{project_name}.kicad_sch"));
+    let top = schematic.top_levels[0].screen;
+    let root = dir.join(format!("{project_name}.kicad_sch"));
+    let has_root_name = |file: &Path| file.to_string_lossy().to_lowercase() == root.to_string_lossy().to_lowercase();
+    if !schematic.screens.iter().enumerate().any(|(index, loaded)| index != top && has_root_name(&loaded.file)) {
+        schematic.screens[top].file = root;
+    } else if let (true, Some(stem)) = (has_root_name(&schematic.screens[top].file), input.file_stem()) {
+        schematic.screens[top].file = dir.join(format!("{}.kicad_sch", stem.to_string_lossy()));
     }
     let schematic = clean_up_hierarchy(schematic, dir)?;
 

@@ -73,6 +73,14 @@ Kelvin includes KiCad's stock symbol and footprint libraries.
 - Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library `kelvin-parts` and starts placing it. It asks before it replaces a different part.
 - Type an LCSC number such as `C6186` in the command palette to add that part and place it. Stock and price show with the date they were read.
 
+### Component libraries
+
+Open **Component Library** from the command palette. Choose **Add library** and select a folder containing `library.json`. The [command line](command-line.md) can create a library and approve its parts.
+
+Search by value, drawing name, manufacturer or part number. **Symbols** and **Footprints** group the parts that share each drawing. Select a part under **Used by** to see its fields and supplier numbers. Select the manufacturer number you want before choosing **Place in schematic**. Only approved parts can be placed. If the library changes while you are placing a part, reload it and check your choice again.
+
+**Review project** lists linked parts and references that have no link. Select a changed part to compare its current values with the library. **Update** applies the displayed changes to that symbol. Undo restores its previous values. Updating a schematic footprint field does not move or replace a footprint on the board.
+
 ### Online parts
 
 Open the parts panel with `\` to search LCSC Mall. **All** searches LCSC Mall and PartReel together and alternates their results. **LCEDA** and **PartReel** search one library each.

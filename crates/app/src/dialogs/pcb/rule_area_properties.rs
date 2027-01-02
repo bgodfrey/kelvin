@@ -58,6 +58,7 @@ pub static RULE_AREA_PROPERTIES: Dialog = Dialog {
     apply: "Save rule area changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

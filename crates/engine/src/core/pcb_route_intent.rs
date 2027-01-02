@@ -135,7 +135,7 @@ impl DesignIntent {
             };
         }
         let decoupling = decoupling_pairs(board, &rails, &parts);
-        sizing::apply(board, inputs, &parts, &mut nets);
+        sizing::apply(board, inputs, &parts, &mut nets, args)?;
         let mut intent = Self { nets, decoupling, board_only: design.schematic.is_none(), overridden, revision: String::new() };
         let table = intent.table(board);
         let digest = serde_json::to_vec(&(&table, intent.pairs(board), args.opt_json("intent_overrides"))).map_err(|e| CommandError::Refused(e.to_string()))?;

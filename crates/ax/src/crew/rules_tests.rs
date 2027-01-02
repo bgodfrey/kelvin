@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::{Cause, Crew, Event, Launch, Message, Party, Phase, Seat};
+use super::{Cause, Choice, Crew, Event, Launch, Message, Party, Phase, Seat};
 use crate::access::Job;
 use crate::bots::Model;
 
@@ -200,6 +200,38 @@ fn image_message(crew: &mut Crew) -> Event {
 
 #[test]
 fn any_order_of_crew_events_keeps_the_rules_of_the_model_and_replays_to_the_same_crew() {
+    let approval = |text: &str, before_plan: bool, choices: Vec<Choice>| {
+        let mut crew = Crew::default();
+        let message = |number, from, to, text: &str, ask, answers, choices| Event::Said(Message { number, from, to, text: text.into(), ask, answers, about: Vec::new(), choices, why: String::new(), images: Vec::new(), on_behalf: None, passed: None });
+        crew.apply(0, Event::Opened { seat: seat("lead") }).unwrap();
+        crew.apply(1, message(1, Party::Person, Party::Bot("lead".into()), "Make it.", false, None, Vec::new())).unwrap();
+        let part = super::Part { name: "build".into(), does: "build it".into(), bot: "bot".into(), ..Default::default() };
+        let plan = Event::Planned(super::Plan { goal: "build".into(), parts: vec![part], ..Default::default() });
+        if before_plan {
+            crew.apply(2, message(2, Party::Bot("lead".into()), Party::Person, text, true, None, choices)).unwrap();
+            crew.apply(3, plan).unwrap();
+        } else {
+            crew.apply(2, plan).unwrap();
+            crew.apply(3, message(2, Party::Bot("lead".into()), Party::Person, text, true, None, choices)).unwrap();
+        }
+        crew
+    };
+    assert!(approval("I can make it in two parts. Approve?", false, Vec::new()).plan_approval_question().is_some());
+    assert!(approval("Which fab should make it?", false, Vec::new()).plan_approval_question().is_none());
+    assert!(approval("I can make it in two parts. Approve?", true, Vec::new()).plan_approval_question().is_none());
+    assert!(approval("I can make it in two parts. Approve?", false, vec![Choice { label: "Build it".into(), effect: String::new(), advised: true }]).plan_approval_question().is_none());
+    for text in ["Before we proceed, which voltage should I use?", "Do you disagree with the pinout?", "Do you approve the purchase?", "Shall I build the unsafe variant?"] {
+        assert!(approval(text, false, Vec::new()).plan_approval_question().is_none(), "{text}");
+    }
+    let mut agreed = approval("I can make it in two parts. Approve?", false, Vec::new());
+    agreed.apply(4, Event::Agreed).unwrap();
+    assert!(agreed.plan_approval_question().is_none());
+    agreed.apply(5, Event::Launched { name: "lead".into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new(), retry: false } }).unwrap();
+    let reply = Message { number: 3, text: "Build it.".into(), answers: Some(2), ..agreed.message(1).unwrap().clone() };
+    agreed.apply(6, Event::Said(reply)).unwrap();
+    assert!(agreed.answered(2));
+    agreed.apply(7, Event::Revise { number: 3, text: None }).unwrap();
+    assert_eq!(agreed.plan_approval_question().map(|q| q.number), Some(2));
     for run in 0..RUNS {
         let mut dice = Dice(0x9e37_79b9_7f4a_7c15 ^ (run + 1).wrapping_mul(0x2545_f491_4f6c_dd1d));
         let mut crew = Crew::default();
@@ -211,6 +243,19 @@ fn any_order_of_crew_events_keeps_the_rules_of_the_model_and_replays_to_the_same
             log.push(event);
             let launch = Event::Launched { name: "lead".into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new(), retry: false } };
             let Event::Said(original) = &log[1] else { unreachable!() };
+            let mut queued = crew.clone();
+            queued.apply(0, launch.clone()).unwrap();
+            let part = super::Part { name: "layout".into(), does: "place C2".into(), bot: "bot".into(), ..Default::default() };
+            queued.apply(0, Event::Planned(super::Plan { goal: "place".into(), parts: vec![part], ..Default::default() })).unwrap();
+            queued.apply(0, Event::Agreed).unwrap();
+            queued.apply(0, Event::Said(Message { number: 2, text: "Build it.".into(), images: Vec::new(), ..original.clone() })).unwrap();
+            let mut delivered = queued.clone();
+            delivered.apply(1, Event::Shown { name: "lead".into(), upto: 2, results: 0, over: false }).unwrap();
+            assert!(matches!(delivered.apply(2, Event::Revise { number: 2, text: None }), Err(super::Fault::NoLongerQueued)));
+            assert!(delivered.plan().unwrap().can_deliver());
+            queued.apply(1, Event::Revise { number: 2, text: None }).unwrap();
+            assert!(!queued.plan().unwrap().can_deliver());
+            assert_eq!(queued.unread("lead", 1).count(), 0);
             let events = [
                 launch,
                 Event::Said(Message { number: 2, text: "stale".into(), ..original.clone() }),

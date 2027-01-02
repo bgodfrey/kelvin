@@ -215,6 +215,9 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
 }
 
 pub fn prepare(release: &Release, stop: &AtomicBool, heard: &dyn Fn(u64, u64)) -> Result<Ready, Failure> {
+    if crate::flatpak::running() {
+        return Err(Failure::Manual("Flatpak updates it. Run `flatpak update dev.kelvin.Kelvin` or use your software center".to_owned()));
+    }
     let exe = std::env::current_exe().map_err(|error| Failure::Manual(error.to_string()))?;
     if target::appimage_of(&exe).is_some() {
         return Err(Failure::Manual("it runs from an AppImage. Download the new AppImage from the release page and use it in place of this one".to_owned()));

@@ -29,6 +29,7 @@ pub static GROUP_PROPERTIES: Dialog = Dialog {
     apply: "Save group changes",
     buttons: &[Button { label: "Add Item…", press: |s| s.start_pick_member() }, Button { label: "Remove Item", press: remove_member }],
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

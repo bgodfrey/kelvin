@@ -48,6 +48,12 @@ The button in the message box sets how far a bot may go. By default it waits for
 
 Use **+** above the bot list to create a bot. Start from a job description, a copy of another bot or a conversation. Check the requested tools before granting access to an imported bot. Schedules run while Kelvin is open.
 
+### Archive finished helper chats
+
+Open **Crew** and hover over a finished helper. Press the minus button or focus the row and press Delete. Check the name and choose **Archive**. To clear several chats at once, choose **Archive finished**. This also includes stopped and failed helpers. The lead, running helpers and those waiting for an answer stay visible.
+
+Archive hides the rows in Crew and the sidebar. It keeps the messages in the crew journal. Choose **Restore** to bring back all archived helpers for that crew. A helper that resumes work reappears automatically.
+
 ### Check a board before you order
 
 Open a new chat with a project and choose **Check it before I order**. The first time, Kelvin asks before it sends part numbers to LCSC or downloads datasheets. The bot lists faults first, then stock and prices, then replacements for parts that are out. Recommended fixes and replacements in the same package start ticked. Untick what you don't want, then send the rest. Kelvin changes nothing before that. With nothing ticked, one button makes the order files in the project's `order` folder: Gerbers, parts list, part positions and what to enter at JLCPCB.

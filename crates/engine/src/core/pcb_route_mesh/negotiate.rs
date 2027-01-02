@@ -97,7 +97,7 @@ pub(super) struct Mesh<'a> {
     pours: Option<Pours>,
     pub(super) layer_cost: Vec<u32>,
     pub(super) tolls: Vec<Tolls>,
-    pub(super) no_tolls: Vec<Tolls>,
+    pub(super) pair_tolls: Vec<Tolls>,
     pub(super) via_scales: [[u64; 2]; 2],
     pub(super) nets: Vec<Net>,
     pub(super) scratch: Vec<Mutex<Scratch>>,
@@ -140,7 +140,7 @@ impl<'a> Mesh<'a> {
             unreachable: BTreeSet::new(),
             hole_to_hole: gaps.hole_to_hole,
             tolls: vec![[0; 8]; lattice.layers.len()],
-            no_tolls: vec![[0; 8]; lattice.layers.len()],
+            pair_tolls: vec![[0; 8]; lattice.layers.len()],
             via_scales: [[1; 2]; 2],
             lattice, styles, walls, reaches, layer_cost, nets, via_cost, first_via_cost, job, workers,
             lone: 0, soft_turn: SOFT_TURN, clashes_per_blocked: None,
@@ -424,7 +424,7 @@ impl<'a> Mesh<'a> {
     }
 
     pub(super) fn tolls_of(&self, net: &Net) -> &[Tolls] {
-        if net.paired { &self.no_tolls } else { &self.tolls }
+        if net.paired { &self.pair_tolls } else { &self.tolls }
     }
 
     fn via_price(&self, net: &Net) -> u32 {

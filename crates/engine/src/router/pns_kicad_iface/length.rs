@@ -101,6 +101,18 @@ pub fn tuning_board_items(board: &Board, connectivity: Option<&ConnectivityData>
     items
 }
 
+pub fn timing_items(board: &Board, max_error: i32, items: &[BoardItemIndex]) -> TuningBoardItems {
+    let mut found = TuningBoardItems::default();
+    for &item in items {
+        match (item, board.item(item)) {
+            (BoardItemIndex::Pad { footprint, .. }, BoardItem::Pad(pad)) => drop(found.pads.insert(pad.uuid, length_pad(board, &board.footprints[footprint as usize], pad, max_error))),
+            (_, BoardItem::Via(via)) => drop(found.vias.insert(via.uuid, length_via(board, via, None))),
+            _ => {}
+        }
+    }
+    found
+}
+
 impl KicadIface<'_> {
     pub fn length_calculation(&self) -> &LengthDelayCalculation {
         &self.length
@@ -127,6 +139,11 @@ impl KicadIface<'_> {
     pub fn tuning_profile_time_domain(&self, net: i32) -> Option<bool> {
         let profile = self.net_class_of_net(net)?.tuning_profile.as_deref().filter(|name| !name.is_empty())?;
         Some(self.time_domain_profiles.iter().any(|enabled| enabled == profile))
+    }
+
+    pub fn can_calculate_length_for_delay(&self, width: i32, is_diff_pair_coupled: bool, gap: i32, pns_layer: i32, net_class: Option<&str>) -> bool {
+        let ctx = self.geometry_context(width, is_diff_pair_coupled, gap, pns_layer, net_class);
+        self.length.can_calculate_length_for_delay(&ctx)
     }
 
     pub fn effective_net_class_name(&self, item: &BoardItemRef) -> Option<String> {
@@ -273,7 +290,10 @@ pub fn length_calculation_item<'a>(
         }
         BoardItem::Track(track) => {
             let chain = match track.mid {
-                Some(mid) => ShapeLineChain::from_arc(&ShapeArc::new(track.start, mid, track.end, track.width), false, None),
+                Some(mid) => {
+                    let arc = ShapeArc::from_points(track.start, mid, track.end, track.width, board.kicad11.is_some());
+                    ShapeLineChain::from_arc(&arc, false, None)
+                }
                 None => ShapeLineChain::from_points(&[track.start, track.end], false),
             };
             item.set_line(chain);

@@ -144,7 +144,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn input(s: &State) -> El {
     let c = &s.theme.c;
     let name = shown_name(s);
-    let hint = if s.bots.thread.finished.changing.is_some() { "What should it be instead?".to_owned() } else if act::question(s).is_some() { "Or write another answer".to_owned() } else { format!("Message {name}") };
+    let answering = s.bots.member().is_some_and(|member| act::answers_question(s, &member.seat.name));
+    let hint = if s.bots.thread.finished.changing.is_some() { "What should it be instead?".to_owned() } else if answering { "Type your answer".to_owned() } else { format!("Message {name}") };
     let field = text_input(&s.bots.edit, ty::MESSAGE)
         .color(c.ink)
         .key(INPUT)

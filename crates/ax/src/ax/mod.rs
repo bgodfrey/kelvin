@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 pub use clients::{Client, Link, Machine, Os, Seen, find_program, search_dirs, survey};
 pub use install::{Preview, connect, disconnect, parse_jsonc, preview};
 pub use picture::{Drawing, Framed, MarkDraw, MarkKind, Picture, RenderArgs, ReplyView, Views, reply_view, sheet_scene};
-pub use create::create_project;
+pub use create::{create_project, create_project_with_files};
 use picture::Look;
 use reply::trimmed;
 pub use query::simulation;
@@ -305,6 +305,10 @@ fn check(engine: &Engine, mut args: Value, out: Out) -> Result<Started, AxError>
         return Ok(Started::Away(Box::new(|_| Ok(Reply::text(AHEAD.to_owned())))));
     }
     let args: CheckArgs = parse("check", facade::facade_lengths(args)?)?;
+    let mut measured_from = facade::Measurement::of(engine);
+    if args.saved {
+        measured_from.source = "saved";
+    }
     let run: Box<dyn FnOnce() -> Report + Send> = match engine.ax().started(&args) {
         Some(started) => Box::new(move || started.wait()),
         None => {
@@ -324,7 +328,13 @@ fn check(engine: &Engine, mut args: Value, out: Out) -> Result<Started, AxError>
             report.took_ms = None;
         }
         let next = out.hints(&report.next, |hint| hint.tool == "check" && hint.args.iter().any(|(name, _)| *name == "box"));
-        Ok(Reply::text(out.text(&report, &next)))
+        #[derive(Serialize)]
+        struct MeasuredCheck {
+            #[serde(flatten)]
+            report: Report,
+            measured_from: facade::Measurement,
+        }
+        Ok(Reply::text(out.text(&MeasuredCheck { report, measured_from }, &next)))
     })))
 }
 

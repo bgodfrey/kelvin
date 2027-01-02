@@ -21,6 +21,7 @@ use crate::shell::feedback::Kind;
 
 mod polygon;
 mod preview;
+pub(in crate::shell) use preview::{hide, marks};
 
 #[cfg(test)]
 mod drag_tests;
@@ -539,6 +540,9 @@ fn group_members(s: &State, id: Kiid) -> Option<usize> {
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
+    if let Some(typed) = crate::shell::inspector::typed_overlay(s) {
+        return typed;
+    }
     let handles = handles(s);
     if handles.is_empty() {
         let Some((id, _)) = editable_item(s) else { return Vec::new() };

@@ -21,6 +21,7 @@ pub mod scenes;
 mod tabs;
 pub mod tuner;
 pub(crate) mod view;
+mod voltages;
 mod wheel;
 
 use std::path::PathBuf;
@@ -152,6 +153,8 @@ pub struct Run {
     pub signals: Vec<String>,
     pub traces: Vec<Trace>,
     pub log: Vec<String>,
+    pub notes: usize,
+    pub stale: bool,
     pub netlist: Vec<String>,
     pub points: Vec<(String, String)>,
     pub values: Vec<(String, f64)>,
@@ -222,11 +225,27 @@ fn titles(kind: &str, traces: &[Trace]) -> Titles {
 }
 
 impl Run {
+    fn model_notes(reply: &Value) -> Vec<String> {
+        let warnings = reply["warnings"].as_array().into_iter().flatten().filter_map(|warning| warning["title"].as_str().map(str::to_owned));
+        let models = reply["supplied_models"].as_array().into_iter().flatten().filter_map(|model| {
+            let origin = match model["kind"].as_str()? {
+                "open" => "Left open",
+                "default" => "KiCad default",
+                _ => "Kelvin estimate",
+            };
+            Some(format!("{} ({origin})  {}", model["reference"].as_str()?, model["about"].as_str()?))
+        });
+        warnings.chain(models).collect()
+    }
+
     fn from_json(reply: &Value) -> Run {
         let kind = reply["type"].as_str().unwrap_or_default();
         let traces: Vec<Trace> = reply["traces"].as_array().map(|items| items.iter().flat_map(|t| traces_from_json(t, kind)).collect()).unwrap_or_default();
         let text = |key: &str| reply[key].as_str().unwrap_or_default().to_owned();
         let lines = |key: &str| reply[key].as_str().unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+        let mut log = Self::model_notes(reply);
+        let notes = log.len();
+        log.extend(lines("log"));
         Run {
             titles: titles(kind, &traces),
             csv: reply["csv"].as_str().map(str::to_owned),
@@ -238,7 +257,9 @@ impl Run {
             x_axis: text("x_axis"),
             signals: reply["signals"].as_array().map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             traces,
-            log: lines("log"),
+            log,
+            notes,
+            stale: false,
             netlist: lines("netlist"),
             values: reply["operating_points"].as_array().map(|items| items.iter().filter_map(|p| Some((p["key"].as_str()?.to_owned(), p["value"].as_f64()?))).collect()).unwrap_or_default(),
             points: reply["operating_points"]
@@ -267,6 +288,8 @@ pub struct Simulator {
     pub editing_signal: Option<usize>,
     pub syntax_help: bool,
     pub run: Option<Run>,
+    diagnosis: Option<(kelvin_engine::core::Stamp, serde_json::Value)>,
+    voltages: voltages::Voltages,
     pub running: Option<Running>,
     pub rerun: bool,
     pub stopped: bool,
@@ -320,7 +343,7 @@ impl State {
             self.say(Kind::Refusal { near: None }, TITLE, "Open a project with a schematic first.");
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), editing_signal: None, syntax_help: false, run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(saved_path()), missing: None, workbook: None, saved: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, zoom_undo: Vec::new(), zoom_redo: Vec::new(), side: None, expanded: false, console: true, kit: kit(&self.theme.c), guide: None }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), editing_signal: None, syntax_help: false, run: None, running: None, diagnosis: None, voltages: voltages::Voltages::default(), rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(saved_path()), missing: None, workbook: None, saved: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, zoom_undo: Vec::new(), zoom_redo: Vec::new(), side: None, expanded: false, console: true, kit: kit(&self.theme.c), guide: None }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();
@@ -337,6 +360,8 @@ impl State {
     pub fn simulator_use_path(&mut self) {
         let path = sim(self).path_input.text.trim().to_owned();
         sim(self).path = path.clone();
+        sim(self).voltages.interrupt();
+        self.simulator_show_operating_points(Vec::new());
         if let Some(file) = path_file()
             && let Err(error) = std::fs::write(&file, &path)
         {

@@ -30,6 +30,7 @@ pub fn scene(s: &mut State, kind: &str) {
     s.ui.view = super::super::super::View::Board;
     s.tools.router_mode = match kind {
         "shove" => Mode::Shove,
+        "hug" => Mode::HugPush,
         "highlight" => Mode::MarkObstacles,
         _ => Mode::Walkaround,
     };
@@ -103,7 +104,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "pad-exit" => scene_pad_exit(s, &layer, mode),
         _ => {
             let pairs = scene_pairs(s, kind == "highlight");
-            let chosen = if kind == "shove" { pairs.iter().position(|&(a, b)| scene_shoves(s, a, b, &layer)) } else { Some(0).filter(|_| !pairs.is_empty()) };
+            let chosen = if kind == "shove" || kind == "hug" { pairs.iter().position(|&(a, b)| scene_shoves(s, a, b, &layer)) } else { Some(0).filter(|_| !pairs.is_empty()) };
             if let Some(&(start, head)) = chosen.and_then(|i| pairs.get(i)) {
                 if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode })) {
                     step(s, "route.move", json!({ "at": [head.x, head.y] }));

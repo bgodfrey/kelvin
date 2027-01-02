@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_rtree.h.
 
+mod packed;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -198,6 +199,12 @@ fn pad_has_hole(board: &ExprBoard, item: ItemId) -> bool {
 impl DrcRtree {
     pub fn new() -> DrcRtree {
         DrcRtree { trees: (0..PCB_LAYER_ID_COUNT).map(|_| RTree::new()).collect(), items: Vec::new() }
+    }
+
+    pub(super) fn pack_by_index(&mut self) {
+        for tree in &mut self.trees {
+            tree.pack_by_index();
+        }
     }
 
     fn tree(&self, layer: PcbLayerId) -> Option<&RTree<u32, i32>> {

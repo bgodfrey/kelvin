@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag, Live, REFRESH_INTERVAL};
-use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation_input};
+use kelvin_engine::sim::simulator::queries::{RunRequest, explain_failure, run_with_traces, simulation_input};
 use rune::Tx;
 use serde_json::{Value, json};
 
@@ -24,6 +24,7 @@ enum Message {
 }
 
 pub struct Running {
+    stamp: kelvin_engine::core::Stamp,
     result: Receiver<Message>,
     cancel: Arc<AtomicBool>,
 }
@@ -33,21 +34,18 @@ pub fn project_compatibility(engine: Option<&kelvin_engine::core::Engine>) -> i6
     project.and_then(|project| project.get("schematic.ngspice.model_mode").and_then(Value::as_i64)).unwrap_or(4)
 }
 
-fn default_signals(reply: &Value) -> Vec<String> {
-    let offered = reply["signals"].as_array().into_iter().flatten().filter_map(Value::as_str);
-    offered.filter(|signal| signal.starts_with("V(")).take(DEFAULT_TRACES).map(str::to_owned).collect()
-}
-
 fn run_all(loaded: &kelvin_engine::sch::eeschema_helpers::LoadedSchematic, request: RunRequest) -> Outcome {
-    let first = run_request(loaded, &request).map_err(|error| error.to_string())?;
-    if request.signals.is_empty() {
-        let defaults = default_signals(&first);
-        if !defaults.is_empty() {
-            let second = RunRequest { signals: defaults.clone(), ..request };
-            return run_request(loaded, &second).map_err(|error| error.to_string()).map(|reply| (reply, defaults));
+    let command = request.command.clone();
+    match run_with_traces(loaded, request, DEFAULT_TRACES) {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => {
+            let message = error.to_string();
+            if message != CANCELLED && let Some(problem) = explain_failure(loaded, &message, &command) {
+                return Ok((json!({ "failure": problem, "log": message, "command": command }), Vec::new()));
+            }
+            Err(message)
         }
     }
-    Ok((first, request.signals))
 }
 
 impl State {
@@ -70,8 +68,12 @@ impl State {
         }
         self.simulator_check_ngspice();
         sim(self).guide = None;
+        sim(self).diagnosis = None;
+        sim(self).voltages.interrupt();
+        self.simulator_show_operating_points(Vec::new());
         let Some(simulator) = self.simulator.as_ref().filter(|simulator| simulator.missing.is_none()) else { return };
         let Some(engine) = self.engine.as_ref() else { return };
+        let stamp = engine.stamp();
         let loaded = match simulation_input(engine) {
             Ok(mut loaded) => {
                 if let Some(project) = loaded.project.as_mut() {
@@ -126,7 +128,8 @@ impl State {
             })
             .expect("the simulator thread starts");
         let simulator = sim(self);
-        simulator.running = Some(Running { result, cancel });
+        simulator.voltages.stamp = Some(stamp.clone());
+        simulator.running = Some(Running { stamp, result, cancel });
         simulator.stopped = false;
     }
 
@@ -142,9 +145,10 @@ impl State {
     }
 
     pub fn take_simulation(&mut self, tx: &mut Tx) -> bool {
+        let updated = self.refresh_voltages(tx);
         let mut latest = None;
         let received = loop {
-            let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return false };
+            let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return updated };
             match running.result.try_recv() {
                 Ok(Message::Live(reply)) => latest = Some(reply),
                 Ok(Message::Done(received)) => break Some(received),
@@ -153,7 +157,10 @@ impl State {
             }
         };
         match received {
-            Some(received) => self.finish_simulation(received),
+            Some(received) => {
+                self.finish_simulation(received);
+                self.refresh_voltages(tx);
+            }
             None => {
                 if let Some(reply) = latest {
                     self.show_live_simulation(&reply);
@@ -165,6 +172,10 @@ impl State {
     }
 
     fn show_live_simulation(&mut self, reply: &Value) {
+        let Some(job) = self.simulator.as_ref().and_then(|sim| sim.running.as_ref()) else { return };
+        if self.engine.as_ref().is_none_or(|engine| engine.stamp() != job.stamp) {
+            return;
+        }
         let simulator = sim(self);
         simulator.run = Some(Run::from_json(reply));
         simulator.look.view_x = None;
@@ -179,18 +190,29 @@ impl State {
     }
 
     fn finish_simulation(&mut self, received: Outcome) {
-        if let Ok((reply, _)) = &received {
-            self.simulator_show_operating_points(Run::from_json(reply).values);
-        }
+        let Some(job) = sim(self).running.take() else { return };
+        let current = self.engine.as_ref().is_some_and(|engine| engine.stamp() == job.stamp);
         let simulator = sim(self);
-        simulator.running = None;
+        let mut points = None;
         match received {
+            _ if !current => {
+                simulator.run = None;
+                simulator.error = Some("The design changed during simulation. Run it again to see current results.".to_owned());
+            }
+            Ok((reply, _)) if !reply["failure"].is_null() => {
+                simulator.diagnosis = Some((job.stamp, reply["failure"].clone()));
+                simulator.error = Some(reply["log"].as_str().filter(|log| !log.is_empty()).unwrap_or_else(|| reply["failure"]["title"].as_str().unwrap_or_default()).to_owned());
+                simulator.run = Some(Run::from_json(&reply));
+            }
             Ok((reply, chosen)) => {
                 let run = Run::from_json(&reply);
                 for measurement in &mut simulator.measurements {
                     if let Some((_, _, format)) = run.measured.iter().find(|(expr, _, _)| *expr == measurement.expr) {
                         measurement.format = format.clone();
                     }
+                }
+                if !simulator.voltages.enabled {
+                    points = Some(run.values.clone());
                 }
                 simulator.chosen = chosen;
                 simulator.run = Some(run);
@@ -209,6 +231,8 @@ impl State {
         }
         if std::mem::take(&mut simulator.rerun) {
             self.simulator_run();
+        } else if let Some(values) = points {
+            self.simulator_show_operating_points(values);
         }
     }
 }

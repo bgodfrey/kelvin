@@ -8,7 +8,7 @@ use crate::font::strings::unescape_string;
 use crate::project::env_vars::Environment;
 use crate::project::user_settings_dir;
 
-use crate::library::footprint::read_footprint;
+use crate::library::footprint::{load_foreign, load_foreign_set, read_footprint, row_plugin};
 use crate::library::tables::{add_common_settings, configured_rows};
 use crate::library::{LibraryKind, LibraryRow};
 
@@ -40,7 +40,10 @@ impl FootprintLibraries {
     pub fn lookup(&self, nickname: &str) -> Lookup {
         match self.rows.iter().find(|row| row.nickname == nickname) {
             None => Lookup::NoRow,
-            Some(row) => Some(&row.path).filter(|dir| !row.disabled && row.library_type == "KiCad" && dir.is_dir()).map_or(Lookup::NotEnabled, |dir| Lookup::Loaded(dir.clone())),
+            Some(row) if row.disabled => Lookup::NotEnabled,
+            Some(row) if row.library_type == "KiCad" && row.path.is_dir() => Lookup::Loaded(row.path.clone()),
+            Some(row) if row.library_type != "KiCad" && row.path.is_file() && row_plugin(row).is_ok() => Lookup::Foreign(row.clone()),
+            Some(_) => Lookup::NotEnabled,
         }
     }
 }
@@ -49,6 +52,17 @@ pub enum Lookup {
     NoRow,
     NotEnabled,
     Loaded(PathBuf),
+    Foreign(LibraryRow),
+}
+
+impl Lookup {
+    pub(super) fn footprint(&self, nickname: &str, name: &str) -> Option<Footprint> {
+        match self {
+            Lookup::NoRow | Lookup::NotEnabled => None,
+            Lookup::Loaded(dir) => read_footprint(nickname, name, &dir.join(format!("{name}.kicad_mod"))).ok(),
+            Lookup::Foreign(row) => load_foreign(row, name).ok(),
+        }
+    }
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
@@ -68,7 +82,15 @@ pub fn run(run: &mut DrcRun) -> bool {
         if lib_name.is_empty() {
             continue;
         }
-        let lookup = lookups.entry(lib_name.clone()).or_insert_with(|| libraries.lookup(lib_name));
+        let lookup = lookups.entry(lib_name.clone()).or_insert_with(|| {
+            let lookup = libraries.lookup(lib_name);
+            if let Lookup::Foreign(row) = &lookup {
+                let names = board.footprints.iter().filter(|other| other.fpid.library == *lib_name).map(|other| other.fpid.item.clone()).collect();
+                let mut loaded = load_foreign_set(row, &names);
+                cache.extend(names.into_iter().map(|name| ((lib_name.clone(), name.clone()), loaded.remove(&name))));
+            }
+            lookup
+        });
         let (code, message) = match lookup {
             Lookup::NoRow => (
                 DrcCode::LibFootprintIssues,
@@ -78,8 +100,8 @@ pub fn run(run: &mut DrcRun) -> bool {
                 DrcCode::LibFootprintIssues,
                 format!("The footprint library '{}' is not enabled in the current configuration", unescape_string(lib_name)),
             ),
-            Lookup::Loaded(dir) => {
-                let library = cache.entry((lib_name.clone(), fp_name.clone())).or_insert_with(|| read_footprint(lib_name, fp_name, &dir.join(format!("{fp_name}.kicad_mod"))).ok());
+            found @ (Lookup::Loaded(_) | Lookup::Foreign(_)) => {
+                let library = cache.entry((lib_name.clone(), fp_name.clone())).or_insert_with(|| found.footprint(lib_name, fp_name));
                 match library {
                     None => (DrcCode::LibFootprintIssues, format!("Footprint '{fp_name}' not found in library '{lib_name}'")),
                     Some(library) => {

@@ -37,6 +37,7 @@ pub static MOVE_EXACT: Dialog = Dialog {
     apply: "Move",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

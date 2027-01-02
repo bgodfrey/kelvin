@@ -35,7 +35,7 @@ fn faults(commit: &Commit) -> Result<BTreeMap<(usize, &'static str), usize>, Com
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
     let loaded = LoadedSchematic { top_names: vec!["Root".to_owned()], schematic, hierarchy, project: commit.project().map(|project| project.file.clone()), project_dir: design.dir.clone(), parsed_symbols: None };
     with_loaded(&loaded, |netlist| {
-        let mut settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let mut settings = ErcSettings::for_netlist(netlist);
         for code in [ErcCode::LibSymbolIssues, ErcCode::FootprintLinkIssues] {
             settings.ignore(code);
         }

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/pcb_io_altium_designer.cpp (LoadBoard, loadAltiumLibrary, FootprintEnumerate,
 // FootprintLoad).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::io_error::IoError;
@@ -187,13 +187,37 @@ pub fn footprint_load(path: &Path, footprint_name: &str, log: &mut WxLog) -> Res
         if library_file.find_lib_footprint_dir_name(footprint_name)?.is_none() {
             continue;
         }
-        let mut board = Board::default();
-        let mut pcb = AltiumPcb::new(&mut board, false, &path.to_string_lossy(), footprint_name);
-        let result = pcb.parse_footprint(library_file, footprint_name);
-        for (severity, message) in &pcb.reporter.messages {
-            log.report(message, *severity);
-        }
-        return result.map(Some);
+        return load_from(library_file, path, footprint_name, log).map(Some);
     }
     Err(IoError::new(format!("Footprint '{footprint_name}' not found in '{}'.", path.display())))
+}
+
+fn load_from(library_file: &mut AltiumPcbCompoundFile, path: &Path, footprint_name: &str, log: &mut WxLog) -> Result<Footprint, IoError> {
+    let mut board = Board::default();
+    let mut pcb = AltiumPcb::new(&mut board, false, &path.to_string_lossy(), footprint_name);
+    let result = pcb.parse_footprint(library_file, footprint_name);
+    for (severity, message) in &pcb.reporter.messages {
+        log.report(message, *severity);
+    }
+    result
+}
+
+pub fn footprints_load(path: &Path, names: &BTreeSet<String>) -> Result<BTreeMap<String, Footprint>, IoError> {
+    let mut wanted = names.clone();
+    let mut found = BTreeMap::new();
+    for library_file in &mut load_altium_library(path)? {
+        if wanted.is_empty() || library_file.cache_lib_models().is_err() {
+            break;
+        }
+        for name in std::mem::take(&mut wanted) {
+            match library_file.find_lib_footprint_dir_name(&name) {
+                Ok(None) => {
+                    wanted.insert(name);
+                }
+                Ok(Some(_)) => found.extend(load_from(library_file, path, &name, &mut WxLog::default()).ok().map(|footprint| (name, footprint))),
+                Err(_) => return Ok(found),
+            }
+        }
+    }
+    Ok(found)
 }

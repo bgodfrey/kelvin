@@ -268,9 +268,9 @@ fn nothing(base: &Path) -> Outcome {
     made(&world)?;
     let crew_dir = crew::crews(&world.work()).join(world.crew()?.id);
     let out = world.root.join("out");
-    for folder in ["Do-the-job", "Do-the-job-2"] {
+    for folder in ["untitled", "untitled-2"] {
         let project = crew::deliver(&crew_dir, &out)?;
-        require(project == out.join(folder).join("Do-the-job.kicad_pro") && project.is_file() && project.with_extension("kicad_sch").is_file(), &format!("delivered {}", project.display()))?;
+        require(project == out.join(folder).join("untitled.kicad_pro") && project.is_file() && project.with_extension("kicad_sch").is_file(), &format!("delivered {}", project.display()))?;
         let board = board_in(&out.join(folder)).and_then(|board| std::fs::read_to_string(board).ok()).unwrap_or_default();
         require(holds_all(&board), &format!("{folder} lacks an edit"))?;
     }
@@ -376,9 +376,10 @@ fn blocked_edits(world: &World, reasons: &[&str]) -> Result<(), String> {
 }
 
 fn question(base: &Path) -> Outcome {
+    let reply = "The front is the top copper; the back is the bottom copper.";
     let list = scripts(vec![("lead", json!([
         {"crew": {"say": [{"to": "person", "ask": true, "text": "Which side?", "choices": [{"label": "Front", "effect": "Use F.Cu"}, {"label": "Back", "effect": "Use B.Cu"}]}]}},
-        {"turn": "Waiting."}, {"end": "Answered."}
+        {"turn": "Waiting."}, {"turn": reply}, {"end": "Answered."}
     ]))]);
     let world = World::new(base, "question", false, &list)?;
     let id = world.start(Vec::new(), Vec::new())?;
@@ -392,7 +393,7 @@ fn question(base: &Path) -> Outcome {
         if lead.phase == Phase::Parked {
             let asked = crew.for_person().ok_or("lost the question at turn end")?;
             require(asked.choices.len() == 2 && lead.launch.as_ref().is_some_and(|launch| launch.attempt == 1), "missing choices or premature restart")?;
-            crew::answer(&world.work(), &id, asked.number, "Back")?;
+            crew::say(&world.work(), &id, "lead", "Explain it more simply.")?;
             break;
         }
         if lead.phase.ended() {
@@ -401,10 +402,31 @@ fn question(base: &Path) -> Outcome {
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+    loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            return Err(format!("runner exited before the follow-up answer: {status}"));
+        }
+        let crew = world.crew()?.crew;
+        let lead = crew.lead().ok_or("no lead")?;
+        if lead.phase == Phase::Parked && lead.launch.as_ref().is_some_and(|launch| launch.attempt == 2) {
+            let asked = crew.for_person().ok_or("the follow-up closed the question")?;
+            let followup = crew.messages().iter().find(|message| message.from == Party::Person && message.text == "Explain it more simply.").ok_or("missing the follow-up")?;
+            let visible = crew.messages().iter().any(|message| message.from == Party::Bot("lead".into()) && message.to == Party::Person && message.number > followup.number && message.text == reply);
+            require(visible, "the follow-up reply vanished when the bot parked again")?;
+            crew::answer(&world.work(), &id, asked.number, "Back")?;
+            break;
+        }
+        if lead.phase.ended() {
+            finish(child)?;
+            return Err(format!("the follow-up closed the question: {:?}", lead.phase));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
     finish(child)?;
     let (phase, launches, _, said) = ending(&world, "")?;
-    require(phase == Phase::Done && launches == 2 && said == "Answered." && world.lines("prompts-lead.log").iter().any(|line| line.contains("Back")), "the answer did not resume the question")?;
-    Ok("both choices survived turn end and one answer resumed the bot once".to_owned())
+    let prompts = world.lines("prompts-lead.log");
+    require(phase == Phase::Done && launches == 3 && said == "Answered." && prompts.iter().any(|line| line.contains("Explain it more simply.")) && prompts.iter().any(|line| line.contains("Back")), "the follow-up or answer did not resume the question")?;
+    Ok("choices survived turn end, a follow-up reply stayed visible through reparking, and one answer resumed the bot once".to_owned())
 }
 
 fn agree(base: &Path) -> Outcome {
@@ -416,7 +438,7 @@ fn agree(base: &Path) -> Outcome {
     let refused = |name: &str, part: &str| json!({"refused": {"args": {"start": [{"name": name, "part": part}]}, "expect": "has not agreed"}});
     let list = scripts(vec![
         ("lead", json!([
-            {"crew": {"plan": plan}}, refused("p", "power"), {"edit": "EARLY"}, {"turn": "Waiting."},
+            {"crew": {"plan": plan, "say": [{"to": "person", "ask": true, "text": "I can make the lamp in two parts. Approve?"}]}}, refused("p", "power"), {"edit": "EARLY"}, {"turn": "Waiting."},
             {"crew": {"plan": fact}}, {"crew": {"start": [{"name": "p", "part": "power"}]}}, {"wait": ["p"]},
             {"crew": {"plan": goal}}, refused("q", "light"), {"edit": "EARLY"}, {"end": "Asked again."}
         ])),
@@ -424,15 +446,29 @@ fn agree(base: &Path) -> Outcome {
     ]);
     let world = World::new(base, "agree", false, &list)?;
     let id = world.start(team(1), Vec::new())?;
-    finish(world.run(60)?)?;
+    let mut child = world.run(60)?;
+    let question = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            return Err(format!("runner exited before approval: {status}"));
+        }
+        let crew = world.crew()?.crew;
+        if crew.lead().is_some_and(|lead| lead.phase == Phase::Parked)
+            && let Some(asked) = crew.for_person()
+        {
+            require(asked.choices.is_empty(), "the approval question gained choices")?;
+            break asked.number;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
     crew::agree(&world.work(), &id)?;
-    finish(world.run(60)?)?;
+    finish(child)?;
     let log = world.lines("refused.log");
     let crew = world.crew()?.crew;
     let built = crew.member("p").is_some_and(|member| member.phase == Phase::Done && member.launch.as_ref().is_some_and(|launch| launch.attempt == 2));
+    let answered = crew.messages().iter().any(|message| message.answers == Some(question) && message.text == "Build it.");
     blocked_edits(&world, &["has not agreed", "has not agreed"])?;
-    require(log.len() == 2 && log.iter().all(|line| line.starts_with("true")) && built && crew.member("q").is_none(), &format!("{log:?}; p built {built}; {}", world.lines("errors.log").join(" / ")))?;
-    Ok("refused until agreed, again after a new goal; a new fact keeps the agreement".to_owned())
+    require(log.len() == 2 && log.iter().all(|line| line.starts_with("true")) && built && crew.member("q").is_none() && answered && !crew.full(), &format!("{log:?}; p built {built}; approval answered {answered}; {}", world.lines("errors.log").join(" / ")))?;
+    Ok("refused until agreed, agree answered the empty approval ask without full access, again after a new goal; a new fact keeps the agreement".to_owned())
 }
 
 fn deep(base: &Path) -> Outcome {

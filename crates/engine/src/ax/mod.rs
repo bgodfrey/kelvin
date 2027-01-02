@@ -45,7 +45,7 @@ pub use saved::{CheckedSave, SaveArgs};
 pub use grid::Grid;
 pub use stale::{Moved, Since, changes_since};
 pub use spatial::{PartBox, Spatial, SpatialArgs};
-pub use check::{CheckArgs, CheckCoverage, CheckJob, Checked, DEFAULT_PER_RULE, Parity, Report, library_line, RuleGroup, Scope, Spot, Spotted, Totals, Violation, about_libraries};
+pub use check::{Measurement, CheckArgs, CheckCoverage, CheckJob, Checked, DEFAULT_PER_RULE, Parity, Report, library_line, RuleGroup, Scope, Spot, Spotted, Totals, Violation, about_libraries, rule_hint};
 pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, answer, batch_error, named, net_warnings, touched_box, undo, undo_run, undone};
 pub use error::{AxError, Detail, Effects, Fault, Reason, Touch};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};

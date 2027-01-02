@@ -7,7 +7,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::item_bbox::{drawing_bbox, footprint_bbox, track_bbox};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Palette, ViewOptions};
-use kelvin_render::{Emphasis, render_rgba};
+use kelvin_render::{Emphasis, try_render_rgba};
 use kelvin_engine::fab::canvas::Canvas;
 use kelvin_plugins::preview::{Preview, Shape, Tone};
 use kelvin_plugins::{Band, Failure, Image, stack};
@@ -68,7 +68,7 @@ impl Camera {
 
     pub fn picture(&self, engine: &Engine) -> Option<Picture> {
         let built = scene_of(engine, self.pixels_per_iu)?;
-        Some(Picture { rgba: render_rgba(&built.scene, &self.view(), self.size), size: self.size })
+        Some(Picture { rgba: try_render_rgba(&built.scene, &self.view(), self.size).ok()?, size: self.size })
     }
 
     fn pixel(&self, at: V2) -> (i64, i64) {
@@ -162,7 +162,7 @@ fn sheet_picture(engine: &Engine, screen: usize, changed: &HashSet<Kiid>) -> Opt
         }
     }
     let camera = Camera::framing(V2::ZERO, built.page_size);
-    Some(Picture { rgba: render_rgba(&built.scene, &camera.view(), camera.size), size: camera.size })
+    Some(Picture { rgba: try_render_rgba(&built.scene, &camera.view(), camera.size).ok()?, size: camera.size })
 }
 
 pub fn sheet_pair(before: &Engine, after: &Engine, doc: DocId, changed: &[Kiid]) -> Option<Vec<u8>> {

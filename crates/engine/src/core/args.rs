@@ -563,7 +563,7 @@ pub(super) fn document_for_commit(commit: &mut Commit, args: &Args) -> Result<Do
     Ok(told_document(commit, found))
 }
 
-fn told_document(commit: &mut Commit, (doc, inferred): (DocId, Option<String>)) -> DocId {
+pub(super) fn told_document(commit: &mut Commit, (doc, inferred): (DocId, Option<String>)) -> DocId {
     if let Some(name) = inferred {
         commit.output(json!({ "document": name }));
     }

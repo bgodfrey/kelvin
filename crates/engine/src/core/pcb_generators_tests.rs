@@ -10,7 +10,7 @@ use crate::pcb::track::{BoardTrack, Track};
 use super::design::DocId;
 use super::Engine;
 use super::pcb_connectivity_tests::{corpus_board, corpus_board_with};
-use super::pcb_tests::call;
+use super::pcb_tests::{board, call};
 
 const ISSUE_17971: &str = "qa/data/pcbnew/issue17971/issue17971.kicad_pcb";
 const PATTERN: &str = "24d674f0-f4fd-411b-8bf7-cc6e9297d826";
@@ -171,6 +171,17 @@ fn placing_a_tuning_pattern_where_one_was_deleted_rebuilds_it() {
 
     engine.undo().unwrap();
     assert_eq!(engine.design().render(DocId::Board), before);
+
+    assert_eq!(widths_after_tuning_beside_a_short_partner(), [127_000, 127_000]);
+}
+
+fn widths_after_tuning_beside_a_short_partner() -> Vec<i32> {
+    let segment = |net: &str, y: &str, end: i32, id: i32| format!("(segment (start 100 {y}) (end {end} {y}) (width 0.127) (layer \"F.Cu\") (net \"{net}\") (uuid \"00000000-0000-0000-0000-{id:012}\"))");
+    let text = format!("{}{}", segment("X_P", "100", 120, 1), segment("X_N", "100.25", 103, 2));
+    let mut engine = board("tuning-short-partner", &text);
+    let place = json!({ "track": "00000000-0000-0000-0000-000000000001", "mode": "diff_pair", "at": [108_000_000, 100_000_000], "to": [116_000_000, 101_000_000] });
+    engine.apply_batch(&[call("board.place_tuning_pattern", place)]).unwrap();
+    track_shapes(engine.design().pcb()).into_iter().map(|shape| shape.5).collect()
 }
 
 fn on_segment(track: &Track, p: V2) -> bool {

@@ -86,10 +86,22 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 
 2026-12-30 b0084d509747721128edba9779a34f6d109db48349f79006722df7926030ee5a adds assembly, hide and mark to render and shortens the do description.
 
+2026-12-31 a66ed3b21162deafbbb1dc5d239b48aeba5d3bc9288be282d0f6bfc2f221db11 adds a ROUTE line: all open nets in one autoroute call, converge to finish, no hand-written router or solver. An agent on 0.3.4 routed in stages and wrote its own router and voltage-drop solver, because the text never named converge. Three rare options (DXF marks, cutout trace, rules refill) leave the text; search still gives them. The tool list goes from 11,593 to 11,600 bytes.
+
+2026-12-31 b1ea1cac8c4a1b99c76a510f0242a3b17d3fff35df7018b97e3f804d5317a0d3 marks `do` with `anthropic/alwaysLoad`, so Claude Code shows it from the start and not only after a search. Three short asides leave the text to pay for it. The tool list goes from 11,600 to 11,590 bytes.
+
 2026-12-31 4c459f29937a2fa2f82635784591a96fe111b62a56aa8eb50da6ecf69dbeb245 documents the move:true option for existing mounting holes and shortens the DXF description.
 
 2026-12-31 0e44359da9aee35a2175fd0e5bc4b9b9cf8aa69200967d481cb606c256484a21 names kelvin.check.datasheets and the project permission in chat. The repeated sheet example is shorter to keep the tool list within budget.
 
 2026-12-31 65d33a85818f9b32ec95e148a9e1796c3fbccc3f7f4cae609e74b7b5caf27429 combines the mounting-hole move option and the project permission for datasheet searches within the existing tool budget.
 
+2026-12-31 c058f8fe32dd2c3ebf7a8639f1f2aec0806ec901a5efea80375d3be036f3e755 keeps the mounting-hole move option and datasheet permissions alongside the routing guide. It points agents to pair tuning and the geometry checks that remain after routing.
+
+2026-12-31 b8bdca1058f5202d41387642611c17455bb2be62eb58023207444c24f49e6b58 tells agents to keep pair routing on and use the assigned width for both legs during retries.
+
+2026-12-31 7e7a61075531e98f7c3f070ee275ea4135dfc668bf30f6b6eb50209257913c23 shows agents how to retry both legs of a differential pair when one takes a detour. Ordinary tuning still adds folds.
+
 2027-01-01 4c06d61a6306b2c9f297ec3fc767e68b09f4ad65a816e8d4331e6d65dc50cbaa directs agents to board.autoroute for pathfinding and kelvin.xray for voltage drop before they write their own solvers.
+
+2027-01-01 722408bff83fb6aef1d5a7a47274666fb706089275ca26b7659ae5f281916ff2 keeps pathfinding and voltage drop discoverable alongside routing and repair instructions.

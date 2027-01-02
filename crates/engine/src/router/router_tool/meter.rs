@@ -40,6 +40,7 @@ pub struct RouteVia {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteMeter {
     pub via: Option<RouteVia>,
+    pub head_length: i64,
     pub length: i64,
     pub nets: Vec<RouteNet>,
     pub skew: Option<i64>,
@@ -107,9 +108,11 @@ impl RouterTool {
             };
             let routed = measured.into_iter().map(|(net, _)| net).collect();
             let heads: Vec<ItemRef<'_>> = heads.items.iter().map(|entry| entry.get(world)).collect();
+            let head_length = heads.iter().filter_map(|item| item.as_line().map(|line| line.line.length())).sum::<i64>() / nets.len() as i64;
             let near = near_obstacles(router, head_node, &heads, &nets, clearance);
             Some(RouteMeter {
                 via,
+                head_length,
                 length,
                 nets: routed,
                 skew,

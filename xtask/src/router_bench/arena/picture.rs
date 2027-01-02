@@ -95,7 +95,7 @@ impl Painter {
                 scene.scene.insert(pink, &Shape::Ring { center: at(item.x_mm, item.y_mm), radius: line * 6, width: line });
             }
         }
-        self.headless.png(&mut scene.scene, &camera, frame.size)
+        self.headless.png(&mut scene.scene, &camera, frame.size).expect("render the benchmark frame")
     }
 
     pub(super) fn copper(&mut self, file: &Path, frames: &[(&str, Frame)], dir: &Path) -> Result<(), String> {

@@ -127,7 +127,22 @@ fn vector_expr(p: &mut P) -> Matched {
 }
 
 fn braced_expr(p: &mut P) -> Matched {
-    seq(p, |p| Ok(p.one(b"{")? && p.star(|p| p.not_one(b"}"))? && p.one(b"}")?))
+    seq(p, |p| {
+        if !p.one(b"{")? {
+            return Ok(false);
+        }
+        let mut depth = 1usize;
+        while depth > 0 {
+            if p.one(b"{")? {
+                depth += 1;
+            } else if p.one(b"}")? {
+                depth -= 1;
+            } else if !p.any()? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
 }
 
 fn token_start(p: &mut P) -> Matched {
@@ -191,6 +206,14 @@ fn must_newline(p: &mut P) -> Matched {
     p.must(newline, NEWLINE)
 }
 
+fn newline_or_ends(p: &mut P) -> Matched {
+    Ok(p.attempt(newline)? || p.at(|p| p.istring(".ends"))?)
+}
+
+fn must_newline_or_ends(p: &mut P) -> Matched {
+    p.must(newline_or_ends, NEWLINE)
+}
+
 fn dot_model_ako(p: &mut P) -> Matched {
     p.node(Rule::DotModelAko, |p| {
         seq(p, |p| {
@@ -206,7 +229,7 @@ fn dot_model_ako(p: &mut P) -> Matched {
             opt_sep_then(p, dot_model_type)?;
             opt_sep_then(p, param_value_pairs)?;
             opt_sep(p)?;
-            must_newline(p)
+            must_newline_or_ends(p)
         })
     })
 }
@@ -225,7 +248,7 @@ fn dot_model_cpl(p: &mut P) -> Matched {
             }
             opt_sep_then(p, cpl_param_value_pairs)?;
             opt_sep(p)?;
-            must_newline(p)
+            must_newline_or_ends(p)
         })
     })
 }
@@ -243,7 +266,7 @@ fn dot_model(p: &mut P) -> Matched {
             p.must(dot_model_type, DOT_MODEL_TYPE)?;
             opt_sep_then(p, param_value_pairs)?;
             opt_sep(p)?;
-            must_newline(p)
+            must_newline_or_ends(p)
         })
     })
 }

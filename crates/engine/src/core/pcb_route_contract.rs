@@ -47,7 +47,7 @@ const ARGS: &[ArgDef] = &[
     ArgDef::new("vias", ArgKind::Bool, "Try through vias: to change layers, and to pass under or over an obstacle.").default("true"),
     ArgDef::new("via_kinds", ArgKind::Json, "Blind, buried and micro vias that a run of the whole board may also use, one entry per pair of layers, such as [{\"layers\":[\"F.Cu\",\"In1.Cu\"],\"diameter_mm\":0.25,\"drill_mm\":0.1}]. layers names the two ends; micro says whether the hole is made by laser (true for neighbouring layers when omitted). Holes at one spot may be stacked, and a microvia may sit in a pad. Name only what the fab makes. Omit for through vias only."),
     ArgDef::new("layers", ArgKind::Texts, "Copper layer names such as [\"F.Cu\",\"B.Cu\"]: new tracks go on these layers only, and a via can still reach a filled zone on another layer. A net with its own layers in intent_overrides uses those instead. A connection to a pad with no copper on the layers stays open. An unknown name, a layer that is not copper, a layer whose type is power and an empty list are refused. Omit for every enabled copper layer whose type is not power."),
-    ArgDef::new("pairs", ArgKind::Bool, "Route the two nets of a differential pair (names ending in +/-, P/N or _P/_N) as a pair: coupled where it fits, each net alone with its own via at pad escapes, splits and necks, then the shorter net gets a meander until the lengths match. The output lists each pair with its coupled share, lengths, skew and vias.").default("false"),
+    ArgDef::new("pairs", ArgKind::Bool, "On by default for retries scoped to nets. Try to couple differential pairs (USB+/USB-, USB_P1/USB_N1) and lengthen the shorter trace. The router can route legs separately. Check pairs[].skew_nm against skew_limit_nm, coupled_share and vias. Zero opens does not establish impedance.").default("false"),
     ArgDef::new("skew", ArgKind::Integer, "With pairs: the largest difference between the track lengths of a pair's two nets, in nanometres. Omit to use the board's skew rule, else 150000."),
     ArgDef::new("explain", ArgKind::Bool, "For each connection that failed, add the step that gave up, the work spent, and whether the pad can be left on any layer and a via placed near either end.").default("false"),
     ArgDef::new("keep_nets", ArgKind::Texts, "Net names whose existing tracks and vias are protected; keep wins over unlock. Omit to protect none by name (locked items stay protected)."),
@@ -67,7 +67,7 @@ const ARGS: &[ArgDef] = &[
     ArgDef::new("intent", ArgKind::Bool, "Use inferred routing priorities and constraints.").default("true"),
     ArgDef::new("confirm_hv", ArgKind::Texts, "Net names that you confirm are high voltage, for this run. Omit to confirm none."),
     ArgDef::new("intent_rev", ArgKind::Text, "The intent_rev returned by board.autoroute_intent; the run is refused if the intent changed since. Omit to skip that check."),
-    ArgDef::new("intent_overrides", ArgKind::Json, "Array of per-net overrides such as [{\"net\":\"GND\",\"role\":\"ground\",\"width_mm\":0.5}]. Keys: net (required, must exist, once), role (ground, power, diff_pair, clock, high_speed_bus, reset_strap, signal, analog_sensitive, switch_node, high_voltage or rf_protected), width_mm, min_width_mm (not above width_mm), max_skew_mm (0 allowed), current_a (positive), layers (copper layer names for the new tracks of the net, no power layer), protect, skip, soft. Unknown keys are refused. Omit to use the inferred values. Requires intent true."),
+    ArgDef::new("intent_overrides", ArgKind::Json, "Array of per-net overrides such as [{\"net\":\"GND\",\"role\":\"ground\",\"width_mm\":0.5}]. Keys: net (required, must exist, once), role (ground, power, diff_pair, clock, high_speed_bus, reset_strap, signal, analog_sensitive, switch_node, high_voltage or rf_protected), width_mm (narrowing a pair below its class width on a retry or named net requires soft:true), min_width_mm (not above width_mm), max_skew_mm (0 allowed), current_a (positive), layers (copper layer names for the new tracks of the net, no power layer), protect, skip, soft. Unknown keys are refused. Omit to use the inferred values. Requires intent true."),
     ArgDef::new("plan_only", ArgKind::Bool, "Read the board and the rules and report what a run would route and how, without searching or changing anything.").default("false"),
     ArgDef::new("retry", ArgKind::Bool, "After the requested run, search the failed connections again: in another order and, for shove and plane_cost that you omit, across reference plane gaps, shoving the copper this run laid, and both. When connections stay refused by copper this run laid, route the whole request again from the original board with the refused nets first. Masks and max_seconds still apply. Only an attempt that connects more, loses none and adds no violation is kept; retry lists the attempts.").default("false"),
     ArgDef::new("continue_id", ArgKind::Text, "The continue_id of a run that stopped early: route the connections it did not try. Only max_seconds may be given with it. Omit for a new run."),
@@ -107,6 +107,9 @@ pub(super) fn parse(args: &Value) -> Result<Args, CommandError> {
             }
         }
         obj.entry("scope").or_insert(json!(scope));
+        if scope == "nets" && obj.get("retry") == Some(&Value::Bool(true)) && obj.get("pairs").is_none_or(Value::is_null) {
+            obj.insert("pairs".into(), Value::Bool(true));
+        }
         if let Some(name) = obj.get("preset").and_then(Value::as_str) {
             let (check, variants, dfm, seconds) = match name {
                 "fast" => ("fast", false, false, 30),
@@ -210,6 +213,7 @@ pub(super) struct Reports {
 
 #[derive(Debug, Clone)]
 pub(super) struct Held {
+    pub(super) limit: (Option<std::time::Instant>, bool),
     pending: Option<std::sync::Arc<super::Autorouted>>,
     reports: Reports,
 }
@@ -217,6 +221,7 @@ pub(super) struct Held {
 impl Engine {
     pub(super) fn held_routes(&self) -> Held {
         Held {
+            limit: self.run_job.route_limit(),
             pending: self.pending_autoroute.clone(),
             reports: self.autoroute_reports.clone(),
         }

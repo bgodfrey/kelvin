@@ -58,7 +58,7 @@ verify:
       <p>We removed every track, via and copper fill from KiCad’s two-layer PIC programmer demo, then ran Claude Code with Claude Sonnet 5.6 and Kelvin 0.2.5 on a Mac on 25 December 2026. Cost is at Anthropic’s list price. KiCad 10.0.7 checked each saved board and found no open connections. It gave the same 41 library warnings before and after routing, because that machine had no footprint library table. <a href="https://github.com/hridaya423/kelvin/blob/main/docs/audit/2026-12-25/claude-autoroute/runs.json">See the run records</a>.</p>
 
       <h2 id="bigger">Will it route a bigger board?</h2>
-      <p>Yes. Kelvin’s autorouter finished 100% of an 8-layer board and 99.9% of a 10-layer board with 2,347 connections. <a href="/autorouter/">See all 41 boards against Freerouting</a>. Large boards take minutes, and very dense ones can keep some connections open.</p>
+      <p>Yes. Kelvin’s autorouter finished 100% of an 8-layer board and 99.9% of a 10-layer board with 2,347 connections. <a href="/autorouter/#pcbench">Compare both routers on 1,142 PCBench boards</a>. Large boards take minutes, and very dense ones can keep some connections open.</p>
 
       <h2 id="review">Can I check the tracks before they’re saved?</h2>
       <p>Yes. Use <a href="/mcp/#modes">live attach</a> and Claude’s tracks appear on the board you have open, where you accept or reject them. The setup above saves straight to the project files, so keep the project in git.</p>

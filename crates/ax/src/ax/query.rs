@@ -83,6 +83,9 @@ fn query_by(engine: &Engine, args: Value, out: Out, run: &dyn Fn(&str, &Value) -
         other => AxError::new(Fault::Refused, Some(&args.name), other.to_string(), "fix the arguments and call again"),
     })?;
     let mut value = facade::answer(&args.name, &resolved, value);
+    if let Some(fields) = value.as_object_mut() {
+        fields.insert("measured_from".into(), json!(facade::Measurement::of(engine)));
+    }
     let hint = |why, request| {
         let hint = Hint::new("query", why).arg("name", args.name.as_str()).arg("args", request);
         match (&args.project, out.syntax) {

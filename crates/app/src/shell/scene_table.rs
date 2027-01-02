@@ -546,7 +546,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("route-autoroute-review-stopped", |s| tools::route_scene(s, "autoroute-review-stopped")),
     ("route-autoroute-review-shoved", |s| tools::route_scene(s, "autoroute-review-shoved")),
     ("route-autoroute-open", |s| tools::route_scene(s, "autoroute")),
-    ("route-shove", |s| tools::route_scene(s, "shove")),
+    ("route-shove", |s| tools::route_scene(s, "shove")), ("route-hug", |s| tools::route_scene(s, "hug")),
     ("route-pair", |s| tools::route_scene(s, "pair")),
     ("route-highlight", |s| tools::route_scene(s, "highlight")),
     ("highlight-two-nets", |s| {
@@ -1028,7 +1028,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
         inspector::scene(s, "via", false);
     }),
     ("inspect-track", |s| inspector::scene(s, "track", false)), ("inplace-value", |s| tools::inplace_scene(s, "value")), ("inplace-values", |s| tools::inplace_scene(s, "values")), ("inplace-board-values", |s| tools::inplace_scene(s, "board-values")), ("inplace-footprint-field", |s| tools::inplace_scene(s, "footprint-field")), ("inplace-label", |s| tools::inplace_scene(s, "label")), ("inplace-track", |s| tools::inplace_scene(s, "track")), ("inplace-pad", |s| tools::inplace_scene(s, "pad")), ("inplace-footprint", |s| tools::inplace_scene(s, "footprint")), ("inplace-value-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "value"))), ("inplace-track-dark", |s| stage::dark(s, |s| tools::inplace_scene(s, "track"))),
-    ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
+    ("inspect-track-edit", |s| inspector::scene(s, "track", true)), ("inspect-track-typed", |s| inspector::typed_place(s, "track", "End Y", "+1.5")), ("inspect-footprint-typed", |s| inspector::typed_place(s, "footprint", "Position X", "+12")), ("inspect-symbol-typed", |s| inspector::typed_place(s, "symbol", "Position X", "+10")),
     ("inspect-via", |s| inspector::scene(s, "via", false)),
     ("inspect-via-edit", |s| inspector::scene(s, "via", true)),
     ("inspect-footprint", |s| inspector::scene(s, "footprint", false)),
@@ -1788,7 +1788,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("footprint-viewer", crate::footprint_viewer::scenes::open),
     ("footprint-viewer-filtered", crate::footprint_viewer::scenes::filtered),
     ("footprint-viewer-3d", crate::footprint_viewer::scenes::three_d),
-    ("symbol-viewer", crate::symbol_viewer::scenes::open),
+    ("component-library", crate::components::open), ("symbol-viewer", crate::symbol_viewer::scenes::open),
     ("symbol-viewer-filtered", crate::symbol_viewer::scenes::filtered),
     ("symbol-viewer-units", crate::symbol_viewer::scenes::units),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),

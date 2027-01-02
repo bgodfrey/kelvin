@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 thirdparty/rtree/geometry/rtree.h (Insert, Remove, RemoveAll, Search and Iterator; 8 and 4 nodes).
 
+pub(crate) mod packed;
+
 use std::num::Wrapping;
 use std::ops::{Add, Neg, Sub};
 

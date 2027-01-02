@@ -143,6 +143,10 @@ pub fn refresh(s: &mut State) {
     } else {
         args["net"] = json!(highlighted);
     }
+    populate(navigator, engine, args);
+}
+
+fn populate(navigator: &mut NetNavigator, engine: &kelvin_engine::core::Engine, args: Value) {
     let Ok(reply) = engine.query("schematic.net_navigator", &args) else { return };
     navigator.single_sheet = engine.design().schematic.as_ref().is_some_and(|schematic| schematic.hierarchy.len() == 1);
     if let Some(error) = reply["error"].as_str() {
@@ -426,5 +430,20 @@ pub fn scene(s: &mut State, found: bool) {
     show(s, sheet, id, Some(target), at);
     if found {
         find_net(s);
+    }
+}
+
+impl State {
+    pub(crate) fn show_simulation_wire(&mut self, net: &str) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let mut tree = NetNavigator::default();
+        populate(&mut tree, engine, json!({ "net": net }));
+        let Some(leaf) = tree.nets.iter().find(|item| item.name == net).and_then(|item| item.sheets.iter().flat_map(|sheet| &sheet.leaves).next()) else {
+            return self.say(Kind::Refusal { near: None }, "Simulator", format!("Could not locate {net} on the schematic."));
+        };
+        self.simulator_expand(false);
+        self.set_view(super::View::Schematic);
+        show(self, leaf.sheet, leaf.id, leaf.parent, leaf.at);
+        super::sch_highlight::set_connection(self, net.to_owned());
     }
 }

@@ -18,3 +18,6 @@ checks = "run -q -p source-checks --"
 te = "test -p kelvin-engine -p kelvin-app --lib"
 ti = ["test", "-p", "kelvin-engine", "-p", "kelvin-app", "--test", "*"]
 to = "test --no-fail-fast --workspace --exclude kelvin-engine"
+
+[target.'cfg(unix)']
+runner = "tools/in-scratch"

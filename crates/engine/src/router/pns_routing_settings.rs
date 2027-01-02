@@ -12,6 +12,13 @@ pub enum PnsMode {
     MarkObstacles = 0,
     Shove = 1,
     Walkaround = 2,
+    HugThenShove = 3,
+}
+
+impl PnsMode {
+    pub(crate) fn can_shove(self) -> bool {
+        matches!(self, Self::Shove | Self::HugThenShove)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +82,7 @@ impl RoutingSettings {
         match self.routing_mode {
             0 => PnsMode::MarkObstacles,
             1 => PnsMode::Shove,
+            3 => PnsMode::HugThenShove,
             _ => PnsMode::Walkaround,
         }
     }

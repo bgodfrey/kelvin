@@ -55,6 +55,7 @@ pub struct Pcb {
     builder: BoardScene,
     inputs: Inputs,
     highlighted: Vec<(ItemId, Emphasis)>,
+    preview_net: Option<i32>,
     kept: Vec<ItemId>,
     pub dim_to: f32,
     hidden: Vec<ItemId>,
@@ -88,6 +89,7 @@ pub struct Pcb {
 
 impl Pcb {
     pub fn carry(&mut self, board: &Arc<Board>, ids: &[Kiid], scene: &mut Scene) -> Option<Carry> {
+        self.preview_net(scene, None);
         let old = &*self.snapshot;
         if ids.is_empty() || !same_lists(old, board) {
             return None;
@@ -137,6 +139,7 @@ impl Pcb {
     }
 
     pub fn hand_over(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) -> Carry {
+        self.preview_net(scene, None);
         self.hide_removed(scene, board);
         let added = added_items(&self.snapshot, board);
         let mut early = Vec::new();
@@ -219,6 +222,7 @@ impl Pcb {
             builder,
             inputs,
             highlighted: Vec::new(),
+            preview_net: None,
             kept: Vec::new(),
             dim_to: 0.30,
             hidden: Vec::new(),
@@ -789,6 +793,22 @@ impl Pcb {
         self.tables.get().nets.get(&code)?.iter().filter_map(|&item| box_of(scene, self.builder.handles(item))).reduce(join)
     }
 
+    pub(super) fn preview_net(&mut self, scene: &mut Scene, net: Option<i32>) -> bool {
+        if net == self.preview_net {
+            return false;
+        }
+        let old = std::mem::replace(&mut self.preview_net, net);
+        let table = &self.tables.get().nets;
+        let mut changes = Vec::new();
+        for (code, mode) in [(old, Emphasis::Normal), (net, Emphasis::Highlight)] {
+            if let Some(items) = code.and_then(|code| table.get(&code)) {
+                changes.extend(items.iter().map(|&item| (item, mode)));
+            }
+        }
+        self.with(scene, |builder, _| builder.set_emphasis_all(&changes));
+        true
+    }
+
     #[cfg(test)]
     pub fn highlighted_count(&self) -> usize {
         self.highlighted.len()
@@ -806,6 +826,7 @@ impl Pcb {
     }
 
     pub fn emphasize(&mut self, scene: &mut Scene, selected: &HashSet<Kiid>, nets: &[i32], dim: bool) {
+        self.preview_net(scene, None);
         let mut on_nets: HashSet<ItemId> = nets.iter().filter_map(|code| self.tables.get().nets.get(code)).flatten().copied().collect();
         on_nets.extend(self.kept.iter().copied());
         let mut lit: Vec<_> = self.picked(selected).filter(|item| !on_nets.contains(item)).map(|item| (item, Emphasis::Highlight)).collect();

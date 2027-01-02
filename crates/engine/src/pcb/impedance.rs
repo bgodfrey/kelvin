@@ -20,6 +20,7 @@ pub enum LineModel {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackImpedance {
     pub ohms: f64,
+    pub delay_ps_per_cm: f64,
     pub model: LineModel,
     pub references: Vec<PcbLayerId>,
     pub stackup_from_board: bool,
@@ -70,13 +71,13 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
     let width_m = metres(f64::from(width));
     let copper_m = metres(section.copper_nm);
     let outer = layer == F_CU || layer == B_CU;
-    let (ohms, model, references) = match (section.above, section.below) {
+    let ((ohms, delay_ps_per_cm), model, references) = match (section.above, section.below) {
         (Some(above), Some(below)) => {
             let plane_m = metres(above.slab.height_nm + section.copper_nm + below.slab.height_nm);
             let slab = blend(&[above.slab, below.slab]).ok_or(NoImpedance::LayerOutsideStackup)?;
-            let ohms = match pair_gap {
+            let line = match pair_gap {
                 None => {
-                    stripline::analyse(&stripline::StriplineInput {
+                    let z = stripline::analyse(&stripline::StriplineInput {
                         epsilon_r: slab.epsilon_r,
                         tan_delta: slab.tan_delta,
                         frequency_hz: FREQUENCY_HZ,
@@ -85,11 +86,11 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                         conductor_thickness_m: copper_m,
                         width_m,
                         ..stripline::StriplineInput::default()
-                    })
-                    .z0_ohm
+                    });
+                    (z.z0_ohm, z.unit_prop_delay_ps_per_cm)
                 }
                 Some(gap) => {
-                    coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
+                    let z = coupled_stripline::analyse(&coupled_stripline::CoupledStriplineInput {
                         epsilon_r: slab.epsilon_r,
                         frequency_hz: FREQUENCY_HZ,
                         substrate_height_m: plane_m,
@@ -97,16 +98,16 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                         width_m,
                         spacing_m: metres(f64::from(gap)),
                         ..coupled_stripline::CoupledStriplineInput::default()
-                    })
-                    .z_diff_ohm
+                    });
+                    (z.z_diff_ohm, z.unit_prop_delay_odd_ps_per_cm)
                 }
             };
-            (ohms, LineModel::Stripline, vec![above.layer, below.layer])
+            (line, LineModel::Stripline, vec![above.layer, below.layer])
         }
         (Some(only), None) | (None, Some(only)) => {
-            let ohms = match pair_gap {
+            let line = match pair_gap {
                 None => {
-                    microstrip::analyse(&microstrip::MicrostripInput {
+                    let z = microstrip::analyse(&microstrip::MicrostripInput {
                         epsilon_r: only.slab.epsilon_r,
                         tan_delta: only.slab.tan_delta,
                         frequency_hz: FREQUENCY_HZ,
@@ -114,11 +115,11 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                         conductor_thickness_m: copper_m,
                         width_m,
                         ..microstrip::MicrostripInput::default()
-                    })
-                    .z0_ohm
+                    });
+                    (z.z0_ohm, z.unit_prop_delay_ps_per_cm)
                 }
                 Some(gap) => {
-                    coupled_microstrip::analyse(&coupled_microstrip::CoupledMicrostripInput {
+                    let z = coupled_microstrip::analyse(&coupled_microstrip::CoupledMicrostripInput {
                         epsilon_r: only.slab.epsilon_r,
                         tan_delta: only.slab.tan_delta,
                         frequency_hz: FREQUENCY_HZ,
@@ -127,18 +128,18 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
                         width_m,
                         spacing_m: metres(f64::from(gap)),
                         ..coupled_microstrip::CoupledMicrostripInput::default()
-                    })
-                    .z_diff_ohm
+                    });
+                    (z.z_diff_ohm, z.unit_prop_delay_odd_ps_per_cm)
                 }
             };
-            (ohms, if outer { LineModel::Microstrip } else { LineModel::BuriedMicrostrip }, vec![only.layer])
+            (line, if outer { LineModel::Microstrip } else { LineModel::BuriedMicrostrip }, vec![only.layer])
         }
         (None, None) => return Err(NoImpedance::NoPlaneHere),
     };
     if !(ohms.is_finite() && ohms > 0.0) {
         return Err(NoImpedance::NoPlaneHere);
     }
-    Ok(TrackImpedance { ohms, model, references, stackup_from_board: board.design.has_stackup, planes_assumed: assumed })
+    Ok(TrackImpedance { ohms, delay_ps_per_cm, model, references, stackup_from_board: board.design.has_stackup, planes_assumed: assumed })
 }
 
 pub(super) fn covers(zone: &Zone, layer: PcbLayerId, at: V2) -> bool {

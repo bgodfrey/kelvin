@@ -54,7 +54,7 @@ impl ConnectionGraph<'_> {
             if run.enabled(ErcCode::BusEntryConflict) {
                 self.erc_check_bus_to_bus_entry_conflicts(sg, &mut run);
             }
-            if run.enabled(ErcCode::BusToBusConflict) {
+            if run.enabled(ErcCode::BusToBusConflict) && self.design.schematic.kicad11_rules_note().is_none() {
                 self.erc_check_bus_to_bus_conflicts(sg, &mut run);
             }
             if run.enabled(ErcCode::WireDangling) {
@@ -219,13 +219,23 @@ impl ConnectionGraph<'_> {
         let subgraph = &self.subgraphs[sg];
         let sheet = subgraph.sheet;
         let screen = self.sheet_screen_index(sheet);
-        if let Some(no_connect) = subgraph.no_connect {
+        let kicad11 = self.design.schematic.kicad11_rules_note().is_some();
+        let flag = if kicad11 {
+            subgraph.items.iter().copied().find(|&id| self.item(id).ty == ItemType::NoConnect).or(subgraph.no_connect)
+        } else {
+            subgraph.no_connect
+        };
+        if let Some(no_connect) = flag {
             let net_name = self.resolved_subgraph_name(sg);
             let group = self.net_name_to_subgraphs.get(&net_name);
             let (unique_pins, unique_labels) = match group {
                 Some(subgraphs) => *run.no_connect_nets.entry(net_name).or_insert_with(|| self.unique_pins_and_labels(subgraphs)),
                 None => self.unique_pins_and_labels(&[sg]),
             };
+            if kicad11 {
+                self.check_flags(sg, unique_pins, unique_labels, run);
+                return;
+            }
             let pin = if group.is_some_and(|subgraphs| !subgraphs.contains(&sg)) {
                 None
             } else {
@@ -311,12 +321,91 @@ impl ConnectionGraph<'_> {
         self.item(id).pin.as_ref().expect("a pin item has pin data")
     }
 
+    fn check_flags(&self, sg: SgId, pin_count: usize, labels: usize, run: &mut Run) {
+        let Subgraph { sheet, ref items, .. } = self.subgraphs[sg];
+        let screen = self.sheet_screen_index(sheet);
+        let code = match pin_count {
+            0 if labels == 0 => ErcCode::NoconnectNotConnected,
+            0 | 1 => return,
+            _ => ErcCode::NoconnectConnected,
+        };
+        if !run.enabled(code) {
+            return;
+        }
+        let mut seen = BTreeSet::new();
+        for &start in items {
+            if self.item(start).ty != ItemType::NoConnect || !seen.insert(start) {
+                continue;
+            }
+            let mut pending = vec![start];
+            let mut island = Vec::new();
+            while let Some(id) = pending.pop() {
+                island.push(id);
+                pending.extend(self.connected_items(id, sheet).iter().copied().filter(|&other| seen.insert(other)));
+            }
+            let flag = island.iter().copied().filter(|&id| self.item(id).ty == ItemType::NoConnect)
+                .min_by_key(|&id| self.design.screen(screen).items[self.item(id).index].uuid()).expect("island starts with a flag");
+            let position = self.item(flag).start;
+            if self.connection(flag, sheet).is_some_and(|c| self.conns.is_bus(c)) {
+                continue;
+            }
+            let mut hierarchy = false;
+            let mut attached = false;
+            let mut clean = true;
+            let mut pins = Vec::new();
+            for id in island {
+                let item = self.item(id);
+                match item.ty {
+                    ItemType::SheetPin | ItemType::Label(LabelKind::Hierarchical) => {
+                        hierarchy = true;
+                        attached |= item.start == position;
+                    }
+                    ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Directive) => clean = false,
+                    ItemType::Pin => {
+                        let pin = self.pin_data(id);
+                        attached |= pin.electrical == PinType::Nc && item.start == position;
+                        if pin.electrical != PinType::PowerOut || !(pin.parent_global_power || pin.parent_local_power) {
+                            clean = false;
+                            pins.push(id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if attached || (hierarchy && clean) {
+                continue;
+            }
+            let pin = pins.into_iter().min_by_key(|&id| {
+                let item = self.item(id);
+                self.design.symbol(screen, item.index).pins[item.sub].uuid
+            });
+            let erc = ErcItem::new(code).sheet_specific(sheet).sheets(sheet, None);
+            if let Some(pin) = pin.filter(|_| pin_count > 1) {
+                run.add(erc.items(Some(self.item_ref(pin)), Some(self.item_ref(flag))), self.item(pin).start, screen);
+            } else {
+                run.add(erc.item(self.item_ref(flag)), position, screen);
+            }
+        }
+    }
+
     fn unique_pins_and_labels(&self, subgraphs: &[SgId]) -> (usize, usize) {
+        let kicad11 = self.design.schematic.kicad11_rules_note().is_some();
+        let mut groups = std::collections::HashSet::new();
         let mut unique_pins: Vec<ItemId> = Vec::new();
         let mut unique_labels = 0;
         for &graph in subgraphs {
             for &id in &self.subgraphs[graph].items {
                 match self.item(id).ty {
+                    ItemType::Pin if kicad11 => {
+                        let item = self.item(id);
+                        let pin = self.pin_data(id);
+                        if !pin.parent_global_power && !pin.parent_local_power {
+                            let symbol = self.design.symbol(item.screen, item.index);
+                            let joined = self.design.lib_symbol(item.screen, symbol).is_some_and(|lib| lib.duplicate_pin_numbers_are_jumpers);
+                            let contact = if joined { V2::ZERO } else { item.start };
+                            groups.insert((self.subgraphs[graph].sheet, item.index, &pin.number, contact, (pin.electrical == PinType::Nc).then_some(id)));
+                        }
+                    }
                     ItemType::Pin => {
                         if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
                             unique_pins.push(id);
@@ -327,7 +416,7 @@ impl ConnectionGraph<'_> {
                 }
             }
         }
-        (unique_pins.len(), unique_labels)
+        (unique_pins.len() + groups.len(), unique_labels)
     }
 
     pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {

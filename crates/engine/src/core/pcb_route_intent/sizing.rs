@@ -63,12 +63,27 @@ fn ratings(board: &Board, parts: &Parts) -> BTreeMap<i32, (u8, f64, String)> {
     found
 }
 
-pub(super) fn apply(board: &Board, inputs: &RouterInputs, parts: &Parts, nets: &mut BTreeMap<i32, NetIntent>) {
+pub(super) fn apply(board: &Board, inputs: &RouterInputs, parts: &Parts, nets: &mut BTreeMap<i32, NetIntent>, args: &Args) -> Result<(), CommandError> {
+    let guard_widths = args.declares("retry") && (args.bool("retry") || args.opt_texts("nets").is_some());
+    let selected = if guard_widths && args.opt_texts("nets").is_some() {
+        Some(super::super::pcb_route_protect::nets(board, args, "nets")?)
+    } else {
+        None
+    };
     let classes = NetSettings::load(inputs.project_file(), &board.legacy);
     let stackup = board_stackup(board);
     let ratings = ratings(board, parts);
     for net in nets.values_mut().filter(|net| !net.demoted) {
         let class = classes.effective_net_class(&net.name);
+        if guard_widths && !net.skip && selected.as_ref().is_none_or(|nets| nets.contains(&net.net))
+            && let (Some(mate), Some(width), Some(target)) = (net.pair_mate, net.width_nm, class.diff_pair_width.value)
+            && width < target && class.sets_pair_sizes(&classes.default_net_class)
+        {
+            return Err(CommandError::argument("intent_overrides", format!(
+                "{} and {} use a {} mm pair width. Requesting {} mm can change impedance. Remove width_mm from pair overrides and retry with pairs:true. Only use soft:true to allow narrowing and relax plane protection on that net.",
+                net.name, board.net_name(mate), f64::from(target) / 1e6, f64::from(width) / 1e6,
+            )));
+        }
         if net.role == NetRole::HighVoltage {
             let voltage = net.voltage.unwrap_or(230.0);
             net.sizing.clearance_nm = spacing(voltage).map(|nm| nm.max(class.clearance.get()));
@@ -127,6 +142,7 @@ pub(super) fn apply(board: &Board, inputs: &RouterInputs, parts: &Parts, nets: &
             net.sizing.widths.insert(layer, width.max(class.track_width.get()));
         }
     }
+    Ok(())
 }
 
 impl NetIntent {

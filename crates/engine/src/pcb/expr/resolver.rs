@@ -24,6 +24,7 @@ pub struct PcbUcode {
     has_geometry_dependent_functions: bool,
     reads_beyond_item_classes: bool,
     reads_beyond_places: bool,
+    reads_peer_identity: bool,
 }
 
 const ITEM_CLASS_FIELDS: [&str; 5] = ["netclass", "netname", "type", "layer", "net"];
@@ -42,6 +43,8 @@ const PLACE_FUNCTIONS: [&str; 9] = [
 
 impl Resolver<PcbExpr> for PcbUcode {
     fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<PcbExpr>>> {
+        self.reads_peer_identity |= var.eq_ignore_ascii_case("AB")
+            || (var.eq_ignore_ascii_case("B") && !field.eq_ignore_ascii_case("type") && !field.eq_ignore_ascii_case("layer"));
         let is_null = var.eq_ignore_ascii_case("null");
         let known_var = matches!(var, "A" | "B" | "AB" | "L");
         let known_field = field.is_empty() || ITEM_CLASS_FIELDS.iter().any(|name| field.eq_ignore_ascii_case(name));
@@ -54,6 +57,7 @@ impl Resolver<PcbExpr> for PcbUcode {
 
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<PcbExpr>> {
         let lower = name.to_lowercase();
+        self.reads_peer_identity |= lower == "iscoupleddiffpair";
         if !ITEM_CLASS_FUNCTIONS.contains(&lower.as_str()) {
             self.reads_beyond_item_classes = true;
             self.reads_beyond_places |= !PLACE_FUNCTIONS.contains(&lower.as_str());
@@ -70,6 +74,10 @@ impl Resolver<PcbExpr> for PcbUcode {
 
     fn reads_only_item_classes(&self) -> bool {
         !self.reads_beyond_item_classes
+    }
+
+    fn reads_peer_identity(&self) -> bool {
+        self.reads_peer_identity
     }
 
     fn reads_only_places(&self) -> bool {

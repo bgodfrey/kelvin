@@ -227,7 +227,7 @@ impl Desk<'_> {
 
     fn offer(&self, checked: Checked, checkpoints: &mut Checkpoints) -> bool {
         let Request { plan, original, inputs, job, .. } = *self.request;
-        let accepted = checkpoints.offer(plan, original, inputs, checked, job);
+        let accepted = checkpoints.offer(plan, original, inputs, checked, job, &mut self.request.spec.borrow_mut());
         if accepted {
             self.request.pending.set(None);
         }
@@ -566,6 +566,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         }
     }
     if clean && last {
+        survey.pair_preferences(&mut mesh, &mut spec.borrow_mut(), true);
         desk.polish(&mut mesh, (POLISHED_VIA_LENGTH / lattice.pitch) as u32 * search::STEP, checkpoints);
     } else if let Some((_, _, nets)) = best.filter(|_| !clean) {
         mesh.adopt(nets);

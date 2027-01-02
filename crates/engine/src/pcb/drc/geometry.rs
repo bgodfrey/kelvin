@@ -63,6 +63,10 @@ fn courtyard_shapes(footprint: &Footprint, layer: PcbLayerId) -> Vec<&EdaShape> 
 
 impl Courtyard {
     pub fn build(footprint: &Footprint, board_max_error: i32) -> Courtyard {
+        Self::build_for(footprint, board_max_error, false)
+    }
+
+    pub(crate) fn build_for(footprint: &Footprint, board_max_error: i32, newer: bool) -> Courtyard {
         let mut courtyard = Courtyard::default();
         let front = courtyard_shapes(footprint, F_CRTYD);
         let back = courtyard_shapes(footprint, B_CRTYD);
@@ -77,7 +81,9 @@ impl Courtyard {
         ] {
             if convert_outline_to_polygon(shapes, poly, max_error, board_max_error, chaining_epsilon) {
                 poly.inflate(-max_error, CornerStrategy::ChamferAcuteCorners, max_error, false);
-                poly.cache_triangulation(false, false);
+                if !newer || !poly.triangulate_11() {
+                    poly.cache_triangulation(false, false);
+                }
             } else {
                 *malformed = true;
             }
@@ -319,11 +325,21 @@ impl ExprBoard<'_> {
         }
         match item.view(board) {
             ItemRef::Track(track) => match self.track_mask_margin(item).filter(|_| is_solder_mask_layer(layer)) {
-                Some(margin) => track.effective_shape_with_mask_margin(margin),
+                Some(margin) => track.effective_shape_with_mask_margin(margin, board),
                 None => track.effective_shape(layer, board),
             },
             ItemRef::Via(via) => Shape::Circle(via.effective_shape(layer, flash_layer(self, item, layer), board)),
-            ItemRef::PcbShape(shape) => Shape::Compound(shape.effective_shape(self.design.max_error)),
+            ItemRef::PcbShape(shape) => {
+                let mut shapes = shape.base.make_effective_shapes(false, false, self.design.max_error);
+                if board.kicad11.is_some() {
+                    for part in &mut shapes {
+                        if let Shape::Arc(arc) = part {
+                            **arc = crate::geom::shape_arc::ShapeArc::from_points(arc.p0(), arc.arc_mid(), arc.p1(), arc.width(), true);
+                        }
+                    }
+                }
+                Shape::Compound(ShapeCompound::from_shapes(shapes))
+            }
             ItemRef::PcbText(text) => self.text_effective_shape(item, text),
             ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
             ItemRef::PcbTextBox(textbox) => {

@@ -102,7 +102,7 @@ impl Kind {
                 &["id", "type", "pad", "net", "x", "y", "drill", "shape"],
                 &["source", "ref", "plated", "side", "length", "slot", "from", "to", "layers", "copper_at", "part_id", "footprint", "filled", "capped", "backdrill", "post_machining"],
             ),
-            Kind::Zone => (&["id", "net", "layers", "priority"], &["name", "keepout", "teardrop", "x1", "y1", "x2", "y2", "points", "locked"]),
+            Kind::Zone => (&["id", "net", "layers", "priority"], &["name", "keepout", "teardrop", "area_mm2", "x1", "y1", "x2", "y2", "points", "locked"]),
             Kind::Shape => (&["ref", "id", "layer", "shape", "width", "x1", "y1", "x2", "y2", "cx", "cy", "d", "loose", "gap"], &["points", "points_more", "closed", "filled", "name", "ends", "locked"]),
             Kind::Pin => (&["pin", "name", "net", "type"], &["x", "y", "sheet", "id", "unit", "ref", "number"]),
             Kind::Label => (&["text", "scope", "sheet"], &["x", "y", "net", "id", "size", "angle"]),
@@ -899,6 +899,10 @@ fn zones(board: &Board, filter: &Filter, targets: Option<&track_targets::Targets
                 ("name", Cell::Text(zone.name.clone())),
                 ("keepout", Cell::Flag(zone.is_rule_area)),
                 ("teardrop", Cell::Flag(zone.is_teardrop_area())),
+                ("area_mm2", Cell::Number(zone.outline.iter().enumerate().map(|(index, chain)| {
+                    let area = crate::pcb::shape_geom::geom_chain(chain).area(true) / 1e12;
+                    if index == 0 { area } else { -area }
+                }).sum())),
                 ("x1", Cell::Number(mm(bbox.left().into()))),
                 ("y1", Cell::Number(mm(bbox.top().into()))),
                 ("x2", Cell::Number(mm(bbox.right().into()))),

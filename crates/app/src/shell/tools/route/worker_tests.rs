@@ -279,6 +279,35 @@ fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
         assert!(!l.1 && !d.1, "undo={undo}: nothing routes or waits after");
         assert_eq!(l.0, d.0, "undo={undo}: the same tracks");
     }
+
+    for lent_path in [true, false] {
+        let (mut s, from, to) = two_pads();
+        s.loads_wait = false;
+        if lent_path {
+            woken(&mut s);
+        }
+        click_at(&mut s, to, 1);
+        assert_eq!(s.engine.as_ref().unwrap().route_lent(), lent_path);
+        if !lent_path {
+            assert!(segments(&s) > 0 && !route(&mut s).unwrap().routing, "the click on the other pad ends the track");
+        }
+        s.run(Action::Undo);
+        settled(&mut s);
+        assert_eq!(segments(&s), 0, "lent={lent_path}: Undo right after the last click removes the track");
+        assert!(s.engine.as_ref().unwrap().can_redo(), "lent={lent_path}: the track was laid and undone");
+        assert!(route(&mut s).is_some_and(|r| !r.routing && r.waiting.is_empty()), "lent={lent_path}: the tool stays on, ready for the next track");
+
+        for at in [from, to] {
+            click_at(&mut s, at, 1);
+        }
+        s.run(Action::Undo);
+        for at in [from, to] {
+            click_at(&mut s, at, 1);
+        }
+        settled(&mut s);
+        assert!(segments(&s) > 0, "lent={lent_path}: the clicks after Undo lay the next track");
+        assert_eq!(s.engine.as_ref().unwrap().undo_depth(), 1, "lent={lent_path}: and only that one");
+    }
 }
 
 #[test]

@@ -231,6 +231,8 @@ pub struct Lines {
     pub width: String,
     pub gap: Option<String>,
     pub impedance: Option<String>,
+    pub head_delay: Option<String>,
+    pub clearance: String,
     pub model: String,
     pub pad_exits: &'static str,
     pub total: Option<String>,
@@ -304,7 +306,11 @@ pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
             size: format!("Ø{diameter} · {drill} drill"),
         }
     });
-    Some(Lines { via, layer: board.layer_name(meter.layer).to_string(), length: length(meter.length), width: size(meter.width), gap: meter.pair_gap.map(size), impedance, model, pad_exits, total, pair, ribbon })
+    let head_delay = hud.impedance.as_ref().and_then(|value| value.as_ref().ok()).and_then(|z| {
+        let ps = z.delay_ps_per_cm * meter.head_length as f64 / 10_000_000.0;
+        (ps.is_finite() && ps > 0.0).then(|| if ps < 1.0 { "<1 ps".to_owned() } else { format!("\u{2248} {} ps", ps.round()) })
+    });
+    Some(Lines { via, head_delay, clearance: size(meter.clearance), layer: board.layer_name(meter.layer).to_string(), length: length(meter.length), width: size(meter.width), gap: meter.pair_gap.map(size), impedance, model, pad_exits, total, pair, ribbon })
 }
 
 fn highlighted(s: &State) -> Vec<El> {
@@ -410,6 +416,9 @@ pub fn card(s: &State, hud: &Hud, blocked: Option<&str>, cursor: V2, items: &[Pr
             rows.push((ROW, between(layer, strong(lines.length))));
             rows.push((ROW, between(size, figure(ohms, c.ink))));
         }
+    }
+    if let Some(delay) = lines.head_delay {
+        rows.push((ROW, between(one_line("Preview delay".into(), ty::LABEL, c.ink_muted), figure(delay, c.ink))));
     }
     let finish = s.keymap.caps(crate::shell::keymap::Action::RouteAttemptFinish).join(" ");
     if !ghost.is_empty() && !finish.is_empty() {

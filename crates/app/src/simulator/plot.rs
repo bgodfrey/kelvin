@@ -459,7 +459,7 @@ mod tests {
 
     fn run_of(traces: Vec<Trace>) -> Run {
         let titles = Titles { x: "Time (s)".into(), y: ["Voltage (V)".into(), "Current (A)".into(), "Power (W)".into()] };
-        Run { kind: "TRAN".into(), command: String::new(), analysis: String::new(), x_axis: "time".into(), titles, signals: Vec::new(), traces, log: Vec::new(), netlist: Vec::new(), points: Vec::new(), values: Vec::new(), csv: None, problems: Vec::new(), measured: Vec::new() }
+        Run { kind: "TRAN".into(), command: String::new(), analysis: String::new(), x_axis: "time".into(), titles, signals: Vec::new(), traces, log: Vec::new(), notes: 0, stale: false, netlist: Vec::new(), points: Vec::new(), values: Vec::new(), csv: None, problems: Vec::new(), measured: Vec::new() }
     }
 
     #[test]

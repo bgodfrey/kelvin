@@ -293,7 +293,7 @@ mod tests {
     use crate::tests::{engine, error, go, value};
 
     #[test]
-    fn measure_through_the_facade_returns_the_gap_in_millimetres() {
+    fn measure_reports_gaps_and_routes_through_overlapping_copper_in_millimetres() {
         let mut engine = engine("measure");
         let gap = value(go(&mut engine, "const r = kelvin.footprint('R1'); const g = kelvin.measure([toMm(r.x), toMm(r.y)], 'outline'); return [g.gap_mm, g.layer, g.a.text, g.b.text]", Mode::Apply));
         assert_eq!(gap[0], json!(10.08), "{gap}");
@@ -306,6 +306,21 @@ mod tests {
         assert!(nanometres.contains("nanometres"), "{nanometres}");
         let refused = error(go(&mut engine, "return kelvin.measure('no such net', 'R1')", Mode::Apply));
         assert!(refused.contains("kelvin.measure"), "{refused}");
+
+        let file = crate::testing::scratch("measure-overlap").join("t.kicad_pcb");
+        std::fs::write(&file, r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0") (general (thickness 1.6))
+(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (25 "Edge.Cuts" user))
+(net 0 "") (net 1 "LINK")
+(footprint "Pad" (layer "F.Cu") (at 10 10) (property "Reference" "U1" (at 0 2) (layer "F.SilkS")) (pad "1" smd circle (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "LINK")))
+(footprint "Pad" (layer "B.Cu") (at 30 10) (property "Reference" "U2" (at 0 2) (layer "F.SilkS")) (pad "1" smd circle (at 0 0) (size 0.5 0.5) (layers "B.Cu") (net "LINK")))
+(segment (start 10 10) (end 15 10) (width 0.15) (layer "F.Cu") (net "LINK"))
+(segment (start 15.04 10) (end 19.75 10) (width 0.15) (layer "F.Cu") (net "LINK"))
+(via (at 20 10) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "LINK"))
+(segment (start 20 10) (end 30 10) (width 0.15) (layer "B.Cu") (net "LINK"))
+)"#).unwrap();
+        let mut board = kelvin_engine::core::Engine::open(&file).unwrap();
+        let path = value(go(&mut board, "return kelvin.measure('U1.1', 'U2.1').route", Mode::Apply));
+        assert_eq!(path, json!({"length_mm":20, "vias":1, "layers":["F.Cu","B.Cu"]}));
     }
 
 }

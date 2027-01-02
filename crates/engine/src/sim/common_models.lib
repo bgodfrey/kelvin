@@ -1,0 +1,132 @@
+* Kelvin common models. Copyright the Kelvin authors, GPL-3.0-or-later.
+* Each one is a behavioural model of the published datasheet figures, for use when a part has no model of its own.
+
+.subckt kelvin_opamp inp inn vcc vee out params: AOL=1e5 GBW=1e6 SR=5e5 HI=1.5 LO=0.02 ISC=0.03 IQ=5e-4 IB=0
+Rin inp inn 10Meg
+Rcp inp vee 10G
+Rcn inn vee 10G
+Ibp vcc inp {IB}
+Ibn vcc inn {IB}
+Bk k 0 V=min(max(V(vcc,vee)/{HI+LO+0.1},0),1)
+Bhi hi 0 V=V(vcc)-{HI}*V(k)
+Blo lo 0 V=V(vee)+{LO}*V(k)
+Bgm 0 int I={SR*1e-9}*tanh(V(inp,inn)*{6.2831853*GBW/SR})
+Cint int 0 1n
+Rint int 0 {AOL/(6.2831853e-9*GBW)}
+Bcl int 0 I={SR*1e-6}*(max(V(int)-V(hi),0)+min(V(int)-V(lo),0))
+Bo o 0 V=V(int)-1k*(max(I(Vs)-{ISC},0)+min(I(Vs)+{ISC},0))
+Ro o os 50
+Vs os out 0
+Bcc vcc 0 I=max(I(Vs),0)
+Bee 0 vee I=max(-I(Vs),0)
+Bq vcc vee I={IQ}*min(max(V(vcc,vee),0),1)
+.ends
+
+.subckt kelvin_opamp_dual inp1 inn1 out1 inp2 inn2 out2 vcc vee params: AOL=1e5 GBW=1e6 SR=5e5 HI=1.5 LO=0.02 ISC=0.03 IQ=5e-4 IB=0
+X1 inp1 inn1 vcc vee out1 kelvin_opamp AOL={AOL} GBW={GBW} SR={SR} HI={HI} LO={LO} ISC={ISC} IQ={IQ} IB={IB}
+X2 inp2 inn2 vcc vee out2 kelvin_opamp AOL={AOL} GBW={GBW} SR={SR} HI={HI} LO={LO} ISC={ISC} IQ={IQ} IB={IB}
+.ends
+
+.subckt kelvin_opamp_quad inp1 inn1 out1 inp2 inn2 out2 inp3 inn3 out3 inp4 inn4 out4 vcc vee params: AOL=1e5 GBW=1e6 SR=5e5 HI=1.5 LO=0.02 ISC=0.03 IQ=5e-4 IB=0
+X1 inp1 inn1 out1 inp2 inn2 out2 vcc vee kelvin_opamp_dual AOL={AOL} GBW={GBW} SR={SR} HI={HI} LO={LO} ISC={ISC} IQ={IQ} IB={IB}
+X2 inp3 inn3 out3 inp4 inn4 out4 vcc vee kelvin_opamp_dual AOL={AOL} GBW={GBW} SR={SR} HI={HI} LO={LO} ISC={ISC} IQ={IQ} IB={IB}
+.ends
+
+.subckt kelvin_comparator inp inn vcc vee out params: IOL=0.016 IQ=2e-4
+Rin inp inn 10Meg
+Rcp inp vee 10G
+Rcn inn vee 10G
+Bs s 0 V=0.5*(1-tanh(V(inp,inn)*2000))*min(max(V(vcc,vee)/2,0),1)
+Rs s t 1k
+Ct t 0 1.3n
+Bout out vee I=V(t)*max(min(V(out,vee)/25,{IOL*0.975}+V(out,vee)*1m),0)
+Rout out vee 10G
+Bq vcc vee I={IQ}*min(max(V(vcc,vee),0),1)
+.ends
+
+.subckt kelvin_comparator_dual inp1 inn1 out1 inp2 inn2 out2 vcc vee params: IOL=0.016 IQ=2e-4
+X1 inp1 inn1 vcc vee out1 kelvin_comparator IOL={IOL} IQ={IQ}
+X2 inp2 inn2 vcc vee out2 kelvin_comparator IOL={IOL} IQ={IQ}
+.ends
+
+.subckt kelvin_comparator_quad inp1 inn1 out1 inp2 inn2 out2 inp3 inn3 out3 inp4 inn4 out4 vcc vee params: IOL=0.016 IQ=2e-4
+X1 inp1 inn1 out1 inp2 inn2 out2 vcc vee kelvin_comparator_dual IOL={IOL} IQ={IQ}
+X2 inp3 inn3 out3 inp4 inn4 out4 vcc vee kelvin_comparator_dual IOL={IOL} IQ={IQ}
+.ends
+
+.subckt kelvin_regulator in com out params: VOUT=5 DROP=2 ILIM=1.5 IQ=5e-3
+Bo o 0 V=V(com)+min({VOUT},max(V(in,com)-{DROP},0))-100*max(I(Vs)-{ILIM},0)-10k*min(I(Vs),0)
+Ro o os 0.02
+Vs os out 0
+Bin in 0 I=max(I(Vs),0)
+Bq in com I={IQ}*min(max(V(in,com),0),1)
+.ends
+
+.subckt kelvin_regulator_neg in com out params: VOUT=5 DROP=2 ILIM=1.5 IQ=5e-3
+Bo o 0 V=V(com)-min({VOUT},max(V(com,in)-{DROP},0))-100*min(I(Vs)+{ILIM},0)-10k*max(I(Vs),0)
+Ro o os 0.02
+Vs os out 0
+Bin 0 in I=max(-I(Vs),0)
+Bq com in I={IQ}*min(max(V(com,in),0),1)
+.ends
+
+.subckt kelvin_regulator_adj in adj out params: VREF=1.25 DROP=2 ILIM=1.5 IADJ=5e-5
+Bo o 0 V=min(V(adj)+{VREF},V(in)-{DROP})-100*max(I(Vs)-{ILIM},0)-10k*min(I(Vs),0)
+Ro o os 0.02
+Vs os out 0
+Bin in 0 I=max(I(Vs),0)
+Badj in adj I={IADJ}*min(max(V(in,adj),0),1)
+Rout out adj 1Meg
+.ends
+
+.subckt kelvin_regulator_adj_neg in adj out params: VREF=1.25 DROP=2 ILIM=1.5 IADJ=6.5e-5
+Bo o 0 V=max(V(adj)-{VREF},V(in)+{DROP})-100*min(I(Vs)+{ILIM},0)-10k*max(I(Vs),0)
+Ro o os 0.02
+Vs os out 0
+Bin 0 in I=max(-I(Vs),0)
+Badj adj in I={IADJ}*min(max(V(adj,in),0),1)
+Rout out adj 1Meg
+.ends
+
+.subckt kelvin_shunt_reference ref a k params: VREF=2.495
+Bk k a I=max(min(4.5*(V(ref,a)-{VREF}),0.1+10m*(V(ref,a)-{VREF})),0)*min(max((V(k,a)-1.7)*5,0),1)
+Bref ref a I=2u*min(max(V(ref,a),0),1)
+Rk k a 10Meg
+.ends
+
+.subckt kelvin_timer_555 com trig out rst cont thres disch vcc params: HI=1.3 LO=0.1 IQ=3e-3 RDIV=5k RD=15
+R1 vcc cont {RDIV}
+R2 cont m {RDIV}
+R3 m com {RDIV}
+Rrst vcc rst 10Meg
+Rtrig trig com 1G
+Rthres thres com 1G
+Bn n 0 V=((time <= 0) || (V(rst,com) < 0.7)) ? 0 : ((V(trig) < V(m)+0.02*V(vcc,com)*V(q)) ? 1 : ((V(thres) > V(cont)-0.02*V(vcc,com)*(1-V(q))) ? 0 : ((V(q) > 0.5) ? 1 : 0)))
+Rq n q 1k
+Cq q 0 100p
+Bo o 0 V=V(com)+min(max(V(vcc,com),0),{LO})+V(q)*max(V(vcc,com)-{HI+LO},0)-1k*(max(I(Vs)-0.2,0)+min(I(Vs)+0.2,0))
+Ro o os 10
+Vs os out 0
+Bcc vcc 0 I=max(I(Vs),0)
+Bee 0 com I=max(-I(Vs),0)
+Bd disch com I=V(disch,com)*((1-V(q))/{RD}+1n)
+Bq vcc com I={IQ}*min(max(V(vcc,com),0),1)
+.ends
+
+.subckt kelvin_triode a g k params: MU=100 EX=1.4 KG1=1060 KP=600 KVB=300 CGK=2.3p CGA=2.4p CAK=0.9p
+Bx x 0 V=max(V(a,k),0)/{KP}*ln(1+exp(min({KP}*(1/{MU}+V(g,k)/sqrt({KVB}+V(a,k)*V(a,k))),80)))
+Ba a k I=2*pow(max(V(x),1e-12),{EX})/{KG1}
+Rak a k 1G
+Cgk g k {CGK}
+Cga g a {CGA}
+Cak a k {CAK}
+Rg g gi 2k
+Dg gi k kelvin_grid
+Rgk g k 1G
+.model kelvin_grid D(IS=1n RS=1 CJO=10p TT=1n)
+.ends
+
+.subckt kelvin_triode_dual a1 g1 k1 a2 g2 k2 params: MU=100 EX=1.4 KG1=1060 KP=600 KVB=300 CGK=2.3p CGA=2.4p CAK=0.9p
+X1 a1 g1 k1 kelvin_triode MU={MU} EX={EX} KG1={KG1} KP={KP} KVB={KVB} CGK={CGK} CGA={CGA} CAK={CAK}
+X2 a2 g2 k2 kelvin_triode MU={MU} EX={EX} KG1={KG1} KP={KP} KVB={KVB} CGK={CGK} CGA={CGA} CAK={CAK}
+.ends

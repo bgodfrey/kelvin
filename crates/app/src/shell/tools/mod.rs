@@ -20,7 +20,7 @@ pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::{scene as courtyard_scene, take_courtyards};
-mod draw; mod drill_origin; mod zoom_area; mod point_edit; mod autostart;
+mod draw; mod drill_origin; mod zoom_area; pub(in crate::shell) mod point_edit; mod autostart;
 pub(super) mod group_frame;
 mod angle_item;
 mod board_prune;
@@ -767,7 +767,7 @@ pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i3
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
 }
 
-pub use sheet_draw::start as start_sheet_draw;
+pub use sheet_draw::{start_component, start as start_sheet_draw};
 
 pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
     use kelvin_engine::sch::screen::SchItem;
@@ -1169,7 +1169,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let camera = shown.then_some((index, c.center, c.points_per_nm, c.rotation_deg));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
-    edited | routed | expired | moved | flash_ended | hint::watch(s)
+    edited | routed | expired | moved | flash_ended | hint::watch(s) | hover::preview_net(s)
 }
 
 pub use grid_view::view as grid;

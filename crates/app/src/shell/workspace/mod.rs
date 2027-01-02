@@ -51,6 +51,7 @@ pub struct TabInfo {
     pub index: usize,
     pub title: String,
     pub unsaved: bool,
+    pub changed_on_disk: bool,
     pub active: bool,
     pub memory: Memory,
     pub agent: Option<String>,
@@ -173,7 +174,7 @@ pub fn tabs(s: &State) -> Vec<TabInfo> {
     if w.tabs.len() < 2 {
         let title = if s.doc.project.is_empty() && matches!(s.opening, Opening::Empty) { "Kelvin".to_owned() } else { title_of(s) };
         let memory = w.tabs.first().map_or(Memory::Unknown, |tab| tab.memory);
-        return vec![TabInfo { index: 0, title, unsaved: s.doc.dirty || s.symbol_editor.edited || s.unsaved_jobset().is_some(), active: true, memory, agent: s.agents.waits_for_review().map(str::to_owned) }];
+        return vec![TabInfo { index: 0, title, changed_on_disk: shared::changed(s), unsaved: s.doc.dirty || s.symbol_editor.edited || s.unsaved_jobset().is_some(), active: true, memory, agent: s.agents.waits_for_review().map(str::to_owned) }];
     }
     w.tabs
         .iter()
@@ -181,7 +182,7 @@ pub fn tabs(s: &State) -> Vec<TabInfo> {
         .map(|(index, tab)| {
             let state = tab.parked.as_deref().unwrap_or(s);
             let agent = state.agents.waits_for_review().map(str::to_owned);
-            TabInfo { index, title: title_of(state), unsaved: state.doc.dirty || state.symbol_editor.edited || state.unsaved_jobset().is_some(), active: index == w.active, memory: tab.memory, agent }
+            TabInfo { index, changed_on_disk: !tab.changed.is_empty(), title: title_of(state), unsaved: state.doc.dirty || state.symbol_editor.edited || state.unsaved_jobset().is_some(), active: index == w.active, memory: tab.memory, agent }
         })
         .collect()
 }
@@ -560,11 +561,22 @@ pub(crate) fn away_or_saving(s: &State) -> bool {
     s.away.is_some() || s.saving.is_some()
 }
 
+const DISK_POLL_SECONDS: f64 = 2.0;
+
+pub(super) fn tick(s: &mut State, now: f64, tx: &mut rune::Tx) -> bool {
+    let changed = poll(s, now);
+    if !rune::is_headless() && s.engine.is_some() && matches!(s.opening, Opening::Ready) && !s.confirm.is_open() && !shared::changed(s) {
+        let next = s.workspace.last_disk_poll + DISK_POLL_SECONDS;
+        tx.wake_at(if next > now { next } else { now + DISK_POLL_SECONDS });
+    }
+    changed
+}
+
 fn poll_disk(s: &mut State, now: f64) -> bool {
     if crate::embed::on() || rune::is_headless() || !matches!(s.opening, Opening::Ready) || s.confirm.is_open() || away_or_saving(s) {
         return false;
     }
-    if now - s.workspace.last_disk_poll < 2.0 {
+    if now - s.workspace.last_disk_poll < DISK_POLL_SECONDS {
         return false;
     }
     s.workspace.last_disk_poll = now;

@@ -31,6 +31,9 @@ impl State {
     }
 
     pub fn scan_outside_agents(&mut self) {
+        if kelvin_engine::flatpak::running() {
+            return;
+        }
         if !self.ui.ai || crate::dialogs::session_only() {
             return;
         }

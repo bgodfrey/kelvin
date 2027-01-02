@@ -339,7 +339,7 @@ fn picture_size([x0, y0, x1, y1]: Bounds) -> (Camera, (u32, u32)) {
 
 fn take(mut shot: Shot, socket: &Path, comment: &mut pb::Comment) -> Result<(), String> {
     let (camera, size) = picture_size(if shot.flipped { mirrored(shot.region) } else { shot.region });
-    let png = Headless::new()?.png(&mut shot.scene, &camera, size);
+    let png = Headless::new()?.png(&mut shot.scene, &camera, size)?;
     let path = new_picture(socket).map_err(|error| error.to_string())?;
     std::fs::write(&path, png).map_err(|error| error.to_string())?;
     comment.screenshot = path.display().to_string();

@@ -183,7 +183,7 @@ pub(crate) fn load_sheets(files: &[(PathBuf, Kiid)], project_name: &str, prefetc
             Some(existing) => existing,
             None => {
                 let legacy = is_legacy_file(&file);
-                let reader = if legacy { Reader::Legacy { root_uuid: None } } else { Reader::SExpr { root: true } };
+                let reader = if legacy { Reader::Legacy { root_uuid: None } } else { Reader::Root };
                 let mut screen = read_screen(&file, reader, draft.get(&file))?;
                 schematic.errors.extend(screen.load_error.as_ref().map(|failure| failure.error.clone()));
                 move_to_schematic(&mut schematic, &mut screen);
@@ -194,7 +194,7 @@ pub(crate) fn load_sheets(files: &[(PathBuf, Kiid)], project_name: &str, prefetc
                     prefetch_descendants(&schematic, index, legacy_root)
                 } else {
                     draft.iter().filter(|(path, _)| path.extension().is_some_and(|e| e == "kicad_sch") && **path != schematic.screens[index].file)
-                        .map(|(path, bytes)| (path.clone(), read_screen(path, Reader::SExpr { root: false }, Some(bytes)))).collect()
+                        .map(|(path, bytes)| (path.clone(), read_screen(path, Reader::Child { kicad11: schematic.screens[index].screen.kicad11.is_some() }, Some(bytes)))).collect()
                 };
                 load_children_with(&mut schematic, index, &mut vec![index], legacy_root, &mut prefetched);
                 index
@@ -277,7 +277,7 @@ fn load_children_with(schematic: &mut Schematic, parent: usize, ancestors: &mut 
         }
         let reader = match legacy_root {
             Some(root_uuid) => Reader::Legacy { root_uuid: Some(root_uuid) },
-            None => Reader::SExpr { root: false },
+            None => Reader::Child { kicad11: schematic.screens[ancestors[0]].screen.kicad11.is_some() },
         };
         let read = prefetched.remove(&file).unwrap_or_else(|| read_screen(&file, reader, None));
         let screen = match read {
@@ -310,11 +310,12 @@ fn prefetch_descendants(schematic: &Schematic, parent: usize, legacy_root: Optio
         return prefetched;
     }
     let mut seen: HashSet<PathBuf> = schematic.screens.iter().map(|loaded| loaded.file.clone()).collect();
+    let kicad11 = schematic.screens[parent].screen.kicad11.is_some();
     let mut level = sheet_files(&schematic.screens[parent].screen, &schematic.screens[parent].file, None);
     while !level.is_empty() {
         level.retain(|file| seen.insert(file.clone()));
         let read: Vec<(PathBuf, Result<Screen, LoadError>)> =
-            level.into_par_iter().map(|file| (file.clone(), read_screen(&file, Reader::SExpr { root: false }, None))).collect();
+            level.into_par_iter().map(|file| (file.clone(), read_screen(&file, Reader::Child { kicad11 }, None))).collect();
         level = read.iter().filter_map(|(file, screen)| screen.as_ref().ok().map(|screen| sheet_files(screen, file, None))).flatten().collect();
         prefetched.extend(read);
     }
@@ -331,7 +332,8 @@ fn is_legacy_file(file: &Path) -> bool {
 }
 
 enum Reader {
-    SExpr { root: bool },
+    Root,
+    Child { kicad11: bool },
     Legacy { root_uuid: Option<Kiid> },
 }
 
@@ -347,15 +349,15 @@ fn read_screen(file: &Path, reader: Reader, draft: Option<&Vec<u8>>) -> Result<S
         None => std::fs::read_to_string(file).map_err(io),
     };
     match reader {
-        Reader::SExpr { root: true } => {
+        Reader::Root => {
             let (screen, error) = parse_root_sheet(&text()?).map_err(parse)?;
             Ok(match error {
                 Some(error) => partial(screen, error),
                 None => screen,
             })
         }
-        Reader::SExpr { root: false } => {
-            let (screen, error) = parse_sub_sheet(&text()?);
+        Reader::Child { kicad11 } => {
+            let (screen, error) = parse_sub_sheet(&text()?, kicad11);
             Ok(match error {
                 Some(error) => partial(screen, error),
                 None => screen,

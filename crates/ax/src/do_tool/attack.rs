@@ -10,6 +10,13 @@ fn one_rule(spots: Vec<Value>, capped: bool) -> Value {
 
 #[test]
 fn delta_matches_new_errors_over_swaps_moves_and_renames() {
+    for (rule, expected) in [("pin_not_driven", "intended driver"), ("power_pin_not_driven", "verified supply")] {
+        let verified = json!({"erc":{"worse":[{"rule":rule,"severity":"error","count":1,"spots":[{"n":1,"items":"U1.2"}]}]}});
+        let hints = next_hints(&json!({}), verified.as_object().unwrap(), false, false, &None);
+        let why = &hints.iter().find(|hint| hint.tool == "find").unwrap().why;
+        assert!(why.contains(expected), "{rule}: {why}");
+        assert_eq!(why.to_lowercase().contains("flag"), rule == "power_pin_not_driven");
+    }
     let report = |items: &[(&str, &str)]| {
         let violations: Vec<Value> = items.iter().map(|(items, detail)| json!({ "items": items, "detail": detail })).collect();
         json!({ "errors": items.len(), "warnings": 0, "rules": [{ "rule": "clearance", "severity": "error", "count": items.len(), "violations": violations }] })

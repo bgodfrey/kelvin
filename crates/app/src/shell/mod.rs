@@ -376,7 +376,7 @@ pub struct Ui {
     Window pub grids: [Vec<i64>; 5],
     Window pub grid: [usize; 5],
     Tab pub inspect: Box<inspector::Draft>,
-    Tab pub inspect_held: Box<inspector::Held>,
+    Tab pub inspect_held: Box<inspector::Held>, Tab pub inspect_place: Box<inspector::TypedPlace>,
     Window pub common: Box<CommonSettings>,
     Window pub toolbars: Box<toolbar_config::Toolbars>,
     Window pub eeschema: Box<EeschemaSettings>,
@@ -512,7 +512,7 @@ pub struct State {
     Tab pub image_converter_settings: crate::image_converter::Settings,
     Tab pub image_converter_history: Vec<String>,
     Tab pub pcm: Option<Box<crate::pcm_dialog::Pcm>>,
-    Tab pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
+    Tab pub components: Option<Box<crate::components::Browser>>, Tab pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     Tab pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
     Tab pub connect_agents: Option<Box<crate::connect_agents::ConnectAgents>>,
     Window pub first_run: Option<Box<crate::first_run::FirstRun>>, Window pub tour: Option<Box<tour::Tour>>, Window pub tour_entry: Option<tour::Entry>, Window pub(crate) tutorial: tutorial::Tutorial,
@@ -713,7 +713,7 @@ impl State {
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview"), grids("fpedit"), grids("symbol_editor")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0), BOARD_GRID, SCHEMATIC_GRID],
                 inspect: Box::default(),
-                inspect_held: Box::default(),
+                inspect_held: Box::default(), inspect_place: Box::default(),
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
@@ -840,7 +840,7 @@ impl State {
             image_converter_settings: crate::image_converter::Settings::default(),
             image_converter_history: Vec::new(),
             pcm: None,
-            remote_symbols: None,
+            components: None, remote_symbols: None,
             remote_panel: None,
             connect_agents: None,
             first_run: None, tour: None, tour_entry: None, tutorial: Default::default(),
@@ -1376,9 +1376,9 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.simulator_guide_refresh() | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx) | tutorial::poll(s);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::tick(s, now, tx) | tour::poll(s, now, tx) | tutorial::poll(s);
     crate::update_notice::check_again(&mut s.updates, now, tx);
-    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
+    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | net_inspector::poll(s) | crate::components::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.multi_board_poll() | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | bots::replay(s, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_refresh() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | plan::panel::poll(s, now, tx) | crate::embed::poll(s, now, tx) | s.take_console_output();
@@ -1395,7 +1395,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred());
+    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred()); let inspected = s.follow_typed_place() | inspected;
     chooser::reveal(s, tx);
     s.reveal_footprint(tx); s.fields_table_reveal(tx);
     s.reveal_symbol(tx);
@@ -1413,7 +1413,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     frame::sync_window(s, tx, now); whats_new::finish(s, tx);
-    finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected || sliding || panned
+    palette::form_rebase::poll(s, tx) || finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || toasts_expired || inspected || sliding || panned
 }
 
 fn chrome_stop(region: El, rank: i32) -> El {

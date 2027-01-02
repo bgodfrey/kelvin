@@ -676,11 +676,13 @@ static GERBVIEW_DISPLAY: [Row; 16] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+const UPDATES_NOTE: &str = "Kelvin checks for updates to the app itself. With automatic install on, it downloads a new version in the background and installs it when you restart.";
+
 static PACKAGES: [Row; 17] = [
     Row::Group("Updates"),
     Row::KelvinUpdates,
     Row::KelvinInstall,
-    Row::Note("Kelvin checks for updates to the app itself. With automatic install on, it downloads a new version in the background and installs it when you restart."),
+    Row::Note(UPDATES_NOTE),
     Row::Group("Usage data"),
     Row::KelvinUsage,
     Row::Note("Daily totals, how long you have used Kelvin and how well agents do. With this off, Kelvin still sends one anonymous count a day that says a copy is in use."),
@@ -872,6 +874,14 @@ pub static PAGES: [Page; 52] = [
     Page { group: "Program", title: "First run", file: File::Common, rows: &FIRST_RUN },
     Page { group: "Common", title: crate::connect_agents::TITLE, file: File::Common, rows: &[] },
 ];
+
+pub(crate) fn hidden(row: &Row) -> bool {
+    matches!(row, Row::KelvinUpdates | Row::KelvinInstall) && kelvin_engine::flatpak::running()
+}
+
+pub(crate) fn note(text: &'static str) -> &'static str {
+    if text == UPDATES_NOTE && kelvin_engine::flatpak::running() { "Flatpak updates Kelvin. Run flatpak update, or use your software center." } else { text }
+}
 
 pub fn page_index(title: &str) -> usize {
     PAGES.iter().position(|page| page.title == title).unwrap_or_else(|| panic!("no page {title}"))

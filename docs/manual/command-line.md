@@ -151,6 +151,55 @@ It exits with `0` when Kelvin is up to date or the update is ready or installing
 
 `kelvin check parts PROJECT` prints every part and net as the datasheet check reads them, and `kelvin check findings PROJECT` prints what it reported. `kelvin check allow PROJECT` permits datasheet downloads and web search for that project, `kelvin check dismiss PROJECT ID REASON` dismisses a finding, and `kelvin check clear PROJECT` deletes the stored datasheets. See [Checks](checks.md#check-the-design-against-its-datasheets).
 
+### Keep a library of approved parts
+
+A component links a symbol and footprint to a value, manufacturer part numbers and supplier codes. The library lives in a folder of text files. To create a library named Devices and list it for use in any project, run these commands.
+
+```sh
+kelvin parts library new ./devices --name Devices --category R:Resistors:Cost
+kelvin parts library add ./devices
+```
+
+Save the following example as `r10k.json`. The symbol and footprint names refer to the KiCad libraries. Substitute your own supplier code and cost.
+
+```json
+{
+  "id": "RES-10K",
+  "category": "R",
+  "value": "10k",
+  "description": "10k 1% 0603",
+  "symbol": "Device:R",
+  "footprint": "Resistor_SMD:R_0603_1608Metric",
+  "fields": {"Cost": "0.08"},
+  "references": [{
+    "manufacturer": "Yageo",
+    "mpn": "RC0603FR-0710KL",
+    "suppliers": [{"supplier": "Example", "sku": "A-10K"}]
+  }]
+}
+```
+
+```sh
+kelvin parts library draft Devices --spec r10k.json
+kelvin parts library show Devices RES-10K
+kelvin parts library check Devices
+kelvin parts library approve Devices RES-10K
+```
+
+The `component.place` command accepts an approved component. Set `mpn` to choose an approved alternative. Otherwise Kelvin uses the first reference. The schematic stores the choice in ordinary symbol fields. You can also keep local libraries under `symbols/NAME.kicad_sym` and `footprints/NAME.pretty`. When you place a part that uses them, review the proposed project library table changes. Paths outside the project may be absolute.
+
+To change an approved component, run `kelvin parts library reopen Devices RES-10K`, then `kelvin parts library edit Devices RES-10K --spec fields.json` with a JSON object such as `{"Cost":"0.07"}`. Approve the change after review. Existing projects keep their old fields until you update them.
+
+```sh
+kelvin parts library compare board.kicad_pro --json
+kelvin parts library bom board.kicad_pro --csv order.csv
+kelvin parts library export-kicad Devices ./kicad-export
+```
+
+Compare exits with code 5 when it finds differences or unlinked symbols. Review the differences, then use `component.update` with the selected symbol IDs, fields and the reported library revision. If the library changes again, compare it again before updating.
+
+Choose a new file for the BOM. Different manufacturer part numbers receive separate rows. The KiCad export writes a database library and a SQLite file. Open the database library in KiCad with the SQLite3 ODBC driver installed.
+
 ## Plugins
 
 ```text
@@ -178,7 +227,7 @@ kelvin plugin run via-stitch --board board.kicad_pcb --param net=GND --param spa
 
 `kelvin mcp` accepts `--level read|design|project|all` and `--full-tools`. The stricter of `--level` and the `KELVIN_LEVEL` environment variable wins, and a `.kelvin/agent-level` file in the project can only lower the level. See [An outside agent over MCP](ai.md#an-outside-agent-over-mcp) for setup steps.
 
-`kelvin do PROJECT CODE [--save [--keep-draft]] [--json] [--level LEVEL] [--discard-draft]` runs `CODE` as the body of a JavaScript function with `kelvin.*` available, matching the `do` tool of `kelvin mcp`. Pass `-` as `CODE` to read the script from standard input. Without `--save`, the script runs as a preview and writes nothing. Scripts run for at most 120 seconds. Exit codes are `0` (done), `1` (failed), `2` (bad command line), and `3` (`--save` did not save). Kelvin refuses a save held back by checks, and `kelvin do` cannot accept findings; use `kelvin mcp` for that. When an earlier session left unsaved work in the project, `kelvin do --save` refuses to write over it. Run it again with `--discard-draft` to drop that work and start from the files on disk, as `open` with `discard: true` does in `kelvin mcp`; the flag needs level `design` or higher and does nothing when there is no draft. To read the draft first, open the project with `kelvin mcp`.
+`kelvin do PROJECT CODE [--save [--keep-draft]] [--json] [--level LEVEL] [--discard-draft] [--keep-stopped]` runs `CODE` as the body of a JavaScript function with `kelvin.*` available, matching the `do` tool of `kelvin mcp`. Pass `-` as `CODE` to read the script from standard input. Without `--save`, the script runs as a preview and writes nothing. Scripts run for at most 120 seconds. Exit codes are `0` (done), `1` (failed), `2` (bad command line), and `3` (`--save` did not save). Kelvin refuses a save held back by checks, and `kelvin do` cannot accept findings; use `kelvin mcp` for that. When a route stops before it has finished, `--save` writes nothing unless `--keep-stopped` is also given, which saves what the route laid, with the other connections left open; new errors still hold the save. When an earlier session left unsaved work in the project, `kelvin do --save` refuses to write over it. Run it again with `--discard-draft` to drop that work and start from the files on disk, as `open` with `discard: true` does in `kelvin mcp`; the flag needs level `design` or higher and does nothing when there is no draft. To read the draft first, open the project with `kelvin mcp`.
 
 Use `--save --keep-draft` to keep unfinished board or schematic edits if checks block the save. Kelvin still exits with code `3`. Check `draft_kept` in the JSON reply before you quit. When it is true, open the project with `kelvin mcp` and run `do {recover: "load"}` to inspect the edits. Drafts exclude project settings and rule changes. You cannot combine `--keep-draft` with `--discard-draft`.
 
@@ -199,6 +248,17 @@ Use `--save --keep-draft` to keep unfinished board or schematic edits if checks 
 `kelvin api serve FILE [--socket PATH]` serves KiCad's IPC API for one project so KiCad-compatible plugins and Python action plugins can connect. Once listening, it prints `KICAD_API_SOCKET=`, `KICAD_API_TOKEN=`, and `KELVIN_API_READY=1`. Save your changes before stopping it.
 
 For long jobs and full tool arguments, see the [MCP reference](https://github.com/hridaya423/kelvin/blob/main/docs/ax/mcp.md) and [long jobs](https://github.com/hridaya423/kelvin/blob/main/docs/ax/long-jobs.md).
+
+### Save a finished crew project
+
+Run `kelvin crew list` to find the crew ID. For a design that Chief started in a private folder, you can save another copy even if the proposal controls are unavailable.
+
+```sh
+kelvin crew deliver CREW --to ./projects
+kelvin crew deliver CREW --to ./projects --name "Sensor Rev B"
+```
+
+Replace `CREW` with the ID. Each command creates a fresh folder, leaving earlier copies intact. Further proposals use the latest copy. The second command also renames the crew’s working project. Use the project name alone, without the extension. The command checks that the crew has finished and that its changes are allowed. A separate assembly cannot be renamed this way.
 
 ## Exit codes
 

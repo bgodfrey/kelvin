@@ -127,7 +127,7 @@ pub fn sim_command_form(engine: &Engine, args: &Args) -> Result<Value, CommandEr
 pub fn command_form(loaded: &LoadedSchematic, command: &str) -> Result<Value, CommandError> {
     let (mut nets, mut sources, mut noise_sources, mut directives) = (Vec::new(), [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()], Vec::new(), String::new());
     with_loaded(loaded, |netlist| {
-        let mut exporter = SpiceExporter::new(netlist, false);
+        let mut exporter = SpiceExporter::for_run(netlist);
         exporter.circuit_netlist(".op", 0);
         nets = exporter.nets().iter().cloned().collect();
         for (item, model) in exporter.items() {
@@ -228,7 +228,7 @@ pub fn sim_command_build(engine: &Engine, args: &Args) -> Result<Value, CommandE
     let loaded = loaded_schematic(engine)?;
     let item_name = |reference: &str| {
         with_loaded(&loaded, |netlist| {
-            let mut exporter = SpiceExporter::new(netlist, false);
+            let mut exporter = SpiceExporter::for_run(netlist);
             exporter.circuit_netlist(".op", 0);
             Ok(exporter.items().iter().find(|(item, _)| item.ref_name == reference).map_or_else(|| reference.to_owned(), |(item, model)| SpiceGenerator::new(model).item_name(item)))
         })

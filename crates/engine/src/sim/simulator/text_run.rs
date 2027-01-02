@@ -92,5 +92,5 @@ pub fn simulate(ngspice: &Ngspice, netlist: &str, command: &str, extras: &RunExt
         .collect();
     let axis = results.get_x_axis(sim_type);
     let signals = results.all_vectors().into_iter().filter(|vector| *vector != axis && !vector.starts_with("meas_result_")).map(|vector| vector_to_signal(&vector).1).filter(|signal| !signal.is_empty()).collect();
-    Ok(Simulation { command, sim_type, options: 0, netlist: text, signals, results, integrated_noise, measurements, tuner_messages: Vec::new() })
+    Ok(Simulation { command, sim_type, options: 0, netlist: text, signals, results, integrated_noise, measurements, tuner_messages: Vec::new(), supplied: Vec::new(), warnings: Vec::new(), failure: None })
 }

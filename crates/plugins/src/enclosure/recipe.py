@@ -625,7 +625,9 @@ def made_shell():
             continue
         if join == "screws" and size:
             sunk = base_z + max(0.0, min(size + 0.2, bottom + shell["standoff"] - 1.5))
-            stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, min(sunk + 1.2, lower)))
+            shoulder = min(sunk + 1.2, lower)
+            if shoulder > floor:
+                stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, shoulder))
             bores += [tube(x, y, size + 0.4, base_z - 1, lower + 1), tube(x, y, head, base_z - 1, sunk)]
             presses.append(tube(x, y, wide, upper + 0.05, rim + crown + 0.1))
             depth = min(top - 1.0, upper + 0.05 + size * 4)

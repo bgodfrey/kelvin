@@ -82,11 +82,7 @@ pub struct FootprintDetail {
 impl FootprintLibrary {
     pub fn load(row: &LibraryRow) -> Result<FootprintLibrary, LibraryError> {
         if row.library_type != "KiCad" {
-            let plugin = LIBRARY_PLUGINS
-                .iter()
-                .find(|plugin| plugin.name.eq_ignore_ascii_case(&row.library_type))
-                .ok_or_else(|| LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: row.library_type.clone() })?;
-            return FootprintLibrary::load_with_plugin(row, plugin);
+            return FootprintLibrary::load_with_plugin(row, row_plugin(row)?);
         }
         let dir = &row.path;
         if !dir.is_dir() {
@@ -110,9 +106,8 @@ impl FootprintLibrary {
     fn load_with_plugin(row: &LibraryRow, plugin: &'static LibraryPlugin) -> Result<FootprintLibrary, LibraryError> {
         let path = &row.path;
         let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
-        let read_error = |error: IoError| LibraryError::Read { path: path.clone(), message: error.into() };
         let mut log = WxLog::default();
-        let names = (plugin.footprint_enumerate)(path, &mut log).map_err(read_error)?;
+        let names = foreign_names(row)?;
         let mut infos = Vec::new();
         let mut errors = Vec::new();
         for name in names {
@@ -151,10 +146,7 @@ impl FootprintLibrary {
 
     pub fn footprint(&self, name: &str) -> Result<Footprint, LibraryError> {
         if let Some(plugin) = self.plugin {
-            let loaded = (plugin.footprint_load)(&self.dir, name, &mut WxLog::default()).map_err(|error| LibraryError::Read { path: self.dir.clone(), message: error.into() })?;
-            let mut footprint = loaded.ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })?;
-            footprint.fpid = LibId { library: self.nickname.clone(), item: name.to_string() };
-            return Ok(footprint);
+            return plugin_footprint(plugin, &self.nickname, &self.dir, name);
         }
         if let Some(held) = self.held.get(name) {
             let mut footprint = held.clone();
@@ -204,6 +196,51 @@ impl FootprintLibrary {
             models_3d: footprint.models.iter().map(|model| model.filename.clone()).collect(),
         })
     }
+}
+
+pub(crate) fn row_plugin(row: &LibraryRow) -> Result<&'static LibraryPlugin, LibraryError> {
+    LIBRARY_PLUGINS
+        .iter()
+        .find(|plugin| plugin.name.eq_ignore_ascii_case(&row.library_type))
+        .ok_or_else(|| LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: row.library_type.clone() })
+}
+
+fn plugin_footprint(plugin: &LibraryPlugin, nickname: &str, path: &Path, name: &str) -> Result<Footprint, LibraryError> {
+    let loaded = (plugin.footprint_load)(path, name, &mut WxLog::default()).map_err(|error| LibraryError::Read { path: path.to_path_buf(), message: error.into() })?;
+    let mut footprint = loaded.ok_or_else(|| LibraryError::NoSuchItem { library: nickname.to_string(), name: name.to_string() })?;
+    footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
+    Ok(footprint)
+}
+
+pub fn foreign_names(row: &LibraryRow) -> Result<Vec<String>, LibraryError> {
+    let path = &row.path;
+    if !path.exists() {
+        return Err(LibraryError::Missing(path.clone()));
+    }
+    (row_plugin(row)?.footprint_enumerate)(path, &mut WxLog::default()).map_err(|error| LibraryError::Read { path: path.clone(), message: error.into() })
+}
+
+pub fn footprint_names(row: &LibraryRow) -> Result<Vec<String>, LibraryError> {
+    if row.library_type != "KiCad" {
+        return foreign_names(row);
+    }
+    let (files, _) = scan(&row.path).map_err(|error| LibraryError::Read { path: row.path.clone(), message: error.to_string() })?;
+    Ok(files.into_iter().map(|(name, _)| name).collect())
+}
+
+pub fn load_foreign(row: &LibraryRow, name: &str) -> Result<Footprint, LibraryError> {
+    plugin_footprint(row_plugin(row)?, &row.nickname, &row.path, name)
+}
+
+pub(crate) fn load_foreign_set(row: &LibraryRow, names: &BTreeSet<String>) -> BTreeMap<String, Footprint> {
+    let Some(load) = row_plugin(row).ok().and_then(|plugin| plugin.footprints_load) else {
+        return names.iter().filter_map(|name| Some((name.clone(), load_foreign(row, name).ok()?))).collect();
+    };
+    let mut footprints = load(&row.path, names).unwrap_or_default();
+    for (name, footprint) in &mut footprints {
+        footprint.fpid = LibId { library: row.nickname.clone(), item: name.clone() };
+    }
+    footprints
 }
 
 fn search_terms(nickname: &str, info: &FootprintInfo) -> Vec<SearchTerm> {

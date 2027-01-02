@@ -233,4 +233,213 @@ fn filled_task_conflicts() {
     assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
     engine.commit_parked(draft, "reviewed", crate::core::Author::Human).unwrap();
     assert_eq!(task_merge::snapshot(&engine).unwrap(), changed("(end 12 0)", "(xy 2 0)"));
+
+    let dir = Temp::new();
+    write(dir.path(), "b.kicad_pcb", &board(""));
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    let live = task_merge::snapshot(&engine).unwrap();
+    let (path, text) = live.first_key_value().unwrap();
+    let titled = |title: &str| {
+        [(
+            path.clone(),
+            text.replacen(
+                "(paper \"A4\")",
+                &format!("(paper \"A4\") (title_block (title \"{title}\"))"),
+                1,
+            ),
+        )]
+        .into()
+    };
+    let proposed = titled("Bot");
+    let Prepared::Ready(draft) =
+        task_merge::prepare(&mut engine, &live, &proposed, &Default::default(), None).unwrap()
+    else {
+        panic!()
+    };
+    engine
+        .commit_parked(draft, "title", crate::core::Author::Human)
+        .unwrap();
+    assert!(task_merge::snapshot(&engine).unwrap()[path].contains("(title \"Bot\")"));
+    engine.undo().unwrap();
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+
+    let unsupported = [(
+        path.clone(),
+        text.replacen("(paper \"A4\")", "(paper \"A4\") (embedded_files)", 1),
+    )]
+    .into();
+    let unsupported_error = task_merge::prepare(&mut engine, &live, &unsupported, &Default::default(), None)
+        .err()
+        .expect("an empty embedded_files list is not a board setting");
+    assert!(
+        unsupported_error.contains("differs from the merge at embedded_files"),
+        "{unsupported_error}"
+    );
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    engine
+        .apply_batch(&[crate::core::Call {
+            command: "board.set_title_block".into(),
+            args: serde_json::json!({ "title": "User" }),
+        }])
+        .unwrap();
+    let layered = [(
+        path.clone(),
+        text.replace(
+            "(2 \"B.Cu\" signal)",
+            "(4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)",
+        )
+        .replace(
+            "(embedded_fonts no)",
+            &format!("{}(embedded_fonts no)", line(1, 10, "F.SilkS", "0.1")),
+        ),
+    )]
+    .into();
+    let before_merge = task_merge::snapshot(&engine).unwrap();
+    let Prepared::Ready(draft) =
+        task_merge::prepare(&mut engine, &live, &layered, &Default::default(), None).unwrap()
+    else {
+        panic!()
+    };
+    engine
+        .commit_parked(draft, "layers", crate::core::Author::Human)
+        .unwrap();
+    let merged = &task_merge::snapshot(&engine).unwrap()[path];
+    assert!(
+        merged.contains("(title \"User\")")
+            && merged.contains("\"In1.Cu\"")
+            && merged.contains("\"In2.Cu\"")
+            && merged.contains("(end 10 0)"),
+        "{merged}"
+    );
+    engine.undo().unwrap();
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), before_merge);
+
+    let mut engine = Engine::open(&dir.path().join("b.kicad_pcb")).unwrap();
+    let untouched = task_merge::snapshot(&engine).unwrap();
+    engine
+        .apply_batch(&[crate::core::Call {
+            command: "board.set_title_block".into(),
+            args: serde_json::json!({ "title": "User" }),
+        }])
+        .unwrap();
+    let before_clash = task_merge::snapshot(&engine).unwrap();
+    let Prepared::Conflicts(conflicts) = task_merge::prepare(
+        &mut engine,
+        &live,
+        &titled("Bot"),
+        &Default::default(),
+        None,
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert!(!conflicts.is_empty());
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), before_clash);
+    assert_ne!(before_clash, untouched);
+
+    let teardrop_dir = Temp::new();
+    let teardrop = |x: u32| {
+        format!(
+            "(zone (net \"GND\") (layer \"F.Cu\") (attr (teardrop (type track_end))) (polygon (pts (xy {x} 0) (xy 9 0) (xy 9 9))))"
+        )
+    };
+    write(
+        teardrop_dir.path(),
+        "b.kicad_pcb",
+        &board(&(teardrop(1) + "\n" + &teardrop(2))).replace("legacy_teardrops no", "legacy_teardrops yes"),
+    );
+    let mut engine = Engine::open(&teardrop_dir.path().join("b.kicad_pcb")).unwrap();
+    let live = task_merge::snapshot(&engine).unwrap();
+    let (path, text) = live.first_key_value().unwrap();
+    assert_eq!(text.matches("(teardrop").count(), 2, "{text}");
+    let changed_copper = text.replacen("(xy 9 9)", "(xy 8 9)", 1);
+    assert_ne!(changed_copper, *text);
+    let with_title = changed_copper.replacen("(paper \"A4\")", "(paper \"A4\") (title_block (title \"Changed\"))", 1);
+    for proposed in [changed_copper, with_title] {
+        let result = task_merge::prepare(&mut engine, &live, &[(path.clone(), proposed)].into(), &Default::default(), None);
+        assert!(matches!(result, Err(ref reason) if reason.contains("Unsupported task changes")), "the proposed polygon must not be discarded");
+        assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+    }
+    let swapped = {
+        let root = crate::sexpr::parse(text).unwrap();
+        let zones: Vec<_> = root
+            .children()
+            .filter(|node| node.name() == "zone")
+            .map(|node| node.span.clone())
+            .collect();
+        assert_eq!(zones.len(), 2);
+        let mut out = String::new();
+        let mut from = 0;
+        for (at, source) in zones.iter().zip([&zones[1], &zones[0]]) {
+            out.push_str(&text[from..at.start]);
+            out.push_str(&text[source.clone()]);
+            from = at.end;
+        }
+        out.push_str(&text[from..]);
+        out
+    };
+    assert!(matches!(
+        task_merge::prepare(
+            &mut engine,
+            &live,
+            &[(path.clone(), swapped)].into(),
+            &Default::default(),
+            None
+        )
+        .unwrap(),
+        Prepared::Unchanged
+    ));
+    assert_eq!(task_merge::snapshot(&engine).unwrap(), live);
+
+    let project_dir = Temp::new();
+    write(project_dir.path(), "b.kicad_pcb", &board(""));
+    write(project_dir.path(), "b.kicad_pro", "{}");
+    let mut engine = Engine::open(&project_dir.path().join("b.kicad_pcb")).unwrap();
+    engine
+        .apply_batch(&[
+            crate::core::Call {
+                command: "constraints.set".into(),
+                args: serde_json::json!({ "min_clearance_mm": 0.15 }),
+            },
+            crate::core::Call {
+                command: "mask_paste.set".into(),
+                args: serde_json::json!({ "solder_mask_expansion": 50_000 }),
+            },
+        ])
+        .unwrap();
+    let project_before = engine.project.as_ref().unwrap().file.write();
+    let mask_before = engine
+        .query("setup", &serde_json::json!({ "page": "mask_paste" }))
+        .unwrap();
+    let live = task_merge::snapshot(&engine).unwrap();
+    let (path, text) = live.first_key_value().unwrap();
+    let proposed = [(
+        path.clone(),
+        text.replacen(
+            "(paper \"A4\")",
+            "(paper \"A4\") (title_block (title \"Bot\"))",
+            1,
+        ),
+    )]
+    .into();
+    let Prepared::Ready(draft) =
+        task_merge::prepare(&mut engine, &live, &proposed, &Default::default(), None).unwrap()
+    else {
+        panic!()
+    };
+    engine
+        .commit_parked(draft, "title", crate::core::Author::Human)
+        .unwrap();
+    assert_eq!(
+        engine.project.as_ref().unwrap().file.write(),
+        project_before
+    );
+    assert_eq!(
+        engine
+            .query("setup", &serde_json::json!({ "page": "mask_paste" }))
+            .unwrap(),
+        mask_before
+    );
 }

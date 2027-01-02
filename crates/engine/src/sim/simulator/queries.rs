@@ -9,12 +9,13 @@ use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
 use crate::geom::V2;
 use crate::sch::connectivity::items::{ItemType, test_segment_hit};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
-use crate::sch::netlist::spice::SpiceExporter;
+use crate::sch::netlist::spice::{OPTION_ADJUST_INCLUDE_PATHS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter, Supplied, SuppliedAs};
 use crate::sch::netlist::spice_run::net_node_name;
 use crate::sch::netlist::with_loaded;
 use crate::sim::generator::SpiceGenerator;
 
-use super::frame::{OpPoint, Simulation, op_point_text, op_points, sort_signals, trace_data, vector_name_from_signal_name};
+use super::diagnose::Problem;
+use super::frame::{OpPoint, Simulation, failure_of, op_point_text, op_points, sort_signals, trace_data, vector_name_from_signal_name};
 use super::measure::{RunExtras, measurement_text, parse_measurement};
 use super::multi_run::{MultiRun, MultiRunTuner, new_multi_run_tuner, simulate_multi_run};
 use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
@@ -23,7 +24,7 @@ use crate::settings::color4d::wx_colour_set;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
 use super::ngspice::{CancelFlag, Live, Ngspice};
 use super::workbook::{TabRun, Workbook, init_workbook};
-use super::{text_run, trace, type_to_name};
+use super::{SimType, text_run, trace, type_to_name};
 
 pub(super) const DEFAULT_OPTIONS: &str = "2544";
 
@@ -174,7 +175,7 @@ pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let symbol = netlist.design.symbol(pin.screen, pin.index);
             let reference = netlist.design.symbol_ref(pin.screen, symbol, 0, false);
             let number = pin.pin.as_ref().and_then(|data| data.lib.as_ref()).map(|lib| lib.number.clone()).unwrap_or_default();
-            let mut exporter = SpiceExporter::new(netlist, false);
+            let mut exporter = SpiceExporter::for_run(netlist);
             exporter.circuit_netlist(".op", 0);
             let signal = exporter.items().iter().find(|(item, _)| item.ref_name == reference).and_then(|(item, model)| {
                 let names = SpiceGenerator::new(model).current_names(item);
@@ -201,7 +202,7 @@ pub fn sim_tuner(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let reference = args.text("reference");
     with_loaded(&loaded, |netlist| {
         let tuner = new_multi_run_tuner(netlist, reference)?;
-        let mut exporter = SpiceExporter::new(netlist, false);
+        let mut exporter = SpiceExporter::for_run(netlist);
         exporter.read_schematic_and_libraries();
         let value = exporter
             .items()
@@ -280,6 +281,37 @@ pub fn run_request(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Val
     Ok(run_reply(&multi, request, false))
 }
 
+pub fn run_with_traces(loaded: &LoadedSchematic, mut request: RunRequest, default_count: usize) -> Result<(Value, Vec<String>), CommandError> {
+    let multi = run_simulation_of(loaded, &request)?;
+    if request.signals.is_empty() {
+        let last = multi.last();
+        request.signals = default_signals(&last.signals, last.sim_type, default_count);
+    }
+    Ok((run_reply(&multi, &request, false), request.signals))
+}
+
+fn default_rank(signal: &str) -> u8 {
+    let net = signal.strip_prefix("V(").and_then(|rest| rest.split(')').next()).unwrap_or_default().to_lowercase();
+    let name = net.rsplit('/').next().unwrap_or_default();
+    if net.starts_with("net-") {
+        3
+    } else if name.contains("out") {
+        0
+    } else if name.starts_with("in") || name.starts_with("vin") || name.starts_with("sig") {
+        1
+    } else if name.starts_with(['+', '-']) || ["vcc", "vdd", "vee", "vss"].iter().any(|rail| name.starts_with(rail)) {
+        4
+    } else {
+        2
+    }
+}
+
+fn default_signals(offered: &[String], sim_type: SimType, count: usize) -> Vec<String> {
+    let mut signals: Vec<&String> = offered.iter().filter(|signal| signal.starts_with("V(") || sim_type == SimType::Noise).collect();
+    signals.sort_by_key(|signal| default_rank(signal));
+    signals.into_iter().take(count).cloned().collect()
+}
+
 pub fn run_text(netlist: &str, folder: &std::path::Path, request: &RunRequest) -> Result<Value, CommandError> {
     let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.into()))?;
     let extras = RunExtras { measurements: request.measurements.clone(), fourier: request.fourier.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
@@ -313,7 +345,7 @@ fn run_reply(multi: &MultiRun, request: &RunRequest, live: bool) -> Value {
     let results = &simulation.results;
     let mut signals = simulation.signals.clone();
     sort_signals(&mut signals);
-    let operating_points: Vec<Value> = if simulation.sim_type == super::SimType::Op { op_points(results).iter().map(op_point_json).collect() } else { Vec::new() };
+    let operating_points = if simulation.sim_type == SimType::Op { operating_points(simulation, false) } else { Vec::new() };
     let plot = results.plot(&results.current_plot);
     let mut problems: Vec<String> = Vec::new();
     let mut traces = Vec::new();
@@ -330,6 +362,7 @@ fn run_reply(multi: &MultiRun, request: &RunRequest, live: bool) -> Value {
     }
     json!({
         "traces": traces,
+        "chosen": chosen,
         "csv": if live { None } else { csv_of(simulation, chosen, &user_signals) },
         "measurements": measurements_json(simulation, request),
         "problems": if live { Vec::new() } else { problems },
@@ -347,7 +380,51 @@ fn run_reply(multi: &MultiRun, request: &RunRequest, live: bool) -> Value {
         "integrated_noise": simulation.integrated_noise.iter().map(|(vector, value)| json!({ "vector": vector, "value": value })).collect::<Vec<_>>(),
         "netlist": simulation.netlist,
         "log": results.log,
+        "supplied_models": simulation.supplied.iter().map(supplied_json).collect::<Vec<_>>(),
+        "warnings": simulation.warnings.iter().map(Problem::to_json).collect::<Vec<_>>(),
+        "failure": simulation.failure.as_ref().map(Problem::to_json),
     })
+}
+
+fn supplied_json(supplied: &Supplied) -> Value {
+    let kind = match supplied.supplied_as {
+        SuppliedAs::Model => "model",
+        SuppliedAs::KicadDefault => "default",
+        SuppliedAs::Open => "open",
+    };
+    json!({ "reference": supplied.reference, "part": supplied.part, "about": supplied.about, "kind": kind })
+}
+
+fn operating_points(simulation: &Simulation, voltages_only: bool) -> Vec<Value> {
+    if simulation.failure.is_some() {
+        return Vec::new();
+    }
+    let floating: Vec<String> = simulation.warnings.iter().filter(|problem| problem.kind == "floating").flat_map(|problem| &problem.nets).map(|net| net_node_name(net).to_lowercase()).collect();
+    op_points(&simulation.results)
+        .iter()
+        .filter(|point| point.value.is_finite())
+        .filter(|point| if point.trace_type == trace::VOLTAGE { !floating.contains(&point.vector.to_lowercase()) } else { !voltages_only })
+        .map(op_point_json)
+        .collect()
+}
+
+pub fn wire_voltages(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Value, CommandError> {
+    let options = OPTION_ADJUST_INCLUDE_PATHS | OPTION_SAVE_ALL_VOLTAGES;
+    let request = RunRequest { command: ".op".to_owned(), options, signals: Vec::new(), multi_run: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), ..request.clone() };
+    let multi = run_simulation_of(loaded, &request)?;
+    let simulation = multi.last();
+    let points = operating_points(simulation, true);
+    Ok(json!({
+        "operating_points": points,
+        "supplied_models": simulation.supplied.iter().map(supplied_json).collect::<Vec<_>>(),
+        "warnings": simulation.warnings.iter().map(Problem::to_json).collect::<Vec<_>>(),
+        "failure": simulation.failure.as_ref().map(Problem::to_json),
+        "log": simulation.results.log,
+    }))
+}
+
+pub fn explain_failure(loaded: &LoadedSchematic, message: &str, command: &str) -> Option<Value> {
+    with_loaded(loaded, |netlist| Ok(failure_of(netlist, message, command))).ok().flatten().map(|problem| problem.to_json())
 }
 
 pub fn sim_signals(engine: &Engine, args: &Args) -> Result<Value, CommandError> {

@@ -61,6 +61,7 @@ pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
     args,
     shown,
     apply: "Apply and Close",
+    beside: true,
     ..Dialog::PLAIN
 };
 

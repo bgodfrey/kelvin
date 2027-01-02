@@ -10,7 +10,7 @@
     return x < y ? -1 : x > y ? 1 : Number(m) - Number(n) || (a < b ? -1 : a > b ? 1 : 0);
   };
 
-  return ({ call, bad, edit, relabel, hide, separate }) => {
+  return ({ call, bad, edit, relabel, hide, logicalNumbers, separate }) => {
     const fieldsOf = (held, set) => new Proxy(held, {
       set: (target, name, text) => {
         if (typeof name === "string" && target[name] !== text) set({ [name]: text === undefined ? null : text });
@@ -316,11 +316,11 @@
       const state = () => {
         const { board, schematic } = call("summary");
         const held = new Map();
-        const note = (side, ref, pin, net, name, sheet) => {
-          const row = held.get(`${ref}.${pin}`) ?? held.set(`${ref}.${pin}`, { ref, pin, name, sheet, nets: new Map() }).get(`${ref}.${pin}`);
+        const note = (side, ref, pin, net, name, sheet, drawn) => {
+          const row = held.get(`${ref}.${pin}`) ?? held.set(`${ref}.${pin}`, { ref, pin, drawn: drawn ?? pin, name, sheet, nets: new Map() }).get(`${ref}.${pin}`);
           row.nets.set(side, net ?? "");
         };
-        if (schematic) for (const { ref, number, net, name, sheet } of read("pin", "pins")) note("schematic", ref, number, net, name, sheet);
+        if (schematic) for (const { ref, number, net, name, sheet } of read("pin", "pins")) for (const logical of logicalNumbers(number)) note("schematic", ref, logical, net, name, sheet, number);
         if (board) for (const { ref, pad, net } of read("pad", "pads")) if (!pad.slice(ref.length + 1).startsWith("#")) note("board", ref, pad.slice(ref.length + 1), net);
         return held;
       };
@@ -331,20 +331,26 @@
         const held = state();
         const side = [...held.values()].some((row) => row.nets.has("schematic")) ? "schematic" : "board";
         const nets = new Set([...held.values()].map((row) => row.nets.get(side) ?? ""));
-        const wrong = [], missing = [], seen = new Set();
+        const wrong = [], missing = [], seen = new Set(), asked = new Map();
+        let clash;
         for (const { ref, pin, net } of rows) {
-          const row = held.get(`${ref}.${pin}`) ?? [...held.values()].find((one) => one.ref === ref && one.name === pin);
-          if (!row) {
-            missing.push(`${ref}.${pin}`);
-            continue;
+          const exact = held.get(`${ref}.${pin}`);
+          let found = exact ? [exact] : [...held.values()].filter((one) => one.ref === ref && one.drawn === pin);
+          if (!found.length) found = [...held.values()].filter((one) => one.ref === ref && one.name === pin).slice(0, 1);
+          if (!found.length) missing.push(`${ref}.${pin}`);
+          for (const row of found) {
+            seen.add(row);
+            const drawn = `${ref}.${row.drawn}`;
+            if (!asked.has(drawn)) asked.set(drawn, net);
+            else if (!agrees(asked.get(drawn), net, nets) && !agrees(net, asked.get(drawn), nets)) clash ??= `${drawn} is one drawn pin, and the list gives it two nets: ${asked.get(drawn) || "none"} and ${net || "none"}`;
+            const twin = (has) => !nets.has(net) && [...row.nets.values()].some((one) => plain(one) === plain(has) && agrees(one, net));
+            const off = [...row.nets].filter(([, has]) => !agrees(has, net, nets) && !twin(has));
+            if (off.length) wrong.push({ pin: `${ref}.${row.pin}`, has: off[0][1], want: net, ...(off.length < row.nets.size ? { on: off[0][0] } : {}) });
           }
-          seen.add(row);
-          const twin = (has) => !nets.has(net) && [...row.nets.values()].some((one) => plain(one) === plain(has) && agrees(one, net));
-          const off = [...row.nets].filter(([, has]) => !agrees(has, net, nets) && !twin(has));
-          if (off.length) wrong.push({ pin: `${ref}.${row.pin}`, has: off[0][1], want: net, ...(off.length < row.nets.size ? { on: off[0][0] } : {}) });
         }
-        const unlisted = [...held.values()].filter((row) => !seen.has(row) && [...row.nets.values()].some((net) => bare(net)));
-        return { side, nets, held, wrong, missing, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
+        const listed = new Set([...seen].map((row) => `${row.ref}.${row.drawn}`));
+        const unlisted = [...held.values()].filter((row) => !listed.has(`${row.ref}.${row.drawn}`) && [...row.nets.values()].some((net) => bare(net)));
+        return { side, nets, held, wrong, missing, clash, report: { checked: rows.length, wrong, ...(missing.length ? { missing } : {}), ...(unlisted.length ? { unlisted: unlisted.length > 12 ? `${unlisted.length} connected pins are not in the list` : unlisted.map((row) => `${row.ref}.${row.pin} ${[...row.nets.values()][0]}`) } : {}) } };
       };
       const unlike = () => {
         const { board, schematic } = call("summary");
@@ -355,6 +361,7 @@
       const first = compare();
       const fields = unlike();
       if (!fix || !(first.wrong.length || fields.length)) return { ...first.report, ...(fields.length ? { fields } : {}) };
+      if (first.clash) throw bad("kelvin.wiring", first.clash, WIRING);
       if (fields.length) k.apply("symbol.set_fields", { edits: fields.map(({ ref, field, want: value }) => ({ reference: ref, field: field === "value" ? "Value" : "Footprint", value })) });
       const wrong = want === "board" ? first.wrong.filter(({ has, want: net }) => [...first.nets].some((one) => plain(one) === plain(net)) || !bare(has) || !net.endsWith(`/${plain(bare(has))}`)) : first.wrong;
       if (!wrong.length) return { ...first.report, fixed: fields };
@@ -363,12 +370,15 @@
         const at = pin.lastIndexOf(".");
         const seen = new Set([...first.held.values()].filter((row) => first.side === "board" || row.sheet === first.held.get(pin).sheet).map((row) => row.nets.get(first.side) ?? ""));
         const like = [...seen].filter((one) => agrees(one, net));
-        (patch[pin.slice(0, at)] ??= { pins: {} }).pins[pin.slice(at + 1)] = !net ? null : seen.has(net) || (first.side === "schematic" && (net.includes("/") || like.length > 1)) ? net : like[0] ?? net;
+        const pins = (patch[pin.slice(0, at)] ??= { pins: {} }).pins;
+        const drawn = first.held.get(pin).drawn;
+        const goal = !net ? null : seen.has(net) || (first.side === "schematic" && (net.includes("/") || like.length > 1)) ? net : like[0] ?? net;
+        pins[drawn] = goal;
       }
       let routes, apart;
       if (want === "board") {
         const wires = Object.fromEntries(Object.entries(patch).flatMap(([ref, { pins }]) => Object.entries(pins).map(([pin, net]) => [`${ref}.${pin}`, net])));
-        const goal = new Map(rows.map(({ ref, pin, net }) => [`${ref}.${pin}`, net]));
+        const goal = new Map(rows.map(({ ref, pin, net }) => [`${ref}.${first.held.get(`${ref}.${pin}`)?.drawn ?? pin}`, net]));
         apart = separate(wires);
         const drawn = new Set(read("pin", "pins").map((row) => bare(row.net ?? "")));
         const fresh = (net) => !net.includes("/") && !net.startsWith("Net-(") && !drawn.has(net);

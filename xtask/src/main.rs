@@ -48,6 +48,7 @@ mod theme_scan;
 mod source_tree;
 mod words;
 mod kicad11;
+mod kicad11_demos;
 mod kicad11_edit;
 mod kicad_cli;
 mod kicad_cli_check;
@@ -96,6 +97,7 @@ mod sch_edit;
 mod pcb_open_save;
 mod sch_open_save;
 mod sch_scene;
+mod spice_models;
 mod settings;
 mod settings_migrate;
 mod pcb;
@@ -126,6 +128,8 @@ mod router_bench;
 mod router_fixtures;
 mod router;
 mod sim;
+mod sim_models;
+mod sim_press;
 mod specctra;
 mod symbol_edit;
 mod rule_editor;
@@ -224,8 +228,12 @@ fn run() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["roundtrip"] => roundtrip(None),
+        ["spice-models", "--one", id] => spice_models::one(id),
+        ["spice-models", rest @ ..] => spice_models::run(rest),
         ["kicad11-roundtrip", rest @ ..] if rest.len() <= 1 => kicad11::roundtrip(rest.first().copied()),
         ["kicad11-edit", rest @ ..] if rest.len() <= 1 => kicad11_edit::run(rest.first().copied()),
+        ["kicad11-demos-oracle", rest @ ..] if rest.len() <= 1 => kicad11_demos::prepare(rest.first().copied()),
+        ["kicad11-demos", rest @ ..] if rest.len() <= 1 => kicad11_demos::compare(rest.first().copied()),
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["weird", rest @ ..] => weird::run(rest),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),
@@ -363,6 +371,8 @@ fn run() -> ExitCode {
         ["import-easyeda", rest @ ..] => import_easyeda::run(rest),
         ["import-compare", rest @ ..] if !rest.is_empty() => import_compare::compare(rest),
         ["import-qa-cadstar"] => import_qa_cadstar::run(),
+        ["sim-models", rest @ ..] if rest.len() <= 1 => sim_models::gate(rest.first().copied()),
+        ["sim-press", rest @ ..] if rest.len() <= 1 => sim_press::gate(rest.first().copied()),
         ["sim-compare", rest @ ..] if rest.len() <= 1 => sim::compare(rest),
         ["rule-editor"] => rule_editor::gate(),
         ["vcs"] => vcs::gate(),

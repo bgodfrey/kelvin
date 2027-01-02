@@ -40,7 +40,7 @@ fn layouts_share_sheets_and_keep_boards_and_rules_separate() {
     let schematic = fs::read(&sheet).unwrap();
     let rules = project.with_extension("kicad_dru");
     fs::write(&rules, "(version 1)\n").unwrap();
-    state.engine.as_ref().unwrap().accept_disk_changes();
+    state.install(open::open(&project, state.look(), None).unwrap());
     run(&mut state, Action::Duplicate, &project, "debug").unwrap();
     load(&mut state);
     let debug = dir.join("debug.kicad_pro");
@@ -128,7 +128,6 @@ fn a_copy_that_fails_half_way_leaves_no_file_behind() {
     let (dir, mut s) = board_copy("layout-half-copy");
     let project = layout_of(&dir);
     fs::write(project.with_extension("kicad_prl"), "not json").unwrap();
-    s.engine.as_ref().unwrap().accept_disk_changes();
     let before = files_of(&dir);
     assert!(run(&mut s, Action::Duplicate, &project, "Debug").is_err());
     assert_eq!(files_of(&dir), before);

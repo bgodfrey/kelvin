@@ -360,6 +360,10 @@ fn set_ending_style(item: &mut ItemMut, at: usize, value: i32) {
     shape.base.endings[at].style = ENDINGS.get(value as usize).copied().unwrap_or(EndingStyle::None);
 }
 
+fn moved_endpoint(end: i32, from: i32, to: i32) -> Result<i32, PropError> {
+    to.checked_sub(from).and_then(|by| end.checked_add(by)).ok_or_else(|| PropError::Invalid("Moving the circle would exceed the coordinate range.".into()))
+}
+
 pub fn accessor(name: &str) -> Option<Accessor> {
     macro_rules! get {
         ($g:ident => $e:expr) => {
@@ -382,14 +386,14 @@ pub fn accessor(name: &str) -> Option<Accessor> {
         "Center X" => read_write(get!(g => Value::Int(g.start.x)), |_, i, v| {
             let g = geo_mut(i);
             let x = int(v);
-            g.end.x += x - g.start.x;
+            g.end.x = moved_endpoint(g.end.x, g.start.x, x)?;
             g.start.x = x;
             Ok(())
         }),
         "Center Y" => read_write(get!(g => Value::Int(g.start.y)), |_, i, v| {
             let g = geo_mut(i);
             let y = int(v);
-            g.end.y += y - g.start.y;
+            g.end.y = moved_endpoint(g.end.y, g.start.y, y)?;
             g.start.y = y;
             Ok(())
         }),

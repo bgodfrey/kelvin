@@ -72,6 +72,7 @@ impl State {
         let simulator = sim(self);
         simulator.stopped = false;
         simulator.rerun = false;
+        simulator.diagnosis = None;
     }
 
     pub fn simulator_select_tab(&mut self, at: usize) {

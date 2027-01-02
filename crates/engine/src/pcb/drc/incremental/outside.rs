@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -59,11 +59,17 @@ impl Outside {
         }
         let libraries = FootprintLibraries::load(full.parent().unwrap_or(Path::new("")));
         hash_bytes(hasher, format!("{libraries:?}").as_bytes());
+        let mut hashed = HashSet::new();
         for (library, footprint) in &self.linked {
             hash_bytes(hasher, library.as_bytes());
             hash_bytes(hasher, footprint.as_bytes());
             match libraries.lookup(library) {
                 Lookup::Loaded(dir) => hash_file(hasher, &dir.join(format!("{footprint}.kicad_mod"))),
+                Lookup::Foreign(row) => {
+                    if hashed.insert(library) {
+                        hash_file(hasher, &row.path);
+                    }
+                }
                 Lookup::NoRow => hash_bytes(hasher, b"no row"),
                 Lookup::NotEnabled => hash_bytes(hasher, b"not enabled"),
             }

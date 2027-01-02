@@ -1,12 +1,13 @@
 // Port of KiCad 10.0.8 eeschema/lib_symbol.cpp (LIB_SYMBOL::Flatten, LIB_SYMBOL::Compare with the EQUALITY and ERC
 // flags) and eeschema/symbol_checker.cpp (CheckDuplicatePins, as far as whether it reports anything).
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
-use crate::sch::field::{Field, MANDATORY_FIELDS};
+use crate::sch::field::{Field, FieldId, MANDATORY_FIELDS};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, SymbolLib};
-use crate::sch::shape::Shape;
+use crate::sch::shape::{Shape, ShapeKind};
 
 pub fn flatten(lib: &SymbolLib, symbol: &LibSymbol) -> LibSymbol {
     if !symbol.is_derived {
@@ -112,7 +113,7 @@ pub(super) fn matching_field<'s>(symbol: &'s LibSymbol, field: &Field) -> Option
 }
 
 pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
-    if flattened.power != schematic.power || flattened.unit_count != schematic.unit_count {
+    if !same_attributes(flattened, schematic) {
         return false;
     }
     let (a_shapes, b_shapes) = (shape_set(flattened), shape_set(schematic));
@@ -131,7 +132,13 @@ pub fn matches(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
             _ => return false,
         }
     }
-    flattened.fp_filters == schematic.fp_filters
+    true
+}
+
+fn same_attributes(flattened: &LibSymbol, schematic: &LibSymbol) -> bool {
+    flattened.power == schematic.power
+        && flattened.unit_count == schematic.unit_count
+        && flattened.fp_filters == schematic.fp_filters
         && flattened.keywords == schematic.keywords
         && flattened.pin_name_offset == schematic.pin_name_offset
         && flattened.units_locked == schematic.units_locked
@@ -161,4 +168,93 @@ pub fn has_duplicate_pins(symbol: &LibSymbol) -> bool {
         let (prev_body, next_body) = (pins[*prev].body_style, pins[*next].body_style);
         prev_number == next_number && prev != next && !(prev_body != 0 && next_body != 0 && prev_body != next_body)
     })
+}
+
+fn shapes_11(symbol: &LibSymbol) -> Vec<Cow<'_, Shape>> {
+    let mut shapes = Vec::new();
+    for item in &symbol.items {
+        let LibItem::Shape(shape) = item else { continue };
+        let mut shape = Cow::Borrowed(shape);
+        if shape.kind == ShapeKind::Poly {
+            let n = shape.points.len();
+            if n >= 3 && shape.fill.kind != crate::sch::common::FillType::None && shape.points[n - 1] == shape.points[n - 2] {
+                let first = shape.points[0];
+                shape.to_mut().points[n - 1] = first;
+            }
+            if n >= 4 && !crate::sch::line_ending::has_endings(&shape.endings) && shape.points[n - 1] == shape.points[0] {
+                let count = if shape.points[n - 2] == shape.points[0] { n - 2 } else { n - 1 };
+                shape.to_mut().points.truncate(count);
+            }
+        }
+        shapes.push(shape);
+    }
+    shapes.sort_by(|a, b| shape_cmp(a, b));
+    shapes.dedup_by(|a, b| shape_cmp(a, b) == Ordering::Equal);
+    shapes
+}
+
+pub(super) fn matches_11(lib: &LibSymbol, embedded: &LibSymbol, project: Option<&crate::project::project_file::ProjectFile>) -> bool {
+    let options = project.and_then(|file| file.get("schematic.compare_symbols"));
+    let enabled = |name: &str, default| options.and_then(|obj| obj.get(name)).and_then(serde_json::Value::as_bool).unwrap_or(default);
+    let visibility = enabled("pin_name_number_visibilities", false);
+    if !same_attributes(lib, embedded)
+        || visibility && (lib.show_pin_names != embedded.show_pin_names || lib.show_pin_numbers != embedded.show_pin_numbers)
+        || enabled("exclude_from_board_flags", true) && lib.excluded_from_board != embedded.excluded_from_board
+        || enabled("exclude_from_bom_flags", false) && lib.excluded_from_bom != embedded.excluded_from_bom
+        || enabled("exclude_from_position_file_flags", true) && lib.excluded_from_pos_files != embedded.excluded_from_pos_files
+    {
+        return false;
+    }
+    let (a_shapes, b_shapes) = (shapes_11(lib), shapes_11(embedded));
+    if a_shapes.len() != b_shapes.len() || a_shapes.iter().zip(&b_shapes).any(|(a, b)| {
+        a.private != b.private || a.position() != b.position() || a.compare_geometry(b) != Ordering::Equal
+    }) {
+        return false;
+    }
+    let alternates = enabled("pin_alt_function_definitions", true);
+    let mut candidates: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
+    for pin in pins(embedded) {
+        candidates.entry(&pin.number).or_default().push(pin);
+    }
+    for a in pins(lib) {
+        let Some(group) = candidates.get_mut(&a.number) else { return false };
+        let Some(index) = group.iter().position(|b| {
+            (a.unit == 0 || b.unit == 0 || a.unit == b.unit)
+                && (a.body_style == 0 || b.body_style == 0 || a.body_style == b.body_style)
+                && a.position == b.position
+                && a.length == b.length
+                && a.orientation == b.orientation
+                && a.shape == b.shape
+                && a.kind == b.kind
+                && (!visibility || a.visible == b.visible)
+                && a.name_text_size == b.name_text_size
+                && a.number_text_size == b.number_text_size
+                && (!alternates || a.alternates == b.alternates)
+        }) else { return false };
+        group.remove(index);
+    }
+    if candidates.values().any(|pins| !pins.is_empty()) {
+        return false;
+    }
+    for a in &lib.fields {
+        let Some(b) = matching_field(embedded, a) else {
+            if enabled("extra_fields", false) {
+                return false;
+            }
+            continue;
+        };
+        let (x, y) = (&a.text, &b.text);
+        if a.private != b.private
+            || enabled("field_texts", true) && a.id != FieldId::Reference && x.text != y.text
+            || enabled("field_visibilities", false) && (x.visible != y.visible || a.show_name != b.show_name)
+            || enabled("field_positions", false) && x.pos != y.pos
+            || enabled("field_styles", false) && (x.font != y.font || x.size != y.size || x.thickness != y.thickness
+                || x.bold != y.bold || x.italic != y.italic || x.color != y.color || x.line_spacing != y.line_spacing
+                || x.h_align != y.h_align || x.v_align != y.v_align || x.mirrored != y.mirrored
+                || x.multiline != y.multiline || x.angle != y.angle)
+        {
+            return false;
+        }
+    }
+    !enabled("missing_fields", true) || embedded.fields.iter().all(|field| matching_field(lib, field).is_some())
 }

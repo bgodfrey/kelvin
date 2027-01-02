@@ -61,17 +61,25 @@ fn at_mm(entry: &Value) -> Option<Value> {
     Some(json!([mm(at.first()?.as_i64()?), mm(at.get(1)?.as_i64()?)]))
 }
 
+const FINISH: &str = "kelvin.converge({budget_s: 300})";
+
 fn autoroute(output: &Value) -> Option<Value> {
     let failed = output["failed"].as_array()?;
     let mut left: Vec<Value> = Vec::new();
     let mut more = 0usize;
     for entry in failed {
         let shown = (|| {
-            Some(json!({
+            let mut row = json!({
                 "net": entry["net"].as_str()?,
                 "at": at_mm(entry)?,
                 "reason": reason_short(entry["reason"].as_str()?),
-            }))
+            });
+            for key in ["blocker", "fix"] {
+                if let Some(text) = entry[key].as_str() {
+                    row[key] = json!(text);
+                }
+            }
+            Some(row)
         })();
         match shown {
             Some(entry) if left.len() < 5 => left.push(entry),
@@ -87,6 +95,9 @@ fn autoroute(output: &Value) -> Option<Value> {
     });
     if more > 0 {
         out["left_more"] = json!(more);
+    }
+    if !failed.is_empty() && output["stopped"].is_null() {
+        out["finish"] = json!(FINISH);
     }
     if let Some(stopped) = output["stopped"].as_str() {
         out["stopped"] = json!(stopped);
@@ -264,7 +275,7 @@ mod tests {
             .collect();
         let output = json!({ "routed": 4, "connections": 11, "vias": 2, "failed": failed, "cancelled": false });
         let (_, shown) = digest("board.autoroute", &output).unwrap();
-        assert_eq!((shown["routed"].as_u64(), shown["of"].as_u64(), shown["left_more"].as_u64()), (Some(4), Some(11), Some(2)), "{shown}");
+        assert_eq!((shown["routed"].as_u64(), shown["of"].as_u64(), shown["left_more"].as_u64()), (Some(4), Some(11), Some(3)), "{shown}");
         assert_eq!(shown["left"][0], json!({ "net": "N0", "at": [1.5, 2.5], "reason": "blocked by pad P0." }), "{shown}");
         assert!(shown.to_string().len() <= MAX_BYTES, "{shown}");
         let names = ["A_Library_With_A_Long_Name:A_Footprint_With_A_Long_Name_Too"; 5].join(", ");

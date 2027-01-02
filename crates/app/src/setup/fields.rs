@@ -344,6 +344,16 @@ mod tests {
         length.edit = TextEdit::new("0.5mm");
         assert_eq!(length.get(EdaUnits::Mm), Ok(Some(500_000)));
 
+        for (typed, nm) in [("1/8 in", 3_175_000), ("-1 3/8\"", -34_925_000), ("3/16 inch", 4_762_500)] {
+            length.edit = TextEdit::new(typed);
+            assert_eq!(length.get(EdaUnits::Mm), Ok(Some(nm)), "{typed}");
+        }
+        length.edit = TextEdit::new("2 1/4");
+        assert_eq!(length.get(EdaUnits::Inch), Ok(Some(57_150_000)));
+        for typed in ["2 1/0 in", "1 2/3/4 in", "1 2/8 mm", "1 2 3/8 inch"] {
+            length.edit = TextEdit::new(typed);
+            assert!(length.get(EdaUnits::Mm).is_err(), "{typed}");
+        }
         let mut dash = Ratio::new(12.0);
         dash.edit = TextEdit::new("12+1/2");
         assert_eq!(dash.get(), Ok(12.5));

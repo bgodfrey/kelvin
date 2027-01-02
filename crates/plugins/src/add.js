@@ -1,5 +1,5 @@
 "use strict";
-(({ bad, query, apply, attempt, holes, find }) => {
+(({ bad, query, apply, attempt, holes, zone, find }) => {
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const HINT = 'kelvin.add({kind:"text", text:"3V3", x:10, y:12, layer:"F.Silkscreen", size:1})';
   const DISPLAY = { Silkscreen: "SilkS", Adhesive: "Adhes", Courtyard: "CrtYd", "User.Drawings": "Dwgs.User", "User.Comments": "Cmts.User" };
@@ -11,7 +11,7 @@
     text: ["text", "x", "y", "layer", "size", "thickness", "angle", "bold", "italic", "locked", "sheet"],
     label: ["text", "x", "y", "scope", "angle", "shape", "bold", "italic", "sheet"],
     shape: ["shape", "layer", "width", "x1", "y1", "x2", "y2", "cx", "cy", "d", "points"],
-    zone: ["layer", "net", "name", "points", "x1", "y1", "x2", "y2"],
+    zone: ["layer", "net", "name", "priority", "points", "x1", "y1", "x2", "y2"],
     keepout: ["layer", "name", "points", "x1", "y1", "x2", "y2"],
     via: ["x", "y", "net", "size", "drill"],
     track: ["net", "layer", "width", "points", "x1", "y1", "x2", "y2"],
@@ -62,7 +62,7 @@
       if (spec.shape === "poly") return [["board.add_polygon", { ...base, points: spec.points.map((one) => point(...one)) }]];
       throw `shape is line, rect, circle, arc or poly, not ${JSON.stringify(spec.shape)}`;
     },
-    zone: (spec) => [["board.add_zone", { layer: layer(spec.layer), points: corners(spec).map((one) => point(...one)), ...optional(spec, ["net", "name"]) }]],
+    zone: (spec) => [[zone, { layer: layer(spec.layer), points: corners(spec).map((one) => point(...one)), ...optional(spec, ["net", "name", "priority"]) }]],
     keepout: (spec) => [["board.add_rule_area", { layer: layer(spec.layer), points: corners(spec).map((one) => point(...one)), ...optional(spec, ["name"]) }]],
     via: (spec) => [["board.add_via", { at: point(spec.x, spec.y), ...optional(spec, ["net"]), ...(spec.size === undefined ? {} : { diameter: nm(spec.size) }), ...sized(spec, "drill") }]],
     track: (spec) => {
@@ -153,7 +153,7 @@
     const sheet = own(onSheet, kind) && !board;
     if (!sheet && !board) throw `a new ${kind} needs a layer on the board`;
     if (board) return { calls: onBoard[kind](given) };
-    const on = documentOf(given.sheet);
+    const on = documentOf(given.sheet ?? (kind === "sheet" ? "/" : undefined));
     return { calls: onSheet[kind](given).map(([command, args]) => [command, on === undefined ? args : { ...args, document: on }]) };
   };
 

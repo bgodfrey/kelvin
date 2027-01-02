@@ -316,7 +316,7 @@ impl MultiDragger {
 
         self.orig_dragged_items = primitives.clone();
 
-        if ctx.settings.mode() == PnsMode::Shove {
+        if ctx.settings.mode().can_shove() {
             let pre_shove_node = ctx.world.branch(self.world);
 
             for l in &mut self.mdrag_lines {
@@ -904,7 +904,7 @@ impl MultiDragger {
 
         self.drag_status = match ctx.settings.mode() {
             PnsMode::Walkaround => self.multidrag_walkaround(ctx, &mut completed),
-            PnsMode::Shove => self.multidrag_shove(ctx, &mut completed),
+            PnsMode::Shove | PnsMode::HugThenShove => self.multidrag_shove(ctx, &mut completed),
             PnsMode::MarkObstacles => self.multidrag_mark_obstacles(ctx, &mut completed),
         };
 

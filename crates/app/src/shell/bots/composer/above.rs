@@ -18,6 +18,7 @@ fn asked(s: &State) -> Option<&Message> {
 
 pub(super) fn choose(s: &mut State) -> bool {
     let Some(message) = asked(s) else { return false };
+    if !s.bots.member().is_some_and(|member| act::answers_question(s, &member.seat.name)) { return false; }
     let Some(choice) = s.bots.edit.text.trim().parse::<usize>().ok().and_then(|number| message.choices.get(number.checked_sub(1)?)) else { return false };
     let (number, choice) = (message.number, choice.label.clone());
     s.bots.edit = rune::TextEdit::default();
@@ -80,16 +81,32 @@ pub(in super::super) fn quiet(s: &State, key: &str, label: &str, live: bool) -> 
 }
 
 fn more(s: &State, message: &Message, live: bool) -> Option<El> {
-    if message.why.is_empty() && message.choices.is_empty() { return None; }
     let number = message.number;
-    let asked = live && s.bots.chat().is_some_and(|chat| asked_more(chat, message));
-    let explain = quiet(s, "bots-explain", if asked { "Asked" } else { "Explain more" }, live && !asked);
-    let explain = match asked {
-        true => explain.disabled(true).group_opacity(motion::DISABLED_OPACITY, motion::DISABLED_OPACITY),
-        false => explain.on_press(move |s: &mut State| act::explain(s, number, EXPLAIN)),
-    };
+    let explain = (!message.why.is_empty() || !message.choices.is_empty()).then(|| {
+        let asked = live && s.bots.chat().is_some_and(|chat| asked_more(chat, message));
+        let explain = quiet(s, "bots-explain", if asked { "Asked" } else { "Explain more" }, live && !asked);
+        match asked {
+            true => explain.disabled(true).group_opacity(motion::DISABLED_OPACITY, motion::DISABLED_OPACITY),
+            false => explain.on_press(move |s: &mut State| act::explain(s, number, EXPLAIN)),
+        }
+    });
+    let write = message.choices.is_empty().then(|| {
+        let name = message.on_behalf.clone().or_else(|| match &message.from {
+            Party::Bot(name) => Some(name.clone()),
+            _ => None,
+        });
+        let write = quiet(s, "bots-write-answer", "Write an answer", live);
+        if !live { return write; }
+        write.on_press_tx(move |s: &mut State, tx| {
+            if let Some(name) = &name && s.bots.member().is_none_or(|member| member.seat.name != *name) { act::open_member(s, name); }
+            tx.focus(super::INPUT, false);
+        })
+    });
     let decide = message.choices.iter().any(|choice| choice.advised).then(|| quiet(s, "bots-decide", "You decide", live).on_press(move |s: &mut State| act::answer(s, number, DECIDE)));
-    Some(row().mx(-step::S2H).gap(space::BUTTON_GAP).flex_wrap().child(explain).children(decide))
+    let approval = s.bots.chat().and_then(|chat| chat.crew.plan_approval_question()).is_some_and(|question| question.number == number);
+    let build = approval.then(|| button(&s.theme.kit, "bots-build", "Build it", Weight::Primary).on_press(plan::agree));
+    if explain.is_none() && write.is_none() && decide.is_none() && build.is_none() { return None; }
+    Some(row().mx(-step::S2H).gap(space::BUTTON_GAP).items_center().flex_wrap().children(explain).children(write).children(decide).children(build))
 }
 
 fn words_in() -> rune::Transition {

@@ -398,7 +398,7 @@ impl SchReader {
                         return Err(parse_err(child.span.start, "Unexpected property"));
                     };
                     let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
-                    let field = self.parse_sch_field(child, parent, label.next_field_ordinal())?;
+                    let field = self.parse_sch_field(child, parent, label.next_field_ordinal(), None)?;
                     let existing = (label.kind == LabelKind::Global && field.id.is_mandatory())
                         .then(|| label.fields.iter().position(|f| f.id == field.id))
                         .flatten();

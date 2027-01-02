@@ -311,15 +311,7 @@ const FARTHEST_HOLE: u32 = 2_000_000_000;
 fn drill_holes(source: &DrillSource, copper_count: usize, holes: &mut Vec<(DrillHole, Option<bool>)>) {
     let image = &source.image;
     let file_function = image.drill_comment_function.as_ref().or(image.file_function.as_ref());
-    let kind = file_function.map(|f| f.file_type().to_ascii_lowercase()).unwrap_or_default();
-    let lower = source.name.to_ascii_lowercase();
-    let file_plated = match kind.as_str() {
-        "plated" => Some(true),
-        "nonplated" => Some(false),
-        _ if lower.contains("npth") || lower.contains("nonplated") || lower.contains("non_plated") => Some(false),
-        _ if lower.contains("pth") || lower.contains("plated") => Some(true),
-        _ => None,
-    };
+    let file_plated = image.drill_plating_for(&source.name);
     let span = file_function.and_then(|f| {
         let from: usize = f.params.get(2)?.parse().ok()?;
         let to: usize = f.params.get(3)?.parse().ok()?;

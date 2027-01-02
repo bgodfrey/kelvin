@@ -147,6 +147,7 @@ pub struct Desk {
     pub(super) picture_drafts: BTreeMap<DraftKey, images::Draft>,
     pub(super) gallery: gallery::Gallery,
     pub small: bool,
+    pub(crate) chat_width: Option<f32>,
     pub drawer: bool,
     pub picking: Option<picker::Picking>,
     pub accounts: Vec<Account>,
@@ -348,10 +349,17 @@ fn list_width(s: &State, width: f32) -> f32 {
     }
 }
 
+fn chat_width(wanted: f32, room: f32) -> f32 {
+    wanted.clamp(280.0, (room - super::workspace::split::MIN_HALF).floor().max(280.0)).round()
+}
+
 fn side_left(s: &State, width: f32) -> Option<f32> {
     s.bots.side?;
     let list = list_width(s, width);
-    Some(if width < PHONE { 0.0 } else { list + ((width - list) * 0.46).clamp(360.0, 640.0) })
+    if width < PHONE { return Some(0.0); }
+    let room = width - list;
+    let wanted = s.bots.chat_width.or(s.bots.store.layout.chat_width).unwrap_or_else(|| (room * 0.46).clamp(360.0, 640.0));
+    Some(list + chat_width(wanted, room))
 }
 
 pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
@@ -384,6 +392,7 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
             Side::Design => Some(design::view(s, frame, x, cx.env().scale)),
         }))
         .children(side.map(|x| design::bar(s, x, width - x)))
+        .children(side.filter(|&x| x > 0.0).map(|x| design::divider(s, list, x, width)))
         .children((s.bots.drawer && list == 0.0).then(|| list::view(s, width.min(LIST_MAX), leading)))
         .child(col().pin(None, None, Some(space::EDGE), Some(90.0)).child(toasts::view(s)))
         .children(thread::reply::expanded(s, frame.window))

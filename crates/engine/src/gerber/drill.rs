@@ -24,6 +24,19 @@ impl GerberImage {
         }
     }
 
+    pub fn drill_plating_for(&self, name: &str) -> Option<bool> {
+        self.drill_plating().or_else(|| {
+            let stem = std::path::Path::new(name).file_stem()?.to_str()?.to_ascii_lowercase();
+            let mut tags = stem.rsplit(['-', '_', '.', ' ']);
+            match tags.next()? {
+                "npth" | "nonplated" => Some(false),
+                "pth" => Some(true),
+                "plated" => Some(tags.next() != Some("non")),
+                _ => None,
+            }
+        })
+    }
+
     pub fn holes(&self) -> Vec<Hole> {
         let file_plating = self.drill_plating();
         let mut holes = Vec::new();

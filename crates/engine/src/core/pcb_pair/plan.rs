@@ -133,7 +133,7 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
         } else {
             finest = finest.min((style.pitch(0) / CELLS_ACROSS).max(FINEST));
         }
-        if dense {
+        if dense && !link.nets.iter().any(|&net| spec.pair_dimensions(net)) {
             for (index, &layer) in layers.iter().enumerate() {
                 let mut minimum = style.clearance;
                 for end in &link.ends {

@@ -74,11 +74,11 @@ pub fn of(found: &Found) -> Vec<Board> {
     found.recent.present.iter().filter(|project| project.with_extension("kicad_pcb").is_file()).take(SHOWN).cloned().map(Board::new).collect()
 }
 
-fn plate_of(board_file: &Path) -> Plate {
+fn plate_of(board_file: &Path, closed: Option<&std::sync::RwLock<bool>>) -> Plate {
     if std::fs::File::open(board_file).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
         return Plate::Denied;
     }
-    let Some(picture) = plate::draw(board_file, TRAY_ROOM, TRAY_MARGIN) else { return Plate::Missing };
+    let Some(picture) = plate::draw(board_file, TRAY_ROOM, TRAY_MARGIN, closed) else { return Plate::Missing };
     let pixels = Pixels::new();
     let size = picture.size.map(|side| side as f32 / plate::SCALE);
     pixels.set(picture.size[0], picture.size[1], picture.rgba);
@@ -92,7 +92,7 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    pub fn poll(&mut self, boards: &mut [Board], waker: Option<Waker>) -> bool {
+    pub fn poll(&mut self, boards: &mut [Board], waker: Option<Waker>, closed: &std::sync::Arc<std::sync::RwLock<bool>>) -> bool {
         if !self.asked {
             let Some(waker) = waker else { return false };
             self.asked = true;
@@ -100,8 +100,9 @@ impl Thumbs {
             self.drawn = Some(drawn);
             for board in boards.iter_mut().filter(|board| matches!(board.plate, Plate::Drawing)) {
                 let (send, waker, file, project) = (send.clone(), waker.clone(), board.board_file(), board.project.clone());
+                let closed = closed.clone();
                 let spawned = rune::task::spawn("kelvin-first-run-picture", move || {
-                    let _ = send.send((project, plate_of(&file)));
+                    let _ = send.send((project, plate_of(&file, Some(&closed))));
                     waker();
                 });
                 if spawned.is_err() {
@@ -123,7 +124,7 @@ impl Thumbs {
 
     pub fn draw_now(boards: &mut [Board]) {
         for board in boards {
-            board.plate = plate_of(&board.board_file());
+            board.plate = plate_of(&board.board_file(), None);
         }
     }
 }

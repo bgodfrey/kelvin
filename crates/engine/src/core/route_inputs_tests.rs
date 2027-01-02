@@ -569,11 +569,33 @@ fn a_signal_never_cuts_the_neck_that_joins_two_ground_pads() {
 }
 
 #[test]
-fn a_lone_leg_of_a_pair_breaks_no_pair_rule() {
+fn a_lone_leg_has_no_pair_rule_but_a_retry_follows_a_connected_mate_at_class_width() {
     let items = [outline((96.0, 96.0), (124.0, 114.0)), smd(1, (100.0, 105.0), (1.0, 1.0), "D+"), smd(2, (120.0, 105.0), (1.0, 1.0), "D+"), smd(3, (110.0, 108.0), (1.0, 1.0), "D-")].concat();
     let (mut engine, file) = on_disk("mesh-lone-leg", &items, "(version 1)\n(rule \"u\" (constraint diff_pair_uncoupled (max 1mm)))", "{}");
     let output = run(&mut engine, json!({}));
     assert_eq!(errors(&mut engine, &file, "DiffPairUncoupledLengthTooLong"), 0, "{output}");
+
+    let items = items + &smd(4, (120.0, 108.0), (1.0, 1.0), "D-")
+        + &format!("(segment (start 110 108) (end 120 108) (width 0.33) (layer \"F.Cu\") (net \"D-\") (uuid \"{}\"))", id(7, 1));
+    let project = r#"{"net_settings":{"classes":[{"name":"Default","track_width":0.2},{"name":"USB","diff_pair_width":0.33,"diff_pair_gap":0.15}],"netclass_patterns":[{"netclass":"USB","pattern":"D*"}]}}"#;
+    let (mut engine, _) = on_disk("retry-fixed-mate", &items, "", project);
+    let mate = engine.design().pcb().tracks[0].clone();
+    let mut narrow = json!({"nets":["D+"],"retry":true,"pairs":false,"intent_overrides":[{"net":"D+","width_mm":0.105}]});
+    let refused = engine.apply_batch(&[call("board.autoroute", narrow.clone())]).err().expect("retry narrowed the pair");
+    let reason = refused.error.to_string();
+    assert!(reason.contains("0.33 mm") && reason.contains("0.105 mm"), "{reason}");
+    let mut other = narrow.clone();
+    other["intent_overrides"][0]["net"] = json!("D-");
+    other["plan_only"] = json!(true);
+    assert_eq!(run(&mut engine, other)["nets"][0]["width_nm"], 330000);
+    narrow["intent_overrides"][0]["soft"] = json!(true);
+    narrow["plan_only"] = json!(true);
+    assert_eq!(run(&mut engine, narrow)["nets"][0]["width_nm"], 105000);
+    let output = run(&mut engine, json!({"nets":["D+"],"retry":true,"shove":true}));
+    assert_eq!(output["board_opens"], 0, "{output}");
+    assert_eq!(output["pairs"][0]["pair"], json!(["D+","D-"]), "{output}");
+    assert!(engine.design().pcb().tracks.contains(&mate));
+    assert!(laid(&engine).0.iter().all(|&(_, width)| width == 330_000));
 }
 
 #[test]
@@ -598,16 +620,41 @@ fn an_old_mask_bridge_does_not_hide_a_new_one_on_the_same_opening() {
 }
 
 #[test]
-fn an_offer_that_the_job_turned_down_leaves_the_held_board() {
+fn checkpoints_keep_the_matched_pair_and_ignore_offers_after_cancellation() {
     use super::job::Job;
     use super::pcb_route_auto::{Checked, Checkpoints};
-    let (engine, file) = on_disk("mesh-late-offer", &[outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 104.0), (1.0, 1.0), "A"), smd(2, (116.0, 104.0), (1.0, 1.0), "A")].concat(), "", "{}");
+    let items = [
+        outline((96.0, 96.0), (120.0, 112.0)),
+        smd(1, (100.0, 104.0), (1.0, 0.3), "D+"), smd(2, (116.0, 104.0), (1.0, 0.3), "D+"),
+        smd(3, (100.0, 104.5), (1.0, 0.3), "D-"), smd(4, (116.0, 104.5), (1.0, 0.3), "D-"),
+    ].concat();
+    let (engine, file) = on_disk("mesh-offer", &items, "", "{}");
     let board = engine.design().pcb();
     let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
     let plan = Plan::read(board, &file, &Args::parse(AUTOROUTE.args, &json!({})).unwrap()).unwrap();
+    let nets = plan.connections.iter().map(|c| c.net).collect();
+    let mut spec = super::pcb_route_spec::Spec::read(board, &file, inputs.project_file(), None, &nets, None);
     let job = Job::default();
     let mut checkpoints = Checkpoints::default();
+    let candidate = |shorten: i32| {
+        let log = plan.connections.iter().enumerate().map(|(i, c)| {
+            let mut end = c.to;
+            if i == 0 {
+                end.x -= (c.to.x - c.from.x).signum() * shorten;
+            }
+            let item = BoardTrack::Track(Track {
+                uuid: Kiid::random(), locked: false, net: c.net, start: c.from, end, mid: None, width: 200_000,
+                layer: F_CU, has_solder_mask: false, local_solder_mask_margin: None,
+            });
+            Entry { of: vec![i], changes: vec![BoardChange::Add { item, group: None }], narrowed: None }
+        }).collect();
+        Checked { board_open: 0, open: 0, pairs: 1, log, tried: Default::default() }
+    };
+    assert!(checkpoints.offer(&plan, board, &inputs, candidate(400_000), &job, &mut spec));
+    assert!(checkpoints.offer(&plan, board, &inputs, candidate(0), &job, &mut spec));
+    assert!(!checkpoints.offer(&plan, board, &inputs, candidate(400_000), &job, &mut spec));
+    let mut late = Checkpoints::default();
     job.cancel();
-    assert!(!checkpoints.offer(&plan, board, &inputs, Checked { board_open: 0, open: 0, pairs: 0, log: Vec::new(), tried: Default::default() }, &job));
-    assert_eq!(checkpoints.held_open(), None);
+    assert!(!late.offer(&plan, board, &inputs, candidate(0), &job, &mut spec));
+    assert_eq!(late.held_open(), None);
 }

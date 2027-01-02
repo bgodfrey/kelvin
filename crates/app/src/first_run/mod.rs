@@ -806,6 +806,10 @@ impl State {
             crate::update_notice::start(&mut self.updates, waker);
         }
         crate::usage::start(&mut self.usage);
+        if let Some(path) = self.manager.shared_file.take() {
+            crate::project_manager::launch(self);
+            crate::project_manager::open(self, &path, false);
+        }
     }
 }
 
@@ -897,7 +901,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
             Err(TryRecvError::Empty) => {}
         }
     }
-    changed |= open.thumbs.poll(&mut open.boards, waker.clone());
+    changed |= open.thumbs.poll(&mut open.boards, waker.clone(), &s.manager.welcome.closed);
     changed |= boards::poll_preview(s, waker);
     let Some(open) = s.first_run.as_mut() else { return changed };
     match &open.phase {

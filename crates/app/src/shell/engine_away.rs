@@ -465,6 +465,8 @@ impl State {
         let carries = self.waker.is_some() && self.first_frame && self.ui.view == View::Board && !tools::any_active(self) && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some();
         let Some(away) = self.away.as_mut() else { return };
         let Some(hand) = away.shown.take() else { return };
+        self.withdraw_typed_place();
+        let Some(away) = self.away.as_mut() else { return };
         let preview = match away.preview {
             Preview::Hidden | Preview::Moved { canvas: BOARD, .. } if carries => std::mem::replace(&mut away.preview, Preview::None),
             _ => Preview::None,
@@ -565,6 +567,7 @@ impl State {
     }
 
     fn hide_deleted(&mut self, call: &Call) -> bool {
+        self.withdraw_typed_place();
         let Some(pcb) = self.pcb.as_mut().filter(|_| call.command == "item.delete" && self.tools.active.is_none() && self.ui.view == View::Board) else { return false };
         let ids: Vec<Kiid> = call.args["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
         pcb.hide(&mut self.canvases[BOARD].scene, &ids);

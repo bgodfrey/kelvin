@@ -267,8 +267,75 @@ def check_chat(program):
         assert value in draft, f"Missing from the Chief draft after dropping manufacturing files: {value}"
 
 
+def check_import(cli):
+    work = pathlib.Path(base, "import", "work")
+    work.mkdir(parents=True, exist_ok=True)
+    source = work.parent
+    header = "|HEADER=Protel for Windows - Schematic Capture Ascii File Version 5.0\n|RECORD=31|SHEETSTYLE=5\n"
+    top = header
+    for index, name in enumerate(["Left", "Right"]):
+        x, owner = 100 + 300 * index, 1 + 3 * index
+        top += (
+            f"|RECORD=15|OWNERPARTID=-1|LOCATION.X={x}|LOCATION.Y=400|XSIZE=100|YSIZE=80|UNIQUEID=SHEET00{index}\n"
+            f"|RECORD=32|OWNERINDEX={owner}|LOCATION.X={x}|LOCATION.Y=400|TEXT={name}\n"
+            f"|RECORD=33|OWNERINDEX={owner}|LOCATION.X={x}|LOCATION.Y=390|TEXT=Child.SchDoc\n"
+        )
+    (source / "Top.SchDoc").write_text(top)
+    (source / "Child.SchDoc").write_text(
+        header + "|RECORD=1|LIBREFERENCE=OPA|PARTCOUNT=1|DISPLAYMODECOUNT=1|INDEXINSHEET=-1|OWNERPARTID=-1|LOCATION.X=300|LOCATION.Y=480|CURRENTPARTID=1|UNIQUEID=AAAAAAAA\n"
+        "|RECORD=2|OWNERINDEX=1|OWNERPARTID=1|ELECTRICAL=4|PINCONGLOMERATE=33|PINLENGTH=20|LOCATION.X=300|LOCATION.Y=480|DESIGNATOR=1\n"
+        "|RECORD=34|OWNERINDEX=1|OWNERPARTID=-1|LOCATION.X=300|LOCATION.Y=450|TEXT=U1|NAME=Designator\n"
+    )
+    (source / "A.PrjPcb").write_text("[Design]\nVersion=1.0\n[Document1]\nDocumentPath=Top.SchDoc\n[Document2]\nDocumentPath=Child.SchDoc\n")
+    subprocess.run([cli, "import", "../A.PrjPcb", "--to", "out/P.kicad_pro"], env=env, cwd=work, check=True, timeout=45)
+    subprocess.run([cli, "sch", "export", "netlist", "--output", "out/P.net", "out/P.kicad_sch"], env=env, cwd=work, check=True, timeout=45)
+    netlist = (work / "out/P.net").read_text(encoding="utf-8")
+    for side in ["Left", "Right"]:
+        assert f'(ref "U1_{side}")' in netlist, f"Missing {side} sheet instance"
+    print("Relative Altium project import preserved both sheet references", flush=True)
+
+
+def check_editor_actions(app, project):
+    escape = {"t": 0.5, "type": "key", "name": "Escape"}
+    for name, scene, steps, expected in [
+        ("symbol", "context-symbol", [escape, {"t": 0.85, "key": "inspector-open-Library Link"}], "sym-stage"),
+        ("footprint", "context-symbol", [escape, {"t": 0.85, "key": "inspector-open-Footprint"}], "fp-stage"),
+        ("actions", "context-symbol", [{"t": 0.77, "type": "key", "name": "k", "cmd": True, "code": "k"}], "part-actions-query"),
+        ("resize", "desk-design", [{"t": 0.55, "type": "drag", "key": "bots-divider", "dx": -100, "dy": 0}, {"t": 1.25, "key": "bots-side-Schematic"}], "bots-divider"),
+        ("question", "desk-question-plain", [], "bots-write-answer"),
+        ("answered", "desk-question-plain", [{"t": 0.4, "key": "bots-write-answer"}, {"t": 0.95, "type": "type", "text": "Move L3"}, {"t": 1.65, "key": "bots-send"}], "bots-input"),
+        ("history", "agent-bar-history", [], "history-chat-open"),
+        ("queued", "desk-plan", [{"t": 0.6, "key": "bots-build"}], "queue-delete-2"),
+        ("withdrawn", "desk-plan", [{"t": 0.6, "key": "bots-build"}, {"t": 1.65, "key": "queue-delete-2"}], "bots-build"),
+    ]:
+        script, tree = pathlib.Path(base, "steps.json"), pathlib.Path(base, "tree.json")
+        script.write_text(json.dumps(steps))
+        tree.unlink(missing_ok=True)
+        command = [app, "--scene", scene, "--size", "1280x850", "--scale", "1", "--at", "3", "--script", script,
+                   "--snap", f"{shots}/check-{name}.png", "--tree", tree]
+        if scene == "desk-design" or not scene.startswith("desk-"):
+            command.append(project)
+        subprocess.run(command, env={**env, "KELVIN_OFFLINE": "1"}, timeout=90, check=True)
+        keys = {entry.get("key") for entry in json.loads(tree.read_text(encoding="utf-8"))["elements"]}
+        assert expected in keys, (name, expected)
+        if name == "resize":
+            elements = json.loads(tree.read_text(encoding="utf-8"))["elements"]
+            chat = next(e["rect"] for e in elements if e.get("key") == "bots-main")
+            canvas = next(e["rect"] for e in elements if e.get("key") == "canvas")
+            assert 350 < chat[2] < 380 and abs(chat[0] + chat[2] - canvas[0]) < 1, (chat, canvas)
+        if name == "answered":
+            assert "bots-question" not in keys and "Move L3" in tree.read_text(encoding="utf-8")
+        if name == "withdrawn":
+            assert "queue-delete-2" not in keys
+        print("Verified", name, expected, flush=True)
+
+
 def new_things():
-    program, _ = unpack(new_feed)
+    program, cli = unpack(new_feed)
+    root = subprocess.check_output([cli, "--help"], env=env, timeout=30, text=True)
+    crew = subprocess.check_output([cli, "crew", "--help"], env=env, timeout=30, text=True)
+    assert "kelvin crew --help" in root and "kelvin crew agree CREW" in crew
+    check_import(cli)
     check_chat(program)
     set_up(update={"checked": int(time.time()), "enabled": False, "install": False})
     project = f"{base}/project"
@@ -277,6 +344,8 @@ def new_things():
     demo, = glob.glob(f"{share}/**/demos/pic_programmer", recursive=True)
     shutil.copytree(demo, project)
     text = lambda kind: "".join(pathlib.Path(path).read_text(encoding="utf-8") for path in sorted(glob.glob(f"{project}/*.{kind}")))
+    app = program if system == "macos" else f"{share}/bin/kelvin-app" + (".exe" if system == "windows" else "")
+    check_editor_actions(app, f"{project}/pic_programmer.kicad_pro")
     polygons = text("kicad_pcb").count("(gr_poly")
     start(program, f"{project}/pic_programmer.kicad_pro")
     shot("open")

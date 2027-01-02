@@ -310,6 +310,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let paths = Select::new("select-model-directories", &names)
         .appearance(SelectAppearance::Field)
         .width(440.0)
+        .paths()
         .current(current)
         .label("Available paths")
         .open(select.directories_open)

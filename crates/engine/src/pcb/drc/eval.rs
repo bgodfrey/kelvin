@@ -72,6 +72,7 @@ struct Eval<'e, 'b, 'r> {
     b_is_non_copper: bool,
     condition_cache: FxHashMap<&'e str, bool>,
     constraint: Constraint,
+    origins: [Option<usize>; 3],
     report: Option<&'r mut Vec<String>>,
 }
 
@@ -120,12 +121,15 @@ impl<'e> Eval<'e, '_, '_> {
         if source.value.has_min() {
             self.constraint.implicit_min = self.engine.rules[c.rule].is_implicit();
             value.set_min(source.value.min());
+            self.origins[0] = Some(c.rule);
         }
         if source.value.has_opt() {
             value.set_opt(source.value.opt());
+            self.origins[1] = Some(c.rule);
         }
         if source.value.has_max() {
             value.set_max(source.value.max());
+            self.origins[2] = Some(c.rule);
         }
         if is_clearance_type(source.ty) && value.min() > maximum_clearance() {
             value.set_min(maximum_clearance());
@@ -314,6 +318,7 @@ impl<'e> Eval<'e, '_, '_> {
         self.constraint.parent_rule = None;
         self.constraint.name = name.to_string();
         self.constraint.value.set_min(min);
+        self.origins[0] = None;
     }
 }
 
@@ -362,7 +367,18 @@ impl DrcEngine {
         b: Option<ItemId>,
         layer: PcbLayerId,
     ) -> Constraint {
-        self.eval(board, ty, a, b, layer, None, None)
+        self.eval(board, ty, a, b, layer, None, None, false).0
+    }
+
+    pub fn eval_rules_with_origins(
+        &self,
+        board: &ExprBoard,
+        ty: DrcConstraintType,
+        a: Option<ItemId>,
+        b: Option<ItemId>,
+        layer: PcbLayerId,
+    ) -> (Constraint, [Option<usize>; 3]) {
+        self.eval(board, ty, a, b, layer, None, None, true)
     }
 
     pub fn eval_rules_reporting(
@@ -374,11 +390,11 @@ impl DrcEngine {
         layer: PcbLayerId,
         report: &mut Vec<String>,
     ) -> Constraint {
-        self.eval(board, ty, a, b, layer, None, Some(report))
+        self.eval(board, ty, a, b, layer, None, Some(report), false).0
     }
 
     pub fn eval_hole_proxy_rules(&self, board: &ExprBoard, ty: DrcConstraintType, a: ItemId, layer: PcbLayerId) -> Constraint {
-        self.eval(board, ty, Some(a), None, layer, Some(Proxy::Hole(a)), None)
+        self.eval(board, ty, Some(a), None, layer, Some(Proxy::Hole(a)), None, false).0
     }
 
     pub fn eval_thin_edge_rules(&self, board: &ExprBoard, ty: DrcConstraintType, edge: ItemId, item: ItemId, shape: Arc<Shape>) -> Constraint {
@@ -386,7 +402,7 @@ impl DrcEngine {
     }
 
     pub fn eval_replaced_shape_rules(&self, board: &ExprBoard, ty: DrcConstraintType, a: ItemId, b: ItemId, replaced: Vec<(ItemId, Arc<Shape>)>) -> Constraint {
-        self.eval(board, ty, Some(a), Some(b), UNDEFINED_LAYER, Some(Proxy::ThinEdge(replaced)), None)
+        self.eval(board, ty, Some(a), Some(b), UNDEFINED_LAYER, Some(Proxy::ThinEdge(replaced)), None, false).0
     }
 
     fn eval(
@@ -398,7 +414,8 @@ impl DrcEngine {
         layer: PcbLayerId,
         proxy: Option<Proxy>,
         mut report: Option<&mut Vec<String>>,
-    ) -> Constraint {
+        with_origins: bool,
+    ) -> (Constraint, [Option<usize>; 3]) {
         use DrcConstraintType::*;
         let describe = |item: Option<ItemId>| escape_html(&item_description(board.board, item.expect("a report names an item"), EdaUnits::Mm));
         let msg = message_text;
@@ -445,7 +462,7 @@ impl DrcEngine {
                     report!(report, "Net tie on {}; clearance: 0.", describe(Some(ItemId::Footprint(footprint as u32))));
                     constraint.name = "net tie".to_string();
                     constraint.value.set_min(0);
-                    return constraint;
+                    return (constraint, [None; 3]);
                 }
             }
         }
@@ -478,7 +495,7 @@ impl DrcEngine {
                         }
                         constraint.name = source_name;
                         constraint.value.set_min(override_val);
-                        return constraint;
+                        return (constraint, [None; 3]);
                     }
                 }
             }
@@ -490,7 +507,7 @@ impl DrcEngine {
                         report!(report, "Local override on {}; zone connection: {}.", describe(pad), print_zone_connection(local));
                         constraint.name = "pad".to_string();
                         constraint.zone_connection = local;
-                        return constraint;
+                        return (constraint, [None; 3]);
                     }
                 }
             }
@@ -501,7 +518,7 @@ impl DrcEngine {
                         report!(report, "Local override on {}; thermal relief gap: {}.", describe(pad), msg(gap));
                         constraint.name = "pad".to_string();
                         constraint.value.set_min(gap);
-                        return constraint;
+                        return (constraint, [None; 3]);
                     }
                 }
             }
@@ -517,7 +534,7 @@ impl DrcEngine {
                     }
                     constraint.name = "pad".to_string();
                     constraint.value.set_min(spoke);
-                    return constraint;
+                    return (constraint, [None; 3]);
                 }
             }
             SolderMaskExpansion => {
@@ -534,7 +551,7 @@ impl DrcEngine {
                     report!(report, "");
                     report!(report, "Local override on {}; solder mask expansion: {}.", describe(margin_item), msg(margin));
                     constraint.value.set_opt(margin);
-                    return constraint;
+                    return (constraint, [None; 3]);
                 }
             }
             SolderPasteAbsMargin => {
@@ -545,7 +562,7 @@ impl DrcEngine {
                     report!(report, "");
                     report!(report, "Local override on {}; solder paste absolute clearance: {}.", describe(margin_item), msg(margin));
                     constraint.value.set_opt(margin);
-                    return constraint;
+                    return (constraint, [None; 3]);
                 }
             }
             SolderPasteRelMargin => {
@@ -556,7 +573,7 @@ impl DrcEngine {
                     report!(report, "");
                     report!(report, "Local override on {}; solder paste relative clearance: {}.", describe(margin_item), message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, ratio * 100.0, true, EdaDataType::Distance));
                     constraint.value.set_opt(ki_round(ratio * 1000.0));
-                    return constraint;
+                    return (constraint, [None; 3]);
                 }
             }
             _ => {}
@@ -574,10 +591,12 @@ impl DrcEngine {
             b_is_non_copper,
             condition_cache: FxHashMap::default(),
             constraint,
+            origins: [None; 3],
             report,
         };
 
         if ty == Clearance
+            && !with_origins
             && !self.has_explicit_clearance_rules
             && !self.has_diff_pair_clearance_overrides
             && eval.report.is_none()
@@ -597,7 +616,7 @@ impl DrcEngine {
                 eval.constraint.parent_rule = worst.1;
             }
         } else {
-            let asked = self.conditions_on_items(ty).filter(|_| eval.report.is_none() && proxy.is_none() && eval.constraint == Constraint::new(ty));
+            let asked = self.conditions_on_items(ty).filter(|_| !with_origins && eval.report.is_none() && proxy.is_none() && eval.constraint == Constraint::new(ty));
             let key = asked.map(|asked| {
                 let all = self.constraints(ty);
                 let answers = asked.iter().enumerate().filter(|(_, index)| eval.asks(&all[**index])).fold(0, |answers, (bit, _)| answers | 1 << bit);
@@ -615,7 +634,7 @@ impl DrcEngine {
         }
 
         if eval.has_explicit_parent_rule() {
-            return eval.constraint;
+            return (eval.constraint, eval.origins);
         }
 
         if let (Some(pad), Some(footprint)) = (pad, parent_footprint) {
@@ -631,7 +650,7 @@ impl DrcEngine {
             if self.has_rules_for_constraint_type(ty) {
                 eval.process_all();
                 if eval.has_explicit_parent_rule() {
-                    return eval.constraint;
+                    return (eval.constraint, eval.origins);
                 }
             }
             let board_setup = match ty {
@@ -644,7 +663,7 @@ impl DrcEngine {
                 eval.constraint.parent_rule = None;
                 eval.constraint.name = "board setup".to_string();
                 eval.constraint.value.set_opt(value);
-                return eval.constraint;
+                return (eval.constraint, eval.origins);
             }
         }
 
@@ -675,7 +694,7 @@ impl DrcEngine {
                         eval.set_local("board minimum", bds.min_clearance);
                     }
                 }
-                return eval.constraint;
+                return (eval.constraint, eval.origins);
             }
             DiffPairGap => {
                 report!(eval.report, "");
@@ -683,7 +702,7 @@ impl DrcEngine {
                 if eval.constraint.value.min() < bds.min_clearance {
                     eval.set_local("board minimum", bds.min_clearance);
                 }
-                return eval.constraint;
+                return (eval.constraint, eval.origins);
             }
             ZoneConnection => {
                 if let Some((fp, _)) = pad_data {
@@ -699,7 +718,7 @@ impl DrcEngine {
                         eval.constraint.parent_rule = None;
                         eval.constraint.name = "footprint".to_string();
                         eval.constraint.zone_connection = local;
-                        return eval.constraint;
+                        return (eval.constraint, eval.origins);
                     }
                 }
                 if let Some(zone_item) = zone_data {
@@ -709,7 +728,7 @@ impl DrcEngine {
                     eval.constraint.parent_rule = None;
                     eval.constraint.name = "zone".to_string();
                     eval.constraint.zone_connection = local;
-                    return eval.constraint;
+                    return (eval.constraint, eval.origins);
                 }
             }
             ThermalReliefGap | ThermalSpokeWidth => {
@@ -724,7 +743,7 @@ impl DrcEngine {
                         msg(local)
                     );
                     eval.set_local("zone", local);
-                    return eval.constraint;
+                    return (eval.constraint, eval.origins);
                 }
             }
             _ => {}
@@ -734,7 +753,7 @@ impl DrcEngine {
             eval.constraint.ty = Null;
             eval.constraint.disallow_flags = 0;
         }
-        eval.constraint
+        (eval.constraint, eval.origins)
     }
 
     pub fn eval_zone_connection(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId) -> Constraint {
@@ -746,7 +765,7 @@ impl DrcEngine {
     }
 
     fn eval_zone_connection_with(&self, board: &ExprBoard, a: ItemId, b: ItemId, layer: PcbLayerId, mut report: Option<&mut Vec<String>>) -> Constraint {
-        let mut constraint = self.eval(board, DrcConstraintType::ZoneConnection, Some(a), Some(b), layer, None, report.as_deref_mut());
+        let mut constraint = self.eval(board, DrcConstraintType::ZoneConnection, Some(a), Some(b), layer, None, report.as_deref_mut(), false).0;
         report!(report, "");
         report!(report, "Resolved zone connection type: {}.", print_zone_connection(constraint.zone_connection));
         if constraint.zone_connection == ZoneConnection::ThtThermal {

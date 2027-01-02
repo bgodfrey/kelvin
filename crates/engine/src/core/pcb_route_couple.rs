@@ -51,7 +51,7 @@ pub(super) fn groups(plan: &Plan) -> Vec<Group> {
             continue;
         }
         let Some(other) = names.iter().position(|name| *name == partner).map(|code| code as i32) else { continue };
-        if plan.intent.is_some() && (!wanted.contains(&other) || plan.net_intent(net).and_then(|i| i.pair_mate) != Some(other) || plan.net_intent(other).and_then(|i| i.pair_mate) != Some(net)) {
+        if plan.intent.is_some() && (!wanted.contains(&other) && !plan.fixed_mates.contains(&other) || plan.net_intent(net).and_then(|i| i.pair_mate) != Some(other) || plan.net_intent(other).and_then(|i| i.pair_mate) != Some(net)) {
             continue;
         }
         let nets = if polarity == 1 { [net, other] } else { [other, net] };
@@ -277,10 +277,16 @@ pub(super) fn route_group(worlds: &mut Worlds, board: &Board, plan: &Plan, layer
     let legs = legs_of(&plan.connections, &board.nets, group);
     let mut best: Option<Trial> = None;
     let mut reason = "the pair has no connection to route".to_string();
-    for attempt in 0..ATTEMPTS {
+    let fixed = group.nets.into_iter().find(|net| plan.fixed_mates.contains(net));
+    let attempts = if fixed.is_some() { 1 } else { ATTEMPTS };
+    for attempt in 0..attempts {
         worlds.reset(start.clone())?;
         let leader = group.nets[attempt % 2];
         let mut cheap = plan.clone();
+        if let Some(mate) = fixed {
+            let target = length_of(board, &start, mate).saturating_add(plan.skew.unwrap_or(DEFAULT_SKEW));
+            cheap.retry_max = Some(target.saturating_sub(length_of(board, &start, plan.connections[first].net)).max(0));
+        }
         cheap.cap_via_cost(VIA_COSTS[(attempt / 4) % 2]);
         let duet = Duet { board, plan: &cheap, layers, nets: group.nets, pitch };
         let (mut entries, mut done) = if attempt == 0 && plan.field { trunks(worlds, board, plan, &legs, stats) } else { (Vec::new(), Vec::new()) };
@@ -394,21 +400,38 @@ fn tune_pairs(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &Spec, lo
         let mut pair = Pair { nets: group.nets, connection: group.connections[0], limit, tuned: Vec::new(), unmet: None };
         if (before[0] - before[1]).abs() > limit {
             let short = group.nets[usize::from(before[1] < before[0])];
+            if plan.fixed_mates.contains(&short) {
+                pair.unmet = Some("the shorter trace is already connected and was left unchanged".to_string());
+                pairs.push(pair);
+                continue;
+            }
             let long = before[0].max(before[1]);
-            let own: Vec<usize> = slots.iter().copied().filter(|&slot| log[slot].of.iter().all(|&index| plan.connections[index].net == short)).collect();
+            let shorter = |change: &BoardChange| matches!(change, BoardChange::Add { item, .. } if item.net() == short);
+            let single = |entry: &Entry| entry.of.iter().all(|&index| plan.connections[index].net == short);
+            let own: Vec<usize> = slots.iter().copied().filter(|&slot| {
+                let entry = &log[slot];
+                single(entry) || entry.changes.iter().all(|c| matches!(c, BoardChange::Add { .. })) && entry.changes.iter().any(shorter)
+            }).collect();
             let shortest = before[0].min(before[1]) + MIN_GAIN;
             let window = Window { min: Some((long - limit).max(shortest)), max: Some(long + limit), rule: String::new() };
             let mut rest = board.clone();
-            for (_, entry) in log.iter().enumerate().filter(|(slot, _)| !own.contains(slot)) {
-                apply_to_board(&mut rest, &entry.changes);
+            let mut laid = Vec::new();
+            for (slot, entry) in log.iter().enumerate() {
+                for change in &entry.changes {
+                    if own.contains(&slot) && (single(entry) || shorter(change)) {
+                        laid.push(change.clone());
+                    } else {
+                        apply_to_board(&mut rest, std::slice::from_ref(change));
+                    }
+                }
             }
-            let laid: Vec<BoardChange> = own.iter().flat_map(|&slot| log[slot].changes.clone()).collect();
             match own.last().filter(|_| !built_on(log, &own)).ok_or_else(|| "the shorter net has no track of its own to tune".to_string()).and_then(|&last| tune(&rest, inputs, &laid, short, &[window], job).map(|tuned| (last, tuned))) {
                 Ok((last, Tuned::Reached { changes, .. })) => {
                     for &slot in &own {
-                        log[slot].changes.clear();
+                        let all = single(&log[slot]);
+                        log[slot].changes.retain(|change| !all && !shorter(change));
                     }
-                    log[last].changes = changes;
+                    log[last].changes.extend(changes);
                     pair.tuned = own;
                 }
                 Ok((_, Tuned::Short { reason, .. } | Tuned::Long { reason, .. })) => pair.unmet = Some(reason),

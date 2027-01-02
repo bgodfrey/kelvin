@@ -8,7 +8,7 @@ use super::{board, per_point, screen, world};
 use super::select::{BoardQuery, Modifiers, Picked};
 use kelvin_app::canvas::Touch;
 use crate::shell::sheets::box_of;
-use crate::shell::{SHEET, State, View};
+use crate::shell::{BOARD, SHEET, State, View};
 use crate::theme::{motion, radius, space, text as ty};
 
 const STACK_DELAY: f64 = 0.05;
@@ -274,10 +274,25 @@ pub(super) fn track_label(s: &State, id: Kiid) -> Option<String> {
     Some(format!("{net} · {} · {length}", board.layer_name(track.layer)))
 }
 
-pub(super) fn cue(s: &State) -> Option<El> {
+fn board_hover(s: &State) -> Option<(&Hovered, Painted)> {
     if s.ui.view != View::Board || !wanted(s) || s.tour.is_some() || s.palette.menu.is_some() || s.chooser.is_some() || s.ui.palette_open { return None; }
     let hovered = s.tools.select.hover.as_ref()?;
     let Key::Board(item) = hovered.key else { return None };
+    Some((hovered, item))
+}
+
+pub(super) fn preview_net(s: &mut State) -> bool {
+    let net = match board_hover(s) {
+        Some((hit, Painted::Track(i))) if hit.dwell.is_none() && s.net.is_none() && s.selected.is_empty() => {
+            s.pcb.as_ref().and_then(|pcb| pcb.board().tracks.get(i).map(BoardTrack::net)).filter(|&code| code > 0)
+        }
+        _ => None,
+    };
+    s.pcb.as_mut().is_some_and(|pcb| pcb.preview_net(&mut s.canvases[BOARD].scene, net))
+}
+
+pub(super) fn cue(s: &State) -> Option<El> {
+    let (hovered, item) = board_hover(s)?;
     let board = s.pcb.as_ref()?.board();
     if hovered.dwell.is_some() && !matches!(item, Painted::Footprint(i) if board.footprints.get(i).is_some_and(|fp| fp.locked)) {
         return None;

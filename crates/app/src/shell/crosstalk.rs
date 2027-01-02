@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use kelvin_engine::pcb::crosstalk::{Crosstalk, Drive, Noise, between};
+use kelvin_engine::pcb::crosstalk::{Crosstalk, Drive, SignalTrace, between};
 use kelvin_engine::pcb::track::BoardTrack;
 use rune::{El, LineCap, Shape, TextEdit, Tx, canvas, col, el, row, text};
 use rune_kit::TextInput;
@@ -16,20 +16,26 @@ use super::{State, View, parts, tools};
 use crate::theme::{Colors, kit, motion, space, step, stroke, text as ty};
 
 const MOST_SELECTED: usize = 400;
-const FIELD_W: f32 = 84.0;
-const OPEN_H: f32 = 420.0;
+const FIELD_W: f32 = 112.0;
+const OPEN_H: f32 = 600.0;
 const CLOSED_H: f32 = 44.0;
 
 type Found = Result<Arc<Crosstalk>, String>;
-type Heard = Option<Result<Noise, String>>;
+struct Reading {
+    same_way: bool,
+    trace: SignalTrace,
+}
+
+type Heard = Option<Result<Arc<Reading>, String>>;
 
 type Input = (&'static str, &'static str, &'static str, fn(&mut Drive) -> &mut f64);
 
-const INPUTS: [Input; 5] = [
+const INPUTS: [Input; 6] = [
     ("Voltage step", "V", "How far the switching trace moves.", |drive| &mut drive.volts),
     ("Rise time", "ns", "The 10 to 90 % time of its edge, from the driver's datasheet.", |drive| &mut drive.rise_ns),
     ("Driver", "\u{3a9}", "The output resistance that drives the switching trace.", |drive| &mut drive.driver_ohm),
     ("Quiet driver", "\u{3a9}", "The resistance that holds the quiet trace, such as a sensor's output.", |drive| &mut drive.victim_ohm),
+    ("Load", "Ω", "The input resistance at each receiver, including parallel termination.", |drive| &mut drive.load_ohm),
     ("Input", "pF", "The input capacitance of the chip that each trace feeds.", |drive| &mut drive.load_pf),
 ];
 
@@ -42,6 +48,7 @@ pub struct CrosstalkState {
     fields: BTreeMap<&'static str, TextEdit>,
     found: Option<Found>,
     noise: Heard,
+    baseline: Option<(Drive, Arc<Reading>)>,
     job: Option<Receiver<(Found, Heard)>>,
     seen: Option<u64>,
 }
@@ -72,6 +79,7 @@ impl State {
         if pair == state.pair && seen == state.seen {
             return;
         }
+        state.baseline = None;
         if pair != state.pair {
             (state.swapped, state.found, state.noise) = (false, None, None);
         }
@@ -81,14 +89,26 @@ impl State {
 
     fn crosstalk_estimate(&mut self, known: Option<Arc<Crosstalk>>) {
         self.crosstalk.job = None;
+        self.crosstalk.noise = None;
+        if known.is_none() {
+            self.crosstalk.found = None;
+        }
         let Some(pair) = self.crosstalk.pair.filter(|_| self.crosstalk.open) else { return };
         let Some(board) = self.pcb.as_ref().map(|pcb| pcb.board().clone()) else { return };
         let [aggressor, victim] = if self.crosstalk.swapped { [pair[1], pair[0]] } else { pair };
         let (drive, waker) = (self.crosstalk.drive, self.waker.clone());
+        let fixed = self.crosstalk.baseline.as_ref().map(|(_, baseline)| baseline.same_way);
         let (send, receive) = channel();
         kelvin_engine::threads::run_on_thread_or_here("kelvin-crosstalk", move || {
             let found = known.map_or_else(|| between(&board, aggressor, victim).map(Arc::new), Ok);
-            let noise = found.as_ref().ok().map(|found| found.noise(&drive));
+            let noise = found.as_ref().ok().map(|found| {
+                let same_way = match fixed {
+                    Some(held) => held,
+                    None => found.noise(&drive)?.same_way,
+                };
+                let trace = found.signal_trace(&drive, same_way)?;
+                Ok(Arc::new(Reading { same_way, trace }))
+            });
             let _ = send.send((found, noise));
             if let Some(waker) = waker {
                 waker();
@@ -142,7 +162,9 @@ impl State {
         self.show_inspector();
         self.crosstalk.open = true;
         self.crosstalk_refresh();
-        self.crosstalk_estimate(None);
+        if self.crosstalk.job.is_none() {
+            self.crosstalk_estimate(None);
+        }
     }
 
     fn save_crosstalk_model(&mut self, tx: &mut Tx) {
@@ -204,6 +226,42 @@ fn length(mm: f64, units: Units) -> String {
     format!("{} {}", rounded(value, places), units.short_name())
 }
 
+fn waveform(trace: &SignalTrace, baseline: Option<&SignalTrace>, c: &Colors) -> El {
+    let traces = baseline.into_iter().chain([trace]);
+    let end = traces.clone().filter_map(|t| t.samples.last()).map(|row| row[0]).fold(0.0, f64::max);
+    let (low, high) = traces.clone().flat_map(|t| &t.samples).flat_map(|row| &row[2..])
+        .fold((0.0_f64, 1e-9_f64), |(low, high), &v| (low.min(v), high.max(v)));
+    let y = |v: f64| 3.0 + (68.0 * (high - v) / (high - low)) as f32;
+    let mut shape = Shape::new().line([0.0, y(0.0)], [196.0, y(0.0)], 1.0, LineCap::Round, c.ink_muted.alpha(0.4));
+    for series in traces {
+        let saved = !std::ptr::eq(series, trace);
+        for (index, color) in [(2, c.accent), (3, c.ink_muted), (4, c.error)] {
+            let mut points = Vec::new();
+            for window in series.samples.chunks(series.samples.len().div_ceil(392)) {
+                let mut low = &window[0];
+                let mut high = low;
+                for row in window {
+                    if row[index] < low[index] { low = row; }
+                    if row[index] > high[index] { high = row; }
+                }
+                if low[0] > high[0] { std::mem::swap(&mut low, &mut high); }
+                points.push([(196.0 * low[0] / end) as f32, y(low[index])]);
+                if low[0] != high[0] {
+                    points.push([(196.0 * high[0] / end) as f32, y(high[index])]);
+                }
+            }
+            shape = shape.stroke(points, if saved { 1.0 } else { 1.5 }, if saved { color.alpha(0.35) } else { color });
+        }
+    }
+    let legend = row().gap(step::S2)
+        .child(text("Receiver").font(ty::LABEL).color(c.accent))
+        .child(text("Reflected").font(ty::LABEL).color(c.ink_muted))
+        .child(text("Quiet").font(ty::LABEL).color(c.error));
+    col().child(legend).child(canvas(shape).size(196.0, 74.0).role("img")
+        .label("Receiver voltage, reflected wave at the source and quiet input voltage"))
+        .child(muted(&format!("0 to {} ns · {} Ω reference", rounded(end, 2), rounded(trace.reference_ohm, 1)), c))
+}
+
 fn estimate(s: &State, c: &Colors) -> Vec<El> {
     let state = &s.crosstalk;
     let (Some(found), Some(board)) = (&state.found, s.board()) else { return vec![muted("Estimating\u{2026}", c)] };
@@ -216,12 +274,40 @@ fn estimate(s: &State, c: &Colors) -> Vec<El> {
     let totals = found.totals();
     let mut out = Vec::new();
     match &state.noise {
-        Some(Ok(noise)) => {
-            out.push(text(format!("{aggressor} puts about {} on {victim}", volts(noise.volts))).font(ty::BODY_STRONG).color(c.ink).wrap());
-            out.push(muted(&format!("{} % of the step, at the input that {victim} feeds.", rounded(100.0 * noise.volts.abs() / state.drive.volts, 1)), c));
+        Some(Ok(reading)) => {
+            let trace = &reading.trace;
+            out.push(text(format!("{aggressor} puts about {} on {victim}", volts(trace.quiet_peak_v))).font(ty::BODY_STRONG).color(c.ink).wrap());
+            out.push(muted(&format!("{} % of the step, at the input that {victim} feeds.", rounded(100.0 * trace.quiet_peak_v.abs() / state.drive.volts, 1)), c));
         }
         Some(Err(why)) => out.push(text(format!("{why}.")).font(ty::LABEL).color(c.error).wrap().role("alert")),
-        None => {}
+        None => out.push(muted("Updating waveforms…", c)),
+    }
+    if let Some(Ok(reading)) = &state.noise {
+        let trace = &reading.trace;
+        let baseline = state.baseline.as_ref().map(|(_, r)| &r.trace);
+        out.push(waveform(trace, baseline, c));
+        let pair = |field: fn(&SignalTrace) -> f64| {
+            let shown = |t: &SignalTrace| format!("{}{}", if field(t) < 0.0 { "−" } else { "" }, volts(field(t)));
+            baseline.map_or_else(|| shown(trace), |before| format!("{} / {}", shown(before), shown(trace)))
+        };
+        if let Some((drive, _)) = &state.baseline {
+            out.push(muted(&format!("Faint ({} Ω) / current ({} Ω)", rounded(drive.load_ohm, 2), rounded(state.drive.load_ohm, 2)), c));
+        }
+        out.push(figure("Receiver peak", pair(|t| t.receiver_peak_v), c));
+        out.push(figure("Reflected", pair(|t| t.reflected_peak_v), c));
+        out.push(figure("Quiet input", pair(|t| t.quiet_peak_v), c));
+        let label = if baseline.is_some() { "Clear comparison" } else { "Keep for comparison" };
+        out.push(chrome::button(&s.theme.kit, "crosstalk-baseline", label, Weight::Secondary)
+            .help("Keep these waveforms and the receiver direction while changing the load or driver")
+            .on_press(|s: &mut State| {
+                let state = &mut s.crosstalk;
+                if state.baseline.take().is_some() {
+                    let known = state.found.as_ref().and_then(|found| found.as_ref().ok().cloned());
+                    s.crosstalk_estimate(known);
+                } else if let Some(Ok(reading)) = &state.noise {
+                    state.baseline = Some((state.drive, reading.clone()));
+                }
+            }));
     }
     out.push(figure("Side by side", length(totals.length_mm, s.doc.cursor.units), c));
     out.push(figure("Closest gap", length(totals.least_gap_mm, s.doc.cursor.units), c));
@@ -233,7 +319,9 @@ fn estimate(s: &State, c: &Colors) -> Vec<El> {
         let sentence: String = letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect();
         muted(&format!("{sentence}."), c)
     }));
-    out.push(row().pt(step::S1).child(chrome::button(&s.theme.kit, "crosstalk-save", "Save SPICE Model\u{2026}", Weight::Secondary).help("Save the coupled traces as a subcircuit for ngspice").on_press_tx(|s: &mut State, tx| s.save_crosstalk_model(tx))));
+    if matches!(state.noise, Some(Ok(_))) {
+        out.push(row().pt(step::S1).child(chrome::button(&s.theme.kit, "crosstalk-save", "Save SPICE Model\u{2026}", Weight::Secondary).help("Save the coupled traces as a subcircuit for ngspice").on_press_tx(|s: &mut State, tx| s.save_crosstalk_model(tx))));
+    }
     out
 }
 
@@ -255,6 +343,7 @@ pub(super) fn section(s: &State) -> Option<El> {
     }
     let close = chrome::icon_button(c, "crosstalk-close".into(), &rune_kit::glyphs::CLOSE, space::FIELD_H, false).label("Close Crosstalk").help("Close Crosstalk").on_press(|s: &mut State| s.crosstalk.open = false);
     let swap = chrome::button(&s.theme.kit, "crosstalk-swap", "Swap", Weight::Secondary).help("Estimate the noise in the other direction").on_press(|s: &mut State| {
+        s.crosstalk.baseline = None;
         s.crosstalk.swapped = !s.crosstalk.swapped;
         s.crosstalk_estimate(None);
     });
@@ -291,6 +380,7 @@ pub fn scene(s: &mut State) {
         Some(best.1.map(|net| tracks.iter().find(|track| track.net == net).expect("the net has a track").uuid))
     });
     let Some(picked) = picked else { return };
+    s.set_selection([picked[0]].into());
     s.set_selection(picked.into());
     s.show_crosstalk();
     if let Some((found, noise)) = s.crosstalk.job.take().and_then(|job| job.recv().ok()) {

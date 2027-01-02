@@ -75,7 +75,7 @@ fn state(engine: &Engine, trial: Trial) -> Result<State, Failure> {
     let unverified = |cause: String| Failure::new(if trial == Trial::Copper { "cannot verify copper" } else { "cannot verify labels" }, trial.target(), cause, "fix what the check names; kelvin.drc() shows it");
     let report = engine
         .ax()
-        .check(&CheckArgs { identities: true, per_rule: Some(usize::MAX), ..CheckArgs::default() })
+        .check(&CheckArgs { identities: true, every: true, per_rule: Some(usize::MAX), ..CheckArgs::default() })
         .map_err(|error| unverified(error.cause))?
         .run_aside();
     if let Some(unread) = report.unread {

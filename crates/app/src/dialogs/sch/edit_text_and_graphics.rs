@@ -80,6 +80,7 @@ pub static SCH_EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     apply: "Apply and Close",
+    beside: true,
     ..Dialog::PLAIN
 };
 

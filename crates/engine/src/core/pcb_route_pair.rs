@@ -37,7 +37,7 @@ pub(super) const ROUTE_DIFF_PAIR: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "The layer to start on when the start item is on several, such as F.Cu.").default("\"F.Cu\""),
         ArgDef::new("width", ArgKind::Integer, "The track width of each track of the pair in nanometres, positive. Give it with gap; omit both to use the net class pair values."),
         ArgDef::new("gap", ArgKind::Integer, "The gap between the two tracks in nanometres, positive; also used as the via gap. Give it with width; omit both to use the net class pair values."),
-        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").default("\"walkaround\"").values(&["walkaround", "shove", "hug", "mark_obstacles"]),
     ],
     kicad_actions: &["pcbnew.InteractiveRouter.DiffPair"],
     run: route_diff_pair,

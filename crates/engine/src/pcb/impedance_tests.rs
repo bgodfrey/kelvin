@@ -29,6 +29,7 @@ fn the_default_two_layer_board_reads_as_microstrip_over_the_other_side() {
     let track = track_impedance(&board, F_CU, 2_900_000, None, HERE).expect("two copper layers");
     assert_eq!((track.model, track.references.as_slice(), track.stackup_from_board, track.planes_assumed), (LineModel::Microstrip, [B_CU].as_slice(), false, true));
     assert!((45.0..55.0).contains(&track.ohms), "a 2.9 mm track over 1.5 mm of FR4 is about 50 ohm, got {}", track.ohms);
+    assert!((55.0..65.0).contains(&track.delay_ps_per_cm), "a 10 mm line over FR4 with effective permittivity near 3.3 takes about 61 ps");
     let narrow = track_impedance(&board, F_CU, 250_000, None, HERE).expect("two copper layers");
     assert!(narrow.ohms > 100.0, "a 0.25 mm track over 1.5 mm is far above 50 ohm, got {}", narrow.ohms);
 }

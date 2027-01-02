@@ -1,0 +1,8 @@
+version = "0.3.7"
+
+[[item]]
+id = "queued-approval"
+title = "Take back a queued approval"
+sentence = "If Chief has not picked up your approval yet, you can withdraw it in the chat and revise the plan."
+button = "Open Bots"
+action = "kelvin.Agent.workspace"

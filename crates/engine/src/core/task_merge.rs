@@ -4,6 +4,9 @@ use std::path::{Component, PathBuf};
 use serde_json::json;
 
 use super::{Call, DocId, Engine, Parked};
+use crate::core::design::{BoardSettings, ScreenSettings};
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::project::project_file::ProjectFile;
 use crate::sexpr::{self, FormatMode};
 use crate::vcs::three_way::{Clash, Take, merge_texts};
 
@@ -79,6 +82,136 @@ fn documents(design: &super::Design) -> Result<Snapshot, String> {
     Ok(files)
 }
 
+fn is_teardrop_zone(node: &sexpr::List<'_>) -> bool {
+    node.name() == "zone" && node.child("attr").and_then(|attr| attr.child("teardrop")).is_some()
+}
+
+fn headers<'a>(root: &sexpr::List<'a>, text: &'a str) -> Vec<&'a str> {
+    root.children()
+        .filter(|node| !matches!(node.name(), "version" | "generator" | "generator_version" | "uuid"))
+        .filter(|node| node.child("uuid").is_none() && !is_teardrop_zone(node))
+        .map(|node| &text[node.span.clone()])
+        .collect()
+}
+
+fn design_doc(engine: &Engine, path: &std::path::Path) -> Option<DocId> {
+    let name = path.to_string_lossy().replace('\\', "/");
+    engine
+        .design()
+        .documents()
+        .into_iter()
+        .find(|doc| engine.design().name(*doc) == name)
+}
+
+fn project_after(engine: &Engine, settings: &[Setting]) -> Option<ProjectFile> {
+    settings
+        .iter()
+        .find_map(|setting| match setting {
+            Setting::Project(file) => Some(file.clone()),
+            _ => None,
+        })
+        .or_else(|| engine.project.as_ref().map(|project| project.file.clone()))
+}
+
+fn header_settings(
+    engine: &Engine,
+    path: &std::path::Path,
+    text: &str,
+    project: Option<&ProjectFile>,
+) -> Result<Vec<Setting>, String> {
+    let name = path.to_string_lossy().replace('\\', "/");
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("kicad_pcb") => {
+            let mut parsed = crate::pcb::parse_board(text).map_err(|error| {
+                format!("Cannot read the merged board header of {name}: {error}")
+            })?;
+            BoardDesignSettings::load(project, &parsed).write_margins_to(&mut parsed);
+            let settings = BoardSettings::from(&parsed);
+            Ok((settings != engine.design().board_settings())
+                .then_some(vec![Setting::BoardSettings(settings)])
+                .unwrap_or_default())
+        }
+        Some("kicad_sch") => {
+            let Some(DocId::Screen(index)) = design_doc(engine, path) else {
+                return Err(format!("Task merge cannot find the schematic {name}"));
+            };
+            let parsed = crate::sch::parse_schematic(text).map_err(|error| {
+                format!("Cannot read the merged schematic header of {name}: {error}")
+            })?;
+            let mut settings = Vec::new();
+            let screen = ScreenSettings {
+                page: parsed.page.clone(),
+                title_block: parsed.title_block.clone(),
+                root_page: parsed.root_page.clone(),
+            };
+            if screen != engine.design().screen_settings(index) {
+                settings.push(Setting::ScreenSettings {
+                    index,
+                    settings: screen,
+                });
+            }
+            let current = &engine.design().screen(DocId::Screen(index)).lib_symbols;
+            let names: std::collections::BTreeSet<_> =
+                current.keys().chain(parsed.lib_symbols.keys()).collect();
+            for name in names {
+                let symbol = parsed.lib_symbols.get(name).cloned();
+                if current.get(name) != symbol.as_ref() {
+                    settings.push(Setting::LibSymbol {
+                        doc: DocId::Screen(index),
+                        name: name.clone(),
+                        symbol,
+                    });
+                }
+            }
+            Ok(settings)
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn ordered_teardrops(text: &str) -> Result<String, String> {
+    let root = sexpr::parse(text).map_err(|e| e.to_string())?;
+    let slots: Vec<_> = root.children().filter(|node| is_teardrop_zone(node)).map(|node| node.span.clone()).collect();
+    if slots.len() < 2 {
+        return Ok(text.to_owned());
+    }
+    let mut zones: Vec<_> = slots.iter().map(|span| &text[span.clone()]).collect();
+    zones.sort_unstable();
+    let mut ordered = String::with_capacity(text.len());
+    let mut from = 0;
+    for (span, zone) in slots.into_iter().zip(zones) {
+        ordered.push_str(&text[from..span.start]);
+        ordered.push_str(zone);
+        from = span.end;
+    }
+    ordered.push_str(&text[from..]);
+    Ok(ordered)
+}
+
+fn first_difference(expected: &str, actual: &str) -> Option<String> {
+    let expected = sexpr::prettify(expected, FormatMode::Normal);
+    let actual = sexpr::prettify(actual, FormatMode::Normal);
+    let expected = ordered_teardrops(&expected).ok()?;
+    let actual = ordered_teardrops(&actual).ok()?;
+    let expected_root = sexpr::parse(&expected).ok()?;
+    let actual_root = sexpr::parse(&actual).ok()?;
+    let parts = |root: &sexpr::List<'_>, text: &str| {
+        root.children()
+            .map(|node| (node.name().to_owned(), text[node.span.clone()].to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let expected = parts(&expected_root, &expected);
+    let actual = parts(&actual_root, &actual);
+    for index in 0..expected.len().max(actual.len()) {
+        match (expected.get(index), actual.get(index)) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some((name, _)), _) | (None, Some((name, _))) => return Some(name.clone()),
+            _ => {}
+        }
+    }
+    None
+}
+
 pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choices: &BTreeMap<PathBuf, Take>, reviewed_revision: Option<u64>) -> Result<Prepared, String> {
     if engine.route.lent.is_some() || engine.route.tool.as_mut().is_some_and(|tool| tool.routing_in_progress()) {
         return Err("Finish routing before reviewing task changes".into());
@@ -122,15 +255,19 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
     if !conflicts.is_empty() {
         return Ok(Prepared::Conflicts(conflicts));
     }
-    let settings = settings::settings_of(engine, writes)?;
+    let mut settings = settings::settings_of(engine, writes)?;
     if merged.is_empty() && settings.is_empty() {
         return Ok(Prepared::Unchanged);
     }
+    let project = project_after(engine, &settings);
     let mut calls = Vec::new();
     for (path, text) in &merged {
         let name = path.to_string_lossy().replace('\\', "/");
         let before = sexpr::parse(&ours[path]).map_err(|e| e.to_string())?;
         let root = sexpr::parse(text).map_err(|e| e.to_string())?;
+        if headers(&before, &ours[path]) != headers(&root, text) {
+            settings.extend(header_settings(engine, path, text, project.as_ref())?);
+        }
         let sheets = |root: &sexpr::List| root.children().filter(|item| item.name() == "sheet").map(|item| item.span.clone()).collect::<Vec<_>>();
         if sheets(&before).into_iter().map(|span| &ours[path][span]).ne(sheets(&root).into_iter().map(|span| &text[span])) {
             return Err(format!("Task merge cannot change sheet references in {name}"));
@@ -155,15 +292,17 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
             calls.push(Call { command: "item.add".into(), args: json!({"document":name,"text":format!("{libs}\n{}",added.join("\n"))}) });
         }
     }
+    let configured = !settings.is_empty();
     let mut draft = engine.begin_draft().map_err(|e| e.to_string())?;
-    let result = engine.extend_draft(&mut draft, &calls).map_err(|e| e.to_string()).and_then(|_| snapshot(engine)).and_then(|actual| {
-        let configured = !settings.is_empty();
-        engine.draft_settings(&mut draft, settings)?;
+    let result = engine.draft_settings(&mut draft, settings).and_then(|_| {
+        engine.extend_draft(&mut draft, &calls).map_err(|e| e.to_string())?;
+        let actual = snapshot(engine)?;
         for (path, before) in &ours {
             let expected = merged.get(path).unwrap_or(before);
             let Some(after) = actual.get(path) else { return Err(format!("Lost {}", path.display())) };
             if !same_edits(before, expected, after, base.get(path) != Some(before))? {
-                return Err(format!("Unsupported task changes in {}. The edited design differs from the merge.", path.display()));
+                let at = first_difference(expected, after).map(|name| format!(" at {name}")).unwrap_or_default();
+                return Err(format!("Unsupported task changes in {}. The edited design differs from the merge{}.", path.display(), at));
             }
         }
         if actual.len() != ours.len() {
@@ -199,11 +338,17 @@ fn same_edits(before: &str, expected: &str, actual: &str, concurrent: bool) -> R
     }
     let expected = sexpr::prettify(expected, FormatMode::Normal);
     let actual = sexpr::prettify(actual, FormatMode::Normal);
+    if expected == actual {
+        return Ok(true);
+    }
+    let expected = ordered_teardrops(&expected)?;
+    let actual = ordered_teardrops(&actual)?;
     if expected == actual || !concurrent {
         return Ok(expected == actual);
     }
-    let base = sexpr::parse(before).map_err(|e| e.to_string())?;
-    let existing = items(&base, before)?;
+    let before = ordered_teardrops(before)?;
+    let base = sexpr::parse(&before).map_err(|e| e.to_string())?;
+    let existing = items(&base, &before)?;
     let apart = |text: &str| {
         let root = sexpr::parse(text).map_err(|e| e.to_string())?;
         let mut added = BTreeMap::new();

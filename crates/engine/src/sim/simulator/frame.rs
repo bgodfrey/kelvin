@@ -9,7 +9,7 @@ use crate::io_error::IoError;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::Netlist;
 use crate::sch::netlist::spice::{
-    OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter,
+    OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter, Supplied,
 };
 use crate::sch::netlist::spice_run::net_node_name;
 use crate::sch::std_sort;
@@ -18,10 +18,12 @@ use crate::sim::spice_value::SpiceValue;
 use crate::sim::value;
 
 use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_command, sch_text_sim_command, vector_to_signal};
+use super::diagnose::{Circuit, Problem};
 use super::measure::{
     RunExtras, fourier_command, measure_commands, measurement_result_name, parse_measurement, tuner_commands, user_signal_commands,
 };
 use super::ngspice::{CompatibilityMode, Live, Ngspice, Session, SimResults};
+use super::press::command_for_sources;
 use super::{SimType, is_plottable, trace};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +37,9 @@ pub struct Simulation {
     pub integrated_noise: Vec<(String, f64)>,
     pub measurements: Vec<Option<f64>>,
     pub tuner_messages: Vec<String>,
+    pub supplied: Vec<Supplied>,
+    pub warnings: Vec<Problem>,
+    pub failure: Option<Problem>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,9 +79,17 @@ pub fn simulate(
     extras: &RunExtras,
     timeout: Option<Duration>,
 ) -> Result<Simulation, IoError> {
-    let mut exporter = SpiceExporter::new(netlist, false);
+    let mut exporter = SpiceExporter::for_run(netlist);
     let sch_command = sch_text_sim_command(&mut exporter);
-    let command = if command.trim().is_empty() { sch_command.clone() } else { command.to_string() };
+    let command = if !command.trim().is_empty() {
+        command.to_string()
+    } else if !sch_command.is_empty() {
+        sch_command.clone()
+    } else {
+        exporter.read_schematic_and_libraries();
+        refuse_export_errors(&exporter)?;
+        command_for_sources(&exporter)?
+    };
     let sim_type = command_to_sim_type(&command);
     let (circuit_command, after_run) = if sim_type == SimType::Fft {
         if command_to_sim_type(&sch_command) != SimType::Tran {
@@ -86,13 +99,8 @@ pub fn simulate(
     } else {
         (command.clone(), Vec::new())
     };
-    if circuit_command.is_empty() {
-        return Err(IoError::new("The schematic has no simulation command."));
-    }
     let text = exporter.circuit_netlist(&circuit_command, options);
-    if exporter.reporter.has_error() {
-        return Err(IoError::new(format!("Errors during netlist generation.\n{}", exporter.reporter.text())));
-    }
+    refuse_export_errors(&exporter)?;
     let mut after_load = Vec::new();
     if options & OPTION_SAVE_ALL_EVENTS == 0 {
         after_load = vec!["echo Command: esave none".to_string(), "esave none".to_string()];
@@ -126,6 +134,9 @@ pub fn simulate(
             integrated_noise: Vec::new(),
             measurements: vec![None; extras.measurements.len()],
             tuner_messages: tuner_messages.clone(),
+            supplied: exporter.supplied().to_vec(),
+            warnings: Vec::new(),
+            failure: None,
         };
         std::sync::Arc::new(move |results: SimResults| show(Simulation { results, ..partial.clone() })) as std::sync::Arc<dyn Fn(SimResults) + Send + Sync>
     }));
@@ -158,7 +169,40 @@ pub fn simulate(
             result.filter(|_| measured && !text.is_empty())
         })
         .collect();
-    Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise, measurements, tuner_messages })
+    let circuit = Circuit::new(&exporter);
+    let singular = results.log.to_ascii_lowercase().contains("singular matrix");
+    let failure = if !has_values(&results) {
+        circuit.failure(None, &results.log, &command)
+    } else if singular {
+        circuit.no_ground()
+    } else {
+        None
+    };
+    let mut warnings = if failure.is_some() { Vec::new() } else { circuit.warnings() };
+    let failure = failure.or_else(|| {
+        if sim_type == SimType::Op && singular {
+            let index = warnings.iter().position(|problem| problem.kind == "floating")?;
+            Some(warnings.remove(index))
+        } else {
+            None
+        }
+    });
+    let supplied = exporter.supplied().to_vec();
+    Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise, measurements, tuner_messages, supplied, warnings, failure })
+}
+
+fn refuse_export_errors(exporter: &SpiceExporter) -> Result<(), IoError> {
+    if exporter.reporter.has_error() { Err(IoError::new(format!("Errors during netlist generation.\n{}", exporter.reporter.text()))) } else { Ok(()) }
+}
+
+fn has_values(results: &SimResults) -> bool {
+    results.current_plot != "const" && results.plot(&results.current_plot).is_some_and(|plot| plot.raw.vectors.iter().any(|vector| !vector.data.is_empty()))
+}
+
+pub fn failure_of(netlist: &Netlist, message: &str, command: &str) -> Option<Problem> {
+    let mut exporter = SpiceExporter::for_run(netlist);
+    exporter.read_schematic_and_libraries();
+    Circuit::new(&exporter).failure(Some(message), "", command)
 }
 
 fn net_names(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<String> {

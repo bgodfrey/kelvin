@@ -11,10 +11,19 @@ pub(super) fn bounds(given: &Map<String, Value>) -> Result<(), String> {
 }
 
 pub(super) fn stopped_run(value: &Value) -> Option<&Value> {
+    find_stopped(value, false)
+}
+
+pub(super) fn cancelled_route(value: &Value) -> bool {
+    find_stopped(value, true).is_some()
+}
+
+fn find_stopped(value: &Value, cancelled_only: bool) -> Option<&Value> {
+    let find = |item| find_stopped(item, cancelled_only);
     match value {
-        Value::Object(fields) if fields.get("stopped").is_some_and(Value::is_string) && (fields.contains_key("not_tried") || fields.contains_key("not_tried_count")) => Some(value),
-        Value::Object(fields) => fields.values().find_map(stopped_run),
-        Value::Array(items) => items.iter().rev().find_map(stopped_run),
+        Value::Object(fields) if (!cancelled_only || value["stopped"] != "time_limit") && fields.get("stopped").is_some_and(Value::is_string) && (fields.contains_key("not_tried") || fields.contains_key("not_tried_count")) => Some(value),
+        Value::Object(fields) => fields.values().find_map(find),
+        Value::Array(items) => items.iter().rev().find_map(find),
         _ => None,
     }
 }

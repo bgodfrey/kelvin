@@ -14,6 +14,8 @@ use crate::fs_util::kicad_ref;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod appimage;
+#[cfg(target_os = "linux")]
+mod flatpak;
 
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
 const DEMO_BOARDS: [&str; 2] = ["pic_programmer", "stickhub"];
@@ -29,6 +31,7 @@ struct Options {
     stock_source: PathBuf,
     ngspice_from: Option<PathBuf>,
     with_3dmodels: bool,
+    flatpak: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options, String> {
@@ -36,21 +39,24 @@ fn parse(args: &[&str]) -> Result<Options, String> {
     let mut stock_source = None;
     let mut ngspice_from = None;
     let mut with_3dmodels = false;
+    let mut flatpak = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match *arg {
             "--stock-from" => stock_source = Some(PathBuf::from(rest.next().ok_or("--stock-from takes a folder")?)),
             "--ngspice-from" => ngspice_from = Some(PathBuf::from(rest.next().ok_or("--ngspice-from takes a folder")?)),
             "--with-3dmodels" => with_3dmodels = true,
+            "--flatpak" if cfg!(target_os = "linux") => flatpak = true,
             other if folder.is_none() => folder = Some(PathBuf::from(other)),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(Options {
-        folder: folder.ok_or("usage: cargo xtask package <folder> [--stock-from <share/kicad folder>] [--ngspice-from <folder of libngspice>] [--with-3dmodels]")?,
+        folder: folder.ok_or("usage: cargo xtask package <folder> [--stock-from <share/kicad folder>] [--ngspice-from <folder of libngspice>] [--with-3dmodels] [--flatpak]")?,
         stock_source: stock_source.unwrap_or_else(|| crate::kicad_cli::install().join("share").join("kicad")),
         ngspice_from,
         with_3dmodels,
+        flatpak,
     })
 }
 
@@ -137,6 +143,11 @@ fn stage(options: &Options) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         return stage_unit(options);
     }
+    #[cfg(target_os = "linux")]
+    if options.flatpak {
+        stage_unit(options)?;
+        return flatpak::write(&options.folder);
+    }
     stage_unit(&Options { folder: options.folder.join(layout::app_folder_name(env!("CARGO_PKG_VERSION"))), ..options.clone() })?;
     let built = env::current_exe().map_err(io("current exe"))?.parent().ok_or("the program has no folder")?.to_path_buf();
     for (name, target) in [("kelvin-launcher", layout::gui_launcher(&options.folder)), ("kelvin-cli-launcher", layout::cli_launcher(&options.folder))] {
@@ -198,7 +209,8 @@ fn stage_unit(options: &Options) -> Result<(), String> {
         fs::copy(&source, bin.join(program_name(name))).map_err(|error| format!("{}: {error}; build the program first", source.display()))?;
         println!("program {}", program_name(name));
     }
-    if !cfg!(target_os = "macos") {
+    let has_file_list = !cfg!(target_os = "macos") && !options.flatpak;
+    if has_file_list {
         fs::write(options.folder.join("VERSION"), format!("{}\n", env!("CARGO_PKG_VERSION"))).map_err(io("write VERSION"))?;
         fs::write(options.folder.join(kelvin_engine::update::PACKAGE_MARKER), format!("{}\n", kelvin_engine::update::BUNDLE_ID)).map_err(io("write the package marker"))?;
     }
@@ -257,7 +269,9 @@ fn stage_unit(options: &Options) -> Result<(), String> {
     let licenses = license_folder(&options.folder);
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    stage_x11(&options.folder, &licenses)?;
+    if !options.flatpak {
+        stage_x11(&options.folder, &licenses)?;
+    }
     fs::copy(repository.join("LICENSE"), licenses.join("Kelvin-LICENSE.txt")).map_err(io("copy LICENSE"))?;
     fs::copy(repository.join("NOTICE"), licenses.join("Kelvin-NOTICE.txt")).map_err(io("copy NOTICE"))?;
     fs::copy(repository.join("docs").join("credits").join("KICAD-AUTHORS.txt"), licenses.join("KiCad-AUTHORS.txt")).map_err(io("copy KiCad authors"))?;
@@ -280,7 +294,7 @@ fn stage_unit(options: &Options) -> Result<(), String> {
         }
         println!("bundle {} signed ad hoc", bundle.display());
     }
-    if !cfg!(target_os = "macos") {
+    if has_file_list {
         kelvin_engine::update::write_inventory(&options.folder).map_err(io("write the file list"))?;
     }
     println!("package staged in {}", options.folder.display());

@@ -128,6 +128,36 @@ kelvin circuit-json export board.kicad_pcb --to design.circuit.json</code></pre>
 <li><code>kelvin lib</code> is a deprecated alias for <code>kelvin parts</code>.</li>
 </ul>
 <p><code>kelvin check parts PROJECT</code> prints every part and net as the datasheet check reads them, and <code>kelvin check findings PROJECT</code> prints what it reported. <code>kelvin check allow PROJECT</code> permits datasheet downloads and web search for that project, <code>kelvin check dismiss PROJECT ID REASON</code> dismisses a finding, and <code>kelvin check clear PROJECT</code> deletes the stored datasheets. See <a href="/manual/checks/#check-the-design-against-its-datasheets">Checks</a>.</p>
+<h3 id="keep-a-library-of-approved-parts">Keep a library of approved parts</h3>
+<p>A component links a symbol and footprint to a value, manufacturer part numbers and supplier codes. The library lives in a folder of text files. To create a library named Devices and list it for use in any project, run these commands.</p>
+<div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin parts library new ./devices --name Devices --category R:Resistors:Cost
+kelvin parts library add ./devices</code></pre></div>
+<p>Save the following example as <code>r10k.json</code>. The symbol and footprint names refer to the KiCad libraries. Substitute your own supplier code and cost.</p>
+<div class="term" data-name="JSON" data-copy><div class="term-head"><span>JSON</span></div><pre><code>{
+  &quot;id&quot;: &quot;RES-10K&quot;,
+  &quot;category&quot;: &quot;R&quot;,
+  &quot;value&quot;: &quot;10k&quot;,
+  &quot;description&quot;: &quot;10k 1% 0603&quot;,
+  &quot;symbol&quot;: &quot;Device:R&quot;,
+  &quot;footprint&quot;: &quot;Resistor_SMD:R_0603_1608Metric&quot;,
+  &quot;fields&quot;: {&quot;Cost&quot;: &quot;0.08&quot;},
+  &quot;references&quot;: [{
+    &quot;manufacturer&quot;: &quot;Yageo&quot;,
+    &quot;mpn&quot;: &quot;RC0603FR-0710KL&quot;,
+    &quot;suppliers&quot;: [{&quot;supplier&quot;: &quot;Example&quot;, &quot;sku&quot;: &quot;A-10K&quot;}]
+  }]
+}</code></pre></div>
+<div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin parts library draft Devices --spec r10k.json
+kelvin parts library show Devices RES-10K
+kelvin parts library check Devices
+kelvin parts library approve Devices RES-10K</code></pre></div>
+<p>The <code>component.place</code> command accepts an approved component. Set <code>mpn</code> to choose an approved alternative. Otherwise Kelvin uses the first reference. The schematic stores the choice in ordinary symbol fields. You can also keep local libraries under <code>symbols/NAME.kicad_sym</code> and <code>footprints/NAME.pretty</code>. When you place a part that uses them, review the proposed project library table changes. Paths outside the project may be absolute.</p>
+<p>To change an approved component, run <code>kelvin parts library reopen Devices RES-10K</code>, then <code>kelvin parts library edit Devices RES-10K --spec fields.json</code> with a JSON object such as <code>{&quot;Cost&quot;:&quot;0.07&quot;}</code>. Approve the change after review. Existing projects keep their old fields until you update them.</p>
+<div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin parts library compare board.kicad_pro --json
+kelvin parts library bom board.kicad_pro --csv order.csv
+kelvin parts library export-kicad Devices ./kicad-export</code></pre></div>
+<p>Compare exits with code 5 when it finds differences or unlinked symbols. Review the differences, then use <code>component.update</code> with the selected symbol IDs, fields and the reported library revision. If the library changes again, compare it again before updating.</p>
+<p>Choose a new file for the BOM. Different manufacturer part numbers receive separate rows. The KiCad export writes a database library and a SQLite file. Open the database library in KiCad with the SQLite3 ODBC driver installed.</p>
 <h2 id="plugins">Plugins</h2>
 <div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin plugin list
 kelvin plugin scaffold my-plugin --name &quot;My plugin&quot;
@@ -147,7 +177,7 @@ kelvin plugin run via-stitch --board board.kicad_pcb --param net=GND --param spa
 <tr><th scope="row"><code>kelvin api serve FILE</code></th><td>Serves KiCad&#39;s IPC API for one project</td></tr>
 </tbody></table></div>
 <p><code>kelvin mcp</code> accepts <code>--level read|design|project|all</code> and <code>--full-tools</code>. The stricter of <code>--level</code> and the <code>KELVIN_LEVEL</code> environment variable wins, and a <code>.kelvin/agent-level</code> file in the project can only lower the level. See <a href="/manual/ai/#an-outside-agent-over-mcp">An outside agent over MCP</a> for setup steps.</p>
-<p><code>kelvin do PROJECT CODE [--save [--keep-draft]] [--json] [--level LEVEL] [--discard-draft]</code> runs <code>CODE</code> as the body of a JavaScript function with <code>kelvin.*</code> available, matching the <code>do</code> tool of <code>kelvin mcp</code>. Pass <code>-</code> as <code>CODE</code> to read the script from standard input. Without <code>--save</code>, the script runs as a preview and writes nothing. Scripts run for at most 120 seconds. Exit codes are <code>0</code> (done), <code>1</code> (failed), <code>2</code> (bad command line), and <code>3</code> (<code>--save</code> did not save). Kelvin refuses a save held back by checks, and <code>kelvin do</code> cannot accept findings; use <code>kelvin mcp</code> for that. When an earlier session left unsaved work in the project, <code>kelvin do --save</code> refuses to write over it. Run it again with <code>--discard-draft</code> to drop that work and start from the files on disk, as <code>open</code> with <code>discard: true</code> does in <code>kelvin mcp</code>; the flag needs level <code>design</code> or higher and does nothing when there is no draft. To read the draft first, open the project with <code>kelvin mcp</code>.</p>
+<p><code>kelvin do PROJECT CODE [--save [--keep-draft]] [--json] [--level LEVEL] [--discard-draft] [--keep-stopped]</code> runs <code>CODE</code> as the body of a JavaScript function with <code>kelvin.*</code> available, matching the <code>do</code> tool of <code>kelvin mcp</code>. Pass <code>-</code> as <code>CODE</code> to read the script from standard input. Without <code>--save</code>, the script runs as a preview and writes nothing. Scripts run for at most 120 seconds. Exit codes are <code>0</code> (done), <code>1</code> (failed), <code>2</code> (bad command line), and <code>3</code> (<code>--save</code> did not save). Kelvin refuses a save held back by checks, and <code>kelvin do</code> cannot accept findings; use <code>kelvin mcp</code> for that. When a route stops before it has finished, <code>--save</code> writes nothing unless <code>--keep-stopped</code> is also given, which saves what the route laid, with the other connections left open; new errors still hold the save. When an earlier session left unsaved work in the project, <code>kelvin do --save</code> refuses to write over it. Run it again with <code>--discard-draft</code> to drop that work and start from the files on disk, as <code>open</code> with <code>discard: true</code> does in <code>kelvin mcp</code>; the flag needs level <code>design</code> or higher and does nothing when there is no draft. To read the draft first, open the project with <code>kelvin mcp</code>.</p>
 <p>Use <code>--save --keep-draft</code> to keep unfinished board or schematic edits if checks block the save. Kelvin still exits with code <code>3</code>. Check <code>draft_kept</code> in the JSON reply before you quit. When it is true, open the project with <code>kelvin mcp</code> and run <code>do {recover: &quot;load&quot;}</code> to inspect the edits. Drafts exclude project settings and rule changes. You cannot combine <code>--keep-draft</code> with <code>--discard-draft</code>.</p>
 <p><code>kelvin ax</code> provides the following subcommands, all of which accept <code>--project PATH</code> and <code>--json</code>:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Subcommand</th><th scope="col">What it prints</th></tr></thead><tbody>
@@ -163,6 +193,11 @@ kelvin plugin run via-stitch --board board.kicad_pcb --param net=GND --param spa
 </tbody></table></div>
 <p><code>kelvin api serve FILE [--socket PATH]</code> serves KiCad&#39;s IPC API for one project so KiCad-compatible plugins and Python action plugins can connect. Once listening, it prints <code>KICAD_API_SOCKET=</code>, <code>KICAD_API_TOKEN=</code>, and <code>KELVIN_API_READY=1</code>. Save your changes before stopping it.</p>
 <p>For long jobs and full tool arguments, see the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/ax/mcp.md" rel="noopener">MCP reference</a> and <a href="https://github.com/hridaya423/kelvin/blob/main/docs/ax/long-jobs.md" rel="noopener">long jobs</a>.</p>
+<h3 id="save-a-finished-crew-project">Save a finished crew project</h3>
+<p>Run <code>kelvin crew list</code> to find the crew ID. For a design that Chief started in a private folder, you can save another copy even if the proposal controls are unavailable.</p>
+<div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin crew deliver CREW --to ./projects
+kelvin crew deliver CREW --to ./projects --name &quot;Sensor Rev B&quot;</code></pre></div>
+<p>Replace <code>CREW</code> with the ID. Each command creates a fresh folder, leaving earlier copies intact. Further proposals use the latest copy. The second command also renames the crew’s working project. Use the project name alone, without the extension. The command checks that the crew has finished and that its changes are allowed. A separate assembly cannot be renamed this way.</p>
 <h2 id="exit-codes">Exit codes</h2>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead><tbody>
 <tr><th scope="row"><code>0</code></th><td>The command finished and found nothing to report</td></tr>

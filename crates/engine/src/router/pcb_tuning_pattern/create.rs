@@ -103,6 +103,7 @@ impl PcbTuningPattern {
             base_line_coupled: None,
             assembled_line_width: 0,
             tuning_length: 0,
+            tuning_delay: None,
             tuning_status: TuningStatus::Tuned,
             last_net_name: String::new(),
             update_side_from_end: false,
@@ -160,7 +161,32 @@ impl PcbTuningPattern {
     }
 }
 
-#[derive(Default)]
+pub(super) fn apply_options(settings: &mut MeanderSettings, options: &PlaceOptions) {
+    settings.min_amplitude = options.min_amplitude.unwrap_or(settings.min_amplitude);
+    settings.max_amplitude = options.max_amplitude.unwrap_or(settings.max_amplitude);
+    settings.spacing = options.spacing.unwrap_or(settings.spacing);
+    settings.corner_radius_percentage = options.corner_radius_percentage.unwrap_or(settings.corner_radius_percentage);
+    settings.single_sided = options.single_sided.unwrap_or(settings.single_sided);
+    settings.override_custom_rules = options.override_custom_rules.unwrap_or(settings.override_custom_rules);
+    if let Some(rounded) = options.rounded {
+        settings.corner_style = if rounded { MeanderStyle::Round } else { MeanderStyle::Chamfer };
+    }
+    if let Some(target) = options.target_length {
+        settings.set_target_length(target);
+    }
+    settings.is_time_domain = options.time_domain.unwrap_or(settings.is_time_domain);
+    if let Some(target) = options.target_delay {
+        settings.set_target_length_delay(target);
+    }
+    if let Some(target) = options.target_skew {
+        settings.set_target_skew(target);
+    }
+    if let Some(target) = options.target_skew_delay {
+        settings.set_target_skew_delay(target);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct PlaceOptions {
     pub spacing_steps: i32,
     pub amplitude_steps: i32,
@@ -192,29 +218,7 @@ pub fn place(
 ) -> Result<Regenerated, String> {
     let (spacing_steps, amplitude_steps) = (options.spacing_steps, options.amplitude_steps);
     let mut pattern = PcbTuningPattern::create_new(project, track, mode);
-    let settings = &mut pattern.settings;
-    settings.min_amplitude = options.min_amplitude.unwrap_or(settings.min_amplitude);
-    settings.max_amplitude = options.max_amplitude.unwrap_or(settings.max_amplitude);
-    settings.spacing = options.spacing.unwrap_or(settings.spacing);
-    settings.corner_radius_percentage = options.corner_radius_percentage.unwrap_or(settings.corner_radius_percentage);
-    settings.single_sided = options.single_sided.unwrap_or(settings.single_sided);
-    settings.override_custom_rules = options.override_custom_rules.unwrap_or(settings.override_custom_rules);
-    if let Some(rounded) = options.rounded {
-        settings.corner_style = if rounded { MeanderStyle::Round } else { MeanderStyle::Chamfer };
-    }
-    if let Some(target) = options.target_length {
-        settings.set_target_length(target);
-    }
-    settings.is_time_domain = options.time_domain.unwrap_or(settings.is_time_domain);
-    if let Some(target) = options.target_delay {
-        settings.set_target_length_delay(target);
-    }
-    if let Some(target) = options.target_skew {
-        settings.set_target_skew(target);
-    }
-    if let Some(target) = options.target_skew_delay {
-        settings.set_target_skew_delay(target);
-    }
+    apply_options(&mut pattern.settings, options);
 
     let mut closest = V2::ZERO;
     if track.effective_shape(UNDEFINED_LAYER, board).as_ref().collide_point(at, i32::MAX / 2, None, Some(&mut closest)) {
@@ -274,5 +278,5 @@ pub fn place(
         pattern: TuningPattern { tuning_mode: mode, ..TuningPattern::default() },
     };
     pattern.store(&mut generator.pattern);
-    Ok(Regenerated { generator, changes })
+    Ok(Regenerated { generator, changes, delay: pattern.tuning_delay })
 }

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::core::sch_find::wildcard_matches;
 use crate::project::env_vars::Environment;
+use crate::library::footprint::foreign_names;
+use crate::library::symbol::SymbolLibrary;
 use crate::library::tables::{add_common_settings, configured_rows};
 use crate::library::{LibraryKind, LibraryRow};
 use crate::project::user_settings_dir;
@@ -24,7 +26,12 @@ pub struct Libraries {
     symbols: Vec<LibraryRow>,
     footprints: Vec<LibraryRow>,
     symbol_libs: HashMap<String, Option<SymbolLib>>,
-    footprint_libs: HashMap<String, Option<PathBuf>>,
+    footprint_libs: HashMap<String, Option<FootprintItems>>,
+}
+
+enum FootprintItems {
+    Folder(PathBuf),
+    Foreign(Vec<String>),
 }
 
 impl Libraries {
@@ -49,23 +56,28 @@ impl Libraries {
         self.environment.expand(uri, true)
     }
 
-    fn symbol_lib(&mut self, nickname: &str, library_type: &str, path: &Path) -> Option<&SymbolLib> {
-        if !self.symbol_libs.contains_key(nickname) {
-            let lib = match library_type {
-                "Legacy" => LegacyLibCache::load(path).ok().map(|cache| cache.symbol_lib()),
-                _ => fs::read_to_string(path).ok().and_then(|text| parse_symbol_lib(&text).ok()),
+    fn symbol_lib(&mut self, row: &LibraryRow) -> Option<&SymbolLib> {
+        if !self.symbol_libs.contains_key(&row.nickname) {
+            let lib = match row.library_type.as_str() {
+                "Legacy" => LegacyLibCache::load(&row.path).ok().map(|cache| cache.symbol_lib()),
+                "KiCad" | "Database" | "HTTP" => fs::read_to_string(&row.path).ok().and_then(|text| parse_symbol_lib(&text).ok()),
+                _ => SymbolLibrary::load(row, &|_| None).ok().map(|library| library.lib),
             };
-            self.symbol_libs.insert(nickname.to_string(), lib);
+            self.symbol_libs.insert(row.nickname.clone(), lib);
         }
-        self.symbol_libs[nickname].as_ref()
+        self.symbol_libs[&row.nickname].as_ref()
     }
 
-    fn footprint_lib(&mut self, nickname: &str, path: &Path) -> Option<&Path> {
-        if !self.footprint_libs.contains_key(nickname) {
-            let dir = Some(path.to_path_buf()).filter(|dir| dir.is_dir());
-            self.footprint_libs.insert(nickname.to_string(), dir);
+    fn footprint_lib(&mut self, row: &LibraryRow) -> Option<&FootprintItems> {
+        if !self.footprint_libs.contains_key(&row.nickname) {
+            let items = if row.library_type == "KiCad" {
+                Some(row.path.clone()).filter(|dir| dir.is_dir()).map(FootprintItems::Folder)
+            } else {
+                foreign_names(row).ok().map(FootprintItems::Foreign)
+            };
+            self.footprint_libs.insert(row.nickname.clone(), items);
         }
-        self.footprint_libs[nickname].as_deref()
+        self.footprint_libs[&row.nickname].as_ref()
     }
 }
 
@@ -77,7 +89,7 @@ pub fn project_environment(project_dir: &Path) -> Environment {
     environment
 }
 
-enum FootprintLink {
+pub(super) enum FootprintLink {
     Found,
     NoLibrary,
     LibraryNotEnabled,
@@ -88,7 +100,8 @@ impl Erc<'_, '_> {
     pub(super) fn test_lib_symbol_issues(&mut self, libraries: &mut Libraries) {
         let design = self.netlist.design;
         let check_mismatch = self.enabled(ErcCode::LibSymbolMismatch);
-        for screen in 0..design.schematic.screens.len() {
+        let kicad11 = design.schematic.kicad11_rules_note().is_some();
+        for (screen, sheet) in self.check_screens() {
             let mut markers = Vec::new();
             for index in self.screen_symbols(screen) {
                 let SchItem::Symbol(symbol) = &design.screen(screen).items[index] else { continue };
@@ -103,7 +116,7 @@ impl Erc<'_, '_> {
                     }
                     Some(row) => {
                         let uri = libraries.full_uri(&row.uri);
-                        match libraries.symbol_lib(lib_name, &row.library_type, &row.path) {
+                        match libraries.symbol_lib(&row) {
                             None => issue(format!("The symbol library '{}' was not found at '{uri}'", unescape_string(lib_name))),
                             Some(lib) => match lib.symbol(symbol_name) {
                                 None => issue(format!(
@@ -115,7 +128,12 @@ impl Erc<'_, '_> {
                                     let flattened = mismatch::flatten(lib, lib_symbol);
                                     let duplicates = !in_schematic.duplicate_pin_numbers_are_jumpers
                                         && mismatch::has_duplicate_pins(in_schematic);
-                                    (!duplicates && !mismatch::matches(&flattened, in_schematic)).then(|| {
+                                    let matches = duplicates || if kicad11 {
+                                        mismatch::matches_11(&flattened, in_schematic, self.netlist.loaded.project.as_ref())
+                                    } else {
+                                        mismatch::matches(&flattened, in_schematic)
+                                    };
+                                    (!matches).then(|| {
                                         let message = format!(
                                             "Symbol '{}' doesn't match copy in library '{}'",
                                             unescape_string(symbol_name),
@@ -132,7 +150,7 @@ impl Erc<'_, '_> {
                 if let Some((code, message)) = found
                     && (code == ErcCode::LibSymbolMismatch || self.enabled(code))
                 {
-                    markers.push((ErcItem::new(code).item(ItemRef::whole(screen, index)).message(message), symbol.position));
+                    markers.push((ErcItem::new(code).on_instance(sheet).item(ItemRef::whole(screen, index)).message(message), symbol.position));
                 }
             }
             if crate::backplane::compatible() {
@@ -151,6 +169,7 @@ impl Erc<'_, '_> {
 
     pub(super) fn test_footprint_link_issues(&mut self, libraries: &mut Libraries) {
         let design = self.netlist.design;
+        let per_instance = self.netlist.loaded.schematic.kicad11_rules_note().is_some();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
             let mut markers = Vec::new();
@@ -173,7 +192,7 @@ impl Erc<'_, '_> {
                     FootprintLink::NoFootprint => Some(format!("Footprint '{}' not found in library '{}'", id.item_name, id.lib_nickname)),
                 };
                 if let Some(message) = message {
-                    markers.push((ErcItem::new(ErcCode::FootprintLinkIssues).message(message).item(ItemRef::whole(screen, index)), symbol.position));
+                    markers.push((ErcItem::new(ErcCode::FootprintLinkIssues).on_instance(per_instance.then_some(sheet)).message(message).item(ItemRef::whole(screen, index)), symbol.position));
                 }
             }
             for (item, position) in markers {
@@ -187,6 +206,7 @@ impl Erc<'_, '_> {
     pub(super) fn test_footprint_filters(&mut self) {
         let design = self.netlist.design;
         let mut markers = Vec::new();
+        let per_instance = self.netlist.loaded.schematic.kicad11_rules_note().is_some();
         for &sheet in &self.netlist.loaded.hierarchy {
             let screen = design.sheets[sheet].screen;
             for index in self.screen_symbols(screen) {
@@ -213,7 +233,7 @@ impl Erc<'_, '_> {
                 if !found {
                     let filters = lib.fp_filters.iter().map(|f| wx_join_escape(f, ' ')).collect::<Vec<_>>().join(" ");
                     let message = format!("Assigned footprint ({item_name}) doesn't match footprint filters ({filters})");
-                    markers.push((ErcItem::new(ErcCode::FootprintFilters).message(message).item(ItemRef::whole(screen, index)), symbol.position));
+                    markers.push((ErcItem::new(ErcCode::FootprintFilters).on_instance(per_instance.then_some(sheet)).message(message).item(ItemRef::whole(screen, index)), symbol.position));
                 }
             }
             for (item, position) in markers.drain(..) {
@@ -240,15 +260,19 @@ fn wx_join_escape(item: &str, separator: char) -> String {
 }
 
 impl Libraries {
-    fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {
+    pub(super) fn test_footprint_link(&mut self, id: &LibId) -> FootprintLink {
         let Some(row) = self.footprints.iter().find(|row| row.nickname == id.lib_nickname).cloned() else {
             return FootprintLink::NoLibrary;
         };
-        let Some(dir) = self.footprint_lib(&id.lib_nickname, &row.path) else { return FootprintLink::NoLibrary };
+        let Some(items) = self.footprint_lib(&row) else { return FootprintLink::NoLibrary };
         if row.disabled {
             return FootprintLink::LibraryNotEnabled;
         }
-        if dir.join(format!("{}.kicad_mod", id.item_name)).is_file() { FootprintLink::Found } else { FootprintLink::NoFootprint }
+        let found = match items {
+            FootprintItems::Folder(dir) => dir.join(format!("{}.kicad_mod", id.item_name)).is_file(),
+            FootprintItems::Foreign(names) => names.contains(&id.item_name),
+        };
+        if found { FootprintLink::Found } else { FootprintLink::NoFootprint }
     }
 }
 
@@ -272,7 +296,7 @@ impl Libraries {
         if row.disabled {
             return SymbolLookup::Disabled;
         }
-        match self.symbol_lib(nickname, &row.library_type, &row.path) {
+        match self.symbol_lib(&row) {
             None => SymbolLookup::Missing,
             Some(lib) => lib.symbol(symbol_name).map_or(SymbolLookup::Missing, |symbol| SymbolLookup::Found(mismatch::flatten(lib, symbol))),
         }

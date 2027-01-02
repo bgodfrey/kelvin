@@ -15,6 +15,29 @@ pub(super) struct Shape {
     pub command_list: bool,
 }
 
+pub(super) const LEVEL_NOTE: &str = "project. For part downloads, Git writes, other programs or files outside the project, add \"--level\", \"all\" after \"mcp\" in the server's arguments";
+
+pub(super) fn registration(exe: &str) -> String {
+    let (command, servers, opencode) = if kelvin_engine::flatpak::running() {
+        (
+            kelvin_engine::flatpak::CLI.to_owned(),
+            json!({ "mcpServers": { "kelvin": { "command": "flatpak", "args": ["run", "--command=kelvin", "dev.kelvin.Kelvin", "mcp"] } } }),
+            json!({ "mcp": { "kelvin": { "type": "local", "command": ["flatpak", "run", "--command=kelvin", "dev.kelvin.Kelvin", "mcp"] } } }),
+        )
+    } else {
+        (
+            exe.to_owned(),
+            json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } }),
+            json!({ "mcp": { "kelvin": { "type": "local", "command": [exe, "mcp"] } } }),
+        )
+    };
+    format!(
+        "Claude Code (skill in ~/.claude/skills/kelvin/SKILL.md):\n  claude mcp add --scope user kelvin -- {command} mcp\n\nCodex (skill in ~/.agents/skills/kelvin/SKILL.md):\n  codex mcp add kelvin -- {command} mcp\n  Then in ~/.codex/config.toml under [mcp_servers.kelvin], so Codex shows the tools whole:\n  tool_timeout_sec = 600\n  tool_input_schema_max_bytes = 65536\n  omit_tools_from = [\"deferred\", \"code_mode\"]\n\nDroid (~/.factory/mcp.json, skill in ~/.factory/skills/kelvin/SKILL.md) and Cursor (~/.cursor/mcp.json):\n  {}\n\nOpenCode (~/.config/opencode/opencode.json, skill in ~/.config/opencode/skills/kelvin/SKILL.md):\n  {}\n\nLevel: {LEVEL_NOTE}\n",
+        servers,
+        opencode
+    )
+}
+
 pub(super) const MCP_SERVERS: Shape = Shape { servers: "mcpServers", stdio_type: false, comments: false, command_list: false };
 
 pub fn install(client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
@@ -48,6 +71,7 @@ fn connect_in(machine: &Machine, client: Client, exe: &str, skill: &str, replace
     }
     let register_server = || match client {
         Client::ClaudeCode | Client::Codex if native => match (client.program(machine), &link) {
+            (_, Link::Connected) if client == Client::Codex => write_change(preview(machine, client, exe, skill)?),
             (_, Link::Connected) => Ok(format!("kept {}, already current", config.display())),
             (Some(_), Link::Different(_)) if client == Client::ClaudeCode => mcp_file(&config, exe, client.shape()),
             (Some(program), _) => {
@@ -58,7 +82,14 @@ fn connect_in(machine: &Machine, client: Client, exe: &str, skill: &str, replace
                 let program = program.to_string_lossy().into_owned();
                 let line: &[&str] = if client == Client::ClaudeCode { &["mcp", "add", "--scope", "user", "kelvin", "--", exe, "mcp"] } else { &["mcp", "add", "kelvin", "--", exe, "mcp"] };
                 let command: Vec<&str> = std::iter::once(program.as_str()).chain(line.iter().copied()).collect();
-                register(&command, &machine.programs)
+                let ran = register(&command, &machine.programs)?;
+                if client == Client::Codex {
+                    let shown = preview(machine, client, exe, skill)?;
+                    if shown.before != shown.after {
+                        self::replace(&shown.file, &shown.after)?;
+                    }
+                }
+                Ok(ran)
             }
             (None, _) if client == Client::ClaudeCode => mcp_file(&config, exe, client.shape()),
             (None, _) => Err(AxError::new(Fault::Refused, Some("codex"), "could not find the codex program; nothing was installed", format!("install Codex, or run `codex mcp add kelvin -- {exe} mcp` where it is"))),
@@ -319,24 +350,38 @@ pub(super) fn incompatible(entry: &Value, shape: Shape) -> bool {
     entry.get("type").is_some_and(|kind| kind != kind_wanted) || entry.get("url").is_some() || entry["disabled"] == true || entry["enabled"] == false
 }
 
+fn codex_shows_tools() -> [(&'static str, toml_edit::Item); 4] {
+    [
+        ("startup_readiness", toml_edit::value("catalog")),
+        ("tool_timeout_sec", toml_edit::value(600)),
+        ("tool_input_schema_max_bytes", toml_edit::value(65_536)),
+        ("omit_tools_from", toml_edit::value(["deferred", "code_mode"].into_iter().collect::<toml_edit::Array>())),
+    ]
+}
+
 pub fn preview(machine: &Machine, client: Client, exe: &str, _skill: &str) -> Result<Preview, AxError> {
     let path = client.config(machine);
     if client != Client::Codex {
         return file_change(&path, exe, client.shape());
     }
     let before = current(&path)?;
-    if clients::codex_entry(&before) == Some((exe.to_owned(), vec!["mcp".to_owned()])) {
-        return Ok(Preview { file: path, after: before.clone(), before });
-    }
+    let ours = Some((exe.to_owned(), vec!["mcp".to_owned()]));
     let mut doc = before.parse::<toml_edit::Document>().map_err(|error| io_error(&path, &std::io::Error::other(error), "nothing was written"))?;
     let servers = doc.entry("mcp_servers").or_insert(toml_edit::Item::Table(toml_edit::Table::new())).as_table_like_mut()
         .ok_or_else(|| AxError::new(Fault::Refused, Some("codex"), "mcp_servers is not a table", "check config.toml"))?;
-    let mut entry = toml_edit::Table::new();
-    entry["command"] = toml_edit::value(exe);
-    entry["args"] = toml_edit::value(["mcp"].into_iter().collect::<toml_edit::Array>());
-    servers.insert("kelvin", toml_edit::Item::Table(entry));
+    if clients::codex_entry(&before) != ours {
+        let mut entry = toml_edit::Table::new();
+        entry["command"] = toml_edit::value(exe);
+        entry["args"] = toml_edit::value(["mcp"].into_iter().collect::<toml_edit::Array>());
+        servers.insert("kelvin", toml_edit::Item::Table(entry));
+    }
+    if let Some(entry) = servers.get_mut("kelvin").and_then(toml_edit::Item::as_table_like_mut) {
+        for (key, value) in codex_shows_tools() {
+            entry.entry(key).or_insert(value);
+        }
+    }
     let after = doc.to_string();
-    if clients::codex_entry(&after) != Some((exe.to_owned(), vec!["mcp".to_owned()])) {
+    if clients::codex_entry(&after) != ours {
         return Err(AxError::new(Fault::Refused, Some("codex"), "could not verify the edit", "check config.toml"));
     }
     Ok(Preview { file: path, before, after })

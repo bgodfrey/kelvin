@@ -14,7 +14,7 @@ use super::super::chrome::{Weight, button, scrolled};
 use crate::project_manager::open_in_place;
 use super::composer::{asks, plate, quiet};
 use super::{Chat, Side, State, act, thread};
-use crate::shell::workspace::{open_project, opened_file, split};
+use crate::shell::workspace::{open_project, opened_file, shared, split};
 use crate::shell::Opening;
 use crate::theme::{space, step, text as ty};
 
@@ -95,6 +95,9 @@ fn current(s: &State, id: &str, at: u64) -> bool {
 
 pub(super) fn heard(s: &mut State, chat: String, at: u64, changes: Result<Changes, String>) {
     if !current(s, &chat, at) || s.bots.put.asked.get(&chat) != Some(&at) { return; }
+    if s.bots.store.delivered.get(&chat) == Some(&at) || s.bots.put.found.get(&chat).is_some_and(|found| found.at == at) {
+        return;
+    }
     let changes = match changes {
         Ok(changes) => changes,
         Err(problem) => {
@@ -321,6 +324,25 @@ fn follow(s: &mut State) -> bool {
     true
 }
 
+const RELOAD: &str = "The saved project changed. Reload it before reviewing the bot’s edits.";
+
+fn stale(s: &mut State, id: &str) -> bool {
+    let Some(engine) = s.engine.as_ref() else { return true };
+    let files = engine.disk_changes();
+    if files.is_empty() && !shared::changed(s) {
+        return false;
+    }
+    shared::external(s, &files);
+    if let Some(found) = s.bots.put.found.get_mut(id) {
+        found.waits = true;
+        found.blocked = Some(RELOAD.into());
+        found.conflicts.clear();
+        found.takes.clear();
+        found.revision = None;
+    }
+    true
+}
+
 pub(in crate::shell) fn before_accept(s: &mut State, session: u64) -> bool {
     let Some(p) = s.bots.put.proposal.as_ref().filter(|p| p.session == session) else { return true };
     let Some(chat) = s.bots.chats.iter().find(|chat| chat.id == p.chat) else { return false };
@@ -329,9 +351,14 @@ pub(in crate::shell) fn before_accept(s: &mut State, session: u64) -> bool {
         return false;
     }
     let full = s.bots.delivery.automatic(chat);
-    if full {
-        let version = format!("Before {}: {}", s.bots.name(&chat.bot), chat.title);
-        if !p.project.parent().is_some_and(|folder| LocalHistory::new(folder).checkpoint_project(&version)) {
+    let id = p.chat.clone();
+    let project = p.project.clone();
+    let version = full.then(|| format!("Before {}: {}", s.bots.name(&chat.bot), chat.title));
+    if stale(s, &id) {
+        return false;
+    }
+    if let Some(version) = version {
+        if !project.parent().is_some_and(|folder| LocalHistory::new(folder).checkpoint_project(&version)) {
             s.bots.problem = Some("Kelvin could not save a version before applying these changes.".into());
             return false;
         }
@@ -387,6 +414,9 @@ fn act_on_intent(s: &mut State) -> bool {
         } else {
             open(s);
         }
+        return true;
+    }
+    if stale(s, &id) {
         return true;
     }
     let (Some(engine), Some(found)) = (s.engine.as_mut(), s.bots.put.found.get_mut(&id)) else { return false };
@@ -533,14 +563,17 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
     let found = s.bots.put.found.get(&chat.id).filter(|found| found.at == at)?;
     let id = chat.id.clone();
     let preview = looking(s, &chat.id);
-    let reviewing = preview && !found.conflicts.is_empty();
+    let local = here(s, project);
+    let stale = local && shared::changed(s);
+    let conflict = found.blocked.is_some() || !found.conflicts.is_empty();
+    let reviewing = preview && !stale && !found.conflicts.is_empty();
     let words = if reviewing {
         let choices = found.takes.values().flat_map(|take| take.each.values());
         let mine = choices.clone().filter(|side| **side == Version::Ours).count();
         format!("Conflict choices · {mine} yours, {} the bot's", choices.count() - mine)
     } else { found.words.clone() };
     let busy = !preview && (s.bots.put.product.is_some() || s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
-    let clear = found.blocked.is_none() && found.conflicts.iter().all(|(path, clash)| found.takes.get(path).is_some_and(|take| take.each.contains_key(&clash.id)));
+    let clear = !stale && found.blocked.is_none() && found.conflicts.iter().all(|(path, clash)| found.takes.get(path).is_some_and(|take| take.each.contains_key(&clash.id)));
     let actions = row().gap(space::BUTTON_GAP).items_center().flex_wrap()
         .child({
             let id = id.clone();
@@ -552,11 +585,23 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
                     }
                 })
             } else {
-                quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
+                quiet(s, "bots-put-not-now", if stale || conflict { "Dismiss proposal" } else { "Not now" }, true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
             }
         })
         .child(spacer())
-        .children(found.blocked.as_ref().map(|_| {
+        .children(stale.then(|| {
+            let id = id.clone();
+            button(kit, "bots-put-reload", "Reload saved project…", Weight::Secondary).on_press(move |s: &mut State| {
+                if looking(s, &id) {
+                    s.settle_proposal(false);
+                }
+                shared::ask(s);
+            })
+        }))
+        .children((!preview && !stale && local && conflict && !shared::unsaved(s).is_empty()).then(|| {
+            button(kit, "bots-put-revert", "Reload saved project…", Weight::Secondary).on_press(State::revert)
+        }))
+        .children(found.blocked.as_ref().filter(|_| !stale).map(|_| {
             let id = id.clone();
             button(kit, "bots-put-retry", "Check again", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
         }))
@@ -571,8 +616,9 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
     Some(plate(s, "bots-put-card", "Changes wait for you")
         .child(asks(s, bot, who, &format!("wants to change {}", name(project))))
         .child(text(words).font(ty::MESSAGE).color(c.ink).wrap())
-        .children(found.blocked.as_ref().map(|reason| text(reason).font(ty::LABEL_STRONG).color(c.ink).wrap_anywhere()))
-        .children((!preview && !found.conflicts.is_empty()).then(|| decisions(s, &id, found)))
+        .children(stale.then(|| text(RELOAD).font(ty::LABEL_STRONG).color(c.ink).wrap()))
+        .children(found.blocked.as_ref().filter(|_| !stale).map(|reason| text(reason).font(ty::LABEL_STRONG).color(c.ink).wrap_anywhere()))
+        .children((!stale && !preview && !found.conflicts.is_empty()).then(|| decisions(s, &id, found)))
         .children((!busy).then_some(actions)))
 }
 

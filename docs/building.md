@@ -1,5 +1,7 @@
 # Building and testing Kelvin
 
+Use Rust 1.98 or later. See [Build from source](development.md#build-from-source) for the build commands.
+
 The numbers are from the Windows PC (i9-13900K, 32 threads, build directory on a hard disk) while other agents loaded it; CPU seconds come from `scripts/cpu-time.py` and do not depend on the load. Details and the measurements: `docs/progress/perf-pf-dx.md`.
 
 ## The edit loop

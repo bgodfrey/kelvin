@@ -56,6 +56,10 @@ fn queued_actions(s: &State, number: u64, queued: bool) -> El {
             .on_press(|s: &mut State| s.bots.thread.editing = None);
         return col().w_full().gap(step::S1H).child(rune::auto_grow(field, 1, 6)).child(row().gap(step::S1).child(cancel).child(save));
     }
+    if s.bots.chat().and_then(|chat| chat.crew.plan()).is_some_and(|plan| plan.approval_message == Some(number)) {
+        return button(&s.theme.kit, format!("queue-delete-{number}"), "Withdraw approval", Weight::Secondary)
+            .on_press(move |s: &mut State| act::revise(s, number, None));
+    }
     let edit = button(&s.theme.kit, format!("queue-edit-{number}"), "Edit", Weight::Secondary)
         .on_press_tx(move |s: &mut State, tx| {
             let Some(message) = s.bots.chat().and_then(|chat| chat.crew.message(number)) else { return };
@@ -165,10 +169,14 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
     let chat = s.bots.chat()?;
     let message = chat.crew.message(number)?;
     let me = &member.seat.name;
-    if chat.crew.messages().iter().any(|other| other.passed == Some(number) && other.to == Party::Person) { return None; }
+    if message.ask && chat.crew.messages().iter().any(|other| other.passed == Some(number) && other.to == Party::Person)
+        && !(matches!(&message.from, Party::Bot(from) if from == me) && chat.crew.answered(number))
+    {
+        return None;
+    }
     if let Some(question) = message.answers {
         let asked = chat.crew.message(question)?;
-        if matches!(asked.from, Party::Bot(_)) && matches!(asked.to, Party::Bot(_)) { return None; }
+        if message.from != Party::Person && matches!(asked.from, Party::Bot(_)) && matches!(asked.to, Party::Bot(_)) { return None; }
     }
     if Some(number) == act::question(s) { return None; }
     let key = format!("bots-message-{number}");

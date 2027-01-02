@@ -942,7 +942,7 @@ pub fn about_libraries(code: &str) -> bool {
     matches!(code, "lib_footprint_issues" | "lib_footprint_mismatch" | "lib_symbol_issues" | "lib_symbol_mismatch" | "footprint_link_issues")
 }
 
-fn rule_hint(check: Checked, code: &str) -> &'static str {
+pub fn rule_hint(check: Checked, code: &str) -> &'static str {
     match (check, code) {
         (Checked::Drc, "clearance" | "hole_clearance" | "shorting_items" | "tracks_crossing") => "move one item away or reroute the track; a find near the spot lists what is close",
         (Checked::Drc, "courtyards_overlap" | "pth_inside_courtyard" | "npth_inside_courtyard") => "move one of the parts apart with the item.move command; a find near the part lists its neighbours",
@@ -954,8 +954,28 @@ fn rule_hint(check: Checked, code: &str) -> &'static str {
         (Checked::Drc, "track_dangling" | "via_dangling") => "delete the stub or finish the connection",
         (Checked::Drc, "lib_footprint_mismatch" | "lib_footprint_issues") => "update the footprint from its library, or exclude the marker",
         (Checked::Erc, "pin_not_connected") => "wire the pin or place a no-connect flag on it",
-        (Checked::Erc, "power_pin_not_driven" | "pin_not_driven") => "drive the net (a power flag or a source pin)",
+        (Checked::Erc, "pin_not_driven") => "trace the input net to its intended driver and check the wiring and pin types",
+        (Checked::Erc, "power_pin_not_driven") => "check the supply connection and power output pin. Use PWR_FLAG only for a verified supply with no power output pin",
         (Checked::Erc, "pin_to_pin" | "label_dangling" | "wire_dangling") => "inspect the items; fix the wiring or the pin types",
         _ => "inspect the items named; render the violation to see it",
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Measurement {
+    pub source: &'static str,
+    session_revision: u64,
+    unsaved_session_edits: bool,
+    files_changed_on_disk: bool,
+}
+
+impl Measurement {
+    pub fn of(engine: &Engine) -> Self {
+        Self {
+            source: "session",
+            session_revision: engine.revision(),
+            unsaved_session_edits: !engine.modified().is_empty() || engine.settings_modified(),
+            files_changed_on_disk: !engine.disk_changes().is_empty(),
+        }
     }
 }

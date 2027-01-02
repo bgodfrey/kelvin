@@ -1,5 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/pcb_net_inspector_panel.cpp (the panel: the filter, the columns, the sort, the groups by net class, the options, the highlight of the selected net) over the engine query board.net_inspector.
 
+mod rules;
+
+pub(super) use rules::poll;
+
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -102,6 +106,8 @@ pub struct NetInspector {
     pub zero_pad_nets: bool,
     pub unconnected_nets: bool,
     pub delay: bool,
+    detail: Option<rules::Detail>,
+    table: Option<rules::Table>,
     pub closed: HashSet<String>,
     lines: Vec<Line>,
     groups: Vec<(String, NetRow, usize)>,
@@ -118,6 +124,8 @@ impl Default for NetInspector {
             zero_pad_nets: false,
             unconnected_nets: false,
             delay: false,
+            detail: None,
+            table: None,
             closed: HashSet::new(),
             lines: Vec::new(),
             groups: Vec::new(),
@@ -204,6 +212,9 @@ pub fn refresh(s: &mut State) {
     let Ok(reply) = engine.query("board.net_inspector", &args) else { return };
     inspector.rows = read_rows(&reply, inspector.delay);
     inspector.rebuild();
+    if inspector.table.is_some() {
+        rules::load_table(s);
+    }
 }
 
 pub fn toggle(s: &mut State) {
@@ -287,6 +298,21 @@ fn cell(s: &State, inspector: &NetInspector, column: Column, net: &NetRow, stron
     slot
 }
 
+fn available_width(s: &State) -> f32 {
+    super::frame::Frame::of(s, s.ui.window_size).free()[2]
+}
+
+fn visible_columns(s: &State) -> impl Iterator<Item = Column> {
+    let width = available_width(s);
+    COLUMNS.into_iter().filter(move |column| width >= match column {
+        Column::Via | Column::Die => 778.0,
+        Column::Vias | Column::Pads => 616.0,
+        Column::Track => 462.0,
+        Column::Class => 366.0,
+        Column::Name | Column::Total => 0.0,
+    })
+}
+
 fn net_line(s: &State, position: usize) -> El {
     let c = &s.theme.c;
     let Some(inspector) = s.net_inspector.as_ref() else { return el() };
@@ -317,7 +343,19 @@ fn net_line(s: &State, position: usize) -> El {
         Some((class, _, _)) => line.expanded(!inspector.closed.contains(class)),
         None => line.checked(lit),
     };
-    for column in COLUMNS {
+    if let Some(table) = &inspector.table {
+        if let Some((_, _, members)) = group {
+            return line.child(super::chrome::disclosure(c, !inspector.closed.contains(&net.class)))
+                .child(Cut::Middle.text(format!("{} ({members})", super::net_name::display_net(&net.class))).font(ty::LABEL_STRONG).color(c.ink).min_w(0.0).grow(1.0));
+        }
+        let code = net.code;
+        let name = cell(s, inspector, Column::Name, net, true);
+        if code <= 0 { return line.child(name); }
+        return line.child(name.key(format!("net-table-detail-{code}")).cursor(Cursor::Pointer)
+            .help("Show the rules for this net").on_press(move |s: &mut State| rules::open(s, code)))
+            .child(rules::cells(s, table, net));
+    }
+    for column in visible_columns(s) {
         let strong = group.is_some() || lit;
         line = line.child(match (group, column) {
             (Some((_, _, members)), Column::Name) => {
@@ -327,6 +365,14 @@ fn net_line(s: &State, position: usize) -> El {
             (Some(_), Column::Class) => el().w(column.width().unwrap_or(0.0)),
             _ => cell(s, inspector, column, net, strong),
         });
+    }
+    if group.is_none() && net.code > 0 {
+        let code = net.code;
+        line = line.child(chip(format!("net-rules-{code}"), "Rules", false, c)
+            .label(format!("Rules for {}", super::net_name::display_net(&net.name)))
+            .on_press(move |s: &mut State| rules::open(s, code)));
+    } else {
+        line = line.child(el().w(52.0));
     }
     line
 }
@@ -363,6 +409,7 @@ fn options(s: &State, inspector: &NetInspector) -> El {
         .items_center()
         .flex_wrap()
         .child(field)
+        .child(chip("net-inspector-rules".into(), "Rules table", inspector.table.is_some(), c).on_press(rules::toggle))
         .child(chip("net-inspector-groups".into(), "By net class", inspector.group_by_class, c).on_press(|s: &mut State| change(s, |i| i.group_by_class = !i.group_by_class)))
         .child(chip("net-inspector-zero".into(), "No pads", inspector.zero_pad_nets, c).on_press(|s: &mut State| change(s, |i| i.zero_pad_nets = !i.zero_pad_nets)))
         .child(chip("net-inspector-unconnected".into(), "Unconnected", inspector.unconnected_nets, c).on_press(|s: &mut State| change(s, |i| i.unconnected_nets = !i.unconnected_nets)))
@@ -371,8 +418,9 @@ fn options(s: &State, inspector: &NetInspector) -> El {
 
 fn columns(s: &State, inspector: &NetInspector) -> El {
     let c = &s.theme.c;
+    if inspector.table.is_some() { return rules::head(s); }
     let mut line = row().h(ROW_H).pl(8.0).pr(16.0).gap(8.0).items_center();
-    for column in COLUMNS {
+    for column in visible_columns(s) {
         let sorted = inspector.sort == column;
         let label = row().gap(crate::theme::step::HALF).items_center().min_w(0.0).child(Cut::Tail.text(column.title(inspector.delay)).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, inspector.ascending)));
         let cell = match column.width() {
@@ -382,7 +430,7 @@ fn columns(s: &State, inspector: &NetInspector) -> El {
         };
         line = line.child(cell.key(format!("net-inspector-sort-{column:?}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, column)));
     }
-    line
+    line.child(el().w(52.0))
 }
 
 fn clear_filter(s: &mut State) {
@@ -406,6 +454,9 @@ fn empty(s: &State, inspector: &NetInspector) -> El {
 pub fn view(s: &State) -> Option<El> {
     let inspector = s.net_inspector.as_ref()?;
     let c = &s.theme.c;
+    if let Some(detail) = &inspector.detail {
+        return Some(rules::view(s, detail));
+    }
     let rows = col().key("net-inspector-rows").growth(GrowthSpec::default()).virtual_rows(inspector.lines(), ROW_H, line_key, net_line);
     let list = if inspector.lines() == 0 {
         empty(s, inspector)
@@ -417,7 +468,7 @@ pub fn view(s: &State) -> Option<El> {
             .key("net-inspector")
             .w_full()
             .h_full()
-            .child(face(col().h_full().min_h(0.0), "net-inspector-face").child(options(s, inspector)).child(columns(s, inspector)).child(list).pb(4.0)),
+            .child(face(col().h_full().min_h(0.0), "net-inspector-face").child(options(s, inspector)).child(columns(s, inspector)).child(list).children(inspector.table.as_ref().and_then(|table| rules::editor(s, table))).pb(4.0)),
     )
 }
 

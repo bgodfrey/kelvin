@@ -23,6 +23,7 @@ pub struct Written {
 
 #[derive(Debug, Clone, Default)]
 pub struct Outputs {
+    pub(crate) session_at_start: Option<kelvin_engine::ax::Measurement>,
     pub files: Vec<Written>,
     pub writes: Vec<String>,
     pub picture: Option<Vec<u8>>,

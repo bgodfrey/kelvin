@@ -111,7 +111,7 @@ pub(super) fn compact(s: &State) -> Option<Vec<Row>> {
         choices
     };
     choices.push(Row::Separator);
-    choices.push(Row::Item { label: s.tr(MORE).to_owned(), keys: Vec::new(), pick: Pick::MoreActions, checked: None, disabled: None });
+    choices.push(Row::Item { label: s.tr(MORE).to_owned(), keys: s.keymap.caps(crate::shell::keymap::Action::Palette), pick: Pick::MoreActions, checked: None, disabled: None });
     Some(choices)
 }
 
@@ -161,6 +161,10 @@ pub(super) fn start(s: &mut State, seed: &str, tx: &mut Tx) {
 pub(in crate::shell) fn type_to_find(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.palette.menu.as_ref().is_some_and(is_part) || s.palette.action_search.is_some() {
         return false;
+    }
+    if s.keymap.actions(ev, tx, s.area()).first() == Some(&crate::shell::keymap::Action::Palette) {
+        start(s, "", tx);
+        return true;
     }
     if let Key::Text(t) = &ev.key
         && !ev.mods.ctrl

@@ -39,6 +39,9 @@ pub fn rows(s: &State) -> Vec<Row> {
     let tabs = workspace::tabs(s);
     let closable = tabs.len() > 1;
     let mut rows = super::layouts::section(s);
+    if workspace::shared::changed(s) {
+        rows.push(command(s, "Reload saved project…", Action::Revert));
+    }
     let named_above = !closable && super::layouts::several(s);
     rows.extend(tabs.into_iter().filter(|_| !named_above).map(|tab| Row::Project(Project { index: tab.index, title: tab.title, unsaved: tab.unsaved, proposes: tab.agent.is_some(), active: tab.active, closable, note: memory_note(tab.memory) })));
     if !named_above {

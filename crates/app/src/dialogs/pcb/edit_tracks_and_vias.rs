@@ -48,6 +48,7 @@ pub static EDIT_TRACKS_AND_VIAS: Dialog = Dialog {
     args,
     shown,
     apply: "Apply and Close",
+    beside: true,
     ..Dialog::PLAIN
 };
 

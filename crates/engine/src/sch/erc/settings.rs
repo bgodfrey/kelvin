@@ -43,6 +43,7 @@ const IU_PER_MILS: f64 = 254.0;
 #[derive(Debug, Clone)]
 pub struct ErcSettings {
     severities: HashMap<ErcCode, i32>,
+    independent_pin_severities: bool,
     pub pin_map: [[PinError; 12]; 12],
     pub exclusions: BTreeSet<String>,
     pub exclusion_comments: BTreeMap<String, String>,
@@ -53,6 +54,7 @@ impl Default for ErcSettings {
     fn default() -> ErcSettings {
         ErcSettings {
             severities: ErcCode::ALL.iter().map(|&code| (code, code.default_severity())).collect(),
+            independent_pin_severities: false,
             pin_map: DEFAULT_PIN_MAP,
             exclusions: BTreeSet::new(),
             exclusion_comments: BTreeMap::new(),
@@ -70,6 +72,12 @@ fn migrated_exclusion(serialized: String) -> Option<String> {
 }
 
 impl ErcSettings {
+    pub(crate) fn for_netlist(netlist: &crate::sch::netlist::Netlist) -> Self {
+        let mut settings = Self::from_project(netlist.loaded.project.as_ref());
+        settings.independent_pin_severities = netlist.loaded.schematic.kicad11_rules_note().is_some();
+        settings
+    }
+
     pub fn from_project(project: Option<&ProjectFile>) -> ErcSettings {
         let mut settings = ErcSettings::default();
         let Some(project) = project else { return settings };
@@ -135,12 +143,11 @@ impl ErcSettings {
     }
 
     pub fn severity(&self, code: ErcCode) -> i32 {
-        let warning_ignored = self.severities[&ErcCode::PinToPinWarning] == RPT_SEVERITY_IGNORE;
+        let pin_setting = if self.independent_pin_severities { code } else { ErcCode::PinToPinWarning };
         match code {
             ErcCode::DuplicatePinError => RPT_SEVERITY_ERROR,
-            ErcCode::PinToPinError if warning_ignored => RPT_SEVERITY_IGNORE,
+            ErcCode::PinToPinError | ErcCode::PinToPinWarning if self.severities[&pin_setting] == RPT_SEVERITY_IGNORE => RPT_SEVERITY_IGNORE,
             ErcCode::PinToPinError => RPT_SEVERITY_ERROR,
-            ErcCode::PinToPinWarning if warning_ignored => RPT_SEVERITY_IGNORE,
             ErcCode::PinToPinWarning => RPT_SEVERITY_WARNING,
             ErcCode::GenericWarning => RPT_SEVERITY_WARNING,
             ErcCode::GenericError => RPT_SEVERITY_ERROR,

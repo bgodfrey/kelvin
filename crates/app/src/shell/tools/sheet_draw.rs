@@ -33,7 +33,7 @@ mod near;
 pub use near::scene as near_miss_scene;
 mod placement;
 use placement::{after_placement, ghost, place_call};
-pub use placement::{put_cursor, selected_symbol, start_block, start_linked_block, start_next_unit, start_placing, start_placing_chosen, start_placing_shape, start_unit_of};
+pub use placement::{start_component, put_cursor, selected_symbol, start_block, start_linked_block, start_next_unit, start_placing, start_placing_chosen, start_placing_shape, start_unit_of};
 mod preview;
 mod scenes;
 mod unfold;
@@ -95,11 +95,12 @@ pub struct Placing {
     pub keep: bool,
     pub chain: bool,
     pub part: Option<PartChoice>,
+    pub component: Option<crate::components::Choice>,
 }
 
 impl Placing {
     fn plain(lib_id: String) -> Placing {
-        Placing { lib_id, unit_of: None, unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none", keep: true, chain: false, part: None }
+        Placing { lib_id, unit_of: None, unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none", keep: true, chain: false, part: None, component: None }
     }
 }
 
@@ -670,7 +671,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         super::super::chooser::open(s, kind == Kind::Power);
         return;
     }
-    if let Some(mut call) = place_call(s, at) {
+    if let Some(mut call) = place_call(s, at, false) {
         let placed = matches!(call.command.as_str(), "symbol.place" | "symbol.place_unit").then(Kiid::random);
         if let Some(id) = placed {
             call.args[if call.command == "symbol.place" { "id" } else { "new_id" }] = json!(id.to_string());

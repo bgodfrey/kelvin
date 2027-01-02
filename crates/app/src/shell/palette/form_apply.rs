@@ -16,7 +16,8 @@ pub fn open_form(s: &mut State, name: &str) {
         return;
     }
     let Some(command) = find_command(name) else { return };
-    s.palette.form = Some(super::form::Form::new(s, command));
+    let form = super::form::Form::new(s, command);
+    super::change_form(s, |s| s.palette.form = Some(form));
     super::form::check(s);
 }
 
@@ -33,7 +34,7 @@ pub(super) fn write_on_apply(command: &str, fields: &mut [Field]) {
 pub(super) fn send_checked(s: &mut State, call: Call, then_steps: impl FnOnce(&mut State) + 'static) {
     let Some(form) = s.palette.form.as_mut() else { return };
     let migration = call.command == crate::dialogs::sch::MIGRATE_BUSES.command && form.dialog.is_some();
-    if !migration && form.dialog.is_some_and(|dialog| dialog.modeless) {
+    if !migration && form.dialog.is_some_and(|dialog| dialog.modeless && !dialog.beside) {
         s.engine_call(call);
         return then_steps(s);
     }
@@ -51,8 +52,10 @@ pub(super) fn send_checked(s: &mut State, call: Call, then_steps: impl FnOnce(&m
         }
         if same_form(s, form_name, form_title) {
             crate::dialogs::remember(s);
-            s.palette.form = None;
-            s.ui.palette_open = false;
+            super::change_form(s, |s| {
+                s.palette.form = None;
+                s.ui.palette_open = false;
+            });
         }
         then_steps(s);
         if let Some(args) = fab_rows {

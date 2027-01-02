@@ -9,7 +9,9 @@ use std::sync::Arc;
 use crate::geom::box2::Box2I;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::{ErrorLoc, Shape, ShapeRef};
+use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_simple::ShapeSimple;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
@@ -110,8 +112,26 @@ pub(super) fn solder_mask_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerI
     }
 }
 
+pub(super) fn aperture_shape(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> Shape {
+    let board = run.board;
+    if board.board.kicad11.is_some() && matches!(item, ItemId::Pad { .. }) && (layer == F_MASK || layer == B_MASK) {
+        let expansion = solder_mask_expansion(run, item, layer);
+        if expansion != 0 {
+            let mut aperture = ShapePolySet::new();
+            board.transform_shape_to_polygon(item, &mut aperture, layer, expansion, board.design.max_error, ErrorLoc::Outside);
+            let mut shape = ShapeCompound::new();
+            for i in 0..aperture.outline_count() {
+                shape.add_shape(Shape::Simple(Box::new(ShapeSimple::from_line_chain(aperture.coutline(i)))));
+            }
+            return Shape::Compound(shape);
+        }
+    }
+    board.effective_shape(item, layer)
+}
+
 fn aperture_expansion(run: &DrcRun, item: ItemId, layer: PcbLayerId) -> i32 {
     match item.view(run.board.board) {
+        ItemRef::Pad(_) if run.board.board.kicad11.is_some() => 0,
         ItemRef::Pad(_) => solder_mask_expansion(run, item, layer),
         ItemRef::Via(_) if !is_tented(run.board, item, layer) => solder_mask_expansion(run, item, layer),
         ItemRef::PcbShape(_) => solder_mask_expansion(run, item, layer),
@@ -472,7 +492,7 @@ impl SolderMask<'_, '_> {
     fn test_item_against_items(&mut self, item: ItemId, ref_layer: PcbLayerId, target_layer: PcbLayerId) {
         let board = self.run.board;
         let item_net = net_of(board, item);
-        let item_shape = board.effective_shape(item, ref_layer);
+        let item_shape = aperture_shape(self.run, item, ref_layer);
         let mut candidates = Vec::new();
         {
             let this = &*self;
@@ -501,7 +521,7 @@ impl SolderMask<'_, '_> {
         item_constraint: &mut Option<Constraint>,
     ) {
         let board = self.run.board;
-        let other_shape = board.effective_shape(other, target_layer);
+        let other_shape = aperture_shape(self.run, other, target_layer);
         let other_net = net_of(board, other);
         let mut clearance = if ref_layer == F_MASK || ref_layer == B_MASK {
             self.web_width
@@ -547,6 +567,15 @@ impl SolderMask<'_, '_> {
         let board = self.run.board;
         let pcb = board.board;
         let zones = self.run.caches.copper_zones.clone();
+        if zones.is_empty() {
+            return;
+        }
+        let shape = aperture_shape(self.run, item, mask_layer);
+        let mut aperture_bbox = *item_bbox;
+        if pcb.kicad11.is_some() {
+            aperture_bbox.merge(&shape.as_ref().bbox(0));
+        }
+        let clearance = board.design.solder_mask_to_copper_clearance + aperture_expansion(self.run, item, target_layer);
         for zone in zones {
             if !zone.layer_set(pcb).contains(target_layer) {
                 continue;
@@ -558,15 +587,13 @@ impl SolderMask<'_, '_> {
             if is_connected(pcb, item) && zone_net == item.net(pcb).unwrap_or(0) && zone_net > 0 {
                 continue;
             }
-            let clearance = board.design.solder_mask_to_copper_clearance + aperture_expansion(self.run, item, target_layer);
-            let mut inflated = *item_bbox;
+            let mut inflated = aperture_bbox;
             inflated.inflate_by(clearance);
             if !inflated.intersects(&self.run.caches.zone_bbox(zone)) {
                 continue;
             }
             let Some(zone_query) = self.run.caches.copper_zone(board, zone) else { continue };
-            let shape = board.effective_shape(item, mask_layer);
-            let Some((_, pos)) = zone_query.query_colliding_actual(board, item_bbox, shape.as_ref(), target_layer, clearance) else { continue };
+            let Some((_, pos)) = zone_query.query_colliding_actual(board, &aperture_bbox, shape.as_ref(), target_layer, clearance) else { continue };
             self.recording.borrow_mut().hit_zones.push(zone.uuid(pcb));
             let items = if is_mask_aperture(board, item) && zone_net >= 0 {
                 match self.check_mask_aperture(item, zone, target_layer, zone_net) {

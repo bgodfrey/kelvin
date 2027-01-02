@@ -87,6 +87,9 @@ fn join(asked: &Asked) -> Result<(i32, String), String> {
 }
 
 fn install(args: &[String]) -> Result<(i32, String), String> {
+    if kelvin_engine::flatpak::running() {
+        return Err("Flatpak keeps this command in its sandbox, where git on this computer cannot start it. Nothing was changed.".to_owned());
+    }
     let yes = args.iter().any(|word| word == "--yes");
     let folders: Vec<&String> = args.iter().filter(|word| *word != "--yes").collect();
     if folders.len() > 1 {

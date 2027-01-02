@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/generators/pcb_tuning_pattern.cpp (snapToNearestTrack, baselineValid, EditStart,
 // pickSegment, getPNSLine, resetToBaseline, Update, EditFinish, removeToBaseline, Remove, recoverBaseline,
 // MakeEditPoints, UpdateFromEditPoints, getOutline and GetPNSMode), for a generator whose tuning is not in the time
-// domain, on the router of pcbnew/tools/generator_tool_pns_proxy.cpp.
+// domain on a layer whose net class has a delay model, on the router of pcbnew/tools/generator_tool_pns_proxy.cpp.
 
 use std::collections::BTreeSet;
 
@@ -52,6 +52,7 @@ pub enum PatternChange {
 pub struct Regenerated {
     pub generator: Generator,
     pub changes: Vec<PatternChange>,
+    pub delay: Option<i64>,
 }
 
 struct PcbTuningPattern {
@@ -66,6 +67,7 @@ struct PcbTuningPattern {
     base_line_coupled: Option<ShapeLineChain>,
     assembled_line_width: i32,
     tuning_length: i64,
+    tuning_delay: Option<i64>,
     tuning_status: generator::TuningStatus,
     last_net_name: String,
     update_side_from_end: bool,
@@ -301,6 +303,7 @@ impl PcbTuningPattern {
             base_line_coupled: pattern.base_line_coupled.as_ref().map(geom_chain),
             assembled_line_width: 0,
             tuning_length: pattern.tuning_length,
+            tuning_delay: None,
             tuning_status: pattern.status,
             last_net_name: pattern.last_net_name.clone(),
             update_side_from_end: false,
@@ -368,12 +371,14 @@ impl PcbTuningPattern {
         self.origin = origin;
         let Some(track) = track else { return Ok(()) };
 
+        let net = track_net(track);
+        self.settings.net_class = iface.effective_net_class_name(&iface.track_parent(track));
+
         if self.settings.override_custom_rules {
             return Ok(());
         }
 
         let resolver = router.get_rule_resolver().expect("the board adapter has a rule resolver");
-        let net = track_net(track);
         let mut pns_item = Segment::new(Seg::new(V2::ZERO, V2::ZERO), net_handle(net));
         pns_item.base.parent = Some(iface.track_parent(track));
         let mut constraint = Constraint::default();
@@ -597,6 +602,7 @@ impl PcbTuningPattern {
         self.last_net_name = iface.get_net_name(world.item(start_item).net());
         self.tuning_status = file_status(placer.tuning_status().expect("a tuning placer has a status"));
         self.tuning_length = placer.tuning_length_result(world).expect("a tuning placer has a length");
+        self.tuning_delay = if self.settings.is_time_domain { placer.tuning_delay_result(world) } else { None };
         true
     }
 
@@ -633,7 +639,7 @@ impl PcbTuningPattern {
                 }
 
                 let member = within_bounds(&item);
-                if let (false, BoardTrack::Track(new_track)) = (member, &mut item) {
+                if let (false, BoardTrack::Track(new_track), true) = (member, &mut item, self.assembled_line_width > 0) {
                     new_track.width = self.assembled_line_width;
                 }
 
@@ -803,9 +809,10 @@ impl PcbTuningPattern {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum PatternEdit {
     Rebuild,
+    Edit(Box<PlaceOptions>),
     Move(V2),
     MovePoint { index: usize, to: V2 },
 }
@@ -829,10 +836,6 @@ pub fn regenerate(
     let mut pattern = PcbTuningPattern::new(generator);
     let mut points = pattern.make_edit_points();
 
-    if generator.pattern.is_time_domain {
-        return Err("it tunes in the time domain, which the port does not tune".into());
-    }
-
     let mut tool = ToolBase::new(board, project, rules, |board, rules| {
         Ok(KicadIface::new(board, rules, project, use_connected_track_width)?.into_generator(generator.uuid))
     })
@@ -840,9 +843,22 @@ pub fn regenerate(
 
     let changes = tool.with(|iface, router| -> Result<Vec<PatternChange>, String> {
         iface.clear_generator_changes();
+        if let PatternEdit::Edit(options) = &edit {
+            create::apply_options(&mut pattern.settings, options);
+        }
         pattern.edit_start(board, iface, router)?;
+        if pattern.settings.is_time_domain {
+            let pns_layer = iface.get_pns_layer_from_board_layer(pattern.layer.0);
+            let coupled = pattern.tuning_mode != TuningMode::Single;
+            let net_class = pattern.settings.net_class.as_deref();
+            if !iface.can_calculate_length_for_delay(pattern.track_width, coupled, pattern.diff_pair_gap, pns_layer, net_class) {
+                let layer = board.layer_name(pattern.layer);
+                let class = net_class.unwrap_or("Default");
+                return Err(format!("The net class {class} has no delay model for {layer}. Give the net class a tuning profile with a delay for that layer."));
+            }
+        }
         match edit {
-            PatternEdit::Rebuild => {}
+            PatternEdit::Rebuild | PatternEdit::Edit(_) => {}
             PatternEdit::Move(movement) => {
                 pattern.origin += movement;
                 pattern.end += movement;
@@ -858,7 +874,7 @@ pub fn regenerate(
 
     let mut regenerated = generator.clone();
     pattern.store(&mut regenerated.pattern);
-    Ok(Regenerated { generator: regenerated, changes })
+    Ok(Regenerated { generator: regenerated, changes, delay: pattern.tuning_delay })
 }
 
 pub fn remove(

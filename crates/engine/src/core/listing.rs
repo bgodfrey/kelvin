@@ -96,6 +96,7 @@ pub fn board_layers(board: &Board, project: Option<&Project>) -> Value {
         .as_ref()
         .and_then(|local| parse_hex_bits(&local.visible_layers, 128))
         .map_or(board.enabled_layers, Lset);
+    let power = board.power_layers();
     let layers: Vec<Value> = board
         .enabled_layers
         .seq()
@@ -106,6 +107,7 @@ pub fn board_layers(board: &Board, project: Option<&Project>) -> Value {
                 "name": layer.name(),
                 "user_name": descr.map_or("", |descr| descr.user_name.as_str()),
                 "copper": layer.is_copper(),
+                "power": power.contains(&layer),
                 "visible": visible.contains(layer),
             })
         })

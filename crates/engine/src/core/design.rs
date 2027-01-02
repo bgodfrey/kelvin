@@ -876,17 +876,7 @@ impl Design {
     }
 
     pub fn board_settings(&self) -> BoardSettings {
-        let board = self.pcb();
-        BoardSettings {
-            layers: board.layers.clone(),
-            enabled_layers: board.enabled_layers,
-            copper_layer_count: board.copper_layer_count,
-            design: board.design.clone(),
-            plot: board.plot_params.clone(),
-            title_block: board.title_block.clone(),
-            page: board.page.clone(),
-            properties: board.properties.clone(),
-        }
+        BoardSettings::from(self.pcb())
     }
 
     pub(super) fn link_sheet(&mut self, doc: DocId, sheet: &Sheet) -> Result<(), CommandError> {
@@ -992,3 +982,19 @@ fn stable_id(name: &str, index: usize) -> Kiid {
 #[cfg(test)]
 #[path = "design_tests.rs"]
 mod tests;
+
+
+impl From<&Board> for BoardSettings {
+    fn from(board: &Board) -> Self {
+        BoardSettings {
+            layers: board.layers.clone(),
+            enabled_layers: board.enabled_layers,
+            copper_layer_count: board.copper_layer_count,
+            design: board.design.clone(),
+            plot: board.plot_params.clone(),
+            title_block: board.title_block.clone(),
+            page: board.page.clone(),
+            properties: board.properties.clone(),
+        }
+    }
+}

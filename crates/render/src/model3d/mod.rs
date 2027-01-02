@@ -120,7 +120,7 @@ impl Headless3d {
     }
 
     pub fn rgba(&self) -> Vec<u8> {
-        texture_rgba(&self.device, &self.queue, &self.target, self.size)
+        texture_rgba(&self.device, &self.queue, &self.target, self.size).expect("read the rendered image")
     }
 }
 

@@ -88,7 +88,7 @@ impl State {
         !picked.is_empty() && picked.iter().all(|picked| matches!(picked.item, ItemRef::PcbText(_) | ItemRef::PcbTextBox(_) | ItemRef::PcbTableCell(_) | ItemRef::SchText(_) | ItemRef::SchTextBox(_)))
     }
 
-    fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
+    pub(super) fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
         let Some(engine) = &self.engine else { return Vec::new() };
         let design = engine.design();
         match (self.ui.view, &self.sheets, &design.schematic, &design.board) {

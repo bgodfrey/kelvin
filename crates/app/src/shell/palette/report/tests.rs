@@ -157,8 +157,9 @@ pub(super) fn titled(s: &mut State, title: &str) {
 const CLAUDE: &str = r#"
 import json, os, sys, time
 prompt = sys.stdin.buffer.read().decode('utf-8')
-with open(r"__RECORD__", 'w', encoding='utf-8') as f:
+with open(r"__RECORD__.tmp", 'w', encoding='utf-8') as f:
     f.write(json.dumps({'argv': sys.argv[1:], 'env': sorted(os.environ), 'prompt': prompt}))
+os.replace(r"__RECORD__.tmp", r"__RECORD__")
 if __SLOW__:
     time.sleep(5)
 reply = "TITLE: Save freezes the window\nSTEPS: 1. Press Save\nEXPECTED: It saves\nACTUAL: It hangs at /Users/hridyaagrawal/amp"

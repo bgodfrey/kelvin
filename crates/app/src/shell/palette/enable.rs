@@ -63,7 +63,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::Revert if !open => Some("Open a project first."),
         Action::CloseProject if super::super::workspace::nothing_to_close(s) => Some("No project is open."),
         Action::ShowDatasheet if s.datasheet().is_none() => Some(if s.ui.view == View::Footprint { "Open a footprint first." } else { "Select a symbol first." }),
-        Action::Revert if !engine.is_some_and(super::super::plot::unsaved) => Some("The project has no unsaved changes."),
+        Action::Revert if !super::super::workspace::shared::changed(s) && !engine.is_some_and(super::super::plot::unsaved) => Some("The project has no unsaved changes."),
         Action::Undo if !s.can_restore_marker() && !engine.is_some_and(|e| e.can_undo()) => Some("Nothing to undo."),
         Action::Redo if !engine.is_some_and(|e| e.can_redo()) => Some("Nothing to redo."),
         Action::SelectAll | Action::Delete if !has_elements(s) => Some("The document has no items."),
@@ -101,6 +101,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         | Action::RouteViaSizeNext
         | Action::RouteViaSizePrev
         | Action::RouteModeShove
+        | Action::RouteModeHug
         | Action::RouteModeWalkaround
         | Action::RouteModeHighlight
         | Action::RouteModeCycle

@@ -146,7 +146,7 @@ impl Document for BoardDocument<'_> {
         [before, after].map(|layer| layer.map(|layer| layer_name(self.after, layer)))
     }
 
-    fn render(&mut self, gpu: &mut Headless, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Headless, _: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Result<Option<Vec<u8>>, String> {
         let views = &mut self.views;
         let scene = match which {
             Which::Before => &mut views.before.scene,
@@ -157,7 +157,7 @@ impl Document for BoardDocument<'_> {
             }
         };
         scene.lod_scale = view_scale(camera.pixels_per_nm) as f32;
-        Some(gpu.rgba(scene, camera, size, true))
+        gpu.rgba(scene, camera, size, true).map(Some)
     }
 }
 

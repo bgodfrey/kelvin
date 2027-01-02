@@ -59,6 +59,7 @@ impl State {
     }
 
     pub(crate) fn display_later(&mut self) -> bool {
+        self.withdraw_typed_place();
         if !self.view_in_background() {
             return false;
         }
@@ -70,6 +71,7 @@ impl State {
     }
 
     pub(crate) fn restyle_later(&mut self) -> bool {
+        self.withdraw_typed_place();
         if !self.view_in_background() {
             return false;
         }

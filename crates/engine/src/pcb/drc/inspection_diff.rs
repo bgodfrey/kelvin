@@ -1,8 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_inspection_tool.cpp (DiffFootprint): the Summary page of the board and
 // library compare. The Visual page, which draws the two footprints, is not part of the report.
 
-use crate::library::footprint::read_footprint;
-
 use super::super::expr::item::ItemId;
 use crate::font::strings::escape_html;
 use super::footprint_diff::footprint_diff;
@@ -31,9 +29,9 @@ impl Inspector<'_> {
         match self.libraries.lookup(lib_name) {
             Lookup::NoRow => lines.push(format!("The library is not included in the current configuration.{MANAGE}")),
             Lookup::NotEnabled => lines.push(format!("The library is not enabled in the current configuration.{MANAGE}")),
-            Lookup::Loaded(dir) => match read_footprint(lib_name, fp_name, &dir.join(format!("{fp_name}.kicad_mod"))) {
-                Err(_) => lines.push(format!("The library no longer contains the item {fp_name}.")),
-                Ok(library) => {
+            found @ (Lookup::Loaded(_) | Lookup::Foreign(_)) => match found.footprint(lib_name, fp_name) {
+                None => lines.push(format!("The library no longer contains the item {fp_name}.")),
+                Some(library) => {
                     if footprint_diff(board, footprint, &library, self.board.design.max_error, 0, Some(lines)) == Some(false) {
                         lines.push("No relevant differences detected.".to_string());
                     }

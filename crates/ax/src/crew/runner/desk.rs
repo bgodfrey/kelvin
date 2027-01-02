@@ -98,9 +98,10 @@ pub fn answer_with_images(work: &Path, id: &str, question: u64, text: &str, imag
 pub fn agree(work: &Path, id: &str) -> Result<(), String> {
     open(work, id)?
         .write(|crew| {
+            let question = crew.plan_approval_question().map(|question| question.number);
             if crew.plan().is_some_and(|plan| plan.agreed) { return Ok(Vec::new()); }
             let lead = crew.lead().map(|lead| lead.seat.name.clone()).ok_or(Fault::Empty)?;
-            Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", None, Vec::new()))])
+            Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", question, Vec::new()))])
         })
         .map_err(words)
 }

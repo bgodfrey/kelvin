@@ -71,7 +71,6 @@ pub(super) fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs
     let SheetFrame { index, frame, lit } = sheet_frame(engine, views, args, spot.as_ref(), &marks)?;
     let schematic = engine.design().schematic.as_ref().expect("sheet_frame checked the schematic");
     let revision = engine.revision();
-    let gpu = gpu(&mut views.gpu)?;
     let view = views.sheet.as_mut().expect("the sheet view was just built");
     let shown_pixels = camera(frame, size).2;
     let mut drawn: Vec<String> = spot.as_ref().map(|violation| violation.said.clone()).into_iter().collect();
@@ -93,14 +92,14 @@ pub(super) fn render_sheet(engine: &Engine, views: &mut Views, args: &RenderArgs
         for &handle in &added {
             view.built.scene.set_emphasis(handle, Emphasis::Keep);
         }
-        let png = gpu.png(&mut view.built.scene, &camera, pixels);
+        let png = preview_png(&mut views.gpu, &mut view.built.scene, &camera, pixels);
         for handle in added {
             view.built.scene.remove(handle);
         }
         if !lit.is_empty() {
             view.built.scene.clear_emphasis();
         }
-        rendered.push((*target, png, pixels));
+        rendered.push((*target, png?, pixels));
     }
     let Delivered { pixels, png, saved } = deliver(&rendered, size, save_size, show, save.as_ref(), shown_pixels, box_mm(frame, SCH_IU_PER_MM))?;
     let sheet = Some(schematic.hierarchy[index].page_number.clone());

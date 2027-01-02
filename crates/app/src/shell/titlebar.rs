@@ -86,7 +86,12 @@ fn title_button(s: &State, room: f32) -> El {
     let name_chars = name.chars().count();
     let others = || list.iter().filter(|tab| !tab.active);
     let proposal = others().any(|tab| tab.agent.is_some());
-    let attention = (proposal || others().any(|tab| tab.unsaved)).then(|| if proposal { c.accent } else { c.ink_muted });
+    let stale = workspace::shared::changed(s);
+    let attention = if list.iter().any(|tab| tab.changed_on_disk) {
+        Some(c.warning)
+    } else {
+        (proposal || others().any(|tab| tab.unsaved)).then(|| if proposal { c.accent } else { c.ink_muted })
+    };
     let edited = hud::unsaved(s);
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(project_menu::ANCHOR));
     let chevron = el()
@@ -107,8 +112,8 @@ fn title_button(s: &State, room: f32) -> El {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("button")
-        .label(if edited { format!("{name}, edited, switch project") } else { format!("{name}, switch project") })
-        .help("Switch project")
+        .label(if stale { format!("{name}, changed on disk, review saved project") } else if edited { format!("{name}, edited, switch project") } else { format!("{name}, switch project") })
+        .help(if stale { "Changed on disk. Open the project menu to reload." } else { "Switch project" })
         .on_press_tx(|s: &mut State, tx| {
             tx.instant();
             project_menu::toggle(s);

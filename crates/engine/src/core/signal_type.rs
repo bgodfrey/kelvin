@@ -252,6 +252,14 @@ fn current(commit: &Commit) -> Result<Arc<Board>, CommandError> {
 }
 
 fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    set_target(commit, args, false)
+}
+
+pub(super) fn set_isolated(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    set_target(commit, args, true)
+}
+
+fn set_target(commit: &mut Commit, args: &Args, isolated: bool) -> Result<(), CommandError> {
     let asked = request(&*current(commit)?, args)?;
     if let Some(preset) = asked.stackup {
         (stackup_preset::APPLY.run)(commit, &Args::parse(stackup_preset::APPLY.args, &json!({ "preset": preset.id }))?)?;
@@ -259,6 +267,9 @@ fn set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let board = current(commit)?;
     let placement = placement(&board, commit.project_file()?, &asked)?;
+    if isolated && !placement.others.is_empty() {
+        return Err(CommandError::Refused(format!("{} also applies to {} other nets. Choose a separate net class or use Set signal type to edit the class.", placement.class, placement.others.len())));
+    }
     let gap = gap_of(&asked, commit.project_file()?, &placement.class, &board);
     if placement.new {
         let classes = json!({ "classes": [{ "name": placement.class }] });

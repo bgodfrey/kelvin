@@ -25,6 +25,8 @@ use super::inputs::ItemState;
 use super::painter::{color4d, ColorKey, Painter};
 use super::settings::DANGLING_SYMBOL_SIZE;
 
+const HALO_STROKES: f64 = 3.0;
+
 pub fn geom_box(b: font::Box2I) -> Box2I {
     Box2I::by_corners(b.pos, V2::new(b.right(), b.bottom()))
 }
@@ -256,14 +258,12 @@ impl Painter<'_> {
         if self.settings.is_printing {
             return;
         }
-        let extra = (4.0 * self.settings.world_per_pixel.min(self.settings.halo_limit)).round() as i32;
-        let extra = if extra > 0 { extra } else { (attrs.stroke_width / 2).max(1) };
         let keep = (gal.stroke_color.clone(), gal.fill_color.clone());
         gal.stroke_color = self.settings.background();
         gal.fill_color = gal.stroke_color.clone();
         gal.halo = true;
         let glyphs = face.draw(shown, pos, V2::ZERO, attrs, &Metrics::DEFAULT);
-        gal.line_width = f64::from(attrs.stroke_width + extra);
+        gal.line_width = f64::from(attrs.stroke_width) * HALO_STROKES;
         gal.draw_glyphs(&glyphs);
         gal.stroke_color = keep.0;
         gal.fill_color = keep.1;

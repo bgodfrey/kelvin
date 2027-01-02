@@ -498,6 +498,7 @@ impl State {
 
     pub fn flip_board(&mut self) {
         self.finish_board_rebuild();
+        self.withdraw_typed_place();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         self.appearance.flipped = !self.appearance.flipped;
         let canvas = &mut self.canvases[super::BOARD];

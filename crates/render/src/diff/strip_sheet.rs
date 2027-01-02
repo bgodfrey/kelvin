@@ -105,17 +105,17 @@ impl Document for SchematicDocument {
         [None, None]
     }
 
-    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Option<Vec<u8>> {
+    fn render(&mut self, gpu: &mut Headless, view: usize, which: Which, camera: &Camera, size: (u32, u32)) -> Result<Option<Vec<u8>>, String> {
         let view = &mut self.views[view];
         let scene = match which {
-            Which::Before => &mut view.before.as_mut()?.scene,
-            Which::After => &mut view.after.as_mut()?.scene,
+            Which::Before => match view.before.as_mut() { Some(built) => &mut built.scene, None => return Ok(None) },
+            Which::After => match view.after.as_mut() { Some(built) => &mut built.scene, None => return Ok(None) },
             Which::Changes => {
                 view.overlay.decorate(&mut view.changes.scene, camera.pixels_per_nm, None);
                 &mut view.changes.scene
             }
         };
-        Some(gpu.rgba(scene, camera, size, true))
+        gpu.rgba(scene, camera, size, true).map(Some)
     }
 }
 

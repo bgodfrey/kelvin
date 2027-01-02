@@ -12,6 +12,7 @@ pub(crate) mod claimed;
 pub mod command_line;
 #[cfg(test)]
 mod csv_tests;
+pub mod component_library;
 pub mod core;
 pub mod csv;
 pub mod datasheet_check;
@@ -20,6 +21,7 @@ pub mod database;
 pub mod design_block;
 pub mod drawing_sheet;
 pub mod fab;
+pub mod flatpak;
 pub mod font;
 pub mod fs_retry;
 pub mod geom;

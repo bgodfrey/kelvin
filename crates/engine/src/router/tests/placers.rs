@@ -171,6 +171,30 @@ fn shove_reduce_springback_restores_on_retreat() {
     assert_eq!(world.get_parent(retreat_node), Some(short_node));
     assert_eq!(net_lines(&world, retreat_node, OBSTACLE_NET), [short_result]);
     assert_drc_clean(&world, retreat_node, &[&short_head]);
+
+    let resolver = MockRuleResolver::default();
+    let mut iface = MockIface::new(&resolver);
+    let start = V2::new(0, -2000000);
+    let original = vec![(-3000000, 300000), (20000000, 300000)];
+    iface.sync_items.push(Item::Segment(fixtures::segment(original[0], original[1], F_CU, OBSTACLE_NET, WIDTH)));
+    iface.sync_items.push(Item::Solid(fixtures::round_pad((start.x, start.y), 300000, NET)));
+    let mut router = new_router(&iface, PnsMode::HugThenShove);
+    let world = router.get_world();
+    let pad = visible_items(world, World::ROOT).into_iter().find(|id| world.item(*id).net() == NET).unwrap();
+    assert!(router.start_routing(start, Some(pad), F_CU));
+    let beside = V2::new(2000000, 0);
+    for (target, pushes) in [(beside, false), (V2::new(500000, 300000), true), (beside, false), (V2::new(10000000, 1000000), true)] {
+        router.move_to(target, None);
+        let placer = line_placer(&router);
+        let node = placer.current_node(false).expect("a placement node");
+        let trace = placer.trace();
+        let foreign = net_lines(router.get_world(), node, OBSTACLE_NET);
+        assert_eq!(foreign.len(), 1);
+        assert_eq!(starting_at(foreign.into_iter().next().unwrap(), original[0]) != original, pushes, "{target:?}");
+        let expected = if pushes { target } else { V2::new(2000000, -100000) };
+        assert_eq!(trace.clast_point(), expected);
+        assert_drc_clean(router.get_world(), node, &[&trace]);
+    }
 }
 
 pub(super) fn routing_settings(mode: PnsMode) -> RoutingSettings {

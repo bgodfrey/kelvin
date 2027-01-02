@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn place_call(s: &mut State, at: V2) -> Option<Call> {
+pub(super) fn place_call(s: &mut State, at: V2, preview: bool) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
     let power_symbols = s.ui.eeschema.drawing_new_power_symbols;
@@ -17,6 +17,19 @@ pub(super) fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     if let Some(id) = placing.unit_of {
         return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at), "unit": placing.unit }) });
+    }
+    if let Some(choice) = &placing.component {
+        if preview && let Some((value, footprint)) = &choice.stock_preview {
+            return Some(Call { command: "symbol.place".into(), args: json!({
+                "document": document, "at": nm(at), "lib_id": placing.lib_id, "value": value,
+                "footprint": footprint, "angle": placing.angle, "mirror": placing.mirror,
+                "annotate": true, "autoplace": autoplace
+            }) });
+        }
+        return Some(Call { command: "component.place".into(), args: json!({
+            "document":document, "at":nm(at), "library":choice.library, "component":choice.id,
+            "revision":choice.revision, "mpn":choice.mpn, "angle":placing.angle, "mirror":placing.mirror, "autoplace":autoplace
+        }) });
     }
     let mut args = json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "unit": placing.unit.unwrap_or(1), "body_style": placing.body_style.unwrap_or(1), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols });
     if let Some(value) = placing.part.as_ref().and_then(|part| part.value.as_ref()) {
@@ -105,7 +118,7 @@ fn units_remain(s: &State, id: Kiid) -> bool {
 
 pub(super) fn after_placement(s: &mut State, placed: Option<Kiid>) {
     let Some(p) = draw(s).and_then(|d| d.placing.as_ref()) else { return };
-    if p.block || (p.unit_of.is_some() && !p.chain) {
+    if p.component.is_some() || p.block || (p.unit_of.is_some() && !p.chain) {
         cancel(s);
         return;
     }
@@ -124,6 +137,10 @@ pub(super) fn after_placement(s: &mut State, placed: Option<Kiid>) {
         d.placing = None;
     }
     s.rebuild_sheet();
+}
+
+pub fn start_component(s: &mut State, lib_id: String, choice: crate::components::Choice) {
+    start_with(s, Kind::Symbol, Placing { component: Some(choice), keep: false, ..Placing::plain(lib_id) });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -151,7 +168,7 @@ pub(super) fn ghost(s: &mut State) {
         show_preview(s, call);
         return;
     }
-    let Some(call) = place_call(s, cursor) else { return };
+    let Some(call) = place_call(s, cursor, true) else { return };
     show_preview(s, call);
 }
 

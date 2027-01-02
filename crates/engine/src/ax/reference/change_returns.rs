@@ -92,7 +92,7 @@ fn operation_result(name: &str) -> Option<&'static str> {
             "output:[{preview,applied,max_distance_mm,pads,covered_count,added_count,unresolved_count,covered:string[],added:[{pad,net,to,at:[x,y] mm}],unresolved:[{pad,net,why}],violations_before?,violations_after?,unconnected_before?,unconnected_after?,warnings?:string[]}]"
         ),
         "board.stitch_vias" => applied!(
-            "output:[{net,diameter,drill,spacing,offset,places_tried,skipped_without_room,removed_by_drc,placed,drc_rounds,gave_up,violations_before,violations_after,connected?,isolated?:[x,y][] mm,removed_for?,association?,blocked?:[{at,reason}],warnings?:string[],left?:[{what,why,fix}]}]"
+            "output:[{net,diameter,drill,spacing,offset,places_tried,skipped_without_room,removed_by_drc,placed,drc_rounds,gave_up,violations_before,violations_after,connected?,isolated?:[x,y][] mm,opens,removed_for?,association?,blocked?:[{at,reason}],warnings?:string[],left?:[{what,why,fix}]}]"
         ),
         "board.place_footprint" => applied!("output:[{placed:reference,at_mm:[x,y],orientation,side,edge_checked,warning?,left?:[{what,why,at,fix}]}]"),
         "board.place_footprints" => applied!("output:[{placed:id[]}]"),
@@ -128,8 +128,8 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board.repeat_layout" => applied!("output:[{copied:number,targets:[{id,name,copied:boolean,reason?}]}]"),
         "board.repeat_sheet" => applied!("output:[{placed,skipped:string[]}]"),
         "board.generate_rule_areas" => applied!("output:[{generated:string[]}]"),
-        "board.regenerate_generators" => applied!("output:[{generators:[{id,status:'too_long'|'too_short'|'tuned',tuning_length}]}]"),
-        "board.place_tuning_pattern" | "board.move_tuning_pattern" | "board_item.move_point" => applied!("output?:[{id,status:'too_long'|'too_short'|'tuned',tuning_length}]"),
+        "board.regenerate_generators" => applied!("output:[{generators:[{id,status:'too_long'|'too_short'|'tuned',tuning_length,delay_ps?}]}]"),
+        "board.place_tuning_pattern" | "board.move_tuning_pattern" | "board.edit_tuning_pattern" | "board_item.move_point" => applied!("output?:[{id,status:'too_long'|'too_short'|'tuned',tuning_length,delay_ps?}]"),
         "board.inject_marker" => applied!("output:[{id}]"),
         "board.collect_3d_models" => applied!("output:[{embedded:number,message}]"),
         "board.auto_migrate_3d_models" => applied!("output:[{rewritten:number,changes:{reference:string,old:string,new:string}[]}]"),
@@ -142,12 +142,16 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board_stackup.impedance_targets" => applied!(
             "output:[{planes:string[],planes_without_zone:string[],pours_on_signal_layers:string[],targets:[{netclass,profile,layers:[{signal_layer,top_reference_layer,bottom_reference_layer,width,diff_pair_gap,delay}],skipped:[{layer,reason}],kept_own_width_mm}]}]"
         ),
+        "board.apply_rule_preset" => applied!("output:[{preset,changes:object[],kelvin_only:{first_bend:number,interlayer:number|null}}]"),
+        "board.set_net_rule" => applied!("output:[{net,rule,changed,nets_changed:number|null,wins:boolean,still:[{rule,value,layers:string[]}],note:string|null}]"),
         "board.set_signal_type" => applied!("output:[{signal,netclass,profile,layers:[{signal_layer,width,diff_pair_gap}],skipped:[{layer,reason}],warnings:string[]}]"),
         "fab.apply_house" => applied!("output:[[{setting,now,house,action}]]"),
         "project.copy_setup" => planned!("output:[[{part,result}]]"),
         "design_block.apply_layout" => applied!("output:[{applied,groups,skipped,failures:[{group,reason}],netless_copper,message}]"),
         "footprint.save_to_board" => applied!("output:[{footprint:id}]"),
         "board.export_footprints" => applied!("output:[{library,footprints:string[]}]"),
+        "component.place" => applied!("output:[{id,component,library,tables:string[],absolute_uri:boolean}]"),
+        "component.update" => applied!("output:[{changed:string[]}]"),
         "part.import" => planned!(
             "output:[{number,mpn,manufacturer,package,description,datasheet,supply:{category,stock,basic,price,url}|null,data_is_old,symbol_id,footprint_id,already_present,units,model,verification:{pins,pads,pins_without_pad,pads_without_pin,symbol_messages,footprint_messages}}]"
         ),
@@ -166,6 +170,10 @@ fn operation_result(name: &str) -> Option<&'static str> {
         "board_layers.set_route_costs" => applied!("output:[{via_mm,across_percent}]"),
         "symbol.add_power_flag" => applied!("output:[{net,flag_id,angle,document}]"),
         "symbol_library.apply_fields_table" => applied!("output:[{created:string[],changed:string[]}]"),
+        "board.save_timing_group" => applied!("output:[{group,receivers,confirm,notes}]; receivers as in board.timing"),
+        "board.remove_timing_group" => applied!("output:[{removed:string}]"),
+        "board.retune_receiver" => applied!("output:[{receiver,driver,before_ps,after_ps,target_ps,how,pattern:id,receivers:[{driver,receiver,before_ps,after_ps}]}]"),
+        "pin.swap_pairs" | "pin.swap_gates" => applied!("output:[{reference,kind,before:[string,string],after:[string,string],basis,pins:[{net,from,to,function,pin_at_to}],firmware:string,saves_mm,crossings_removed}]"),
         "pin.connect" => applied!("output:[{connected:[{pin,net,by}],removed:number}]"),
         "pin.helper" => applied!("output:[{added:id[]}]"),
 

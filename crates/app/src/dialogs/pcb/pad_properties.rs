@@ -183,6 +183,7 @@ pub static BOARD_PAD_PROPERTIES: Dialog = Dialog {
     apply: "Save pad changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::state::{Crew, Fault, Message, Note, Party, Phase, Seat, usable_name};
+use super::state::{Crew, Entry, Fault, Message, Note, Party, Phase, Seat, usable_name};
 use crate::access::Job;
 
 const MAX_PARTS: usize = 24;
@@ -51,6 +51,7 @@ pub struct Planned {
     pub latest_entry: usize,
     pub previous: Option<Plan>,
     pub agreed: bool,
+    pub approval_message: Option<u64>,
     pub(super) built_under_full: bool,
     pub at: u64,
     since: u64,
@@ -64,6 +65,15 @@ impl Planned {
 
 pub fn builds(access: Job) -> bool {
     !matches!(access, Job::Read | Job::Brief | Job::Parts)
+}
+
+fn asks_for_approval(text: &str) -> bool {
+    let text = text.trim().trim_end_matches(['?', '.', '!']);
+    let question = text.rsplit(['.', '!', '?', '\n']).next().unwrap_or_default().trim().to_ascii_lowercase();
+    matches!(question.as_str(),
+        "approve" | "approve this plan" | "approve the plan" | "do you approve this plan" | "do you approve the plan"
+        | "shall i build it" | "should i build it" | "shall i build this plan" | "should i build this plan"
+        | "shall i proceed with this plan" | "should i proceed with this plan" | "build it")
 }
 
 impl Plan {
@@ -98,6 +108,16 @@ impl Plan {
 impl Crew {
     pub fn plan(&self) -> Option<&Planned> {
         self.plan.as_ref()
+    }
+
+    pub fn plan_approval_question(&self) -> Option<&Message> {
+        let (lead, planned) = self.lead().zip(self.plan.as_ref())?;
+        let question = self.for_person()?;
+        if planned.agreed || question.passed.is_some() || question.on_behalf.is_some() || !question.choices.is_empty() || !matches!(&question.from, Party::Bot(name) if name == &lead.seat.name) {
+            return None;
+        }
+        let after_plan = lead.entries.iter().position(|(_, entry)| matches!(entry, Entry::Message(number) if *number == question.number)).is_some_and(|at| at >= planned.latest_entry);
+        (after_plan && asks_for_approval(&question.text)).then_some(question)
     }
 
     pub fn full(&self) -> bool {
@@ -207,14 +227,18 @@ impl Crew {
         }
         let latest_entry = lead.entries.len();
         let first_entry = self.plan.as_ref().map_or(latest_entry, |old| old.first_entry);
+        let approval_message = self.plan.as_ref().filter(|_| agreed).and_then(|old| old.approval_message);
         let previous = self.plan.take().map(|old| old.plan);
-        self.plan = Some(Planned { plan, first_entry, latest_entry, previous, agreed, built_under_full: false, at, since });
+        self.plan = Some(Planned { plan, first_entry, latest_entry, previous, agreed, approval_message, built_under_full: false, at, since });
         self.tell(at, told);
         Ok(())
     }
 
     pub(super) fn agreed(&mut self) -> Result<(), Fault> {
-        self.plan.as_mut().ok_or(Fault::Empty)?.agreed = true;
+        let number = self.messages().len() as u64 + 1;
+        let plan = self.plan.as_mut().ok_or(Fault::Empty)?;
+        plan.agreed = true;
+        plan.approval_message = Some(number);
         Ok(())
     }
 

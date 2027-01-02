@@ -66,13 +66,20 @@ pub struct Welcome {
     pub demos_installed: bool,
     pub(super) demo_root: Option<PathBuf>,
     pub newer: crate::first_run::newer::Newer,
+    pub(crate) closed: std::sync::Arc<std::sync::RwLock<bool>>,
     drawn: Option<Receiver<(usize, Option<plate::Picture>)>>,
 }
 
 impl Default for Welcome {
     fn default() -> Welcome {
         let demo_root = demo_folder();
-        Welcome { newer: Default::default(), cards: Vec::new(), demos_installed: demo_root.is_some(), demo_root, drawn: None }
+        Welcome { closed: Default::default(), newer: Default::default(), cards: Vec::new(), demos_installed: demo_root.is_some(), demo_root, drawn: None }
+    }
+}
+
+impl Drop for Welcome {
+    fn drop(&mut self) {
+        *self.closed.write().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
     }
 }
 
@@ -161,8 +168,9 @@ fn draw_in_background(s: &mut State) {
     s.manager.welcome.drawn = Some(drawn);
     for (index, card) in s.manager.welcome.cards.iter().enumerate().filter(|(_, card)| card.plate == Plate::Drawing) {
         let (board, send, waker) = (card.board.clone(), send.clone(), waker.clone());
+        let closed = s.manager.welcome.closed.clone();
         let _ = rune::task::spawn("kelvin-plate", move || {
-            let _ = send.send((index, plate::draw(&board, ROOM, MARGIN)));
+            let _ = send.send((index, plate::draw(&board, ROOM, MARGIN, Some(&closed))));
             waker();
         });
     }
@@ -203,7 +211,7 @@ fn stage_cards(s: &mut State, cards: Vec<Card>, demos: bool) {
             Kind::Recent => format!("~/Projects/{}", card.name),
             Kind::Demo => format!("demos/{}", card.project.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy()),
         };
-        let picture = plate::draw(&card.board, ROOM, MARGIN);
+        let picture = plate::draw(&card.board, ROOM, MARGIN, None);
         place(card, picture);
     }
     let (_, drawn) = channel();

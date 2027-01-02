@@ -72,7 +72,7 @@ fn paths(runs: &[Run]) -> Vec<Path> {
     out
 }
 
-fn points_of(track: &Track, max_error: i32) -> Vec<V2> {
+pub(super) fn points_of(track: &Track, max_error: i32) -> Vec<V2> {
     match track.mid {
         Some(mid) => ShapeArc::new(track.start, mid, track.end, track.width).convert_to_polyline(max_error, None).cpoints().to_vec(),
         None => vec![track.start, track.end],

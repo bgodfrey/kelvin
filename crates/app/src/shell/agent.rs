@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::State;
+use super::agentbar::chat;
 use super::chrome::{Cut, surface};
 use super::keymap::Action;
 use super::attach::RunCard;
@@ -65,7 +66,8 @@ pub fn presence(s: &State, session: &AgentSession) -> El {
     let c = &s.theme.c;
     let pending = s.doc.agent.proposal.is_some();
     let doing = if pending { "Waiting for your review".to_owned() } else { session.activity.clone() };
-    row()
+    let status = format!("{} · {doing} · {}", session.name, elapsed(session.elapsed_s));
+    let bubble = row()
         .key("agent")
         .h(space::ROW_H)
         .px(space::ROW_PAD)
@@ -74,12 +76,15 @@ pub fn presence(s: &State, session: &AgentSession) -> El {
         .max_w(280.0)
         .radius(radius::CHIP)
         .fill(c.hover)
-        .role("status")
-        .label(format!("{} is attached", session.name))
         .child(presence_dot(c, !pending))
         .child(text(&session.name).font(ty::LABEL_STRONG).color(c.ink))
         .child(Cut::Tail.text(doing).font(ty::LABEL).color(c.ink_muted).shrink())
-        .child(text(elapsed(session.elapsed_s)).font(ty::FIGURE).color(c.ink_muted))
+        .child(text(elapsed(session.elapsed_s)).font(ty::FIGURE).color(c.ink_muted));
+    if !chat::can_open_from_presence(s) {
+        return bubble.role("status").label(status);
+    }
+    bubble.role("button").label(format!("Open chat sidebar · {status}")).help("Open chat sidebar")
+        .cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).on_press_tx(chat::open_from_presence)
 }
 
 fn button(s: &State, key: &str, label: &str, caps: Vec<String>, primary: bool) -> El {

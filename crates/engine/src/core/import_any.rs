@@ -11,6 +11,7 @@ use crate::import::{easyeda, easyedapro, eagle, geda, ltspice, odb, pads};
 use crate::project::create::{create_new_project, new_project_file};
 use crate::project::env_vars::Environment;
 
+use super::import_altium_finish::finish;
 use super::project_import::{UnmappedLayers, import_project};
 use super::project_import_sch::SchematicFormat;
 use super::{CommandError, refused};
@@ -148,6 +149,13 @@ fn timeless(line: &str) -> &str {
     if stamped { &line[10..] } else { line }
 }
 
+pub(super) fn plain_note(line: &str) -> String {
+    match line.strip_prefix("Error: Unknown mapping of the Altium layer kind ").and_then(|rest| rest.strip_suffix('.')) {
+        Some(kind) => format!("Altium layer kind {kind} has no KiCad layer. Its drawings are on a user layer that has the Altium layer's name."),
+        None => line.to_owned(),
+    }
+}
+
 fn counted(lines: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -176,12 +184,16 @@ fn altium_schematic(board: &Path) -> Option<PathBuf> {
     with_any_case(board, "prjpcb").or_else(|| with_any_case(board, "schdoc"))
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 pub fn altium_design(opened: &Path) -> Option<PathBuf> {
     if !opened.is_file() {
         return None;
     }
     if extension(opened) == "schdoc" && let Ok(listed) = opened.canonicalize() {
-        let folder = opened.parent().and_then(|folder| fs::read_dir(folder).ok());
+        let folder = fs::read_dir(opened.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."))).ok();
         let mut projects: Vec<_> = folder.into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| extension(path) == "prjpcb").collect();
         projects.sort();
         if let Some(project) = projects.into_iter().find(|project| altium_project_documents(project).schematics.iter().any(|sheet| Path::new(sheet).canonicalize().is_ok_and(|path| path == listed))) {
@@ -191,23 +203,31 @@ pub fn altium_design(opened: &Path) -> Option<PathBuf> {
     Some(opened.to_path_buf())
 }
 
-fn altium_pair(board: &Path, project: &Path, sch_id: Option<&str>, confined: bool) -> Result<Value, CommandError> {
-    let Some(schematic) = altium_schematic(board) else { return Err(CommandError::Refused(format!("{} has no schematic beside it", board.display()))) };
-    let shown = schematic.file_name().unwrap_or_default().to_string_lossy().into_owned();
+fn with_board(mut imported: Value, board: &Path, schematic: &Path, project: &Path) -> Result<Value, CommandError> {
+    let own = altium_project_documents(schematic).board.filter(|named| named.is_file())
+        .or_else(|| with_any_case(schematic, "pcbdoc"))
+        .is_some_and(|named| named.canonicalize().is_ok_and(|path| board.canonicalize().is_ok_and(|opened| path == opened)));
+    if !own || imported["board"].is_null() {
+        let placed = super::project_import_board::import_into_project(board, project, None, false)?;
+        imported["board"] = placed["board"].clone();
+        imported["log"] = json!(strings(&imported["log"]).chain(strings(&placed["log"])).collect::<Vec<_>>());
+    }
+    Ok(imported)
+}
+
+fn finished(mut imported: Value, project: &Path, source: &Path) -> Result<Value, CommandError> {
+    let written: Vec<PathBuf> = strings(&imported["schematics"]).map(PathBuf::from).collect();
+    let notes = finish(project, source, &written)?;
+    imported["log"] = json!(strings(&imported["log"]).filter(|line| !timeless(line).starts_with("Re-linked ")).chain(notes).collect::<Vec<_>>());
+    Ok(imported)
+}
+
+fn altium_pair(board: &Path, schematic: &Path, project: &Path, sch_id: Option<&str>, confined: bool) -> Result<Value, CommandError> {
+    let shown = file_name(schematic);
     let mut left_out = format!("The schematic {shown} was left out: an Altium schematic names other files that can lie anywhere. Level all imports it");
     if !confined {
-        match import_project(SchematicFormat::Altium, &schematic, project, false, sch_id, UnmappedLayers::Keep) {
-            Ok(mut imported) => {
-                let own = altium_project_documents(&schematic).board.filter(|named| named.is_file())
-                    .or_else(|| with_any_case(&schematic, "pcbdoc"))
-                    .is_some_and(|named| named.canonicalize().is_ok_and(|path| board.canonicalize().is_ok_and(|opened| path == opened)));
-                if !own || imported["board"].is_null() {
-                    let placed = super::project_import_board::import_into_project(board, project, None, false)?;
-                    imported["board"] = placed["board"].clone();
-                    imported["log"] = json!(strings(&imported["log"]).chain(strings(&placed["log"])).collect::<Vec<_>>());
-                }
-                return Ok(imported);
-            }
+        match import_project(SchematicFormat::Altium, schematic, project, false, sch_id, UnmappedLayers::Keep) {
+            Ok(imported) => return finished(with_board(imported, board, schematic, project)?, project, schematic),
             Err(error) => left_out = format!("The schematic {shown} was left out: {error}"),
         }
     }
@@ -230,12 +250,31 @@ fn into_stage(source: Source, input: &Path, project: &Path, sch_id: Option<&str>
             empty(project)?;
             gerbers_into_project(input, project)
         }
-        Source::Board if ALTIUM_BOARDS.contains(&extension(input).as_str()) && altium_schematic(input).is_some() => altium_pair(input, project, sch_id, confined),
-        Source::Board => {
-            empty(project)?;
-            super::project_import_board::import_into_project(input, project, None, false)
+        Source::Board => match Some(input).filter(|input| ALTIUM_BOARDS.contains(&extension(input).as_str())).and_then(altium_schematic) {
+            Some(schematic) => altium_pair(input, &schematic, project, sch_id, confined),
+            None => {
+                empty(project)?;
+                super::project_import_board::import_into_project(input, project, None, false)
+            }
+        },
+        Source::Project(format) => {
+            let sheet = Some(input).filter(|input| !confined && extension(input) == "schdoc");
+            let board = sheet.and_then(|sheet| ALTIUM_BOARDS.iter().find_map(|board| with_any_case(sheet, board)));
+            let imported = import_project(format, input, project, false, sch_id, UnmappedLayers::Keep)?;
+            let imported = match board {
+                Some(board) => with_board(imported.clone(), &board, input, project).unwrap_or_else(|error| {
+                    let mut kept = imported;
+                    let left_out = format!("The board {} was left out: {error}", file_name(&board));
+                    kept["log"] = json!(strings(&kept["log"]).chain([left_out]).collect::<Vec<_>>());
+                    kept
+                }),
+                None => imported,
+            };
+            match format {
+                SchematicFormat::Altium => finished(imported, project, input),
+                _ => Ok(imported),
+            }
         }
-        Source::Project(format) => import_project(format, input, project, false, sch_id, UnmappedLayers::Keep),
     }
 }
 
@@ -294,9 +333,19 @@ pub fn import_any(input: &Path, to: &Path, sch_id: Option<&str>, overwrite: bool
     if !input.is_file() && !input.is_dir() {
         return Err(CommandError::Refused(format!("{} is not a file or folder", input.display())));
     }
+    let absolute;
+    let input = if input.is_relative() && matches!(extension(input).as_str(), "schdoc" | "pcbdoc" | "prjpcb") {
+        absolute = std::path::absolute(input).map_err(refused)?;
+        absolute.as_path()
+    } else {
+        input
+    };
     let matrix = odb::matrix_file(input);
     let input = matrix.as_deref().unwrap_or(input);
-    let source = source_of(input).ok_or_else(|| CommandError::Refused(format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB, ODB++ and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())))?;
+    let listing = Some(input).filter(|input| !confined && extension(input) == "schdoc").and_then(altium_design).filter(|found| found != input);
+    let mut belongs = listing.as_deref().map(|project| format!("{} belongs to {}, so the whole project was imported", file_name(input), file_name(project)));
+    let first = listing.as_deref().unwrap_or(input);
+    let source = source_of(first).ok_or_else(|| CommandError::Refused(format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB, ODB++ and legacy KiCad files, and a folder or zip of Gerbers and drills", first.display())))?;
     let stem = if ["kicad_pro", "kicad_pcb", "kicad_sch"].contains(&extension(to).as_str()) { to.with_extension("") } else { to.to_path_buf() };
     let project = new_project_file(&stem, false);
     let folder = project.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
@@ -307,16 +356,27 @@ pub fn import_any(input: &Path, to: &Path, sch_id: Option<&str>, overwrite: bool
     let stage = folder.join(format!("{STAGE}-{}", std::process::id()));
     fs::create_dir(&stage).map_err(cannot)?;
     let done = (|| {
-        for table in TABLES {
-            if folder.join(table).is_file() {
-                fs::copy(folder.join(table), stage.join(table)).map_err(cannot)?;
+        let staged = |from: &Path| {
+            for table in TABLES {
+                if folder.join(table).is_file() {
+                    fs::copy(folder.join(table), stage.join(table)).map_err(cannot)?;
+                }
             }
-        }
-        let mut imported = into_stage(source, input, &stage.join(&name), sch_id, confined)?;
+            into_stage(source, from, &stage.join(&name), sch_id, confined)
+        };
+        let mut imported = match (staged(first), &listing) {
+            (Err(error), Some(project)) => {
+                fs::remove_dir_all(&stage).and_then(|()| fs::create_dir(&stage)).map_err(cannot)?;
+                belongs = Some(format!("{} belongs to {}, but the project could not be imported: {error}", file_name(input), file_name(project)));
+                staged(input)?
+            }
+            (imported, _) => imported?,
+        };
         let files = publish(&stage, &folder, overwrite)?;
         replace_prefix(&mut imported, &stage.to_string_lossy(), &folder.to_string_lossy());
-        let mut notes = counted(strings(&imported["log"]).chain(strings(&imported["reports"])));
-        if imported["board"].is_null() {
+        let mut notes = counted(strings(&imported["log"]).chain(strings(&imported["reports"])).map(|line| plain_note(timeless(&line))));
+        notes.extend(belongs);
+        if imported["board"].is_null() && !notes.iter().any(|note| note.starts_with("The board ") || note.starts_with("Error loading PCB ")) {
             notes.push("No board was found beside the input; the project has a schematic only".to_owned());
         }
         if imported["schematics"].is_null() && imported["symbol_library"].is_null() && matches!(source, Source::Project(_) | Source::Board) && !folder.join(&name).with_extension("kicad_sch").is_file() && !notes.iter().any(|note| note.starts_with("The schematic ")) {

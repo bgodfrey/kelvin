@@ -84,6 +84,9 @@ impl Survey<'_> {
                 let least = self.plan.net_intent(net).and_then(|intent| intent.min_width_nm).unwrap_or_default();
                 style.escape(pad.max(least), &narrowest, vias.minimum);
             }
+            if spec.pair_dimensions(net) {
+                style.neck.clone_from(&style.width);
+            }
             let index = styles.all.iter().position(|known| *known == style).unwrap_or_else(|| {
                 styles.all.push(style);
                 styles.members.push(Vec::new());
@@ -168,9 +171,22 @@ impl Survey<'_> {
         }
         mesh.calm = mesh.history.clone();
         mesh.clashes_per_blocked = (coupled > 0).then_some(if super::dense_timed(plan) { 4 } else { 16 });
-        if plan.connections.len() > super::DENSE && plan.windows.is_empty() {
-            let mut spec = spec.borrow_mut();
+        if plan.connections.len() > super::DENSE {
+            self.pair_preferences(&mut mesh, &mut spec.borrow_mut(), false);
+        }
+        mesh.via_scales = [false, true].map(|paired| plan.via_cost_and_usual(paired));
+        mesh.tolls = lattice.layers.iter().map(|&layer| plan.directions.tolls(layer, search::STEP)).collect();
+        mesh
+    }
+
+    pub(super) fn pair_preferences(&self, mesh: &mut Mesh<'_>, spec: &mut Spec, polishing: bool) {
+        let (plan, lattice, starts) = (self.plan, mesh.lattice, self.starts);
+        if plan.windows.is_empty() {
+            let codes: Vec<_> = mesh.nets.iter().map(|net| net.code).collect();
             for net in &mut mesh.nets {
+                if plan.connections.len() <= super::DENSE && !spec.pair_dimensions(net.code) {
+                    continue;
+                }
                 let Some(index) = spec.net(net.code).and_then(|n| n.partner).and_then(|other| codes.binary_search(&other).ok()) else { continue };
                 let reach = lattice.layers.iter().zip(&mesh.styles[net.style].width).map(|(&layer, &width)| {
                     let size = spec.sizes(net.code, layer, starts[&net.code]);
@@ -180,9 +196,16 @@ impl Survey<'_> {
                 net.mate = Some(Mate { index, reach });
             }
         }
-        mesh.via_scales = [false, true].map(|paired| plan.via_cost_and_usual(paired));
-        mesh.tolls = lattice.layers.iter().map(|&layer| plan.directions.tolls(layer, search::STEP)).collect();
-        mesh
+        if polishing && plan.plane_cost && mesh.nets.iter().any(|n| n.paired) {
+            let grounded: Vec<_> = lattice.layers.iter().map(|&layer| plan.map.has_ground(layer, &plan.net_names)).collect();
+            if grounded.contains(&true) {
+                for (cost, covered) in mesh.pair_tolls.iter_mut().zip(grounded) {
+                    if !covered {
+                        cost.fill(search::STEP / 2);
+                    }
+                }
+            }
+        }
     }
 
     fn by_cell(&self, lattice: &Lattice, value: impl Fn(PcbLayerId, V2) -> u16) -> Vec<u16> {

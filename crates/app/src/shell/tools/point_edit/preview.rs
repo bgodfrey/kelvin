@@ -18,7 +18,7 @@ use super::super::{Active, draw_marks, editor, pad_tool, screen};
 use super::Target;
 use crate::shell::model::{LayerId, compact_length};
 use crate::theme::{marks::preview_halo, step};
-use crate::shell::{BOARD, FOOTPRINT, State, View};
+use crate::shell::{BOARD, FOOTPRINT, State};
 
 pub(super) type Move = (Target, V2, Call);
 
@@ -76,7 +76,7 @@ pub(super) fn show(s: &mut State, moves: &[Move]) -> bool {
     preview.points = preview.dragged.edit_points();
     preview.moves = moves.to_vec();
     if starts && !matches!(preview.dragged, Dragged::Zone(_)) {
-        hide(s, &[id]);
+        hide(s, editor(s).canvas(), &[id]);
     }
     true
 }
@@ -86,7 +86,7 @@ pub(super) fn end(s: &mut State) -> Vec<Move> {
     let id = edit.id;
     let Some(preview) = edit.preview.take() else { return Vec::new() };
     if !preview.moves.is_empty() {
-        hide(s, &[]);
+        hide(s, editor(s).canvas(), &[]);
     }
     if stands(s, id, &preview) { preview.moves } else { Vec::new() }
 }
@@ -97,8 +97,8 @@ fn stands(s: &State, id: Kiid, preview: &Preview) -> bool {
         || compatible() && s.engine.as_ref().and_then(|engine| Dragged::grab(engine.design(), id)).is_some_and(|now| now.edit_points() == preview.grabbed.edit_points())
 }
 
-fn hide(s: &mut State, ids: &[Kiid]) {
-    if s.ui.view == View::Footprint {
+pub(in crate::shell) fn hide(s: &mut State, canvas: usize, ids: &[Kiid]) {
+    if canvas == FOOTPRINT {
         if let Some(pcb) = s.footprint_editor.pcb.as_mut() {
             pcb.hide(&mut s.canvases[FOOTPRINT].scene, ids);
         }
@@ -109,9 +109,13 @@ fn hide(s: &mut State, ids: &[Kiid]) {
 
 pub(super) fn overlay(s: &State) -> Vec<El> {
     let Some((_, preview)) = active(s).filter(|(_, preview)| !preview.moves.is_empty()) else { return Vec::new() };
+    marks(s, &preview.dragged, "point-preview".to_owned())
+}
+
+pub(in crate::shell) fn marks(s: &State, dragged: &Dragged, key: String) -> Vec<El> {
     let project = |at| screen(s, editor(s).mirror(s, at));
     let path = |points: &[V2]| points.iter().copied().map(project).collect::<Vec<_>>();
-    let (outlines, layer, filled, closed) = match &preview.dragged {
+    let (outlines, layer, filled, closed) = match dragged {
         Dragged::Zone(zone) => (zone.outline.iter().map(|chain| path(&chain.points)).collect(), None, false, true),
         Dragged::Shape(shape, error) => {
             let base = &shape.base;
@@ -138,7 +142,7 @@ pub(super) fn overlay(s: &State) -> Vec<El> {
     let mut shape = Shape::new();
     if filled {
         let fill = ink.alpha(draw_marks::PREVIEW_FILL);
-        if let Dragged::Shape(item, _) = &preview.dragged
+        if let Dragged::Shape(item, _) = dragged
             && item.base.poly.iter().any(|polygon| polygon.len() > 1)
         {
             let mut set = ShapePolySet::new();
@@ -162,8 +166,8 @@ pub(super) fn overlay(s: &State) -> Vec<El> {
     for shown in outlines {
         shape = halo_stroke(shape, shown, closed, draw_marks::PREVIEW_OUTLINE, ink, halo);
     }
-    let mut out = vec![canvas(shape).key("point-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
-    if let Dragged::Pad(pad) = &preview.dragged {
+    let mut out = vec![canvas(shape).key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    if let Dragged::Pad(pad) = dragged {
         let size = pad.size(F_CU);
         let [at_x, at_y] = screen(s, editor(s).mirror(s, pad.pos));
         let words = format!("{} × {}", compact_length(i64::from(size.x), s.doc.cursor.units), compact_length(i64::from(size.y), s.doc.cursor.units));

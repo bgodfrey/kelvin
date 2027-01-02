@@ -550,7 +550,11 @@ fn run_request<S>(state: &mut S, keys: &mut Keys, inner: Inner<S>, args: Value, 
     } else if let Some(stopped) = &plan_stopped {
         (Some(json!({ "no": stopped })), false)
     } else if long::stopped_run(&reply).is_some() {
-        (Some(json!({"no":"route_stopped", "why":"The route stopped early. Inspect the checked draft, then send save: true separately to keep it."})), false)
+        if long::cancelled_route(&reply) {
+            (Some(json!({"no":"route_cancelled", "why":"Routing was cancelled. Review the design before saving."})), false)
+        } else {
+            (Some(json!({"no":"route_stopped", "why":"The route stopped early. Inspect the checked draft, then send save: true separately to keep it."})), false)
+        }
     } else if blocked {
         let review = if reply["rule_diff_unchanged"].is_object() {
             Some("Pass rule_diff_unchanged.read to do to review the full list.")

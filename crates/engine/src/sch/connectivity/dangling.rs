@@ -104,6 +104,7 @@ impl ConnectionGraph<'_> {
         let (bus_pairs, wire_pairs) = (segment_pairs(End::Bus), segment_pairs(End::Wire));
         let bus_grid = SegmentGrid::new(bus_pairs.iter().map(|&(from, to)| (from, to, 1)));
         let wire_grid = SegmentGrid::new(wire_pairs.iter().map(|&(from, to)| (from, to, 1)));
+        let kicad11 = self.design.schematic.kicad11_rules_note().is_some();
         for id in updated {
             let item = self.item(id);
             match item.ty {
@@ -119,8 +120,13 @@ impl ConnectionGraph<'_> {
                         crate::backplane::compatible()
                             && grid.near(point).map(|index| pairs[index as usize]).any(|(from, to)| point != from && point != to && is_point_on_segment(from, to, point))
                     };
-                    state.start[id] = !at(item.start).any(|e| attaches(&e)) && !inside_line(item.start);
-                    state.end[id] = !at(item.end).any(|e| attaches(&e)) && !inside_line(item.end);
+                    let dangling = |point| {
+                        !at(point).any(|e| attaches(&e))
+                            && !inside_line(point)
+                            && !(kicad11 && self.buses_and_wires_through(screen_index, point).any(|other| self.item(other).ty == item.ty))
+                    };
+                    state.start[id] = dangling(item.start);
+                    state.end[id] = dangling(item.end);
                 }
                 ItemType::BusWireEntry => {
                     let wire_at = |point: V2| at(point).any(|&(ty, other, _)| ty == End::Wire && other != id);

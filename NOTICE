@@ -21,6 +21,10 @@ licences, which KiCad's LICENSE.README lists; the combined work is governed by
 the GPL, version 3 or later. Kelvin is distributed under the GNU General
 Public License, version 3 or any later version. See LICENSE.
 
+crates/engine/src/sim/kicad_builtin_models.sp is symbols/Simulation_SPICE.sp of
+the KiCad symbol libraries, unchanged, under CC BY-SA 4.0 with the KiCad
+libraries exception (https://www.kicad.org/libraries/license/).
+
 A library that Kelvin ports from another project keeps that project's licence
 text at the top of its files.
 

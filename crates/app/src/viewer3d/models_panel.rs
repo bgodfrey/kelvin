@@ -148,8 +148,10 @@ impl State {
             stand_in: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
-        self.palette.form = None;
-        self.ui.palette_open = false;
+        crate::shell::palette::change_form(self, |s| {
+            s.palette.form = None;
+            s.ui.palette_open = false;
+        });
     }
 
     pub fn open_document_models(&mut self) {
@@ -369,12 +371,17 @@ fn directories_line(s: &State, p: &ModelsPanel, c: &Colors, layer: &mut Vec<El>)
     let choice = Select::new("models-directories", &names)
         .appearance(SelectAppearance::Field)
         .width(440.0)
+        .paths()
         .current(current)
         .label("Available paths")
         .open(p.directories_open)
         .on_toggle(|s: &mut State| panel(s).directories_open = !panel(s).directories_open)
         .on_close(|s: &mut State| panel(s).directories_open = false)
-        .on_choose(|s: &mut State, chosen, _| panel(s).directory = chosen.to_owned())
+        .on_choose(|s: &mut State, chosen, _| {
+            let panel = panel(s);
+            panel.directory = chosen.to_owned();
+            panel.directories_open = false;
+        })
         .build(&p.kit, layer);
     row()
         .px(space::ROW_PAD)

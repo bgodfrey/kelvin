@@ -133,9 +133,27 @@ impl Job {
         self.checked_ms.store(u64::try_from(took.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
     }
 
+    pub(super) fn route_limit(&self) -> (Option<Instant>, bool) {
+        let deadline = *self.deadline.lock().expect("the deadline lock is not poisoned");
+        (deadline, self.cause.load(Ordering::Relaxed) == STOPPED_BY_TIME)
+    }
+
+    pub(super) fn rewind_route_limit(&self, (deadline, timed_out): (Option<Instant>, bool)) {
+        self.route_ended();
+        *self.deadline.lock().expect("the deadline lock is not poisoned") = deadline;
+        if self.stop() != Stop::Run || self.time_left() == Some(Duration::ZERO) {
+            return;
+        }
+        let (from, to) = if timed_out { (RUNNING, STOPPED_BY_TIME) } else { (STOPPED_BY_TIME, RUNNING) };
+        let _ = self.cause.compare_exchange(from, to, Ordering::Relaxed, Ordering::Relaxed);
+    }
+
     pub(super) fn route_ended(&self) {
-        self.routing.store(false, Ordering::Relaxed);
+        if !self.routing.swap(false, Ordering::Relaxed) {
+            return;
+        }
         self.call.lock().expect("the call limit lock is not poisoned").take();
+        self.deadline.lock().expect("the deadline lock is not poisoned").take();
     }
 
     pub fn keep_drafts(&self) {

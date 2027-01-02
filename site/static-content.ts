@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { guideLinks } from './docs-chrome.ts';
 import { comparisonPath } from './src/content/compare.ts';
-import { boards, examples, headline, lead, metrics, multiple, scores } from './src/content/autorouter.ts';
+import { checks, csv, headline, lead, method, multiple, note, routers, session, total } from './src/content/autorouter.ts';
 import { loadEnv, type Plugin } from 'vite';
 import { jobNames, jobs, largestGainFirst, mebibytes, peakJobs, shorter } from './src/ui/jobs.ts';
 
@@ -89,15 +89,13 @@ export function render(c: any, version: string): string {
       tag('h2', multiple + headline),
       tag('p', lead),
       table(
-        'Connections routed on multilayer boards',
-        ['Board', 'Layers', 'Kelvin', 'Freerouting'],
-        examples.map(({ name, layers, runs }) => [name, layers, ...runs.map(({ percent }) => percent + '%')]),
+        `Boards passing out of ${total} on PCBench`,
+        ['Check', ...routers],
+        [...checks, session].map(({ label, counts }) => [label, ...counts]),
       ),
-      table(
-        'All 21 boards, comparing Kelvin 0.2.4 with Freerouting’s best run per board',
-        metrics,
-        scores.map(({ name, finished, average, errors }) => [name, finished + '/' + boards.length, average + '%', errors]),
-      ),
+      tag('p', note),
+      a(method, 'How we tested'),
+      a(csv, 'Download PCBench results (CSV)'),
     ),
     c.views &&
       section(

@@ -46,6 +46,7 @@ pub(super) fn deferred(s: &mut State, a: Action) -> bool {
     let routing = r.routing || r.starting.is_some();
     let layer = matches!(a, Action::LayerNext | Action::LayerPrev | Action::LayerTop | Action::LayerBottom | Action::LayerToggle);
     let routes = (layer && routing)
+        || (a == Action::Undo && !r.dragging)
         || matches!(
             a,
             Action::RouteAutoWidth
@@ -85,6 +86,7 @@ pub(super) fn deferred(s: &mut State, a: Action) -> bool {
                 | Action::RouteViaSizeNext
                 | Action::RouteViaSizePrev
                 | Action::RouteModeShove
+                | Action::RouteModeHug
                 | Action::RouteModeWalkaround
                 | Action::RouteModeHighlight
                 | Action::RouteModeCycle
@@ -333,7 +335,12 @@ fn replay(s: &mut State) {
             Waiting::Release(d, mods) => primary(s, &d, mods),
             Waiting::Prime(point, mods) => super::prime(s, point, mods),
             Waiting::Action(a) => {
-                action(s, a);
+                if !action(s, a) && a == Action::Undo {
+                    s.run(a);
+                    if let Some(r) = route(s) {
+                        r.generation = None;
+                    }
+                }
             }
             Waiting::Cancel => cancel(s),
             Waiting::Step(name, args) => {

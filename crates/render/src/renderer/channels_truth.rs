@@ -38,7 +38,7 @@ impl Side {
             self.renderer.composite(device, queue, &mut pass, target, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         }
         queue.submit([encoder.finish()]);
-        texture_rgba(device, queue, &self.target, size)
+        texture_rgba(device, queue, &self.target, size).expect("read the rendered image")
     }
 
     fn slices(&self) -> u32 {

@@ -245,6 +245,7 @@ impl<'a> Parser<'a> {
         let mut parser = Parser {
             lx: lexer,
             required_version: self.required_version,
+            kicad11_geometry: self.kicad11_geometry,
             too_recent: self.too_recent,
             layer_indices: self.layer_indices.clone(),
             layer_masks: self.layer_masks.clone(),

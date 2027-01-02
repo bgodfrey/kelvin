@@ -35,25 +35,14 @@
   gap: clamp(22px, 2.2vw, 36px);
 }
 .route-example h3 {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
   margin: 0 0 clamp(13px, 1.1vw, 19px);
   font-size: clamp(20px, 2.15vw, 32px);
   font-weight: 540;
   line-height: 1.2;
   letter-spacing: -.05em;
 }
-.route-example small, .route-scores small {
-  font-size: clamp(13px, 1.2vw, 18px);
-  font-weight: 430;
-  color: var(--ink-2);
-  letter-spacing: -.025em;
-}
 .route-example .lane {
-  grid-template-columns: 5.8em 1fr 3.8em;
+  grid-template-columns: 5.5em minmax(0, 1fr) 6.8em;
   gap: .6em;
   font-size: clamp(15px, 1.28vw, 20px);
   line-height: 1.25;
@@ -62,64 +51,62 @@
 .route-example .lane + .lane {
   margin-top: 8px;
 }
-.route-example .lane:nth-child(2), .route-scores tbody tr:first-child, .route-details td:nth-child(3) {
+.route-example .lane:nth-child(2), #autorouter .route-pass {
   font-weight: 560;
   color: var(--accent);
-}
-#autorouter table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: right;
-  font-size: clamp(16px, 1.55vw, 24px);
-  letter-spacing: -.027em;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-}
-#autorouter :is(th, td) {
-  padding: clamp(12px, 1vw, 18px) 0;
-  border-bottom: 1px solid var(--hair);
-  font-weight: inherit;
-}
-#autorouter th:first-child {
-  text-align: left;
-}
-#autorouter thead {
-  color: var(--ink-2);
-  font-size: clamp(14px, 1.2vw, 18px);
-  letter-spacing: -.015em;
-  vertical-align: bottom;
-}
-.route-scores th:first-child {
-  width: 30%;
 }
 .route-details summary {
   padding: 18px 0;
   min-height: 44px;
 }
-.route-details p {
-  margin: 8px 0 16px;
-  max-width: 84ch;
-}
-#autorouter .route-details table {
-  margin-block: 24px;
-  font-size: var(--small);
-}
-.route-details small {
+.route-details input {
   display: block;
-  color: var(--ink-2);
-  font-size: .85em;
-  font-weight: 400;
+  width: min(100%, 28rem);
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--hair);
 }
-.route-details .route-total {
-  display: none;
+.route-details p {
+  margin: 12px 0;
+}
+.route-list {
+  max-height: 24rem;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.route-list table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: right;
+  font-size: var(--small);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.route-list :is(th, td) {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hair);
+  font-weight: inherit;
+}
+.route-list th:first-child {
+  width: 50%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.route-list thead th {
+  position: sticky;
+  top: 0;
+  font-weight: 540;
+  background: var(--ceramic);
 }
 @media (max-width: 1030px) {
   .route-feature {
     gap: 4%;
     grid-template-columns: 1fr 1.1fr;
-  }
-  .route-scores small {
-    display: block;
   }
 }
 @media (min-width: 721px) and (max-width: 899px) {
@@ -147,37 +134,16 @@
     font-size: clamp(18px, 5.5vw, 26px);
     margin-bottom: 10px;
   }
-  .route-example small {
-    font-size: clamp(12px, 3.45vw, 16px);
-  }
 }
-@media (max-width: 600px) {
-  #autorouter table {
-    table-layout: fixed;
+@media (max-width: 480px) {
+  .route-example .lane {
+    font-size: 14px;
+    gap: .35em;
   }
-  #autorouter table, #autorouter .route-details table {
-    font-size: clamp(14px, 3.7vw, 17px);
-  }
-  #autorouter thead {
+  .route-list table {
     font-size: 13px;
-    text-wrap: balance;
   }
-  .route-scores th:first-child, .route-details th:first-child {
-    width: 32%;
-  }
-  .route-scores thead th:nth-child(3) {
-    width: 19%;
-  }
-  .route-scores small, .route-details small {
-    font-size: 12px;
-  }
-  .route-details tr > :nth-child(2) {
-    display: none;
-  }
-  .route-details .route-total {
-    display: block;
-  }
-  .route-details th {
-    overflow-wrap: anywhere;
+  .route-list th:first-child {
+    width: 40%;
   }
 }

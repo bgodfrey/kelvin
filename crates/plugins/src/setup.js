@@ -148,14 +148,16 @@
         });
         return ["net_classes.set", {preserve: false, classes: rows, patterns: assignments}];
       }
-      const wanted = patterns.map((entry) => given(object(entry, "a pattern")));
-      const unknown = wanted.flatMap((one) => Object.keys(one)).find((key) => key !== "pattern" && key !== "netclass");
+      const listedPatterns = patterns.map((entry) => given(object(entry, "a pattern")));
+      const unknown = listedPatterns.flatMap((one) => Object.keys(one)).find((key) => key !== "pattern" && key !== "netclass");
       if (unknown !== undefined) throw refuse(`a pattern takes pattern and netclass, not ${unknown}`, 'net_classes: {patterns: [{pattern: "+5V", netclass: "Power"}]}');
+      const dropped = new Set(listedPatterns.filter((one) => one.netclass === null).map((one) => one.pattern));
+      const wanted = listedPatterns.filter((one) => one.netclass !== null);
       const names = rows.map((row) => row.name);
       const stray = wanted.find((one) => !names.includes(one.netclass));
       if (stray) throw refuse(`no net class is named ${JSON.stringify(stray.netclass) ?? "(netclass is missing)"}`, `the classes are ${names.join(", ")}`);
       const same = (a, b) => a.pattern === b.pattern && a.netclass === b.netclass;
-      const kept = replace ? [] : page.patterns.filter((old) => !wanted.some((one) => one.pattern === old.pattern) || wanted.some((one) => same(one, old)));
+      const kept = replace ? [] : page.patterns.filter((old) => !dropped.has(old.pattern)).filter((old) => !wanted.some((one) => one.pattern === old.pattern) || wanted.some((one) => same(one, old)));
       const added = wanted.filter((one) => !kept.some((old) => same(old, one)));
       return ["net_classes.set", { preserve: !replace, classes: rows, patterns: [...kept, ...added] }];
     },

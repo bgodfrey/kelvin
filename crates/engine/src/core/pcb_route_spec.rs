@@ -490,6 +490,11 @@ impl Spec {
         })
     }
 
+    pub(super) fn pair_dimensions(&self, net: i32) -> bool {
+        self.net(net).is_some_and(|n| n.partner.is_some())
+            && self.classes.get(net as usize).is_some_and(|class| class.sets_pair_sizes(&self.rules.net_settings.default_net_class))
+    }
+
     pub(super) fn class_name(&self, net: i32) -> String {
         self.classes.get(net as usize).unwrap_or(&self.rules.net_settings.default_net_class).name()
     }

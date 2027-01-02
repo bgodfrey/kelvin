@@ -3,7 +3,7 @@
 // Each importer adds one row to PLUGINS, and one to LIBRARY_PLUGINS if it reads footprint libraries, in KiCad's
 // registry order.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -192,6 +192,7 @@ pub struct LibraryPlugin {
     pub can_read_library: fn(&Path) -> bool,
     pub footprint_enumerate: fn(&Path, &mut WxLog) -> Result<Vec<String>, IoError>,
     pub footprint_load: fn(&Path, &str, &mut WxLog) -> Result<Option<Footprint>, IoError>,
+    pub footprints_load: Option<fn(&Path, &BTreeSet<String>) -> Result<BTreeMap<String, Footprint>, IoError>>,
 }
 
 pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
@@ -200,12 +201,14 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
         can_read_library: |path| path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mod")),
         footprint_enumerate: |path, _| kicad_legacy::library::footprint_enumerate(path),
         footprint_load: |path, name, _| kicad_legacy::library::footprint_load(path, name),
+        footprints_load: Some(kicad_legacy::library::footprints_load),
     },
     LibraryPlugin {
         name: "Altium Designer",
         can_read_library: altium::designer::can_read_library,
         footprint_enumerate: |path, _| altium::designer::footprint_enumerate(path),
         footprint_load: |path, name, log| altium::designer::footprint_load(path, name, log),
+        footprints_load: Some(altium::designer::footprints_load),
     },
     LibraryPlugin {
         name: cadstar::pcb_io::FORMAT_NAME,
@@ -218,30 +221,38 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
             let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default())?;
             Ok(footprints.into_iter().find(|footprint| footprint.fpid.item == name))
         },
+        footprints_load: Some(|path, names| {
+            let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default())?;
+            Ok(footprints.into_iter().rev().map(|footprint| (footprint.fpid.item.clone(), footprint)).filter(|(name, _)| names.contains(name)).collect())
+        }),
     },
     LibraryPlugin {
         name: "Eagle",
         can_read_library: eagle::pcb_io_eagle_library::can_read_library,
         footprint_enumerate: |path, log| Ok(eagle::pcb_io_eagle_library::footprint_enumerate(path, log)),
         footprint_load: |path, name, _| Ok(eagle::pcb_io_eagle_library::footprint_load(path, name)),
+        footprints_load: Some(|path, names| Ok(eagle::pcb_io_eagle_library::footprints_load(path, names))),
     },
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Std",
         can_read_library: easyeda::pcb::can_read_board,
         footprint_enumerate: |path, log| easyeda::pcb::footprint_enumerate(path, log),
         footprint_load: |path, name, _| easyeda::pcb::footprint_load(path, name),
+        footprints_load: None,
     },
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Pro",
         can_read_library: easyedapro::pcb::can_read_library,
         footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path),
         footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name),
+        footprints_load: None,
     },
     LibraryPlugin {
         name: "gEDA / Lepton EDA",
         can_read_library: geda_pcb::can_read_library,
         footprint_enumerate: |path, log| geda_pcb::footprint_enumerate(path, log),
         footprint_load: |path, name, log| geda_pcb::footprint_load(path, name, log),
+        footprints_load: None,
     },
 ];
 

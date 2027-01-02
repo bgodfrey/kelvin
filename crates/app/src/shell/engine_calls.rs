@@ -157,6 +157,10 @@ impl State {
     }
 
     pub(super) fn revert(&mut self) {
+        if workspace::shared::changed(self) {
+            workspace::shared::ask(self);
+            return;
+        }
         if self.refused_view_only("Not reverted") {
             return;
         }

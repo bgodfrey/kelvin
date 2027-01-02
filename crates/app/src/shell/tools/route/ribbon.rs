@@ -37,7 +37,7 @@ pub(super) fn begin(s: &mut State) -> bool {
     let Some(ends) = ends(s) else { return false };
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return false };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return false };
-    let mode = if s.tools.router_mode == Mode::Shove { Mode::Shove } else { Mode::Walkaround };
+    let mode = if matches!(s.tools.router_mode, Mode::Shove | Mode::HugPush) { s.tools.router_mode } else { Mode::Walkaround };
     let args = json!({ "at": at(s, cursor), "items": ends.iter().map(Kiid::to_string).collect::<Vec<_>>(), "layer": layer, "mode": mode.name() });
     s.set_selection(Default::default());
     if !start_lent(s, vec![("route.start_ribbon", args.clone())], cursor) {

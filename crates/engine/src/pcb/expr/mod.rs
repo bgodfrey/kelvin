@@ -153,12 +153,12 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
-        let courtyards = board.footprints.par_iter().map(|fp| Arc::new(Courtyard::build(fp, design.max_error))).collect();
+        let courtyards = board.footprints.par_iter().map(|fp| Arc::new(Courtyard::build_for(fp, design.max_error, board.kicad11.is_some()))).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 
     pub fn carrying_courtyards(board: &'a Board, design: &'a BoardDesignSettings, net_settings: &'a NetSettings, connectivity: &'a ConnectivityData, carried: &[Option<Arc<Courtyard>>]) -> ExprBoard<'a> {
-        let courtyards = board.footprints.par_iter().enumerate().map(|(index, fp)| carried.get(index).cloned().flatten().unwrap_or_else(|| Arc::new(Courtyard::build(fp, design.max_error)))).collect();
+        let courtyards = board.footprints.par_iter().enumerate().map(|(index, fp)| carried.get(index).cloned().flatten().unwrap_or_else(|| Arc::new(Courtyard::build_for(fp, design.max_error, board.kicad11.is_some())))).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 
@@ -488,7 +488,7 @@ pub fn evaluate_for(
     layer: PcbLayerId,
     proxy: Option<&Proxy>,
 ) -> bool {
-    evaluate_condition(condition, board, a, b, constraint, layer, proxy, None)
+    evaluate_condition(condition, board, a, b, constraint, layer, proxy, None, true)
 }
 
 pub fn evaluate_for_report(
@@ -509,9 +509,13 @@ pub fn evaluate_for_report(
         return false;
     }
     let errors = Arc::new(Mutex::new(Vec::new()));
-    let matched = evaluate_condition(condition, board, a, b, constraint, layer, proxy, Some(errors.clone()));
+    let matched = evaluate_condition(condition, board, a, b, constraint, layer, proxy, Some(errors.clone()), true);
     report.append(&mut errors.lock().expect("the lock is not poisoned"));
     matched
+}
+
+pub(crate) fn matches_in_order(condition: &DrcRuleCondition<PcbExpr>, board: &ExprBoard, a: ItemId, b: ItemId, constraint: i32, layer: PcbLayerId) -> bool {
+    evaluate_condition(condition, board, Some(a), Some(b), constraint, layer, None, None, false)
 }
 
 fn evaluate_condition(
@@ -523,6 +527,7 @@ fn evaluate_condition(
     layer: PcbLayerId,
     proxy: Option<&Proxy>,
     errors: Option<Arc<Mutex<Vec<String>>>>,
+    symmetric: bool,
 ) -> bool {
     if condition.expression().is_empty() {
         return true;
@@ -543,7 +548,7 @@ fn evaluate_condition(
     if ucode.run(&mut ctx).as_double() != 0.0 {
         return true;
     }
-    if b.is_some() {
+    if symmetric && b.is_some() {
         ctx.env.items = [b, a];
         ctx.reset();
         if ucode.run(&mut ctx).as_double() != 0.0 {

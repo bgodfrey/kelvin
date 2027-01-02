@@ -281,6 +281,10 @@ impl RouterTool {
         self.state.dirty
     }
 
+    pub(crate) fn retire_when_idle(&mut self) {
+        self.state.dirty = true;
+    }
+
     pub fn use_command_settings(&mut self) {
         self.change_settings(|current| *current = RouterTool::command_settings());
     }
@@ -316,6 +320,11 @@ impl RouterTool {
             let via = super::pns_via::Via::new(at, PnsLayerRange::new(first, last), diameter, drill, net, kind);
             router.get_world().check_colliding(super::pns_node::World::ROOT, ItemRef::from(&via), ANY_T).is_none()
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rules_include_track(&self, uuid: Kiid) -> bool {
+        self.iface().rules().appended_track(uuid).is_some()
     }
 
     #[cfg(test)]
@@ -534,14 +543,21 @@ impl RouterTool {
     }
 
     pub fn move_to(&mut self, to: impl Into<RoutePointer>) {
-        let to = to.into();
+        self.move_head(to.into(), false);
+    }
+
+    pub(crate) fn move_head(&mut self, to: RoutePointer, quick: bool) {
         self.with(|iface, router, state| {
             if !router.routing_in_progress() {
                 return;
             }
             state.pointer = to;
             update_end_item(iface, router, state);
-            router.move_to(state.end_snap, state.end_item);
+            if quick {
+                router.move_pointer(state.end_snap, state.end_item);
+            } else {
+                router.move_to(state.end_snap, state.end_item);
+            }
             state.moved_parts = router.part_dragger_mut().map(|dragger| dragger.offsets());
         });
     }

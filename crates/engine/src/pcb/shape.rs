@@ -360,10 +360,14 @@ impl EdaShape {
     }
 
     pub fn set_arc_geometry(&mut self, start: V2, mid: V2, end: V2) {
+        self.set_arc_with_center(start, mid, end, calc_arc_center(start, mid, end));
+    }
+
+    fn set_arc_with_center(&mut self, start: V2, mid: V2, end: V2, center: V2) {
         self.arc_mid_data = ArcMidData::default();
         self.start = start;
         self.end = end;
-        self.arc_center = calc_arc_center(start, mid, end);
+        self.arc_center = center;
         let new_mid = self.arc_mid();
         self.arc_mid_data = ArcMidData { start, end, center: self.arc_center, mid };
         let dist = (f64::from(new_mid.x.wrapping_sub(mid.x)), f64::from(new_mid.y.wrapping_sub(mid.y)));
@@ -701,7 +705,11 @@ impl Parser<'_> {
                     let mid = self.closing(Self::parse_xy_values)?;
                     self.need_keyword("end")?;
                     let end = self.closing(Self::parse_xy_values)?;
-                    shape.base.set_arc_geometry(start, mid, end);
+                    if self.kicad11_geometry {
+                        shape.base.set_arc_with_center(start, mid, end, crate::geom::trigo::arc_center_11(start, mid, end));
+                    } else {
+                        shape.base.set_arc_geometry(start, mid, end);
+                    }
                 }
             }
             ShapeType::Circle => {
@@ -841,6 +849,10 @@ impl Parser<'_> {
             let max_error = self.max_error();
             shape.base.rotate(V2::default(), frame.orient, max_error);
             shape.base.move_by(frame.pos);
+            if self.kicad11_geometry && shape.base.shape == ShapeType::Arc && self.required_version > super::LEGACY_ARC_FORMATTING {
+                let ArcMidData { start, mid, end, .. } = shape.base.arc_mid_data;
+                shape.base.set_arc_with_center(start, mid, end, crate::geom::trigo::arc_center_11(start, mid, end));
+            }
         }
         Ok(shape)
     }

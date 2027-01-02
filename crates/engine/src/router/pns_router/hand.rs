@@ -138,7 +138,15 @@ impl<'r> Router<'r> {
 
     pub(super) fn move_dragging(&mut self, p: V2) -> bool {
         self.drag_waits = None;
-        let brief = self.in_hand && self.settings.mode() == PnsMode::Shove && matches!(&self.dragger, Some(DragAlgo::Dragger(dragger)) if dragger.current_node() != World::ROOT);
+        let brief = self.in_hand && self.settings.mode().can_shove() && matches!(&self.dragger, Some(DragAlgo::Dragger(dragger)) if dragger.current_node() != World::ROOT);
+        if brief && self.settings.mode() == PnsMode::HugThenShove
+            && let Some(DragAlgo::Dragger(dragger)) = self.dragger.as_mut()
+            && let Some(valid) = dragger.follow_hug(&mut algo_ctx!(self), p)
+        {
+            self.show_drag();
+            self.drag_waits = Some(p);
+            return valid;
+        }
         let ret = if brief {
             let limit = std::mem::replace(&mut self.settings.shove_time_limit, SHOVE_IN_HAND);
             let _counted = deterministic();
@@ -223,7 +231,29 @@ impl<'r> Router<'r> {
         }
     }
 
+    pub(in crate::router) fn move_pointer(&mut self, p: V2, end_item: Option<super::ItemId>) {
+        if let Some(Placer::DiffPair(pair)) = &mut self.placer
+            && self.settings.mode() == PnsMode::HugThenShove
+        {
+            self.iface.erase_view();
+            pair.move_head(&mut algo_ctx!(self), p, end_item, true);
+            self.show_placing();
+        } else {
+            self.move_to(p, end_item);
+        }
+    }
+
     pub fn settle(&mut self, patience: &Patience) {
+        if let Some(Placer::DiffPair(pair)) = &mut self.placer {
+            if pair.pending_hug() && !patience.is_out() {
+                while_patient(patience, || {
+                    pair.settle_hug(&mut algo_ctx!(self));
+                });
+                self.iface.erase_view();
+                self.show_placing();
+            }
+            return;
+        }
         if let Some(Placer::Ribbon(ribbon)) = &mut self.placer {
             if ribbon.is_unfinished() {
                 ribbon.settle(&mut algo_ctx!(self), patience);
@@ -234,7 +264,7 @@ impl<'r> Router<'r> {
         }
         if let Some(p) = self.drag_waits.take() {
             while_patient(patience, || {
-                if self.settings.mode() == PnsMode::Shove && matches!(&self.dragger, Some(DragAlgo::Dragger(dragger)) if !dragger.has_reached(p)) {
+                if self.settings.mode().can_shove() && matches!(&self.dragger, Some(DragAlgo::Dragger(dragger)) if !dragger.has_reached(p)) {
                     self.drag_on(p);
                 }
                 if !self.drag_is_clean() {
@@ -255,6 +285,7 @@ impl<'r> Router<'r> {
     pub fn is_unfinished(&self) -> bool {
         match &self.placer {
             Some(Placer::Ribbon(ribbon)) => ribbon.is_unfinished(),
+            Some(Placer::DiffPair(pair)) => pair.pending_hug(),
             _ => self.drag_waits.is_some() || self.dragger.as_ref().is_some_and(DragAlgo::is_unfinished),
         }
     }

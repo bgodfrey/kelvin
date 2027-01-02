@@ -609,6 +609,7 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
     }
     Ok(match too_short(windows, &found) {
         None => reached(current),
+        Some((target, _)) if windows[target].rule.is_empty() => Tuned::Short { reason },
         Some((target, min)) => {
             let length = found[target].length;
             Tuned::Short { reason: format!("{} short of rule '{}': {reason}", mm(min - length), windows[target].rule) }

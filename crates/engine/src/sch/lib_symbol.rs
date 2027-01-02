@@ -531,8 +531,10 @@ impl LibSymbol {
         self.items.iter().any(|item| item.body_style() > 1)
     }
 
-    pub fn sort_items(&mut self) {
-        self.items.sort_by(|a, b| {
+    pub fn sort_items(&mut self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.items.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (a, b) = (&self.items[a], &self.items[b]);
             if a.less(b) {
                 Ordering::Less
             } else if b.less(a) {
@@ -541,6 +543,14 @@ impl LibSymbol {
                 Ordering::Equal
             }
         });
+        let mut new_index = vec![0; order.len()];
+        for (new, old) in order.into_iter().enumerate() {
+            new_index[old] = new;
+        }
+        let mut moved: Vec<(usize, LibItem)> = new_index.iter().copied().zip(std::mem::take(&mut self.items)).collect();
+        moved.sort_unstable_by_key(|(new, _)| *new);
+        self.items = moved.into_iter().map(|(_, item)| item).collect();
+        new_index
     }
 
     pub fn unit_draw_items(&self) -> Vec<((i32, i32), Vec<&LibItem>)> {

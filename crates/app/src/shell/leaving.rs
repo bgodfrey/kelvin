@@ -41,7 +41,7 @@ pub fn connect(handle: &AppHandle<State>) {
 }
 
 fn a_dialog_is_open(s: &State) -> bool {
-    let a_window_of_its_own_in_kicad = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.multiboard.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.image_converter.is_some();
+    let a_window_of_its_own_in_kicad = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.multiboard.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.components.is_some() || s.symbol_viewer.is_some() || s.image_converter.is_some();
     s.confirm.is_open() || (modal_open(s) && !a_window_of_its_own_in_kicad)
 }
 
@@ -170,6 +170,7 @@ fn close_settings_dialogs(s: &mut State) -> Option<(&'static str, String)> {
     if s.bom_dialog.is_some() { s.close_bom_dialog(); }
     if s.sim_model_dialog.is_some() { s.close_sim_model_dialog(); }
     if s.footprint_viewer.is_some() { s.fpv_close(); }
+    s.components = None;
     if s.symbol_viewer.is_some() { s.sv_close(); }
     if s.viewer3d.export_dialog.is_some() { s.close_export_dialog(); }
     if s.viewer3d.models_panel.is_some() { s.close_footprint_models(); }
@@ -366,6 +367,25 @@ impl State {
         let shown = self.project_stamp();
         if !self.unsaved_project() {
             return leave(self, shown);
+        }
+        if let Some(engine) = &self.engine {
+            let conflicts = engine.save_conflicts();
+            if !conflicts.is_empty() {
+                super::workspace::shared::external(self, &conflicts);
+                let files = conflicts.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy()).collect::<Vec<_>>().join(", ");
+                let message = format!("The saved version of {files} changed. Discard all unsaved project edits in this tab before {doing}? The files on disk will stay unchanged.");
+                let dialog = confirm::Dialog::new("Files changed on disk", &message, move |s, answer| {
+                    if answer.reply == confirm::Reply::No {
+                        leave(s, shown);
+                    } else {
+                        super::leaving::cancel(s);
+                    }
+                })
+                .icon(confirm::Icon::Warning)
+                .buttons(&[(confirm::Reply::No, "Discard local edits"), (confirm::Reply::Cancel, "Cancel")], Some(confirm::Reply::Cancel))
+                .destructive(confirm::Reply::No);
+                return confirm::show(self, dialog);
+            }
         }
         let name = self.engine.as_ref().and_then(|engine| engine.project.as_ref()?.path.file_name()).map_or_else(|| self.doc.project.clone(), |name| name.to_string_lossy().into_owned());
         confirm::handle_unsaved_changes(self, &format!("Save changes to \"{name}\" before {doing}?"), save, move |s| leave(s, shown));

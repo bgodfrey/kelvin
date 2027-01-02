@@ -69,7 +69,8 @@ impl Erc<'_, '_> {
             let mut mismatches: Vec<(usize, usize, PinError)> = Vec::new();
             let mut mismatch_counts: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
-            let pair_tests = self.settings.is_test_enabled(ErcCode::PinToPinWarning);
+            let warnings = self.enabled(ErcCode::PinToPinWarning);
+            let errors = self.enabled(ErcCode::PinToPinError);
             let mut by_type: Vec<(PinType, Vec<usize>)> = Vec::new();
             for (index, pin) in pins.iter().enumerate() {
                 let pin_type = kind(pin);
@@ -101,10 +102,14 @@ impl Erc<'_, '_> {
                         needs_driver_type = ref_type;
                     }
                 }
-                if pair_tests {
+                if warnings || errors {
                     let mut lists: Vec<&[usize]> = by_type
                         .iter()
-                        .filter(|(test_type, _)| self.settings.pin_map_value(ref_type, *test_type) != PinError::Ok)
+                        .filter(|(test_type, _)| match self.settings.pin_map_value(ref_type, *test_type) {
+                            PinError::Ok => false,
+                            PinError::Warning => warnings,
+                            PinError::Error | PinError::Unconnected => errors,
+                        })
                         .map(|(_, list)| &list[list.partition_point(|&index| index <= ref_index)..])
                         .collect();
                     loop {

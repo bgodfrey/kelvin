@@ -4,6 +4,7 @@ mod clipper_ops;
 mod fracture;
 mod iterator;
 mod query;
+mod refine;
 mod split;
 mod triangulate;
 mod triangulated;

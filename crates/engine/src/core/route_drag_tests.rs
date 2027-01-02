@@ -61,6 +61,24 @@ fn drag_boundary_survives_drop_and_reopen_across_mouse_histories() {
         engine.undo().unwrap();
         assert_eq!(segments(&engine), original);
     }
+
+    let neighbour = (V2::new(18_000_000, 20_000_000), V2::new(18_000_000, 20_100_000), 250_000);
+    for mode in ["hug", "shove"] {
+        let (mut engine, _) = drag_board(&format!("drag-end-mode-{mode}"), END, 2);
+        let original = segments(&engine);
+        step(
+            &mut engine,
+            "route.drag",
+            json!({"at":mm(15.,20.), "items":["dddddddd-0000-4000-8000-000000000005"], "mode":mode}),
+        );
+        step(&mut engine, "route.move", json!({"at":mm(19.,20.)}));
+        step(&mut engine, "route.drag_fix", json!({"at":mm(19.,20.)}));
+        let lays = segments(&engine);
+        assert_eq!(lays.contains(&neighbour), mode == "hug", "{mode}: {lays:?}");
+        assert!(lays.iter().any(|(a, b, _)| [*a, *b].contains(&V2::new(19_000_000, 20_000_000))));
+        engine.undo().unwrap();
+        assert_eq!(segments(&engine), original);
+    }
 }
 
 #[test]
@@ -135,7 +153,7 @@ fn check_rows(engine: &Engine, xs: [i32; 3]) {
 
 #[test]
 fn drag_moves_all_selected_vias_and_both_exits_in_either_order_with_one_undo() {
-    for mode in ["mark_obstacles", "walkaround", "shove"] {
+    for mode in ["mark_obstacles", "walkaround", "shove", "hug"] {
         for (index, ids) in [[SECOND, THIRD], [THIRD, SECOND]].into_iter().enumerate() {
             let (mut engine, file) = drag_board(&format!("drag-group-{mode}-{index}"), &via_rows(), 2);
             let original = copper(&engine);

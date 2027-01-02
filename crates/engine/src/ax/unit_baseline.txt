@@ -29,6 +29,7 @@ Nm board.add_via at diameter drill
 Nm board.add_zone points
 Nm board.add_zone_cutout points
 Nm board.add_zone_similar points
+Nm board.apply_rule_preset clearance first_bend gap interlayer width
 Nm board.arrange gap
 Nm board.autoroute skew via_cost
 Nm board.autoroute_selected at
@@ -46,6 +47,7 @@ Nm board.import_graphics at origin tolerance
 Nm board.inject_marker point
 Nm board.match_lengths target within
 Nm board.measure from to
+Nm board.edit_tuning_pattern max_amplitude min_amplitude spacing target_length target_skew
 Nm board.move_tuning_pattern dx dy
 Nm board.multichannel_areas after
 Nm board.place_footprint at
@@ -55,6 +57,7 @@ Nm board.repeat_sheet offset
 Nm board.route from to width
 Nm board.route_diff_pair from gap to vias waypoints width
 Nm board.route_ribbon pads path vias
+Nm board.rule_preset clearance first_bend gap interlayer width
 Nm board.search origin
 Nm board.select_box box
 Nm board.select_lasso points
@@ -62,6 +65,7 @@ Nm board.select_point point viewport
 Nm board.set_footprint_properties x y
 Nm board.set_distance distance
 Nm board.set_height_limit first height second
+Nm board.set_net_rule max min opt
 Nm board.set_origin point
 Nm board.set_signal_type gap
 Nm text.extents position size thickness
@@ -105,6 +109,7 @@ Nm bus_entry.add at
 Nm circuit.paste at board_at
 Nm clipboard.copy reference
 Nm clipboard.paste at
+Nm component.place at
 Nm constraints.set max_error min_clearance min_connection min_copper_edge_clearance min_groove_width min_hole_clearance min_hole_to_hole min_microvia_diameter min_microvia_drill min_silk_clearance min_text_height min_text_thickness min_through_hole_diameter min_track_width min_via_annular_width min_via_diameter
 Nm design_block.place at
 Nm design_block.place_as_sheet at size

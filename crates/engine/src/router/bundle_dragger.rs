@@ -11,7 +11,6 @@ use super::pns_line::Line;
 use super::pns_link_holder::LinkHolder;
 use super::pns_node::{NodeId, World};
 use super::pns_router::commit_routing;
-use super::pns_routing_settings::PnsMode;
 use super::ribbon::Heading;
 use super::room::{drop_branch, shoved_aside, Room};
 
@@ -210,7 +209,7 @@ impl BundleDragger {
         let wanted = dot(p - self.start, beside) / (beside.0 * beside.0 + beside.1 * beside.1);
         let mut found = self.try_at(ctx, wanted, false);
         self.blocked = found.is_none();
-        self.unfinished = (self.blocked && ctx.settings.mode() == PnsMode::Shove).then_some(wanted);
+        self.unfinished = (self.blocked && ctx.settings.mode().can_shove()).then_some(wanted);
         if self.blocked {
             let (mut near, mut far) = (self.laid.as_ref().map_or(0, |laid| laid.steps), wanted);
             for _ in 0..HALVINGS {

@@ -74,6 +74,14 @@ impl Engine {
         self.disk.changed(&self.held_files())
     }
 
+    pub fn allow_shared_file_replacement(&self, files: &[PathBuf]) -> impl FnOnce() + use<> {
+        self.disk.allow_replacement(files)
+    }
+
+    pub fn save_conflicts(&self) -> Vec<PathBuf> {
+        self.disk.conflicts(&self.files_to_write(Editor::Board))
+    }
+
     pub fn holds_any(&self, files: &[PathBuf]) -> bool {
         let held = self.held_files();
         files.iter().any(|file| held.iter().any(|held| crate::same_file_on_disk(held, file)))
@@ -182,11 +190,7 @@ impl Engine {
     }
 
     pub(crate) fn check_disk(&self, files: &[PathBuf]) -> Result<(), SaveError> {
-        let changed = self.disk.changed(files);
-        match changed.first().cloned() {
-            Some(path) => Err(SaveError { path, error: io::Error::other(ChangedOnDisk(changed)) }),
-            None => Ok(()),
-        }
+        self.disk.check(files)
     }
 
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
@@ -506,6 +510,16 @@ pub struct LaterWrites {
     stamps: DiskStamps,
 }
 
+impl DiskStamps {
+    fn check(&self, files: &[PathBuf]) -> Result<(), SaveError> {
+        let changed = self.conflicts(files);
+        match changed.first().cloned() {
+            Some(path) => Err(SaveError { path, error: io::Error::other(ChangedOnDisk(changed)) }),
+            None => Ok(()),
+        }
+    }
+}
+
 impl LaterWrites {
     pub fn documents(&self) -> Vec<DocId> {
         self.writes.iter().map(|(doc, _, _)| *doc).collect()
@@ -557,11 +571,16 @@ impl LaterWrites {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
+            if matches!(write, LaterWrite::Board(_)) && let Some((plan, _)) = &self.plan {
+                self.stamps.check(std::slice::from_ref(plan))?;
+            }
             if matches!(write, LaterWrite::Board(_)) && let Some((file, locks)) = &self.distances {
+                self.stamps.check(&[path.clone(), file.clone()])?;
                 note(file, locks);
                 note(path, &text);
                 super::distances::save(path, &text, file, locks, &self.stamps)?;
             } else {
+                self.stamps.check(std::slice::from_ref(path))?;
                 note(path, &text);
                 crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
                 self.stamps.note([path.as_path()]);
@@ -572,6 +591,7 @@ impl LaterWrites {
             }
         }
         for (_, path, text) in &self.texts {
+            self.stamps.check(std::slice::from_ref(path))?;
             note(path, text);
             crate::atomic_file::write(path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
             self.stamps.note([path.as_path()]);

@@ -27,9 +27,9 @@ const fn switch(name: &'static str, on: bool, label: &'static str, section: &'st
 }
 
 static CONTROLS: [Control; 12] = [
-    Control::new(ArgDef::new("mode", ArgKind::Text, "").values(&["mark_obstacles", "shove", "walkaround"]).default("\"walkaround\""), "Mode", "")
-        .choices(&["Highlight collisions", "Shove", "Walk around"])
-        .help("Shove pushes the tracks that are in the way. Walk around routes past them. Highlight collisions routes through them and marks the conflicts."),
+    Control::new(ArgDef::new("mode", ArgKind::Text, "").values(&["mark_obstacles", "shove", "hug", "walkaround"]).default("\"walkaround\""), "Mode", "")
+        .choices(&["Highlight collisions", "Shove", "Hug and push", "Walk around"])
+        .help("Shove pushes the tracks that are in the way. Walk around routes past them. Highlight collisions routes through them and marks the conflicts. Hug and push slides a track along what is in the way and pushes only when it does not fit."),
     switch("shove_vias", true, "Shove vias", "Shove"),
     switch("jump_over_obstacles", false, "Jump over obstacles", "Shove"),
     switch("allow_drc_violations", false, "Allow DRC violations", "Highlight collisions"),

@@ -320,6 +320,9 @@ fn a_stacked_pin_cannot_be_split_between_nets() {
         assert!(reply["problems"][0]["why"].as_str().unwrap().contains(why), "{why}: {reply}");
         assert!(!engine.can_undo(), "a refused spec changes nothing");
     }
+    value(go(&mut engine, WROOM_SPEC, Mode::Apply));
+    let moved = error(go(&mut engine, r#"return kelvin.wiring({"U1.1": "GND", "U1.15": "+3V3"}, {fix: true})"#, Mode::Apply));
+    assert!(moved.contains("one drawn pin"), "a fix moves a whole drawn pin for one of its numbers: {moved}");
 }
 
 fn custom_project(name: &str) -> (PathBuf, Engine) {
@@ -483,6 +486,32 @@ const r = kelvin.board.pour({net: "GND", layers: ["F.Cu", "B.Cu"], clearance_mm:
 const text = kelvin.query("item", {id: first}).text;
 return {kept: r.kept, added: r.added, reused: r.zones.some(zone => zone.id === first), clearance: text.match(/\(clearance ([\d.]+)\)/)?.[1], zones: [...kelvin.find({kind: "zone", fields: ["id"], limit: 10})].length};"##;
 
+const ZONES_OF_TWO_NETS: &str = r##"const rows = () => [...kelvin.find({kind: "zone", fields: ["id", "net", "layers", "priority", "x1", "y1", "x2", "y2"], limit: 10})];
+const other = [...kelvin.find({kind: "pad", fields: ["net"], limit: 100})].map((pad) => pad.net).find((net) => net && net !== "GND" && !net.startsWith("unconnected-("));
+const [front, back] = ["F.Cu", "B.Cu"].map((layer) => rows().find((zone) => zone.layers === layer));
+const small = (layer) => ({kind: "zone", layer, net: other, x1: front.x1 + 2, y1: front.y1 + 2, x2: front.x1 + 6, y2: front.y1 + 6});
+kelvin.apply("item.delete", {ids: [back.id]});
+kelvin.add(small("B.Cu"));
+kelvin.board.pour({net: "GND", layers: ["B.Cu"]});
+kelvin.patch([front.id], {priority: 5});
+kelvin.add(small("F.Cu"));
+const above = (layer) => rows().find((zone) => zone.layers === layer && zone.net === other).priority > rows().find((zone) => zone.layers === layer && zone.net === "GND").priority;
+const reply = {poured_under: above("B.Cu"), added_over: above("F.Cu")};
+const clear = (layer) => kelvin.apply("item.delete", {ids: rows().filter((zone) => zone.layers === layer).map((zone) => zone.id)});
+const [midx, midy] = [(front.x1 + front.x2) / 2, (front.y1 + front.y2) / 2];
+clear("B.Cu");
+kelvin.add({kind: "zone", layer: "B.Cu", net: other, points: [[midx, front.y1], [front.x2, midy], [midx, front.y2], [front.x1, midy]]});
+kelvin.board.pour({net: "GND", layers: ["B.Cu"]});
+reply.poured_under_diamond = above("B.Cu");
+clear("B.Cu");
+kelvin.add(small("B.Cu"));
+const highest = rows().find((zone) => zone.layers === "F.Cu" && zone.net === other).id;
+kelvin.patch([highest], {priority: 4294967295});
+kelvin.board.pour({net: "GND", layers: ["B.Cu"]});
+reply.poured_beside_highest = above("B.Cu");
+reply.highest = rows().find((zone) => zone.id === highest).priority;
+return reply;"##;
+
 #[test]
 fn a_second_pour_keeps_the_zone_it_finds_and_adds_only_the_missing_layer() {
     let (_dir, mut engine) = project("build-pour-upsert");
@@ -490,6 +519,8 @@ fn a_second_pour_keeps_the_zone_it_finds_and_adds_only_the_missing_layer() {
     let reply = value(go(&mut engine, SECOND_POUR, Mode::Apply));
     assert_eq!((&reply["kept"], &reply["added"], &reply["reused"], &reply["zones"]), (&json!(["F.Cu"]), &json!(["B.Cu"]), &json!(true), &json!(2)), "{reply}");
     assert_eq!(reply["clearance"], json!("0.3"), "{reply}");
+    let order = value(go(&mut engine, ZONES_OF_TWO_NETS, Mode::Apply));
+    assert_eq!(order, json!({"poured_under": true, "added_over": true, "poured_under_diamond": true, "poured_beside_highest": true, "highest": 4294967295u32}), "a zone of another net inside a pour keeps its copper");
 }
 
 #[test]

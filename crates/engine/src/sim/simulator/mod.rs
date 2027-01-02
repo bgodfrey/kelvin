@@ -2,11 +2,13 @@
 
 pub mod circuit_model;
 pub mod command_dialog;
+pub mod diagnose;
 pub mod frame;
 pub mod measure;
 pub mod multi_run;
 pub mod ngspice;
 pub mod plot_tab;
+pub mod press;
 pub mod queries;
 pub mod raw;
 pub mod text_run;

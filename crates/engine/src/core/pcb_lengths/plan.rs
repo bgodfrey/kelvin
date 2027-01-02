@@ -11,6 +11,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::report::Violation;
 use crate::pcb::layer::{LayerType, PcbLayerId};
 use crate::pcb::track::BoardTrack;
+use crate::router::pcb_tuning_pattern::PatternChange;
 
 use super::super::CommandError;
 use super::super::job::Job;
@@ -439,13 +440,13 @@ fn long_known(board: &Board, inputs: &RouterInputs, job: &Job) -> Known {
     found.into_iter().filter(|violation| !violation.excluded).map(|violation| (mark(&violation, &net_of), violation.items)).collect()
 }
 
-fn harmed(whole: &Whole, known: &Known, after: &Board, changes: &[(usize, Changed)]) -> Result<BTreeSet<usize>, CommandError> {
+fn new_harms(whole: &Whole, known: &Known, after: &Board, changes: &[(usize, Changed)]) -> Result<Vec<Harm>, CommandError> {
     let net_of: BTreeMap<Kiid, i32> = after.tracks.iter().map(|item| (item.uuid(), item.net())).collect();
     let mut old: BTreeMap<&Mark, usize> = BTreeMap::new();
     for (mark, _) in known.iter().filter(|(_, items)| changes.iter().any(|(_, changed)| items.iter().any(|id| changed.removed.contains(id)))) {
         *old.entry(mark).or_default() += 1;
     }
-    let harms = whole.harms_but(after, |harms| {
+    whole.harms_but(after, |harms| {
         let mut old = old.clone();
         harms.retain(|harm| match harm {
             Harm::Rule(violation) => match old.get_mut(&mark(violation, &net_of)).filter(|left| **left > 0) {
@@ -457,7 +458,11 @@ fn harmed(whole: &Whole, known: &Known, after: &Board, changes: &[(usize, Change
             },
             Harm::Split { .. } => true,
         });
-    })?;
+    })
+}
+
+fn harmed(whole: &Whole, known: &Known, after: &Board, changes: &[(usize, Changed)]) -> Result<BTreeSet<usize>, CommandError> {
+    let harms = new_harms(whole, known, after, changes)?;
     if harms.is_empty() {
         return Ok(BTreeSet::new());
     }
@@ -575,4 +580,20 @@ fn plan_for(board: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, goal: &G
     }
     let own: BTreeSet<Kiid> = board.tracks.iter().map(BoardTrack::uuid).collect();
     Ok(Matched { signals, added: whole.added, removed: whole.removed.intersection(&own).copied().collect() })
+}
+
+pub(in crate::core) fn first_harm(board: &Board, inputs: &RouterInputs, after: &Board, changes: &[PatternChange], job: &Job) -> Result<Option<String>, CommandError> {
+    let mut changed = Changed::default();
+    for change in changes {
+        match change {
+            PatternChange::Add { item, .. } => changed.added.push(item.clone()),
+            PatternChange::Remove(id) => drop(changed.removed.insert(*id)),
+        }
+    }
+    let (whole, known) = (Whole::of(board, inputs, job)?, long_known(board, inputs, job));
+    let harms = new_harms(&whole, &known, after, &[(0, changed)])?;
+    Ok(harms.first().map(|harm| match harm {
+        Harm::Rule(violation) => format!("the new copper would fail the design rules check: {}", violation.message),
+        Harm::Split { net, .. } => format!("the new copper would cut {}", board.net_name(*net)),
+    }))
 }

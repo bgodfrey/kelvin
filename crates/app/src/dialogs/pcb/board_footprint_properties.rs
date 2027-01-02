@@ -54,6 +54,7 @@ pub static BOARD_FOOTPRINT_PROPERTIES: Dialog = Dialog {
     buttons: &BUTTONS,
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

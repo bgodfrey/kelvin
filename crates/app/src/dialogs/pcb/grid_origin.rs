@@ -21,6 +21,7 @@ pub static GRID_ORIGIN: Dialog = Dialog {
     apply: "Set grid origin",
     buttons: &[Button { label: "Reset", press: reset }],
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

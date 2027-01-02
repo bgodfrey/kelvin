@@ -464,6 +464,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let exclusions = effective_exclusions(&expr);
     let options = RunOptions { units, report_all_track_errors: job.report_all_track_errors, test_footprints: check_parity };
     let mut violations = run_tests(&engine, &expr, &drc.state, options, None);
+    crate::pcb::flex::check::note_flex(&expr, drc.project.as_ref(), &mut violations);
     resolve_exclusions(&mut violations, &exclusions);
     note_unread(expr.board, &mut violations);
 

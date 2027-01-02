@@ -67,6 +67,10 @@
 <li>Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library <code>kelvin-parts</code> and starts placing it. It asks before it replaces a different part.</li>
 <li>Type an LCSC number such as <code>C6186</code> in the command palette to add that part and place it. Stock and price show with the date they were read.</li>
 </ul>
+<h3 id="component-libraries">Component libraries</h3>
+<p>Open <strong>Component Library</strong> from the command palette. Choose <strong>Add library</strong> and select a folder containing <code>library.json</code>. The <a href="/manual/command-line/">command line</a> can create a library and approve its parts.</p>
+<p>Search by value, drawing name, manufacturer or part number. <strong>Symbols</strong> and <strong>Footprints</strong> group the parts that share each drawing. Select a part under <strong>Used by</strong> to see its fields and supplier numbers. Select the manufacturer number you want before choosing <strong>Place in schematic</strong>. Only approved parts can be placed. If the library changes while you are placing a part, reload it and check your choice again.</p>
+<p><strong>Review project</strong> lists linked parts and references that have no link. Select a changed part to compare its current values with the library. <strong>Update</strong> applies the displayed changes to that symbol. Undo restores its previous values. Updating a schematic footprint field does not move or replace a footprint on the board.</p>
 <h3 id="online-parts">Online parts</h3>
 <p>Open the parts panel with <code>\</code> to search LCSC Mall. <strong>All</strong> searches LCSC Mall and PartReel together and alternates their results. <strong>LCEDA</strong> and <strong>PartReel</strong> search one library each.</p>
 <p>PartReel is a community registry of KiCad parts. Its rows show &quot;PartReel&quot; in the Number column, have no price or stock, and say &quot;Unverified&quot; when PartReel hasn&#39;t checked them. Check such a part against its datasheet.</p>

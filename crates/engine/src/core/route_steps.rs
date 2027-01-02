@@ -263,9 +263,13 @@ impl RouteSession {
     }
 
     pub(super) fn keep(&mut self, tool: RouterTool, board: &Board) {
-        self.tool = Some(tool);
-        self.tracks = Some(crate::pcb::shared::Shared::addr(&board.tracks));
+        self.go_on(tool, board);
         self.generation += 1;
+    }
+
+    pub(super) fn go_on(&mut self, tool: RouterTool, board: &Board) {
+        self.tool = Some(tool);
+        self.stamp(board);
     }
 
     pub(super) fn stamp(&mut self, board: &Board) {
@@ -354,7 +358,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             AT, MOUSE, SNAP,
             ArgDef::new("net", ArgKind::Text, "A net name such as GND: only an item of this net starts the route. Omit to accept an item of any net at `at`; the route takes its net."),
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
-            ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround goes around them, shove may move other tracks and vias, mark_obstacles keeps the path and marks collisions. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").default("\"walkaround\"").values(&["walkaround", "shove", "hug", "mark_obstacles"]),
             ArgDef::new("via", ArgKind::Bool, "Start with a through via, as the via key pressed before the click does.").default("false"),
             ArgDef::new("diff_pair", ArgKind::Bool, "Route the differential pair of the item at `at`, as Route Differential Pair does: the head is two tracks.").default("false"),
             ArgDef::new("width", ArgKind::Integer, "A custom track width in nanometres, positive. Giving any size switches to custom sizes. Omit all three to keep the current size choice; an omitted one keeps its stored custom value."),
@@ -372,7 +376,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         title: "Router mode",
         description: "Sets the router mode, as the mode actions of the routing tool do. A route in progress takes it at once; \
                       the next route starts in it.",
-        args: &[ArgDef::new("mode", ArgKind::Text, "The router mode.").required().values(&["walkaround", "shove", "mark_obstacles"])],
+        args: &[ArgDef::new("mode", ArgKind::Text, "The router mode.").required().values(&["walkaround", "shove", "hug", "mark_obstacles"])],
         kicad_actions: &[
             "pcbnew.InteractiveRouter.WalkaroundMode",
             "pcbnew.InteractiveRouter.ShoveMode",
@@ -393,7 +397,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("items", ArgKind::Ids, "The ids of the pads, vias and unfinished tracks to start from. For two pads of one net, the one nearest `at` counts."),
             ArgDef::new("nets", ArgKind::Texts, "Net names. Each net starts from its pad nearest `at`."),
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
-            ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround leads the ribbon around them, shove may move other tracks and vias.").default("\"walkaround\"").values(&["walkaround", "shove"]),
+            ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround leads the ribbon around them, shove may move other tracks and vias. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").default("\"walkaround\"").values(&["walkaround", "shove", "hug"]),
         ],
         kicad_actions: &[],
         run: start_ribbon,
@@ -409,7 +413,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("free_angle", ArgKind::Bool, "Drag a joint with no limit on the angle of the tracks it joins.").default("false"),
             ArgDef::new("warp_cursor", ArgKind::Bool, "Start the drag of a single footprint at its anchor, as the setting Move Warps Cursor does.").default("false"),
             ArgDef::new("pair", ArgKind::Bool, "Drag as one bundle: a track or via of a differential pair takes the other net beside it along, and parallel tracks of one layer keep their spacing.").default("false"),
-            ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("mode", ArgKind::Text, "The router mode. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").default("\"walkaround\"").values(&["walkaround", "shove", "hug", "mark_obstacles"]),
         ],
         kicad_actions: &["pcbnew.InteractiveRouter.InlineDrag", "pcbnew.InteractiveRouter.Drag45Degree", "pcbnew.InteractiveRouter.DragFreeAngle"],
         run: drag,
@@ -441,7 +445,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &[],
         run: |tool, board, args| {
             tool.push_parts(args.bool("push_parts"));
-            tool.move_to(pointer(args)?);
+            tool.move_head(pointer(args)?, true);
             Ok(blocked_words(tool, board))
         },
     },
@@ -628,7 +632,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         title: "Router settings",
         description: "Sets the interactive router mode and switches. An option that is not given keeps its value. A route in progress takes them at once; they stay for the next routes. Example: {\"mode\":\"shove\",\"shove_vias\":true}.",
         args: &[
-            ArgDef::new("mode", ArgKind::Text, "The router mode. Omit to keep the present mode.").values(&["walkaround", "shove", "mark_obstacles"]),
+            ArgDef::new("mode", ArgKind::Text, "The router mode. Omit to keep the present mode. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").values(&["walkaround", "shove", "hug", "mark_obstacles"]),
             ArgDef::new("shove_vias", ArgKind::Bool, "Shove vias (shove mode). Omit to keep the present value."),
             ArgDef::new("jump_over_obstacles", ArgKind::Bool, "Jump over movable obstacles (shove mode). Omit to keep the present value."),
             ArgDef::new("remove_loops", ArgKind::Bool, "Remove redundant tracks. Omit to keep the present value."),
@@ -734,6 +738,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
 pub(super) fn settings_json(tool: &mut RouterTool) -> serde_json::Value {
     let settings = tool.settings();
     let mode = match settings.mode() {
+        PnsMode::HugThenShove => "hug",
         PnsMode::MarkObstacles => "mark_obstacles",
         PnsMode::Shove => "shove",
         PnsMode::Walkaround => "walkaround",

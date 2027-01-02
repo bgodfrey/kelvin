@@ -507,7 +507,11 @@
     };
     const sheetOf = (name, part) => {
       const found = typeof name === "string" ? sheetNamed(name) : undefined;
-      if (!found) problem({ part, field: "sheet", why: `sheet ${shown(name)} is not a sheet of this design`, fix: `use one of ${["/", ...sheets.map(({ sheet }) => sheet)].slice(0, 12).join(", ")}` });
+      if (!found) {
+        const bare = String(name).replace(/^\/+|\/+$/g, "");
+        const add = bare && !bare.includes("/") ? `add it first with kelvin.add({kind: "sheet", name: ${JSON.stringify(bare)}, file: ${JSON.stringify(`${bare.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")}.kicad_sch`)}, x: 25.4, y: 25.4, w: 25.4, h: 20.32}), or ` : "";
+        problem({ part, field: "sheet", why: `sheet ${shown(name)} is not a sheet of this design`, fix: `${add}use one of ${["/", ...sheets.map(({ sheet }) => sheet)].slice(0, 12).join(", ")}` });
+      }
       return found ?? top;
     };
     const design = new Map();
@@ -2008,6 +2012,7 @@
         return long(rows) + 2 * long(rows.filter((row) => row.layer !== "F.Cu")) + 3 * rows.filter((row) => row.x1 === undefined).length + FRONT_VIA_MM * jumps;
       };
       const standing = new Set(copperRows().map((row) => row.id));
+      const spared = layouts().planesLeftOut(finishing.pour);
       const lay = (planeFirst, { shove, ...extra } = {}, most = Infinity, early = []) => {
         const held = finishing.pour && standing;
         const vias = planeFirst ? layouts().plane_vias(finishing.pour.net, finishing.pour.layers) : 0;
@@ -2015,19 +2020,20 @@
         routed = 0;
         poured = false;
         if (signals.length && spec.dry_run !== true) {
-          const options = { nets: signals, retry: true, shove, check: "fast", ...extra };
+          const options = { nets: signals, retry: true, shove, check: "fast", ...(spared.layers ? { layers: spared.layers } : {}), ...extra };
           const ahead = early.length ? layouts().autoroute({ ...options, nets: early, layers: ["F.Cu"], vias: false }, {}) : { routed: 0, vias: 0 };
           const result = layouts().autoroute(options, {});
           if (ahead.routed) Object.assign(result, { routed: result.routed + ahead.routed, connections: result.connections + ahead.routed });
           routed = result.routed;
           done.route = { routed, of: result.connections, vias: result.vias + vias, shove };
+          if (routed < result.connections && spared.note) done.route.planes_left_out = spared.note;
           if (result.connections - result.routed > most) {
             done.route.beaten = true;
             return;
           }
           if (result.high_voltage) done.route.high_voltage = result.high_voltage;
           if (result.stopped) done.route.stopped = result.stopped;
-          if (result.open_by?.next) done.route.next = result.open_by.next;
+          if (result.open_by?.next && !done.route.planes_left_out) done.route.next = result.open_by.next;
         }
         const unfinished = blank && done.route && done.route.routed < done.route.of;
         zones = k.find({ kind: "zone", fields: ["net", "layers", "keepout", "teardrop"], limit: 1000000 }).filter((zone) => !zone.teardrop && !zone.keepout);

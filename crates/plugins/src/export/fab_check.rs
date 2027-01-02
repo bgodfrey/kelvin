@@ -208,10 +208,7 @@ fn copper_stack(board: &Board) -> Vec<PcbLayerId> {
 }
 
 fn is_npth(read: &ReadFile) -> bool {
-    if read.name.to_ascii_uppercase().contains("NPTH") {
-        return true;
-    }
-    read.image.as_ref().and_then(kelvin_engine::gerber::GerberImage::drill_plating) == Some(false)
+    read.image.as_ref().and_then(|image| image.drill_plating_for(&read.name)) == Some(false)
 }
 
 pub fn check_fab_package(engine: &Engine, folder: &str, bare_board: bool) -> Result<Value, Failure> {
@@ -451,7 +448,10 @@ mod tests {
 
     #[test]
     fn a_package_that_matches_its_board_checks_clean_with_the_counts_of_the_files() {
-        let (mut engine, _dir) = packaged("fab-check-clean");
+        let file = crate::testing::scratch("fab-check-clean").join("NPTH-demo.kicad_pcb");
+        std::fs::write(&file, DRILLED).unwrap();
+        let mut engine = Engine::open(&file).unwrap();
+        value(go(&mut engine, "return kelvin.fab({folder: 'fab', drc: false, refill: false})", Mode::Apply));
         let reply = value(go(&mut engine, "return kelvin.fab.check({folder: 'fab', all_files: true})", Mode::Apply));
         assert_eq!(reply["ok"], json!(true), "{reply:#}");
         assert_eq!(reply["problems"], json!([]), "{reply:#}");
@@ -480,6 +480,12 @@ mod tests {
             let file = engine.design().dir.join(path.as_str().expect("a path"));
             assert!(file.is_file(), "{}", file.display());
         }
+        let drill = engine.design().dir.join("fab/NPTH-demo-PTH.drl");
+        let text = std::fs::read_to_string(&drill).unwrap();
+        let plain = text.lines().filter(|line| !line.starts_with(';')).collect::<Vec<_>>().join("\n");
+        std::fs::write(drill, plain).unwrap();
+        let drills = value(go(&mut engine, "return kelvin.fab.read('fab').drills", Mode::Apply));
+        assert_eq!(drills, json!([{"count":1,"drill":0.3,"plated":true},{"count":2,"drill":0.8,"plated":true}]));
     }
 
     fn shifted(text: &str, by: i64) -> String {

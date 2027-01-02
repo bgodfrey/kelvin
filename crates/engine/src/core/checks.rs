@@ -426,6 +426,7 @@ impl DrcInput {
         }
         let exclusions = effective_exclusions(&expr);
         let mut violations = run_tests(&checker, &expr, &drc.state, options, progress);
+        crate::pcb::flex::check::note_flex(&expr, drc.project.as_ref(), &mut violations);
         resolve_exclusions(&mut violations, &exclusions);
         note_unread(expr.board, &mut violations);
         let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
@@ -583,6 +584,7 @@ impl ScopedDrc {
                 let _tests = phase("run: tests");
                 run_tests(&checker, &expr, &drc.state, options, None)
             };
+            crate::pcb::flex::check::note_flex(&expr, drc.project.as_ref(), &mut violations);
             resolve_exclusions(&mut violations, &exclusions);
             let reporting = phase("run: report context");
             let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&self.path).full_name(), DateTime::now().iso8601());
@@ -841,7 +843,7 @@ pub fn run_erc<T>(
     use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T,
 ) -> Result<T, CommandError> {
     with_loaded(loaded, |netlist| {
-        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let settings = ErcSettings::for_netlist(netlist);
         let markers = erc::run_dialog(netlist, &settings, progress, show_all_errors);
         Ok(use_run(netlist, &settings, &markers))
     })

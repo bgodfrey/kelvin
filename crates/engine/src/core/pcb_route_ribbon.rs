@@ -35,7 +35,7 @@ pub(super) const ROUTE_RIBBON: CommandDef = CommandDef {
         ArgDef::new("path", ArgKind::Anchors, "Points that the middle of the ribbon passes, in order: each [x, y] in nanometres or REF:PIN. Omit to let the router choose the way from `pads`."),
         ArgDef::new("vias", ArgKind::Anchors, "The points of `path` at which the ribbon changes layer; each must also be listed in `path`. Omit for no layer change."),
         ArgDef::new("layer", ArgKind::Text, "The copper layer to start on, such as F.Cu. A ribbon whose pads are not on it starts on the first layer that they share.").default("\"F.Cu\""),
-        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround leads the ribbon around them, shove may move other tracks and vias.").default("\"walkaround\"").values(&["walkaround", "shove"]),
+        ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround leads the ribbon around them, shove may move other tracks and vias. hug slides along obstacles first and pushes tracks and vias only when that does not fit.").default("\"walkaround\"").values(&["walkaround", "shove", "hug"]),
     ],
     kicad_actions: &[],
     run: route_ribbon,

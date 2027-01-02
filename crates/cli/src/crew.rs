@@ -9,10 +9,11 @@ use kelvin_ax::bots::{Bot, Library, Model};
 use kelvin_ax::crew::{self, Listed, Phase, Runner, Seat, Setup};
 use kelvin_ax::talk::Talk;
 
-const USAGE: &str = "usage: kelvin crew list
+pub(crate) const USAGE: &str = "usage: kelvin crew list
        kelvin crew show CREW
        kelvin crew run BOT \"JOB\" [--project PROJECT] [--full] [--talk new|some|expert]
        kelvin crew agree CREW
+       kelvin crew deliver CREW --to FOLDER [--name NAME]   save a fresh copy and use it for future proposals
        kelvin crew full CREW on|off
        kelvin crew say CREW \"WORDS\" [--to NAME]
        kelvin crew stop CREW [NAME]
@@ -156,6 +157,16 @@ fn done(words: &[&str]) -> Result<(), String> {
         }
         ["show", id] => found(&work, id).map(|listed| show(&listed)),
         ["run", bot, job, rest @ ..] => start(&folder, work, bot, job, wish(rest)?),
+        ["deliver", id, "--to", folder] | ["deliver", id, "--to", folder, "--name", _] => {
+            let listed = found(&work, id)?;
+            let lead = listed.crew.lead().ok_or("This crew has no lead.")?;
+            let to = std::path::absolute(folder).map_err(|error| error.to_string())?;
+            let dir = crew::crews(&work).join(&listed.id);
+            let intent = words.get(5).map_or(crew::SaveIntent::NEW_COPY, |name| crew::SaveIntent::named_copy(name));
+            let (path, _) = crew::save_with_intent(&dir, lead.result, &to, intent)?;
+            say_line!("Saved {}. Future proposals use this copy.", path.display());
+            Ok(())
+        }
         ["agree", id] => {
             crew::agree(&work, id)?;
             carry_on(&folder, work, id)
@@ -164,8 +175,8 @@ fn done(words: &[&str]) -> Result<(), String> {
             crew::full(&work, id, *on == "on")?;
             carry_on(&folder, work, id)
         }
-        ["say", id, text] => say(&folder, work, id, "lead", text),
-        ["say", id, text, "--to", name] => say(&folder, work, id, name, text),
+        ["say", id, text] => say(&folder, work, id, None, text),
+        ["say", id, text, "--to", name] => say(&folder, work, id, Some(name), text),
         ["stop", id] => crew::leave(&work, id),
         ["stop", id, name] => crew::stop(&work, id, name),
         ["resume", id] => {
@@ -176,11 +187,14 @@ fn done(words: &[&str]) -> Result<(), String> {
     }
 }
 
-fn say(folder: &Path, work: PathBuf, id: &str, to: &str, text: &str) -> Result<(), String> {
-    let asked = found(&work, id)?.crew.for_person().map(|question| question.number);
+fn say(folder: &Path, work: PathBuf, id: &str, to: Option<&str>, text: &str) -> Result<(), String> {
+    let listed = found(&work, id)?;
+    let asked = listed.crew.for_person().filter(|question| to.is_none_or(|name| {
+        matches!(&question.from, crew::Party::Bot(from) if from == name) || question.on_behalf.as_deref() == Some(name)
+    }));
     match asked {
-        Some(question) if to == "lead" => crew::answer(&work, id, question, text)?,
-        _ => crew::say(&work, id, to, text)?,
+        Some(question) => crew::answer(&work, id, question.number, text)?,
+        None => crew::say(&work, id, to.unwrap_or("lead"), text)?,
     }
     carry_on(folder, work, id)
 }

@@ -88,6 +88,7 @@ enum Ask {
     Editor,
     NewJobset,
     OpenJobset,
+    SharedFolder,
 }
 
 classified! {
@@ -109,6 +110,7 @@ pub struct Manager {
     Window pub copy_menu_open: bool,
     Window pub name: TextEdit,
     Window pub folder: TextEdit,
+    Window suggested_folder: String,
     Window pub new_folder: bool,
     Window pub cloning: Box<repository::Form>,
     Window pub form_error: Option<String>,
@@ -126,6 +128,7 @@ pub struct Manager {
     Window pub welcome: welcome::Welcome,
     Window editing: Vec<PathBuf>,
     Window ask: Option<Ask>,
+    Window pub(crate) shared_file: Option<PathBuf>,
     Tab pub(crate) locks: Vec<Lockfile>,
     Tab pub(crate) held_elsewhere: bool,
     Window backup_failures: (mpsc::Sender<String>, mpsc::Receiver<String>),
@@ -152,6 +155,7 @@ impl Default for Manager {
             copy_menu_open: false,
             name: TextEdit::new(""),
             folder: TextEdit::new(""),
+            suggested_folder: String::new(),
             new_folder: true,
             cloning: Box::default(),
             form_error: None,
@@ -169,6 +173,7 @@ impl Default for Manager {
             welcome: welcome::Welcome::default(),
             editing: Vec::new(),
             ask: None,
+            shared_file: None,
             locks: Vec::new(),
             held_elsewhere: false,
             backup_failures: mpsc::channel(),
@@ -317,6 +322,17 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
     if s.tour_closed() {
         return;
     }
+    if kelvin_engine::flatpak::shared_alone(path) {
+        let name = name_of(path);
+        s.manager.shared_file = Some(path.to_path_buf());
+        s.manager.ask = Some(Ask::SharedFolder);
+        s.say(Kind::Info, "Choose the project folder", format!("Flatpak shared only {name}. Kelvin needs its folder to open and save the whole project."));
+        return;
+    }
+    if kelvin_engine::flatpak::running() && !path.exists() {
+        s.say(Kind::Refusal { near: None }, format!("Kelvin cannot reach {}", name_of(path)), "Flatpak shares only the files and folders you choose. Use Open Project to choose this one.");
+        return;
+    }
     if crate::shell::assembly::matches(path) { return crate::shell::assembly::open(s, path.to_owned()); }
     if crate::shell::os_open::is_altium(path) {
         return crate::shell::old_files::offer_altium(s, path);
@@ -397,15 +413,27 @@ fn browse_directory(project: Option<&Path>) -> Option<PathBuf> {
     project.and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path)
 }
 
+fn last_project() -> Option<PathBuf> {
+    ManagerSettings::load().file_history().iter().map(PathBuf::from).find(|file| file.parent().is_some_and(Path::is_dir))
+}
+
 fn open_directory(ask: Ask, project: Option<&Path>, stock: Option<PathBuf>) -> Option<PathBuf> {
+    let browsed = || browse_directory(project.map(Path::to_path_buf).or_else(last_project).as_deref());
     match ask {
-        Ask::OpenDemo => welcome::demo_folder_in(stock).or_else(|| browse_directory(project)),
-        _ => browse_directory(project),
+        Ask::OpenDemo => welcome::demo_folder_in(stock).or_else(browsed),
+        _ => browsed(),
     }
 }
 
-fn default_folder(s: &State) -> PathBuf {
-    s.manager.project().and_then(Path::parent).map(Path::to_path_buf).or_else(default_user_projects_path).unwrap_or_default()
+fn suggest_folder(s: &mut State) {
+    if !s.manager.folder.text.is_empty() && s.manager.folder.text != s.manager.suggested_folder {
+        return;
+    }
+    let open = s.manager.project().and_then(Path::parent).map(Path::to_path_buf);
+    let recent = || last_project().and_then(|file| file.parent().map(Path::to_path_buf)).or_else(default_user_projects_path);
+    let folder = open.or_else(|| recent().filter(|_| !kelvin_engine::flatpak::running())).unwrap_or_default();
+    s.manager.suggested_folder = folder.display().to_string();
+    s.manager.folder = TextEdit::new(s.manager.suggested_folder.clone());
 }
 
 pub fn run(s: &mut State, action: Action) {
@@ -480,6 +508,23 @@ pub fn ask_folder(s: &mut State) {
 
 pub fn ask_template_folder(s: &mut State) {
     s.manager.ask = Some(Ask::TemplateFolder);
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+}
+
+pub(crate) fn shared_folder(tx: &mut Tx, path: &Path, then: impl FnOnce(&mut State, PathBuf) + 'static) {
+    let name = name_of(path);
+    let options = FileDialogOptions { title: format!("Choose the folder that holds {name}"), directory: path.parent().map(Path::to_path_buf), ..Default::default() };
+    tx.open_folder(options, move |s: &mut State, result, _| match result {
+        Ok(Some(folder)) => then(s, folder.join(&name)),
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("kelvin: {error}");
+            s.say(Kind::Refusal { near: None }, "Could not open the folder picker", format!("Try choosing the folder containing {name} again."));
+        }
+    });
 }
 
 fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_engine::core::CommandError>, done: impl FnOnce(&serde_json::Value) -> String) {
@@ -567,6 +612,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 if let Ok(Some(path)) = result {
                     jobset::open(s, &path);
                 }
+            });
+        }
+        Ask::SharedFolder => {
+            let Some(path) = s.manager.shared_file.take() else { return true };
+            shared_folder(tx, &path, move |s, target| {
+                if target.is_file() {
+                    open(s, &target, false);
+                    return;
+                }
+                let folder = target.parent().map(name_of).unwrap_or_default();
+                s.say(Kind::Refusal { near: None }, format!("{} is not in {folder}", name_of(&target)), "Choose the folder that holds it.");
             });
         }
         Ask::Folder => {

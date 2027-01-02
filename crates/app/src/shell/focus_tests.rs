@@ -100,6 +100,39 @@ fn a_tool_key_reaches_the_canvas_while_a_modeless_dialog_is_open() {
     frames(&mut rt, 10);
     assert_eq!(rt.state.engine.as_ref().unwrap().undo_depth(), 0, "with focus in the dialog the key does not rotate");
     assert!(rt.state.palette.form.is_some(), "the dialog is still open");
+
+    let (mut rt, _) = board();
+    let id = rt.state.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    rt.update(|s, _| {
+        s.set_selection(HashSet::from([id]));
+        crate::dialogs::open(s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    });
+    frames(&mut rt, 3);
+    let start = rt.state.palette.form.as_ref().unwrap().saved();
+    rt.update(|s, _| {
+        s.palette.form.as_mut().unwrap().fill("x", "-");
+        s.run(super::Action::Nudge(1, 0, false));
+    });
+    assert!(await_depth(&mut rt, 1));
+    frames(&mut rt, 3);
+    let form = rt.state.palette.form.as_ref().unwrap();
+    let field = form.fields.iter().find(|f| f.def.name == "x").unwrap();
+    let super::palette::form::Input::Text(edit) = &field.input else { panic!() };
+    assert_eq!(edit.text, "-", "a board edit must keep an unfinished coordinate");
+    let actual = rt.state.engine.as_ref().unwrap().design().pcb().footprints[0].pos.x;
+    assert_ne!(start["x"].as_i64(), Some(i64::from(actual)));
+    let shown = super::model::field_length(i64::from(actual), form.units);
+    assert_eq!(field.now.as_deref(), Some(format!("Now {shown} mm on the board").as_str()));
+    rt.update(|s, _| s.run(super::Action::Palette));
+    assert!(rt.state.palette.form.as_ref().is_some_and(|form| form.ids == [id.to_string()]), "the command palette must preserve the draft");
+    rt.update(|s, _| s.run(super::Action::Delete));
+    assert!(await_depth(&mut rt, 2));
+    frames(&mut rt, 3);
+    assert!(rt.state.palette.form.as_ref().unwrap().gone);
+    rt.update(|s, _| s.run(super::Action::Undo));
+    assert!(await_depth(&mut rt, 1));
+    frames(&mut rt, 3);
+    assert!(!rt.state.palette.form.as_ref().unwrap().gone);
 }
 
 const DIALOG_SCENES: &[&str] = &[

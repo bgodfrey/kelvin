@@ -7,13 +7,17 @@ const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const MAX_PICTURE_SIDE: u32 = 8192;
 
 pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-    png_of(&render_rgba(scene, camera, size), size, png::Compression::default())
+    try_render_png(scene, camera, size).expect("render the PNG")
+}
+
+pub fn try_render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Result<Vec<u8>, String> {
+    Ok(png_of(&try_render_rgba(scene, camera, size)?, size, png::Compression::default()))
 }
 
 pub type Edit<'a> = &'a mut dyn FnMut(usize, &mut Scene);
 
 pub fn render_png_moves(scene: &mut Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool, edit: Edit) -> Vec<u8> {
-    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size, png::Compression::default())
+    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest).expect("render the replay"), size, png::Compression::default())
 }
 
 enum Frames<'a> {
@@ -36,17 +40,17 @@ fn png_of(rgba: &[u8], size: (u32, u32), compression: png::Compression) -> Vec<u
 }
 
 pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-    render_rgba_frames(scene, camera, size, 1)
+    try_render_rgba(scene, camera, size).expect("render the picture")
 }
 
-fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<u8> {
-    render_rgba_cameras(Frames::Shared(scene), &vec![*camera; frames], size, false, None, false)
+pub fn try_render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Result<Vec<u8>, String> {
+    render_rgba_cameras(Frames::Shared(scene), &[*camera], size, false, None, false)
 }
 
 const REST_FRAMES: usize = 64;
 
-fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
-    let (device, queue) = headless_device();
+fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Result<Vec<u8>, String> {
+    let (device, queue) = request_headless_device()?;
     let mut renderer = Renderer::new(&device);
     if split_ms.is_none() {
         renderer.set_full_draw_ms(0.0);
@@ -72,11 +76,11 @@ impl Headless {
         Ok(Headless { device, queue, renderers: Vec::new() })
     }
 
-    pub fn png(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-        png_of(&self.rgba(scene, camera, size, false), size, png::Compression::Fast)
+    pub fn png(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32)) -> Result<Vec<u8>, String> {
+        Ok(png_of(&self.rgba(scene, camera, size, false)?, size, png::Compression::Fast))
     }
 
-    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32), redraw_all: bool) -> Vec<u8> {
+    pub(crate) fn rgba(&mut self, scene: &mut Scene, camera: &Camera, size: (u32, u32), redraw_all: bool) -> Result<Vec<u8>, String> {
         let mut renderer = match self.renderers.iter().position(|(id, _)| *id == scene.id) {
             Some(k) => self.renderers.remove(k).1,
             None => {
@@ -86,17 +90,17 @@ impl Headless {
             }
         };
         renderer.sync(&self.device, &self.queue, scene);
-        let rgba = draw_frames(&self.device, &self.queue, &mut renderer, Frames::Shared(scene), &[*camera], size, redraw_all, None, true);
+        let rgba = draw_frames(&self.device, &self.queue, &mut renderer, Frames::Shared(scene), &[*camera], size, redraw_all, None, true)?;
         self.renderers.push((scene.id, renderer));
         if self.renderers.len() > KEPT_RENDERERS {
             self.renderers.remove(0);
         }
-        rgba
+        Ok(rgba)
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
+fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Renderer, mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Result<Vec<u8>, String> {
     let size = (size.0.max(1), size.1.max(1));
     let mut cameras = cameras.to_vec();
     let target = device.create_texture(&wgpu::TextureDescriptor {
@@ -145,7 +149,7 @@ fn draw_frames(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &mut Render
     texture_rgba(device, queue, &target, size)
 }
 
-pub(crate) fn texture_rgba(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, (width, height): (u32, u32)) -> Vec<u8> {
+pub(crate) fn texture_rgba(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, (width, height): (u32, u32)) -> Result<Vec<u8>, String> {
     let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("kelvin readback"),
@@ -161,10 +165,16 @@ pub(crate) fn texture_rgba(device: &wgpu::Device, queue: &wgpu::Queue, texture: 
     );
     queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the readback"));
-    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU copies the picture");
-    let mapped = slice.get_mapped_range().expect("read the mapped readback");
-    (0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect()
+    let (send, result) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |status| {
+        let _ = send.send(status);
+    });
+    device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(60)) })
+        .map_err(|error| format!("GPU did not finish copying the picture ({error})"))?;
+    result.try_recv().map_err(|_| "GPU did not return a picture".to_owned())?
+        .map_err(|error| format!("Could not read the picture from the GPU ({error})"))?;
+    let mapped = slice.get_mapped_range().map_err(|error| format!("Could not access the GPU picture ({error})"))?;
+    Ok((0..height as usize).flat_map(|y| &mapped[y * row as usize..y * row as usize + width as usize * 4]).copied().collect())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -276,7 +286,7 @@ fn request_adapter(instance: &wgpu::Instance, power_preference: wgpu::PowerPrefe
 fn adapters(instance: &wgpu::Instance, backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
     if let Some(name) = std::env::var("WGPU_ADAPTER_NAME").ok().map(|n| n.to_lowercase()) {
         let adapter = pollster::block_on(instance.enumerate_adapters(backends)).into_iter().find(|a| a.get_info().name.to_lowercase().contains(&name));
-        return vec![adapter.unwrap_or_else(|| panic!("no GPU adapter matches WGPU_ADAPTER_NAME={name}"))];
+        return adapter.into_iter().collect();
     }
     let preferred = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
     let mut found: Vec<wgpu::Adapter> = Vec::new();
@@ -325,7 +335,11 @@ fn new_instance(backends: wgpu::Backends, flags: wgpu::InstanceFlags) -> wgpu::I
 }
 
 fn request_device_flagged(flags: wgpu::InstanceFlags, studio: bool) -> Result<(wgpu::Device, wgpu::Queue), String> {
-    let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
+    let default = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
+    let backends = wgpu::Backends::from_env().unwrap_or(default) & wgpu::Instance::enabled_backend_features();
+    if backends.is_empty() {
+        return Err("The requested WGPU_BACKEND is unavailable on this platform".to_owned());
+    }
     with_instance(backends, flags, |instance| {
         let candidates = adapters(instance, backends);
         (!candidates.is_empty()).then(|| first_device(&candidates, studio))
@@ -360,7 +374,15 @@ fn first_device(candidates: &[wgpu::Adapter], studio: bool) -> Result<(wgpu::Dev
             request.required_limits.max_buffer_size = available.max_buffer_size.min(STUDIO_BUFFER);
         }
         match pollster::block_on(adapter.request_device(&request)) {
-            Ok(pair) => return Ok(pair),
+            Ok(pair) => {
+                let info = adapter.get_info();
+                pair.0.set_device_lost_callback(move |reason, message| {
+                    if reason != wgpu::DeviceLostReason::Destroyed {
+                        eprintln!("Kelvin lost the graphics device {} ({:?}, {}): {reason:?} {message}", info.name, info.backend, info.driver_info);
+                    }
+                });
+                return Ok(pair);
+            }
             Err(error) => {
                 let name = adapter.get_info().name;
                 failure = format!("{name}: {error:?}");

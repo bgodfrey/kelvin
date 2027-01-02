@@ -21,6 +21,7 @@ pub static UNUSED_PADS: Dialog = Dialog {
     args,
     shown,
     apply: "Remove pads",
+    beside: true,
     ..Dialog::PLAIN
 };
 

@@ -1,5 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
+use kelvin_engine::flatpak;
 use kelvin_engine::update::{self, Failure};
 use kelvin_engine::update_check;
 
@@ -19,9 +20,19 @@ fn said(code: i32, stdout: String, stderr: String) -> Outcome {
     Outcome { code, stdout, stderr, ..Outcome::default() }
 }
 
+fn flatpak_refusal() -> Outcome {
+    said(3, String::new(), "Kelvin cannot update this copy by itself: Flatpak updates it. Run `flatpak update dev.kelvin.Kelvin` or use your software center.\n".to_owned())
+}
+
 pub fn run(args: &[String]) -> Outcome {
     if let Some(rest) = args.strip_prefix(&["--swap".to_owned()]) {
+        if flatpak::running() {
+            return flatpak_refusal();
+        }
         return said(update::run_helper(rest), String::new(), String::new());
+    }
+    if flatpak::running() {
+        return flatpak_refusal();
     }
     update::recover();
     let (mut check, mut install, mut relaunch, mut launch) = (false, false, false, Vec::new());

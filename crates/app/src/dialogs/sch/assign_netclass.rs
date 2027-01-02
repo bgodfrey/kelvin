@@ -41,6 +41,7 @@ pub static ASSIGN_NETCLASS: Dialog = Dialog {
     selection: true,
     load,
     closed: restore,
+    beside: true,
     ..Dialog::PLAIN
 };
 

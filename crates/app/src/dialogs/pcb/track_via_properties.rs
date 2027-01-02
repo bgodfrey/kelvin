@@ -118,6 +118,7 @@ pub static TRACK_VIA_PROPERTIES: Dialog = Dialog {
     apply: "Save track and via changes",
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

@@ -239,8 +239,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 for (name, value) in self.n.sheet_fields(sheet) {
                     comp.add(XNode::new("property", "")).attr("name", &name).attr("value", &d.field_shown_text(&value, sheet));
                 }
-                let flags: [(&str, bool); 4] = [
+                let flags = [
                     ("exclude_from_bom", self.n.resolve_excluded_from_bom(s, sheet) || d.excluded_from_bom(sheet)),
+                    ("exclude_from_sim", self.kicad11() && (self.n.resolve_excluded_from_sim(s.0, symbol, sheet) || d.excluded_from_sim(sheet))),
                     ("exclude_from_board", self.n.resolve_excluded_from_board(s, sheet) || d.excluded_from_board(sheet)),
                     ("exclude_from_pos_files", symbol.excluded_from_pos_files),
                     ("dnp", self.n.resolve_dnp(s, sheet) || d.dnp(sheet)),
@@ -635,6 +636,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         let graph = self.graph();
         let d = self.n.design;
         let mut xnets = XNode::new("nets", "");
+        let mut pads = self.kicad11().then(|| super::pin_map::FootprintPads::new(&self.n.loaded.project_dir));
         struct Record {
             name: String,
             class: String,
@@ -699,9 +701,19 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 if reference.starts_with('#') {
                     continue;
                 }
-                let g = graph.item(node.0);
-                let pin = g.pin.as_ref().expect("a pin item has pin data");
-                let numbers = self.n.pad_numbers((g.screen, g.index, d.symbol(g.screen, g.index)), node.1, &pin.number, self.board);
+                let item = graph.item(node.0);
+                let pin = item.pin.as_ref().expect("a pin item has pin data");
+                let symbol = d.symbol(item.screen, item.index);
+                let numbers = match &mut pads {
+                    Some(pads) if !crate::backplane::compatible() => {
+                        let field = self.field_in_variant(symbol, FieldId::Footprint, node.1);
+                        let footprint = d.symbol_text(item.screen, symbol, field, node.1, 0);
+                        let mapped = self.n.pin_maps.get(item.screen, &symbol.sch_symbol_library_name(), &footprint)
+                            .and_then(|map| map.get(&pin.number));
+                        pads.resolve(footprint, &pin.number, mapped)
+                    }
+                    _ => self.n.pad_numbers((item.screen, item.index, symbol), node.1, &pin.number, self.board),
+                };
                 if numbers.is_empty() {
                     continue;
                 }

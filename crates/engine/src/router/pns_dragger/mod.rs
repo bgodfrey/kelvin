@@ -9,10 +9,13 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2D, V2L};
 use crate::geom::V2;
 
+mod hug;
+mod vias;
+
 use super::clean::{is_clean, stays_clear, too_close};
 use super::pns_algo_base::AlgoCtx;
-use super::pns_item::{Item, ItemId, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, VIA_T};
-use super::pns_itemset::{ItemSet, SetEntry};
+use super::pns_item::{ItemId, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, VIA_T};
+use super::pns_itemset::ItemSet;
 use super::pns_line::{Line, MAX_TANGENT_ANGLE_DEVIATION, MAX_TRACK_LENGTH_TO_KEEP, PCB_IU_PER_MM};
 use super::pns_link_holder::LinkHolder;
 use super::pns_mouse_trail_tracer::MouseTrailTracer;
@@ -351,7 +354,7 @@ impl Dragger {
 
         self.pre_drag_node = ctx.world.branch(self.world);
 
-        if self.current_mode == PnsMode::Shove && !self.free_angle_mode {
+        if self.current_mode.can_shove() && !self.free_angle_mode {
             let mut shove = Shove::new(self.pre_drag_node);
             shove.set_default_shove_policy(SHP_SHOVE);
             self.shove = Some(shove);
@@ -480,163 +483,9 @@ impl Dragger {
         true
     }
 
-    fn drag_vias_mark_obstacles(&mut self, ctx: &mut AlgoCtx<'_, '_>, handles: &[ViaHandle], node: NodeId, p: V2) -> bool {
-        let last = self.last_node.expect("via drag needs a drag node");
-        self.dragged_items.clear();
 
-        let fanouts: Vec<ItemSet> =
-            handles.iter().map(|handle| Dragger::find_via_fanout_by_handle(ctx.world, node, handle)).collect();
 
-        for (i, fanout) in fanouts.into_iter().enumerate() {
-            let target = self.via_target(i, p);
 
-            for entry in fanout.items {
-                match entry {
-                    SetEntry::Owned(item) => {
-                        let Item::Line(l) = *item else { continue };
-                        let l = Dragger::start_at_via(l, &handles[i], handles.len());
-                        let other = Dragger::find_via_at_line_end(handles, i, &l);
-
-                        if other.is_some_and(|other| other < i) {
-                            continue;
-                        }
-
-                        let mut orig_line = l.clone();
-                        let mut dragged_line = l;
-
-                        if other.is_some() {
-                            dragged_line.line.move_by(target - handles[i].pos);
-                        } else {
-                            dragged_line.drag_corner(
-                                target,
-                                orig_line.line.find(handles[i].pos, 0),
-                                self.free_angle_mode,
-                                Direction45::default(),
-                            );
-                        }
-
-                        dragged_line.clear_links();
-
-                        self.dragged_items.add_line(&dragged_line);
-
-                        ctx.world.remove_line(last, &mut orig_line);
-                        ctx.world.add_line(last, &mut dragged_line, false);
-                    }
-                    SetEntry::Stored(id) => {
-                        let Some(via) = ctx.world.item(id).as_via() else { continue };
-                        let mut nvia = via.clone_item();
-
-                        nvia.set_pos(target);
-
-                        ctx.world.remove(last, id);
-                        let nid = ctx.world.add_via(last, nvia);
-                        self.dragged_items.add(nid);
-                    }
-                }
-            }
-        }
-
-        true
-    }
-
-    fn drag_vias_walkaround(&mut self, ctx: &mut AlgoCtx<'_, '_>, handles: &[ViaHandle], node: NodeId, p: V2) -> bool {
-        struct FanoutLine {
-            orig: Line,
-            via: usize,
-            other_via: Option<usize>,
-        }
-
-        let last = self.last_node.expect("via drag needs a drag node");
-        self.dragged_items.clear();
-
-        let mut vias: Vec<Option<(ItemId, Via)>> = handles.iter().map(|_| None).collect();
-        let mut lines: Vec<FanoutLine> = Vec::new();
-
-        for (i, handle) in handles.iter().enumerate() {
-            let fanout = Dragger::find_via_fanout_by_handle(ctx.world, node, handle);
-
-            for entry in fanout.items {
-                match entry {
-                    SetEntry::Owned(item) => {
-                        let Item::Line(l) = *item else { continue };
-                        let l = Dragger::start_at_via(l, handle, handles.len());
-                        let other_via = Dragger::find_via_at_line_end(handles, i, &l);
-
-                        if other_via.is_none_or(|other| other > i) {
-                            lines.push(FanoutLine { orig: l, via: i, other_via });
-                        }
-                    }
-                    SetEntry::Stored(id) => {
-                        if let Some(via) = ctx.world.item(id).as_via() {
-                            vias[i] = Some((id, via.clone_item()));
-                        }
-                    }
-                }
-            }
-        }
-
-        for (id, _) in vias.iter().flatten() {
-            ctx.world.remove(last, *id);
-        }
-
-        for line in &mut lines {
-            ctx.world.remove_line(last, &mut line.orig);
-        }
-
-        let mut via_pos: Vec<V2> = handles.iter().map(|handle| handle.pos).collect();
-
-        for (i, entry) in vias.into_iter().enumerate() {
-            let Some((_, mut dragged_via)) = entry else { continue };
-
-            dragged_via.set_pos(self.via_target(i, p));
-
-            if !self.propagate_via_forces(ctx, last, &mut dragged_via) {
-                return false;
-            }
-
-            via_pos[i] = dragged_via.pos;
-            let nid = ctx.world.add_via(last, dragged_via);
-            self.dragged_items.add(nid);
-        }
-
-        for line in lines {
-            let mut dragged_line = line.orig.clone();
-            let delta = via_pos[line.via] - handles[line.via].pos;
-
-            match line.other_via {
-                Some(other) if via_pos[other] - handles[other].pos == delta => dragged_line.line.move_by(delta),
-                _ => {
-                    dragged_line.drag_corner(
-                        via_pos[line.via],
-                        line.orig.line.find(handles[line.via].pos, 0),
-                        self.free_angle_mode,
-                        Direction45::default(),
-                    );
-
-                    if let Some(other) = line.other_via {
-                        let end = dragged_line.point_count() - 1;
-                        dragged_line.drag_corner(via_pos[other], end, self.free_angle_mode, Direction45::default());
-                    }
-                }
-            }
-
-            dragged_line.clear_links();
-
-            if ctx.world.check_colliding(last, ItemRef::from(&dragged_line), ANY_T).is_some() {
-                let Some(mut walk_line) = Dragger::try_walkaround(ctx, last, &dragged_line) else {
-                    return false;
-                };
-
-                let target = self.via_target(line.via, p);
-                self.optimize_and_update_dragged_line(ctx, &mut walk_line, &line.orig, target);
-            } else {
-                self.dragged_items.add_line(&dragged_line);
-                ctx.world.add_line(last, &mut dragged_line, false);
-            }
-        }
-
-        true
-    }
 
     fn optimize_and_update_dragged_line(&mut self, ctx: &mut AlgoCtx<'_, '_>, dragged: &mut Line, orig: &Line, p: V2) {
         let last = self.last_node.expect("optimizing a drag needs a drag node");
@@ -935,6 +784,10 @@ impl Dragger {
             return false;
         }
 
+        if self.current_mode == PnsMode::HugThenShove {
+            return false;
+        }
+
         self.drag(ctx, self.last_valid_point);
         let node = self.current_node();
 
@@ -960,6 +813,7 @@ impl Dragger {
         } else {
             match self.current_mode {
                 PnsMode::MarkObstacles => self.drag_mark_obstacles(ctx, p),
+                PnsMode::HugThenShove => self.drag_hug(ctx, p),
                 PnsMode::Shove => self.drag_shove(ctx, p),
                 PnsMode::Walkaround => self.drag_walkaround(ctx, p),
             }
@@ -984,6 +838,10 @@ impl Dragger {
             self.dragged_items.clear();
             self.last_drag_solution.clear_links();
             ctx.world.add_line(restored, &mut self.last_drag_solution, false);
+            if self.current_mode == PnsMode::HugThenShove && self.last_drag_solution.segment_count() > 0 {
+                self.dragged_items.add_line(&self.last_drag_solution);
+                self.drag_status = is_clean(ctx.world, self.world, restored);
+            }
         }
 
         ret

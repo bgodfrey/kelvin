@@ -622,9 +622,22 @@ fn view(setup: &Setup, mgr: &mut SimLibMgr, session: &Session, notes: Vec<String
         let resolved = if library_path.is_empty() { String::new() } else { mgr.resolve_library_path(&library_path, &mut Reporter::default()) };
         let library = mgr.libraries.get(&resolved);
         let names = library.map(|library| library.model_names.clone()).unwrap_or_default();
-        let descriptions: Vec<_> = library.into_iter().flat_map(|library| &library.models).map(|model| {
-            model.as_ref().map(|model| model.get_device_info().description)
-        }).collect();
+        let descriptions: Vec<_> = library
+            .map(|library| {
+                library
+                    .model_names
+                    .iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        if library.locked.contains(&name.to_lowercase()) {
+                            "Locked to PSpice".to_string()
+                        } else {
+                            library.models.get(index).and_then(|model| model.as_ref()).map(|model| model.get_device_info().description.to_string()).unwrap_or_default()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         (names, descriptions, resolved)
     };
     let primary = if model.has_primary_value() {
@@ -636,6 +649,15 @@ fn view(setup: &Setup, mgr: &mut SimLibMgr, session: &Session, notes: Vec<String
     let mut messages = notes;
     if !selected_name.is_empty() || library_path.is_empty() {
         messages.extend(reporter.messages.iter().map(|(_, text)| text.clone()));
+    } else {
+        messages.extend(
+            reporter
+                .messages
+                .iter()
+                .map(|(_, text)| text)
+                .filter(|text| text.contains(" is locked to LTspice.") || text.contains("not a SPICE model."))
+                .cloned(),
+        );
     }
     let subckt = model.subckt_spice_code();
     json!({

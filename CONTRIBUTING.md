@@ -16,7 +16,7 @@ Issues are public. Try reproducing the problem with the bundled PIC programmer d
 
 Fork Kelvin and branch from `main`. The [code map](docs/development.md#code-map) points to the crate that owns each part of the app. For a documentation fix, check the rendered Markdown and links. You can skip the Rust build.
 
-For Rust changes, install stable Rust and run these commands from the repository root.
+For Rust changes, install stable Rust 1.98 or later and run this command from the repository root.
 
 ```sh
 cargo +stable check --locked --workspace --all-targets

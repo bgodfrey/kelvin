@@ -124,7 +124,7 @@ pub fn save_choices(dir: &Path, updates: (bool, bool), installs: (bool, bool)) {
 }
 
 pub fn start(updates: &mut Updates, waker: Waker) {
-    if crate::dialogs::session_only() || kelvin_engine::offline::network_is_forbidden() {
+    if kelvin_engine::flatpak::running() || crate::dialogs::session_only() || kelvin_engine::offline::network_is_forbidden() {
         return;
     }
     let Some(dir) = kelvin_engine::project::user_settings_dir() else { return };

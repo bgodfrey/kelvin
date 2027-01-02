@@ -12,7 +12,7 @@ use kelvin_engine::parts::datasheet::{Hint, interpret};
 use kelvin_engine::parts::{Fetcher, FileWrite, ImportOptions, PartError, PartLibrary, PartNumber, parse_spec, plan_import, plan_part, prepare_import, write_all};
 use kelvin_render::library::{Preview, footprint_preview, symbol_preview};
 use kelvin_render::pcb::Palette;
-use kelvin_render::render_rgba;
+use kelvin_render::try_render_rgba;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -199,8 +199,8 @@ fn relative(report: &mut Value, project: &Path) {
     }
 }
 
-fn pane(preview: Preview, size: (u32, u32)) -> Image {
-    Image { size, rgba: render_rgba(&preview.scene, &preview.camera, size) }
+fn pane(preview: Preview, size: (u32, u32)) -> Option<Image> {
+    Some(Image { size, rgba: try_render_rgba(&preview.scene, &preview.camera, size).ok()? })
 }
 
 fn item(id: &str) -> Option<&str> {
@@ -248,8 +248,8 @@ fn paired(symbol: &kelvin_engine::sch::lib_symbol::LibSymbol, mut footprint: Foo
     footprint.drawings.retain(|drawing| !matches!(drawing, Drawing::Text(_)));
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let size = if footprint.pads.len() <= 8 { (380, 300) } else { (720, 560) };
-        let left = pane(symbol_preview(symbol, 1, 1, size, |_| {})?, size);
-        let right = pane(footprint_preview(&footprint, Palette::Kelvin, size)?, size);
+        let left = pane(symbol_preview(symbol, 1, 1, size, |_| {})?, size)?;
+        let right = pane(footprint_preview(&footprint, Palette::Kelvin, size)?, size)?;
         let title = format!("{symbol_name}: symbol and footprint {footprint_name}");
         picture::beside(&title, &left, &right).ok()
     }))

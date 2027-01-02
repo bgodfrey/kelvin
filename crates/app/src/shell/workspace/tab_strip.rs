@@ -41,8 +41,9 @@ fn pick(s: &mut State, index: usize) {
 fn tab(s: &State, info: &TabInfo, width: f32) -> El {
     let c = &s.theme.c;
     let index = info.index;
-    let dot = if info.agent.is_some() { Some(c.accent) } else { info.unsaved.then_some(c.ink_muted) };
+    let dot = if info.changed_on_disk { Some(c.warning) } else if info.agent.is_some() { Some(c.accent) } else { info.unsaved.then_some(c.ink_muted) };
     let label = match (&info.agent, info.unsaved) {
+        _ if info.changed_on_disk => format!("{}, changed on disk", info.title),
         (Some(_), _) => format!("{}, an agent waits for your review", info.title),
         (None, true) => format!("{}, edited", info.title),
         (None, false) => info.title.clone(),

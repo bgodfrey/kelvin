@@ -92,6 +92,17 @@ fn since(time: SystemTime) -> Duration {
     time.elapsed().unwrap_or_default()
 }
 
+fn followup(crew: &super::Crew, name: &str, upto: u64, question: u64) -> bool {
+    for message in crew.messages().iter().rev().take_while(|message| message.number > question) {
+        match (&message.from, &message.to) {
+            (Party::Bot(from), Party::Person) if from == name => return false,
+            (Party::Person, Party::Bot(to)) if to == name && message.number <= upto && crew.message(message.number).is_some() => return message.answers.is_none(),
+            _ => {}
+        }
+    }
+    false
+}
+
 impl Engine {
     pub(super) fn drive(&mut self) -> bool {
         let mut changed = false;
@@ -184,7 +195,7 @@ impl Engine {
         let Some(journal) = self.journals.get(&key.0) else { return };
         let Some(member) = journal.crew().member(&name) else { return };
         let spent = member.spent;
-        let failure = !ok || live.reply.is_empty() && (live.done.is_none() || !live.failure.is_empty());
+        let failure = !ok || live.reply.trim().is_empty() && (live.done.is_none() || !live.failure.is_empty());
         if failure {
             live.failure.extend(last);
             live.failure.push(std::mem::take(&mut live.reply));
@@ -249,6 +260,16 @@ impl Engine {
             if let Some(number) = question(crew)
                 && crew.unread(&name, member.seen).next().is_none()
             {
+                if followup(crew, &name, member.seen, number) {
+                    let text = if text.trim().is_empty() { "No reply came back. Your message is still in the chat. Try again or answer the pending question." } else { &text };
+                    events.push(Event::Said(Message {
+                        number: crew.messages().len() as u64 + 1,
+                        from: Party::Bot(name.clone()),
+                        to: Party::Person,
+                        text: text.chars().take(MAX_TEXT).collect(),
+                        ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), images: Vec::new(), on_behalf: None, passed: None,
+                    }));
+                }
                 events.push(Event::Parked { name: name.clone(), on: vec![format!("m{number}")] });
                 return Ok(events);
             }

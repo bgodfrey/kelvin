@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::board::Board;
 use crate::geom::V2;
 
-pub use noise::Noise;
+pub use noise::{Noise, SignalTrace};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drive {
@@ -146,6 +146,10 @@ impl Crosstalk {
     pub fn noise(&self, drive: &Drive) -> Result<Noise, String> {
         drive.check()?;
         Ok(noise::worst(&self.sections, drive))
+    }
+
+    pub fn signal_trace(&self, drive: &Drive, same_way: bool) -> Result<SignalTrace, String> {
+        noise::trace(&self.sections, drive, same_way)
     }
 
     pub fn subcircuit(&self, board: &Board, drive: &Drive) -> String {

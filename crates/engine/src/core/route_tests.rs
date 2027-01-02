@@ -227,6 +227,45 @@ pub(super) fn a_differential_pair_turns_in_45_degree_steps_and_keeps_its_two_tra
 }
 
 #[test]
+pub(super) fn a_differential_pair_goes_on_after_each_click_also_with_teardrops_and_a_via_pair() {
+    let teardrops = "(teardrops (best_length_ratio 0.5) (max_length 1) (best_width_ratio 1) (max_width 2) (curved_edges no) (filter_ratio 0.9) (enabled yes) (allow_two_segments yes) (prefer_zone_connections yes)) (uuid";
+    for (name, via) in [("plain", false), ("teardrops", false), ("via", true)] {
+        let pad = |index: u32, net: &str| {
+            let text = pair_pad(index, net);
+            if name == "teardrops" { text.replace("(uuid", teardrops) } else { text }
+        };
+        let pads = [(1, (10.0, 10.0), "CLK_P"), (2, (10.0, 10.8), "CLK_N"), (3, (40.0, 25.0), "CLK_P"), (4, (40.0, 25.8), "CLK_N")].map(|(index, at, net)| footprint(index, at, &pad(index, net)));
+        let mut engine = board(&format!("route-pair-clicks-{name}"), &pads.join(" "));
+        engine.design.drc_rules = Some(r#"(version 1)
+(rule "wide" (condition "A.Type == 'Track' && A.Width > 0.5mm") (constraint clearance (min 3mm)))"#.into());
+        let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
+        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+        for (corner, next) in [(mm(20.0, 10.4), mm(25.0, 12.0)), (mm(25.0, 18.0), mm(30.0, 20.0))] {
+            step(&mut engine, "route.move", json!({ "at": corner.clone() }));
+            if via {
+                step(&mut engine, "route.place_via", json!({}));
+            }
+            let fixed = step(&mut engine, "route.fix", json!({ "at": corner }));
+            assert!(fixed.routing && fixed.applied.is_some(), "{name}: a click commits the pair and the route goes on");
+            let tool = engine.route.tool.as_ref().unwrap();
+            for track in engine.design().pcb().tracks.iter() {
+                assert!(tool.rules_include_track(track.uuid()), "{name}: the clearance rules missed a committed track");
+            }
+            let moved = step(&mut engine, "route.move", json!({ "at": next }));
+            assert!(moved.routing && engine.route_preview().unwrap().items.len() >= 2, "{name}: both heads follow the pointer after a click");
+        }
+        assert_eq!(tracks(&engine).1, if via { 4 } else { 0 }, "{name}");
+        assert_eq!(engine.design().pcb().zones.iter().any(|zone| zone.is_teardrop_area()), name == "teardrops", "{name}");
+        step(&mut engine, "route.move", json!({ "at": mm(40.0, 25.0) }));
+        assert!(!step(&mut engine, "route.fix", json!({ "at": mm(40.0, 25.0) })).routing, "{name}: the pads end the route");
+        let reaches = |engine: &Engine, x: i32, y: i32| pair_segments(engine, p).iter().any(|(a, b, _)| *a == V2::new(x, y) || *b == V2::new(x, y));
+        assert!(reaches(&engine, 10_000_000, 10_000_000) && reaches(&engine, 40_000_000, 25_000_000), "{name}");
+        engine.undo().unwrap();
+        assert!(reaches(&engine, 10_000_000, 10_000_000) && !reaches(&engine, 40_000_000, 25_000_000), "{name}: each click is one undo step");
+    }
+}
+
+#[test]
 pub(super) fn autoroute_selected_finishes_the_ratsnest_of_the_given_pads_in_one_undo_step() {
     let mut engine = board("route-auto", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     let pad = "dddddddd-0000-4000-8000-000000000201";

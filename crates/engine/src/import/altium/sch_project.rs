@@ -219,10 +219,12 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
     let sheet_targets = std::mem::take(&mut loader.sheet_targets);
     let mut parts = std::mem::take(&mut loader.symbol_parts);
     let symbol_to_uid = std::mem::take(&mut loader.symbol_to_uid);
+    let text_vars = std::mem::take(&mut loader.text_vars);
 
     let top_sheets: Vec<Sheet> = screens[0].screen.items.iter().filter_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet.clone()) } else { None }).collect();
     let top_screens: Vec<usize> = top_sheets.iter().map(|sheet| sheet_targets[&sheet.uuid]).collect();
     for (sheet, &screen) in top_sheets.iter().zip(&top_screens) {
+        screens[screen].screen.uuid = sheet.uuid;
         screens[screen].screen.root_page = pages.get(&sheet.uuid).cloned();
         convert_hierarchical_labels(&mut screens[screen].screen);
     }
@@ -274,5 +276,5 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
         let variants = parse_altium_project_variants(Path::new(project_file));
         apply_project_variants(&mut schematic, &variants, &symbol_to_uid);
     }
-    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width, top_level_sheets })
+    Ok(LoadedSchematic { schematic, min_wire_width, min_bus_width, top_level_sheets, text_vars })
 }

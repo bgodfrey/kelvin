@@ -1,0 +1,135 @@
+# Build it with tools/release/flatpak.sh, which puts the committed sources (kelvin/) and the crates of
+# Cargo.lock (cargo-sources.json) beside a copy of this file. The build itself has no network.
+id: dev.kelvin.Kelvin
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: kelvin-app
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --share=network
+  # No folder of the user is shared: designs come through the file portal. Without this line a file that an
+  # agent or a plugin writes to the home folder would be gone when Kelvin closes.
+  - --persist=.
+build-options:
+  strip: true
+  no-debuginfo: true
+cleanup:
+  - /include
+  - /stock
+  - /share/man
+  - /share/info
+  - '*.a'
+  - '*.la'
+  - /bin/git-cvsserver
+  - /bin/git-shell
+  - /bin/scalar
+modules:
+  - name: kicad
+    buildsystem: simple
+    build-commands:
+      - install -d /app/stock/share/kicad/scripting /app/stock/share/kicad/schemas /app/stock/share/kicad/plugins /app/stock/share/kicad/template /app/stock/ref/kicad/demos
+      - cp -r scripting/kicad_pyshell /app/stock/share/kicad/scripting/
+      - cp -r pcbnew/python/plugins /app/stock/share/kicad/scripting/
+      - cp resources/schemas/*.json api/schemas/*.json kicad/pcm/schemas/*.json /app/stock/share/kicad/schemas/
+      - cp eeschema/python_scripts/*.py eeschema/python_scripts/*.txt /app/stock/share/kicad/plugins/
+      - rm /app/stock/share/kicad/plugins/CMakeLists.txt
+      - cp resources/project_template/kicad.kicad_pro /app/stock/share/kicad/template/
+      - for language in $(grep '^[^#]' translation/pofiles/LINGUAS); do install -d /app/stock/share/kicad/internat/$language && msgfmt -o /app/stock/share/kicad/internat/$language/kicad.mo translation/pofiles/$language.po; done
+      - cp -r demos/pic_programmer demos/stickhub /app/stock/ref/kicad/demos/
+      - cp LICENSE.CC-BY-SA-4.0 /app/stock/ref/kicad/
+    sources:
+      - type: git
+        url: https://gitlab.com/kicad/code/kicad.git
+        tag: 10.0.8
+        commit: e432beac2668303194ba2040274f9e5efe773fc0
+
+  - name: kicad-symbols
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_INSTALL_PREFIX=/app/stock]
+    sources:
+      - type: git
+        url: https://gitlab.com/kicad/libraries/kicad-symbols.git
+        tag: 10.0.8
+        commit: 45efbd93be87e365a21d743daf9b8a07e6414df6
+
+  - name: kicad-footprints
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_INSTALL_PREFIX=/app/stock]
+    sources:
+      - type: git
+        url: https://gitlab.com/kicad/libraries/kicad-footprints.git
+        tag: 10.0.8
+        commit: a337146e090931ad1176e20ed0b7100990fac5fa
+
+  - name: kicad-templates
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_INSTALL_PREFIX=/app/stock]
+    sources:
+      - type: git
+        url: https://gitlab.com/kicad/libraries/kicad-templates.git
+        tag: 10.0.8
+        commit: 3ed4538b0f965d821df63a5fffc4441e723cfe7f
+
+  - name: ngspice
+    config-opts: [--prefix=/app/stock, --libdir=/app/stock/lib, --with-ngshared, --enable-cider, --enable-openmp, --disable-debug, --disable-dependency-tracking]
+    sources:
+      - type: archive
+        url: https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz
+        sha256: 894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f
+
+  # Version control and the history of each project run the git program, which the runtime lacks.
+  - name: git
+    buildsystem: simple
+    build-commands:
+      - make -j$FLATPAK_BUILDER_N_JOBS prefix=/app CFLAGS="$CFLAGS" USE_LIBPCRE=1 INSTALL_SYMLINKS=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 install
+    sources:
+      - type: archive
+        url: https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+        sha256: f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+
+  # Kelvin keeps the passwords of git remotes with secret-tool. The runtime has its library and not the program.
+  - name: secret-tool
+    buildsystem: simple
+    build-commands:
+      - touch tool/config.h
+      - cc $CFLAGS $LDFLAGS -Itool -DSECRET_COMPILATION -DGETTEXT_PACKAGE='"libsecret"' -DLOCALEDIR='"/app/share/locale"' tool/secret-tool.c -o secret-tool $(pkg-config --cflags --libs libsecret-1)
+      - install -D secret-tool /app/bin/secret-tool
+    sources:
+      - type: archive
+        url: https://download.gnome.org/sources/libsecret/0.21/libsecret-0.21.7.tar.xz
+        sha256: 6b452e4750590a2b5617adc40026f28d2f4903de15f1250e1d1c40bfd68ed55e
+
+  - name: kelvin
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/kelvin/cargo
+        CARGO_NET_OFFLINE: 'true'
+        CARGO_INCREMENTAL: '0'
+        CARGO_PROFILE_RELEASE_LTO: thin
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        KELVIN_REF: /app/stock/ref
+        OPENSSL_NO_VENDOR: '1'
+    build-commands:
+      - rust/install.sh --prefix=/run/build/kelvin/toolchain --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu --disable-ldconfig
+      - PATH=$PWD/toolchain/bin:$PATH cargo build --release --locked -j$FLATPAK_BUILDER_N_JOBS --bin kelvin-app --bin kelvin --bin xtask
+      - KELVIN_KICAD_CONFIG=/tmp/kelvin-kicad target/release/xtask package /app --flatpak --stock-from /app/stock/share/kicad --ngspice-from /app/stock/lib
+    sources:
+      - type: dir
+        path: kelvin
+      - type: archive
+        only-arches: [x86_64]
+        dest: rust
+        url: https://static.rust-lang.org/dist/rust-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 231fcae47ee950621374725b5fc3b5441d2fbda2955ac45dd7dc816d8876cfe7
+      - cargo-sources.json
+
+  - name: kelvin-icons
+    buildsystem: simple
+    build-commands:
+      - set -e; root=/app/share/icons/hicolor; for size in 64 128 256; do dir=$root/${size}x${size}/apps; mkdir -p "$dir"; rsvg-convert -w "$size" -h "$size" -o "$dir/dev.kelvin.Kelvin.png" "$root/scalable/apps/dev.kelvin.Kelvin.svg"; done
+      - rm /app/share/icons/hicolor/scalable/apps/dev.kelvin.Kelvin.svg

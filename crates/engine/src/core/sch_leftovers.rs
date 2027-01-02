@@ -13,7 +13,7 @@ use super::CommandError;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::sch_item::move_item;
-use super::sch_pin_connect::{is_power, is_wire, same_name};
+use super::sch_pin_connect::{is_power, is_wire, on, same_name};
 
 type Point = (i32, i32);
 
@@ -292,7 +292,7 @@ pub(super) fn drop_leftovers(commit: &mut Commit, doc: DocId, spots: &[V2]) -> R
     Ok(())
 }
 
-fn sweep(commit: &mut Commit, doc: DocId, net: &Net, mut gone: BTreeSet<Kiid>) -> Result<(), CommandError> {
+fn sweep(commit: &mut Commit, doc: DocId, net: &Net, mut gone: BTreeSet<Kiid>) -> Result<usize, CommandError> {
     let mut kept: BTreeMap<Kiid, Option<[V2; 2]>> = BTreeMap::new();
     let mut cut: BTreeSet<Kiid> = BTreeSet::new();
     for edge in &net.edges {
@@ -303,6 +303,7 @@ fn sweep(commit: &mut Commit, doc: DocId, net: &Net, mut gone: BTreeSet<Kiid>) -
             cut.insert(edge.wire);
         }
     }
+    let cut_count = cut.len();
     for id in cut {
         match kept[&id] {
             Some([start, end]) => commit.modify(doc, id, |item| {
@@ -316,5 +317,16 @@ fn sweep(commit: &mut Commit, doc: DocId, net: &Net, mut gone: BTreeSet<Kiid>) -
     for id in gone {
         commit.remove(doc, id)?;
     }
-    Ok(())
+    Ok(cut_count)
+}
+
+pub(super) fn drop_dead_branches(commit: &mut Commit, doc: DocId, spot: V2) -> Result<usize, CommandError> {
+    let wires: Vec<(V2, V2)> = commit.design().screen(doc).items.iter().filter_map(is_wire).filter(|&ends| on(spot, ends)).collect();
+    if wires.len() < 2 && wires.iter().all(|&(start, end)| start == spot || end == spot) {
+        return Ok(0);
+    }
+    let mut net = Net::new(commit.design(), doc, &[spot]);
+    let mut gone = BTreeSet::new();
+    net.prune_dead(spot, &mut gone);
+    sweep(commit, doc, &net, gone)
 }

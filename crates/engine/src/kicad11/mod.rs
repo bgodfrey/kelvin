@@ -38,6 +38,7 @@ pub struct Origin {
     bold: bool,
     unseen: Vec<Unseen>,
     scaled: Vec<String>,
+    simulation_exclusions: std::collections::BTreeSet<crate::kiid::Kiid>,
     pub(crate) net_chains: BTreeMap<String, String>,
     pub(crate) stitches: Vec<stitch::Area>,
 }
@@ -60,6 +61,7 @@ pub(crate) struct View {
     bold: bool,
     unseen: Vec<Unseen>,
     scaled: Vec<String>,
+    simulation_exclusions: std::collections::BTreeSet<crate::kiid::Kiid>,
     pub(crate) stitches: Vec<stitch::Area>,
 }
 
@@ -81,9 +83,21 @@ impl View {
             text = bold::bake(&text, kind);
         }
         let unseen = unseen::collect(&view::tree(&renamed)?, kind);
-        let scaled = view::scaled_footprints(&view::tree(source)?);
+        let original = view::tree(source)?;
+        let scaled = view::scaled_footprints(&original);
+        let mut simulation_exclusions = std::collections::BTreeSet::new();
+        if kind == Kind::Board && source.contains("exclude_from_sim") {
+            for fp in view::footprints(&original) {
+                if let Some(attr) = fp.child("attr")
+                    && attr.args().iter().any(|arg| arg.as_atom().is_some_and(|a| a.raw == "exclude_from_sim"))
+                    && let Some(id) = fp.child("uuid").and_then(|id| id.atom(0)).and_then(|a| crate::kiid::Kiid::parse(&a.text()))
+                {
+                    simulation_exclusions.insert(id);
+                }
+            }
+        }
         let stitches = if kind == Kind::Board && source.contains("via_stitch") { stitch::read(&view::tree(source)?) } else { Vec::new() };
-        Ok(Some(View { text, kind, renamed, bold, unseen, scaled, stitches }))
+        Ok(Some(View { text, kind, renamed, bold, unseen, scaled, simulation_exclusions, stitches }))
     }
 
     pub(crate) fn origin(self, source: &str, base: String) -> Origin {
@@ -92,13 +106,17 @@ impl View {
         } else {
             BTreeMap::new()
         };
-        Origin { kind: self.kind, original: lf(source), net_chains, renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled, stitches: self.stitches }
+        Origin { kind: self.kind, original: lf(source), net_chains, renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled, simulation_exclusions: self.simulation_exclusions, stitches: self.stitches }
     }
 }
 
 impl Origin {
     pub fn unseen(&self) -> &[Unseen] {
         &self.unseen
+    }
+
+    pub(crate) fn excluded_from_sim(&self, id: crate::kiid::Kiid) -> bool {
+        self.simulation_exclusions.contains(&id)
     }
 
     pub(crate) fn is_scaled(&self, footprint: &str) -> bool {

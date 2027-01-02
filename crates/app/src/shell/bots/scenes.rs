@@ -279,7 +279,9 @@ fn question(s: &mut State) {
 }
 
 fn question_plain(s: &mut State) {
-    asked(s, corner("", [("Move the inductor", "", false), ("Move the hole", "", false)], &["L3", "H2"]), true);
+    let mut message = corner("", [("Move the inductor", "", false), ("Move the hole", "", false)], &["L3", "H2"]);
+    message.choices.clear();
+    asked(s, message, true);
 }
 
 fn question_new(s: &mut State) {

@@ -66,6 +66,7 @@ pub static ITEM_FIELD_PROPERTIES: Dialog = Dialog {
     buttons: &ITEM_BUTTONS,
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 
@@ -81,6 +82,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     buttons: &BUTTONS,
     selection: true,
     load,
+    beside: true,
     ..Dialog::PLAIN
 };
 

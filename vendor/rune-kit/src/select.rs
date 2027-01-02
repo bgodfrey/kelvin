@@ -42,6 +42,7 @@ pub struct Select {
     state: State,
     appearance: SelectAppearance,
     highlighted: Option<String>,
+    paths: bool,
     placement: Placement,
     choose: Option<Choose>,
     toggle: Option<Box<dyn FnOnce(El) -> El>>,
@@ -63,6 +64,7 @@ impl Select {
             state: State::Rest,
             appearance: SelectAppearance::Inline,
             highlighted: None,
+            paths: false,
             placement: Placement::BottomEnd,
             choose: None,
             toggle: None,
@@ -116,6 +118,11 @@ impl Select {
         self.highlighted = o.map(str::to_owned);
         self
     }
+    /// The options are file paths: a long one keeps both ends, and its tooltip shows the whole path.
+    pub fn paths(mut self) -> Self {
+        self.paths = true;
+        self
+    }
     pub fn placement(mut self, p: Placement) -> Self {
         self.placement = p;
         self
@@ -162,7 +169,7 @@ impl Select {
         }
         let c = &k.c;
         let anchor_key = format!("{}-trigger", self.key);
-        let modal = mount_dismiss(self.dismiss, layer);
+        let modal = mount_dismiss(self.dismiss.take(), layer);
         // About six and three-quarter rows tall at most, so a longer list shows its next row's label
         // fading under the edge and reads as one that scrolls (hex#840); consecutive options
         // sit 2 points apart, headers flush.
@@ -199,9 +206,7 @@ impl Select {
                 .center_y()
                 .radius(4.0)
                 .mt(if after_item { 2.0 } else { 0.0 })
-                .child(
-                    text(o.clone()).key("label").font(k.ty.ui_compact).color(c.text_base).grow(1.0).shrink().truncate().a11y_hidden(),
-                )
+                .child(self.cut(text(o.clone()).key("label").font(k.ty.ui_compact).color(c.text_base).grow(1.0).shrink(), o).a11y_hidden())
                 .child(el().key("indicator").size(16.0, 16.0).center().a11y_hidden().child(
                     icon(k.glyph.check_small, 14.0).color(c.icon_base).opacity(if selected { 1.0 } else { 0.0 }),
                 ));
@@ -219,6 +224,8 @@ impl Select {
             list = list.child(item);
             after_item = true;
         }
+        // A field's listbox is at least as wide as the field; an inline trigger's fits its rows.
+        let field = if self.appearance == SelectAppearance::Field { self.width } else { 0.0 };
         let mut content = shadows(
             k,
             col()
@@ -226,8 +233,8 @@ impl Select {
                 // Modal, so a reader hears a dialog: it's named as the select is.
                 .label(self.name.clone().unwrap_or_else(|| self.placeholder.clone()))
                 .focus_return(&anchor_key)
-                .min_w(160.0)
-                .max_w(368.0)
+                .min_w(field.max(160.0))
+                .max_w(field.max(368.0))
                 .radius(6.0)
                 .fill(c.layer_01)
                 .child(col().key("listbox").role("listbox").label(self.name.clone().unwrap_or_else(|| self.placeholder.clone()))
@@ -239,6 +246,10 @@ impl Select {
         }
         layer.push(anchored(k, content, &anchor_key, self.placement, 2.0));
         trigger
+    }
+
+    fn cut(&self, label: El, full: &str) -> El {
+        if self.paths { label.truncate_middle().help_when_truncated(full) } else { label.truncate() }
     }
 
     /// The closed or open field: label, chevron, and the press that toggles the listbox.
@@ -299,7 +310,7 @@ impl Select {
                             .grow(1.0)
                             .shrink()
                             .pl(8.0)
-                            .child(text(label).font(k.ty.ui_compact).color(ink).truncate())
+                            .child(self.cut(text(label.clone()).font(k.ty.ui_compact).color(ink), &label))
                             .a11y_hidden(),
                     )
                     .child(

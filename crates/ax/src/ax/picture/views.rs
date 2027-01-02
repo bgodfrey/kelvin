@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use super::case;
 use super::save::{Delivered, SaveSpec, deliver};
-use super::{Picture, RenderArgs, View, Views, box_mm, gpu};
+use super::{Picture, RenderArgs, View, Views, box_mm, preview_png};
 use crate::cli::job_from_argv;
 use crate::cli::pcb_render::trace_picture_owned;
 
@@ -209,8 +209,7 @@ pub(super) fn render_library(engine: &Engine, views: &mut Views, args: &RenderAr
     let Some(mut preview) = preview else {
         return Err(AxError::new(Fault::Refused, Some(of), format!("the {view_name} draws nothing"), "pick another library part"));
     };
-    let gpu = gpu(&mut views.gpu)?;
-    let png = gpu.png(&mut preview.scene, &preview.camera, (size, size));
+    let png = preview_png(&mut views.gpu, &mut preview.scene, &preview.camera, (size, size))?;
     let rendered = [(size, png, (size, size))];
     let Delivered { pixels: shown, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), (size, size), [0.0; 4])?;
     Ok((Picture { view: if footprint { View::Footprint } else { View::Symbol }, sheet: None, box_mm: [0.0; 4], size: [shown.0, shown.1], revision: engine.revision(), drawn: vec![of.to_owned()], saved }, png))

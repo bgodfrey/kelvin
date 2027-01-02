@@ -145,6 +145,7 @@ impl State {
         if self.pcb.is_none() || self.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
             return;
         }
+        self.withdraw_typed_place();
         let (mode, colors) = self.board_net_colors();
         let Some(pcb) = self.pcb.as_mut() else { return };
         let board = pcb.board().clone();

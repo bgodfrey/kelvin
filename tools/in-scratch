@@ -1,0 +1,40 @@
+#!/bin/sh
+case "${1##*/}" in
+  *-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+  *) exec "$@" ;;
+esac
+root=${KELVIN_SCRATCH:-/var/tmp}
+case "$root" in
+  /*) ;;
+  *) root=$PWD/$root ;;
+esac
+mkdir -p -m 700 "$root" || exit 1
+work=$(mktemp -d "$root/kelvin-test.XXXXXXXXXX") || exit 1
+log=kelvin-network-refused.log
+cleanup() {
+  status=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [ -f "$work/$log" ] && [ ! -L "$work/$log" ]; then
+    cat "$work/$log" >>"${TMPDIR:-/tmp}/$log" || exit 1
+  fi
+  find "$work" -type d -exec chmod u+rwx {} + || exit 1
+  rm -rf "$work" || exit 1
+  exit "$status"
+}
+stop() {
+  trap '' INT TERM HUP
+  if [ -n "$pid" ]; then
+    kill -TERM "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+  fi
+  exit "$1"
+}
+trap cleanup EXIT
+trap 'stop 130' INT
+trap 'stop 143' TERM
+trap 'stop 129' HUP
+TMPDIR=$work "$@" <&0 &
+pid=$!
+wait "$pid"
+exit "$?"

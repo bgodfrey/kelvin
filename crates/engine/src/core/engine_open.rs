@@ -65,7 +65,7 @@ impl Engine {
     fn open_early<T: Send>(path: &Path, early: Option<impl FnOnce(Early<'_>) -> T + Send>, draft: &BTreeMap<PathBuf, Vec<u8>>, new_board: bool) -> Result<(Engine, Option<T>), OpenError> {
         crate::trace::mark("engine open: start");
         let mut load_errors = Vec::new();
-        let path = std::path::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
+        let path = crate::flatpak::absolute(path).map_err(|error| OpenError::Io { path: path.to_path_buf(), error })?;
         let path = sch::hierarchy::normalize(&path);
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         let seen_at_start = DiskStamps::default();

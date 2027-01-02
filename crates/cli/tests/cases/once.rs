@@ -66,6 +66,27 @@ fn contract_save_writes_through_the_checked_save_and_the_script_may_come_on_stdi
     assert!(std::fs::read_to_string(&board).unwrap().contains("(title \"viaonce\")"));
     assert!(!out.contains("result_id") && !out.contains("\"job\""), "{out}");
     assert!(err.is_empty(), "duplicate status alongside JSON: {err}");
+
+    let (dir, board) = project("stopped");
+    let stopped = "kelvin.apply('board.set_page_settings', {title: 'viaonce'}); return {stopped: 'time_limit', not_tried: 1};";
+    let (code, out, err) = kelvin(&dir, &["b", stopped, "--save"], None, None);
+    assert_eq!(code, 3, "{out}{err}");
+    assert!(err.contains("--keep-stopped"), "{err}");
+    assert!(!std::fs::read_to_string(&board).unwrap().contains("viaonce"));
+    let before = std::fs::read(&board).unwrap();
+    for cancelled in [
+        stopped.replace("time_limit", "discarded"),
+        stopped.replace("time_limit", "stopped"),
+        stopped.replace("return {", "return [{stopped: 'discarded', not_tried_count: 1}, {").replace("};", "}];"),
+    ] {
+        let (code, out, err) = kelvin(&dir, &["b", &cancelled, "--save", "--keep-stopped"], None, None);
+        assert_eq!(code, 3, "{out}{err}");
+        assert!(!err.contains("--keep-stopped"), "{err}");
+        assert_eq!(std::fs::read(&board).unwrap(), before);
+    }
+    let (code, out, err) = kelvin(&dir, &["b", stopped, "--save", "--keep-stopped"], None, None);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(std::fs::read_to_string(&board).unwrap().contains("(title \"viaonce\")"), "{out}{err}");
 }
 
 #[test]

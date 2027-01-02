@@ -17,6 +17,51 @@ pub(super) fn view(s: &State, frame: &Frame, _left: f32, scale: f32) -> El {
         .child(preview::view(s, frame).unwrap_or_else(|| stage::view(s, frame, scale))).children(cursors::view(s, frame)).children(window::marks(s, frame))
 }
 
+pub(super) fn divider(s: &State, list: f32, x: f32, width: f32) -> El {
+    use crate::shell::workspace::{split, split_memory};
+    use crate::theme::size;
+    use rune::{Drag, Key, KeyEvent, Phase, Tx};
+
+    let c = &s.theme.c;
+    let room = width - list;
+    let resize = move |s: &mut State, tx: &mut Tx, wanted: f32, save: bool| {
+        let pixels = super::chat_width(wanted, room);
+        s.bots.chat_width = Some(pixels);
+        if s.bots.side == Some(Side::Design) { split::settle(s); }
+        if save {
+            if s.engine.as_ref().and_then(|engine| engine.project.as_ref()).is_some() {
+                split_memory::remember_chat(s, pixels);
+            } else {
+                s.bots.store.layout.chat_width = Some(pixels);
+            }
+        }
+        tx.instant();
+    };
+    el().key("bots-divider").pin(Some(x - split::DIVIDER / 2.0), Some(BAR_H), None, Some(0.0))
+        .w(split::DIVIDER).center().role("separator").label("Chat width")
+        .help("Drag or use the arrow keys to resize. Double-click or press Enter to split evenly.")
+        .focusable(true).focus_ring(2.0, 0.0, c.accent).cursor(Cursor::ResizeColumn)
+        .hover(c.hover).press(c.pressed)
+        .child(el().size(size::GRIP_W, size::GRIP_H).radius(radius::FULL).fill(c.ink_muted).inert())
+        .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            if event.mods.cmd || event.mods.ctrl || event.mods.alt { return false; }
+            let next = match event.key {
+                Key::Left => x - list - 24.0,
+                Key::Right => x - list + 24.0,
+                Key::Enter => room / 2.0,
+                _ => return false,
+            };
+            resize(s, tx, next, true);
+            true
+        })
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| {
+            if drag.phase == Phase::Down {
+                drag.data = if drag.clicks == 2 { room / 2.0 } else { x - list };
+            }
+            resize(s, tx, drag.data + drag.dx, drag.phase == Phase::Up);
+        })
+}
+
 fn switch(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let crewed = s.bots.chat().is_some_and(|chat| chat.crew.members().nth(1).is_some());

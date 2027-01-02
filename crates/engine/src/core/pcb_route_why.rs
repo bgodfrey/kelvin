@@ -117,7 +117,7 @@ fn working_change(design: &Design, project: Option<&Project>, request: &Request)
         tries.push((request.from, request.to, layer, request.mode, format!("pass layer:{:?}", design.pcb().layer_name(layer))));
     }
     tries.push((request.to, request.from, request.layer, request.mode, "swap from and to".to_string()));
-    if request.mode != PnsMode::Shove {
+    if !request.mode.can_shove() {
         tries.push((request.from, request.to, request.layer, PnsMode::Shove, "pass mode:\"shove\" (it moves other tracks)".to_string()));
     }
     tries.into_iter().find_map(|(from, to, layer, mode, change)| {

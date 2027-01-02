@@ -49,17 +49,17 @@ impl Track {
 
     pub fn effective_shape(&self, layer: PcbLayerId, board: &Board) -> GeomShape {
         let margin = if is_solder_mask_layer(layer) { self.solder_mask_expansion(board) } else { 0 };
-        self.effective_shape_with_mask_margin(margin)
+        self.effective_shape_with_mask_margin(margin, board)
     }
 
     pub fn clamped_mask_margin(&self, margin: i32) -> i32 {
         if margin < 0 { margin.max(-self.width / 2) } else { margin }
     }
 
-    pub fn effective_shape_with_mask_margin(&self, margin: i32) -> GeomShape {
+    pub fn effective_shape_with_mask_margin(&self, margin: i32, board: &Board) -> GeomShape {
         let width = self.width + 2 * margin;
         if let Some(mid) = self.mid {
-            let arc = ShapeArc::new(self.start, mid, self.end, width);
+            let arc = ShapeArc::from_points(self.start, mid, self.end, width, board.kicad11.is_some());
             if !arc.is_effective_line() {
                 return GeomShape::Arc(Box::new(arc));
             }

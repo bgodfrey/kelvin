@@ -27,7 +27,7 @@ export const DOCS: Doc[] = [
   { href: '/kicad/', label: 'Kelvin vs KiCad', sub: 'Files, parity, limits', group: 'Guides' },
   { href: '/compare/', label: 'Compare editors', sub: 'Board and schematic files', group: 'Guides' },
   { href: '/speed/', label: 'Speed and memory', sub: 'Timings and peak RAM', group: 'Guides' },
-  { href: '/autorouter/', label: 'Autorouter', sub: '8, 10 and 12-layer results', group: 'Guides' },
+  { href: '/autorouter/', label: 'Autorouter', sub: '1,142 PCBench boards', group: 'Guides' },
   { href: '/editor/', label: 'One-window editor', sub: 'Split view, palette, GPU canvas', group: 'Guides' },
   { href: '/design-review/', label: 'AI design review', sub: 'Chips against datasheets', group: 'Guides' },
   { href: '/autoroute-with-claude-code/', label: 'Autoroute with Claude Code', sub: 'Tutorial with a real run', group: 'Guides' },

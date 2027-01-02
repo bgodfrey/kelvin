@@ -1,0 +1,98 @@
+# symbol	value	measure	min	max	datasheet
+Diode:1N4148	1N4148	vf 10m	0.6	1.0	Vishay 81857 rev 1.6: VF max 1 V at 10 mA
+Diode:1N4148	1N4148	ir 75	0	5u	Vishay 81857 rev 1.6: IR max 5 uA at 75 V
+Diode:1N4148W	1N4148W-7-F	vf 10m	0.6	1.0	Vishay 81857 rev 1.6: VF max 1 V at 10 mA
+Diode:1N4007	1N4007	vf 1	0.8	1.1	onsemi 1N4001/D: VF typ 0.93 V, max 1.1 V at 1 A
+Diode:1N4001	1N4001	vf 1	0.8	1.1	onsemi 1N4001/D: VF typ 0.93 V, max 1.1 V at 1 A
+Diode:1N4007	1N4007	ir 1000	0	10u	onsemi 1N4001/D: IR max 10 uA at 1000 V
+Diode:1N5408	1N5408	vf 3	0.7	1.2	1N5400 series: VF max 1.2 V at 3 A
+Diode:1N5819	1N5819	vf 1	0.35	0.6	Diodes DS23001: VF max 0.60 V at 1 A
+Diode:1N5819	1N5819	vf 3	0.45	0.9	Diodes DS23001: VF max 0.90 V at 3 A
+Diode:1N5819	1N5819	ir 40	0	1.001m	Diodes DS23001: IR max 1 mA at 40 V
+Diode:1N5817	1N5817	vf 1	0.3	0.45	Diodes DS23001: VF max 0.450 V at 1 A
+Diode:BAT54W	BAT54W	vf 1m	0.2	0.32	BAT54 series: VF max 320 mV at 1 mA
+Diode:BAT54W	BAT54W	vf 10m	0.28	0.4	BAT54 series: VF max 400 mV at 10 mA
+Diode:BAT54W	BAT54W	vf 100m	0.4	1.0	BAT54 series: VF max 1 V at 100 mA
+Diode:SS34	SS34	vf 3	0.3	0.5	SS34: VF max 0.5 V at 3 A
+Device:LED	RED	vf 20m	1.7	2.2	the value's colour: red LEDs drop 1.7 to 2.2 V at 20 mA
+Device:LED	BLUE	vf 20m	2.8	3.6	the value's colour: blue LEDs drop 2.8 to 3.6 V at 20 mA
+Device:D_Zener	5V1	vz 5m	4.95	5.25	its value: 5.1 V at 5 mA
+Device:D_Zener	3.3V	vz 5m	3.2	3.4	its value: 3.3 V at 5 mA
+Diode:BZX84Cxx	BZX84C12	vz 5m	11.4	12.7	BZX84C12: 11.4 to 12.7 V at 5 mA
+Diode:1N47xxA	1N4733A	vz 49m	4.85	5.36	1N4733A: 5.1 V 5 % at 49 mA
+Diode:1N47xxA	1N4742A	vz 21m	11.4	12.6	1N4742A: 12 V 5 % at 21 mA
+Transistor_BJT:2N3904	2N3904	hfe 0.1m 1	40	400	onsemi 2N3904/D: hFE min 40 at 0.1 mA, 1 V
+Transistor_BJT:2N3904	2N3904	hfe 10m 1	100	300	onsemi 2N3904/D: hFE 100 to 300 at 10 mA, 1 V
+Transistor_BJT:2N3904	2N3904	hfe 50m 1	60	300	onsemi 2N3904/D: hFE min 60 at 50 mA, 1 V
+Transistor_BJT:2N3904	2N3904	hfe 100m 1	30	300	onsemi 2N3904/D: hFE min 30 at 100 mA, 1 V
+Transistor_BJT:2N3904	2N3904	vcesat 10m 1m	0.01	0.2	onsemi 2N3904/D: VCE(sat) max 0.2 V
+Transistor_BJT:2N3904	2N3904	vbesat 10m 1m	0.65	0.85	onsemi 2N3904/D: VBE(sat) 0.65 to 0.85 V
+Transistor_BJT:2N3904	2N3904	vcesat 50m 5m	0.02	0.3	onsemi 2N3904/D: VCE(sat) max 0.3 V
+Transistor_BJT:MMBT3904	MMBT3904	hfe 10m 1	100	300	onsemi 2N3904/D: hFE 100 to 300 at 10 mA, 1 V
+Transistor_BJT:2N3906	2N3906	hfe 10m 1	100	300	onsemi 2N3906/D: hFE 100 to 300 at 10 mA, 1 V
+Transistor_BJT:2N3906	2N3906	hfe 100m 1	30	300	onsemi 2N3906/D: hFE min 30 at 100 mA, 1 V
+Transistor_BJT:2N3906	2N3906	vcesat 10m 1m	0.01	0.25	onsemi 2N3906/D: VCE(sat) max 0.25 V
+Transistor_BJT:2N3906	2N3906	vbesat 10m 1m	0.65	0.85	onsemi 2N3906/D: VBE(sat) 0.65 to 0.85 V
+Transistor_BJT:PN2222A	PN2222A	hfe 1m 10	50	400	ST 2N2222A: hFE min 50 at 1 mA, 10 V
+Transistor_BJT:PN2222A	PN2222A	hfe 150m 10	100	300	ST 2N2222A: hFE 100 to 300 at 150 mA, 10 V
+Transistor_BJT:PN2222A	PN2222A	vcesat 150m 15m	0.02	0.3	ST 2N2222A: VCE(sat) max 0.3 V
+Transistor_BJT:PN2222A	PN2222A	vbesat 150m 15m	0.6	1.2	ST 2N2222A: VBE(sat) 0.6 to 1.2 V
+Transistor_BJT:BC547	BC547B	hfe 2m 5	200	450	Multicomp BC547B: hFE 200 to 450 at 2 mA, 5 V
+Transistor_BJT:BC547	BC547C	hfe 2m 5	420	800	Multicomp BC547C: hFE 420 to 800 at 2 mA, 5 V
+Transistor_BJT:BC547	BC547B	vbe 2m 5	0.58	0.7	Multicomp BC547B: VBE(on) 0.58 to 0.70 V at 2 mA, 5 V
+Transistor_BJT:BC547	BC547B	vcesat 10m 0.5m	0.01	0.25	Multicomp BC547B: VCE(sat) max 0.25 V
+Transistor_BJT:BC547	BC547B	vcesat 100m 5m	0.05	0.6	Multicomp BC547B: VCE(sat) max 0.6 V
+Transistor_BJT:BC557	BC557B	hfe 2m 5	220	475	BC557B: hFE 220 to 475 at 2 mA, 5 V
+Transistor_BJT:BC337	BC337-25	hfe 100m 1	160	400	BC337-25: hFE 160 to 400 at 100 mA, 1 V
+Transistor_BJT:BC337	BC337-25	vcesat 500m 50m	0.05	0.7	BC337: VCE(sat) max 0.7 V
+Transistor_BJT:BD139	BD139	hfe 150m 2	40	250	BD139: hFE 40 to 250 at 150 mA, 2 V
+Transistor_BJT:BD139	BD139	vcesat 500m 50m	0.03	0.5	BD139: VCE(sat) max 0.5 V
+Device:Q_NPN	TIP31C	hfe 1 4	25	200	TIP31: hFE min 25 at 1 A, 4 V
+Device:Q_NPN	TIP31C	hfe 3 4	10	50	TIP31: hFE 10 to 50 at 3 A, 4 V
+Transistor_FET:2N7000	2N7000	vth 1m	0.8	3	onsemi 2N7000/D: VGS(th) 0.8 to 3 V at 1 mA
+Transistor_FET:2N7000	2N7000	rds 10 0.5	0.8	5	onsemi 2N7000/D: RDS(on) max 5 ohm at 10 V, 0.5 A
+Transistor_FET:2N7000	2N7000	rds 4.5 75m	1	5.3	onsemi 2N7000/D: RDS(on) max 5.3 ohm at 4.5 V, 75 mA
+Transistor_FET:BSS138	BSS138	vth 1m	0.8	1.5	onsemi BSS138/D: VGS(th) 0.8 to 1.5 V at 1 mA
+Transistor_FET:BSS138	BSS138	rds 10 0.22	0.3	3.5	onsemi BSS138/D: RDS(on) max 3.5 ohm at 10 V
+Transistor_FET:BSS138	BSS138	rds 4.5 0.22	0.5	6	onsemi BSS138/D: RDS(on) max 6 ohm at 4.5 V
+Transistor_FET:IRF540N	IRF540N	vth 250u	2	4	Infineon IRF540N rev 2.1: VGS(th) 2 to 4 V
+Transistor_FET:IRF540N	IRF540N	rds 10 16	25m	44m	Infineon IRF540N rev 2.1: RDS(on) max 44 mohm
+Transistor_FET:IRLZ44N	IRLZ44N	vth 250u	1	2	Infineon IRLZ44N rev 2.1: VGS(th) 1 to 2 V
+Transistor_FET:IRLZ44N	IRLZ44N	rds 10 25	12m	22m	Infineon IRLZ44N rev 2.1: RDS(on) max 22 mohm at 10 V
+Transistor_FET:IRLZ44N	IRLZ44N	rds 5 25	12m	25m	Infineon IRLZ44N rev 2.1: RDS(on) max 25 mohm at 5 V
+Transistor_FET:IRLZ44N	IRLZ44N	rds 4 21	12m	35m	Infineon IRLZ44N rev 2.1: RDS(on) max 35 mohm at 4 V
+Transistor_FET:AO3400A	AO3400A	vth 250u	0.65	1.45	AOS AO3400A: VGS(th) 0.65 to 1.45 V
+Transistor_FET:AO3400A	AO3400A	rds 10 5.7	14m	26.5m	AOS AO3400A: RDS(on) typ 18, max 26.5 mohm at 10 V
+Transistor_FET:AO3400A	AO3400A	rds 4.5 5	16m	32m	AOS AO3400A: RDS(on) typ 19, max 32 mohm at 4.5 V
+Transistor_FET:AO3400A	AO3400A	rds 2.5 3	19m	48m	AOS AO3400A: RDS(on) typ 24, max 48 mohm at 2.5 V
+Transistor_FET:AO3401A	AO3401A	vth 250u	0.5	1.3	AOS AO3401A rev 3.1: -VGS(th) 0.5 to 1.3 V
+Transistor_FET:AO3401A	AO3401A	rds 10 4	33m	50m	AOS AO3401A rev 3.1: RDS(on) typ 41, max 50 mohm at -10 V
+Transistor_FET:AO3401A	AO3401A	rds 2.5 2.5	45m	85m	AOS AO3401A rev 3.1: RDS(on) typ 60, max 85 mohm at -2.5 V
+Transistor_FET:IRF9540N	IRF9540N	rds 10 11	60m	117m	IRF9540N: RDS(on) max 117 mohm at -10 V, 11 A
+Amplifier_Operational:LM358	LM358	gain 1 15	50k	200k	ST LM358: Avd typ 100 V/mV at 15 V
+Amplifier_Operational:LM358	LM358	unity 15	0.5Meg	1.5Meg	LM358: gain bandwidth about 1 MHz
+Amplifier_Operational:LM358	LM358	slew 15	0.2Meg	0.7Meg	LM358: slew rate 0.3 to 0.6 V/us
+Amplifier_Operational:LM358	LM358	high 5 2k	3	4	ST LM358: VOH min 3.5 V at 5 V into 2 kohm
+Amplifier_Operational:LM358	LM358	low 5 10k	0	20m	ST LM358: VOL max 20 mV into 10 kohm
+Amplifier_Operational:LM358	LM358	short 15	20m	60m	ST LM358: about 40 mA to ground
+Amplifier_Operational:LM358	LM358	supply 5	0.3m	1.2m	ST LM358: ICC typ 0.7 mA, max 1.2 mA at 5 V
+Amplifier_Operational:TL072	TL072	unity 30	2Meg	6Meg	TL072: gain bandwidth 3 MHz
+Amplifier_Operational:TL072	TL072	slew 30	8Meg	20Meg	TL072: slew rate 13 V/us
+Amplifier_Operational:MCP6002-xP	MCP6002	unity 5	0.7Meg	1.4Meg	Microchip MCP6002: gain bandwidth 1 MHz
+Amplifier_Operational:MCP6002-xP	MCP6002	slew 5	0.4Meg	0.8Meg	Microchip MCP6002: slew rate 0.6 V/us
+Amplifier_Operational:MCP6002-xP	MCP6002	supply 5	0.1m	0.34m	Microchip MCP6002: 100 uA typ, 170 uA max for each amplifier
+Amplifier_Operational:LM324	LM324	unity 15	0.5Meg	1.5Meg	LM324: gain bandwidth about 1 MHz
+Amplifier_Operational:LM741	LM741	unity 30	0.5Meg	1.6Meg	LM741: bandwidth about 1 MHz
+Comparator:LM393	LM393	vol 5 4m	20m	400m	ST LM393: VOL typ 80 mV, max 400 mV at 4 mA
+Comparator:LM393	LM393	off 5	0	1u	ST LM393: output leakage max 1 uA
+Regulator_Linear:L7805	L7805	vout 9 0.5	4.8	5.2	L7805: 4.8 to 5.2 V
+Regulator_Linear:L7805	L7805	vout 6 0.1	3.5	4.5	L7805: about 2 V dropout, so 6 V in gives about 4 V
+Regulator_Linear:L7905	L7905	vout -9 0.5	-5.2	-4.8	L7905: -4.8 to -5.2 V
+Regulator_Linear:AMS1117-3.3	AMS1117-3.3	vout 5 0.5	3.2	3.4	AMS1117-3.3: 3.235 to 3.365 V
+Regulator_Linear:MCP1700x-330xxTO	MCP1700-3302E	vout 4 0.1	3.2	3.4	MCP1700-3302E: 3.3 V
+Regulator_Linear:LM317_TO-220	LM317	adjusted 12 0.5	4.8	5.3	LM317: 1.25 (1 + 720/240) V, 1.20 to 1.30 V reference
+Regulator_Linear:LM337_TO220	LM337	adjusted -12 0.5	-5.3	-4.8	LM337: -1.25 (1 + 720/240) V
+Reference_Voltage:TL431LP	TL431	shunt 10m	2.44	2.55	TI TL431 rev S: 2440 to 2550 mV at 10 mA
+Reference_Voltage:TL431LP	TL431	shunt 1m	2.44	2.55	TI TL431 rev S: 2440 to 2550 mV
+Timer:NE555P	NE555P	astable 5	6.5k	7.2k	NE555: f = 1.44 / ((Ra + 2 Rb) C) = 6857 Hz for 1k, 10k, 10n
+Timer:TLC555xP	TLC555	astable 5	6.5k	7.2k	TLC555: f = 1.44 / ((Ra + 2 Rb) C) = 6857 Hz for 1k, 10k, 10n

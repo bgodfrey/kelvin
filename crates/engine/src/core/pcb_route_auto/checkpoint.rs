@@ -14,7 +14,7 @@ use crate::router::pns_kicad_iface::BoardChange;
 const STUCK_ROUNDS: usize = 8;
 const BREAKS: &str = "the finished board would break a design rule or split a pad group";
 
-type Score = (usize, usize, Reverse<usize>, usize, i64);
+type Score = (usize, usize, Reverse<usize>, super::quality::Quality, usize, i64);
 
 #[derive(Clone)]
 pub(in crate::core) struct Checked {
@@ -26,9 +26,9 @@ pub(in crate::core) struct Checked {
 }
 
 impl Checked {
-    fn score(&self) -> Score {
+    fn score(&self, plan: &Plan, spec: &mut super::Spec) -> Score {
         let changes: Vec<_> = self.log.iter().flat_map(|entry| entry.changes.iter().cloned()).collect();
-        (self.board_open, self.open, Reverse(self.pairs), vias_in(&self.log), added_length(&changes))
+        (self.board_open, self.open, Reverse(self.pairs), super::quality::measure(plan, spec, &self.log), vias_in(&self.log), added_length(&changes))
     }
 }
 
@@ -78,8 +78,11 @@ impl Checkpoints {
         self.publish(board, log, job)
     }
 
-    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
-        let score = checked.score();
+    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job, spec: &mut super::Spec) -> bool {
+        if self.held.is_some_and(|(board_open, open, pairs, ..)| (board_open, open, pairs) < (checked.board_open, checked.open, Reverse(checked.pairs))) {
+            return false;
+        }
+        let score = checked.score(plan, spec);
         if self.held.is_some_and(|held| held <= score) || !self.save(plan, board, inputs, checked.log, job) {
             return false;
         }

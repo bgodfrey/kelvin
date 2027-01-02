@@ -9,7 +9,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_render::library::board_preview;
 use kelvin_render::pcb::Palette;
-use kelvin_render::render_rgba;
+use kelvin_render::try_render_rgba;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -254,7 +254,7 @@ fn checked(job: &Job, engine: &Engine, path: &Path, panel: &Panel) -> Compared {
 fn picture(path: &Path) -> Option<Vec<u8>> {
     std::panic::catch_unwind(|| {
         let preview = board_preview(path, Palette::Kelvin, PICTURE)?;
-        let image = Image { size: PICTURE, rgba: render_rgba(&preview.scene, &preview.camera, PICTURE) };
+        let image = Image { size: PICTURE, rgba: try_render_rgba(&preview.scene, &preview.camera, PICTURE).ok()? };
         crate::picture::stack(&image, &[]).ok()
     })
     .ok()

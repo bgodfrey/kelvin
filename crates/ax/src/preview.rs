@@ -1,6 +1,6 @@
 use kelvin_engine::library::LibraryManager;
 use kelvin_render::library::{Preview, footprint_preview, symbol_preview};
-use kelvin_render::render_png;
+use kelvin_render::try_render_png;
 
 use crate::cli::Outcome;
 
@@ -60,7 +60,7 @@ fn draw(request: &Request) -> Result<Preview, String> {
 pub fn run(args: &[String]) -> Outcome {
     let result = parse(args).and_then(|request| {
         let preview = draw(&request)?;
-        let png = render_png(&preview.scene, &preview.camera, request.size);
+        let png = try_render_png(&preview.scene, &preview.camera, request.size)?;
         std::fs::write(&request.snap, png).map_err(|error| format!("{}: {error}", request.snap))
     });
     match result {

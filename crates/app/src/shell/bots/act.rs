@@ -65,6 +65,7 @@ pub(super) fn revise(s: &mut State, number: u64, text: Option<String>) {
 }
 
 pub(super) fn arrive(s: &mut State, here: Here) {
+    super::crew_map::cancel_archive(s);
     s.bots.thread.editing = None;
     s.bots.thread.correction = TextEdit::default();
     s.bots.thread.mentions = Default::default();
@@ -149,9 +150,12 @@ pub(super) fn open_member(s: &mut State, name: &str) {
 
 pub(super) fn agree(s: &mut State) {
     if perform(s, Op::Agree) { return; }
-    let Some(lead) = s.bots.chat().and_then(|chat| chat.crew.lead()).map(|lead| lead.seat.name.clone()) else { return };
+    let Some(chat) = s.bots.chat() else { return };
+    let question = chat.crew.plan_approval_question().map(|question| question.number);
+    if chat.crew.plan().is_some_and(|plan| plan.agreed) { return; }
+    let Some(lead) = chat.crew.lead().map(|lead| lead.seat.name.clone()) else { return };
     record(s, Event::Agreed);
-    say(s, Party::Bot(lead), "Build it.".into(), None);
+    say(s, Party::Bot(lead), "Build it.".into(), question);
 }
 
 pub(super) fn full(s: &mut State, on: bool) {
@@ -239,9 +243,10 @@ pub(super) fn send(s: &mut State) {
         return;
     }
     let to = Party::Bot(member);
+    let answers = answer_target(s, &to);
     s.bots.edit = TextEdit::default();
     s.bots.pictures.ready.clear();
-    send_message(s, to, text, question(s), images);
+    send_message(s, to, text, answers, images);
 }
 
 fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team: Vec<crew::Teammate>, images: Vec<String>) {
@@ -335,7 +340,10 @@ pub(super) fn attach(_: &mut State, tx: &mut Tx) {
         Ok(Some(file)) => match &mut s.bots.here {
             Here::New { project, .. } => *project = Some(file),
             _ => {
-                if let Some(chat) = chat(s) { chat.project = Some(file); }
+                if let Some(chat) = s.bots.chat() {
+                    let bot = chat.bot.clone();
+                    go(s, Here::New { bot, project: Some(file) });
+                }
             }
         },
         Ok(None) => {}
@@ -344,10 +352,18 @@ pub(super) fn attach(_: &mut State, tx: &mut Tx) {
 }
 
 pub(super) fn question(s: &State) -> Option<u64> {
-    let chat = s.bots.chat()?;
-    let asked = chat.crew.for_person()?;
-    let Here::Chat { member, .. } = &s.bots.here else { return None };
-    (asked.from == Party::Bot(member.clone())).then_some(asked.number)
+    s.bots.chat()?.crew.for_person().map(|asked| asked.number)
+}
+
+fn answer_target(s: &State, to: &Party) -> Option<u64> {
+    let number = question(s)?;
+    let asked = s.bots.chat()?.crew.message(number)?;
+    let forwarded = matches!(to, Party::Bot(name) if asked.on_behalf.as_ref() == Some(name));
+    (&asked.from == to || forwarded).then_some(number)
+}
+
+pub(super) fn answers_question(s: &State, member: &str) -> bool {
+    answer_target(s, &Party::Bot(member.to_owned())).is_some()
 }
 
 pub(super) fn answer(s: &mut State, number: u64, text: &str) {
@@ -407,10 +423,12 @@ pub(super) fn choose_model(s: &mut State, model: Model) {
 }
 
 pub(super) fn side(s: &mut State, side: Side) {
+    super::crew_map::cancel_archive(s);
     s.bots.side = if s.bots.side == Some(side) { None } else { Some(side) };
 }
 
 pub(super) fn back(s: &mut State, tx: &mut Tx) -> bool {
+    if super::crew_map::cancel_archive(s) { return true; }
     if s.bots.picking.take().is_some() || std::mem::take(&mut s.bots.drawer) || s.bots.side.take().is_some() { return true; }
     let up = s.bots.chat().and_then(|chat| Some((s.bots.member()?.parent.clone()?, chat.id.clone())));
     if let Some((parent, _)) = up {

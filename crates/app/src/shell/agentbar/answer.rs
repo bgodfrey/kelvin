@@ -3,7 +3,7 @@ use rune_kit::glyphs;
 
 use super::super::State;
 use super::super::agent::presence_dot;
-use super::super::chrome::{Cut, button_caps, Weight};
+use super::super::chrome::{Cut, Weight, button_caps, chat_markdown};
 use super::menus::card;
 use super::store::{Outcome, Turn};
 use super::view::soft;
@@ -37,7 +37,10 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
         Outcome::Stopped if turn.reply.is_empty() => Some(text("Stopped. The design is as the accepted proposals left it.").font(ty::BODY).color(c.ink_muted).wrap()),
         _ if thinking => Some(text(format!("{} is reading the design\u{2026}", turn.agent)).font(ty::BODY).color(c.ink).wrap()),
         _ if turn.reply.is_empty() => None,
-        _ => Some(text(&turn.reply).font(ty::BODY).color(if running { c.ink_muted } else { c.ink }).wrap().max_lines(REPLY_LINES)),
+        _ => {
+            let style = super::chat::reply_style(s, false).text(if running { c.ink_muted } else { c.ink });
+            Some(chat_markdown(format!("history-reply-{k}"), &turn.reply, &style).grow(1.0))
+        }
     };
     col().key(format!("agent-turn-{k}"))
         .gap(crate::theme::step::S1H)

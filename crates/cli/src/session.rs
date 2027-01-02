@@ -328,15 +328,15 @@ pub(crate) fn opened_by(session: &mut Session, mut args: Value, open: fn(Value, 
     session.open_claimed(path, || open(args, syntax)).map(output_of)
 }
 
-pub(crate) fn agent_create(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+pub(crate) fn agent_create(session: &mut Session, args: Value) -> Result<(ToolOutput, Vec<String>), String> {
     let chosen = args["path"].as_str().map(PathBuf::from);
     let access = session.entering(chosen.as_deref())?;
     access.level().require(Level::Project, "create").map_err(|failure| failure.to_string())?;
-    let (engine, reply) = ax::create_project(args, session.syntax)?;
+    let (engine, reply, files) = ax::create_project_with_files(args, session.syntax)?;
     let path = chosen.map(|path| ax::design_file(&path).unwrap_or(path));
     session.access = access;
     session.adopt(engine, path);
-    Ok(output_of(reply))
+    Ok((output_of(reply), files))
 }
 
 fn output_of(reply: ax::Reply) -> ToolOutput {
@@ -823,7 +823,9 @@ mod tests {
         let args = json!({"code":"kelvin.apply('board.set_page_settings', {title: 'agent'}); return 1;"});
         let error = (run.call)(&mut guarded, "execute", args).map(|out| out.text).unwrap_err();
         assert_eq!(error, reason);
-        assert_eq!((run.call)(&mut guarded, "execute", json!({"code":"return 17;"})).unwrap().text.trim(), "result: 17");
+        let reply = (run.call)(&mut guarded, "execute", json!({"code":"return 17;"})).unwrap().text;
+        assert_eq!(reply.lines().next(), Some("result: 17"));
+        assert!(reply.lines().any(|line| line.trim() == "unsaved_session_edits: false"), "{reply}");
         let title = |title: &str| json!([{ "command": "board.set_page_settings", "args": { "title": title } }]);
         let unsaved = [super::Call { command: "board.set_page_settings".to_owned(), args: json!({ "title": "typed by a person" }) }];
         session.engine.as_mut().unwrap().apply_batch(&unsaved).unwrap();

@@ -358,6 +358,8 @@ mod tests {
         ("bring a .kicad_mod file I downloaded into the project", "footprint.import footprint.paste"),
         ("grab the manufacturer part C2040 with its symbol and package", "part.import"),
         ("is there stock of a 3.3 volt regulator and what does it cost", "part.search"),
+        ("put the approved 3.3 volt regulator on the schematic", "component.place component.search"),
+        ("what changed since these parts were placed", "component.differences component.update"),
         ("register the vendor's library folder with this project", "footprint_library.add symbol_library.add"),
         ("what is on pin 12 of this library symbol", "library.item lib_symbol.pin_table lib_symbol.items"),
         ("reuse this buck converter circuit in my next board", "design_block.save_sheet design_block.save_selection circuit.copy"),

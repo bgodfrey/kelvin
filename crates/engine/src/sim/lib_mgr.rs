@@ -16,10 +16,12 @@ use crate::sch::std_sort;
 use super::infer::infer_sim_model;
 use super::library::{LIBRARY_FIELD, NAME_FIELD, SimLibrary};
 use super::model::{
-    Resolve, SIM_DEVICE_FIELD, SIM_DEVICE_SUBTYPE_FIELD, SIM_PARAMS_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value,
+    Resolve, SIM_DEVICE_FIELD, SIM_DEVICE_SUBTYPE_FIELD, SIM_PARAMS_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value, reference_field_value,
 };
 use super::value::Notation;
-use super::{Reporter, Severity, files};
+use super::{Reporter, Severity, files, vendor_file};
+
+const BUILTIN_MODELS: &str = "Simulation_SPICE.sp";
 
 pub struct LibModel {
     pub name: String,
@@ -55,6 +57,15 @@ fn full_path(path: &Path) -> String {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().into_owned()
 }
 
+pub(crate) fn keep_library(name: &str, data: &[u8]) -> Result<String, IoError> {
+    let name = name.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).ok_or_else(|| IoError::new("The model file has no name."))?;
+    let directory = std::env::temp_dir().join("kelvin-embed");
+    let digest = data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+    let file = directory.join(format!("{digest:016x}_{name}"));
+    files::keep(&file, data)?;
+    Ok(full_path(&file))
+}
+
 impl SimLibMgr {
     pub fn new(project_dir: Option<PathBuf>, environment: Environment) -> SimLibMgr {
         SimLibMgr { project_dir, environment, libraries: BTreeMap::new(), embedded: Vec::new() }
@@ -76,18 +87,14 @@ impl SimLibMgr {
     fn embedded_library_path(&self, link: &str) -> Option<String> {
         let name = link.strip_prefix(EMBED_PREFIX)?;
         let (_, data) = self.embedded.iter().find(|(file, _)| file == name)?;
-        let directory = std::env::temp_dir().join("kelvin-embed");
-        let digest = data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
-        let file = directory.join(format!("{digest:016x}_{name}"));
-        files::keep(&file, data).ok()?;
-        Some(full_path(&file))
+        keep_library(name, data).ok()
     }
 
     pub fn expand(&self, path: &str) -> String {
         self.environment.expand(path, false)
     }
 
-    fn project_absolute_path(&self, path: &str) -> String {
+    pub(crate) fn project_absolute_path(&self, path: &str) -> String {
         let path = Path::new(path);
         if path.is_absolute() {
             return full_path(path);
@@ -174,6 +181,11 @@ impl SimLibMgr {
         if let Some(found) = spice_lib_path.as_ref().filter(|p| files::exists(Path::new(p))) {
             return found.clone();
         }
+        if Path::new(&expanded).file_name().is_some_and(|name| name == BUILTIN_MODELS)
+            && let Ok(kept) = keep_library(BUILTIN_MODELS, include_bytes!("kicad_builtin_models.sp"))
+        {
+            return kept;
+        }
         match spice_lib_path.filter(|p| *p != project_path) {
             Some(spice_lib_path) => reporter.report(
                 &format!("Simulation model library not found at '{project_path}' or '{spice_lib_path}'"),
@@ -256,13 +268,26 @@ impl SimLibMgr {
             self.libraries.insert(path.clone(), library);
         }
         let library = &self.libraries[&path];
+        let reference = reference_field_value(fields);
+        let at = if reference.is_empty() { String::new() } else { format!("{reference}: ") };
+        if let Some(unreadable) = &library.unreadable {
+            reporter.report(&format!("{at}Library '{path}' is {unreadable}"), Severity::Error);
+        }
         let mut base_model: Option<Arc<SimModel>> = None;
         let model_name = if base_model_name.is_empty() {
             reporter.report(&format!("Error loading simulation model: no '{NAME_FIELD}' field"), Severity::Error);
             "unknown".to_string()
         } else {
             base_model = library.find_shared_model(base_model_name).cloned();
-            if base_model.is_none() {
+            if library.locked.contains(&base_model_name.to_lowercase()) {
+                reporter.report(
+                    &format!(
+                        "{at}Model '{base_model_name}' is locked to {}. Its maker encrypted it, and no other simulator can read it. Look on the maker's page for an unencrypted version.",
+                        vendor_file::Program::Pspice.name()
+                    ),
+                    Severity::Error,
+                );
+            } else if base_model.is_none() && library.unreadable.is_none() {
                 reporter.report(
                     &format!("Error loading simulation model: could not find base model '{base_model_name}' in library '{path}'"),
                     Severity::Error,
