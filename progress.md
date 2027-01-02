@@ -1,5 +1,11 @@
 # Progress
 
+## 2 January 2027, Kelvin 0.3.7 from updated main
+
+The January 2 release request supersedes the January 1 hold. The replacement binaries use 6e61df619f, based on c507fe34b2. The Linux workspace run passed 3,139 tests with 143 ignored across 25 test programs. Both Windows release tests passed, including printing and the KiCad footprint wizard comparison. Apple accepted the app and disk image. The Linux archives passed the launch checks. The separate desktop, release and publication checks are pending.
+
+Keep the subsequent #377 save checks and the KiCad 11 comparisons separate from these binaries. The save regression reproduced overwrites for external edits with unchanged size and timestamp, and for a write queued before another edit. Both cases passed in the focused run of 23 tests. The KiCad 11 comparison matched 19 of 20 board reports and 36 of 36 schematic reports. Two clearance findings near RV301 on complex_hierarchy are still missing.
+
 ## 2 January 2027, continuing a differential pair
 
 On Windows the original router dropped both preview heads after the first click. With #378 the preview continued, but the rules saw none of the six new segments when that click also made teardrops. Each click now updates the rules independently of whether the router can be reused for another job. A router that cannot follow the changes retires.

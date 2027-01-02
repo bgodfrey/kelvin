@@ -40,12 +40,12 @@
 
 Kelvin [opens and saves KiCad 10 files directly](https://trykelvin.app/kicad/#compatibility). You can also [import boards and schematics from 14 other tools](https://trykelvin.app/manual/from-kicad-and-altium/#import-a-board-or-schematic). [Find your editor or file extension](https://trykelvin.app/compare/) to see what to export and how to check the result.
 
-| Kelvin 0.3.6 beta | Size |
+| Kelvin 0.3.7 beta | Size |
 | --- | ---: |
-| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.3.6/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 167.2 MB |
-| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.3.6/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 119.7 MB |
-| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.3.6/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 126.5 MB |
-| **[Linux (AppImage)](https://github.com/hridaya423/kelvin/releases/download/v0.3.6/Kelvin-linux-x86_64.AppImage)** · Unsigned<br>One file · no automatic updates | 172.1 MB |
+| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.3.7/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 169.3 MB |
+| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.3.7/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 121.8 MB |
+| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.3.7/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 127.2 MB |
+| **[Linux (AppImage)](https://github.com/hridaya423/kelvin/releases/download/v0.3.7/Kelvin-linux-x86_64.AppImage)** · Unsigned<br>One file · no automatic updates | 174.0 MB |
 
 On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.archlinux.org/packages/kelvin-bin), a community package of the Linux build.
 
@@ -58,9 +58,9 @@ On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.arch
 
 </details>
 
-From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.3.6 once.
+From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.3.7 once.
 
-[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.3.6) · [Known limits](docs/release/0.3.6-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.3.6/SHA256SUMS)
+[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.3.7) · [Known limits](docs/release/0.3.7-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.3.7/SHA256SUMS)
 
 > [!WARNING]
 > Open a **copy** of your project in the beta. Kelvin reads and writes KiCad files, and the two editors can report different violations. [Check the differences](docs/deviations.md) before fabrication.
@@ -123,7 +123,7 @@ Run Kelvin as a local [MCP server](docs/ax/mcp.md) to let an agent edit a projec
 <details>
 <summary><strong>Connect Claude Code, Codex, Cursor, OpenCode or another MCP client</strong></summary>
 
-Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.3.6`.
+Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.3.7`.
 
 | Platform | Executable |
 | --- | --- |
