@@ -3,19 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>The industry-leading PCB autorouter | Kelvin</title>
-    <meta name="description" content="Kelvin routed 100% of an 8-layer board and 99.9% of a 10-layer, 2,347-connection board with no new DRC errors. Freerouting managed 92.4% and 11.7%." />
+    <title>PCB autorouter for KiCad | Kelvin</title>
+    <meta name="description" content="On 1,142 PCBench boards, Kelvin finished 845 with no open connections or new KiCad errors. Freerouting finished 235. See both checks and download the results." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>The industry-leading PCB autorouter</h1>
-      <p class="doc-lead">Kelvin routed 100% of an 8-layer board and 99.9% of a 10-layer board with 2,347 connections, with no new DRC errors. Freerouting managed 92.4% and 11.7%.</p>
+      <h1>PCB autorouter for KiCad</h1>
+      <p class="doc-lead">On the full PCBench set, Kelvin finished 845 of 1,142 boards with no open connections or new KiCad errors. Freerouting finished 235.</p>
       <p>The router runs inside Kelvin’s board editor and works on KiCad 10 files directly, so there’s no DSN export or plugin. It routes the whole board, your selection or a list of nets, then you choose which nets to keep. It’s free and open source. <a href="/#download">Download Kelvin</a> for macOS, Windows or Linux.</p>
 
+      <h2 id="pcbench">Kelvin vs Freerouting on 1,142 PCBench boards</h2>
+      <p>We gave Kelvin 0.3.6 and Freerouting 2.6.0 four CPU cores and 20 minutes per board on the <a href="https://github.com/freerouting/freerouting/tree/v2.6.0/scripts/benchmark/fixtures/PCBench">full PCBench set</a>. We counted a board as finished if KiCad found every connection complete and no new design rule errors. Kelvin finished 74.0% of the boards and Freerouting finished 20.6%.</p>
+      <div class="table-wrap">
+        <table class="dt dt--pcbench">
+          <thead><tr><th scope="col">Boards passing</th><th scope="col">Kelvin</th><th scope="col">Freerouting</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">KiCad · fully connected</th><td>862</td><td>498</td></tr>
+            <tr><th scope="row">KiCad · connected, no new errors</th><td>845</td><td>235</td></tr>
+            <tr><th scope="row">KiCad · connected, zero errors</th><td>189</td><td>92</td></tr>
+            <tr><th scope="row">Freerouting · no increase in clearance violations</th><td>502</td><td>1,077</td></tr>
+            <tr><th scope="row">Freerouting · connected, no increase in clearance violations</th><td>12</td><td>966</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a href="/pcbench.csv" download>Download all 1,142 results (CSV)</a>. Each row lists open connections and errors for both routers. Blank cells mean the check was unavailable. Missing results count as failures.</p>
+
+      <h2 id="checks">Why do the checkers disagree?</h2>
+      <p>Kelvin routed the KiCad board. Freerouting routed the matching DSN file, which can represent different rules. We put each router’s tracks and vias on a fresh copy of the original board. KiCad 10.0.9 refilled the copper zones and checked each copy against the unrouted board. The zero-error row requires a clean board, even if the input already had errors.</p>
+      <p>Freerouting checked both routes as SES sessions imported into the DSN. It can <a href="https://github.com/freerouting/freerouting/blob/v2.6.0/src/main/java/app/freerouting/board/model/items/Trace.java#L306-L309">require a trace to reach the pad center</a> where KiCad sees connected copper. On one test board, extending four traces inside their pads to the centers took Freerouting’s open count from two to zero. Both scores include the effects of file conversion. This 20-minute test uses different conditions from Freerouting’s own six-hour benchmark.</p>
+
+      <h2 id="method">How we counted errors</h2>
+      <p>We matched KiCad errors by type, item description and position. We counted each affected solder mask opening once and excluded warnings. KiCad can cap the number of errors it reports or label the same overlap differently across runs. The CSV flags possible caps. A passing board still needs engineering review.</p>
+      <p>We ran the comparison on 1–2 January 2027. We rechecked 347 boards after finding duplicate zone IDs or negative pad clearances. We assigned unique IDs on the test copies and rerouted three boards with a clearance fix on Kelvin 0.3.6, using a different machine with the same time limit. The three reroutes used the same four-core limit and left the pass counts unchanged. We reused the original Freerouting runs.</p>
+
       <h2 id="big-boards">Which autorouter handles 8, 10 and 12-layer boards?</h2>
-      <p>These are the three boards with the most layers in our 21-board core set. Each figure is the share of connections routed.</p>
+      <p>These are the three boards with the most layers in a separate 21-board test with Kelvin 0.2.4. Each figure is the share of connections routed.</p>
       <div class="table-wrap">
         <table class="dt">
           <thead><tr><th scope="col">Board</th><th scope="col">Layers</th><th scope="col">Connections</th><th scope="col">Kelvin 0.2.4</th><th scope="col">Freerouting 2.6.0</th></tr></thead>
@@ -28,7 +52,7 @@
       </div>
       <p>Kelvin added no new DRC errors on any of them. Freerouting added 201 on VME-WREN and none on the other two.</p>
 
-      <h2 id="results">Kelvin vs Freerouting on 41 boards</h2>
+      <h2 id="results">Earlier test on 41 boards with Kelvin 0.2.4</h2>
       <p>We removed every track and via from 41 boards: KiCad’s demo and test boards, plus 20 public boards by 20 authors. Each router got the same processor cores and the same limit of 15 or 20 minutes. KiCad 10 then filled the zones and checked the results.</p>
       <div class="table-wrap">
         <table class="dt">

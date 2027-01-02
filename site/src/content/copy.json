@@ -393,7 +393,7 @@
       },
       {
         "q": "Does Kelvin have a built-in autorouter?",
-        "a": "Yes. Kelvin routes a whole board in the background, including multilayer boards, BGA chips and differential pairs. It routed 99.9% of a 10-layer board with 2,347 connections, where Freerouting managed 11.7%. You can preview changes, keep or discard each net, and undo the result. Very dense boards can leave some connections for you to finish by hand."
+        "a": "Yes. Kelvin routes a whole board in the background, including multilayer boards, BGA chips and differential pairs. On 1,142 PCBench boards, Kelvin finished 845 with no open connections or new KiCad errors. Freerouting finished 235. You can preview changes, keep or discard each net, and undo the result. Very dense boards can leave some connections for you to finish by hand."
       },
       {
         "q": "How do I connect Claude Code, Codex, or Cursor?",
