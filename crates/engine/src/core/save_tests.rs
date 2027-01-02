@@ -116,9 +116,21 @@ fn a_background_write_leaves_a_stamp_so_the_next_save_is_checked() {
     engine.save_board_later(super::Editor::Board).unwrap().1.unwrap().write().unwrap();
     retitle(&mut engine, "two");
     engine.save_board_later(super::Editor::Board).expect("Kelvin's own background write is not an outside change").1.unwrap().write().unwrap();
-    touched_outside(&board);
+    let modified = fs::metadata(&board).unwrap().modified().unwrap();
+    let saved = fs::read_to_string(&board).unwrap();
+    let outside = saved.replace("(title \"two\")", "(title \"six\")");
+    assert_ne!(outside, saved);
+    fs::write(&board, &outside).unwrap();
+    fs::File::options().write(true).open(&board).unwrap().set_modified(modified).unwrap();
+    assert_eq!(fs::metadata(&board).unwrap().modified().unwrap(), modified);
     retitle(&mut engine, "three");
-    assert_eq!(engine.save().unwrap_err().changed_on_disk(), Some([board].as_slice()));
+    assert_eq!(engine.save().unwrap_err().changed_on_disk(), Some([board.clone()].as_slice()));
+    assert_eq!(fs::read_to_string(&board).unwrap(), outside);
+    engine.accept_disk_changes();
+    let queued = engine.save_board_later(super::Editor::Board).unwrap().1.unwrap();
+    touched_outside(&board);
+    assert_eq!(queued.write().unwrap_err().changed_on_disk(), Some([board.clone()].as_slice()));
+    assert_eq!(fs::read_to_string(&board).unwrap(), format!("{outside}\n"));
     let _ = fs::remove_dir_all(&dir);
 }
 

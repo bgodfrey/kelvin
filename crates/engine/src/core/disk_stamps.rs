@@ -5,22 +5,43 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DiskStamp {
-    len: u64,
-    modified: SystemTime,
+enum DiskStamp {
+    Missing,
+    Unreadable,
+    Present { len: u64, modified: SystemTime, digest: blake3::Hash },
 }
 
 impl DiskStamp {
-    fn of(file: &Path) -> Option<DiskStamp> {
-        std::fs::metadata(file).ok().and_then(|data| Some(DiskStamp { len: data.len(), modified: data.modified().ok()? }))
+    fn of(file: &Path) -> Self {
+        let data = match std::fs::metadata(file) {
+            Ok(data) if data.is_file() => data,
+            Ok(_) => return Self::Unreadable,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Missing,
+            Err(_) => return Self::Unreadable,
+        };
+        let Ok(input) = std::fs::File::open(file) else { return Self::Unreadable };
+        let Ok(modified) = data.modified() else { return Self::Unreadable };
+        let mut hasher = blake3::Hasher::new();
+        if hasher.update_reader(input).is_err() {
+            return Self::Unreadable;
+        }
+        Self::Present { len: data.len(), modified, digest: hasher.finalize() }
+    }
+
+    fn metadata_changed(&self, file: &Path) -> bool {
+        match (self, std::fs::metadata(file)) {
+            (Self::Missing, Err(error)) => error.kind() != std::io::ErrorKind::NotFound,
+            (Self::Present { len, modified, .. }, Ok(data)) => *len != data.len() || Some(*modified) != data.modified().ok(),
+            _ => true,
+        }
     }
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct DiskStamps(Arc<Mutex<BTreeMap<PathBuf, Option<DiskStamp>>>>);
+pub struct DiskStamps(Arc<Mutex<BTreeMap<PathBuf, DiskStamp>>>);
 
 impl DiskStamps {
-    fn held(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Option<DiskStamp>>> {
+    fn held(&self) -> MutexGuard<'_, BTreeMap<PathBuf, DiskStamp>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -33,7 +54,14 @@ impl DiskStamps {
 
     pub fn changed(&self, files: &[PathBuf]) -> Vec<PathBuf> {
         let held = self.held();
-        files.iter().filter(|&file| held.get(file).is_some_and(|known| *known != DiskStamp::of(file))).cloned().collect()
+        files.iter().filter(|&file| held.get(file).is_some_and(|known| known.metadata_changed(file))).cloned().collect()
+    }
+
+    pub(crate) fn conflicts(&self, files: &[PathBuf]) -> Vec<PathBuf> {
+        let held = self.held();
+        files.iter().filter(|&file| held.get(file).is_some_and(|known| {
+            *known == DiskStamp::Unreadable || *known != DiskStamp::of(file)
+        })).cloned().collect()
     }
 
     pub fn renote<'a>(&self, files: impl IntoIterator<Item = &'a Path>) {
@@ -47,7 +75,8 @@ impl DiskStamps {
 
     pub(crate) fn renote_holding(&self, file: &Path, text: &str) {
         let stamp = DiskStamp::of(file);
-        if std::fs::read(file).is_ok_and(|on_disk| on_disk == text.as_bytes())
+        if let DiskStamp::Present { digest, .. } = stamp
+            && digest == blake3::hash(text.as_bytes())
             && let Some(known) = self.held().get_mut(file)
         {
             *known = stamp;

@@ -199,7 +199,7 @@ fn write_pair(
         next: serde_json::from_slice(locks).map_err(|e| side_error(e.into()))?,
     };
     if !stamps
-        .changed(&[board.to_owned(), file.to_owned()])
+        .conflicts(&[board.to_owned(), file.to_owned()])
         .is_empty()
     {
         return Err(side_error(io::Error::other(
