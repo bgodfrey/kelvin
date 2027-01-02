@@ -520,7 +520,10 @@ pub(crate) fn shared_folder(tx: &mut Tx, path: &Path, then: impl FnOnce(&mut Sta
     tx.open_folder(options, move |s: &mut State, result, _| match result {
         Ok(Some(folder)) => then(s, folder.join(&name)),
         Ok(None) => {}
-        Err(error) => s.say(Kind::Refusal { near: None }, "Could not open the folder picker", format!("Choose the folder containing {name} again. {error}")),
+        Err(error) => {
+            eprintln!("kelvin: {error}");
+            s.say(Kind::Refusal { near: None }, "Could not open the folder picker", format!("Try choosing the folder containing {name} again."));
+        }
     });
 }
 
