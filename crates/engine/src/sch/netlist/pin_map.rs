@@ -1,6 +1,9 @@
 // Port of KiCad 11.0.0-rc1 eeschema/sch_pin.cpp (GetEffectivePadNumber).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use crate::library::manager::LibraryManager;
+use crate::sch::connectivity::items::expand_stacked_pin_notation;
 
 use crate::sch::hierarchy::Schematic;
 use crate::sch::lib_symbol::LibItem;
@@ -66,5 +69,36 @@ impl PinMaps {
             }
         }
         None
+    }
+}
+
+pub(super) struct FootprintPads {
+    libraries: LibraryManager,
+    cache: HashMap<String, HashSet<String>>,
+}
+
+impl FootprintPads {
+    pub(super) fn new(folder: &std::path::Path) -> Self {
+        Self { libraries: LibraryManager::for_directory(Some(folder)), cache: HashMap::new() }
+    }
+
+    pub(super) fn resolve(&mut self, footprint: String, pin: &str, mapped: Option<&String>) -> Vec<String> {
+        if let Some(pad) = mapped {
+            return expand_stacked_pin_notation(pad).0;
+        }
+        let (numbers, valid) = expand_stacked_pin_notation(pin);
+        if !footprint.contains(':') {
+            return numbers;
+        }
+        let pads = self.cache.entry(footprint).or_insert_with_key(|id| {
+            self.libraries.footprint(id).map(|part| {
+                part.pads.into_iter().map(|pad| pad.number).filter(|number| !number.is_empty()).collect()
+            }).unwrap_or_default()
+        });
+        if pads.is_empty() || pads.contains(pin) || valid && numbers.iter().any(|number| pads.contains(number)) {
+            numbers
+        } else {
+            Vec::new()
+        }
     }
 }

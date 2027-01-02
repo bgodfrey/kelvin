@@ -153,12 +153,12 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
-        let courtyards = board.footprints.par_iter().map(|fp| Arc::new(Courtyard::build(fp, design.max_error))).collect();
+        let courtyards = board.footprints.par_iter().map(|fp| Arc::new(Courtyard::build_for(fp, design.max_error, board.kicad11.is_some()))).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 
     pub fn carrying_courtyards(board: &'a Board, design: &'a BoardDesignSettings, net_settings: &'a NetSettings, connectivity: &'a ConnectivityData, carried: &[Option<Arc<Courtyard>>]) -> ExprBoard<'a> {
-        let courtyards = board.footprints.par_iter().enumerate().map(|(index, fp)| carried.get(index).cloned().flatten().unwrap_or_else(|| Arc::new(Courtyard::build(fp, design.max_error)))).collect();
+        let courtyards = board.footprints.par_iter().enumerate().map(|(index, fp)| carried.get(index).cloned().flatten().unwrap_or_else(|| Arc::new(Courtyard::build_for(fp, design.max_error, board.kicad11.is_some())))).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 

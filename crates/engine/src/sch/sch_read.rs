@@ -36,7 +36,7 @@ pub(super) fn parse_root_sheet(source: &str) -> Result<(Screen, Option<SchError>
     let view = view_of(source)?;
     let tree = sexpr::parse(view.as_ref().map_or(source, |view| &view.text)).map_err(SchError::Syntax)?;
     let mut screen = Screen::new();
-    let unread = read_into(&tree, None, None, true, &mut screen)?;
+    let unread = read_into(&tree, None, None, true, view.is_some(), &mut screen)?;
     if let Some(view) = view {
         keep_origin(&mut screen, view, source);
     }
@@ -62,14 +62,14 @@ fn keep_origin(screen: &mut Screen, view: View, source: &str) {
     crate::sch::variant_override::apply(screen, source);
 }
 
-pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
+pub(super) fn parse_sub_sheet(source: &str, newer_root: bool) -> (Screen, Option<SchError>) {
     let mut screen = Screen::new();
     let view = match view_of(source) {
         Ok(view) => view,
         Err(error) => return (screen, Some(error)),
     };
     let read = match sexpr::parse_partial(view.as_ref().map_or(source, |view| &view.text)) {
-        Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, &mut screen),
+        Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, newer_root || view.is_some(), &mut screen),
         Err(error) => Err(SchError::Syntax(error)),
     };
     let error = read.unwrap_or_else(|error| {
@@ -91,7 +91,7 @@ pub(super) struct SchReader {
     pub groups: Vec<GroupInfo>,
 }
 
-fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::ParseError>, root: bool, screen: &mut Screen) -> Result<Option<SchError>, SchError> {
+fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::ParseError>, root: bool, kicad11: bool, screen: &mut Screen) -> Result<Option<SchError>, SchError> {
     if tree.name() != "kicad_sch" {
         return Err(parse_err(tree.span.start, "Expecting kicad_sch"));
     }
@@ -135,7 +135,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
             "page" => {}
             "title_block" => screen.title_block = parse_title_block(item)?,
             "lib_symbols" => s.parse_lib_symbols(item, screen)?,
-            "symbol" => screen.items.push(SchItem::Symbol(s.parse_schematic_symbol(item)?)),
+            "symbol" => screen.items.push(SchItem::Symbol(s.parse_schematic_symbol(item, kicad11)?)),
             "image" => screen.items.push(SchItem::Bitmap(s.parse_image(item)?)),
             "sheet" => screen.items.push(SchItem::Sheet(s.parse_sheet(item)?)),
             "junction" => screen.items.push(SchItem::Junction(s.parse_junction(item)?)),
@@ -296,7 +296,7 @@ fn clean_page_number(page: String) -> String {
 }
 
 impl SchReader {
-    pub(super) fn parse_sch_field(&self, list: &List<'_>, parent: FieldParent, next_ordinal: i32) -> R<Field> {
+    pub(super) fn parse_sch_field(&self, list: &List<'_>, parent: FieldParent, next_ordinal: i32, symbol: Option<(&Symbol, &mut Vec<FieldId>)>) -> R<Field> {
         let mut args = list.args();
         let mut is_private = false;
         if args.first().and_then(token) == Some("private") {
@@ -315,7 +315,7 @@ impl SchReader {
         let value_atom = value_node.as_atom().ok_or_else(|| parse_err(value_node.span().start, "Invalid property value"))?;
         let value = if self.r.version < 20250318 && value_atom.raw == "~" { String::new() } else { value_atom.text().into_owned() };
         let same = |id: FieldId| name.eq_ignore_ascii_case(id.canonical_name());
-        let id = match parent {
+        let mut id = match parent {
             FieldParent::Symbol => MANDATORY_FIELDS.iter().copied().find(|&id| same(id)).unwrap_or(FieldId::User),
             FieldParent::Sheet => {
                 let mut id = SHEET_MANDATORY_FIELDS.iter().copied().find(|&id| same(id)).unwrap_or(FieldId::SheetUser);
@@ -335,6 +335,16 @@ impl SchReader {
             }
             FieldParent::Label | FieldParent::LibSymbol => FieldId::User,
         };
+        if let Some((symbol, seen)) = symbol && id.is_mandatory() {
+            if seen.contains(&id) {
+                let original = name;
+                id = FieldId::User;
+                name = (1..10).map(|i| format!("{original}_{i}")).find(|candidate| symbol.field_by_name(candidate).is_none())
+                    .unwrap_or_else(|| format!("{original}_9"));
+            } else {
+                seen.push(id);
+            }
+        }
         let mut field = Field::new(id, &name, if id == FieldId::User { next_ordinal } else { 0 });
         field.set_text(&value);
         if id == FieldId::User {
@@ -360,7 +370,8 @@ impl SchReader {
         Ok(field)
     }
 
-    fn parse_schematic_symbol(&mut self, list: &List<'_>) -> R<Symbol> {
+    fn parse_schematic_symbol(&mut self, list: &List<'_>, kicad11: bool) -> R<Symbol> {
+        let mut read = kicad11.then(Vec::new);
         let mut symbol = Symbol::new();
         let mut lib_name = String::new();
         for node in list.args() {
@@ -435,7 +446,7 @@ impl SchReader {
                     }
                 }
                 "instances" => self.parse_symbol_instances_token(child, &mut symbol)?,
-                "property" => self.add_symbol_property(child, &mut symbol)?,
+                "property" => self.add_symbol_property(child, &mut symbol, read.as_mut())?,
                 "pin" => {
                     let number = string_arg(child, 0)?;
                     let mut uuid = Kiid::random();
@@ -511,8 +522,8 @@ impl SchReader {
         Ok(())
     }
 
-    fn add_symbol_property(&mut self, list: &List<'_>, symbol: &mut Symbol) -> R<()> {
-        let mut field = self.parse_sch_field(list, FieldParent::Symbol, symbol.next_field_ordinal())?;
+    fn add_symbol_property(&mut self, list: &List<'_>, symbol: &mut Symbol, read: Option<&mut Vec<FieldId>>) -> R<()> {
+        let mut field = self.parse_sch_field(list, FieldParent::Symbol, symbol.next_field_ordinal(), read.map(|seen| (&*symbol, seen)))?;
         let canonical = field.canonical_name(FieldParent::Symbol);
         if canonical == "Sim.Enable" {
             symbol.excluded_from_sim = field.text.text == "0";
@@ -579,7 +590,7 @@ impl SchReader {
                 "fill" => sheet.background_color = parse_fill(child)?.color,
                 "uuid" => sheet.uuid = self.r.kiid(child, 0)?,
                 "property" => {
-                    let mut field = self.parse_sch_field(child, FieldParent::Sheet, 0)?;
+                    let mut field = self.parse_sch_field(child, FieldParent::Sheet, 0, None)?;
                     if self.r.version <= 20200310 {
                         field.id = if fields.is_empty() { FieldId::SheetName } else { FieldId::SheetFilename };
                     }

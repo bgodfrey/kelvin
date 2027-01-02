@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_arc.cpp.
+// Port of KiCad 10.0.8 and 11.0.0-rc1 libs/kimath/src/geometry/shape_arc.cpp.
 
 use super::box2::Box2I;
 use super::circle::Circle;
@@ -425,7 +425,11 @@ impl ShapeArc {
         let seg_nearest_pt = seg.nearest_point(self.center());
         if self.slice_contains_point(seg_nearest_pt) {
             let circle_nearest_pt = circle.nearest_point(seg_nearest_pt);
-            keep_nearest(&mut dist_sq, seg_nearest_pt, circle_nearest_pt, seg_nearest_pt.squared_distance(circle_nearest_pt), &mut pt_a, &mut pt_b);
+            let (a, b) = if self.kicad11 { (circle_nearest_pt, seg_nearest_pt) } else { (seg_nearest_pt, circle_nearest_pt) };
+            keep_nearest(&mut dist_sq, a, b, a.squared_distance(b), &mut pt_a, &mut pt_b);
+        }
+        if self.kicad11 && dist_sq < Seg::square(self.width() / 2) {
+            return (pt_b, pt_b, 0);
         }
         self.nearest_from_stroke(pt_a, pt_b, dist_sq)
     }

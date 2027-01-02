@@ -636,6 +636,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         let graph = self.graph();
         let d = self.n.design;
         let mut xnets = XNode::new("nets", "");
+        let mut pads = self.kicad11().then(|| super::pin_map::FootprintPads::new(&self.n.loaded.project_dir));
         struct Record {
             name: String,
             class: String,
@@ -700,15 +701,26 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 if reference.starts_with('#') {
                     continue;
                 }
+                let item = graph.item(node.0);
+                let pin = item.pin.as_ref().expect("a pin item has pin data");
+                let numbers = if let Some(pads) = &mut pads {
+                    let symbol = d.symbol(item.screen, item.index);
+                    let field = self.field_in_variant(symbol, FieldId::Footprint, node.1);
+                    let footprint = d.symbol_text(item.screen, symbol, field, node.1, 0);
+                    let mapped = self.n.pin_maps.get(item.screen, &symbol.sch_symbol_library_name(), &footprint)
+                        .and_then(|map| map.get(&pin.number));
+                    pads.resolve(footprint, &pin.number, mapped)
+                } else {
+                    expand_stacked_pin_notation(&pin.number).0
+                };
+                if numbers.is_empty() {
+                    continue;
+                }
                 let net = xnet.get_or_insert_with(|| {
                     let mut net = XNode::new("net", "");
                     net.attr("code", &(i + 1).to_string()).attr("name", &record.name).attr("class", &record.class);
                     net
                 });
-                let pin = graph.item(node.0).pin.as_ref().expect("a pin item has pin data");
-                let item = graph.item(node.0);
-                let pad = self.n.pad_name(item.screen, d.symbol(item.screen, item.index), node.1, pin.number.clone(), self.board);
-                let numbers = expand_stacked_pin_notation(&pad).0;
                 let mut pin_type = pin_type_token(pin.electrical).to_string();
                 if record.has_no_connect && (record.nodes.len() == 1 || all_stacked) {
                     pin_type.push_str("+no_connect");

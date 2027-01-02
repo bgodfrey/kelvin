@@ -63,6 +63,10 @@ fn courtyard_shapes(footprint: &Footprint, layer: PcbLayerId) -> Vec<&EdaShape> 
 
 impl Courtyard {
     pub fn build(footprint: &Footprint, board_max_error: i32) -> Courtyard {
+        Self::build_for(footprint, board_max_error, false)
+    }
+
+    pub(crate) fn build_for(footprint: &Footprint, board_max_error: i32, newer: bool) -> Courtyard {
         let mut courtyard = Courtyard::default();
         let front = courtyard_shapes(footprint, F_CRTYD);
         let back = courtyard_shapes(footprint, B_CRTYD);
@@ -77,7 +81,9 @@ impl Courtyard {
         ] {
             if convert_outline_to_polygon(shapes, poly, max_error, board_max_error, chaining_epsilon) {
                 poly.inflate(-max_error, CornerStrategy::ChamferAcuteCorners, max_error, false);
-                poly.cache_triangulation(false, false);
+                if !newer || !poly.triangulate_11() {
+                    poly.cache_triangulation(false, false);
+                }
             } else {
                 *malformed = true;
             }

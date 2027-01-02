@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 libs/kimath/include/geometry/polygon_triangulation.h.
+// Port of KiCad 10.0.8 and 11.0.0-rc1 libs/kimath/include/geometry/polygon_triangulation.h.
 
 use std::collections::BTreeMap;
 
@@ -13,6 +13,7 @@ pub const TRIANGULATEMINIMUMAREA: i32 = 1000;
 pub struct PolygonTriangulation<'a> {
     set: VertexSet,
     vertices_original_size: usize,
+    kicad11: bool,
     result: &'a mut TriangulatedPolygon,
 }
 
@@ -38,7 +39,11 @@ fn intersects(p1: &Vertex, q1: &Vertex, p2: &Vertex, q2: &Vertex) -> bool {
 
 impl<'a> PolygonTriangulation<'a> {
     pub fn new(result: &'a mut TriangulatedPolygon) -> PolygonTriangulation<'a> {
-        PolygonTriangulation { set: VertexSet::new(TRIANGULATESIMPLIFICATIONLEVEL), vertices_original_size: 0, result }
+        PolygonTriangulation { set: VertexSet::new(TRIANGULATESIMPLIFICATIONLEVEL), vertices_original_size: 0, kicad11: false, result }
+    }
+
+    pub(super) fn for_11(result: &'a mut TriangulatedPolygon) -> Self {
+        Self { kicad11: true, ..Self::new(result) }
     }
 
     fn v(&self, p: usize) -> &Vertex {
@@ -84,6 +89,11 @@ impl<'a> PolygonTriangulation<'a> {
             return true;
         }
         self.vertices_original_size = self.set.vertices.len();
+        let mut first_vertex = first_vertex;
+        if self.kicad11 {
+            first_vertex = self.simplify_list(first_vertex).unwrap_or(first_vertex);
+            first_vertex = self.remove_spikes(first_vertex);
+        }
         self.set.update_list(first_vertex);
         if let Some(hint) = hint_data
             && hint.vertices().len() == self.set.vertices.len()
@@ -91,9 +101,111 @@ impl<'a> PolygonTriangulation<'a> {
             self.result.copy_triangles_from(hint);
             return true;
         }
-        let retval = self.earcut_list(first_vertex);
+        if self.kicad11 {
+            first_vertex = self.decimate_list(first_vertex);
+        }
+        let retval = self.earcut_list(first_vertex, 0);
         self.set.vertices.clear();
         retval
+    }
+
+    fn remove_spikes(&mut self, mut head: usize) -> usize {
+        let mut p = head;
+        for _ in 0..2 * self.set.vertices.len() {
+            let (a, b) = (self.prev(p), self.next(p));
+            if a == b {
+                break;
+            }
+            if self.set.same(a, b) {
+                self.set.remove(b);
+                self.set.remove(p);
+                head = a;
+                p = a;
+            } else {
+                p = b;
+            }
+        }
+        head
+    }
+
+    fn decimate_list(&mut self, head: usize) -> usize {
+        let mut count = 0;
+        let mut start = head;
+        let mut p = head;
+        loop {
+            let a = self.v(p);
+            if (a.x, a.y) > (self.v(start).x, self.v(start).y) {
+                start = p;
+            }
+            count += 1;
+            p = self.next(p);
+            if p == head { break; }
+        }
+        if count < 8 { return head; }
+        let budget = (self.set.vertex_area(start, None).abs() * 2e-4).min(2.5e8);
+        let mut used = 0.0;
+        let mut anchor = start;
+        let mut absorbed = Vec::new();
+        let mut removed = false;
+        loop {
+            let mut end = self.next(anchor);
+            absorbed.clear();
+            while end != start && absorbed.len() < 256 && count >= 4 {
+                let next = self.next(end);
+                let delta = self.area(anchor, end, next) * 0.5;
+                if self.set.same(anchor, next) || (used + delta).abs() > budget {
+                    break;
+                }
+                let (a, c) = (self.v(anchor), self.v(next));
+                let (dx, dy) = (c.x - a.x, c.y - a.y);
+                let length = dx * dx + dy * dy;
+                let in_band = |i| {
+                    let p = self.v(i);
+                    let (x, y) = (p.x - a.x, p.y - a.y);
+                    let dot = x * dx + y * dy;
+                    let cross = dx * y - dy * x;
+                    dot >= 0.0 && dot <= length && cross * cross <= f64::from(TRIANGULATESIMPLIFICATIONLEVEL).powi(2) * length
+                };
+                if !in_band(end) || !absorbed.iter().copied().all(in_band) || !self.empty_triangle(anchor, end, next) {
+                    break;
+                }
+                used += delta;
+                count -= 1;
+                absorbed.push(end);
+                self.set.remove(end);
+                removed = true;
+                end = next;
+            }
+            anchor = end;
+            if anchor == start { break; }
+        }
+        if removed { start } else { head }
+    }
+
+    fn empty_triangle(&self, a: usize, b: usize, c: usize) -> bool {
+        let (p, q, r) = (self.v(a), self.v(b), self.v(c));
+        let (p, r) = if self.area(a, b, c) > 0.0 { (r, p) } else { (p, r) };
+        let min = self.set.z_order(p.x.min(q.x).min(r.x), p.y.min(q.y).min(r.y));
+        let max = self.set.z_order(p.x.max(q.x).max(r.x), p.y.max(q.y).max(r.y));
+        for forward in [true, false] {
+            let mut v = q;
+            while let Some(i) = if forward { v.next_z } else { v.prev_z } {
+                v = self.v(i);
+                if v.z < min || v.z > max { break; }
+                if i != a && i != c && v.in_triangle(p, q, r) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn ear_score(&self, point: usize) -> f64 {
+        let (prev, next) = (self.prev(point), self.next(point));
+        let (a, b, c) = (self.v(prev), self.v(point), self.v(next));
+        let length = |p: &Vertex, q: &Vertex| (p.x - q.x).powi(2) + (p.y - q.y).powi(2);
+        let norm = length(a, b) + length(b, c) + length(c, a);
+        if norm <= 0.0 { 0.0 } else { self.area(prev, point, next).abs() / norm }
     }
 
     fn simplify_list(&mut self, start: usize) -> Option<usize> {
@@ -170,17 +282,30 @@ impl<'a> PolygonTriangulation<'a> {
         retval
     }
 
-    fn earcut_list(&mut self, mut point: usize) -> bool {
+    fn earcut_list(&mut self, mut point: usize, depth: usize) -> bool {
+        if self.kicad11 && depth >= 64 {
+            return false;
+        }
         let mut stop = point;
         let mut internal_pass = 1;
         while self.v(point).prev != self.v(point).next {
             let prev = self.prev(point);
             let next = self.next(point);
-            if self.set.is_ear(point) {
-                if !self.is_too_small(point) {
-                    self.result.add_triangle(self.v(prev).i, self.v(point).i, self.v(next).i);
+            let mut ear = self.set.is_ear(point).then_some(point);
+            if self.kicad11 {
+                ear = ear.filter(|&i| !self.is_too_small(i));
+                if self.set.is_ear(next) && !self.is_too_small(next)
+                    && ear.is_none_or(|i| self.ear_score(next) > self.ear_score(i))
+                {
+                    ear = Some(next);
                 }
-                self.set.remove(point);
+            }
+            if let Some(i) = ear {
+                let (prev, next) = (self.prev(i), self.next(i));
+                if self.kicad11 || !self.is_too_small(i) {
+                    self.result.add_triangle(self.v(prev).i, self.v(i).i, self.v(next).i);
+                }
+                self.set.remove(i);
                 point = self.next(next);
                 stop = point;
                 continue;
@@ -215,7 +340,7 @@ impl<'a> PolygonTriangulation<'a> {
                     self.subdivide_polygon(point, internal_pass);
                     continue;
                 }
-                if !self.split_polygon(point) {
+                if !self.split_polygon(point, depth + 1) {
                     return false;
                 }
                 break;
@@ -275,7 +400,7 @@ impl<'a> PolygonTriangulation<'a> {
         self.set.update_list(start);
     }
 
-    fn split_polygon(&mut self, start: usize) -> bool {
+    fn split_polygon(&mut self, start: usize, depth: usize) -> bool {
         let mut orig_poly = start;
         let sn = self.v(start).next;
         if sn.is_none() || sn == self.v(start).prev || self.v(self.next(start)).next == self.v(start).prev {
@@ -324,7 +449,7 @@ impl<'a> PolygonTriangulation<'a> {
             self.set.vertices[n1].prev = Some(o1);
             self.set.update_list(o0);
             self.set.update_list(o1);
-            return self.earcut_list(o0) && self.earcut_list(o1);
+            return self.earcut_list(o0, depth) && self.earcut_list(o1, depth);
         }
         loop {
             let mut marker = self.next(self.next(orig_poly));
@@ -333,7 +458,7 @@ impl<'a> PolygonTriangulation<'a> {
                     let new_poly = self.set.split(orig_poly, marker);
                     self.set.update_list(orig_poly);
                     self.set.update_list(new_poly);
-                    return self.earcut_list(orig_poly) && self.earcut_list(new_poly);
+                    return self.earcut_list(orig_poly, depth) && self.earcut_list(new_poly, depth);
                 }
                 marker = self.next(marker);
             }

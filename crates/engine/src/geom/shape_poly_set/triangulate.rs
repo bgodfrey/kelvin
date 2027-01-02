@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (cacheTriangulation, partitionPolyIntoRegularCellGrid).
+// Port of KiCad 10.0.8 and 11.0.0-rc1 libs/kimath/src/geometry/shape_poly_set.cpp (cacheTriangulation, partitionPolyIntoRegularCellGrid).
 
 use rayon::prelude::*;
 
@@ -146,6 +146,27 @@ fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32, threads: 
 }
 
 impl ShapePolySet {
+    pub(crate) fn triangulate_11(&mut self) -> bool {
+        let mut results = Vec::new();
+        for i in 0..self.outline_count() {
+            let outline = self.coutline(i);
+            if self.hole_count(i) > 0 || outline.point_count() > 50_000 {
+                return false;
+            }
+            let mut triangles = TriangulatedPolygon::new(i);
+            if !PolygonTriangulation::for_11(&mut triangles).tesselate_polygon(outline, None) {
+                return false;
+            }
+            if triangles.get_triangle_count() > 0 {
+                triangles.refine();
+                results.push(triangles);
+            }
+        }
+        if results.is_empty() { return false; }
+        self.install_triangulation(results);
+        true
+    }
+
     pub fn cache_triangulation(&mut self, partition: bool, simplify: bool) {
         self.cache_triangulation_with(partition, simplify, Threads::Pool);
     }

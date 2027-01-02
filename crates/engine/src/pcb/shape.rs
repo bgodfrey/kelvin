@@ -843,6 +843,10 @@ impl Parser<'_> {
             let max_error = self.max_error();
             shape.base.rotate(V2::default(), frame.orient, max_error);
             shape.base.move_by(frame.pos);
+            if self.kicad11_geometry && shape.base.shape == ShapeType::Arc && self.required_version > super::LEGACY_ARC_FORMATTING {
+                let ArcMidData { start, mid, end, .. } = shape.base.arc_mid_data;
+                shape.base.set_arc_with_center(start, mid, end, crate::geom::trigo::arc_center_11(start, mid, end));
+            }
         }
         Ok(shape)
     }

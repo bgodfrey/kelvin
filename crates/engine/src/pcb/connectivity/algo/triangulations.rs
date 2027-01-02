@@ -106,7 +106,9 @@ fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threa
     };
     let poly = twin.unwrap_or_else(|| {
         let mut poly = board.zones[zone].fill_poly_set(layer);
-        poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo().upgrade().as_deref());
+        if board.kicad11.is_none() || !poly.triangulate_11() {
+            poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo().upgrade().as_deref());
+        }
         Arc::new(poly)
     });
     let entry = (poly, ZoneLayers::default());

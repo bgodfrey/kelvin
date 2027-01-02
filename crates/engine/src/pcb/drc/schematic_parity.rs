@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_schematic_parity.cpp.
+// Port of KiCad 10.0.8 and 11.0.0-rc1 pcbnew/drc/drc_test_provider_schematic_parity.cpp.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -56,8 +56,15 @@ pub fn test_netlist(board: &Board, netlist: &Netlist) -> Vec<Violation> {
         };
         let at = footprint.pos;
         let item = vec![footprint.uuid];
-        if component.value != footprint.value() {
-            let message = format!("Value ({}) doesn't match symbol value ({})", footprint.reference(), footprint.value());
+        let shown = board.kicad11.as_ref().map(|_| {
+            super::super::text_vars::field_shown_text(board, footprint, footprint.field(FieldId::Value), 0)
+        });
+        if component.value != shown.as_deref().unwrap_or_else(|| footprint.value()) {
+            let (actual, expected) = match &shown {
+                Some(value) => (value.as_str(), component.value.as_str()),
+                None => (footprint.reference(), footprint.value()),
+            };
+            let message = format!("Value ({actual}) doesn't match symbol value ({expected})");
             out.push(marker(DrcCode::SchematicParity, item.clone(), at, message));
         }
         let fp_id = footprint.fpid.format();

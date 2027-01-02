@@ -482,6 +482,11 @@ pub fn run(run: &mut DrcRun) -> bool {
             tree.insert(index, shape, layer, largest_edge_clearance);
         }
     }
+    if pcb.kicad11.is_some() {
+        for layer in tree.trees.values_mut() {
+            layer.pack_by_index();
+        }
+    }
     let castellated_pads: Vec<ItemId> = pcb
         .footprints
         .iter()
