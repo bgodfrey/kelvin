@@ -28,7 +28,7 @@
           </tbody>
         </table>
       </div>
-      <p><a href="/pcbench.csv" download>Download all 1,142 results (CSV)</a>. Each row lists open connections and errors for both routers. Blank cells mean the check was unavailable. Missing results count as failures.</p>
+      <p><a href="/benchmark.csv" download>Download all 1,142 results (CSV)</a>. Each row lists open connections and errors for both routers. Blank cells mean the check was unavailable. Missing results count as failures.</p>
 
       <h2 id="checks">Why do the checkers disagree?</h2>
       <p>Kelvin routed the KiCad board. Freerouting routed the matching DSN file, which can represent different rules. We put each router’s tracks and vias on a fresh copy of the original board. KiCad 10.0.9 refilled the copper zones and checked each copy against the unrouted board. The zero-error row requires a clean board, even if the input already had errors.</p>

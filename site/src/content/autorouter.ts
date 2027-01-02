@@ -6,7 +6,7 @@ export const checks = [
   { label: 'Connected, zero errors', counts: [189, 92] },
 ];
 export const session = { label: 'Freerouting session check', counts: [12, 966] };
-export const csv = '/pcbench.csv';
+export const csv = '/benchmark.csv';
 export const method = '/autorouter/#pcbench';
 export const total = boards.toLocaleString('en-US');
 export const percent = (count: number) => (100 * count / boards).toFixed(1) + '%';

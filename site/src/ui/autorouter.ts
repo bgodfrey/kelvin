@@ -95,7 +95,7 @@ export function buildAutorouter() {
   const text = el('p', 'fine', note + ' ');
   text.append(link('under', method, 'How we tested'));
   const download = link('under', csv, 'Download results (CSV)');
-  download.download = 'pcbench.csv';
+  download.download = 'benchmark.csv';
   footer.append(text, download);
   section.append(title, el('p', 'lead', lead), feature, footer, allBoards());
 
