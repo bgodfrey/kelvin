@@ -13,6 +13,8 @@ board.import_netlist | reads - | refused - | alone false |  | netlist:Reads | pr
 board.migrate_3d_models | reads - | refused - | alone false |  | directories:Reads | project
 board.migrate_3d_models_missing | reads board.read | refused - | alone false |  | directories:Reads | read
 board.set_page_settings | reads - | refused - | alone false |  | drawing_sheet:Worksheet,drawing_sheet_embed:Reads | design
+component.place | reads - | refused - | alone false | StagesFiles,ContactsLibraryServer |  | project
+component.update | reads - | refused - | alone false | ContactsLibraryServer |  | design
 design_block.create_library | reads - | refused - | alone false | StagesFiles | path:Path | project
 design_block.delete | reads - | refused - | alone false | StagesFiles |  | project
 design_block.place | reads - | refused - | alone false | StagesFiles |  | project

@@ -315,6 +315,8 @@ board_formatting.set	dash pattern ratios on the PCB
 plot_settings.set	gerber output options and plot directory
 component_classes.set	group components into classes by condition
 custom_rules.set	advanced conditional constraints text from board setup
+board.rigid_flex	check bend clearances and folded board collisions|show the layer stack in each rigid and flexible region
+board_layers.set_rigid_flex	set the layer stack for each flexible region|regenerate keepouts and labels for the bend lines
 board_layers.set	rename inner layers as signal or power plane
 board_layers.set_track_direction	Manhattan routing: horizontal tracks on one layer, vertical on the other
 board_layers.set_route_costs	autorouter weights: fewer vias, or straighter tracks along the layer direction

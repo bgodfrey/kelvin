@@ -82,7 +82,8 @@ fn a_do_preview_changes_nothing() {
     let board = replay.dir.join("multichannel_mixer.kicad_pcb");
     let before = std::fs::read(&board).unwrap();
     let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": "preview only" } }], "preview": true }));
-    assert!(!answer.contains("verify") && !answer.contains("saved"), "{answer}");
+    assert!(answer.lines().any(|line| line == "preview: true"), "{answer}");
+    assert!(!answer.lines().any(|line| line.starts_with("verify:") || line.starts_with("saved:")), "{answer}");
     replay.call("save", json!({}));
     assert_eq!(std::fs::read(&board).unwrap(), before);
 }

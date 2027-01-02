@@ -108,7 +108,7 @@ impl State {
                 |s, error| s.say(Kind::Refusal { near: None }, "Schematic unchanged", error),
             ),
             Ok(_) => self.say(Kind::Refusal { near: None }, "Schematic unchanged", "The library pins do not line up with this connection. Place the symbols manually."),
-            Err(error) => self.say(Kind::Refusal { near: None }, "Schematic unchanged", error.to_string()),
+            Err(error) => self.say_refusal("Schematic unchanged", &error.command, &error.error),
         }
     }
 
