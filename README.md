@@ -151,7 +151,7 @@ The server speaks MCP 2025-06-18 over stdio, one JSON-RPC message per line. Star
 
 Use `kelvin mcp` for project files. Use `kelvin mcp --attach` for the design open in the app on local port 47913. The default tools are `open`, `search`, `do`, and `render`.
 
-For individual commands in file mode, run `kelvin mcp --full-tools`. The full list has 734 tools. The default page size is 32. Pass each `nextCursor` as `cursor` to the next `tools/list` request until the server omits it.
+For individual commands in file mode, run `kelvin mcp --full-tools`. The full list has 755 tools. The default page size is 32. Pass each `nextCursor` as `cursor` to the next `tools/list` request until the server omits it.
 
 [MCP setup by client](https://trykelvin.app/mcp/) · [Agent commands](docs/ax/mcp.md) · [Routing example](docs/ax/autoroute.md) · [Long jobs](docs/ax/long-jobs.md)
 
