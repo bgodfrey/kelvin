@@ -148,52 +148,48 @@ fn definition_id(symbol: &Symbol) -> Option<ct::LibraryIdentifier> {
     pack::lib_id(&if symbol.lib_name.is_empty() { symbol.lib_id.clone() } else { LibId::parse(&symbol.lib_name).unwrap_or_default() })
 }
 
-fn pair_pins<'a>(given: &mut st::SchematicSymbol, pins: &Pins<'a>) -> Vec<(usize, &'a Pin)> {
-    let known: Vec<(Option<ct::Kiid>, &Pin)> = pins.placed.iter().map(|(held, pin)| (pack_kiid(held.uuid), *pin)).chain(pins.others.iter().map(|pin| (pack_kiid(pin.uuid), *pin))).collect();
-    let (mut pairs, mut unknown) = (Vec::new(), Vec::new());
-    for (index, child) in given.items.iter().enumerate() {
-        let Some(sent) = child.item.as_ref().and_then(unpack_any::<st::SchematicPin>) else { continue };
-        match known.iter().find(|(id, _)| *id == sent.id) {
-            Some((_, pin)) => pairs.push((index, *pin)),
-            None => unknown.push((index, (sent.number, child.unit.map_or(0, |unit| unit.unit), child.body_style.map_or(0, |style| style.style)))),
-        }
-    }
-    let (units, styles) = (given.unit_count as i32, given.body_style.len().max(1) as i32);
-    for pin in pins.left_out.iter().filter(|pin| pin.unit <= units && pin.body_style <= styles) {
-        let sent = unknown.iter().position(|(_, key)| *key == (pin.number.clone(), pin.unit, pin.body_style));
-        let index = sent.map_or(given.items.len(), |at| unknown.remove(at).0);
-        if index == given.items.len() {
-            given.items.push(pin_child(pin, pin.uuid, ""));
-        }
-        pairs.push((index, *pin));
-    }
-    pairs
-}
-
 pub(super) fn add_what_was_not_sent(given: &mut st::SchematicSymbol, symbol: &Symbol, lib: &LibSymbol, path: &KiidPath) -> BTreeSet<Kiid> {
     let Some(instance) = symbol.instance(path).filter(|_| given.id == definition_id(symbol)) else { return BTreeSet::new() };
-    let pins = sort_pins(symbol, lib, instance.unit);
+    let Pins { placed, others, left_out } = sort_pins(symbol, lib, instance.unit);
+    let (units, styles) = (given.unit_count as i32, given.body_style.len().max(1) as i32);
+    let left_out = left_out.into_iter().filter(|pin| pin.unit <= units && pin.body_style <= styles);
+    let mut not_found: Vec<(&Pin, bool)> = others.into_iter().map(|pin| (pin, true)).chain(left_out.map(|pin| (pin, false))).collect();
     let mut unplaced = BTreeSet::new();
-    for (index, lib_pin) in pair_pins(given, &pins) {
-        let Some(item) = given.items[index].item.as_mut() else { continue };
-        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
-        if let Some((held, _)) = pins.placed.iter().find(|(_, pin)| std::ptr::eq(*pin, lib_pin)) {
-            let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
-            let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
-            if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
-                (sent.electrical_type, sent.shape) = (enums::pin_type(lib_pin.kind), enums::pin_shape(lib_pin.shape));
-            }
-        } else if let Some(held) = symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin)))) {
+    let mut complete = |item: &mut Any, lib_pin: &Pin, was_shown: bool| {
+        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { return };
+        let held = symbol.pins.iter().find(|held| held.lib_pin.is_some_and(|index| matches!(&lib.items[index], LibItem::Pin(pin) if std::ptr::eq(pin, lib_pin))));
+        if let Some(held) = held {
             sent.id = pack_kiid(held.uuid);
             if sent.active_alternate.is_none() && sent.alternates.iter().any(|alt| alt.name == held.alt) {
                 sent.active_alternate = Some(held.alt.clone());
             }
-        } else if pins.left_out.iter().any(|pin| std::ptr::eq(*pin, lib_pin)) {
+        } else if !was_shown {
             let id = Kiid::random();
             sent.id = pack_kiid(id);
             unplaced.insert(id);
         }
         *item = pack_any(&sent);
+    };
+    for child in &mut given.items {
+        let (unit, style) = (child.unit.map_or(0, |unit| unit.unit), child.body_style.map_or(0, |style| style.style));
+        let Some(item) = child.item.as_mut() else { continue };
+        let Some(mut sent) = unpack_any::<st::SchematicPin>(item) else { continue };
+        if let Some((held, lib_pin)) = placed.iter().find(|(held, _)| sent.id == pack_kiid(held.uuid)) {
+            let kind_of = |alt: &PinAlt| (enums::pin_type(alt.kind), enums::pin_shape(alt.shape));
+            let chosen = [Some(&held.alt), sent.active_alternate.as_ref()].into_iter().flatten().filter_map(|name| lib_pin.alternates.get(name));
+            if chosen.map(kind_of).any(|kind| kind == (sent.electrical_type, sent.shape)) {
+                (sent.electrical_type, sent.shape) = (enums::pin_type(lib_pin.kind), enums::pin_shape(lib_pin.shape));
+                *item = pack_any(&sent);
+            }
+        } else if let Some(at) = not_found.iter().position(|(pin, _)| (&pin.number, pin.unit, pin.body_style) == (&sent.number, unit, style)) {
+            let (lib_pin, was_shown) = not_found.remove(at);
+            complete(item, lib_pin, was_shown);
+        }
+    }
+    for (lib_pin, _) in not_found.into_iter().filter(|(_, was_shown)| !was_shown) {
+        let mut item = pin(lib_pin, lib_pin.uuid, "");
+        complete(&mut item, lib_pin, false);
+        given.items.push(child(item, lib_pin.unit, lib_pin.body_style, false));
     }
     unplaced
 }

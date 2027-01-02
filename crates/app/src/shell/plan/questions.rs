@@ -3,7 +3,7 @@
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::library::pattern::PatternMatch;
-use kelvin_engine::pcb::plan::{DrawnGroup, Ids, layer_chip};
+use kelvin_engine::pcb::plan::{DrawnGroup, Ids, layer_chip, poured_planes};
 
 use super::mouse::board_at;
 use super::{edit, go_to_layer, look, plan, view, view_mut};
@@ -101,8 +101,9 @@ pub fn plane_net(s: &mut State, outline: Vec<V2>) {
     ask_list(s, "Plane net", &["Net"], choices, "", false, move |s, choice| {
         let Some(net) = choice.map(|index| names[index].clone()) else { return };
         let layer = look::layer_name(s);
+        let poured = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| poured_planes(board)).unwrap_or_default();
         let mut new = None;
-        edit(s, "Draw Plane Region", "add", Vec::new(), |plan| new = Some(plan.draw_plane(outline, &layer, &net)));
+        edit(s, "Draw Plane Region", "add", Vec::new(), |plan| new = Some(plan.draw_plane(outline, &layer, &net, &poured)));
         select_only(s, new);
     });
 }

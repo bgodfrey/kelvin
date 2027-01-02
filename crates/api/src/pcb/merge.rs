@@ -16,11 +16,13 @@ use prost_types::Any;
 use super::commit::replaced;
 use super::flip::item_ref;
 use super::{PcbHandler, board};
-use crate::board::{BoardCtx, Nets, update_footprint};
+use crate::board::{BoardCtx, Nets, changes_side, update_footprint};
+use crate::enums::layer_from_proto;
 use crate::editor::{MergedItem, Versions};
+use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::proto_merge::{Merged, item_id, three_way};
-use crate::utils::unpack_any;
+use crate::utils::{UnpackError, unpack_angle, unpack_any, unpack_vector2};
 
 type Frame = (V2, EdaAngle, PcbLayerId);
 
@@ -41,6 +43,18 @@ fn placed(footprint: Footprint, (pos, orient, layer): Frame, context: &FlipConte
     }
     move_item(&mut item, pos - centre);
     item
+}
+
+pub(super) fn update_in_place(stored: &Footprint, msg: &bt::FootprintInstance, board: &Board, nets: &mut Nets) -> Result<Option<Footprint>, UnpackError> {
+    if !changes_side(stored, msg) {
+        return update_footprint(stored, msg, board, nets);
+    }
+    let (pos, orient, _) = frame(stored);
+    let pos = msg.position.as_ref().map_or(Ok(pos), |pos| unpack_vector2(Some(pos), "position"))?;
+    let orient = msg.orientation.as_ref().map_or(orient, |angle| unpack_angle(Some(angle)));
+    let item = placed(stored.clone(), (pos, orient, layer_from_proto(msg.layer)), &FlipContext::new(board));
+    let BoardItem::Footprint(there) = item else { return Ok(None) };
+    update_footprint(&there, msg, board, nets)
 }
 
 struct Placing {
@@ -84,7 +98,7 @@ impl PcbHandler {
         let now = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
         let mut named = board.clone();
         let mut nets = board.nets.clone();
-        let mut part = |stored: &Footprint, version: &Any| update_footprint(stored, &unpack_any(version)?, board, &mut Nets(&mut nets)).ok().flatten();
+        let mut part = |stored: &Footprint, version: &Any| update_in_place(stored, &unpack_any(version)?, board, &mut Nets(&mut nets)).ok().flatten();
         let old = part(now, base)?;
         let mine = part(&old, agent)?;
         named.nets = nets;

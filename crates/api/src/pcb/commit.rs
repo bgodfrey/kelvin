@@ -35,7 +35,8 @@ use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
-use crate::utils::{OutOfRange, unpack_any, unpack_distance};
+use super::merge::update_in_place;
+use crate::utils::{OutOfRange, UnpackError, unpack_any, unpack_distance};
 
 const TYPE_URLS: &[(&str, KicadT)] = &[
     ("type.googleapis.com/kiapi.board.types.Track", KicadT::PcbTrace),
@@ -475,7 +476,7 @@ fn board_item(board: &Board, item: NewItem) -> Option<BoardItem> {
 pub(super) fn replaced(board: &Board, board_uuid: Kiid, live: &BoardItem, any: &Any, nets: &mut Vec<String>) -> Result<BoardItem, ApiResponseStatus> {
     let mut nets = Nets(nets);
     if let (BoardItem::Footprint(live), Some(msg)) = (live, unpack_any::<bt::FootprintInstance>(any)) {
-        let footprint = update_footprint(live, &msg, board, &mut nets).map_err(|error| bad_request(error.to_string()))?;
+        let footprint = update_in_place(live, &msg, board, &mut nets).map_err(|error| bad_request(error.to_string()))?;
         let mut footprint = footprint.ok_or_else(|| bad_request("the merged footprint has embedded files that cannot be read"))?;
         adopt_stored_arc_centers(&mut footprint, live);
         adopt_stored_unpacked_details(&mut footprint, live);
@@ -554,6 +555,9 @@ impl PcbHandler {
                 unpack_any::<bt::FootprintInstance>(any).and_then(|msg| {
                     let id = Kiid::parse(&msg.id.as_ref()?.value)?;
                     let stored = pending.footprints.get(&id).or_else(|| board.footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| &**footprint))?;
+                    if changes_side(stored, &msg) {
+                        return Some(Err(UnpackError::Refused(USE_FLIP.to_string())));
+                    }
                     Some(update_footprint(stored, &msg, board, &mut Nets(&mut nets)))
                 })
             } else {

@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 use super::live::{Doc, Live};
 use crate::editor::{Versions, reject_if_multiple_editors};
 use crate::kiapi::backplane::coedit as co;
+use crate::board::USE_FLIP;
 use crate::kiapi::board::commands as bc;
+use crate::kiapi::board::types as bt;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponseStatus, ApiStatusCode};
@@ -137,6 +139,11 @@ struct Sent {
 
 fn either(base: &Any, one: &Any, other: &Any) -> Any {
     three_way(base, one, other, true).map_or_else(|| one.clone(), |either| either.item)
+}
+
+fn other_side(base: &Any, live: &Any, asked: &Any) -> bool {
+    let side = |item: &Any| unpack_any::<bt::FootprintInstance>(item).map(|footprint| footprint.layer).filter(|layer| *layer != bt::BoardLayer::BlUnknown as i32);
+    side(asked).is_some_and(|asked| side(live).is_some_and(|live| live != asked && side(base).is_none_or(|base| base == live)))
 }
 
 #[derive(Default)]
@@ -341,7 +348,7 @@ impl ApiServer {
         let client = request.header.as_ref().map_or(String::new(), |header| header.client_name.clone());
         let staging = self.in_commit(doc, connection, &client);
         self.follow_the_person(connection, &client)?;
-        let (mut now, mut later, mut unseen, mut sent, mut staged) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut now, mut later, mut refused, mut sent, mut staged) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let document = asked.header.as_ref().and_then(|header| header.document.as_ref()).map(prost::Message::encode_to_vec).unwrap_or_default();
         for item in asked.items {
             let live = item_id(&item).and_then(|id| Some((id, self.live(doc, asked.header.as_ref(), id)?)));
@@ -363,7 +370,7 @@ impl ApiServer {
             };
             let stale = match stale {
                 Some((None, _)) => {
-                    unseen.push(item);
+                    refused.push((item, UNSEEN));
                     continue;
                 }
                 Some((Some(base), at)) => Some((base, at)),
@@ -371,6 +378,10 @@ impl ApiServer {
             };
             let op = |base: Any, agent: Any| Waiting { connection, client: client.clone(), doc, header: asked.header.clone(), id, parent: live.parent, update: Some((base, agent)) };
             if holds.keeps(id, &live) {
+                if other_side(stale.as_ref().map_or(&live.packed, |(base, _)| base), &live.packed, &item) {
+                    refused.push((item, USE_FLIP));
+                    continue;
+                }
                 self.desk.sent.insert(key, Sent { doc, item: item.clone(), answered: item.clone(), without_commit: None });
                 let item = known.unwrap_or(item);
                 later.push(op(stale.map_or_else(|| live.packed.clone(), |(base, _)| base), item));
@@ -392,7 +403,7 @@ impl ApiServer {
             now.push(item);
         }
         let mut response = cmd::UpdateItemsResponse { header: None, status: ct::ItemRequestStatus::IrsOk as i32, updated_items: Vec::new() };
-        if !now.is_empty() || (later.is_empty() && unseen.is_empty()) {
+        if !now.is_empty() || (later.is_empty() && refused.is_empty()) {
             let message = cmd::UpdateItems { header: asked.header, items: now };
             response = answer(self.dispatch(connection, &ApiRequest { header: request.header.clone(), message: Some(pack_any(&message)) }))?;
         }
@@ -407,9 +418,9 @@ impl ApiServer {
                 self.desk.sent.insert(key, Sent { doc, item, answered: Any::clone(answered), without_commit });
             }
         }
-        for item in unseen {
-            let refused = cmd::ItemStatus { code: cmd::ItemStatusCode::IscInvalidData as i32, error_message: UNSEEN.to_owned() };
-            response.updated_items.push(cmd::ItemUpdateResult { status: Some(refused), item: Some(item) });
+        for (item, why) in refused {
+            let status = cmd::ItemStatus { code: cmd::ItemStatusCode::IscInvalidData as i32, error_message: why.to_owned() };
+            response.updated_items.push(cmd::ItemUpdateResult { status: Some(status), item: Some(item) });
         }
         for op in later {
             let waits = cmd::ItemStatus { code: cmd::ItemStatusCode::IscDeferred as i32, error_message: WAITS.to_owned() };

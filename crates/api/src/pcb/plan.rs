@@ -9,7 +9,7 @@ use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::describe::track_length;
 use kelvin_engine::pcb::net_settings::NetSettings;
-use kelvin_engine::pcb::plan::{describe_layer, layer_chip, marker_counts, Audit, BoardPlan, Group, PERSON, Progress, Status, TrackSpace};
+use kelvin_engine::pcb::plan::{describe_layer, layer_chip, marker_counts, poured_planes, Audit, BoardPlan, Group, PERSON, Progress, Status, TrackSpace};
 use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::{json, Map, Value};
 
@@ -100,7 +100,6 @@ struct Outcome {
     reasons: Map<String, Value>,
 }
 
-pub(super) const ZONE_PREFIX: &str = "plan:";
 const POURED: &str = "a plane that is no longer in the plan was poured under this id: use another one";
 const LOCKED: &str = "locked by the person";
 const EDITED: &str = "edited by the person; their version stays";
@@ -160,10 +159,6 @@ fn ask_again(next: &mut BoardPlan, current: &BoardPlan) {
     }
 }
 
-fn poured_ids(engine: &Engine) -> Result<BTreeSet<String>, ApiResponseStatus> {
-    Ok(board(engine)?.1.zones.iter().filter_map(|zone| zone.name.strip_prefix(ZONE_PREFIX)).map(str::to_string).collect())
-}
-
 struct Editor<'a> {
     current: &'a BoardPlan,
     poured: BTreeSet<String>,
@@ -192,8 +187,7 @@ impl Editor<'_> {
         };
         let mut new_id = text(&item, "id").to_string();
         if new_id.is_empty() || find(&self.doc, &new_id).is_some() || self.poured.contains(&new_id) {
-            let is_free = |id: &String| find(&self.doc, id).is_none() && !self.poured.contains(id);
-            new_id = (1..).map(|n| format!("{prefix}-{n}")).find(is_free).expect("the ids never run out");
+            new_id = BoardPlan::from_json(&self.doc)?.new_id_beside(prefix, &self.poured);
             item["id"] = json!(new_id);
         }
         if is_agent(self.client) {
@@ -387,7 +381,7 @@ impl PcbHandler {
         let proposal = serde_json::from_str(&request.json).map_err(|error| error.to_string()).and_then(|value: Value| BoardPlan::from_json(&value));
         let proposal = proposal.map_err(|error| bad_request(format!("invalid plan: {error}")))?;
         let mut next = (*plan(engine)?).clone();
-        let taken = poured_ids(engine)?.into_iter().filter(|id| next.plane(id).is_none()).collect();
+        let taken = poured_planes(board(engine)?.1).into_iter().filter(|id| next.plane(id).is_none()).collect();
         if request.mode() == bp::ProposeMode::PmReplaceProposed {
             let stays = |status, locked, edited, author: &str| status != Status::Proposed || locked || edited || author == PERSON;
             next.corridors.retain(|c| stays(c.status, c.locked, c.edited, &c.author));
@@ -405,7 +399,7 @@ impl PcbHandler {
         let ops = ops.as_array().filter(|ops| ops.iter().all(Value::is_object)).ok_or_else(|| bad_request("ops are a JSON array"))?;
         let current = plan(engine)?;
         let base = if request.base == 0 { current.revision } else { request.base };
-        let mut editor = Editor { current: &current, poured: poured_ids(engine)?, client, base, doc: current.to_json(), outcome: Outcome::default() };
+        let mut editor = Editor { current: &current, poured: poured_planes(board(engine)?.1), client, base, doc: current.to_json(), outcome: Outcome::default() };
         let next = ops.iter().try_for_each(|op| editor.apply(op)).and_then(|()| BoardPlan::from_json(&editor.doc));
         let mut next = next.map_err(|error| bad_request(format!("the ops make an invalid plan: {error}")))?;
         if is_agent(client) {

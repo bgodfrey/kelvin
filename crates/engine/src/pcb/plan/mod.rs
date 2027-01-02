@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::geom::V2;
+use crate::pcb::board::Board;
 
 pub use audit::{Audit, TrackSpace};
 pub use hit::{Hit, NOTE_GLYPH_PIXELS, NOTE_HEIGHT, note_width};
@@ -38,6 +39,12 @@ pub enum Status {
     Routed,
     Verified,
     Failed,
+}
+
+pub const ZONE_PREFIX: &str = "plan:";
+
+pub fn poured_planes(board: &Board) -> BTreeSet<String> {
+    board.zones.iter().filter_map(|zone| zone.name.strip_prefix(ZONE_PREFIX)).map(str::to_owned).collect()
 }
 
 impl Status {
@@ -277,6 +284,10 @@ impl BoardPlan {
     }
 
     pub fn new_id(&self, prefix: &str) -> String {
+        self.new_id_beside(prefix, &BTreeSet::new())
+    }
+
+    pub fn new_id_beside(&self, prefix: &str, taken: &BTreeSet<String>) -> String {
         let used: BTreeSet<&str> = (self.groups.iter().map(|x| &x.id))
             .chain(self.corridors.iter().map(|x| &x.id))
             .chain(self.planes.iter().map(|x| &x.id))
@@ -284,6 +295,7 @@ impl BoardPlan {
             .chain(self.notes.iter().map(|x| &x.id))
             .chain(self.constraints.iter().map(|x| &x.id))
             .chain(self.history.iter().flat_map(|entry| &entry.items))
+            .chain(taken)
             .map(String::as_str)
             .collect();
         (1..).map(|n| format!("{prefix}-{n}")).find(|id| !used.contains(id.as_str())).expect("the ids never run out")

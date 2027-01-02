@@ -10,12 +10,12 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::pcb::plan::{BoardPlan, Corridor, Plane, Status};
+use kelvin_engine::pcb::plan::{BoardPlan, Corridor, Plane, Status, ZONE_PREFIX};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::zone::Zone;
 use serde_json::json;
 
-use super::plan::{audit, plan, Change, ZONE_PREFIX};
+use super::plan::{audit, plan, Change};
 use super::sketch_route::{is_routable_layer, route, route_request};
 use super::{board, PcbHandler};
 use crate::editor::apply_typed_as;

@@ -1,6 +1,7 @@
-use super::coedit_stale::{answer, begin, end, header, opened, read, schematic, write, write_in, BOARD, MM, PARTS, SHEET};
+use super::coedit_stale::{answer, header, opened, read, schematic, write, write_in, BOARD, MM, PARTS, SHEET};
 use super::plan::send_as;
 use super::*;
+use crate::coedit::Holds;
 use crate::kiapi::backplane::plan as bp;
 use crate::kiapi::board as kb;
 use crate::kiapi::board::types::BoardLayer;
@@ -69,25 +70,6 @@ fn a_footprint_keeps_the_variants_and_units_that_a_partial_update_does_not_name(
     assert_eq!((held.variants.len(), held.units.len()), (0, 0), "a whole footprint without them takes them away");
 }
 
-#[test]
-fn a_footprint_that_gets_the_other_side_is_flipped_with_its_pads() {
-    for whole in [true, false] {
-        let Some(mut server) = opened("other-side") else { return };
-        let read: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
-        let before = footprint(&server);
-        let asked = if whole { read } else { bt::FootprintInstance { id: read.id, ..Default::default() } };
-        write(&mut server, AGENT, &bt::FootprintInstance { layer: BoardLayer::BlBCu as i32, ..asked.clone() });
-        let after = footprint(&server);
-        assert_eq!((after.layer, after.pos), (B_CU, before.pos));
-        assert!(after.pads.iter().all(|pad| pad.padstack.layer_set.contains(B_CU) && !pad.padstack.layer_set.contains(F_CU)));
-        assert!(after.fields.iter().all(|field| field.text.layer.name().starts_with("B.")), "{:?}", after.fields.iter().map(|field| field.text.layer).collect::<Vec<_>>());
-        let first = |footprint: &kelvin_engine::pcb::footprint::Footprint| footprint.pads.iter().find(|pad| pad.number == "1").unwrap().pos - footprint.pos;
-        assert_eq!((first(&before).x, first(&after).x), (-(MM as i32), MM as i32), "mirrored from left to right");
-        server.engine.step_in_order(false).unwrap();
-        assert!(footprint(&server) == before);
-    }
-}
-
 fn edit_pad(part: &mut bt::FootprintInstance, number: &str, edit: impl Fn(&mut bt::Pad)) {
     for item in &mut part.definition.as_mut().unwrap().items {
         if let Some(mut pad) = unpack_any::<bt::Pad>(item).filter(|pad| pad.number == number) {
@@ -98,66 +80,53 @@ fn edit_pad(part: &mut bt::FootprintInstance, number: &str, edit: impl Fn(&mut b
 }
 
 #[test]
-fn a_footprint_changes_its_side_with_a_place_or_angle_but_not_with_other_edits() {
-    let Some(mut server) = opened("other-side-edits") else { return };
+fn an_update_does_not_change_the_side_of_a_footprint_and_follows_a_flip_by_the_person() {
+    let Some(mut server) = opened("other-side") else { return };
     let part: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
     let before = footprint(&server);
-    let over = |part: &bt::FootprintInstance| bt::FootprintInstance { layer: BoardLayer::BlBCu as i32, ..part.clone() };
-    write(&mut server, AGENT, &over(&part));
-    let flipped = footprint(&server);
-    let back: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
-    let places = |footprint: &kelvin_engine::pcb::footprint::Footprint| {
-        let pads = footprint.pads.iter().map(|pad| (pad.number.clone(), pad.pos - footprint.pos, pad.padstack.layer_set));
-        (footprint.layer, pads.collect::<Vec<_>>(), footprint.fields.iter().map(|field| (field.text.base.pos - footprint.pos, field.text.layer)).collect::<Vec<_>>())
-    };
-    let net = |server: &ApiServer| server.engine.design().pcb().nets[footprint(server).pads[0].net as usize].clone();
-    let named = |name: &str| bt::Net { name: name.to_owned(), ..Default::default() };
-    let undo = |server: &mut ApiServer| {
-        server.engine.step_in_order(false).unwrap();
-        assert!(footprint(server) == before);
-        let _: bt::FootprintInstance = read(server, AGENT, PARTS[0]);
-    };
-    undo(&mut server);
-
+    let over = |part: bt::FootprintInstance| bt::FootprintInstance { layer: BoardLayer::BlBCu as i32, ..part };
     let id = part.id.clone();
-    let degrees = |value_degrees: f64| Some(ct::Angle { value_degrees });
-    let place = Some(ct::Vector2 { x_nm: 105 * MM, y_nm: 100 * MM });
-    write(&mut server, AGENT, &over(&bt::FootprintInstance { id: id.clone(), position: place, ..Default::default() }));
-    assert_eq!((places(&footprint(&server)), i64::from(footprint(&server).pos.x)), (places(&flipped), 105 * MM));
-    undo(&mut server);
-    for angle in [0.0, 90.0] {
-        write(&mut server, AGENT, &over(&bt::FootprintInstance { id: id.clone(), orientation: degrees(angle), ..Default::default() }));
-        let now: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
-        assert_eq!((footprint(&server).layer, now.orientation), (B_CU, degrees(angle)), "an angle that is named is the angle on the new side");
-        write(&mut server, AGENT, &part);
-        let angles = |footprint: &kelvin_engine::pcb::footprint::Footprint| footprint.fields.iter().map(|field| field.text.base.angle).collect::<Vec<_>>();
-        assert_eq!(angles(&footprint(&server)), angles(&before), "a whole footprint keeps the text angles it is sent with");
-        server.engine.step_in_order(false).unwrap();
-        undo(&mut server);
+    let alone = || bt::FootprintInstance { id: id.clone(), ..Default::default() };
+    for asked in [part.clone(), alone(), bt::FootprintInstance { position: part.position, ..alone() }] {
+        assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &over(asked)), cmd::ItemStatusCode::IscInvalidData);
+        assert!(footprint(&server) == before);
     }
 
-    let mut edited = part.clone();
-    edit_pad(&mut edited, "1", |pad| pad.net = Some(named("NEW")));
-    let mut half = part.clone();
-    edit_pad(&mut half, "1", |pad| pad.pad_stack.as_mut().unwrap().layers = vec![BoardLayer::BlBCu as i32]);
-    let moved = bt::FootprintInstance { position: place, ..part.clone() };
-    let turned = bt::FootprintInstance { orientation: degrees(90.0), ..part.clone() };
-    for mixed in [&edited, &half, &moved, &turned] {
-        assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &over(mixed)), cmd::ItemStatusCode::IscInvalidData);
-        assert!(footprint(&server) == before, "nothing is guessed about the parts of a footprint that changes more than its side");
-    }
+    let held = Holds { items: [before.uuid].into(), ..Holds::default() };
+    server.set_holds(Some([held, Holds::default()]));
+    let locked = bt::FootprintInstance { locked: ct::LockedState::LsLocked as i32, ..alone() };
+    assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &locked), cmd::ItemStatusCode::IscDeferred);
+    assert_eq!(write_in(&mut server, AGENT, header(board_document(BOARD), None), &over(part.clone())), cmd::ItemStatusCode::IscInvalidData);
+    server.set_holds(Some([Holds::default(), Holds::default()]));
+    assert!(server.process_deferred());
+    assert!(footprint(&server).locked, "the update that waits is not lost with the one that is refused");
+    write(&mut server, AGENT, &bt::FootprintInstance { locked: ct::LockedState::LsUnlocked as i32, ..alone() });
 
-    edit_pad(&mut edited, "1", |pad| pad.net = Some(named("LATER")));
-    let commit = begin(&mut server, AGENT, board_document(BOARD));
+    let mut edited: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
+    let flip = bc::FlipItems { header: header(board_document(BOARD), None), items: vec![id.clone().unwrap()], direction: bc::BoardFlipDirection::BfdLeftRight as i32 };
+    let _: bc::FlipItemsResponse = answer(send_as(&mut server, "person:x", &flip));
+    let flipped = footprint(&server);
+    edit_pad(&mut edited, "1", |pad| pad.net = Some(bt::Net { name: "NEW".to_owned(), ..Default::default() }));
     write(&mut server, AGENT, &edited);
-    write(&mut server, AGENT, &over(&edited));
-    end(&mut server, AGENT, board_document(BOARD), commit);
-    assert_eq!((places(&footprint(&server)), net(&server).as_str()), (places(&flipped), "LATER"));
-    undo(&mut server);
+    let now = footprint(&server);
+    let places = |footprint: &kelvin_engine::pcb::footprint::Footprint| {
+        let pads = footprint.pads.iter().map(|pad| (pad.number.clone(), pad.pos, pad.padstack.layer_set)).collect::<Vec<_>>();
+        (footprint.layer, pads, footprint.fields.iter().map(|field| (field.text.base.pos, field.text.base.angle, field.text.layer)).collect::<Vec<_>>())
+    };
+    assert_eq!((places(&now), now.layer), (places(&flipped), B_CU));
+    assert_eq!(server.engine.design().pcb().nets[now.pads[0].net as usize], "NEW");
+}
 
-    write(&mut server, AGENT, &back);
-    assert_eq!(places(&footprint(&server)), places(&flipped), "a footprint given for its new side is taken as it is");
-    undo(&mut server);
+#[test]
+fn the_angle_of_a_reference_counts_when_it_is_sent_and_changed() {
+    let Some(mut server) = opened("reference-angle") else { return };
+    let mut part: bt::FootprintInstance = read(&mut server, AGENT, PARTS[0]);
+    for (sent, expected) in [(Some(90.0), 90.0), (None, 90.0), (Some(0.0), 0.0)] {
+        let attributes = part.reference_field.as_mut().and_then(|field| field.text.as_mut()?.text.as_mut()?.attributes.as_mut()).unwrap();
+        attributes.angle = sent.map(|value_degrees| ct::Angle { value_degrees });
+        write(&mut server, AGENT, &part);
+        assert_eq!(footprint(&server).fields[0].text.base.angle.0, expected, "{sent:?}");
+    }
 }
 
 #[test]
@@ -231,6 +200,9 @@ fn an_agent_cannot_start_routing_what_the_person_did_not_approve() {
     assert!(route(&mut server).done, "nets that were not approved are not routed");
     approve(&mut server, "c-1", true);
     assert_eq!(route(&mut server).corridor, "c-1");
+    change(&mut server, json!([{ "op": "delete", "id": "c-2" }]));
+    let new = json!([{ "op": "add", "kind": "corridor", "item": { "group": "g-1", "layer": "F.Cu", "path": [[0, 0], [10, 0]] } }]);
+    assert_eq!(change(&mut server, new).applied, ["c-3"], "the id of a deleted corridor is not given again");
 }
 
 #[test]
@@ -364,11 +336,11 @@ fn a_symbol_sent_back_keeps_its_hidden_pins_and_the_type_under_an_alternate() {
     let pin = |number: &str, y: i32, more: &str| format!("(pin input line (at 0 {y} 0) (length 2.54) (name \"N{number}\" (effects (font (size 1.27 1.27)))) (number \"{number}\" (effects (font (size 1.27 1.27)))){more})");
     let property = |name: &str, value: &str| format!("(property \"{name}\" \"{value}\" (at 0 0 0) (effects (font (size 1.27 1.27))))");
     let fields = |reference: &str| format!("{} {}", property("Reference", reference), property("Value", "X"));
-    let units = [("1_1", format!("{} {}", pin("1", 0, " (alternate \"TX\" output inverted)"), pin("5", 5, ""))), ("2_1", format!("{} {}", pin("2", 0, " (alternate \"RX\" output line)"), pin("5", 5, ""))), ("1_2", pin("1", 7, "")), ("2_2", pin("2", 7, ""))]
+    let units = [("1_1", format!("{} {}", pin("1", 0, " (alternate \"TX\" output inverted)"), pin("5", 5, ""))), ("2_1", format!("{} {} {}", pin("2", 0, " (alternate \"RX\" output line)"), pin("3", 2, ""), pin("5", 5, ""))), ("1_2", pin("1", 7, "")), ("2_2", pin("2", 7, ""))]
         .map(|(unit, pins)| format!("(symbol \"X_{unit}\" {pins})"))
         .join(" ");
     let id = |last: u8| format!("99999999-0000-4000-8000-00000000000{last}");
-    let placed = [("1", " (alternate \"TX\")"), ("5", ""), ("2", " (alternate \"RX\")"), ("5", "")].iter().enumerate().map(|(at, (number, alt))| format!("(pin \"{number}\" (uuid \"{}\"){alt})", id(at as u8 + 2))).collect::<Vec<_>>().join(" ");
+    let placed = [("1", " (alternate \"TX\")"), ("5", ""), ("2", " (alternate \"RX\")"), ("3", ""), ("5", "")].iter().enumerate().map(|(at, (number, alt))| format!("(pin \"{number}\" (uuid \"{}\"){alt})", id(at as u8 + 2))).collect::<Vec<_>>().join(" ");
     let mut server = reopen_with(
         server,
         &format!(
@@ -382,7 +354,7 @@ fn a_symbol_sent_back_keeps_its_hidden_pins_and_the_type_under_an_alternate() {
         kelvin_engine::sch::write_screen(&schematic.screens[0].screen, &schematic.save_context(0))
     };
     let before = text(&server);
-    assert_eq!(before.matches("(pin input line").count(), 6, "{before}");
+    assert_eq!(before.matches("(pin input line").count(), 7, "{before}");
     let document = schematic(&server);
     let symbol: st::SchematicSymbolInstance = super::coedit_stale::read_from(&mut server, AGENT, document.clone(), &id(1));
     assert_eq!(write_in(&mut server, AGENT, header(document.clone(), None), &symbol), cmd::ItemStatusCode::IscOk);
@@ -398,10 +370,10 @@ fn a_symbol_sent_back_keeps_its_hidden_pins_and_the_type_under_an_alternate() {
         let pin = st::SchematicPin { id, number: number.to_owned(), name: format!("N{number}"), position, alternates: Vec::new(), active_alternate: None, electrical_type: ct::ElectricalPinType::EptInput as i32, shape: st::SchematicPinShape::SpsLine as i32, ..pin };
         items.push(st::SchematicSymbolChild { item: Some(pack_any(&pin)), unit: Some(st::SchematicSymbolUnit { unit }), body_style: Some(st::SchematicSymbolBodyStyle { style }), is_private: false });
     }
-    assert_eq!(sent.len(), 3, "the pins of the other body style and the shared one are not listed: {sent:?}");
+    assert_eq!(sent.len(), 4, "the pins of the other body style and the shared one are not listed: {sent:?}");
     assert_eq!(write_in(&mut server, AGENT, header(document.clone(), None), &whole), cmd::ItemStatusCode::IscOk);
     let after = text(&server);
-    assert_eq!((after.matches("(pin input").count(), after.matches("(uuid \"99999999").count()), (6, before.matches("(uuid \"99999999").count()), "{after}");
+    assert_eq!((after.matches("(pin input").count(), after.matches("(uuid \"99999999").count()), (7, before.matches("(uuid \"99999999").count()), "{after}");
     let mut plain = symbol;
     let edit_pins = |symbol: &mut st::SchematicSymbolInstance, edit: fn(&mut st::SchematicPin)| {
         for child in &mut symbol.definition.as_mut().unwrap().items {
@@ -414,7 +386,7 @@ fn a_symbol_sent_back_keeps_its_hidden_pins_and_the_type_under_an_alternate() {
     edit_pins(&mut plain, |pin| pin.active_alternate = None);
     assert_eq!(write_in(&mut server, AGENT, header(document.clone(), None), &plain), cmd::ItemStatusCode::IscOk);
     let after = text(&server);
-    assert_eq!((after.matches("(pin input line").count(), after.matches("(alternate \"RX\")").count(), after.matches("(alternate \"TX\")").count()), (6, 1, 0), "only the other unit still has its alternate, which was not shown: {after}");
+    assert_eq!((after.matches("(pin input line").count(), after.matches("(alternate \"RX\")").count(), after.matches("(alternate \"TX\")").count()), (7, 1, 0), "only the other unit still has its alternate, which was not shown: {after}");
     edit_pins(&mut plain, |pin| pin.alternates.clear());
     assert_eq!(write_in(&mut server, AGENT, header(document, None), &plain), cmd::ItemStatusCode::IscOk);
     let after = text(&server);

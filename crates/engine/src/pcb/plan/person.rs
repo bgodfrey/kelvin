@@ -330,8 +330,8 @@ impl BoardPlan {
         Some(id)
     }
 
-    pub fn draw_plane(&mut self, outline: Vec<V2>, layer: &str, net: &str) -> String {
-        let id = self.new_id("p");
+    pub fn draw_plane(&mut self, outline: Vec<V2>, layer: &str, net: &str, poured: &BTreeSet<String>) -> String {
+        let id = self.new_id_beside("p", poured);
         self.planes.push(Plane {
             id: id.clone(),
             net: net.to_owned(),

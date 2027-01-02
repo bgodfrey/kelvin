@@ -173,10 +173,8 @@ Not copied from bp.17.3:
 - It answers the path of a name such as `a*b` as `a*b.kicad_mod`, but writes `a_b.kicad_mod`. Kelvin answers the path it wrote.
 - After `AddLibraryTableEntry` it reports the project's other libraries as not loaded and not writable until they are used.
 
-- A footprint of which only the layer changes gets the other layer, while its pads and texts stay on the old side. Kelvin flips it from
-  left to right about its position, as the properties panel does. A new position
-  or angle may come with it, without the definition. A footprint sent whole is taken when nothing but the layer differs, or when
-  all its parts are given for the new side; otherwise it is refused, because it is not clear where its parts are meant to be.
+- A footprint of which only the layer changes gets the other layer, while its pads and texts stay on the old side. In Kelvin an update
+  does not change the side: it is refused with a text that names `FlipItems`, which flips the footprint with everything in it.
 - An update that names a few fields of a footprint deletes its variants and units. In Kelvin only a whole footprint without them does.
 - `SetCustomDesignRules` ignores a new order of the rules, although the last matching rule counts.
 - `SetNetClassAssignments` keeps only the last of several classes for one pattern, and cannot take off a bus such as `D[0..3]`.

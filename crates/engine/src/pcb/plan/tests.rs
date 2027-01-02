@@ -30,6 +30,7 @@ fn a_plan_reads_back_as_it_was_written() {
     assert_eq!(BoardPlan::from_json(&plan.to_json()).unwrap(), plan);
     assert_eq!((plan.corridors[0].width, plan.splits[0].gap, plan.groups[0].name.as_str()), (1_000_000, 300_000, "g-1"));
     assert_eq!(plan.new_id("c"), "c-4");
+    assert_eq!(plan.new_id_beside("c", &["c-4".to_owned()].into()), "c-5", "an id that the board still has is not given again");
 }
 
 #[test]
