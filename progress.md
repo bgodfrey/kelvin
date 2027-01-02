@@ -1,5 +1,15 @@
 # Progress
 
+## 2 January 2027, after 0.3.7
+
+[0.3.7](https://github.com/hridaya423/kelvin/releases/tag/v0.3.7) shipped from 6e61df619f. The signed manifest, all eight public packages and the website version verified. The [release CI](https://github.com/hridaya423/kelvin/actions/runs/53320485396) passed on f2d5bd6646.
+
+The changes below follow the release. A same-length replacement with its original timestamp used to get overwritten. A second reproduction changed the board between queuing the save and writing it. The extended regression failed both times and now passes. Saves check file contents and queued writes check again after serialization. Routine display polling still checks size and modification time. Concurrent edits after the final check remain possible.
+
+The KiCad 11.0.0-rc1 comparison went from 12 to 19 matching board reports out of 20. All 36 schematic reports matched. Keep investigating the two missed clearance errors near RV301 on complex_hierarchy. For KiCad 10, both builds matched 17 of 19 demo board reports with 406 clearance and 149 unconnected findings each. The same two demos differed on unconnected endpoints. These controls do not cover smogsens or lys.
+
+Together the changes passed the locked all-target workspace check and the complete ordinary Linux suite with 3,139 passed, 143 ignored and zero failed. The original Wayland and Windows 10 environments remain unverified.
+
 ## 2 January 2027, Kelvin 0.3.7 from updated main
 
 The January 2 release request supersedes the January 1 hold. The replacement binaries use 6e61df619f, based on c507fe34b2. The Linux workspace run passed 3,139 tests with 143 ignored across 25 test programs. Both Windows release tests passed, including printing and the KiCad footprint wizard comparison. Apple accepted the app and disk image. The Linux archives passed the launch checks. The signed manifest verified all five archives. The README check counted 4 default tools and 755 in full mode. All five site tests and the site build passed.
